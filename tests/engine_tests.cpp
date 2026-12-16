@@ -1,0 +1,69 @@
+/* Engine tests: the ONLY translation unit of bin/engine_tests.exe.
+ *
+ * The game never includes anything from tests/. STL/CRT are allowed here (doctest needs them),
+ * never in source/. The engine is included exactly as the game does, through includes.h,
+ * and tests only use its public API.
+ */
+
+// 1. Full windows.h first: doctest defines WIN32_LEAN_AND_MEAN before including it, which would leave
+//    out APIs the engine uses (timeBeginPeriod...). With windows.h already included, doctest's include is a no-op.
+//    NOMINMAX: windows.h min/max macros break std::numeric_limits<>::max() inside doctest. The engine does not use them.
+#define NOMINMAX
+#include <Windows.h>
+
+// 2. doctest BEFORE the engine: mayorana.h defines macros like `global`/`local` that break doctest's code.
+#define DOCTEST_CONFIG_IMPLEMENT
+#include "doctest.h"
+
+// 3. The whole engine, same as win32_main.cpp.
+#include "includes.h"
+
+// 4. Shared test helpers (test code only, the engine knows nothing about them).
+#include <cstring>
+#include <cmath>
+#include <algorithm>
+
+// The engine memory sandboxes, initialised once for every test that needs them (string table...).
+// They are carved from their own arena so tests can check the result.
+static arena_t g_tests_engine_memory;
+static u64 g_tests_engine_memory_original_size;
+
+static void
+TestsInitEngineMemory()
+{
+	static bool b_initialized = false;
+	if(!b_initialized)
+	{
+		g_tests_engine_memory = push_arena(&g_memory.permanent, Megabyte(200));
+		g_tests_engine_memory_original_size = g_tests_engine_memory.size;
+		EngineMemoryInit(&g_tests_engine_memory);
+		b_initialized = true;
+	}
+}
+
+// Platform layer (timer, high resolution wait), initialised once like EngineInitCore does.
+static void
+TestsInitPlatform()
+{
+	static bool b_initialized = false;
+	if(!b_initialized)
+	{
+		PlatformInit();
+		b_initialized = true;
+	}
+}
+
+// 5. Tests.
+#include "test_smoke.cpp"
+#include "test_memory.cpp"
+#include "test_math.cpp"
+#include "test_window.cpp"
+#include "test_string_table.cpp"
+#include "test_platform.cpp"
+#include "test_mailbox.cpp"
+
+int main(int arg_num, char** args)
+{
+	mayorana_init();
+	return doctest::Context(arg_num, args).run();
+}

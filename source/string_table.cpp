@@ -10,30 +10,68 @@ StringTableInit(string_table_t *table)
 }
 
 
+/* FNV-1a: simple, fast and spreads similar strings ("ab" / "ba", "file1" / "file2") over very
+ * different keys. The old key was the sum of the bytes, so any reordering of the same letters collided. */
 internal_f u32
 StringTableKey(const char* string, u32 size)
 {
 	u8* content = (u8*)string;	
-	u32 key = 0;
+	u32 key = 2166136261u; // FNV offset basis
 	
 	for(u32 idx = 0; idx < size; ++idx)
 	{
-		u8 byte = content[idx];
-		key += byte;
+		key ^= content[idx];
+		key *= 16777619u;  // FNV prime
 	}
 	
 	return key;
 }
 
+// Different strings can still share a key (any 32 bit hash can collide), so a found entry is only
+// valid if its content matches. On a collision we probe the next key (linear probing).
+#define STRING_TABLE_MAX_PROBES 64
+
+/** Looks for the string. Returns it if present, otherwise 0 and the key where it should be added. */
+internal_f string_t*
+StringTableFind(string_table_t *table, const char* string, u32 *out_free_key)
+{
+	u32 key = StringTableKey(string, cstr_size(string));
+	
+	for(u32 probe = 0; probe < STRING_TABLE_MAX_PROBES; ++probe, ++key)
+	{
+		string_t *found = 0;
+		HASH_MAP_FIND(table->string_map, u32, string_t, key, found);
+		
+		if(!found)
+		{
+			*out_free_key = key;
+			return 0;
+		}
+		
+		if(*found == string)
+		{
+			return found;
+		}
+	}
+	
+	MAYORANA_LOG("StringTableFind: %u collisions in a row for \"%s\", this should never happen.", STRING_TABLE_MAX_PROBES, string);
+	*out_free_key = key;
+	return 0;
+}
+
 global_f string_t* 
 StringTableAddString(string_table_t *table, const char* string)
 {	
+	u32 key = 0;
+	string_t *existing = StringTableFind(table, string, &key);
+	if(existing)
+	{
+		return existing;
+	}
+	
 	string_t* result;
 	string_t to_add = STRING_V(table->memory, string);
-	u32 size = cstr_size(string);
-	u32 string_hash = StringTableKey(string, size);
-	
-	HASH_MAP_ADD_GET(table->string_map, u32, string_t, string_hash, to_add, result);
+	HASH_MAP_ADD_GET(table->string_map, u32, string_t, key, to_add, result);
 	
 	printf(" ========= \n");
 	printf("String Table: Added string to the table. String --> \"%s\" \n", string);
@@ -45,10 +83,8 @@ StringTableAddString(string_table_t *table, const char* string)
 global_f string_t*
 StringTableRequestString(string_table_t* table, const char* string)
 {	
-	string_t* result = 0;
-	u32 size = cstr_size(string);
-	u32 string_hash = StringTableKey(string, size);
-	HASH_MAP_FIND(table->string_map, u32, string_t, string_hash, result);
+	u32 key = 0;
+	string_t* result = StringTableFind(table, string, &key);
 	
 	// Create a new entry if the string not found
 	if(result == 0)

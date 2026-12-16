@@ -47,9 +47,10 @@ struct render_mailbox_t
 	
 	volatile s32 buffer_state[RENDER_COMMAND_BUFFER_NUM]; // enum_mailbox_buffer_state
 	
-	// Order in which the buffers were filled, so the render thread processes them in order.
+	// Order in which the buffers were published, so the render thread processes them strictly in order.
 	u32 buffer_sequence[RENDER_COMMAND_BUFFER_NUM];
-	u32 next_sequence;
+	u32 next_sequence;               // engine thread only: sequence for the next published buffer
+	u32 next_sequence_to_process;    // render thread only: the only sequence it is allowed to take
 	
 	arena_t buffer_memory[RENDER_COMMAND_BUFFER_NUM];
 };
@@ -64,6 +65,7 @@ RenderMailBoxInit(render_mailbox_t *mailbox, arena_t *arena)
 {
 	mailbox->command_max = MAX_RENDER_COMMANDS_PER_FRAME;
 	mailbox->next_sequence = 0;
+	mailbox->next_sequence_to_process = 0;
 	
 	for(u32 idx = 0; idx < RENDER_COMMAND_BUFFER_NUM; ++idx)
 	{
@@ -174,12 +176,17 @@ RenderMailBoxReturnReserver(reserver_t *reserver)
 	reserver->id = -1;
 }
 
-/** Render thread: takes the oldest Ready buffer. */
+/** Render thread: takes the buffer with the next sequence, and only that one.
+ *
+ * Picking "the oldest Ready buffer" is not enough: the scan checks the buffers one by one, and the
+ * engine can publish frame N (in a buffer already checked) and frame N+1 (in one not checked yet)
+ * during the scan, so N+1 would run before N. Asking for an exact sequence makes that impossible:
+ * if N is not Ready yet, nothing is taken, even if N+1 is. */
 internal_f bool
 RenderMailBoxTakeReadyBuffer(reserver_t *out_reserver)
 {	
 	render_mailbox_t* mailbox = g_render_mailbox;
-	s32 oldest_idx = -1;
+	out_reserver->id = -1;
 	
 	for(u32 idx = 0; idx < RENDER_COMMAND_BUFFER_NUM; ++idx)
 	{
@@ -188,28 +195,25 @@ RenderMailBoxTakeReadyBuffer(reserver_t *out_reserver)
 			continue;
 		}
 		
-		if(oldest_idx < 0 || 
-		   (s32)(mailbox->buffer_sequence[idx] - mailbox->buffer_sequence[oldest_idx]) < 0)
+		// The atomic load above is a barrier: the sequence written before Ready is visible here.
+		if(mailbox->buffer_sequence[idx] != mailbox->next_sequence_to_process)
 		{
-			oldest_idx = (s32)idx;
+			continue;
 		}
+		
+		// Only the render thread moves Ready -> Processing, so this cannot fail, but we keep the state machine explicit.
+		s32 previous = PlatformAtomicCompareExchange(&mailbox->buffer_state[idx], MailboxBufferState_Processing, MailboxBufferState_Ready);
+		if(previous != MailboxBufferState_Ready)
+		{
+			return false;
+		}
+		
+		++mailbox->next_sequence_to_process;
+		out_reserver->id = (s32)idx;
+		return true;
 	}
 	
-	out_reserver->id = -1;
-	if(oldest_idx < 0)
-	{
-		return false;
-	}
-	
-	// Only the render thread moves Ready -> Processing, so this cannot fail, but we keep the state machine explicit.
-	s32 previous = PlatformAtomicCompareExchange(&mailbox->buffer_state[oldest_idx], MailboxBufferState_Processing, MailboxBufferState_Ready);
-	if(previous != MailboxBufferState_Ready)
-	{
-		return false;
-	}
-	
-	out_reserver->id = oldest_idx;
-	return true;
+	return false;
 }
 
 /** Render thread: clears the buffer and gives it back to the engine thread. */

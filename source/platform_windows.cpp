@@ -96,11 +96,12 @@ PlatformWaitUntil(f64 target_ms)
 	
 	if(g_platform_wait_timer)
 	{
-		// The high resolution timer can wake up a bit late, we wake 0.5 ms early and spin the rest.
-		if(remaining > 0.5)
+		// The high resolution timer sometimes wakes ~1 ms late (measured in tests/test_platform.cpp),
+		// so we wake 1.5 ms early and spin the rest. Costs a bit of CPU, gives precise frames.
+		if(remaining > 1.5)
 		{
 			LARGE_INTEGER due_time;
-			due_time.QuadPart = -(LONGLONG)((remaining - 0.5) * 10000.0); // negative = relative, in 100 ns units
+			due_time.QuadPart = -(LONGLONG)((remaining - 1.5) * 10000.0); // negative = relative, in 100 ns units
 			SetWaitableTimerEx(g_platform_wait_timer, &due_time, 0, 0, 0, 0, 0);
 			WaitForSingleObject(g_platform_wait_timer, INFINITE);
 		}
