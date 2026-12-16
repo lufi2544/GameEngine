@@ -7,7 +7,7 @@
 
 /*
  * Command based architecture to execute on the render thread from the game thread. In this caset the only way we can 
- * modify the render thead memory is by 
+ * modify the render thead memory is by sending commands to the render thread though the mailing system.
 */
 
 typedef void (*command_t)(void*/*user data*/);
@@ -19,8 +19,24 @@ struct render_command_t
 	void* user_data;
 };
 
-#define MAX_RENDER_COMMANDS_PER_FRAME 10
+#define MAX_RENDER_COMMANDS_PER_FRAME 256
 #define RENDER_COMMAND_BUFFER_NUM 2
+
+/*
+ * Each command buffer goes through these states. Only the owner of a state moves it to the next one,
+ * always with an atomic operation, so the two threads never touch the same buffer at the same time:
+ *
+ *   Free --(engine: assign)--> Writing --(engine: return)--> Ready --(render: take)--> Processing --(render: free)--> Free
+ *
+ * A Writing buffer that ends with no commands goes straight back to Free.
+ */
+enum enum_mailbox_buffer_state : s32
+{
+	MailboxBufferState_Free = 0,
+	MailboxBufferState_Writing,
+	MailboxBufferState_Ready,
+	MailboxBufferState_Processing,
+};
 
 // Game thread will write to this and the render thread is the consumer.
 struct render_mailbox_t
@@ -28,7 +44,13 @@ struct render_mailbox_t
 	render_command_t *command_buffer[RENDER_COMMAND_BUFFER_NUM];
 	u32 command_current[RENDER_COMMAND_BUFFER_NUM];
 	u32 command_max;
-	bool free_buffer_flags[RENDER_COMMAND_BUFFER_NUM];
+	
+	volatile s32 buffer_state[RENDER_COMMAND_BUFFER_NUM]; // enum_mailbox_buffer_state
+	
+	// Order in which the buffers were filled, so the render thread processes them in order.
+	u32 buffer_sequence[RENDER_COMMAND_BUFFER_NUM];
+	u32 next_sequence;
+	
 	arena_t buffer_memory[RENDER_COMMAND_BUFFER_NUM];
 };
 
@@ -37,9 +59,31 @@ struct reserver_t
 	s32 id;
 };
 
+global_f void
+RenderMailBoxInit(render_mailbox_t *mailbox, arena_t *arena)
+{
+	mailbox->command_max = MAX_RENDER_COMMANDS_PER_FRAME;
+	mailbox->next_sequence = 0;
+	
+	for(u32 idx = 0; idx < RENDER_COMMAND_BUFFER_NUM; ++idx)
+	{
+		mailbox->command_current[idx] = 0;
+		mailbox->buffer_state[idx] = MailboxBufferState_Free;
+		mailbox->buffer_sequence[idx] = 0;
+		mailbox->command_buffer[idx] = (render_command_t*)push_size(arena, sizeof(render_command_t) * MAX_RENDER_COMMANDS_PER_FRAME);
+		mailbox->buffer_memory[idx] = push_arena(arena, MAX_RENDER_COMMANDS_PER_FRAME * RENDER_COMMAND_ARGS_MAX_SIZE);
+	}
+}
+
 global_f arena_t*
 RenderMailBoxRequestMemoryArena(reserver_t *reserver)
 {
+	if(reserver->id < 0)
+	{
+		MAYORANA_LOG("RenderMailBoxRequestMemoryArena: reserver does not own a buffer.");
+		return 0;
+	}
+	
 	arena_t *buffer_arena = &g_render_mailbox->buffer_memory[reserver->id];	
 	return buffer_arena;
 }
@@ -47,9 +91,9 @@ RenderMailBoxRequestMemoryArena(reserver_t *reserver)
 global_f void*
 RenderMailBoxRequestArgsMemory(reserver_t *reserver, u32 size)
 {
-	if(reserver->id == -1)
+	if(reserver->id < 0)
 	{
-		printf("RenderMailBoxRequestArgsMemory Reserver does not own a buffer. \n");
+		MAYORANA_LOG("RenderMailBoxRequestArgsMemory: reserver does not own a buffer.");
 		return 0;
 	}
 	
@@ -60,178 +104,153 @@ RenderMailBoxRequestArgsMemory(reserver_t *reserver, u32 size)
 global_f void
 RenderMailBoxCommitCommand(reserver_t *reserver, render_command_t *command)
 {
-	u32 reserver_id = reserver->id;
-	if(reserver_id < 0)
+	if(reserver->id < 0)
 	{
-		printf("Reserver not assigned... \n");
+		MAYORANA_LOG("RenderMailBoxCommitCommand: reserver does not own a buffer.");
 		return;
 	}
 	
+	u32 reserver_id = (u32)reserver->id;
 	render_command_t *command_buffer = g_render_mailbox->command_buffer[reserver_id];
 	u32* command_current = &g_render_mailbox->command_current[reserver_id];
 	
-	if(*command_current + 1 >= g_render_mailbox->command_max)
+	if(*command_current >= g_render_mailbox->command_max)
 	{
+		// Dropping a command means the render thread state gets out of sync with the game, make it loud.
+		MAYORANA_LOG("RenderMailBoxCommitCommand: command buffer full (%u commands), command DROPPED.", g_render_mailbox->command_max);
 		return;
 	}
 	
 	command_buffer[(*command_current)++] = *command;	
 }
 
-internal_f bool 
-RenderMailBoxIsBufferFree(u32 idx)
-{
-	render_mailbox_t* mailbox = g_render_mailbox;
-	bool b_has_no_data = mailbox->command_current[idx] == 0;
-	bool b_is_free = mailbox->free_buffer_flags[idx] == true;
-	
-	bool b_ready =  b_has_no_data && b_is_free;
-	
-	return b_ready;
-}
-
+/** Engine thread: takes a Free buffer to write this frame's commands into. */
 global_f bool 
 RenderMailBoxAsignReserver(reserver_t *reserver)
 {
-	s32 free_idx = -1;
+	render_mailbox_t *mailbox = g_render_mailbox;
 	
-	for(u8 idx = 0; 
-		idx < RENDER_COMMAND_BUFFER_NUM;
-		++idx)
+	for(u32 idx = 0; idx < RENDER_COMMAND_BUFFER_NUM; ++idx)
 	{
-		
-		bool b_free = RenderMailBoxIsBufferFree(idx);
-		if(b_free)
+		s32 previous = PlatformAtomicCompareExchange(&mailbox->buffer_state[idx], MailboxBufferState_Writing, MailboxBufferState_Free);
+		if(previous == MailboxBufferState_Free)
 		{
-			free_idx = idx;
-			break;
+			reserver->id = (s32)idx;
+			return true;
 		}
 	}
 	
-	if(free_idx < 0)
-	{
-		//TODO decide what should we do with full buffers
-		printf("Render Mail Box full.\n");
-		return false;
-	}
-	
-	reserver->id = free_idx;
-	return true;
+	// With the frame sync the render thread is at most one frame behind, so this should not happen.
+	MAYORANA_LOG("RenderMailBoxAsignReserver: no free command buffer, this frame's render commands are lost.");
+	reserver->id = -1;
+	return false;
 }
 
-
-
+/** Engine thread: publishes the buffer to the render thread. */
 global_f void
 RenderMailBoxReturnReserver(reserver_t *reserver)
 {
-	if(reserver->id == -1)
+	if(reserver->id < 0)
 	{
 		return;
 	}
 	
-	render_mailbox_t *mailbox =  g_render_mailbox;
-	u32 idx_to_return = reserver->id;	
-	mailbox->free_buffer_flags[idx_to_return] = 1;
+	render_mailbox_t *mailbox = g_render_mailbox;
+	u32 idx = (u32)reserver->id;
 	
-	PlatformMemoryBarrier();
+	if(mailbox->command_current[idx] > 0)
+	{
+		mailbox->buffer_sequence[idx] = mailbox->next_sequence++;
+		
+		// The atomic is a full barrier: commands and their args are visible before the Ready state.
+		PlatformAtomicExchange(&mailbox->buffer_state[idx], MailboxBufferState_Ready);
+	}
+	else
+	{
+		reset_arena(&mailbox->buffer_memory[idx]);
+		PlatformAtomicExchange(&mailbox->buffer_state[idx], MailboxBufferState_Free);
+	}
+	
 	reserver->id = -1;
 }
 
-global_f bool
-RenderMailBoxGetReadyToProcessReserver(reserver_t *out_reserver)
+/** Render thread: takes the oldest Ready buffer. */
+internal_f bool
+RenderMailBoxTakeReadyBuffer(reserver_t *out_reserver)
 {	
-	s32 ready_idx = -1;	
-	bool b_any_ready = false;
 	render_mailbox_t* mailbox = g_render_mailbox;
+	s32 oldest_idx = -1;
 	
-	for(u8 idx = 0; idx < RENDER_COMMAND_BUFFER_NUM; ++idx)
+	for(u32 idx = 0; idx < RENDER_COMMAND_BUFFER_NUM; ++idx)
 	{
-		bool b_has_data = mailbox->command_current[idx] > 0;
-		bool b_is_free = mailbox->free_buffer_flags[idx] == true;
-		
-		b_any_ready =  b_has_data && b_is_free;
-		if(b_any_ready)
-		{
-			ready_idx = idx;
-			break;
-		}
-	}
-	
-	
-	out_reserver->id = ready_idx;
-	
-	return ready_idx != -1;		
-}
-
-/* 
- * Called by the engine thread to check if it can continue the next frame, since the Render Thread can be still 
- * processing the last render frame.
- */
-global_f bool
-RenderMailBoxCheckIfBuffersFull(reserver_t *current)
-{
-	bool b_full = true;
-	render_mailbox_t* mailbox = g_render_mailbox;
-	
-	for(u8 idx = 0; idx < RENDER_COMMAND_BUFFER_NUM; ++idx)
-	{
-		if(idx == current->id)
+		if(PlatformAtomicLoad(&mailbox->buffer_state[idx]) != MailboxBufferState_Ready)
 		{
 			continue;
 		}
 		
-		bool b_free = RenderMailBoxIsBufferFree(idx);
-		if(b_free)
+		if(oldest_idx < 0 || 
+		   (s32)(mailbox->buffer_sequence[idx] - mailbox->buffer_sequence[oldest_idx]) < 0)
 		{
-			return false;	
+			oldest_idx = (s32)idx;
 		}
 	}
 	
+	out_reserver->id = -1;
+	if(oldest_idx < 0)
+	{
+		return false;
+	}
 	
+	// Only the render thread moves Ready -> Processing, so this cannot fail, but we keep the state machine explicit.
+	s32 previous = PlatformAtomicCompareExchange(&mailbox->buffer_state[oldest_idx], MailboxBufferState_Processing, MailboxBufferState_Ready);
+	if(previous != MailboxBufferState_Ready)
+	{
+		return false;
+	}
+	
+	out_reserver->id = oldest_idx;
 	return true;
 }
 
-global_f void
+/** Render thread: clears the buffer and gives it back to the engine thread. */
+internal_f void
 RenderMailBoxFreeReserver(reserver_t *reserver)
 {
-	if(reserver->id == -1)
+	if(reserver->id < 0)
 	{
 		return;
 	}
 	
 	render_mailbox_t *mailbox =  g_render_mailbox;
-	u32 idx_to_free = reserver->id;
+	u32 idx = (u32)reserver->id;
 	
-	mailbox->command_current[idx_to_free] = 0;
-	mailbox->free_buffer_flags[idx_to_free] = 1;
-	reset_arena(&mailbox->buffer_memory[idx_to_free]);
+	// Everything is cleared BEFORE the buffer becomes Free, otherwise the engine could start writing
+	// into an arena we are about to reset.
+	mailbox->command_current[idx] = 0;
+	reset_arena(&mailbox->buffer_memory[idx]);
+	PlatformAtomicExchange(&mailbox->buffer_state[idx], MailboxBufferState_Free);
 	
-	PlatformMemoryBarrier();
 	reserver->id = -1;
 }
 
+/** Render thread: runs every Ready buffer, oldest first. */
 global_f void
 RenderMailBoxProcessCommands()
 {
 	reserver_t reserver;
-	if(!RenderMailBoxGetReadyToProcessReserver(&reserver))
+	while(RenderMailBoxTakeReadyBuffer(&reserver))
 	{
-		return;
-	}
-	
-	printf("Render Thread: Processing %i \n", reserver.id);
+		u32 idx = (u32)reserver.id;
+		render_mailbox_t *mailbox = g_render_mailbox;		
+		render_command_t *command_buffer = mailbox->command_buffer[idx];
+		u32 commands_num = mailbox->command_current[idx];
 		
-	u32 idx = reserver.id;
-	render_mailbox_t *mailbox = g_render_mailbox;		
-	render_command_t *command_buffer = mailbox->command_buffer[idx];
-	u32 *commands_num = &mailbox->command_current[idx];
-	
-	for(u32 command_idx = 0; command_idx < *commands_num; ++command_idx)
-	{
-		render_command_t command = command_buffer[command_idx];
-		command.command(command.user_data);
+		for(u32 command_idx = 0; command_idx < commands_num; ++command_idx)
+		{
+			render_command_t command = command_buffer[command_idx];
+			command.command(command.user_data);
+		}
+		
+		RenderMailBoxFreeReserver(&reserver);
 	}
-	
-
-	RenderMailBoxFreeReserver(&reserver);
 }

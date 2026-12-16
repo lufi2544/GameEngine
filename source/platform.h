@@ -8,17 +8,26 @@
 #endif // WINDOWS
 
 
+/** Called once at startup, before any other Platform* function. */
+global_f void
+PlatformInit();
+
 global_f void
 PlatformUpdate();
 
 
-/** Time since the system starterd. */
+/** High resolution time in milliseconds since an arbitrary point. Only differences are meaningful. */
 global_f f64
 PlatformNow();
 
 
+/** Sleeps the thread for roughly that time. Can overshoot ~1ms, use PlatformWaitUntil for precise waits. */
 global_f void
 PlatformSleep(f64 sleep_for_ms);
+
+/** Precise wait until PlatformNow() >= target_ms: sleeps most of the time and spins the last bit. */
+global_f void
+PlatformWaitUntil(f64 target_ms);
 
 ///////
 /// Platform Event signal
@@ -38,3 +47,26 @@ PlatformEventSignal(platform_event_t *event);
 
 global_f void
 PlatformMemoryBarrier();
+
+///////
+/// Atomics. All of them are full memory barriers: writes done before them are visible to the
+/// other thread before the atomic value itself.
+
+/** Returns the new value. */
+global_f s32
+PlatformAtomicIncrement(volatile s32 *value);
+
+/** Returns the new value. */
+global_f s32
+PlatformAtomicDecrement(volatile s32 *value);
+
+/** Writes new_value and returns the previous one. */
+global_f s32
+PlatformAtomicExchange(volatile s32 *target, s32 new_value);
+
+/** Writes new_value only if *target == expected. Returns the previous value (== expected on success). */
+global_f s32
+PlatformAtomicCompareExchange(volatile s32 *target, s32 new_value, s32 expected);
+
+global_f s32
+PlatformAtomicLoad(volatile s32 *value);

@@ -15,6 +15,15 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
 			
 		}break;
 		
+		case WM_SIZE:
+		{
+			// Minimized reports 0x0, we keep the last size so the renderer does not resize to nothing.
+			if(wparam != SIZE_MINIMIZED && g_engine)
+			{
+				WindowSetClientSize(&g_engine->main_window, LOWORD(lparam), HIWORD(lparam));
+			}
+		}break;
+		
 		case WM_PAINT:
 		{
 			
@@ -42,7 +51,9 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
 
 window_t CreateAWindow(u32 x, u32 y, u32 h, u32 w)
 {
-	window_t result;
+	window_t result = {};
+	result.x = x;
+	result.y = y;
 	
 	// Window class registration.
 	HINSTANCE Instance = GetModuleHandle(0);
@@ -95,6 +106,12 @@ window_t CreateAWindow(u32 x, u32 y, u32 h, u32 w)
 	
 	ShowWindow(window_handle, nCmdShow);
 	UpdateWindow(window_handle);
+	
+	// WM_SIZE already fired during creation, but it wrote into g_engine->main_window, which is about
+	// to be overwritten with this result. So we read the client size here too.
+	RECT client_rect;
+	GetClientRect(window_handle, &client_rect);
+	WindowSetClientSize(&result, (u32)(client_rect.right - client_rect.left), (u32)(client_rect.bottom - client_rect.top));
 	
 	return result;
 }

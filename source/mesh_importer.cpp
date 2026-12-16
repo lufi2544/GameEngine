@@ -615,7 +615,7 @@ CreateMeshFromFile(engine_shared_data_t *engine_data, arena_t *memory, vec3_t _p
 
 	
 	printf("Mesh with : %i verteces. \n", result.vertex_num);
-	engine_data->mesh_import_data.pending_importing_meshes++;
+	PlatformAtomicIncrement(&engine_data->mesh_import_data.pending_importing_meshes);
 	return result;
 }
 
@@ -639,12 +639,13 @@ MeshAddTexture(engine_shared_data_t *shared_data, mesh_importer_data_t *_mesh, s
 internal_f void
 MeshImporterTryFreeGeometryMemory(engine_shared_data_t *engine_data)
 {
-	if((engine_data->mesh_import_data.pending_importing_meshes <= 0) && (engine_data->mesh_import_data.last_frame_importing_meshes > 0))
+	s32 pending = PlatformAtomicLoad(&engine_data->mesh_import_data.pending_importing_meshes);
+	if((pending <= 0) && (engine_data->mesh_import_data.last_frame_importing_meshes > 0))
 	{
 		arena_t *geometry_memory = EngineRequestMemory(enum_memory_sandbox_geometry);
 		reset_arena(geometry_memory);		
 	}
 	
-	engine_data->mesh_import_data.last_frame_importing_meshes = engine_data->mesh_import_data.pending_importing_meshes;
+	engine_data->mesh_import_data.last_frame_importing_meshes = pending;
 }
 

@@ -1,8 +1,6 @@
 
 #include "mesh.cpp"
 
-
-
 global_f void
 EngineInitFramePipeline(engine_t *engine)
 {
@@ -13,19 +11,10 @@ EngineInitFramePipeline(engine_t *engine)
 	engine->frame_pipeline->render_event = PlatformEventCreate(&g_memory.permanent);
 	
 	g_render_mailbox = (render_mailbox_t*)push_size(&g_memory.permanent, sizeof(render_mailbox_t));
-	g_render_mailbox->command_max = MAX_RENDER_COMMANDS_PER_FRAME;
-	g_render_mailbox->command_current[0] = 0;	
-	g_render_mailbox->command_current[1] = 0;	
-	g_render_mailbox->free_buffer_flags[0] = 1;
-	g_render_mailbox->free_buffer_flags[1] = 1;
-	g_render_mailbox->command_buffer[0] = (render_command_t*)push_size(&g_memory.permanent, sizeof(render_command_t) * MAX_RENDER_COMMANDS_PER_FRAME);
-	g_render_mailbox->command_buffer[1] = (render_command_t*)push_size(&g_memory.permanent, sizeof(render_command_t) * MAX_RENDER_COMMANDS_PER_FRAME);
-	
-	g_render_mailbox->buffer_memory[0] = push_arena(&g_memory.permanent, MAX_RENDER_COMMANDS_PER_FRAME * RENDER_COMMAND_ARGS_MAX_SIZE);
-	g_render_mailbox->buffer_memory[1] = push_arena(&g_memory.permanent, MAX_RENDER_COMMANDS_PER_FRAME * RENDER_COMMAND_ARGS_MAX_SIZE);
-	
+	RenderMailBoxInit(g_render_mailbox, &g_memory.permanent);
 	
 	g_engine_reserver = (reserver_t*)push_size(&g_memory.permanent, sizeof(reserver_t));
+	g_engine_reserver->id = -1;
 	
 	
 	engine->main_window = CreateAWindow(200, 200, 1080, 1920);
@@ -45,6 +34,7 @@ EngineInitSharedData(engine_t *engine)
 internal_f void 
 EngineInitCore(engine_t *engine)
 {
+	PlatformInit();
 	EngineInitSharedData(engine);
 	EngineInitFramePipeline(engine);
 	EngineMemoryInit(&engine->shared_data.memory->permanent);
@@ -75,14 +65,18 @@ EngineInit(engine_t *engine)
 	// Mesh array init
 
 	ActorManagerInit(&engine->managers.actor_manager);
+	
+	// The application can already send render commands on init (mesh imports), they go in their own
+	// buffer that the render thread processes before the first frame.
+	RenderMailBoxAsignReserver(g_engine_reserver);
 	ApplicationInit(&engine->shared_data);
+	RenderMailBoxReturnReserver(g_engine_reserver);
 }
 
 global_f void
-EngineUpdate(engine_t *engine, f32 dt)
+EngineUpdate(engine_t *engine, f32 dt_seconds)
 {
-	
-	ApplicationUpdate(&engine->shared_data, (f32)(dt / 1000.0f) );
+	ApplicationUpdate(&engine->shared_data, dt_seconds);
 }
 
 global_f void 
@@ -112,42 +106,49 @@ RenderThreadLoop(void* data)
 {
 	
 	arena_t* renderer_memory = RendererGetMemory();
-	g_scene = (scene_t*)push_size(renderer_memory, sizeof(frame_pipeline_t));
+	g_scene = (scene_t*)push_size(renderer_memory, sizeof(scene_t));
 	g_scene->scene_proxies = (scene_proxy_t*)push_size(renderer_memory, sizeof(scene_proxy_t) * MAX_ACTORS);
 	g_scene->current_scene_proxies = 0;
 	g_scene->max_scene_proxies = MAX_ACTORS;
 	
 	
-	// The renderer will read from the render_mailbox 	
-	while(g_engine->is_running)
-	{				
-		MeshImporterTryFreeGeometryMemory(&g_engine->shared_data);
+	/* One render frame per engine frame. The render thread sleeps on render_event until the engine
+	 * hands it a frame, so it does not spin. When it is done it signals engine_event.
+	 * While the render thread draws frame N the engine thread is already updating frame N+1. */
+	while(true)
+	{
+		PlatformEventWait(g_engine->frame_pipeline->render_event);
+		if(!g_engine->is_running)
+		{
+			break;
+		}
+		
 		RenderMailBoxProcessCommands();
-		
-		//PlatformEventWait(g_engine->frame_pipeline->render_event);		
-		PlatformMemoryBarrier();				
-		
-		frame_data_t *read = &g_engine->frame_pipeline->buffers[g_engine->frame_pipeline->render_index];
-		//printf("RenderFrame %i \n", read->frame_number);
 		
 		EngineRender(g_engine);
 		
 		++render_frame;
-		
 		g_engine->frame_pipeline->render_index ^= 1;
-		
 		
 		PlatformEventSignal(g_engine->frame_pipeline->engine_event);		
 	}
 }
 
+/** Engine thread: hands the frame to the render thread, keeping it at most one frame behind. */
 global_f void
 SyncWithRenderThread(frame_pipeline_t *pipeline)
 {	
-	PlatformMemoryBarrier();	
+	// Wait until the render thread has finished the previous frame (none on the first frame).
+	local bool b_frame_in_flight = false;
+	if(b_frame_in_flight)
+	{
+		PlatformEventWait(pipeline->engine_event);
+	}
+	
 	pipeline->game_index ^= 1;
 	
 	PlatformEventSignal(pipeline->render_event);
+	b_frame_in_flight = true;
 }
 
 global_f void
@@ -158,39 +159,26 @@ CreateRenderThread(engine_shared_data_t *shared_data, mythread_t *render_thread,
 	start_thread(render_thread, &engine->shared_data.memory->threads, render_thread_name, RenderThreadLoop, 0);
 }
 
-global_f u32
-EngineRunLoop(engine_t *engine, f32 dt, f32 target_fps, f32 target_ms_frame)
+/** One engine frame: input + update, then the frame is handed to the render thread. */
+global_f void
+EngineRunLoop(engine_t *engine, f32 dt_seconds)
 {					
+	// The engine thread owns the geometry arena, so the reset happens here and never while the
+	// render thread could still read a mesh being imported.
+	MeshImporterTryFreeGeometryMemory(&engine->shared_data);
+	
 	RenderMailBoxAsignReserver(g_engine_reserver);
 	
 	frame_data_t* write = &engine->frame_pipeline->buffers[engine->frame_pipeline->game_index];
 	write->frame_number = ++engine_frame;
 	
-	//printf("Engine frame %i \n", write->frame_number);
-	
-	f64 frame_begin = PlatformNow();		
 	PlatformUpdate();
 	
 	EngineInput();
-	EngineUpdate(engine, dt);
-	
-	f64 frame_end = PlatformNow();
-	
-	f64 frame_time = frame_end - frame_begin;
-	if(frame_time < target_ms_frame)
-	{
-		PlatformSleep(target_ms_frame - frame_time);
-		frame_end = PlatformNow();
-	}
-	
-	dt = frame_end - frame_begin;
-	
-//	printf("Engine Thread: Free %i \n", g_engine_reserver->id);
+	EngineUpdate(engine, dt_seconds);
 	
 	RenderMailBoxReturnReserver(g_engine_reserver);
-	SyncWithRenderThread(engine->frame_pipeline);		
-	
-	return 0;
+	SyncWithRenderThread(engine->frame_pipeline);
 }
 
 
@@ -203,19 +191,33 @@ EngineRun(engine_t *engine)
 	CreateRenderThread(&engine->shared_data, &render_thread, engine);
 	
 	
-	f32 dt = 33.33f;
-	f32 target_fps = MAX_FPS;
-	f32 target_ms_frame = (f32)(1 / target_fps) * 1000.0f;
+	f64 target_ms_frame = 1000.0 / (f64)MAX_FPS;
+	f32 dt_seconds = (f32)(target_ms_frame / 1000.0);
 	
-	// first time loop run to activate the engine thread without the need to wait for the engine platform event.
-	EngineRunLoop(engine, dt, target_fps, target_ms_frame);
+	// dt is measured begin to begin, so it includes the wait. It is clamped so a breakpoint or a
+	// window drag (Windows stops the message loop) does not make the game jump a huge step.
+	f32 max_dt_seconds = 0.1f;
 	
+	f64 frame_begin = PlatformNow();
 	while(engine->is_running)
 	{
-		EngineRunLoop(engine, dt, target_fps, target_ms_frame);
+		EngineRunLoop(engine, dt_seconds);
+		
+		PlatformWaitUntil(frame_begin + target_ms_frame);
+		
+		f64 frame_end = PlatformNow();
+		dt_seconds = (f32)((frame_end - frame_begin) / 1000.0);
+		if(dt_seconds > max_dt_seconds)
+		{
+			dt_seconds = max_dt_seconds;
+		}
+		frame_begin = frame_end;
 	}
 				
 	EngineShutDown(engine);	
+	
+	// is_running is false now: wake the render thread in case it is waiting, so it can exit and be joined.
+	PlatformEventSignal(engine->frame_pipeline->render_event);
 	
 	// TODO scope the render thread somewhere else.
 	end_thread(&render_thread, true);

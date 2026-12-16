@@ -6,8 +6,8 @@ struct mesh_t;
 // TODO Find a better place for this.
 struct mesh_import_data_t
 {
-	u32 pending_importing_meshes;
-	u32 last_frame_importing_meshes;
+	volatile s32 pending_importing_meshes; // ++ engine thread, -- render thread: atomics only
+	s32 last_frame_importing_meshes;      // engine thread only
 };
 
 struct engine_shared_data_t

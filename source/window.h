@@ -18,9 +18,29 @@ struct window_t
 #endif // _LINUX
 	u32 x;
 	u32 y;
-	u32 width;
+	u32 width;  // whole window, borders included
 	u32 height;	
+	
+	// Drawable area (window minus title bar and borders), packed as (width << 16) | height in ONE atomic
+	// so a reader never sees a new width with an old height. Written by the window events (engine thread),
+	// read by the renderer (render thread). Use the Window*ClientSize functions.
+	volatile s32 client_size_packed;
 };
+
+global_f void
+WindowSetClientSize(window_t *window, u32 width, u32 height)
+{
+	s32 packed = (s32)(((width & 0xFFFF) << 16) | (height & 0xFFFF));
+	PlatformAtomicExchange(&window->client_size_packed, packed);
+}
+
+global_f void
+WindowGetClientSize(window_t *window, u32 *out_width, u32 *out_height)
+{
+	u32 packed = (u32)PlatformAtomicLoad(&window->client_size_packed);
+	*out_width = packed >> 16;
+	*out_height = packed & 0xFFFF;
+}
 
 
 global_f window_t

@@ -57,8 +57,10 @@ FINAL: having the map in isometric view, and being able to move the mock charact
 
 //////////////////////////
 - Render thread:
-	- Take a look at the implementation of the mailbox and see if it can be improved.
-	- Create the one frame delay between render thread and game thread.
+	- [DONE 0.1] Take a look at the implementation of the mailbox and see if it can be improved. (atomic buffer state machine)
+	- [DONE 0.1] Create the one frame delay between render thread and game thread. (render_event / engine_event)
+	- Camera and scene proxies are still read by the render thread while the engine updates the next frame (use frame_data_t buffers).
+	- Skip rendering while the window is minimized.
 
 - Create the Texture Manager.
 - Create handle for objects to not carry ptrs?

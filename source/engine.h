@@ -27,7 +27,7 @@ struct managers_t
 struct engine_t
 {		
 	window_t main_window;
-	bool is_running;
+	volatile bool is_running; // written by the engine thread, read by the render thread
 	engine_shared_data_t shared_data;
 		
 	frame_pipeline_t *frame_pipeline;

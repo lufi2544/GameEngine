@@ -60,6 +60,10 @@ struct renderer_t
 	
 	ID3D11Texture2D *depth_buffer;
 	ID3D11DepthStencilView *depth_view;
+	
+	// Size of the swap chain back buffer (= window client area). Only the render thread touches it after init.
+	u32 backbuffer_width;
+	u32 backbuffer_height;
 	ID3D11DepthStencilState* ds_wireframe_overlay;
 	
 	// mvp -> model/view/projection
@@ -110,19 +114,114 @@ struct renderer_init_params
 	u32 height;
 };
 
+/** Creates the views that depend on the back buffer size: render target view of the back buffer + depth buffer. */
+internal_f bool
+RendererCreateSizeDependentResources(renderer_t *renderer, u32 width, u32 height)
+{
+	// Get the memory for the entire screen.
+	ID3D11Texture2D* backbuffer = 0;
+	HRESULT hr = renderer->swap_chain->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&backbuffer);
+	if(FAILED(hr))
+	{
+		return false;
+	}
+	
+	// create a render view target for this memory, so we can modify it.
+	hr = renderer->device->CreateRenderTargetView(backbuffer, 0, &renderer->target_view);
+	
+	// Decrease the memory reference count, the view keeps its own reference.
+	backbuffer->Release();
+	if(FAILED(hr))
+	{
+		return false;
+	}
+	
+	// The depth buffer has to match the back buffer size.
+	D3D11_TEXTURE2D_DESC depth_desc = { };
+	depth_desc.Width = width;
+	depth_desc.Height = height;
+	depth_desc.MipLevels = 1;
+	depth_desc.ArraySize = 1;
+	depth_desc.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
+	depth_desc.SampleDesc.Count = 1;
+	depth_desc.BindFlags = D3D11_BIND_DEPTH_STENCIL;
+	
+	hr = renderer->device->CreateTexture2D(&depth_desc, 0, &renderer->depth_buffer);
+	if(FAILED(hr))
+	{
+		return false;
+	}
+	
+	hr = renderer->device->CreateDepthStencilView(renderer->depth_buffer, 0, &renderer->depth_view);
+	if(FAILED(hr))
+	{
+		return false;
+	}
+	
+	renderer->backbuffer_width = width;
+	renderer->backbuffer_height = height;
+	
+	return true;
+}
+
+internal_f void
+RendererReleaseSizeDependentResources(renderer_t *renderer)
+{
+	// Nothing can stay bound to the back buffer when the swap chain resizes it.
+	renderer->context->OMSetRenderTargets(0, 0, 0);
+	
+	if(renderer->target_view)  { renderer->target_view->Release();  renderer->target_view = 0; }
+	if(renderer->depth_view)   { renderer->depth_view->Release();   renderer->depth_view = 0; }
+	if(renderer->depth_buffer) { renderer->depth_buffer->Release(); renderer->depth_buffer = 0; }
+}
+
+/** Render thread: rebuilds the back buffer for a new window client size. */
+internal_f void
+RendererResize(renderer_t *renderer, u32 width, u32 height)
+{
+	// Minimized windows report 0x0, there is nothing to draw into, keep the old buffers.
+	if(width == 0 || height == 0)
+	{
+		return;
+	}
+	
+	if(width == renderer->backbuffer_width && height == renderer->backbuffer_height)
+	{
+		return;
+	}
+	
+	RendererReleaseSizeDependentResources(renderer);
+	
+	// 0 buffers + UNKNOWN format = keep the ones the swap chain was created with.
+	HRESULT hr = renderer->swap_chain->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, 0);
+	if(FAILED(hr))
+	{
+		MAYORANA_LOG("RendererResize: ResizeBuffers failed (0x%08lx)", (unsigned long)hr);
+		return;
+	}
+	
+	if(!RendererCreateSizeDependentResources(renderer, width, height))
+	{
+		MAYORANA_LOG("RendererResize: could not recreate the back buffer views");
+	}
+}
+
 internal_f
 bool RenderInitWindows(renderer_t *_renderer, renderer_init_params _params)
 {
+	/* Flip model swap chain (the modern one, Windows 10+): 2 buffers, while the GPU shows one we draw
+	 * into the other. The compositor uses our buffer directly instead of copying it, which is
+	 * faster and gives less latency. The old DISCARD (blit) model is deprecated. */
 	DXGI_SWAP_CHAIN_DESC swap_chain_description = {};
-	swap_chain_description.BufferCount = 1;
+	swap_chain_description.BufferCount = 2;
 	swap_chain_description.BufferDesc.Width = _params.width;
 	swap_chain_description.BufferDesc.Height = _params.height;
 	swap_chain_description.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;	
 	swap_chain_description.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
 	swap_chain_description.OutputWindow = _params.window_handle;
-	swap_chain_description.SampleDesc.Count = 1;
+	swap_chain_description.SampleDesc.Count = 1; // flip model does not allow MSAA back buffers
 	swap_chain_description.Windowed = 1;
-	swap_chain_description.SwapEffect = DXGI_SWAP_EFFECT_DISCARD;
+	swap_chain_description.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
 	
 	
 	HRESULT hr = D3D11CreateDeviceAndSwapChain(
@@ -182,44 +281,11 @@ bool RenderInitWindows(renderer_t *_renderer, renderer_init_params _params)
 	}
 	
 	
-	// Target view
-	
-	
-	// Get the memory for the entire screen.
-	ID3D11Texture2D* backbuffer = 0;
-	_renderer->swap_chain->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&backbuffer);	
-	
-	// create a render view target for this memory, so we can modify it.
-	_renderer->device->CreateRenderTargetView(backbuffer, 0, &_renderer->target_view);
-	
-	// Decrease the memory reference count 
-	backbuffer->Release();
-	
-	
-	D3D11_TEXTURE2D_DESC depth_desc = { };
-	depth_desc.Width = _params.width;
-	depth_desc.Height = _params.height;
-	depth_desc.MipLevels = 1;
-	depth_desc.ArraySize = 1;
-	depth_desc.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
-	depth_desc.SampleDesc.Count = 1;
-	depth_desc.BindFlags = D3D11_BIND_DEPTH_STENCIL;
-	
-	_renderer->device->CreateTexture2D(&depth_desc, 0, &_renderer->depth_buffer);
-	_renderer->device->CreateDepthStencilView(_renderer->depth_buffer, 0, &_renderer->depth_view);
-	
-	// Bind target view + depgh stencil view(DSV) to the Output Merger(final pixels buffer)
-	// target view -> back buffer | depth_view -> depth_buffer
-	_renderer->context->OMSetRenderTargets(1, &_renderer->target_view, _renderer->depth_view);
-	
-	// Viewport // TODO: resizing?
-	D3D11_VIEWPORT vp = { };
-	vp.Width =(FLOAT)_params.width;
-	vp.Height =(FLOAT)_params.height;
-	vp.MinDepth = 0.0f;
-	vp.MaxDepth = 1.0f;
-	
-	_renderer->context->RSSetViewports(1, &vp);
+	// Back buffer render target + depth buffer. They are bound every frame in BeginFrame.
+	if(!RendererCreateSizeDependentResources(_renderer, _params.width, _params.height))
+	{
+		return false;
+	}
 	
 	// Model-View-Projection
 	D3D11_BUFFER_DESC constant_buffer_desc = {};
@@ -344,8 +410,9 @@ RendererInitInternal(arena_t *render_arena)
 {
 	renderer_init_params params;
 	params.window_handle = g_engine->main_window.handle;
-	params.width = g_engine->main_window.width;
-	params.height = g_engine->main_window.height;
+	// The swap chain covers the client area (window minus title bar and borders), not the whole window,
+	// otherwise Windows stretches the image to fit and pixels get blurry.
+	WindowGetClientSize(&g_engine->main_window, &params.width, &params.height);
 	
 	g_renderer.memory = render_arena;
 		
@@ -609,7 +676,7 @@ RendererComputeImportedMesh(mesh_importer_data_t *importer_data, mesh_component_
 		LIST_ADD(g_renderer.memory, g_renderer.gpu_meshes, gpu_mesh, gpu_mesh_t);	
 			
 		args->mesh_component->scene_proxy = gpu_mesh.scene_proxy;
-		g_engine->shared_data.mesh_import_data.pending_importing_meshes--;
+		PlatformAtomicDecrement(&g_engine->shared_data.mesh_import_data.pending_importing_meshes);
 		
 		args->set_callback(args->mesh_component);
 	};
@@ -702,6 +769,17 @@ RenderGPUMesh(renderer_t *renderer, gpu_mesh_t* mesh, transform_t *transform, ma
 internal_f void
 BeginFrame(renderer_t *_renderer)
 {	
+	// With the flip model Present() unbinds the back buffer, so the render target and the viewport
+	// are bound again at the start of every frame.
+	_renderer->context->OMSetRenderTargets(1, &_renderer->target_view, _renderer->depth_view);
+	
+	D3D11_VIEWPORT vp = { };
+	vp.Width = (FLOAT)_renderer->backbuffer_width;
+	vp.Height = (FLOAT)_renderer->backbuffer_height;
+	vp.MinDepth = 0.0f;
+	vp.MaxDepth = 1.0f;
+	_renderer->context->RSSetViewports(1, &vp);
+	
 	float clear_color[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
 	_renderer->context->ClearRenderTargetView(_renderer->target_view, clear_color);
 	
@@ -783,8 +861,7 @@ RenderMeshes(renderer_t *renderer)
                  g_engine_camera->target,
                  g_engine_camera->up);
 	
-	//TODO: get from the main window
-    f32 aspect = (f32)g_engine->main_window.width / (f32)g_engine->main_window.height;
+    f32 aspect = (f32)renderer->backbuffer_width / (f32)renderer->backbuffer_height;
 	
 	
 	// Camera Zoom
@@ -832,6 +909,11 @@ RenderMeshes(renderer_t *renderer)
 global_f void
 RendererUpdate(engine_shared_data_t *engine_data)
 {
+	// Does nothing unless the window client size changed.
+	u32 client_width, client_height;
+	WindowGetClientSize(&g_engine->main_window, &client_width, &client_height);
+	RendererResize(&g_renderer, client_width, client_height);
+	
 	BeginFrame(&g_renderer);
 	
 	RenderMeshes(&g_renderer);
