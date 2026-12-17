@@ -1,0 +1,885 @@
+/* date = December 17th 2026 */
+
+// Styles a box gets when nobody pushed anything (the bottom of every stack, set at UIBeginFrame).
+#define UI_DEFAULT_TEXT_PADDING     6.0f
+#define UI_DEFAULT_BACKGROUND_COLOR UI_COLOR(37, 37, 44, 255)
+#define UI_DEFAULT_TEXT_COLOR       UI_COLOR(220, 220, 220, 255)
+#define UI_DEFAULT_BORDER_COLOR     UI_COLOR(70, 70, 82, 255)
+#define UI_HOT_BRIGHTEN             18  // added to each channel of a hot background (DrawHotEffects)
+#define UI_ACTIVE_BRIGHTEN          36  // ... of an active one
+
+/////////////////////
+//// Stacks
+// The same three lines for every style: a macro instead of nine copies. The bottom entry (the default) is never popped.
+
+#define UI_STACK_PUSH(ui, name, value)                                                      \
+	if((ui)->stacks.name##_count < UI_STACK_MAX)                                            \
+	{                                                                                       \
+		(ui)->stacks.name[(ui)->stacks.name##_count++] = (value);                           \
+	}                                                                                       \
+	else                                                                                    \
+	{                                                                                       \
+		MAYORANA_LOG("UI: the " #name " stack is full (%u), push ignored", UI_STACK_MAX);   \
+	}
+
+#define UI_STACK_POP(ui, name)                                                              \
+	if((ui)->stacks.name##_count > 1)                                                       \
+	{                                                                                       \
+		--(ui)->stacks.name##_count;                                                        \
+	}                                                                                       \
+	else                                                                                    \
+	{                                                                                       \
+		MAYORANA_LOG("UI: pop of " #name " without a push, ignored");                       \
+	}
+
+#define UI_STACK_TOP(ui, name) ((ui)->stacks.name[(ui)->stacks.name##_count - 1])
+
+#define UI_STACK_RESET(ui, name, value)                                                     \
+	(ui)->stacks.name[0] = (value);                                                         \
+	(ui)->stacks.name##_count = 1;
+
+global_f void
+UIPushParent(ui_state_t *ui, ui_box_t *box)
+{
+	UI_STACK_PUSH(ui, parent, box);
+}
+
+global_f void
+UIPopParent(ui_state_t *ui)
+{
+	UI_STACK_POP(ui, parent);
+}
+
+global_f void
+UIPushChildLayoutAxis(ui_state_t *ui, u32 axis)
+{
+	UI_STACK_PUSH(ui, child_layout_axis, axis);
+}
+
+global_f void
+UIPopChildLayoutAxis(ui_state_t *ui)
+{
+	UI_STACK_POP(ui, child_layout_axis);
+}
+
+global_f void
+UIPushPrefWidth(ui_state_t *ui, ui_size_t size)
+{
+	UI_STACK_PUSH(ui, pref_width, size);
+}
+
+global_f void
+UIPopPrefWidth(ui_state_t *ui)
+{
+	UI_STACK_POP(ui, pref_width);
+}
+
+global_f void
+UIPushPrefHeight(ui_state_t *ui, ui_size_t size)
+{
+	UI_STACK_PUSH(ui, pref_height, size);
+}
+
+global_f void
+UIPopPrefHeight(ui_state_t *ui)
+{
+	UI_STACK_POP(ui, pref_height);
+}
+
+global_f void
+UIPushFont(ui_state_t *ui, font_t *font)
+{
+	UI_STACK_PUSH(ui, font, font);
+}
+
+global_f void
+UIPopFont(ui_state_t *ui)
+{
+	UI_STACK_POP(ui, font);
+}
+
+global_f void
+UIPushTextPadding(ui_state_t *ui, f32 padding)
+{
+	UI_STACK_PUSH(ui, text_padding, padding);
+}
+
+global_f void
+UIPopTextPadding(ui_state_t *ui)
+{
+	UI_STACK_POP(ui, text_padding);
+}
+
+global_f void
+UIPushBackgroundColor(ui_state_t *ui, ui_color_t color)
+{
+	UI_STACK_PUSH(ui, background_color, color);
+}
+
+global_f void
+UIPopBackgroundColor(ui_state_t *ui)
+{
+	UI_STACK_POP(ui, background_color);
+}
+
+global_f void
+UIPushTextColor(ui_state_t *ui, ui_color_t color)
+{
+	UI_STACK_PUSH(ui, text_color, color);
+}
+
+global_f void
+UIPopTextColor(ui_state_t *ui)
+{
+	UI_STACK_POP(ui, text_color);
+}
+
+global_f void
+UIPushBorderColor(ui_state_t *ui, ui_color_t color)
+{
+	UI_STACK_PUSH(ui, border_color, color);
+}
+
+global_f void
+UIPopBorderColor(ui_state_t *ui)
+{
+	UI_STACK_POP(ui, border_color);
+}
+/////////////////////
+//// Sizes
+
+global_f ui_size_t
+UIPixels(f32 pixels, f32 strictness)
+{
+	ui_size_t size = { UISize_Pixels, pixels, strictness };
+	return size;
+}
+
+global_f ui_size_t
+UITextContent(f32 strictness)
+{
+	ui_size_t size = { UISize_TextContent, 0.0f, strictness };
+	return size;
+}
+
+global_f ui_size_t
+UIParentPct(f32 pct, f32 strictness)
+{
+	ui_size_t size = { UISize_ParentPct, pct, strictness };
+	return size;
+}
+
+global_f ui_size_t
+UIChildrenSum(f32 strictness)
+{
+	ui_size_t size = { UISize_ChildrenSum, 0.0f, strictness };
+	return size;
+}
+
+/////////////////////
+//// Helpers
+
+internal_f b32
+UIRectContains(ui_rect_t rect, f32 x, f32 y)
+{
+	return (x >= rect.x0) && (x < rect.x1) && (y >= rect.y0) && (y < rect.y1);
+}
+
+internal_f ui_rect_t
+UIRectIntersect(ui_rect_t a, ui_rect_t b)
+{
+	ui_rect_t result;
+	result.x0 = (a.x0 > b.x0) ? a.x0 : b.x0;
+	result.y0 = (a.y0 > b.y0) ? a.y0 : b.y0;
+	result.x1 = (a.x1 < b.x1) ? a.x1 : b.x1;
+	result.y1 = (a.y1 < b.y1) ? a.y1 : b.y1;
+	return result;
+}
+
+internal_f b32
+UIRectIsEmpty(ui_rect_t rect)
+{
+	return (rect.x1 <= rect.x0) || (rect.y1 <= rect.y0);
+}
+
+internal_f ui_color_t
+UIColorBrighten(ui_color_t color, u32 amount)
+{
+	ui_color_t result = color & 0xFF000000; // alpha as it is
+	for(u32 channel = 0;
+		channel < 3;
+		++channel)
+	{
+		u32 value = ((color >> (channel * 8)) & 0xFF) + amount;
+		if(value > 255)
+		{
+			value = 255;
+		}
+		result |= value << (channel * 8);
+	}
+	return result;
+}
+
+internal_f u32
+UICStringLength(char *string)
+{
+	u32 length = 0;
+	while(string[length])
+	{
+		++length;
+	}
+	return length;
+}
+
+/** Index of the first "##" in the string, or its length if there is none: the part that is shown. */
+internal_f u32
+UIDisplayLength(char *string)
+{
+	u32 idx = 0;
+	while(string[idx])
+	{
+		if((string[idx] == '#') && (string[idx + 1] == '#'))
+		{
+			return idx;
+		}
+		++idx;
+	}
+	return idx;
+}
+
+global_f u64
+UIKeyFromString(u64 seed, char *string)
+{
+	if(string[0] == 0)
+	{
+		return 0; // keyless
+	}
+
+	// "###": only what follows counts, the shown part can change and the box stays the same.
+	char *hashed = string;
+	for(u32 idx = 0;
+		string[idx];
+		++idx)
+	{
+		if((string[idx] == '#') && (string[idx + 1] == '#') && (string[idx + 2] == '#'))
+		{
+			hashed = &string[idx + 3];
+			break;
+		}
+	}
+
+	// FNV-1a, 64 bits, started from the seed (the parent's key) so equal strings in different parents differ.
+	u64 hash = 14695981039346656037ull ^ seed;
+	for(u32 idx = 0;
+		hashed[idx];
+		++idx)
+	{
+		hash ^= (u8)hashed[idx];
+		hash *= 1099511628211ull;
+	}
+	return (hash != 0) ? hash : 1; // 0 means keyless
+}
+
+internal_f ui_box_t*
+UIFindBox(ui_state_t *ui, u64 key)
+{
+	ui_box_t *box = ui->table[key % UI_BOX_TABLE_SIZE];
+	while(box && (box->key != key))
+	{
+		box = box->hash_next;
+	}
+	return box;
+}
+
+internal_f void
+UIFreeBox(ui_state_t *ui, ui_box_t *box)
+{
+	box->b_in_use = false;
+	box->key = 0;
+	box->hash_next = ui->free_boxes;
+	ui->free_boxes = box;
+}
+
+internal_f ui_box_t*
+UIAllocateBox(ui_state_t *ui)
+{
+	ui_box_t *box = ui->free_boxes;
+	if(!box)
+	{
+		return 0;
+	}
+	ui->free_boxes = box->hash_next;
+	*box = {};
+	return box;
+}
+
+/////////////////////
+//// Init / frame
+
+global_f b32
+UIInit(ui_state_t *ui, arena_t *arena)
+{
+	*ui = {};
+	u64 boxes_size = sizeof(ui_box_t) * UI_MAX_BOXES;
+	u64 hits_size = sizeof(ui_hit_t) * UI_MAX_BOXES;
+	if((arena->used + boxes_size + hits_size + UI_FRAME_MEMORY) > arena->size)
+	{
+		MAYORANA_LOG("UIInit: the UI memory (%llu bytes) does not fit in the arena", boxes_size + hits_size + UI_FRAME_MEMORY);
+		return false;
+	}
+
+	ui->boxes = (ui_box_t*)push_size(arena, boxes_size);
+	ui->hits = (ui_hit_t*)push_size(arena, hits_size);
+	ui->frame_memory = push_arena(arena, UI_FRAME_MEMORY);
+
+	// Every box starts free, linked by hash_next.
+	for(u32 idx = UI_MAX_BOXES;
+		idx > 0;
+		--idx)
+	{
+		ui->boxes[idx - 1] = {};
+		UIFreeBox(ui, &ui->boxes[idx - 1]);
+	}
+	return true;
+}
+
+global_f void
+UIBeginFrame(ui_state_t *ui, ui_input_t *input, ui_draw_list_t *draw)
+{
+	++ui->frame_index;
+	ui->frame_memory.used = 0;
+	ui->b_out_of_boxes = false;
+	ui->input = *input;
+	ui->draw = draw;
+
+	// Keyless boxes lived one frame.
+	while(ui->frame_keyless)
+	{
+		ui_box_t *box = ui->frame_keyless;
+		ui->frame_keyless = box->hash_next;
+		UIFreeBox(ui, box);
+	}
+
+	// Keyed boxes the last frame did not declare are gone.
+	for(u32 bucket = 0;
+		bucket < UI_BOX_TABLE_SIZE;
+		++bucket)
+	{
+		ui_box_t **link = &ui->table[bucket];
+		while(*link)
+		{
+			ui_box_t *box = *link;
+			if(box->last_frame_touched < (ui->frame_index - 1))
+			{
+				*link = box->hash_next;
+				UIFreeBox(ui, box);
+			}
+			else
+			{
+				link = &box->hash_next;
+			}
+		}
+	}
+
+	// What is under the mouse NOW, on the last layout. The last hit in drawing order is the one on top.
+	ui->hot_key = 0;
+	ui->b_mouse_over_ui = false;
+	for(u32 idx = 0;
+		idx < ui->hit_count;
+		++idx)
+	{
+		ui_hit_t *hit = &ui->hits[idx];
+		if(UIRectContains(hit->rect, input->mouse_x, input->mouse_y))
+		{
+			ui->b_mouse_over_ui = true;
+			ui->hot_key = hit->b_clickable ? hit->key : 0;
+		}
+	}
+
+	// The active box is gone, or the release was missed (focus lost): nothing is active any more.
+	if(ui->active_key && (!UIFindBox(ui, ui->active_key) || (!input->b_left_down && !input->b_left_released)))
+	{
+		ui->active_key = 0;
+	}
+
+	UI_STACK_RESET(ui, child_layout_axis, UIAxis_X);
+	UI_STACK_RESET(ui, pref_width, UITextContent(1.0f));
+	UI_STACK_RESET(ui, pref_height, UITextContent(1.0f));
+	UI_STACK_RESET(ui, font, 0);
+	UI_STACK_RESET(ui, text_padding, UI_DEFAULT_TEXT_PADDING);
+	UI_STACK_RESET(ui, background_color, UI_DEFAULT_BACKGROUND_COLOR);
+	UI_STACK_RESET(ui, text_color, UI_DEFAULT_TEXT_COLOR);
+	UI_STACK_RESET(ui, border_color, UI_DEFAULT_BORDER_COLOR);
+
+	// The root: the whole window. Built with an empty parent stack, then it is the bottom of it.
+	ui->stacks.parent_count = 0;
+	ui->root = 0;
+	ui_box_t *root = UIBuildBox(ui, 0, "###ui_root");
+	root->pref_size[UIAxis_X] = UIPixels(input->window_width, 1.0f);
+	root->pref_size[UIAxis_Y] = UIPixels(input->window_height, 1.0f);
+	ui->root = root;
+	UI_STACK_RESET(ui, parent, root);
+}
+
+global_f b32
+UIWantsMouse(ui_state_t *ui)
+{
+	return ui->b_mouse_over_ui || (ui->active_key != 0);
+}
+
+/////////////////////
+//// Building
+
+global_f ui_box_t*
+UIBuildBox(ui_state_t *ui, u32 flags, char *string)
+{
+	ui_box_t *parent = (ui->stacks.parent_count > 0) ? UI_STACK_TOP(ui, parent) : 0;
+
+	// The seed: the nearest keyed ancestor, so the same string under different parents gives different boxes.
+	u64 seed = 0;
+	for(ui_box_t *ancestor = parent;
+		ancestor;
+		ancestor = ancestor->parent)
+	{
+		if(ancestor->key)
+		{
+			seed = ancestor->key;
+			break;
+		}
+	}
+
+	u64 key = UIKeyFromString(seed, string);
+	ui_box_t *box = 0;
+	if(key)
+	{
+		box = UIFindBox(ui, key);
+		if(box && (box->last_frame_touched == ui->frame_index))
+		{
+			// Two boxes with the same key in one frame: the second one gets none (it works, but cannot be hot).
+			MAYORANA_LOG("UI: the key of \"%s\" is used twice this frame (use ## to tell them apart)", string);
+			box = 0;
+			key = 0;
+		}
+	}
+
+	if(!box)
+	{
+		box = UIAllocateBox(ui);
+		if(!box)
+		{
+			// Out of boxes: a throwaway box outside the tree, so the caller still has something to write to.
+			if(!ui->b_out_of_boxes)
+			{
+				ui->b_out_of_boxes = true;
+				MAYORANA_LOG("UI: out of boxes (%u), the rest of this frame's UI is not shown", UI_MAX_BOXES);
+			}
+			static ui_box_t s_dummy;
+			s_dummy = {};
+			return &s_dummy;
+		}
+
+		box->key = key;
+		if(key)
+		{
+			box->b_in_use = true;
+			box->hash_next = ui->table[key % UI_BOX_TABLE_SIZE];
+			ui->table[key % UI_BOX_TABLE_SIZE] = box;
+		}
+		else
+		{
+			box->hash_next = ui->frame_keyless;
+			ui->frame_keyless = box;
+		}
+	}
+
+	// This frame's tree and request (size, rects and the cache links stay from the last frame).
+	box->last_frame_touched = ui->frame_index;
+	box->parent = parent;
+	box->first = 0;
+	box->last = 0;
+	box->next = 0;
+	box->prev = 0;
+	if(parent)
+	{
+		box->prev = parent->last;
+		if(parent->last)
+		{
+			parent->last->next = box;
+		}
+		else
+		{
+			parent->first = box;
+		}
+		parent->last = box;
+	}
+
+	box->flags = flags;
+	box->text = 0;
+	box->text_length = 0;
+	u32 length = UIDisplayLength(string);
+	if(length > 0)
+	{
+		if((ui->frame_memory.used + length) <= ui->frame_memory.size)
+		{
+			box->text = (char*)push_size(&ui->frame_memory, length);
+			bytes_copy(box->text, string, length);
+			box->text_length = length;
+		}
+		else
+		{
+			MAYORANA_LOG("UI: out of frame memory for text, \"%s\" is not shown", string);
+		}
+	}
+
+	box->pref_size[UIAxis_X] = UI_STACK_TOP(ui, pref_width);
+	box->pref_size[UIAxis_Y] = UI_STACK_TOP(ui, pref_height);
+	box->child_layout_axis = UI_STACK_TOP(ui, child_layout_axis);
+	box->fixed_position[UIAxis_X] = 0.0f;
+	box->fixed_position[UIAxis_Y] = 0.0f;
+	box->font = UI_STACK_TOP(ui, font);
+	box->text_padding = UI_STACK_TOP(ui, text_padding);
+	box->background_color = UI_STACK_TOP(ui, background_color);
+	box->text_color = UI_STACK_TOP(ui, text_color);
+	box->border_color = UI_STACK_TOP(ui, border_color);
+	return box;
+}
+
+global_f ui_signal_t
+UISignalFromBox(ui_state_t *ui, ui_box_t *box)
+{
+	ui_signal_t signal = {};
+	signal.box = box;
+	u64 key = box->key;
+	if(!key || !(box->flags & UIBoxFlag_Clickable))
+	{
+		return signal; // keyless or not clickable: no signals
+	}
+
+	ui_input_t *input = &ui->input;
+	signal.b_hovering = (ui->hot_key == key) && ((ui->active_key == 0) || (ui->active_key == key));
+
+	if(signal.b_hovering && input->b_left_pressed && ((ui->active_key == 0) || (ui->active_key == key)))
+	{
+		signal.b_pressed = true;
+		if(ui->active_key != key)
+		{
+			ui->active_key = key;
+			ui->press_x = input->mouse_x;
+			ui->press_y = input->mouse_y;
+		}
+	}
+
+	if(ui->active_key == key)
+	{
+		signal.drag_delta_x = input->mouse_x - ui->press_x;
+		signal.drag_delta_y = input->mouse_y - ui->press_y;
+		if(input->b_left_released)
+		{
+			// active_key is cleared at UIEndFrame: every signal of this box this frame says the same.
+			signal.b_released = true;
+			signal.b_clicked = (ui->hot_key == key);
+		}
+		else
+		{
+			signal.b_dragging = input->b_left_down;
+		}
+	}
+	return signal;
+}
+
+/////////////////////
+//// Layout (one axis at a time, in passes like RAD)
+
+internal_f void
+UILayoutIndependent(ui_box_t *box, u32 axis)
+{
+	ui_size_t size = box->pref_size[axis];
+	if(size.kind == UISize_Pixels)
+	{
+		box->size[axis] = size.value;
+	}
+	else if(size.kind == UISize_TextContent)
+	{
+		f32 text = 0.0f;
+		if(box->font)
+		{
+			text = (axis == UIAxis_X) ? FontTextWidth(box->font, box->text, box->text_length) : FontLineHeight(box->font);
+		}
+		box->size[axis] = (axis == UIAxis_X) ? (text + 2.0f * box->text_padding) : (text + box->text_padding);
+	}
+	else if(size.kind == UISize_None)
+	{
+		box->size[axis] = 0.0f;
+	}
+
+	for(ui_box_t *child = box->first;
+		child;
+		child = child->next)
+	{
+		UILayoutIndependent(child, axis);
+	}
+}
+
+internal_f void
+UILayoutUpwards(ui_box_t *box, u32 axis)
+{
+	if((box->pref_size[axis].kind == UISize_ParentPct) && box->parent)
+	{
+		box->size[axis] = box->parent->size[axis] * box->pref_size[axis].value;
+	}
+
+	for(ui_box_t *child = box->first;
+		child;
+		child = child->next)
+	{
+		UILayoutUpwards(child, axis);
+	}
+}
+
+internal_f b32
+UIBoxIsFloating(ui_box_t *box, u32 axis)
+{
+	u32 flag = (axis == UIAxis_X) ? UIBoxFlag_FloatingX : UIBoxFlag_FloatingY;
+	return (box->flags & flag) != 0;
+}
+
+internal_f void
+UILayoutDownwards(ui_box_t *box, u32 axis)
+{
+	for(ui_box_t *child = box->first;
+		child;
+		child = child->next)
+	{
+		UILayoutDownwards(child, axis);
+	}
+
+	if(box->pref_size[axis].kind == UISize_ChildrenSum)
+	{
+		f32 total = 0.0f;
+		for(ui_box_t *child = box->first;
+			child;
+			child = child->next)
+		{
+			if(UIBoxIsFloating(child, axis))
+			{
+				continue;
+			}
+			if(axis == box->child_layout_axis)
+			{
+				total += child->size[axis];
+			}
+			else if(child->size[axis] > total)
+			{
+				total = child->size[axis];
+			}
+		}
+		box->size[axis] = total;
+	}
+}
+
+/** Children that do not fit shrink, each by what its strictness lets go of. */
+internal_f void
+UILayoutSolveViolations(ui_box_t *box, u32 axis)
+{
+	f32 available = box->size[axis];
+	if(axis == box->child_layout_axis)
+	{
+		// Along the layout axis: the children together.
+		f32 total = 0.0f;
+		f32 total_allowed = 0.0f;
+		for(ui_box_t *child = box->first;
+			child;
+			child = child->next)
+		{
+			if(!UIBoxIsFloating(child, axis))
+			{
+				total += child->size[axis];
+				total_allowed += child->size[axis] * (1.0f - child->pref_size[axis].strictness);
+			}
+		}
+
+		f32 violation = total - available;
+		if((violation > 0.0f) && (total_allowed > 0.0f))
+		{
+			f32 share = (violation < total_allowed) ? (violation / total_allowed) : 1.0f;
+			for(ui_box_t *child = box->first;
+				child;
+				child = child->next)
+			{
+				if(!UIBoxIsFloating(child, axis))
+				{
+					child->size[axis] -= child->size[axis] * (1.0f - child->pref_size[axis].strictness) * share;
+				}
+			}
+		}
+	}
+	else
+	{
+		// Across it: each child on its own.
+		for(ui_box_t *child = box->first;
+			child;
+			child = child->next)
+		{
+			f32 violation = child->size[axis] - available;
+			f32 allowed = child->size[axis] * (1.0f - child->pref_size[axis].strictness);
+			if(!UIBoxIsFloating(child, axis) && (violation > 0.0f))
+			{
+				child->size[axis] -= (violation < allowed) ? violation : allowed;
+			}
+		}
+	}
+
+	for(ui_box_t *child = box->first;
+		child;
+		child = child->next)
+	{
+		UILayoutSolveViolations(child, axis);
+	}
+}
+
+internal_f void
+UILayoutPosition(ui_box_t *box, u32 axis)
+{
+	f32 cursor = 0.0f;
+	for(ui_box_t *child = box->first;
+		child;
+		child = child->next)
+	{
+		if(UIBoxIsFloating(child, axis))
+		{
+			child->rel_position[axis] = child->fixed_position[axis];
+		}
+		else if(axis == box->child_layout_axis)
+		{
+			child->rel_position[axis] = cursor;
+			cursor += child->size[axis];
+		}
+		else
+		{
+			child->rel_position[axis] = 0.0f;
+		}
+		UILayoutPosition(child, axis);
+	}
+}
+
+/** Final rects from the relative positions, and what of them is visible (cut by Clip ancestors). */
+internal_f void
+UILayoutRects(ui_box_t *box, ui_rect_t clip)
+{
+	f32 origin_x = box->parent ? box->parent->rect.x0 : 0.0f;
+	f32 origin_y = box->parent ? box->parent->rect.y0 : 0.0f;
+	box->rect.x0 = origin_x + box->rel_position[UIAxis_X];
+	box->rect.y0 = origin_y + box->rel_position[UIAxis_Y];
+	box->rect.x1 = box->rect.x0 + box->size[UIAxis_X];
+	box->rect.y1 = box->rect.y0 + box->size[UIAxis_Y];
+	box->visible_rect = UIRectIntersect(box->rect, clip);
+
+	ui_rect_t children_clip = (box->flags & UIBoxFlag_Clip) ? box->visible_rect : clip;
+	for(ui_box_t *child = box->first;
+		child;
+		child = child->next)
+	{
+		UILayoutRects(child, children_clip);
+	}
+}
+
+/////////////////////
+//// Drawing
+
+internal_f void
+UIDrawBox(ui_state_t *ui, ui_box_t *box, ui_rect_t clip)
+{
+	ui_draw_list_t *draw = ui->draw;
+	UIDrawSetClip(draw, clip);
+	ui_rect_t rect = box->rect;
+
+	if(box->flags & UIBoxFlag_DrawBackground)
+	{
+		ui_color_t color = box->background_color;
+		if((box->flags & UIBoxFlag_DrawHotEffects) && box->key)
+		{
+			if(ui->active_key == box->key)
+			{
+				color = UIColorBrighten(color, UI_ACTIVE_BRIGHTEN);
+			}
+			else if(ui->hot_key == box->key)
+			{
+				color = UIColorBrighten(color, UI_HOT_BRIGHTEN);
+			}
+		}
+		UIDrawRect(draw, rect, color);
+	}
+
+	if(box->flags & UIBoxFlag_DrawBorder)
+	{
+		ui_color_t color = box->border_color;
+		UIDrawRect(draw, ui_rect_t{ rect.x0, rect.y0, rect.x1, rect.y0 + 1.0f }, color);
+		UIDrawRect(draw, ui_rect_t{ rect.x0, rect.y1 - 1.0f, rect.x1, rect.y1 }, color);
+		UIDrawRect(draw, ui_rect_t{ rect.x0, rect.y0 + 1.0f, rect.x0 + 1.0f, rect.y1 - 1.0f }, color);
+		UIDrawRect(draw, ui_rect_t{ rect.x1 - 1.0f, rect.y0 + 1.0f, rect.x1, rect.y1 - 1.0f }, color);
+	}
+
+	if((box->flags & UIBoxFlag_DrawText) && box->font && (box->text_length > 0))
+	{
+		// The text is cut to the box too (and to the clip): a label never spills over its neighbours.
+		UIDrawSetClip(draw, box->visible_rect);
+		f32 width = FontTextWidth(box->font, box->text, box->text_length);
+		f32 x = (box->flags & UIBoxFlag_TextCenterX) ? (rect.x0 + (box->size[UIAxis_X] - width) * 0.5f)
+		                                            : (rect.x0 + box->text_padding);
+		f32 y = rect.y0 + (box->size[UIAxis_Y] - FontLineHeight(box->font)) * 0.5f;
+		FontEmit(draw, box->font, x, y, box->text, box->text_length, box->text_color);
+	}
+
+	// What takes the mouse, in drawing order (children after their parent: on top of it).
+	b32 b_takes_mouse = (box->flags & (UIBoxFlag_Clickable | UIBoxFlag_DrawBackground)) != 0;
+	if(b_takes_mouse && !UIRectIsEmpty(box->visible_rect) && (ui->hit_count < UI_MAX_BOXES))
+	{
+		ui_hit_t *hit = &ui->hits[ui->hit_count++];
+		hit->rect = box->visible_rect;
+		hit->key = box->key;
+		hit->b_clickable = (box->flags & UIBoxFlag_Clickable) != 0;
+	}
+
+	ui_rect_t children_clip = (box->flags & UIBoxFlag_Clip) ? box->visible_rect : clip;
+	for(ui_box_t *child = box->first;
+		child;
+		child = child->next)
+	{
+		UIDrawBox(ui, child, children_clip);
+	}
+}
+
+global_f void
+UIEndFrame(ui_state_t *ui)
+{
+	ui_box_t *root = ui->root;
+	if(!root)
+	{
+		return;
+	}
+
+	for(u32 axis = 0;
+		axis < UIAxis_Num;
+		++axis)
+	{
+		UILayoutIndependent(root, axis);
+		UILayoutUpwards(root, axis);
+		UILayoutDownwards(root, axis);
+		UILayoutSolveViolations(root, axis);
+		UILayoutPosition(root, axis);
+	}
+	root->rel_position[UIAxis_X] = 0.0f;
+	root->rel_position[UIAxis_Y] = 0.0f;
+	ui_rect_t window = { 0.0f, 0.0f, ui->input.window_width, ui->input.window_height };
+	UILayoutRects(root, window);
+
+	ui->hit_count = 0;
+	UIDrawBox(ui, root, window);
+	UIDrawSetClip(ui->draw, UI_RECT_NO_CLIP);
+
+	// Signals of this frame have seen the release: nothing is active from now on.
+	if(ui->input.b_left_released)
+	{
+		ui->active_key = 0;
+	}
+}

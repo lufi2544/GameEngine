@@ -15,6 +15,7 @@
 #include "serializer_disk.h"
 
 #include "engine.h"
+#include "ui.h"
 #include "input.h"
 
 #include "application.h"

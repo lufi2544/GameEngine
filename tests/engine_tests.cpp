@@ -69,6 +69,7 @@ TestsInitPlatform()
 #include "test_image_writer.cpp"
 #include "test_camera.cpp"
 #include "test_debug_draw.cpp"
+#include "test_ui.cpp"
 #include "test_picking.cpp"
 #include "test_editor.cpp"
 #include "test_reflection.cpp"

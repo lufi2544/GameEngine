@@ -1,0 +1,233 @@
+/* date = December 17th 2026 */
+
+/* Immediate mode UI, after RAD Debugger / Ryan Fleury's design, minimal version. Engine code, generic: whoever wants a
+ * UI (today the editor) owns a ui_state_t and, every frame:
+ *
+ *     UIBeginFrame(ui, &input, draw_list);     // input: mouse and window of this frame (ui_input_t)
+ *     UIPushChildLayoutAxis(ui, UIAxis_Y);
+ *     ui_box_t *panel = UIBuildBox(ui, UIBoxFlag_DrawBackground, "inspector");
+ *     UIPushParent(ui, panel);
+ *         if(UISignalFromBox(ui, UIBuildBox(ui, UIBoxFlag_Clickable | UIBoxFlag_DrawText, "Save")).b_clicked) ...
+ *     UIPopParent(ui);
+ *     UIEndFrame(ui);                          // layout + draw list
+ *
+ * Every frame the code declares the whole tree of boxes again ("immediate"). Boxes with a key (from their string) are
+ * the same box from frame to frame: they keep the rect of the previous frame, which is what the mouse is tested
+ * against. Boxes not declared in a frame are recycled at the start of the next one.
+ *
+ * Strings: "Save" shows and is keyed by "Save" (mixed with the nearest keyed parent: "Save" in two panels are two
+ * boxes). "Save##bar" shows "Save", keyed by the whole string. "Save###id" shows "Save", keyed only by "id" (the text
+ * can change, the box stays the same). "" = no key: a box for this frame only (layout, decoration); it cannot be hot.
+ *
+ * Sizes, per axis (ui_size_t): Pixels, TextContent (the text + text_padding), ParentPct (a share of the parent),
+ * ChildrenSum (what the children need). Strictness 0..1 = how much of it must be kept when the parent is too small
+ * (1 = never shrink, 0 = can shrink to nothing).
+ *
+ * Signals: from the mouse of this frame and the rects of the previous one (a box built this frame has not been laid
+ * out yet). Left button only for now. */
+
+#define UI_MAX_BOXES       2048 // keyed boxes alive at once (pool) + keyless boxes per frame
+#define UI_BOX_TABLE_SIZE  1024 // hash buckets of the keyed boxes
+#define UI_STACK_MAX       32   // depth of every style stack
+#define UI_FRAME_MEMORY    Megabyte(1) // text and keyless boxes of one frame
+
+enum enum_ui_axis
+{
+	UIAxis_X,
+	UIAxis_Y,
+
+	UIAxis_Num
+};
+
+enum enum_ui_size_kind
+{
+	UISize_None,         // 0: the box gets no size on this axis
+	UISize_Pixels,       // value pixels
+	UISize_TextContent,  // the text plus the box's text_padding: on x on each side, on y half on each side
+	UISize_ParentPct,    // value (0..1) of the parent's size
+	UISize_ChildrenSum,  // along the layout axis the sum of the children, across it the biggest
+};
+
+struct ui_size_t
+{
+	u32 kind;        // enum_ui_size_kind
+	f32 value;
+	f32 strictness;  // 0..1
+};
+
+enum enum_ui_box_flags
+{
+	UIBoxFlag_Clickable       = (1 << 0), // takes the mouse: can be hot / active, gives signals
+	UIBoxFlag_DrawBackground  = (1 << 1), // a rect of background_color (blocks the mouse: what is behind does not get it)
+	UIBoxFlag_DrawBorder      = (1 << 2), // 1 pixel of border_color around
+	UIBoxFlag_DrawText        = (1 << 3), // the display part of its string, with font and text_color
+	UIBoxFlag_DrawHotEffects  = (1 << 4), // background lighter when hot, more when active
+	UIBoxFlag_Clip            = (1 << 5), // children are cut to its rect
+	UIBoxFlag_FloatingX       = (1 << 6), // x from fixed_position (relative to the parent), not from the layout
+	UIBoxFlag_FloatingY       = (1 << 7),
+	UIBoxFlag_TextCenterX     = (1 << 8), // text centred instead of left aligned (with the padding)
+};
+
+struct ui_box_t
+{
+	// Tree of this frame.
+	ui_box_t *parent;
+	ui_box_t *first;
+	ui_box_t *last;
+	ui_box_t *next;
+	ui_box_t *prev;
+
+	// Cache (keyed boxes only).
+	ui_box_t *hash_next;
+	u64 key;                    // 0 = keyless
+	u64 last_frame_touched;
+	b32 b_in_use;               // from the pool, keyed: alive in the table
+
+	// What the code asked for this frame.
+	u32 flags;                  // enum_ui_box_flags
+	char *text;                 // display part, copied to the frame memory (not 0 terminated)
+	u32 text_length;
+	ui_size_t pref_size[UIAxis_Num];
+	u32 child_layout_axis;      // enum_ui_axis
+	f32 fixed_position[UIAxis_Num]; // for Floating: relative to the parent's top left
+	font_t *font;
+	f32 text_padding;           // pixels left and right of the text (half of it above and below)
+	ui_color_t background_color;
+	ui_color_t text_color;
+	ui_color_t border_color;
+
+	// Layout result (kept: the next frame's signals use it).
+	f32 size[UIAxis_Num];
+	f32 rel_position[UIAxis_Num];
+	ui_rect_t rect;             // pixels, the whole box
+	ui_rect_t visible_rect;     // rect cut by the clip of its ancestors: what the mouse can hit
+};
+
+struct ui_signal_t
+{
+	ui_box_t *box;
+	b32 b_hovering;  // the mouse is over it (and nothing on top of it)
+	b32 b_pressed;   // left button went down on it this frame: it becomes active
+	b32 b_released;  // left button went up this frame while it was active (anywhere)
+	b32 b_clicked;   // released over it, having been pressed on it
+	b32 b_dragging;  // active and the button still down
+	f32 drag_delta_x; // mouse now - mouse when pressed, pixels
+	f32 drag_delta_y;
+};
+
+/** The mouse and window of a frame, filled by whoever uses the UI (the editor from g_input, tests by hand). */
+struct ui_input_t
+{
+	f32 mouse_x;          // pixels of the drawing area, origin top left
+	f32 mouse_y;
+	b32 b_left_down;
+	b32 b_left_pressed;   // went down this frame
+	b32 b_left_released;  // went up this frame
+	f32 window_width;
+	f32 window_height;
+};
+
+/** A rect that takes the mouse, from the last layout, in drawing order (the last one containing the mouse is on top). */
+struct ui_hit_t
+{
+	ui_rect_t rect;
+	u64 key;              // 0: blocks the mouse but cannot be hot (background, keyless box)
+	b32 b_clickable;
+};
+
+struct ui_stacks_t
+{
+	ui_box_t *parent[UI_STACK_MAX];             u32 parent_count;
+	u32 child_layout_axis[UI_STACK_MAX];        u32 child_layout_axis_count;
+	ui_size_t pref_width[UI_STACK_MAX];         u32 pref_width_count;
+	ui_size_t pref_height[UI_STACK_MAX];        u32 pref_height_count;
+	font_t *font[UI_STACK_MAX];                 u32 font_count;
+	f32 text_padding[UI_STACK_MAX];             u32 text_padding_count;
+	ui_color_t background_color[UI_STACK_MAX];  u32 background_color_count;
+	ui_color_t text_color[UI_STACK_MAX];        u32 text_color_count;
+	ui_color_t border_color[UI_STACK_MAX];      u32 border_color_count;
+};
+
+struct ui_state_t
+{
+	// Boxes: a fixed pool. Keyed boxes live in the table and are freed when a frame does not declare them; keyless
+	// ones are taken for one frame and given back at the next UIBeginFrame.
+	ui_box_t *boxes;                            // UI_MAX_BOXES
+	ui_box_t *free_boxes;
+	ui_box_t *frame_keyless;                    // keyless boxes of this frame (linked by hash_next), freed next frame
+	ui_box_t *table[UI_BOX_TABLE_SIZE];
+	b32 b_out_of_boxes;                         // logged once per frame
+
+	arena_t frame_memory;                       // texts of this frame, reset at UIBeginFrame
+	u64 frame_index;
+
+	ui_box_t *root;                             // the whole window
+	ui_draw_list_t *draw;
+	ui_input_t input;
+
+	// Mouse.
+	ui_hit_t *hits;                             // UI_MAX_BOXES, from the last layout
+	u32 hit_count;
+	u64 hot_key;                                // clickable box under the mouse (0 = none)
+	u64 active_key;                             // box the left button was pressed on, until released (0 = none)
+	b32 b_mouse_over_ui;                        // the mouse is over something of the UI
+	f32 press_x;                                // mouse when active_key was pressed
+	f32 press_y;
+
+	ui_stacks_t stacks;
+};
+
+/** Memory from the arena (box pool, hit list, frame memory). False, pushing nothing, if it does not fit. */
+global_f b32
+UIInit(ui_state_t *ui, arena_t *arena);
+
+/** Start of a UI frame: frees the boxes the last frame did not declare, finds what is under the mouse, makes the root
+ * (the whole window) the parent. draw (required) is filled at UIEndFrame. */
+global_f void
+UIBeginFrame(ui_state_t *ui, ui_input_t *input, ui_draw_list_t *draw);
+
+/** Lays out the tree and adds it to the draw list. */
+global_f void
+UIEndFrame(ui_state_t *ui);
+
+/** True if the mouse is over the UI or the UI is dragging something: the rest of the program (picking, camera) must
+ * not take this mouse. Valid from UIBeginFrame on. */
+global_f b32
+UIWantsMouse(ui_state_t *ui);
+
+/** A box, child of the current parent, with the current styles. Same key as last frame = same box. */
+global_f ui_box_t*
+UIBuildBox(ui_state_t *ui, u32 flags, char *string);
+
+global_f ui_signal_t
+UISignalFromBox(ui_state_t *ui, ui_box_t *box);
+
+/** The key a string gives under a seed (see the top of this file). Exposed for tests. */
+global_f u64
+UIKeyFromString(u64 seed, char *string);
+
+/** Sizes. */
+global_f ui_size_t UIPixels(f32 pixels, f32 strictness);
+global_f ui_size_t UITextContent(f32 strictness);
+global_f ui_size_t UIParentPct(f32 pct, f32 strictness);
+global_f ui_size_t UIChildrenSum(f32 strictness);
+
+/** Style stacks: a box takes the top of each when built. Push / pop in pairs. Overflow / underflow: logged, ignored. */
+global_f void UIPushParent(ui_state_t *ui, ui_box_t *box);
+global_f void UIPopParent(ui_state_t *ui);
+global_f void UIPushChildLayoutAxis(ui_state_t *ui, u32 axis);
+global_f void UIPopChildLayoutAxis(ui_state_t *ui);
+global_f void UIPushPrefWidth(ui_state_t *ui, ui_size_t size);
+global_f void UIPopPrefWidth(ui_state_t *ui);
+global_f void UIPushPrefHeight(ui_state_t *ui, ui_size_t size);
+global_f void UIPopPrefHeight(ui_state_t *ui);
+global_f void UIPushFont(ui_state_t *ui, font_t *font);
+global_f void UIPopFont(ui_state_t *ui);
+global_f void UIPushTextPadding(ui_state_t *ui, f32 padding);
+global_f void UIPopTextPadding(ui_state_t *ui);
+global_f void UIPushBackgroundColor(ui_state_t *ui, ui_color_t color);
+global_f void UIPopBackgroundColor(ui_state_t *ui);
+global_f void UIPushTextColor(ui_state_t *ui, ui_color_t color);
+global_f void UIPopTextColor(ui_state_t *ui);
+global_f void UIPushBorderColor(ui_state_t *ui, ui_color_t color);
+global_f void UIPopBorderColor(ui_state_t *ui);
