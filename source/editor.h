@@ -5,7 +5,8 @@
  *     previous actor. Nothing is selected until then;
  *   - the gizmo of the selected actor: 3 arrows (X red, Y green, Z blue). Dragging one moves the actor along that axis
  *     only; with Ctrl held the position snaps to EDITOR_SNAP;
- *   - Ctrl+S: saves the scene to the --scene file;
+ *   - Ctrl+S: the engine saves the scene to its file (EngineSaveScene: refused if it did not load cleanly). Moving
+ *     something marks unsaved changes: Esc then asks twice before quitting;
  *   - P: Play (the game runs on the scene, no gizmo or outline) / Stop (the actors' transforms and the camera go back
  *     to how they were when Play was pressed; the selection stays);
  *   - camera: WASD / arrows pan, Q / E and the mouse wheel zoom.
@@ -83,6 +84,7 @@ struct editor_frame_t
 
 	// Out.
 	b32 b_run_game;        // Play: the game's update runs this frame (the editor did nothing else)
+	b32 b_save_request;    // Ctrl+S: save the scene (the engine does it)
 	b32 b_pick_request;    // ask for the entity under (pick_x, pick_y) this frame
 	s32 pick_x;
 	s32 pick_y;
@@ -91,7 +93,7 @@ struct editor_frame_t
 
 struct editor_t
 {
-	char *scene_path;          // where Ctrl+S saves (the --scene file)
+	b32 b_dirty;               // something moved since the last save
 
 	// Play / Stop.
 	b32 b_playing;
@@ -107,9 +109,10 @@ struct editor_t
 	f32 drag_start_parameter;  // where the mouse ray met the axis when the drag started
 };
 
-/** A fresh editor: nothing selected, nothing being dragged, not playing. snapshot: memory for the Play copy. */
+/** A fresh editor: nothing selected, nothing being dragged, not playing, no changes. snapshot: memory for the Play
+ * copy. */
 global_f void
-EditorStateInit(editor_t *editor, char *scene_path, scene_desc_t *snapshot);
+EditorStateInit(editor_t *editor, scene_desc_t *snapshot);
 
 /** One frame of editor logic (input from g_input / g_input_mouse). Engine thread, while it owns the mailbox:
  * moving actors sends render commands. */
@@ -121,9 +124,6 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame);
 global_f b32
 EditorAxisParameterUnderRay(ray_t ray, vec3_t origin, vec3_t axis, f32 *out_parameter);
 
-/** Ctrl+S: the live actors and the camera saved to editor->scene_path. */
-global_f b32
-EditorSave(editor_t *editor, actor_manager_t *actors, camera_t *camera);
 
 #else
 

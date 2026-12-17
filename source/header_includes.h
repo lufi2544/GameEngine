@@ -18,7 +18,6 @@
 #include "input.h"
 
 #include "application.h"
-#include "scene_file.h"
 #include "editor.h"
 
 /// REFLECTION

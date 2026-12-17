@@ -137,4 +137,52 @@ TEST_CASE("release all: everything held goes up, as a release event")
 	CHECK_FALSE(IsKeyJustReleased(InputKey_S));
 }
 
+/////////////
+/// Engine hotkeys (EngineHotkeys)
+
+static void
+TestsPressEscape(engine_t *engine)
+{
+	InputBeginFrame();
+	SetKeyState(InputKey_Escape, true);
+	EngineHotkeys(engine);
+	InputBeginFrame();
+	SetKeyState(InputKey_Escape, false);
+	EngineHotkeys(engine);
+}
+
+TEST_CASE("Esc quits; with unsaved changes it asks twice, and saving disarms it")
+{
+	InputReleaseAll();
+	static engine_t engine; // big: not on the stack
+	engine.is_running = true;
+	engine.b_unsaved_changes = false;
+	engine.b_quit_armed = false;
+	TestsPressEscape(&engine);
+	CHECK_FALSE(engine.is_running);
+
+	engine.is_running = true;
+	engine.b_unsaved_changes = true;
+	TestsPressEscape(&engine);
+	CHECK(engine.is_running);
+	CHECK(engine.b_quit_armed);
+	TestsPressEscape(&engine);
+	CHECK_FALSE(engine.is_running);
+
+	// Armed, then saved (no unsaved changes), then changed again: the warning comes back.
+	engine.is_running = true;
+	engine.b_quit_armed = false;
+	TestsPressEscape(&engine);
+	REQUIRE(engine.b_quit_armed);
+	engine.b_unsaved_changes = false;
+	InputBeginFrame();
+	EngineHotkeys(&engine);
+	CHECK_FALSE(engine.b_quit_armed);
+	engine.b_unsaved_changes = true;
+	TestsPressEscape(&engine);
+	CHECK(engine.is_running);
+	InputReleaseAll();
+	InputBeginFrame();
+}
+
 TEST_SUITE_END();

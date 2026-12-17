@@ -30,9 +30,13 @@ global_f void
 PlatformWaitUntil(f64 target_ms);
 
 ///////
-/// Files. Paths are relative to the working directory (bin/ when launched with run.bat).
+/// Files. Paths are relative to the working directory (bin/ when launched with run_editor.bat / run_game.bat).
 
-/** Creates or overwrites the file with exactly these bytes. Returns false if anything failed. */
+#define PLATFORM_MAX_PATH 1024 // chars, with the 0
+
+/** Creates or overwrites the file with exactly these bytes. Returns false if anything failed.
+ * All or nothing: the bytes go to "<path>.tmp" first, which then replaces the file in one step. If anything fails (or
+ * the process dies half way) the old file is still there, whole: a crash while saving never leaves half a scene. */
 global_f b32
 PlatformWriteFile(char *path, void *data, u64 size);
 

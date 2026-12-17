@@ -136,27 +136,10 @@ EditorVec3Component(vec3_t *v, u32 axis)
 	return &v->z;
 }
 
-global_f b32
-EditorSave(editor_t *editor, actor_manager_t *actors, camera_t *camera)
-{
-	SCRATCH_ARENA(&g_memory.transient);
-	scene_desc_t *scene = push_struct(temp_arena, scene_desc_t);
-	b32 b_ok = SceneCapture(actors, camera, scene) && SceneFileSave(temp_arena, editor->scene_path, scene);
-	if(b_ok)
-	{
-		MAYORANA_LOG("Editor: saved %s", editor->scene_path);
-	}
-	else
-	{
-		MAYORANA_LOG("Editor: could NOT save %s", editor->scene_path);
-	}
-	return b_ok;
-}
-
 global_f void
-EditorStateInit(editor_t *editor, char *scene_path, scene_desc_t *snapshot)
+EditorStateInit(editor_t *editor, scene_desc_t *snapshot)
 {
-	editor->scene_path = scene_path;
+	editor->b_dirty = false;
 	editor->b_playing = false;
 	editor->snapshot = snapshot;
 	editor->selected = 0;
@@ -250,6 +233,7 @@ EditorUpdateDrag(editor_t *editor, editor_frame_t *frame, ray_t mouse_ray)
 	if(b_moved)
 	{
 		ActorSetTransform(editor->selected, &transform);
+		editor->b_dirty = true;
 	}
 }
 
@@ -276,6 +260,7 @@ global_f void
 EditorUpdate(editor_t *editor, editor_frame_t *frame)
 {
 	frame->b_run_game = false;
+	frame->b_save_request = false;
 	frame->b_pick_request = false;
 	frame->pick_x = 0;
 	frame->pick_y = 0;
@@ -359,7 +344,7 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 
 	if(IsKeyPressed(InputKey_Ctrl) && IsKeyJustPressed(InputKey_S)) // only while editing: Play returned above
 	{
-		EditorSave(editor, frame->actors, frame->camera);
+		frame->b_save_request = true;
 	}
 
 	if(editor->selected && b_has_window)
@@ -373,8 +358,7 @@ global_f EDITOR_INIT(EditorInit)
 {
 	arena_t *memory = EngineRequestMemory(enum_memory_sandbox_editor);
 	scene_desc_t *snapshot = push_struct(memory, scene_desc_t);
-	EditorStateInit(&g_editor, CommandLineGet("scene"), snapshot);
-	MAYORANA_LOG("Editor: %s", g_editor.scene_path);
+	EditorStateInit(&g_editor, snapshot);
 }
 
 global_f EDITOR_RUN_FRAME(EditorRunFrame)
@@ -396,6 +380,11 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 	{
 		ApplicationUpdate(&engine->shared_data, dt);
 	}
+	if(frame.b_save_request && EngineSaveScene(engine))
+	{
+		editor->b_dirty = false;
+	}
+	engine->b_unsaved_changes = editor->b_dirty;
 
 	if(frame.b_pick_request)
 	{

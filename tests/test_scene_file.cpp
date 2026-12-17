@@ -282,6 +282,7 @@ TEST_CASE("unknown keys are skipped with a warning")
 	serializer_reader_t reader;
 	REQUIRE(TestsReadScene("light { color red }\nactor { tag hero transform { position { x 2 } } }", scene, &reader));
 	CHECK(reader.warning_count == 2);
+	CHECK(scene->warning_count == 2); // kept with the scene: saving it would lose those keys
 	REQUIRE(scene->actor_count == 1);
 	CHECK(scene->actors[0].transform.position.x == 2.0f);
 }
@@ -367,6 +368,120 @@ TEST_CASE("a missing file is reported, not a crash")
 	char error[SERIALIZER_ERROR_MAX];
 	CHECK_FALSE(SceneFileLoad(TestsSceneArena(), (char*)"../tests/data/no_such.scene", TestsSceneStrings(), TestsScene(0), error));
 	CHECK(std::string(error) == "could not read the file");
+}
+
+/////////////
+/// Live scene: load into actors, save back (what the engine and the editor use). Actors without components: no
+/// renderer involved.
+
+#define TESTS_LIVE_SCENE "engine_tests_live_scene.tmp"
+
+struct tests_live_scene_fixture_t
+{
+	arena_t actors_sandbox_before; // given back at the end (the memory test checks every sandbox is whole)
+	actor_manager_t actors;
+	camera_t camera;
+	live_scene_t live;
+
+	tests_live_scene_fixture_t()
+	{
+		TestsInitEngineMemory();
+		actors_sandbox_before = *EngineRequestMemory(enum_memory_sandbox_actors);
+		ActorManagerInit(&actors);
+		live = {};
+	}
+
+	~tests_live_scene_fixture_t()
+	{
+		*EngineRequestMemory(enum_memory_sandbox_actors) = actors_sandbox_before;
+		DeleteFileA(TESTS_LIVE_SCENE);
+	}
+
+	void WriteFile(const std::string &text)
+	{
+		REQUIRE(PlatformWriteFile((char*)TESTS_LIVE_SCENE, (void*)text.data(), text.size()));
+	}
+
+	std::string ReadFile()
+	{
+		buffer_t file = {};
+		REQUIRE(PlatformReadFile(TestsSceneArena(), (char*)TESTS_LIVE_SCENE, &file));
+		return std::string((char*)file.data, (size_t)file.size);
+	}
+
+	b32 Load()
+	{
+		return LiveSceneLoad(&live, (char*)TESTS_LIVE_SCENE, TestsSceneArena(), TestsSceneStrings(), &actors, &camera);
+	}
+
+	b32 Save()
+	{
+		return LiveSceneSave(&live, TestsSceneArena(), &actors, &camera);
+	}
+};
+
+#define TESTS_LIVE_SCENE_TEXT \
+	"camera { target { x 1 y 0 z 2 } view_height 20 }\n" \
+	"actor { transform { position { x 1 y 0 z 0 } } }\n" \
+	"actor { transform { position { x 0 y 0 z 5 } } }\n"
+
+TEST_CASE_FIXTURE(tests_live_scene_fixture_t, "live scene: load, move, save, load again: the change is there")
+{
+	WriteFile(TESTS_LIVE_SCENE_TEXT);
+	REQUIRE(Load());
+	CHECK_EQ(live.state, (u32)LiveScene_Loaded);
+	REQUIRE_EQ(ActorManagerLiveCount(&actors), 2);
+	CHECK_VEC3(camera.target, 1.0f, 0.0f, 2.0f);
+
+	actor_t *second = ActorManagerLiveActor(&actors, 1);
+	transform_t moved = second->transform;
+	moved.position = { -3.5f, 0.25f, 5.0f };
+	ActorSetTransform(second, &moved);
+	REQUIRE(Save());
+	CHECK_FALSE(PlatformFileExists((char*)TESTS_LIVE_SCENE ".tmp"));
+
+	// "Restart": a fresh world from the saved file.
+	*EngineRequestMemory(enum_memory_sandbox_actors) = actors_sandbox_before;
+	ActorManagerInit(&actors);
+	REQUIRE(Load());
+	REQUIRE_EQ(ActorManagerLiveCount(&actors), 2);
+	CHECK_VEC3(ActorManagerLiveActor(&actors, 0)->transform.position, 1.0f, 0.0f, 0.0f);
+	CHECK_VEC3(ActorManagerLiveActor(&actors, 1)->transform.position, -3.5f, 0.25f, 5.0f);
+	CHECK_VEC3(camera.target, 1.0f, 0.0f, 2.0f);
+	CHECK_EQ(camera.view_height, 20.0f);
+}
+
+TEST_CASE_FIXTURE(tests_live_scene_fixture_t, "live scene: unknown keys -> loads, but saving is refused and the file stays")
+{
+	std::string text = TESTS_LIVE_SCENE_TEXT "light { color red }\n";
+	WriteFile(text);
+	REQUIRE(Load());
+	CHECK_EQ(live.state, (u32)LiveScene_LoadedWithWarnings);
+	CHECK_EQ(ActorManagerLiveCount(&actors), 2);
+
+	CHECK_FALSE(Save());
+	CHECK_EQ(ReadFile(), text);
+}
+
+TEST_CASE_FIXTURE(tests_live_scene_fixture_t, "live scene: a broken file -> empty world, saving refused, the file stays")
+{
+	std::string text = TESTS_LIVE_SCENE_TEXT "actor { transform { position { x oops } } }\n";
+	WriteFile(text);
+	CHECK_FALSE(Load());
+	CHECK_EQ(live.state, (u32)LiveScene_Failed);
+	CHECK_EQ(ActorManagerLiveCount(&actors), 0);
+
+	CHECK_FALSE(Save());
+	CHECK_EQ(ReadFile(), text);
+}
+
+TEST_CASE_FIXTURE(tests_live_scene_fixture_t, "live scene: a missing file -> saving refused, nothing created")
+{
+	DeleteFileA(TESTS_LIVE_SCENE);
+	CHECK_FALSE(Load());
+	CHECK_EQ(live.state, (u32)LiveScene_Failed);
+	CHECK_FALSE(Save());
+	CHECK_FALSE(PlatformFileExists((char*)TESTS_LIVE_SCENE));
 }
 
 TEST_SUITE_END();

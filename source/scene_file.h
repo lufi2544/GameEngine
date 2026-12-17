@@ -49,6 +49,7 @@ struct scene_desc_t
 	camera_t camera; // isometric defaults + the values in the file, ready to use (CameraUpdate done)
 	scene_actor_desc_t actors[SCENE_MAX_ACTORS];
 	u32 actor_count;
+	u32 warning_count; // unknown keys skipped while reading (SceneFileRead): saving this scene would lose them
 };
 
 /** Text -> scene data. Unknown keys are skipped with a warning; any error stops it (reader->error says where).
@@ -78,3 +79,32 @@ SceneCapture(actor_manager_t *manager, camera_t *camera, scene_desc_t *scene);
  * runs out of actors (the actors created until then stay). */
 global_f b32
 SceneInstantiate(scene_desc_t *scene, actor_manager_t *manager, camera_t *camera);
+
+/////////////
+/// The scene being played or edited: the engine loads and saves it (EngineLoadScene / EngineSaveScene).
+
+enum enum_live_scene_state
+{
+	LiveScene_None,                // nothing loaded
+	LiveScene_Loaded,
+	LiveScene_LoadedWithWarnings,  // loaded, but the file has keys we do not know: saving would lose them
+	LiveScene_Failed,              // error in the file or too many actors: what is on screen is not the file
+};
+
+struct live_scene_t
+{
+	char *path;
+	u32 state; // enum_live_scene_state
+};
+
+/** The scene file -> actors (into an empty actor manager) and camera (isometric default if the file has none, or if
+ * it fails). Returns false if it failed: then nothing, or only part of it, was created. */
+global_f b32
+LiveSceneLoad(live_scene_t *live, char *path, arena_t *scratch_arena, string_table_t *strings,
+			  actor_manager_t *actors, camera_t *camera);
+
+/** Live actors and camera -> the scene file, all or nothing (PlatformWriteFile). Refused (false, with a log) unless
+ * the scene loaded cleanly: saving over a file that failed would wipe it, and over one with warnings would drop the
+ * keys we do not know. Those files are fixed by hand. */
+global_f b32
+LiveSceneSave(live_scene_t *live, arena_t *scratch_arena, actor_manager_t *actors, camera_t *camera);

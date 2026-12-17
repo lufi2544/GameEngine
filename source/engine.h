@@ -13,6 +13,7 @@
 #include "sprite.h"
 #include "actor.h"
 #include "actor_manager.h"
+#include "scene_file.h" // live_scene_t
 #include "asset_manager.h"
 
 ////////// Main Engine API //////////
@@ -62,12 +63,26 @@ struct engine_t
 	b32 b_debug_grid; // engine thread only, copied into every frame_data_t
 	u32 view;               // enum_render_view (F2, --view), engine thread only, copied into every frame_data_t
 	u32 selected_entity_id; // outlined on screen; written by the editor. Engine thread only, copied every frame
+
+	live_scene_t scene;      // the scene on screen: EngineLoadScene / EngineSaveScene
+	b32 b_unsaved_changes;   // written by whoever edits (the editor): Esc asks twice before quitting
+	b32 b_quit_armed;        // the first Esc with unsaved changes was pressed
 };
 
 /** Engine thread, during input / update: the debug drawing list of the frame being built (debug_draw.h).
  * Emptied at the start of every frame: draw again every frame what has to stay on screen. */
 global_f debug_draw_list_t*
 EngineDebugDraw(engine_t *engine);
+
+/** Engine thread: the scene file -> actors and camera (engine->scene). Into an empty world (there is no unload yet).
+ * False if it failed: the map is then empty or incomplete and the scene cannot be saved. */
+global_f b32
+EngineLoadScene(engine_t *engine, char *path);
+
+/** Engine thread, while it owns the mailbox: the live actors and camera -> engine->scene's file. Refused if the scene
+ * did not load cleanly (LiveSceneSave). Clears b_unsaved_changes when it saves. */
+global_f b32
+EngineSaveScene(engine_t *engine);
 
 /** Engine thread: frame_data_t::frame_number of the frame being built (1 for the first one). */
 global_f u32

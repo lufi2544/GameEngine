@@ -95,11 +95,16 @@ EngineInit(engine_t *engine)
 	engine->view = RenderView_Normal;
 	RenderViewFindByName(CommandLineGet("view"), &engine->view); // the command line only accepts valid names
 
+	engine->scene = {};
+	engine->b_unsaved_changes = false;
+	engine->b_quit_armed = false;
+
 	RenderMailBoxAsignReserver(g_engine_reserver);
-	if(!ApplicationInit(&engine->shared_data))
+	if(!EngineLoadScene(engine, CommandLineGet("scene")))
 	{
 		engine->exit_code = EngineExitCode_SceneLoadFailed;
 	}
+	ApplicationInit(&engine->shared_data);
 	RenderMailBoxReturnReserver(g_engine_reserver);
 }
 
@@ -187,6 +192,26 @@ EngineDebugDraw(engine_t *engine)
 {
 	frame_pipeline_t *pipeline = engine->frame_pipeline;
 	return &pipeline->buffers[pipeline->game_index].debug_draw;
+}
+
+global_f b32
+EngineLoadScene(engine_t *engine, char *path)
+{
+	return LiveSceneLoad(&engine->scene, path, &engine->shared_data.memory->transient, &engine->shared_data.string_table,
+						 &engine->managers.actor_manager, g_engine_camera);
+}
+
+global_f b32
+EngineSaveScene(engine_t *engine)
+{
+	if(!LiveSceneSave(&engine->scene, &engine->shared_data.memory->transient, &engine->managers.actor_manager,
+					  g_engine_camera))
+	{
+		return false;
+	}
+	engine->b_unsaved_changes = false;
+	engine->b_quit_armed = false;
+	return true;
 }
 
 global_f u32
@@ -383,9 +408,22 @@ EngineBeginFrame(engine_t *engine)
 internal_f void
 EngineHotkeys(engine_t *engine)
 {
-	if(IsKeyPressed(InputKey_Escape))
+	// Esc quits. With unsaved changes, the first Esc only warns: a second one quits without saving.
+	if(IsKeyJustPressed(InputKey_Escape))
 	{
-		engine->is_running = false;
+		if(engine->b_unsaved_changes && !engine->b_quit_armed)
+		{
+			engine->b_quit_armed = true;
+			MAYORANA_LOG("Unsaved changes: Esc again quits WITHOUT saving (Ctrl+S saves)");
+		}
+		else
+		{
+			engine->is_running = false;
+		}
+	}
+	if(!engine->b_unsaved_changes)
+	{
+		engine->b_quit_armed = false;
 	}
 
 	if(IsKeyJustPressed(InputKey_F12))

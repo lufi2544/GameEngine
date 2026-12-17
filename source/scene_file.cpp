@@ -139,6 +139,7 @@ SceneFileRead(serializer_reader_t *reader, scene_desc_t *scene)
 
 	// The file only has target and zoom: position and the rest come from them.
 	CameraUpdate(&scene->camera);
+	scene->warning_count = reader->warning_count;
 	return true;
 }
 
@@ -293,5 +294,67 @@ SceneCapture(actor_manager_t *manager, camera_t *camera, scene_desc_t *scene)
 			bytes_copy(out->data, component->component, type->size);
 		}
 	}
+	return true;
+}
+
+global_f b32
+LiveSceneLoad(live_scene_t *live, char *path, arena_t *scratch_arena, string_table_t *strings,
+			  actor_manager_t *actors, camera_t *camera)
+{
+	live->path = path;
+	live->state = LiveScene_Failed;
+	CameraIsometricInit(camera, { 0.0f, 0.0f, 0.0f });
+
+	// scene_desc_t holds every actor slot: too big for the stack, and only needed until the actors exist.
+	SCRATCH_ARENA(scratch_arena);
+	scene_desc_t *scene = push_struct(temp_arena, scene_desc_t);
+
+	char error[SERIALIZER_ERROR_MAX];
+	if(!SceneFileLoad(temp_arena, path, strings, scene, error))
+	{
+		// Nothing was created: an empty map and the default camera, and the log says why.
+		MAYORANA_LOG("Scene: could not load %s: %s", path, error);
+		return false;
+	}
+
+	if(!SceneInstantiate(scene, actors, camera))
+	{
+		MAYORANA_LOG("Scene: %s has more actors than fit, some are missing", path);
+		return false;
+	}
+
+	if(scene->warning_count > 0)
+	{
+		live->state = LiveScene_LoadedWithWarnings;
+		MAYORANA_LOG("Scene: %s has %u unknown keys (skipped, see above): it will not be saved over, they would be lost",
+					 path, scene->warning_count);
+	}
+	else
+	{
+		live->state = LiveScene_Loaded;
+	}
+	return true;
+}
+
+global_f b32
+LiveSceneSave(live_scene_t *live, arena_t *scratch_arena, actor_manager_t *actors, camera_t *camera)
+{
+	if(live->state != LiveScene_Loaded)
+	{
+		char *reason = (live->state == LiveScene_LoadedWithWarnings) ?
+			"it has unknown keys that would be lost: fix the file by hand" :
+			"it did not load: saving would replace the file with what is on screen";
+		MAYORANA_LOG("Scene: NOT saved, %s (%s)", reason, live->path ? live->path : "no file");
+		return false;
+	}
+
+	SCRATCH_ARENA(scratch_arena);
+	scene_desc_t *scene = push_struct(temp_arena, scene_desc_t);
+	if(!SceneCapture(actors, camera, scene) || !SceneFileSave(temp_arena, live->path, scene))
+	{
+		MAYORANA_LOG("Scene: could NOT save %s", live->path);
+		return false;
+	}
+	MAYORANA_LOG("Scene: saved %s", live->path);
 	return true;
 }

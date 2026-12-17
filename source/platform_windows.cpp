@@ -130,20 +130,57 @@ PlatformWriteFile(char *path, void *data, u64 size)
 		return false;
 	}
 
-	HANDLE file = CreateFileA(path, GENERIC_WRITE, 0, 0, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
+	// "<path>.tmp"
+	char temp_suffix[] = ".tmp";
+	char temp_path[PLATFORM_MAX_PATH];
+	u32 length = 0;
+	while(path[length])
+	{
+		++length;
+	}
+	if((length + sizeof(temp_suffix)) > sizeof(temp_path))
+	{
+		MAYORANA_LOG("PlatformWriteFile: path too long %s", path);
+		return false;
+	}
+	for(u32 idx = 0;
+		idx < length;
+		++idx)
+	{
+		temp_path[idx] = path[idx];
+	}
+	for(u32 idx = 0;
+		idx < sizeof(temp_suffix); // the 0 too
+		++idx)
+	{
+		temp_path[length + idx] = temp_suffix[idx];
+	}
+
+	HANDLE file = CreateFileA(temp_path, GENERIC_WRITE, 0, 0, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
 	if(file == INVALID_HANDLE_VALUE)
 	{
-		MAYORANA_LOG("PlatformWriteFile: could not open %s (error %lu)", path, GetLastError());
+		MAYORANA_LOG("PlatformWriteFile: could not open %s (error %lu)", temp_path, GetLastError());
 		return false;
 	}
 
 	DWORD written = 0;
 	BOOL b_ok = WriteFile(file, data, (DWORD)size, &written, 0);
+	// On disk before the swap: otherwise a power cut right after could leave the new name with no data in it.
+	b_ok = b_ok && FlushFileBuffers(file);
 	CloseHandle(file);
 
 	if(!b_ok || written != (DWORD)size)
 	{
-		MAYORANA_LOG("PlatformWriteFile: could not write %s (error %lu)", path, GetLastError());
+		MAYORANA_LOG("PlatformWriteFile: could not write %s (error %lu)", temp_path, GetLastError());
+		DeleteFileA(temp_path);
+		return false;
+	}
+
+	// The swap: one operation for the file system, the old file is replaced whole or not at all.
+	if(!MoveFileExA(temp_path, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+	{
+		MAYORANA_LOG("PlatformWriteFile: could not replace %s (error %lu)", path, GetLastError());
+		DeleteFileA(temp_path);
 		return false;
 	}
 

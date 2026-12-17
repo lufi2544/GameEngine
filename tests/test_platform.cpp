@@ -130,6 +130,47 @@ TEST_CASE("PlatformReadFile reads back exactly what PlatformWriteFile wrote, plu
 	DeleteFileA(TESTS_FILE_PATH);
 }
 
+static std::string
+TestsReadWholeFile(const char *path)
+{
+	buffer_t file = {};
+	if(!PlatformReadFile(TestsFileArena(), (char*)path, &file))
+	{
+		return "<missing>";
+	}
+	return std::string((char*)file.data, (size_t)file.size);
+}
+
+TEST_CASE("PlatformWriteFile replaces the whole file and leaves no .tmp behind")
+{
+	REQUIRE(PlatformWriteFile(TESTS_FILE_PATH, (void*)"a long first version", 20));
+	REQUIRE(PlatformWriteFile(TESTS_FILE_PATH, (void*)"short", 5));
+	CHECK_EQ(TestsReadWholeFile(TESTS_FILE_PATH), "short");
+	CHECK_FALSE(PlatformFileExists((char*)TESTS_FILE_PATH ".tmp"));
+	DeleteFileA(TESTS_FILE_PATH);
+}
+
+TEST_CASE("PlatformWriteFile: if the file cannot be replaced, the old one stays whole")
+{
+	REQUIRE(PlatformWriteFile(TESTS_FILE_PATH, (void*)"old scene", 9));
+
+	// Somebody has the file open without sharing (an editor, an antivirus...): the swap fails.
+	HANDLE lock = CreateFileA(TESTS_FILE_PATH, GENERIC_READ, 0, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, 0);
+	REQUIRE(lock != INVALID_HANDLE_VALUE);
+	CHECK_FALSE(PlatformWriteFile(TESTS_FILE_PATH, (void*)"new scene, longer", 17));
+	CloseHandle(lock);
+
+	CHECK_EQ(TestsReadWholeFile(TESTS_FILE_PATH), "old scene");
+	CHECK_FALSE(PlatformFileExists((char*)TESTS_FILE_PATH ".tmp"));
+	DeleteFileA(TESTS_FILE_PATH);
+}
+
+TEST_CASE("PlatformWriteFile: a folder that does not exist fails and creates nothing")
+{
+	CHECK_FALSE(PlatformWriteFile((char*)"engine_tests_no_such_folder/file.tmp", (void*)"x", 1));
+	CHECK_FALSE(PlatformFileExists((char*)"engine_tests_no_such_folder/file.tmp.tmp"));
+}
+
 TEST_CASE("PlatformReadFile: an empty file is valid")
 {
 	REQUIRE(PlatformWriteFile(TESTS_FILE_PATH, "", 0));

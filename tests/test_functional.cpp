@@ -11,13 +11,13 @@ TEST_SUITE_BEGIN("functional");
 #define TESTS_FUNCTIONAL_DUMP   "engine_tests_functional_dump.tmp"
 #define TESTS_FUNCTIONAL_FRAMES "10"
 
-/** Runs bin/game.exe with these arguments and waits. Returns its exit code. */
+/** Runs bin/<executable> (game.exe by default, or editor.exe) with these arguments and waits. Returns its exit code. */
 static s32
-TestsRunEngine(const std::string &arguments)
+TestsRunEngine(const std::string &arguments, const char *executable = TESTS_ENGINE_EXE)
 {
-	REQUIRE_MESSAGE(PlatformFileExists((char*)TESTS_ENGINE_EXE), "bin/game.exe does not exist: build it with build.bat");
+	REQUIRE_MESSAGE(PlatformFileExists((char*)executable), "bin/" << executable << " does not exist: build it with build.bat");
 
-	std::string command_line = std::string(TESTS_ENGINE_EXE) + " " + arguments;
+	std::string command_line = std::string(executable) + " " + arguments;
 	std::vector<char> command_line_buffer(command_line.begin(), command_line.end());
 	command_line_buffer.push_back(0);
 
@@ -64,13 +64,13 @@ TestsWriteTextFile(const char *path, const std::string &text)
 
 /** Runs the game on scene_text for a few frames with --dump. Returns the exit code; dump gets what it saved. */
 static s32
-TestsRunScene(const std::string &scene_text, scene_desc_t *dump)
+TestsRunScene(const std::string &scene_text, scene_desc_t *dump, const char *executable = TESTS_ENGINE_EXE)
 {
 	TestsWriteTextFile(TESTS_FUNCTIONAL_SCENE, scene_text);
 	DeleteFileA(TESTS_FUNCTIONAL_DUMP);
 
 	s32 exit_code = TestsRunEngine(std::string("--scene ") + TESTS_FUNCTIONAL_SCENE + " --frames " TESTS_FUNCTIONAL_FRAMES
-		" --dump " TESTS_FUNCTIONAL_DUMP);
+		" --dump " TESTS_FUNCTIONAL_DUMP, executable);
 
 	char error[SERIALIZER_ERROR_MAX];
 	b32 b_dump_loaded = SceneFileLoad(TestsSceneArena(), (char*)TESTS_FUNCTIONAL_DUMP, TestsSceneStrings(), dump, error);
@@ -299,5 +299,152 @@ TEST_CASE("a bad command line does not start the game")
 	CHECK(TestsRunEngine("--frames zero") == EngineExitCode_BadCommandLine);
 	CHECK(TestsRunEngine("--device vulkan") == EngineExitCode_BadCommandLine);
 }
+
+/////////////
+/// Save cycle: edit in the editor, save, start again (editor and game): the change is there.
+
+#if WITH_EDITOR
+
+#define TESTS_SAVE_CYCLE_SCENE "engine_tests_save_cycle.tmp"
+
+/** The editor test fixture, but its world is a scene file loaded like the engine does (LiveSceneLoad). */
+struct tests_save_cycle_fixture_t : tests_editor_fixture_t
+{
+	live_scene_t live;
+
+	tests_save_cycle_fixture_t()
+	{
+		// A crate (no components in this process: the real executables below draw it) and a character position.
+		TestsWriteTextFile(TESTS_SAVE_CYCLE_SCENE,
+			"# made by the test, not canonical: the first save rewrites it\n"
+			"actor { transform { position { x 1 y 0 z 0 } } }\n"
+			"actor { transform { position { x -2 y 0 z 3 } } }\n");
+
+		*EngineRequestMemory(enum_memory_sandbox_actors) = actors_sandbox_before;
+		ActorManagerInit(&actors);
+		live = {};
+		REQUIRE(LiveSceneLoad(&live, (char*)TESTS_SAVE_CYCLE_SCENE, TestsSceneArena(), TestsSceneStrings(), &actors,
+							  &camera));
+		REQUIRE_EQ(ActorManagerLiveCount(&actors), 2);
+		first = ActorManagerLiveActor(&actors, 0);
+		second = ActorManagerLiveActor(&actors, 1);
+		third = 0;
+	}
+
+	~tests_save_cycle_fixture_t()
+	{
+		DeleteFileA(TESTS_SAVE_CYCLE_SCENE);
+	}
+
+	// What EditorRunFrame does with the editor's request.
+	void SaveIfAsked()
+	{
+		if(frame.b_save_request)
+		{
+			REQUIRE(LiveSceneSave(&live, TestsSceneArena(), &actors, &camera));
+		}
+	}
+
+	std::vector<std::string> SavedLines()
+	{
+		buffer_t file = {};
+		REQUIRE(PlatformReadFile(TestsSceneArena(), (char*)TESTS_SAVE_CYCLE_SCENE, &file));
+		std::vector<std::string> lines;
+		std::string line;
+		for(u64 idx = 0;
+			idx < file.size;
+			++idx)
+		{
+			if(file.data[idx] == '\n')
+			{
+				lines.push_back(line);
+				line.clear();
+			}
+			else
+			{
+				line += (char)file.data[idx];
+			}
+		}
+		lines.push_back(line);
+		return lines;
+	}
+};
+
+TEST_CASE_FIXTURE(tests_save_cycle_fixture_t, "save cycle: move with the gizmo, Ctrl+S, the editor and the game start with it")
+{
+	// A first save writes the canonical text (what any later save diffs against).
+	REQUIRE(LiveSceneSave(&live, TestsSceneArena(), &actors, &camera));
+	std::vector<std::string> before = SavedLines();
+
+	// Tab selects the crate; drag its X arrow with Ctrl (snap 0.5) from 1.5 to about 3.4: x = 1 + 1.9 -> 3.0.
+	PressKey(InputKey_Tab);
+	REQUIRE(editor.selected == first);
+	s32 x = 0;
+	s32 y = 0;
+	TestsEditorPixelOf(&camera, { 1.5f, 0.0f, 0.0f }, &x, &y);
+	Answer(EDITOR_PICK_ID_GIZMO_X, frame_number);
+	BeginFrame();
+	SetKeyState(InputKey_Ctrl, true);
+	SetMousePosition(x, y);
+	Update();
+	BeginFrame();
+	SetMouseButtonState(MouseButton_Left, true);
+	Update();
+	REQUIRE_EQ(editor.drag_axis, (u32)GizmoAxis_X);
+	TestsEditorPixelOf(&camera, { 3.4f, 0.0f, 0.0f }, &x, &y);
+	BeginFrame();
+	SetMousePosition(x, y);
+	Update();
+	BeginFrame();
+	SetMouseButtonState(MouseButton_Left, false);
+	Update();
+	REQUIRE_EQ(first->transform.position.x, 3.0f);
+
+	// Ctrl+S (Ctrl still held).
+	BeginFrame();
+	SetKeyState(InputKey_S, true);
+	Update();
+	REQUIRE(frame.b_save_request);
+	SaveIfAsked();
+	BeginFrame();
+	SetKeyState(InputKey_S, false);
+	SetKeyState(InputKey_Ctrl, false);
+	Update();
+
+	// Only the crate's position line changed: a small diff in git, the rest of the file as it was.
+	std::vector<std::string> after = SavedLines();
+	REQUIRE_EQ(after.size(), before.size());
+	std::vector<std::string> changed;
+	for(size_t idx = 0;
+		idx < after.size();
+		++idx)
+	{
+		if(after[idx] != before[idx])
+		{
+			changed.push_back(after[idx]);
+		}
+	}
+	REQUIRE_EQ(changed.size(), 1);
+	CHECK(changed[0].find("position { x 3 y 0 z 0 }") != std::string::npos);
+
+	// "Restart": the real executables open the saved file.
+	buffer_t file = {};
+	REQUIRE(PlatformReadFile(TestsSceneArena(), (char*)TESTS_SAVE_CYCLE_SCENE, &file));
+	std::string saved((char*)file.data, (size_t)file.size);
+	const char *executables[] = { "editor.exe", "game.exe" };
+	for(u32 idx = 0;
+		idx < 2;
+		++idx)
+	{
+		CAPTURE(std::string(executables[idx]));
+		scene_desc_t *dump = TestsScene(1);
+		REQUIRE_EQ(TestsRunScene(saved, dump, executables[idx]), EngineExitCode_Ok);
+		REQUIRE_EQ(dump->actor_count, 2);
+		CHECK_VEC3(dump->actors[0].transform.position, 3.0f, 0.0f, 0.0f);
+		CHECK_VEC3(dump->actors[1].transform.position, -2.0f, 0.0f, 3.0f);
+	}
+}
+
+#endif // WITH_EDITOR
 
 TEST_SUITE_END();

@@ -8,7 +8,6 @@ TEST_SUITE_BEGIN("editor");
 
 #define TESTS_EDITOR_WIDTH  1280
 #define TESTS_EDITOR_HEIGHT 720
-#define TESTS_EDITOR_SCENE  "engine_tests_editor.tmp"
 
 struct tests_editor_fixture_t
 {
@@ -39,7 +38,7 @@ struct tests_editor_fixture_t
 
 		CameraIsometricInit(&camera, { 0.0f, 0.0f, 0.0f });
 		static scene_desc_t snapshot; // big: not on the stack
-		EditorStateInit(&editor, (char*)TESTS_EDITOR_SCENE, &snapshot);
+		EditorStateInit(&editor, &snapshot);
 		frame_number = 0;
 		b_answer = false;
 		answer_id = 0;
@@ -54,7 +53,6 @@ struct tests_editor_fixture_t
 	{
 		InputReleaseAll();
 		InputBeginFrame();
-		DeleteFileA(TESTS_EDITOR_SCENE);
 		*EngineRequestMemory(enum_memory_sandbox_actors) = actors_sandbox_before;
 	}
 
@@ -407,30 +405,53 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "a click on an arrow does not change t
 /////////////
 /// Save and window
 
-TEST_CASE_FIXTURE(tests_editor_fixture_t, "Ctrl+S saves the actors where they are now")
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "Ctrl+S asks the engine to save, once, without panning the camera")
 {
 	Step();
-	transform_t moved = second->transform;
-	moved.position = { 7.5f, 0.0f, -1.0f };
-	ActorSetTransform(second, &moved);
-
 	BeginFrame();
 	SetKeyState(InputKey_Ctrl, true);
 	Update();
-	PressKey(InputKey_S);
-	REQUIRE(PlatformFileExists(TESTS_EDITOR_SCENE));
+	CHECK_FALSE(frame.b_save_request);
 
-	string_table_t strings;
-	StringTableInit(&strings);
-	SCRATCH_ARENA(&g_memory.transient);
-	scene_desc_t *scene = push_struct(temp_arena, scene_desc_t);
-	char error[SERIALIZER_ERROR_MAX];
-	REQUIRE(SceneFileLoad(temp_arena, (char*)TESTS_EDITOR_SCENE, &strings, scene, error));
-	REQUIRE_EQ(scene->actor_count, 3);
-	CHECK_VEC3(scene->actors[1].transform.position, 7.5f, 0.0f, -1.0f);
+	BeginFrame();
+	SetKeyState(InputKey_S, true);
+	Update();
+	CHECK(frame.b_save_request);
+
+	// Still held: one save per press.
+	Step();
+	CHECK_FALSE(frame.b_save_request);
 
 	// Ctrl held: the camera did not pan with the S.
 	CHECK_VEC3(camera.target, 0.0f, 0.0f, 0.0f);
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "moving an actor marks unsaved changes; selecting does not")
+{
+	SelectFirst();
+	PressKey(InputKey_Tab);
+	CHECK_FALSE(editor.b_dirty);
+
+	PressKey(InputKey_Tab);
+	PressKey(InputKey_Tab); // second -> third -> first
+	REQUIRE(editor.selected == first);
+	CHECK_FALSE(editor.b_dirty);
+	s32 x = 0;
+	s32 y = 0;
+	TestsEditorPixelOf(&camera, { 0.5f, 0.0f, 0.0f }, &x, &y);
+	Answer(EDITOR_PICK_ID_GIZMO_X, frame_number);
+	BeginFrame();
+	SetMousePosition(x, y);
+	Update();
+	BeginFrame();
+	SetMouseButtonState(MouseButton_Left, true);
+	Update();
+	CHECK_FALSE(editor.b_dirty); // grabbing the arrow is not a change yet
+	TestsEditorPixelOf(&camera, { 2.0f, 0.0f, 0.0f }, &x, &y);
+	BeginFrame();
+	SetMousePosition(x, y);
+	Update();
+	CHECK(editor.b_dirty);
 }
 
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "minimized window (0 x 0): no picking, no gizmo, no crash")
@@ -478,8 +499,14 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Play: the game runs, without gizmo, o
 	BeginFrame();
 	SetKeyState(InputKey_Ctrl, true);
 	Update();
-	PressKey(InputKey_S);
-	CHECK_FALSE(PlatformFileExists(TESTS_EDITOR_SCENE));
+	BeginFrame();
+	SetKeyState(InputKey_S, true);
+	Update();
+	CHECK_FALSE(frame.b_save_request);
+	BeginFrame();
+	SetKeyState(InputKey_S, false);
+	SetKeyState(InputKey_Ctrl, false);
+	Update();
 	CHECK(editor.selected == first);
 }
 
