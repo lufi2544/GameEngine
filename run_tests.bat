@@ -20,8 +20,8 @@ set CATEGORY_data=text,reflection,serializer,scene_file
 :: functional: launches the real game (bin/engine.exe, build.bat) with scenes and checks exit code and --dump.
 set CATEGORY_functional=functional
 set BOOT_IN_functional=1
-:: render: boot for now; the WARP render-from-data suites go here.
-set CATEGORY_render=
+:: render: scenes rendered with WARP and compared with golden images (tests/data/render/), plus boot.
+set CATEGORY_render=render
 set BOOT_IN_render=1
 
 set SUITES=
@@ -36,7 +36,15 @@ set B_RUN_DOCTEST=0
 if "%~1"=="" goto args_done
 set ARG=%~1
 if "!ARG:~0,1!"=="-" (
-	set DOCTEST_OPTIONS=!DOCTEST_OPTIONS! %1
+	:: cmd splits arguments at '=' too: "-tc=name" arrives as "-tc" "name". Glue doctest's options that take a value.
+	set B_VALUE_OPTION=0
+	for %%o in (-tc -tce -ts -tse -sc -sce -ob -rs -f -aa -c -dt-) do if /i "!ARG!"=="%%o" set B_VALUE_OPTION=1
+	if "!B_VALUE_OPTION!"=="1" (
+		set DOCTEST_OPTIONS=!DOCTEST_OPTIONS! "!ARG!=%~2"
+		shift
+	) else (
+		set DOCTEST_OPTIONS=!DOCTEST_OPTIONS! %1
+	)
 ) else if /i "!ARG!"=="all" (
 	set B_ANY_SELECTION=1
 	set B_ALL=1
@@ -51,9 +59,6 @@ if "!ARG:~0,1!"=="-" (
 	set B_RUN_DOCTEST=1
 	set SUITES=!SUITES!,!CATEGORY_%ARG%!
 	if defined BOOT_IN_!ARG! set B_BOOT=1
-) else if /i "!ARG!"=="render" (
-	set B_ANY_SELECTION=1
-	set B_BOOT=1
 ) else (
 	set B_ANY_SELECTION=1
 	set B_RUN_DOCTEST=1

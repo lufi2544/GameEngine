@@ -2,10 +2,13 @@
 
 static const command_line_option_desc_t k_command_line_options[] =
 {
-	{ "scene",      CommandLineKind_Text, "../data/scenes/test_alley.scene", "starting scene (.scene, relative to bin/)" },
-	{ "frames",     CommandLineKind_U32,  0, "quit after N frames (with --screenshot: take it at frame N)" },
-	{ "screenshot", CommandLineKind_Text, 0, "save a frame as PNG at this path and quit" },
-	{ "dump",       CommandLineKind_Text, 0, "on quit, save the live actors and camera as a .scene at this path" },
+	{ "scene",      CommandLineKind_Text, "../data/scenes/test_alley.scene", 0, "starting scene (.scene, relative to bin/)" },
+	{ "frames",     CommandLineKind_U32,  0, 0, "quit after N frames (with --screenshot: take it at frame N, once every mesh is loaded)" },
+	{ "screenshot", CommandLineKind_Text, 0, 0, "save a frame as PNG at this path and quit" },
+	{ "dump",       CommandLineKind_Text, 0, 0, "on quit, save the live actors and camera as a .scene at this path" },
+	{ "device",     CommandLineKind_Text, "hardware", "hardware|warp", "GPU to render with: hardware, or warp (D3D11 in software, same image on every PC)" },
+	{ "width",      CommandLineKind_U32,  0, 0, "size of the drawing area in pixels, with --height (default: the usual window)" },
+	{ "height",     CommandLineKind_U32,  0, 0, "see --width" },
 };
 
 internal_f command_line_option_desc_t*
@@ -22,6 +25,42 @@ CommandLineFindOption(char *name)
 		}
 	}
 	return 0;
+}
+
+/** True if value is one of the '|' separated choices. */
+internal_f b32
+CommandLineIsChoice(char *choices, char *value)
+{
+	u32 value_size = cstr_size(value);
+	char *at = choices;
+	while(*at)
+	{
+		char *choice = at;
+		u32 choice_size = 0;
+		while(at[choice_size] && (at[choice_size] != '|'))
+		{
+			++choice_size;
+		}
+
+		b32 b_same = (choice_size == value_size);
+		for(u32 idx = 0;
+			b_same && (idx < choice_size);
+			++idx)
+		{
+			b_same = (choice[idx] == value[idx]);
+		}
+		if(b_same)
+		{
+			return true;
+		}
+
+		at += choice_size;
+		if(*at == '|')
+		{
+			++at;
+		}
+	}
+	return false;
 }
 
 internal_f command_line_value_t*
@@ -78,6 +117,12 @@ CommandLineInit(s32 arg_num, char **args)
 				MAYORANA_LOG("Command line: %s expects a number, got %s", argument, value);
 				return false;
 			}
+		}
+
+		if(option->choices && !CommandLineIsChoice(option->choices, value))
+		{
+			MAYORANA_LOG("Command line: %s must be one of %s, got %s", argument, option->choices, value);
+			return false;
 		}
 
 		if(CommandLineFindValue(name))

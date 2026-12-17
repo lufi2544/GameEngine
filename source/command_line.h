@@ -23,6 +23,7 @@ struct command_line_option_desc_t
 	char *name;          // without the "--"
 	u32 kind;            // enum_command_line_kind
 	char *default_value; // what CommandLineGet returns when the option is not given; 0 = nothing
+	char *choices;       // Text only: the valid values separated by '|' ("hardware|warp"); 0 = any value
 	char *description;
 };
 

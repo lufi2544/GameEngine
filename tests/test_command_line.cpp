@@ -50,6 +50,21 @@ TEST_CASE("invalid command lines are rejected")
 	CHECK_FALSE(TestsCommandLine({ "--scene", "a.scene", "--scene", "b.scene" }));
 }
 
+TEST_CASE("options with a list of choices accept only those")
+{
+	REQUIRE(TestsCommandLine({}));
+	CHECK(std::string(CommandLineGet((char*)"device")) == "hardware");
+
+	REQUIRE(TestsCommandLine({ "--device", "warp" }));
+	CHECK(std::string(CommandLineGet((char*)"device")) == "warp");
+	REQUIRE(TestsCommandLine({ "--device", "hardware" }));
+
+	CHECK_FALSE(TestsCommandLine({ "--device", "war" }));
+	CHECK_FALSE(TestsCommandLine({ "--device", "warpp" }));
+	CHECK_FALSE(TestsCommandLine({ "--device", "" }));
+	CHECK_FALSE(TestsCommandLine({ "--device", "hardware|warp" }));
+}
+
 TEST_CASE("asking for an option that is not declared gives nothing")
 {
 	REQUIRE(TestsCommandLine({}));

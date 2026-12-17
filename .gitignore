@@ -4,3 +4,5 @@ build/
 
 screenshots/
 source/generated/
+# Render test candidates: a golden is approved by renaming <name>.candidate.png to <name>.png.
+*.candidate.png

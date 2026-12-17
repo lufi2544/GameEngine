@@ -1,6 +1,9 @@
 
 #include "mesh.cpp"
 
+#define ENGINE_WINDOW_WIDTH  1920 // whole window, borders included
+#define ENGINE_WINDOW_HEIGHT 1080
+
 global_f void
 EngineInitFramePipeline(engine_t *engine)
 {
@@ -17,7 +20,23 @@ EngineInitFramePipeline(engine_t *engine)
 	g_engine_reserver->id = -1;
 	
 	
-	engine->main_window = CreateAWindow(200, 200, 1080, 1920);
+	// --width/--height fix the drawing area (render tests compare images: same size on every screen). Without them,
+	// the usual window.
+	u32 window_width = ENGINE_WINDOW_WIDTH;
+	u32 window_height = ENGINE_WINDOW_HEIGHT;
+	u32 client_width = 0;
+	u32 client_height = 0;
+	b32 b_has_width = CommandLineGetU32("width", &client_width);
+	b32 b_has_height = CommandLineGetU32("height", &client_height);
+	if(b_has_width && b_has_height && (client_width > 0) && (client_height > 0))
+	{
+		WindowSizeForClientSize(client_width, client_height, &window_width, &window_height);
+	}
+	else if(b_has_width || b_has_height)
+	{
+		MAYORANA_LOG("--width and --height go together and above 0: using the usual window");
+	}
+	engine->main_window = CreateAWindow(200, 200, window_height, window_width);
 }
 
 
@@ -242,7 +261,11 @@ EngineUpdateAutoScreenshot(engine_t *engine)
 	{
 		u32 frame = ENGINE_AUTO_SCREENSHOT_FRAME;
 		CommandLineGetU32("frames", &frame);
-		if(engine_frame >= frame)
+
+		// Meshes are imported in the background: an image taken before they are all in would miss some, and the
+		// same scene would not always give the same image.
+		b32 b_meshes_loaded = PlatformAtomicLoad(&engine->shared_data.mesh_import_data.pending_importing_meshes) == 0;
+		if((engine_frame >= frame) && b_meshes_loaded)
 		{
 			shot->b_auto_requested = EngineRequestScreenshot(engine, path);
 		}

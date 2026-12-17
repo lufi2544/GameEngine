@@ -1,0 +1,34 @@
+# One crate on the origin, on the floor: the simplest mesh + texture + camera case.
+camera
+{
+	target { x 0 y 0 z 0 }
+	view_height 6
+}
+actor
+{
+	transform
+	{
+		position { x 0 y -0.1 z 0 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 4 y 0.1 z 4 }
+	}
+	component Mesh
+	{
+		file_name "../data/cube_simple_uv.obj"
+		texture_name "../data/floor_tiles.png"
+	}
+}
+actor
+{
+	transform
+	{
+		position { x 0 y 0.45 z 0 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 0.45 y 0.45 z 0.45 }
+	}
+	component Mesh
+	{
+		file_name "../data/cube_simple_uv.obj"
+		texture_name "../data/crate.png"
+	}
+}

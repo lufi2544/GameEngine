@@ -544,6 +544,37 @@ RendererResize(renderer_t *renderer, u32 width, u32 height)
 }
 
 internal_f
+struct renderer_device_desc_t
+{
+	char *name; // --device value
+	D3D_DRIVER_TYPE driver_type;
+};
+
+/* WARP: Microsoft's D3D11 implemented in software (CPU). Slow, but the same image on every PC and driver, so the render
+ * tests can compare against golden images. Keep the names in sync with the "device" choices in k_command_line_options. */
+static const renderer_device_desc_t k_renderer_devices[] =
+{
+	{ "hardware", D3D_DRIVER_TYPE_HARDWARE },
+	{ "warp",     D3D_DRIVER_TYPE_WARP     },
+};
+
+internal_f D3D_DRIVER_TYPE
+RendererChooseDriverType()
+{
+	char *device = CommandLineGet("device");
+	for(u32 idx = 0;
+		idx < ArrayCount(k_renderer_devices);
+		++idx)
+	{
+		if(cstr_compare(k_renderer_devices[idx].name, device))
+		{
+			return k_renderer_devices[idx].driver_type;
+		}
+	}
+	MAYORANA_LOG("Renderer: unknown device %s, using the GPU", device);
+	return D3D_DRIVER_TYPE_HARDWARE;
+}
+
 bool RenderInitWindows(renderer_t *_renderer, renderer_init_params _params)
 {
 	/* Flip model swap chain (the modern one, Windows 10+): 2 buffers, while the GPU shows one we draw
@@ -563,7 +594,7 @@ bool RenderInitWindows(renderer_t *_renderer, renderer_init_params _params)
 	
 	HRESULT hr = D3D11CreateDeviceAndSwapChain(
 											   0, 
-											   D3D_DRIVER_TYPE_HARDWARE,
+											   RendererChooseDriverType(),
 											   0,
 											   0,
 											   0,

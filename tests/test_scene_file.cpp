@@ -27,7 +27,7 @@ TestsSceneArena()
 	static bool b_initialized = false;
 	if(!b_initialized)
 	{
-		arena = push_arena(&g_memory.permanent, Megabyte(4));
+		arena = push_arena(&g_memory.permanent, Megabyte(16)); // fits two 720p screenshots
 		b_initialized = true;
 	}
 	reset_arena(&arena);

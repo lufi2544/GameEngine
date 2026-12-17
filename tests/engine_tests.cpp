@@ -72,6 +72,7 @@ TestsInitPlatform()
 #include "test_serializer.cpp"
 #include "test_scene_file.cpp"
 #include "test_functional.cpp"
+#include "test_render.cpp"
 
 int main(int arg_num, char** args)
 {

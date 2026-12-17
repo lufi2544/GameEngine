@@ -45,3 +45,7 @@ WindowGetClientSize(window_t *window, u32 *out_width, u32 *out_height)
 
 global_f window_t
 CreateAWindow(u32 x, u32 y, u32 h, u32 w);
+
+/** Window size (borders and title bar included) whose client area is client_width x client_height. */
+global_f void
+WindowSizeForClientSize(u32 client_width, u32 client_height, u32 *out_width, u32 *out_height);

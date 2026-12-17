@@ -199,11 +199,55 @@ TEST_CASE("a broken scene: the game reports it in the exit code and runs empty, 
 	CHECK(dump->actor_count == 0); // loading is all or nothing
 }
 
+/** Width and height from the PNG header (IHDR, big endian, right after the 8 byte signature and the chunk header). */
+static void
+TestsReadPNGSize(const char *path, u32 *width, u32 *height)
+{
+	buffer_t file = {};
+	REQUIRE(PlatformReadFile(TestsSceneArena(), (char*)path, &file));
+	REQUIRE(file.size > 24);
+	u8 *at = file.data + 16;
+	*width = ((u32)at[0] << 24) | ((u32)at[1] << 16) | ((u32)at[2] << 8) | (u32)at[3];
+	*height = ((u32)at[4] << 24) | ((u32)at[5] << 16) | ((u32)at[6] << 8) | (u32)at[7];
+}
+
+TEST_CASE("--device warp with --width/--height renders exactly that size, and the same image every time")
+{
+	const char *paths[] = { "engine_tests_warp_a.tmp", "engine_tests_warp_b.tmp" };
+	for(u32 idx = 0;
+		idx < ArrayCount(paths);
+		++idx)
+	{
+		DeleteFileA(paths[idx]);
+		CHECK(TestsRunEngine(std::string("--device warp --width 1280 --height 720 --frames 5 --screenshot ") + paths[idx]) ==
+			EngineExitCode_Ok);
+	}
+
+	u32 width = 0;
+	u32 height = 0;
+	TestsReadPNGSize(paths[0], &width, &height);
+	CHECK(width == 1280);
+	CHECK(height == 720);
+
+	// WARP is deterministic: the same scene gives the same bytes.
+	buffer_t a = {};
+	buffer_t b = {};
+	arena_t *arena = TestsSceneArena();
+	REQUIRE(PlatformReadFile(arena, (char*)paths[0], &a));
+	REQUIRE(PlatformReadFile(arena, (char*)paths[1], &b));
+	CHECK(a.size == b.size);
+	CHECK(memcmp(a.data, b.data, (size_t)a.size) == 0);
+
+	DeleteFileA(paths[0]);
+	DeleteFileA(paths[1]);
+}
+
 TEST_CASE("a bad command line does not start the game")
 {
 	CHECK(TestsRunEngine("--no_such_option 1") == EngineExitCode_BadCommandLine);
 	CHECK(TestsRunEngine("--frames") == EngineExitCode_BadCommandLine);
 	CHECK(TestsRunEngine("--frames zero") == EngineExitCode_BadCommandLine);
+	CHECK(TestsRunEngine("--device vulkan") == EngineExitCode_BadCommandLine);
 }
 
 TEST_SUITE_END();

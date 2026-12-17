@@ -49,6 +49,15 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
 }
 
 
+global_f void
+WindowSizeForClientSize(u32 client_width, u32 client_height, u32 *out_width, u32 *out_height)
+{
+	RECT rect = { 0, 0, (LONG)client_width, (LONG)client_height };
+	AdjustWindowRectEx(&rect, WS_OVERLAPPEDWINDOW, FALSE, 0);
+	*out_width = (u32)(rect.right - rect.left);
+	*out_height = (u32)(rect.bottom - rect.top);
+}
+
 window_t CreateAWindow(u32 x, u32 y, u32 h, u32 w)
 {
 	window_t result = {};
