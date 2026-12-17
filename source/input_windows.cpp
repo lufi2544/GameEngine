@@ -25,6 +25,8 @@ TranslateWindowsInputKey(WPARAM windows_key)
         case VK_LEFT:    return InputKey_Left;
         case VK_RIGHT:   return InputKey_Right;
         
+        case VK_F12:     return InputKey_F12;
+
         case VK_ESCAPE:  return InputKey_Escape;
         case VK_RETURN:  return InputKey_Enter;
         case VK_SPACE:   return InputKey_Space;

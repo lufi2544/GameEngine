@@ -61,6 +61,8 @@ TestsInitPlatform()
 #include "test_string_table.cpp"
 #include "test_platform.cpp"
 #include "test_mailbox.cpp"
+#include "test_image_writer.cpp"
+#include "test_camera.cpp"
 
 int main(int arg_num, char** args)
 {

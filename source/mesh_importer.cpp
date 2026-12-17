@@ -126,25 +126,29 @@ ImportMesh(arena_t *_temp_arena, const mesh_importer_t *_importer)
 							bool bOut = val == '\n';
 							// end of a number
 							if(val == ' ' || val == '\n' || val == '\r' || val == '\t')
-							{								
-								importer_element_t *vertex_element = push_struct(_temp_arena, importer_element_t);
-								vertex_element->type = token_vertex_comp;
-								vertex_element->start = start;
-								vertex_element->size = at - start;	
-								
-								if(!first_element)
+							{
+								// Two separators in a row ("1.0  2.0", or "\r\n") leave an empty token: skip it,
+								// otherwise it counts as an extra vertex component and the vertex count is wrong.
+								if(at > start)
 								{
-									first_element = vertex_element;
+									importer_element_t *vertex_element = push_struct(_temp_arena, importer_element_t);
+									vertex_element->type = token_vertex_comp;
+									vertex_element->start = start;
+									vertex_element->size = at - start;
+
+									if(!first_element)
+									{
+										first_element = vertex_element;
+									}
+
+									if(element_ptr)
+									{
+										element_ptr->next_sibling = vertex_element;
+									}
+
+									element_ptr = vertex_element;
 								}
-								
-								if(element_ptr)
-								{
-									element_ptr->next_sibling = vertex_element;
-								}
-								
-								element_ptr = vertex_element;
-								
-								
+
 								start = ++at;
 								
 								if(bOut)
@@ -176,22 +180,27 @@ ImportMesh(arena_t *_temp_arena, const mesh_importer_t *_importer)
 							
 							if(val == ' ' || val == '\n' || val == '\r' || val == '\t')
 							{
-								importer_element_t *vt_element = push_struct(_temp_arena, importer_element_t);
-								vt_element->type = token_vertex_texture_comp;
-								vt_element->start = start;
-								vt_element->size = at - start;	
-								
-								if(!first_element)
+								// Skip empty tokens (repeated separators), same as for vertices.
+								if(at > start)
 								{
-									first_element = vt_element;
+									importer_element_t *vt_element = push_struct(_temp_arena, importer_element_t);
+									vt_element->type = token_vertex_texture_comp;
+									vt_element->start = start;
+									vt_element->size = at - start;
+
+									if(!first_element)
+									{
+										first_element = vt_element;
+									}
+
+									if(element_ptr)
+									{
+										element_ptr->next_sibling = vt_element;
+									}
+
+									element_ptr = vt_element;
 								}
-								
-								if(element_ptr)
-								{
-									element_ptr->next_sibling = vt_element;
-								}
-								
-								element_ptr = vt_element;
+
 								start = ++at;
 								if(bOut)
 								{

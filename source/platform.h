@@ -30,6 +30,20 @@ global_f void
 PlatformWaitUntil(f64 target_ms);
 
 ///////
+/// Files. Paths are relative to the working directory (bin/ when launched with run.bat).
+
+/** Creates or overwrites the file with exactly these bytes. Returns false if anything failed. */
+global_f b32
+PlatformWriteFile(const char *path, const void *data, u64 size);
+
+global_f b32
+PlatformFileExists(const char *path);
+
+/** Creates one directory (not the whole chain). Returns true if it exists afterwards. */
+global_f b32
+PlatformCreateDirectory(const char *path);
+
+///////
 /// Platform Event signal
 
 struct platform_event_t;

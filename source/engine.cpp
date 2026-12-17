@@ -120,6 +120,10 @@ RenderThreadLoop(void* data)
 		PlatformEventWait(g_engine->frame_pipeline->render_event);
 		if(!g_engine->is_running)
 		{
+			/* The engine thread may be waiting in SyncWithRenderThread for the frame we are skipping.
+			 * Signal it anyway, otherwise it waits forever and the game never quits. If nobody is
+			 * waiting, the event stays signaled and costs nothing. */
+			PlatformEventSignal(g_engine->frame_pipeline->engine_event);
 			break;
 		}
 		
@@ -131,6 +135,169 @@ RenderThreadLoop(void* data)
 		g_engine->frame_pipeline->render_index ^= 1;
 		
 		PlatformEventSignal(g_engine->frame_pipeline->engine_event);		
+	}
+}
+
+///////
+/// Screenshots
+
+/** Parses an unsigned decimal number. Returns false if the text is not one. */
+internal_f b32
+EngineParseU32(const char *text, u32 *out)
+{
+	if(!text || !*text)
+	{
+		return false;
+	}
+
+	u32 value = 0;
+	for(const char *at = text;
+		*at;
+		++at)
+	{
+		if(*at < '0' || *at > '9')
+		{
+			return false;
+		}
+		value = value * 10 + (u32)(*at - '0');
+	}
+
+	*out = value;
+	return true;
+}
+
+global_f void
+EngineParseCommandLine(engine_t *engine, s32 arg_num, char **args)
+{
+	engine_screenshot_t *shot = &engine->screenshot;
+	shot->b_in_flight = 0;
+	shot->b_auto = false;
+	shot->b_auto_requested = false;
+	shot->auto_frame = 60; // enough frames for the meshes to be imported and on screen
+	shot->auto_path = 0;
+
+	for(s32 idx = 1;
+		idx < arg_num;
+		++idx)
+	{
+		b32 b_has_value = (idx + 1) < arg_num;
+
+		if(cstr_compare(args[idx], (char*)"--screenshot") && b_has_value)
+		{
+			shot->b_auto = true;
+			shot->auto_path = args[++idx];
+		}
+		else if(cstr_compare(args[idx], (char*)"--frames") && b_has_value)
+		{
+			if(!EngineParseU32(args[++idx], &shot->auto_frame))
+			{
+				MAYORANA_LOG("--frames expects a number, got %s", args[idx]);
+			}
+		}
+		else
+		{
+			MAYORANA_LOG("Unknown command line argument: %s", args[idx]);
+		}
+	}
+}
+
+/** Render thread: the image of the requested frame is ready. */
+internal_f void
+EngineScreenshotCallback(image_t *image, void *user_data)
+{
+	engine_screenshot_t *shot = (engine_screenshot_t*)user_data;
+
+	// The renderer arena is owned by the render thread, which is the one running this, so it is safe as scratch.
+	if(ImageWritePNG(RendererGetMemory(), image, shot->path))
+	{
+		MAYORANA_LOG("Screenshot saved: %s", shot->path);
+	}
+	else
+	{
+		MAYORANA_LOG("Screenshot could NOT be saved: %s", shot->path);
+	}
+
+	// Last thing: from here on the engine thread may reuse shot->path.
+	PlatformAtomicExchange(&shot->b_in_flight, 0);
+}
+
+global_f b32
+EngineRequestScreenshot(engine_t *engine, const char *path)
+{
+	engine_screenshot_t *shot = &engine->screenshot;
+
+	u32 path_size = cstr_size(path);
+	if(path_size == 0 || path_size >= SCREENSHOT_PATH_MAX)
+	{
+		MAYORANA_LOG("EngineRequestScreenshot: invalid path");
+		return false;
+	}
+
+	// Only one screenshot at a time: the render thread reads shot->path until it is done.
+	if(PlatformAtomicCompareExchange(&shot->b_in_flight, 1, 0) != 0)
+	{
+		MAYORANA_LOG("EngineRequestScreenshot: previous screenshot still being written, ignored");
+		return false;
+	}
+
+	bytes_copy(shot->path, (void*)path, path_size);
+	shot->path[path_size] = 0;
+
+	RendererRequestScreenshot(EngineScreenshotCallback, shot);
+	return true;
+}
+
+global_f b32
+EngineRequestScreenshotNextName(engine_t *engine)
+{
+	PlatformCreateDirectory(SCREENSHOT_FOLDER);
+
+	// SCREENSHOT_FOLDER "/shot_NNN.png", the first number that is not taken.
+	char path[SCREENSHOT_PATH_MAX];
+	const char *prefix = SCREENSHOT_FOLDER "/shot_";
+	u32 prefix_size = cstr_size(prefix);
+	bytes_copy(path, (void*)prefix, prefix_size);
+
+	for(u32 number = 0;
+		number < 1000;
+		++number)
+	{
+		char *at = path + prefix_size;
+		*at++ = (char)('0' + (number / 100) % 10);
+		*at++ = (char)('0' + (number / 10) % 10);
+		*at++ = (char)('0' + number % 10);
+		bytes_copy(at, (void*)".png", 5); // with the terminating 0
+
+		if(!PlatformFileExists(path))
+		{
+			return EngineRequestScreenshot(engine, path);
+		}
+	}
+
+	MAYORANA_LOG("EngineRequestScreenshotNextName: 1000 screenshots already in %s", SCREENSHOT_FOLDER);
+	return false;
+}
+
+/** Command line mode: asks for the screenshot at the chosen frame, and quits once it is written. */
+internal_f void
+EngineUpdateAutoScreenshot(engine_t *engine)
+{
+	engine_screenshot_t *shot = &engine->screenshot;
+	if(!shot->b_auto)
+	{
+		return;
+	}
+
+	if(!shot->b_auto_requested)
+	{
+		if(engine_frame >= shot->auto_frame)
+		{
+			shot->b_auto_requested = EngineRequestScreenshot(engine, shot->auto_path);
+		}
+	}
+	else if(PlatformAtomicLoad(&shot->b_in_flight) == 0)
+	{
+		engine->is_running = false;
 	}
 }
 
@@ -176,7 +343,13 @@ EngineRunLoop(engine_t *engine, f32 dt_seconds)
 	
 	EngineInput();
 	EngineUpdate(engine, dt_seconds);
-	
+	EngineUpdateAutoScreenshot(engine);
+
+	// The render thread draws this frame later, while we already update the next one: it gets its own
+	// copy of the camera, so a camera moved during the next update never shows up half way in this frame.
+	write->camera = *g_engine_camera;
+	write->b_debug_grid = engine->b_debug_grid;
+
 	RenderMailBoxReturnReserver(g_engine_reserver);
 	SyncWithRenderThread(engine->frame_pipeline);
 }

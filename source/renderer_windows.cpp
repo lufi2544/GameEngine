@@ -58,8 +58,30 @@ struct renderer_t
 	ID3D11Buffer*       cb_grid;
 	ID3D11BlendState*   bs_alpha;
 	
-	ID3D11Texture2D *depth_buffer;
-	ID3D11DepthStencilView *depth_view;
+	/* The 3D scene is not drawn straight into the window: it goes into our own image (same size as the window),
+	 * which is then copied to the back buffer. That copy is where post processing (bloom, tonemapping) will go.
+	 *
+	 * MSAA (anti aliasing): the scene image stores 4 samples per pixel, so the edges of the geometry get
+	 * smoothed instead of showing stair steps. A multisampled image cannot be read like a normal texture,
+	 * so at the end of the frame it is "resolved" (the 4 samples averaged) into scene_resolved. */
+	u32                       msaa_samples;      // 4, or 1 if the GPU does not support it
+	ID3D11Texture2D          *scene_msaa;        // multisampled, the scene is drawn here
+	ID3D11RenderTargetView   *scene_msaa_rtv;
+	ID3D11Texture2D          *depth_buffer;      // multisampled too, it has to match the scene image
+	ID3D11DepthStencilView   *depth_view;
+	ID3D11Texture2D          *scene_resolved;    // 1 sample per pixel, read by the blit and the screenshot
+	ID3D11ShaderResourceView *scene_resolved_srv;
+	
+	ID3D11VertexShader *blit_vs;
+	ID3D11PixelShader  *blit_ps;
+	ID3D11SamplerState *sampler_point_clamp;
+	
+	/* Screenshot. The GPU keeps the scene image in memory the CPU cannot read, so it is first copied
+	 * into a "staging" texture (a GPU -> CPU transfer texture) and then read from there into pixels. */
+	ID3D11Texture2D       *screenshot_staging;  // window size, recreated on resize
+	b32                    screenshot_pending;  // render thread only (set by the mailbox command)
+	screenshot_callback_t  screenshot_callback;
+	void                  *screenshot_user_data;
 	
 	// Size of the swap chain back buffer (= window client area). Only the render thread touches it after init.
 	u32 backbuffer_width;
@@ -76,8 +98,16 @@ struct renderer_t
 	list_t gpu_meshes; // gpu_mesh_t
 	
 	
-	/// TEST-> TODO: Add to the texture manager.
-	ID3D11SamplerState *sampler;
+	ID3D11SamplerState *sampler_world;  // anisotropic + mipmaps, wrap: 3D world textures
+	ID3D11SamplerState *sampler_sprite; // point, clamp: pixel art sprites
+	
+	// Billboard sprites (data/sprite_vs.hlsl, data/sprite_ps.hlsl).
+	ID3D11VertexShader       *sprite_vs;
+	ID3D11PixelShader        *sprite_ps;
+	ID3D11Buffer             *cb_sprite;
+	ID3D11ShaderResourceView *test_sprite_srv; // TEMP 0.2: placeholder character, until sprites come from the game
+	u32                       test_sprite_width;
+	u32                       test_sprite_height;
 };
 
 // TODO move this elsewhere
@@ -94,6 +124,12 @@ struct constant_buffer_debug
 	f32 debugColor[4];
 	int useDebugColor;
 	f32 padding[3]; // 16-byte alingment TODO:WHY
+};
+
+struct constant_buffer_sprite
+{
+	float view_projection[16];
+	float corners[enum_billboard_corner_num][4]; // xyz + padding, a float4 per corner in HLSL
 };
 
 struct constant_buffer_grid
@@ -114,11 +150,49 @@ struct renderer_init_params
 	u32 height;
 };
 
-/** Creates the views that depend on the back buffer size: render target view of the back buffer + depth buffer. */
+#define RENDERER_MSAA_SAMPLES 4
+
+// Every texture that follows the window size uses this colour format.
+// sRGB: writing linear colour stores it sRGB encoded (8 bits are spent where the eye notices), reading gives linear back.
+#define RENDERER_SCENE_FORMAT DXGI_FORMAT_R8G8B8A8_UNORM_SRGB
+
+internal_f void
+RendererReleaseResource(IUnknown **resource)
+{
+	if(*resource)
+	{
+		(*resource)->Release();
+		*resource = 0;
+	}
+}
+
+/** Releases everything that has the size of the window (before a resize). */
+internal_f void
+RendererReleaseSizeDependentResources(renderer_t *renderer)
+{
+	// Nothing can stay bound to the back buffer when the swap chain resizes it.
+	renderer->context->OMSetRenderTargets(0, 0, 0);
+	ID3D11ShaderResourceView *null_srv = 0;
+	renderer->context->PSSetShaderResources(0, 1, &null_srv);
+	
+	RendererReleaseResource((IUnknown**)&renderer->target_view);
+	RendererReleaseResource((IUnknown**)&renderer->scene_msaa_rtv);
+	RendererReleaseResource((IUnknown**)&renderer->scene_msaa);
+	RendererReleaseResource((IUnknown**)&renderer->depth_view);
+	RendererReleaseResource((IUnknown**)&renderer->depth_buffer);
+	RendererReleaseResource((IUnknown**)&renderer->scene_resolved_srv);
+	RendererReleaseResource((IUnknown**)&renderer->scene_resolved);
+	RendererReleaseResource((IUnknown**)&renderer->screenshot_staging);
+}
+
+/** Creates everything that has the size of the window: back buffer view, scene image (MSAA + resolved),
+ * depth buffer and the screenshot staging texture. */
 internal_f bool
 RendererCreateSizeDependentResources(renderer_t *renderer, u32 width, u32 height)
 {
-	// Get the memory for the entire screen.
+	ID3D11Device *device = renderer->device;
+	
+	// 1. Back buffer view.
 	ID3D11Texture2D* backbuffer = 0;
 	HRESULT hr = renderer->swap_chain->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&backbuffer);
 	if(FAILED(hr))
@@ -126,8 +200,13 @@ RendererCreateSizeDependentResources(renderer_t *renderer, u32 width, u32 height
 		return false;
 	}
 	
-	// create a render view target for this memory, so we can modify it.
-	hr = renderer->device->CreateRenderTargetView(backbuffer, 0, &renderer->target_view);
+	/* The back buffer memory is plain UNORM (flip model swap chains do not accept sRGB formats), but the view is
+	 * created as UNORM_SRGB: the GPU then converts our linear colours to sRGB when writing, which is what the
+	 * monitor expects. Shaders always work in linear colour, needed for correct lighting later. */
+	D3D11_RENDER_TARGET_VIEW_DESC rtv_desc = {};
+	rtv_desc.Format = RENDERER_SCENE_FORMAT;
+	rtv_desc.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
+	hr = device->CreateRenderTargetView(backbuffer, &rtv_desc, &renderer->target_view);
 	
 	// Decrease the memory reference count, the view keeps its own reference.
 	backbuffer->Release();
@@ -136,24 +215,46 @@ RendererCreateSizeDependentResources(renderer_t *renderer, u32 width, u32 height
 		return false;
 	}
 	
-	// The depth buffer has to match the back buffer size.
-	D3D11_TEXTURE2D_DESC depth_desc = { };
-	depth_desc.Width = width;
-	depth_desc.Height = height;
-	depth_desc.MipLevels = 1;
-	depth_desc.ArraySize = 1;
-	depth_desc.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
-	depth_desc.SampleDesc.Count = 1;
-	depth_desc.BindFlags = D3D11_BIND_DEPTH_STENCIL;
-	
-	hr = renderer->device->CreateTexture2D(&depth_desc, 0, &renderer->depth_buffer);
-	if(FAILED(hr))
+	// 2. Multisampled scene image + its depth buffer (both need the same sample count).
+	D3D11_TEXTURE2D_DESC desc = {};
+	desc.Width = width;
+	desc.Height = height;
+	desc.MipLevels = 1;
+	desc.ArraySize = 1;
+	desc.Format = RENDERER_SCENE_FORMAT;
+	desc.SampleDesc.Count = renderer->msaa_samples;
+	desc.BindFlags = D3D11_BIND_RENDER_TARGET;
+	if(FAILED(device->CreateTexture2D(&desc, 0, &renderer->scene_msaa)) ||
+	   FAILED(device->CreateRenderTargetView(renderer->scene_msaa, 0, &renderer->scene_msaa_rtv)))
 	{
 		return false;
 	}
 	
-	hr = renderer->device->CreateDepthStencilView(renderer->depth_buffer, 0, &renderer->depth_view);
-	if(FAILED(hr))
+	D3D11_TEXTURE2D_DESC depth_desc = desc;
+	depth_desc.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
+	depth_desc.BindFlags = D3D11_BIND_DEPTH_STENCIL;
+	if(FAILED(device->CreateTexture2D(&depth_desc, 0, &renderer->depth_buffer)) ||
+	   FAILED(device->CreateDepthStencilView(renderer->depth_buffer, 0, &renderer->depth_view)))
+	{
+		return false;
+	}
+	
+	// 3. Resolved scene image: 1 sample per pixel, readable by shaders (blit) and copyable to staging (screenshot).
+	D3D11_TEXTURE2D_DESC resolved_desc = desc;
+	resolved_desc.SampleDesc.Count = 1;
+	resolved_desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+	if(FAILED(device->CreateTexture2D(&resolved_desc, 0, &renderer->scene_resolved)) ||
+	   FAILED(device->CreateShaderResourceView(renderer->scene_resolved, 0, &renderer->scene_resolved_srv)))
+	{
+		return false;
+	}
+	
+	// 4. Screenshot staging texture: same size and format as the resolved image, CopyResource requires it.
+	D3D11_TEXTURE2D_DESC staging_desc = resolved_desc;
+	staging_desc.BindFlags = 0;
+	staging_desc.Usage = D3D11_USAGE_STAGING;
+	staging_desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+	if(FAILED(device->CreateTexture2D(&staging_desc, 0, &renderer->screenshot_staging)))
 	{
 		return false;
 	}
@@ -164,15 +265,251 @@ RendererCreateSizeDependentResources(renderer_t *renderer, u32 width, u32 height
 	return true;
 }
 
-internal_f void
-RendererReleaseSizeDependentResources(renderer_t *renderer)
+/** Picks the MSAA sample count once at init: 4 if the GPU supports it for our format, otherwise no MSAA. */
+internal_f u32
+RendererChooseMSAASamples(ID3D11Device *device)
 {
-	// Nothing can stay bound to the back buffer when the swap chain resizes it.
-	renderer->context->OMSetRenderTargets(0, 0, 0);
+	UINT quality_levels = 0;
+	HRESULT hr = device->CheckMultisampleQualityLevels(RENDERER_SCENE_FORMAT, RENDERER_MSAA_SAMPLES, &quality_levels);
+	if(SUCCEEDED(hr) && quality_levels > 0)
+	{
+		hr = device->CheckMultisampleQualityLevels(DXGI_FORMAT_D24_UNORM_S8_UINT, RENDERER_MSAA_SAMPLES, &quality_levels);
+		if(SUCCEEDED(hr) && quality_levels > 0)
+		{
+			return RENDERER_MSAA_SAMPLES;
+		}
+	}
 	
-	if(renderer->target_view)  { renderer->target_view->Release();  renderer->target_view = 0; }
-	if(renderer->depth_view)   { renderer->depth_view->Release();   renderer->depth_view = 0; }
-	if(renderer->depth_buffer) { renderer->depth_buffer->Release(); renderer->depth_buffer = 0; }
+	MAYORANA_LOG("Renderer: MSAA x%u not supported, rendering without anti aliasing", RENDERER_MSAA_SAMPLES);
+	return 1;
+}
+
+/** Render thread, after the scene of this frame is resolved: copies it to the CPU and hands it to the callback. */
+internal_f void
+RendererCaptureScreenshot(renderer_t *renderer)
+{
+	renderer->screenshot_pending = false;
+	
+	// The pixels only live during the callback, so they come from scratch memory of the renderer arena
+	// (owned by the render thread, which is the one running this).
+	SCRATCH_ARENA(renderer->memory);
+	
+	image_t image = {};
+	image.width = renderer->backbuffer_width;
+	image.height = renderer->backbuffer_height;
+	u64 pixels_size = (u64)image.width * image.height * 4;
+	
+	// push_size asserts when the arena is full, check first to fail softly.
+	if(temp_arena->used + pixels_size > temp_arena->size)
+	{
+		MAYORANA_LOG("RendererCaptureScreenshot: not enough renderer memory for a %ux%u screenshot", image.width, image.height);
+		return;
+	}
+	image.pixels = (u8*)push_size(temp_arena, pixels_size);
+	
+	ID3D11DeviceContext *context = renderer->context;
+	context->CopyResource(renderer->screenshot_staging, renderer->scene_resolved);
+	
+	// Map waits until the GPU has finished the frame and the copy. It stalls the render thread for a moment,
+	// acceptable for a screenshot, never do this every frame.
+	D3D11_MAPPED_SUBRESOURCE mapped = {};
+	if(FAILED(context->Map(renderer->screenshot_staging, 0, D3D11_MAP_READ, 0, &mapped)))
+	{
+		MAYORANA_LOG("RendererCaptureScreenshot: could not map the staging texture");
+		return;
+	}
+	
+	/* The GPU may add padding at the end of every row (RowPitch >= width * 4), so the rows are copied
+	 * one by one into our tightly packed buffer. */
+	u32 row_size = image.width * 4;
+	u8 *source = (u8*)mapped.pData;
+	u8 *dest = image.pixels;
+	for(u32 row = 0;
+		row < image.height;
+		++row)
+	{
+		bytes_copy(dest, source, row_size);
+		source += mapped.RowPitch;
+		dest += row_size;
+	}
+	
+	context->Unmap(renderer->screenshot_staging, 0);
+	
+	/* The window ignores alpha, but blended draws (the grid) leave alpha < 255 in the scene image.
+	 * A PNG viewer would then mix those pixels with its own background, so the screenshot is made
+	 * opaque: exactly what is seen on screen. */
+	u64 pixel_num = (u64)image.width * image.height;
+	for(u64 pixel = 0;
+		pixel < pixel_num;
+		++pixel)
+	{
+		image.pixels[pixel * 4 + 3] = 255;
+	}
+	
+	if(renderer->screenshot_callback)
+	{
+		renderer->screenshot_callback(&image, renderer->screenshot_user_data);
+	}
+}
+
+global_f void
+RendererRequestScreenshot(screenshot_callback_t callback, void *user_data)
+{
+	struct request_screenshot_t
+	{
+		screenshot_callback_t callback;
+		void *user_data;
+	};
+
+	// Runs on the render thread before the frame is drawn, the capture itself happens at the end of the frame.
+	command_t command = [](void *data)
+	{
+		request_screenshot_t *args = (request_screenshot_t*)data;
+		g_renderer.screenshot_pending = true;
+		g_renderer.screenshot_callback = args->callback;
+		g_renderer.screenshot_user_data = args->user_data;
+	};
+
+	request_screenshot_t *args = (request_screenshot_t*)RenderMailBoxRequestArgsMemory(g_engine_reserver, sizeof(request_screenshot_t));
+	if(!args)
+	{
+		MAYORANA_LOG("RendererRequestScreenshot: no mailbox memory, screenshot ignored");
+		return;
+	}
+
+	args->callback = callback;
+	args->user_data = user_data;
+
+	render_command_t render_command;
+	render_command.command = command;
+	render_command.user_data = args;
+
+	RenderMailBoxCommitCommand(g_engine_reserver, &render_command);
+}
+
+/** Compiles a shader from data/, logging the compiler errors. Returns 0 on failure. */
+internal_f ID3DBlob*
+RendererCompileShader(const wchar_t *path, const char *target)
+{
+	ID3DBlob *blob = 0;
+	ID3DBlob *errors = 0;
+	HRESULT hr = D3DCompileFromFile(path, 0, 0, "main", target, 0, 0, &blob, &errors);
+	if(errors)
+	{
+		MAYORANA_LOG("Shader %ls: %s", path, (char*)errors->GetBufferPointer());
+		errors->Release();
+	}
+
+	if(FAILED(hr))
+	{
+		MAYORANA_LOG("Shader %ls failed to compile (0x%08lx)", path, (unsigned long)hr);
+		if(blob)
+		{
+			blob->Release();
+		}
+		return 0;
+	}
+
+	return blob;
+}
+
+/** Shaders + sampler used to copy the internal image to the back buffer. */
+internal_f bool
+RendererCreateBlitResources(renderer_t *renderer)
+{
+	ID3DBlob *vs_blob = RendererCompileShader(L"../data/blit_vs.hlsl", "vs_5_0");
+	ID3DBlob *ps_blob = RendererCompileShader(L"../data/blit_ps.hlsl", "ps_5_0");
+
+	bool b_ok = vs_blob && ps_blob;
+	if(b_ok)
+	{
+		b_ok = SUCCEEDED(renderer->device->CreateVertexShader(vs_blob->GetBufferPointer(), vs_blob->GetBufferSize(), 0, &renderer->blit_vs)) &&
+			SUCCEEDED(renderer->device->CreatePixelShader(ps_blob->GetBufferPointer(), ps_blob->GetBufferSize(), 0, &renderer->blit_ps));
+	}
+
+	if(vs_blob)
+	{
+		vs_blob->Release();
+	}
+
+	if(ps_blob)
+	{
+		ps_blob->Release();
+	}
+
+	if(!b_ok)
+	{
+		return false;
+	}
+
+	// POINT: no blending between neighbour pixels. CLAMP: the borders never pick pixels from the opposite side.
+	D3D11_SAMPLER_DESC samp = {};
+	samp.Filter = D3D11_FILTER_MIN_MAG_MIP_POINT;
+	samp.AddressU = D3D11_TEXTURE_ADDRESS_CLAMP;
+	samp.AddressV = D3D11_TEXTURE_ADDRESS_CLAMP;
+	samp.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+	samp.ComparisonFunc = D3D11_COMPARISON_NEVER;
+	samp.MaxLOD = D3D11_FLOAT32_MAX;
+
+	return SUCCEEDED(renderer->device->CreateSamplerState(&samp, &renderer->sampler_point_clamp));
+}
+
+/* TEMP 0.2: test characters to check billboards against the test alley, drawn by the renderer itself until the
+ * game can ask for sprites. One stands behind a crate (its legs must be hidden), one in front of the crate stack
+ * (it must hide the crates). Positions are the feet, on tile centres. */
+#define TEST_SPRITE_TEXTURE "../data/sprite_test.png"
+#define TEST_SPRITE_HEIGHT  1.8f  // world units, a person next to 0.9 crates and a 3 unit wall
+#define SPRITE_DEPTH_BIAS   0.05f // world units towards the camera, so the feet win against the floor
+
+static const vec3_t k_test_sprite_feet[] =
+{
+	{ 0.5f, 0.0f, -1.5f },
+	{ 0.5f, 0.0f,  3.5f },
+};
+
+internal_f ID3D11ShaderResourceView*
+RendererCreateTextureFromPNG(renderer_t *r, arena_t *scratch, const char *path, b32 b_mipmaps);
+
+/** Shaders, constant buffer and the test texture for billboard sprites. On failure sprites are just not drawn. */
+internal_f void
+RendererCreateSpriteResources(renderer_t *renderer)
+{
+	ID3DBlob *vs_blob = RendererCompileShader(L"../data/sprite_vs.hlsl", "vs_5_0");
+	ID3DBlob *ps_blob = RendererCompileShader(L"../data/sprite_ps.hlsl", "ps_5_0");
+
+	if(vs_blob)
+	{
+		renderer->device->CreateVertexShader(vs_blob->GetBufferPointer(), vs_blob->GetBufferSize(), 0, &renderer->sprite_vs);
+		vs_blob->Release();
+	}
+
+	if(ps_blob)
+	{
+		renderer->device->CreatePixelShader(ps_blob->GetBufferPointer(), ps_blob->GetBufferSize(), 0, &renderer->sprite_ps);
+		ps_blob->Release();
+	}
+
+	D3D11_BUFFER_DESC desc = {};
+	desc.Usage          = D3D11_USAGE_DYNAMIC;
+	desc.ByteWidth      = sizeof(constant_buffer_sprite);
+	desc.BindFlags      = D3D11_BIND_CONSTANT_BUFFER;
+	desc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+	renderer->device->CreateBuffer(&desc, 0, &renderer->cb_sprite);
+
+	// No mipmaps: pixel art is always read texel by texel (point sampler).
+	SCRATCH_ARENA(renderer->memory);
+	renderer->test_sprite_srv = RendererCreateTextureFromPNG(renderer, temp_arena, TEST_SPRITE_TEXTURE, false);
+	if(renderer->test_sprite_srv)
+	{
+		ID3D11Resource *resource = 0;
+		renderer->test_sprite_srv->GetResource(&resource);
+		D3D11_TEXTURE2D_DESC texture_desc = {};
+		((ID3D11Texture2D*)resource)->GetDesc(&texture_desc);
+		resource->Release();
+
+		renderer->test_sprite_width = texture_desc.Width;
+		renderer->test_sprite_height = texture_desc.Height;
+	}
 }
 
 /** Render thread: rebuilds the back buffer for a new window client size. */
@@ -281,9 +618,18 @@ bool RenderInitWindows(renderer_t *_renderer, renderer_init_params _params)
 	}
 	
 	
-	// Back buffer render target + depth buffer. They are bound every frame in BeginFrame.
+	// Back buffer view, scene image (MSAA + resolved), depth buffer and screenshot staging, all window sized.
+	_renderer->msaa_samples = RendererChooseMSAASamples(_renderer->device);
+	_renderer->screenshot_pending = false;
 	if(!RendererCreateSizeDependentResources(_renderer, _params.width, _params.height))
 	{
+		MAYORANA_LOG("RenderInitWindows: could not create the window sized resources");
+		return false;
+	}
+
+	if(!RendererCreateBlitResources(_renderer))
+	{
+		MAYORANA_LOG("RenderInitWindows: could not create the blit resources");
 		return false;
 	}
 	
@@ -339,18 +685,40 @@ bool RenderInitWindows(renderer_t *_renderer, renderer_init_params _params)
 	ps_blob->Release();
 	
 	
-	// Texture Sampler
+	/* Samplers: how a shader reads a texture between its texels.
+	 *
+	 * World: linear filtering + mipmaps, the normal look of a 3D game. ANISOTROPIC is that same linear + mipmap
+	 * filtering, but it takes extra samples along the direction a surface is tilted. The isometric camera
+	 * sees the floor at a grazing angle, and plain linear would blur it a lot; x8 keeps it sharp.
+	 * WRAP: uv outside 0..1 repeats the texture, so a floor can tile one texture many times.
+	 *
+	 * Sprites: POINT, every screen pixel takes exactly one texel, so pixel art stays crisp, no mipmaps.
+	 * CLAMP: the border of a sprite never picks texels from the opposite side of the atlas. */
 	{
 		D3D11_SAMPLER_DESC samp = {};
-		samp.Filter =D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+		samp.Filter = D3D11_FILTER_ANISOTROPIC;
+		samp.MaxAnisotropy = 8;
 		samp.AddressU = D3D11_TEXTURE_ADDRESS_WRAP;
 		samp.AddressV = D3D11_TEXTURE_ADDRESS_WRAP;
 		samp.AddressW = D3D11_TEXTURE_ADDRESS_WRAP;
 		samp.ComparisonFunc = D3D11_COMPARISON_NEVER;
 		samp.MinLOD = 0;
 		samp.MaxLOD = D3D11_FLOAT32_MAX;
-		
-		_renderer->device->CreateSamplerState(&samp, &_renderer->sampler);
+
+		_renderer->device->CreateSamplerState(&samp, &_renderer->sampler_world);
+	}
+
+	{
+		D3D11_SAMPLER_DESC samp = {};
+		samp.Filter = D3D11_FILTER_MIN_MAG_MIP_POINT;
+		samp.AddressU = D3D11_TEXTURE_ADDRESS_CLAMP;
+		samp.AddressV = D3D11_TEXTURE_ADDRESS_CLAMP;
+		samp.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+		samp.ComparisonFunc = D3D11_COMPARISON_NEVER;
+		samp.MinLOD = 0;
+		samp.MaxLOD = 0; // sprite textures have no mipmaps
+
+		_renderer->device->CreateSamplerState(&samp, &_renderer->sampler_sprite);
 	}
 	
 	
@@ -395,6 +763,8 @@ bool RenderInitWindows(renderer_t *_renderer, renderer_init_params _params)
 		desc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
 		_renderer->device->CreateBuffer(&desc, 0, &_renderer->cb_grid);
 	}
+	
+	RendererCreateSpriteResources(_renderer);
 
 	return true;
 }
@@ -438,6 +808,101 @@ RendererCreateSceneProxy()
 	
 	scene_proxy_t *scene_proxy = g_scene->scene_proxies + (g_scene->current_scene_proxies++);	
 	return scene_proxy;
+}
+
+/** Loads a PNG into a GPU texture. Render thread only (uses the immediate context to build the mipmaps).
+ *
+ * Mipmaps: smaller copies of the texture (1/2, 1/4, 1/8... down to 1x1). When a surface is far away or seen at
+ * a grazing angle, many texels fall inside one screen pixel; without mipmaps the GPU picks one of them almost
+ * at random and the texture shimmers and looks noisy. With mipmaps it reads the already averaged smaller copy.
+ * World textures want them; pixel art sprites do not (they must stay sharp), so it is a parameter.
+ *
+ * Returns 0 if the file cannot be loaded, the mesh is then drawn without texture. */
+internal_f ID3D11ShaderResourceView*
+RendererCreateTextureFromPNG(renderer_t *r, arena_t *scratch, const char *path, b32 b_mipmaps)
+{
+	upng_t *png = upng_new_from_file(scratch, path);
+	if(!png)
+	{
+		MAYORANA_LOG("Texture %s: file not found", path);
+		return 0;
+	}
+
+	upng_decode(scratch, png);
+	if(upng_get_error(png) != UPNG_EOK)
+	{
+		MAYORANA_LOG("Texture %s: PNG decode error %d", path, (s32)upng_get_error(png));
+		return 0;
+	}
+
+	// The GPU texture is RGBA, 8 bits per channel. Other PNG layouts (RGB, grey...) would be read as garbage.
+	if(upng_get_format(png) != UPNG_RGBA8)
+	{
+		MAYORANA_LOG("Texture %s: only RGBA 8 bit PNGs are supported (format %d)", path, (s32)upng_get_format(png));
+		return 0;
+	}
+
+	u32 width = upng_get_width(png);
+	u32 height = upng_get_height(png);
+	const u8 *pixels = upng_get_buffer(png);
+
+	D3D11_TEXTURE2D_DESC desc = {};
+	desc.Width = width;
+	desc.Height = height;
+	desc.ArraySize = 1;
+	// PNGs are painted in sRGB: with an _SRGB format the GPU turns them into linear colour when sampling.
+	desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
+	desc.SampleDesc.Count = 1;
+
+	ID3D11Texture2D *texture = 0;
+	if(b_mipmaps)
+	{
+		/* MipLevels 0 = the whole chain down to 1x1. The GPU builds the smaller levels itself (GenerateMips),
+		 * which needs the texture to be a render target and DEFAULT usage. Only level 0 is uploaded. */
+		desc.MipLevels = 0;
+		desc.Usage = D3D11_USAGE_DEFAULT;
+		desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
+		desc.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;
+
+		if(FAILED(r->device->CreateTexture2D(&desc, 0, &texture)))
+		{
+			MAYORANA_LOG("Texture %s: could not create the GPU texture", path);
+			return 0;
+		}
+		r->context->UpdateSubresource(texture, 0, 0, pixels, width * 4, 0);
+	}
+	else
+	{
+		desc.MipLevels = 1;
+		desc.Usage = D3D11_USAGE_IMMUTABLE;
+		desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+
+		D3D11_SUBRESOURCE_DATA data = {};
+		data.pSysMem = pixels;
+		data.SysMemPitch = width * 4; // RGBA8 = 4 bytes per pixel
+
+		if(FAILED(r->device->CreateTexture2D(&desc, &data, &texture)))
+		{
+			MAYORANA_LOG("Texture %s: could not create the GPU texture", path);
+			return 0;
+		}
+	}
+
+	ID3D11ShaderResourceView *srv = 0;
+	HRESULT hr = r->device->CreateShaderResourceView(texture, 0, &srv);
+	texture->Release(); // the view keeps its own reference
+	if(FAILED(hr))
+	{
+		MAYORANA_LOG("Texture %s: could not create the shader view", path);
+		return 0;
+	}
+
+	if(b_mipmaps)
+	{
+		r->context->GenerateMips(srv);
+	}
+
+	return srv;
 }
 
 internal_f gpu_mesh_t
@@ -617,35 +1082,7 @@ RendererCreateMeshFromasset(renderer_t *r, mesh_importer_data_t *importer_data, 
     
 	
 	// TODO 
-	upng_t *png= upng_new_from_file(temp_arena, _texture_name);
-	if(png)
-	{
-		upng_decode(temp_arena, png);
-		u32 width = upng_get_width(png);
-		u32 height = upng_get_height(png);
-		u8* pixels = (u8*)upng_get_buffer(png);
-		
-		D3D11_TEXTURE2D_DESC tex_desc = { };
-		tex_desc.Width = width;
-		tex_desc.Height = height;
-		tex_desc.MipLevels = 1;
-		tex_desc.ArraySize = 1;
-		tex_desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-		tex_desc.SampleDesc.Count = 1;
-		tex_desc.Usage = D3D11_USAGE_IMMUTABLE;
-		tex_desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-		
-		D3D11_SUBRESOURCE_DATA tex_data = {};
-		tex_data.pSysMem = pixels;
-		tex_data.SysMemPitch = width * 4; // RGBA8 = 4 bytes per pixel;
-		
-		ID3D11Texture2D *texture = 0;
-		r->device->CreateTexture2D(&tex_desc, &tex_data, &texture);
-		r->device->CreateShaderResourceView(texture, 0, &result.texture_srv);
-		
-		texture->Release();
-		
-	}
+	result.texture_srv = RendererCreateTextureFromPNG(r, temp_arena, _texture_name, true);
 	
 	g_mesh_num++;
 	
@@ -760,7 +1197,7 @@ RenderGPUMesh(renderer_t *renderer, gpu_mesh_t* mesh, transform_t *transform, ma
     renderer->context->VSSetConstantBuffers(0, 1, &renderer->cb_mvp);
 	renderer->context->PSSetConstantBuffers(1, 1, &renderer->cb_debug);
 	renderer->context->PSSetShaderResources(0, 1, &mesh->texture_srv);
-	renderer->context->PSSetSamplers(0, 1, &renderer->sampler);
+	renderer->context->PSSetSamplers(0, 1, &renderer->sampler_world);
 	
     // Draw
 	renderer->context->DrawIndexed(mesh->indexes_count, 0, 0);
@@ -769,19 +1206,18 @@ RenderGPUMesh(renderer_t *renderer, gpu_mesh_t* mesh, transform_t *transform, ma
 internal_f void
 BeginFrame(renderer_t *_renderer)
 {	
-	// With the flip model Present() unbinds the back buffer, so the render target and the viewport
-	// are bound again at the start of every frame.
-	_renderer->context->OMSetRenderTargets(1, &_renderer->target_view, _renderer->depth_view);
-	
+	// The scene is drawn into our multisampled scene image, the back buffer is only touched by the blit.
+	_renderer->context->OMSetRenderTargets(1, &_renderer->scene_msaa_rtv, _renderer->depth_view);
+
 	D3D11_VIEWPORT vp = { };
 	vp.Width = (FLOAT)_renderer->backbuffer_width;
 	vp.Height = (FLOAT)_renderer->backbuffer_height;
 	vp.MinDepth = 0.0f;
 	vp.MaxDepth = 1.0f;
 	_renderer->context->RSSetViewports(1, &vp);
-	
+
 	float clear_color[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
-	_renderer->context->ClearRenderTargetView(_renderer->target_view, clear_color);
+	_renderer->context->ClearRenderTargetView(_renderer->scene_msaa_rtv, clear_color);
 	
 	_renderer->context->ClearDepthStencilView(
 											  _renderer->depth_view,
@@ -803,15 +1239,65 @@ BeginFrame(renderer_t *_renderer)
 
 
 
+/** Copies the resolved scene image to the back buffer. Same size, so it is a 1:1 copy for now; this pass is
+ * where post processing (bloom, tonemapping, colour grading) will be added. */
+internal_f void
+BlitSceneToBackBuffer(renderer_t *renderer)
+{
+	ID3D11DeviceContext *context = renderer->context;
+
+	// With the flip model Present() unbinds the back buffer, so it is bound again every frame.
+	// No depth buffer: the blit is a plain copy.
+	context->OMSetRenderTargets(1, &renderer->target_view, 0);
+
+	// The fullscreen triangle covers every pixel, no clear needed.
+	D3D11_VIEWPORT vp = {};
+	vp.Width = (FLOAT)renderer->backbuffer_width;
+	vp.Height = (FLOAT)renderer->backbuffer_height;
+	vp.MinDepth = 0.0f;
+	vp.MaxDepth = 1.0f;
+	context->RSSetViewports(1, &vp);
+
+	float blend_factor[4] = {};
+	context->OMSetBlendState(0, blend_factor, 0xFFFFFFFF);
+	context->OMSetDepthStencilState(0, 0);
+	context->RSSetState(renderer->rs_solid);
+
+	// No vertex buffer: the vertex shader builds the triangle from SV_VertexID.
+	context->IASetInputLayout(0);
+	context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+	context->VSSetShader(renderer->blit_vs, 0, 0);
+	context->PSSetShader(renderer->blit_ps, 0, 0);
+	context->PSSetShaderResources(0, 1, &renderer->scene_resolved_srv);
+	context->PSSetSamplers(0, 1, &renderer->sampler_point_clamp);
+
+	context->Draw(3, 0);
+
+	// Unbind the scene image: D3D11 does not allow a texture to be read and written at the same time,
+	// and the resolve of the next frame writes into it.
+	ID3D11ShaderResourceView *null_srv = 0;
+	context->PSSetShaderResources(0, 1, &null_srv);
+}
+
 internal_f void
 EndFrame(renderer_t *_renderer)
 {
+	/* Resolve: average the 4 MSAA samples of every pixel into the normal (1 sample) scene image,
+	 * the only one the blit and the screenshot can read. */
+	_renderer->context->ResolveSubresource(_renderer->scene_resolved, 0, _renderer->scene_msaa, 0, RENDERER_SCENE_FORMAT);
+	
+	if(_renderer->screenshot_pending)
+	{
+		RendererCaptureScreenshot(_renderer);
+	}
+
+	BlitSceneToBackBuffer(_renderer);
 	_renderer->swap_chain->Present(1, 0);
 }
 
 
 internal_f void
-RenderGrid(renderer_t *renderer, mat4_t *vp)
+RenderGrid(renderer_t *renderer, const camera_t *camera, mat4_t *vp)
 {
 	if (!renderer->grid_vs || !renderer->grid_ps) 
 	{
@@ -826,13 +1312,13 @@ RenderGrid(renderer_t *renderer, mat4_t *vp)
 	constant_buffer_grid *cb = (constant_buffer_grid*)mapped.pData;
 	bytes_copy(cb->inv_vp, inv_vp.d, sizeof(inv_vp.d));
 	bytes_copy(cb->vp,     vp->d,    sizeof(vp->d));
-	cb->cam_pos[0] = g_engine_camera->position.x;
-	cb->cam_pos[1] = g_engine_camera->position.y;
-	cb->cam_pos[2] = g_engine_camera->position.z;
+	cb->cam_pos[0] = camera->position.x;
+	cb->cam_pos[1] = camera->position.y;
+	cb->cam_pos[2] = camera->position.z;
 	cb->cam_pos[3] = 0.0f;
-	cb->cam_target[0] = g_engine_camera->target.x;
-	cb->cam_target[1] = g_engine_camera->target.y;
-	cb->cam_target[2] = g_engine_camera->target.z;
+	cb->cam_target[0] = camera->target.x;
+	cb->cam_target[1] = camera->target.y;
+	cb->cam_target[2] = camera->target.z;
 	cb->cam_target[3] = 0.0f;
 	renderer->context->Unmap(renderer->cb_grid, 0);
 
@@ -851,31 +1337,14 @@ RenderGrid(renderer_t *renderer, mat4_t *vp)
 	renderer->context->OMSetBlendState(nullptr, blend_factor, 0xFFFFFFFF);
 }
 
+/** Draws the scene seen from camera (the copy of this frame, never the live engine camera). */
 internal_f void
-RenderMeshes(renderer_t *renderer)
+RenderMeshes(renderer_t *renderer, const camera_t *camera)
 {
-	mat4_t view, proj;
-	
-	Mat4LookAtLH(&view,
-                 g_engine_camera->position,
-                 g_engine_camera->target,
-                 g_engine_camera->up);
-	
-    f32 aspect = (f32)renderer->backbuffer_width / (f32)renderer->backbuffer_height;
-	
-	
-	// Camera Zoom
-	f32 cam_world_h = 30;
-	f32 cam_world_w = cam_world_h * aspect;
-	
-    Mat4OrthographicLH(&proj,
-					   cam_world_w,
-					   cam_world_h,
-					   g_engine_camera->near_z,
-					   g_engine_camera->far_z);
+	f32 aspect = (f32)renderer->backbuffer_width / (f32)renderer->backbuffer_height;
 	
 	mat4_t projTview;
-	Mat4Mul(&projTview, &proj, &view);
+	CameraComputeViewProjection(camera, aspect, &projTview);
 
 	// we will just render the list in this case.For now this is what I have, is not cache friendly neither optimal, but is fine for now.
 	gpu_mesh_t *mesh = 0;
@@ -901,10 +1370,59 @@ RenderMeshes(renderer_t *renderer)
 
 		renderer->context->OMSetDepthStencilState(nullptr, 0);
 	}
-
-	RenderGrid(renderer, &projTview);
 }
 
+
+/** Draws the test billboards. After the meshes, with depth test and depth write on like a solid object:
+ * the alpha cut in the pixel shader means there is nothing half transparent to sort. */
+internal_f void
+RenderTestSprites(renderer_t *renderer, const camera_t *camera)
+{
+	if(!renderer->sprite_vs || !renderer->sprite_ps || !renderer->cb_sprite || !renderer->test_sprite_srv)
+	{
+		return;
+	}
+
+	f32 aspect = (f32)renderer->backbuffer_width / (f32)renderer->backbuffer_height;
+	mat4_t view_projection;
+	CameraComputeViewProjection(camera, aspect, &view_projection);
+
+	f32 width = CameraBillboardWidth(camera, TEST_SPRITE_HEIGHT, renderer->test_sprite_width, renderer->test_sprite_height);
+
+	renderer->context->RSSetState(renderer->rs_solid); // no culling, the quad can be seen from both sides
+	renderer->context->OMSetDepthStencilState(nullptr, 0); // default: depth test + depth write
+	renderer->context->IASetInputLayout(nullptr);
+	renderer->context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
+	renderer->context->VSSetShader(renderer->sprite_vs, 0, 0);
+	renderer->context->PSSetShader(renderer->sprite_ps, 0, 0);
+	renderer->context->VSSetConstantBuffers(0, 1, &renderer->cb_sprite);
+	renderer->context->PSSetShaderResources(0, 1, &renderer->test_sprite_srv);
+	renderer->context->PSSetSamplers(0, 1, &renderer->sampler_sprite);
+
+	for(u32 idx = 0;
+		idx < ArrayCount(k_test_sprite_feet);
+		++idx)
+	{
+		billboard_quad_t quad = CameraComputeBillboard(camera, k_test_sprite_feet[idx], width, TEST_SPRITE_HEIGHT, SPRITE_DEPTH_BIAS);
+
+		D3D11_MAPPED_SUBRESOURCE mapped = {};
+		renderer->context->Map(renderer->cb_sprite, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped);
+		constant_buffer_sprite *cb = (constant_buffer_sprite*)mapped.pData;
+		bytes_copy(cb->view_projection, view_projection.d, sizeof(view_projection.d));
+		for(u32 corner = 0;
+			corner < enum_billboard_corner_num;
+			++corner)
+		{
+			cb->corners[corner][0] = quad.corners[corner].x;
+			cb->corners[corner][1] = quad.corners[corner].y;
+			cb->corners[corner][2] = quad.corners[corner].z;
+			cb->corners[corner][3] = 1.0f;
+		}
+		renderer->context->Unmap(renderer->cb_sprite, 0);
+
+		renderer->context->Draw(enum_billboard_corner_num, 0);
+	}
+}
 
 global_f void
 RendererUpdate(engine_shared_data_t *engine_data)
@@ -914,9 +1432,23 @@ RendererUpdate(engine_shared_data_t *engine_data)
 	WindowGetClientSize(&g_engine->main_window, &client_width, &client_height);
 	RendererResize(&g_renderer, client_width, client_height);
 	
+	// The frame the engine thread handed over: its data stays untouched while we draw it.
+	frame_pipeline_t *pipeline = g_engine->frame_pipeline;
+	frame_data_t *frame = &pipeline->buffers[pipeline->render_index];
+
 	BeginFrame(&g_renderer);
+
+	RenderMeshes(&g_renderer, &frame->camera);
+	RenderTestSprites(&g_renderer, &frame->camera);
 	
-	RenderMeshes(&g_renderer);
+	// Debug overlay, drawn on top of everything (no depth test).
+	if(frame->b_debug_grid)
+	{
+		f32 aspect = (f32)g_renderer.backbuffer_width / (f32)g_renderer.backbuffer_height;
+		mat4_t view_projection;
+		CameraComputeViewProjection(&frame->camera, aspect, &view_projection);
+		RenderGrid(&g_renderer, &frame->camera, &view_projection);
+	}
 	
 	EndFrame(&g_renderer);
 }

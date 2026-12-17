@@ -29,13 +29,17 @@ ActorManagerInit(actor_manager_t *manager)
 global_f component_memory_t*
 ActorManagerRequestComponentMemory(actor_manager_t *manager, u32 max)
 {
-	if(manager->current_components + max >= manager->max_components)
+	if(manager->current_components + max > manager->max_components)
 	{
 		printf("Not enough space for more components\n");
 		assert(false);
 	}
-	
-	return manager->components + manager->current_components++;
+
+	// Each actor gets its own block of `max` slots, the next actor starts after it (not just one slot later,
+	// or two actors would share slots).
+	component_memory_t *result = manager->components + manager->current_components;
+	manager->current_components += max;
+	return result;
 }
 
 global_f actor_t*
@@ -52,7 +56,9 @@ ActorManagerCreateActor(actor_manager_t *manager, transform_t *transform, u32 co
 		assert(false);
 	}
 	
-	u32 actor_id = manager->current_free_actors--;
+	// free_actors is a stack of unused ids: take the one on top. (Using the counter itself as the id gave
+	// MAX_ACTORS for the first actor, one past the end of the array.)
+	u32 actor_id = manager->free_actors[--manager->current_free_actors];
 	actor_t *free_actor =  &manager->actors[actor_id];
 	free_actor->id = actor_id;
 	free_actor->components_num = 0;

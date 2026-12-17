@@ -9,6 +9,7 @@ void InitGlobals()
 	// Init globals
 	g_engine = (engine_t*)push_size(&g_memory.permanent, sizeof(engine_t));
 	g_engine->is_running = true;
+	g_engine->b_debug_grid = false;
 }
 
 void InitFramework()
@@ -21,6 +22,7 @@ void InitFramework()
 int main(int arg_num, char** args)
 {
 	InitFramework();
+	EngineParseCommandLine(g_engine, arg_num, args);
 	u32 run_error = EngineRun(g_engine);
 	
 	return run_error;

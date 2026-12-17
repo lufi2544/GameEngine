@@ -7,7 +7,9 @@
 #include "platform.cpp"
 
 #include "mesh_importer.cpp"
+#include "camera.cpp"
 #include "renderer.cpp"
+#include "image_writer.cpp"
 #include "window.cpp"
 #include "engine.cpp"
 

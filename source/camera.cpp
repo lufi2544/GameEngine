@@ -1,0 +1,124 @@
+/* date = December 17th 2026 */
+
+/** Unit vector from the target towards the eye, from the camera angles. */
+internal_f vec3_t
+CameraDirectionToEye(const camera_t *camera)
+{
+	vec3_t result;
+	result.x = cosf(camera->pitch) * cosf(camera->yaw);
+	result.y = sinf(camera->pitch);
+	result.z = cosf(camera->pitch) * sinf(camera->yaw);
+	return result;
+}
+
+global_f void
+CameraUpdate(camera_t *camera)
+{
+	vec3_t offset = CameraDirectionToEye(camera);
+	Vec3MultiplyF32(&offset, camera->distance);
+	Vec3Add(camera->target, offset, &camera->position);
+
+	camera->up = { 0.0f, 1.0f, 0.0f };
+}
+
+global_f void
+CameraIsometricInit(camera_t *camera, vec3_t target)
+{
+	camera->target = target;
+	camera->yaw = CAMERA_ISO_YAW_DEGREES * PI / 180.0f;
+	camera->pitch = CAMERA_ISO_PITCH_DEGREES * PI / 180.0f;
+	camera->distance = CAMERA_ISO_DISTANCE;
+	camera->view_height = CAMERA_VIEW_HEIGHT_DEFAULT;
+	camera->near_z = 0.1f;
+	camera->far_z = 100.0f;
+
+	CameraUpdate(camera);
+}
+
+global_f void
+CameraPan(camera_t *camera, f32 right, f32 forward)
+{
+	/* The screen directions flattened on the ground (y = 0), so panning never changes the height:
+	 * forward = from the eye towards the target, without the vertical part.
+	 * right   = perpendicular to forward on the ground, same convention Mat4LookAtLH uses for the screen x axis. */
+	vec3_t to_eye = CameraDirectionToEye(camera);
+	vec3_t ground_forward = Vec3Normalize({ -to_eye.x, 0.0f, -to_eye.z });
+	vec3_t world_up = { 0.0f, 1.0f, 0.0f };
+	vec3_t ground_right = Vec3Normalize(Vec3Cross(world_up, ground_forward));
+
+	Vec3MultiplyF32(&ground_forward, forward);
+	Vec3MultiplyF32(&ground_right, right);
+
+	Vec3Add(camera->target, ground_forward, &camera->target);
+	Vec3Add(camera->target, ground_right, &camera->target);
+
+	CameraUpdate(camera);
+}
+
+global_f void
+CameraZoom(camera_t *camera, f32 factor)
+{
+	f32 view_height = camera->view_height * factor;
+	if(view_height < CAMERA_VIEW_HEIGHT_MIN)
+	{
+		view_height = CAMERA_VIEW_HEIGHT_MIN;
+	}
+	if(view_height > CAMERA_VIEW_HEIGHT_MAX)
+	{
+		view_height = CAMERA_VIEW_HEIGHT_MAX;
+	}
+
+	camera->view_height = view_height;
+}
+
+global_f f32
+CameraBillboardWidth(const camera_t *camera, f32 height, u32 texture_width, u32 texture_height)
+{
+	f32 on_screen_height = height * cosf(camera->pitch);
+	return on_screen_height * (f32)texture_width / (f32)texture_height;
+}
+
+global_f billboard_quad_t
+CameraComputeBillboard(const camera_t *camera, vec3_t feet, f32 width, f32 height, f32 depth_bias)
+{
+	// Same screen right as CameraPan: horizontal and perpendicular to the view, so the quad faces the camera.
+	vec3_t to_eye = CameraDirectionToEye(camera);
+	vec3_t ground_forward = Vec3Normalize({ -to_eye.x, 0.0f, -to_eye.z });
+	vec3_t world_up = { 0.0f, 1.0f, 0.0f };
+	vec3_t right = Vec3Normalize(Vec3Cross(world_up, ground_forward));
+
+	vec3_t bias = to_eye;
+	Vec3MultiplyF32(&bias, depth_bias);
+	vec3_t base = feet;
+	Vec3Add(base, bias, &base);
+
+	vec3_t half_right = right;
+	Vec3MultiplyF32(&half_right, width * 0.5f);
+	vec3_t up = world_up;
+	Vec3MultiplyF32(&up, height);
+
+	vec3_t bottom_left = Vec3Sub(base, half_right);
+	vec3_t bottom_right;
+	Vec3Add(base, half_right, &bottom_right);
+
+	billboard_quad_t result;
+	result.corners[enum_billboard_corner_bottom_left] = bottom_left;
+	result.corners[enum_billboard_corner_bottom_right] = bottom_right;
+	Vec3Add(bottom_left, up, &result.corners[enum_billboard_corner_top_left]);
+	Vec3Add(bottom_right, up, &result.corners[enum_billboard_corner_top_right]);
+	return result;
+}
+
+global_f void
+CameraComputeViewProjection(const camera_t *camera, f32 aspect, mat4_t *out)
+{
+	mat4_t view;
+	Mat4LookAtLH(&view, camera->position, camera->target, camera->up);
+
+	// The visible area keeps the zoom height and follows the window shape in width, so nothing gets stretched.
+	mat4_t projection;
+	Mat4OrthographicLH(&projection, camera->view_height * aspect, camera->view_height, camera->near_z, camera->far_z);
+
+	// Column major: projection * view (the view is applied first).
+	Mat4Mul(out, &projection, &view);
+}

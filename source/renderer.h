@@ -46,5 +46,24 @@ RendererComputeImportedMesh(mesh_importer_data_t *importer_data, mesh_component_
 global_f scene_proxy_t*
 RendererCreateSceneProxy();
 
+/** CPU copy of an image: RGBA, 8 bits per channel, rows from top to bottom with no padding between them.
+ * The bytes are sRGB encoded, the same values an image file (PNG) stores. */
+struct image_t
+{
+	u32 width;
+	u32 height;
+	u8 *pixels; // width * height * 4 bytes
+};
+
+/** Receives the captured image. Runs on the RENDER thread, and image->pixels is only valid during the call:
+ * copy or save the pixels inside it. */
+typedef void (*screenshot_callback_t)(image_t *image, void *user_data);
+
+/** Engine thread: asks the render thread to capture the scene image (window size, before post processing)
+ * at the end of the frame being built now.
+ * user_data has to stay alive until the callback runs (at most one frame later). */
+global_f void
+RendererRequestScreenshot(screenshot_callback_t callback, void *user_data);
+
 global_f arena_t* 
 RendererGetMemory();

@@ -118,6 +118,53 @@ PlatformWaitUntil(f64 target_ms)
 	}
 }
 
+global_f b32
+PlatformWriteFile(const char *path, const void *data, u64 size)
+{
+	// WriteFile takes a 32 bit size, files over 4 GB are not something we write.
+	if(size > 0xFFFFFFFF)
+	{
+		return false;
+	}
+
+	HANDLE file = CreateFileA(path, GENERIC_WRITE, 0, 0, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
+	if(file == INVALID_HANDLE_VALUE)
+	{
+		MAYORANA_LOG("PlatformWriteFile: could not open %s (error %lu)", path, GetLastError());
+		return false;
+	}
+
+	DWORD written = 0;
+	BOOL b_ok = WriteFile(file, data, (DWORD)size, &written, 0);
+	CloseHandle(file);
+
+	if(!b_ok || written != (DWORD)size)
+	{
+		MAYORANA_LOG("PlatformWriteFile: could not write %s (error %lu)", path, GetLastError());
+		return false;
+	}
+
+	return true;
+}
+
+global_f b32
+PlatformFileExists(const char *path)
+{
+	DWORD attributes = GetFileAttributesA(path);
+	return attributes != INVALID_FILE_ATTRIBUTES;
+}
+
+global_f b32
+PlatformCreateDirectory(const char *path)
+{
+	if(CreateDirectoryA(path, 0))
+	{
+		return true;
+	}
+
+	return GetLastError() == ERROR_ALREADY_EXISTS;
+}
+
 
 
 struct platform_event_t

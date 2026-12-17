@@ -1255,22 +1255,6 @@ upng_new_from_file(arena_t *_arena, const char *filename)
 	return upng;
 }
 
-/*
-void upng_free(upng_t* upng)
-{
-	 deallocate image buffer 
-	if (upng->buffer != NULL) {
-		free(upng->buffer);
-	}
-	
-	 deallocate source buffer, if necessary 
-	upng_free_source(upng);
-	
-	
-deallocate struct itself 
-	free(upng);
-}
-*/
 
 upng_error upng_get_error(const upng_t* upng)
 {

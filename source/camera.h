@@ -1,13 +1,84 @@
 /* date = January 31st 2026 6:49 pm */
 
+/* Isometric game camera: fixed angles, orthographic projection.
+ *
+ * Orthographic = no perspective: things do not get smaller with distance, parallel lines stay parallel.
+ * That is the classic isometric look, and it keeps every tile of the grid the same size on screen,
+ * which makes a tactical map easy to read.
+ *
+ * The camera orbits a point on the ground (target) from a fixed direction (yaw, pitch). Moving the camera
+ * means moving that target; zooming means changing how many world units fit in the screen (view_height). */
+
+#define CAMERA_ISO_YAW_DEGREES      45.0f
+#define CAMERA_ISO_PITCH_DEGREES    30.0f
+#define CAMERA_ISO_DISTANCE         50.0f  // in ortho it only places the eye far enough to not clip the scene
+#define CAMERA_VIEW_HEIGHT_DEFAULT  30.0f  // world units visible from the bottom to the top of the screen
+#define CAMERA_VIEW_HEIGHT_MIN      6.0f
+#define CAMERA_VIEW_HEIGHT_MAX      60.0f
+
 struct camera_t
 {
-	vec3_t position;
-	vec3_t target;
-	vec3_t up;
-	
-	f32 fov; // radians
+	// State, written by the engine thread only.
+	vec3_t target;      // point on the ground at the centre of the screen
+	f32 yaw;            // radians, rotation around the vertical axis
+	f32 pitch;          // radians, elevation over the ground
+	f32 distance;
+	f32 view_height;    // zoom: world units from the bottom to the top of the screen
 	f32 near_z;
-	f32 far_z;	
+	f32 far_z;
+
+	// Derived from the state by CameraUpdate.
+	vec3_t position;    // the eye
+	vec3_t up;
 };
 
+/** Default isometric camera looking at target. */
+global_f void
+CameraIsometricInit(camera_t *camera, vec3_t target);
+
+/** Recomputes the eye position from target + angles. Call after changing the state. */
+global_f void
+CameraUpdate(camera_t *camera);
+
+/** Moves the camera over the ground, in world units, along the screen directions:
+ * right > 0 moves the view to the right, forward > 0 moves the view "up" the screen. */
+global_f void
+CameraPan(camera_t *camera, f32 right, f32 forward);
+
+/** Multiplies the zoom (view_height) by factor: > 1 shows more of the world, < 1 gets closer. Clamped. */
+global_f void
+CameraZoom(camera_t *camera, f32 factor);
+
+/** World -> clip space matrix (projection * view) for a screen with this aspect (width / height). */
+global_f void
+CameraComputeViewProjection(const camera_t *camera, f32 aspect, mat4_t *out);
+
+/* Billboard: the quad a 2D sprite is drawn on in the 3D world.
+ * It stands vertical on the ground and only turns around the vertical axis to face the camera (yaw), it never
+ * leans back with the camera pitch. Standing up keeps its depth honest: the feet are at the depth of the tile
+ * they stand on and the head is at head height, so walls and crates hide it (and it hides them) correctly. */
+enum enum_billboard_corner
+{
+	enum_billboard_corner_top_left,
+	enum_billboard_corner_top_right,
+	enum_billboard_corner_bottom_left,
+	enum_billboard_corner_bottom_right,
+
+	enum_billboard_corner_num
+};
+
+struct billboard_quad_t
+{
+	vec3_t corners[enum_billboard_corner_num]; // in this order they form a triangle strip
+};
+
+/** Width that makes the texels of a width x height texture look square on screen for a billboard of world height
+ * `height`: seen from above, a vertical quad looks shorter (by cos(pitch)), so it is made narrower to match. */
+global_f f32
+CameraBillboardWidth(const camera_t *camera, f32 height, u32 texture_width, u32 texture_height);
+
+/** Corners of a billboard standing on `feet` (bottom centre of the sprite).
+ * depth_bias: world units the quad is moved towards the camera. In an orthographic camera that does not move it
+ * on screen, it only wins depth ties, so the feet do not flicker against the floor they stand on. */
+global_f billboard_quad_t
+CameraComputeBillboard(const camera_t *camera, vec3_t feet, f32 width, f32 height, f32 depth_bias);

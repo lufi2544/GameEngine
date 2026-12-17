@@ -57,6 +57,9 @@ enum InputKey : u8
     InputKey_Left,
     InputKey_Right,
 	
+    // Function keys
+    InputKey_F12,
+
     // Special Keys
     InputKey_Escape,
     InputKey_Enter,
@@ -72,12 +75,13 @@ enum InputKey : u8
 };
 
 
-global bool g_input[InputKey_Num - 1];
+// One entry per key, indexed by InputKey (InputKey_None included, so InputKey_Num entries).
+global bool g_input[InputKey_Num];
 
 global_f bool
 IsKeyPressed(u8 key)
 {
-	assert(key <= ArrayCount(g_input));
+	assert(key < ArrayCount(g_input));
 	
 	return g_input[key];
 }
@@ -85,7 +89,7 @@ IsKeyPressed(u8 key)
 global_f void
 SetKeyState(u8 key, bool b_is_pressed)
 {
-	assert(key <= ArrayCount(g_input));		
+	assert(key < ArrayCount(g_input));		
 		
 	g_input[key] = b_is_pressed;
 	
@@ -103,6 +107,10 @@ SetKeyState(u8 key, bool b_is_pressed)
 }
 
 
+// Key states of the previous frame, to act once per press and not every frame the key is held.
+global bool g_input_screenshot_key_was_down;
+global bool g_input_grid_key_was_down;
+
 internal_f void
 HandleInput()
 {
@@ -110,4 +118,19 @@ HandleInput()
 	{
 		g_engine->is_running = false;
 	}
+
+	bool b_screenshot_key_down = IsKeyPressed(InputKey_F12);
+	if(b_screenshot_key_down && !g_input_screenshot_key_was_down)
+	{
+		EngineRequestScreenshotNextName(g_engine);
+	}
+	g_input_screenshot_key_was_down = b_screenshot_key_down;
+	
+	// G: debug grid overlay on / off.
+	bool b_grid_key_down = IsKeyPressed(InputKey_G);
+	if(b_grid_key_down && !g_input_grid_key_was_down)
+	{
+		g_engine->b_debug_grid = !g_engine->b_debug_grid;
+	}
+	g_input_grid_key_was_down = b_grid_key_down;
 }

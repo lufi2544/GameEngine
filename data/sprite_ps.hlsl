@@ -1,0 +1,18 @@
+// Pixel art sprite. Alpha is cut, not blended: a pixel is either fully drawn or not drawn at all, so the sprite
+// writes depth like any solid object and needs no sorting against the rest of the scene.
+
+Texture2D    SpriteTexture : register(t0);
+SamplerState SpriteSampler : register(s0); // point: one texel per screen pixel area, crisp pixel art
+
+struct PS_IN
+{
+    float4 pos : SV_POSITION;
+    float2 uv  : TEXCOORD0;
+};
+
+float4 main(PS_IN input) : SV_TARGET
+{
+    float4 color = SpriteTexture.Sample(SpriteSampler, input.uv);
+    clip(color.a - 0.5f); // transparent texel: discard the pixel, no color and no depth written
+    return float4(color.rgb, 1.0f);
+}
