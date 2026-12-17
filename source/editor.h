@@ -6,6 +6,8 @@
  *   - the gizmo of the selected actor: 3 arrows (X red, Y green, Z blue). Dragging one moves the actor along that axis
  *     only; with Ctrl held the position snaps to EDITOR_SNAP;
  *   - Ctrl+S: saves the scene to the --scene file;
+ *   - P: Play (the game runs on the scene, no gizmo or outline) / Stop (the actors' transforms and the camera go back
+ *     to how they were when Play was pressed; the selection stays);
  *   - camera: WASD / arrows pan, Q / E and the mouse wheel zoom.
  *
  * What is under the mouse comes from the renderer's ID buffer (picking, see renderer.md): the editor asks for the
@@ -80,6 +82,7 @@ struct editor_frame_t
 	f32 dt;
 
 	// Out.
+	b32 b_run_game;        // Play: the game's update runs this frame (the editor did nothing else)
 	b32 b_pick_request;    // ask for the entity under (pick_x, pick_y) this frame
 	s32 pick_x;
 	s32 pick_y;
@@ -89,6 +92,10 @@ struct editor_frame_t
 struct editor_t
 {
 	char *scene_path;          // where Ctrl+S saves (the --scene file)
+
+	// Play / Stop.
+	b32 b_playing;
+	scene_desc_t *snapshot;    // the scene when Play was pressed (SceneCapture), restored by Stop
 
 	actor_t *selected;         // 0 = nothing
 	u32 hot_axis;              // gizmo arrow under the mouse (latest pick answer), enum_gizmo_axis
@@ -100,9 +107,9 @@ struct editor_t
 	f32 drag_start_parameter;  // where the mouse ray met the axis when the drag started
 };
 
-/** A fresh editor: nothing selected, nothing being dragged. */
+/** A fresh editor: nothing selected, nothing being dragged, not playing. snapshot: memory for the Play copy. */
 global_f void
-EditorStateInit(editor_t *editor, char *scene_path);
+EditorStateInit(editor_t *editor, char *scene_path, scene_desc_t *snapshot);
 
 /** One frame of editor logic (input from g_input / g_input_mouse). Engine thread, while it owns the mailbox:
  * moving actors sends render commands. */

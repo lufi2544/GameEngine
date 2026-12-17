@@ -38,7 +38,8 @@ struct tests_editor_fixture_t
 		third = TestsEditorActor(-2.0f, 1.0f, 4.0f);
 
 		CameraIsometricInit(&camera, { 0.0f, 0.0f, 0.0f });
-		EditorStateInit(&editor, (char*)TESTS_EDITOR_SCENE);
+		static scene_desc_t snapshot; // big: not on the stack
+		EditorStateInit(&editor, (char*)TESTS_EDITOR_SCENE, &snapshot);
 		frame_number = 0;
 		b_answer = false;
 		answer_id = 0;
@@ -450,6 +451,99 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "minimized window (0 x 0): no picking,
 	CHECK_FALSE(frame.b_pick_request);
 	CHECK_EQ(debug_draw.vertex_count, 0);
 	CHECK(editor.selected == first);
+}
+
+/////////////
+/// Play / Stop
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "Play: the game runs, without gizmo, outline or picking")
+{
+	SelectFirst();
+	PressKey(InputKey_P);
+	REQUIRE(editor.b_playing);
+
+	BeginFrame();
+	SetMousePosition(100, 100);
+	Update();
+	CHECK(frame.b_run_game);
+	CHECK_FALSE(frame.b_pick_request);
+	CHECK_EQ(frame.selected_entity_id, (u32)ENTITY_ID_NONE);
+	CHECK_EQ(frame.debug_draw->vertex_count, 0);
+
+	// While playing, clicks, Tab and Ctrl+S are the game's: the editor does nothing with them.
+	Answer(ActorEntityId(third), frame_number);
+	Click(100, 100);
+	Step();
+	PressKey(InputKey_Tab);
+	BeginFrame();
+	SetKeyState(InputKey_Ctrl, true);
+	Update();
+	PressKey(InputKey_S);
+	CHECK_FALSE(PlatformFileExists(TESTS_EDITOR_SCENE));
+	CHECK(editor.selected == first);
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "Stop: actors and camera back to how they were at Play, selection kept")
+{
+	SelectFirst();
+	vec3_t camera_target = camera.target;
+	f32 camera_zoom = camera.view_height;
+	PressKey(InputKey_P);
+	REQUIRE(editor.b_playing);
+
+	// The game moves things around.
+	transform_t moved = second->transform;
+	moved.position = { 9.0f, 2.0f, -3.0f };
+	moved.scale = { 2.0f, 2.0f, 2.0f };
+	ActorSetTransform(second, &moved);
+	CameraPan(&camera, 4.0f, -2.0f);
+	CameraZoom(&camera, 1.5f);
+
+	PressKey(InputKey_P);
+	CHECK_FALSE(editor.b_playing);
+	CHECK_VEC3(second->transform.position, 3.0f, 0.0f, 1.0f);
+	CHECK_VEC3(second->transform.scale, 1.0f, 1.0f, 1.0f);
+	CHECK_VEC3(first->transform.position, 0.0f, 0.0f, 0.0f);
+	CHECK_VEC3(camera.target, camera_target.x, camera_target.y, camera_target.z);
+	CHECK_EQ(camera.view_height, camera_zoom);
+
+	// Editing again: the selection and its gizmo are back.
+	Step();
+	CHECK_FALSE(frame.b_run_game);
+	CHECK(editor.selected == first);
+	CHECK_EQ(frame.selected_entity_id, ActorEntityId(first));
+	CHECK(frame.debug_draw->vertex_count > 0);
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "Play while dragging: the drag is dropped, Stop puts the actor back")
+{
+	SelectFirst();
+	s32 x = 0;
+	s32 y = 0;
+	TestsEditorPixelOf(&camera, { 0.5f, 0.0f, 0.0f }, &x, &y);
+	Answer(EDITOR_PICK_ID_GIZMO_X, frame_number);
+	BeginFrame();
+	SetMousePosition(x, y);
+	Update();
+	BeginFrame();
+	SetMouseButtonState(MouseButton_Left, true);
+	Update();
+	REQUIRE_EQ(editor.drag_axis, (u32)GizmoAxis_X);
+	TestsEditorPixelOf(&camera, { 2.0f, 0.0f, 0.0f }, &x, &y);
+	BeginFrame();
+	SetMousePosition(x, y);
+	Update();
+	f32 dragged_x = first->transform.position.x;
+	REQUIRE(dragged_x > 1.0f);
+
+	PressKey(InputKey_P);
+	CHECK_EQ(editor.drag_axis, (u32)GizmoAxis_None);
+	PressKey(InputKey_P);
+	CHECK_EQ(first->transform.position.x, dragged_x); // Stop restores the scene as it was at Play, drag included
+	BeginFrame();
+	SetMouseButtonState(MouseButton_Left, false);
+	Update();
+	CHECK_EQ(first->transform.position.x, dragged_x);
 }
 
 TEST_SUITE_END();

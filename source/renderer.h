@@ -46,6 +46,10 @@ RenderViewFindByName(char *name, u32 *out_view);
 
 // Selection outline (editor): drawn around the visible part of frame_data_t::selected_entity_id.
 #define RENDERER_SELECTION_OUTLINE_RADIUS 2.0f // pixels
+// The outline is not drawn over something that is in front of the selected entity by more than this (pixels of
+// world size at the current zoom). Not 0: where an object touches another (feet on the floor) their depths are only
+// ~radius * 2 pixels apart, and the outline must still go round there.
+#define RENDERER_SELECTION_OUTLINE_DEPTH_TOLERANCE_PIXELS 8.0f
 #define RENDERER_SELECTION_OUTLINE_COLOR  DebugColor(255, 140, 0, 255)
 
 /** Callback signature so we know when the scene proxy on the Renderer memory has been created and the mesh is ready to be rendered. */

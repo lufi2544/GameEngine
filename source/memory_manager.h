@@ -12,6 +12,7 @@ enum enum_memory_sandbox
 	enum_memory_sandbox_geometry,
 	enum_memory_sandbox_actors,
 	enum_memory_sandbox_ai,
+	enum_memory_sandbox_editor,
 	
 	enum_memory_sandbox_num
 };
@@ -37,6 +38,9 @@ static const memory_sandbox_desc_t k_memory_sandboxes[] =
 	{ enum_memory_sandbox_geometry,     Megabyte(64) },
 	{ enum_memory_sandbox_actors,       Megabyte(16) },
 	{ enum_memory_sandbox_ai,           Megabyte(8)  },
+	// The editor's copy of the scene for Play / Stop (a scene_desc_t, ~60 KB today). Reserved in the game build too:
+	// 4 MB of address space is not worth an #if in the engine.
+	{ enum_memory_sandbox_editor,       Megabyte(4)  },
 };
 static_assert((ArrayCount(k_memory_sandboxes)) == enum_memory_sandbox_num, "Every sandbox needs an entry in k_memory_sandboxes");
 

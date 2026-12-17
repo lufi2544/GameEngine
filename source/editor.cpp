@@ -154,15 +154,53 @@ EditorSave(editor_t *editor, actor_manager_t *actors, camera_t *camera)
 }
 
 global_f void
-EditorStateInit(editor_t *editor, char *scene_path)
+EditorStateInit(editor_t *editor, char *scene_path, scene_desc_t *snapshot)
 {
 	editor->scene_path = scene_path;
+	editor->b_playing = false;
+	editor->snapshot = snapshot;
 	editor->selected = 0;
 	editor->hot_axis = GizmoAxis_None;
 	editor->pending_click_frame = 0;
 	editor->drag_axis = GizmoAxis_None;
 	editor->drag_start_position = { 0.0f, 0.0f, 0.0f };
 	editor->drag_start_parameter = 0.0f;
+}
+
+/** P: Play saves the scene as it is and hands the frames to the game; Stop puts it back. Only transforms and the
+ * camera come back: the game cannot create or destroy actors yet (ActorDestroy will need a full reload here). */
+internal_f void
+EditorTogglePlay(editor_t *editor, editor_frame_t *frame)
+{
+	if(!editor->b_playing)
+	{
+		if(!SceneCapture(frame->actors, frame->camera, editor->snapshot))
+		{
+			MAYORANA_LOG("Editor: could not save the scene for Play, still editing");
+			return;
+		}
+		editor->b_playing = true;
+		editor->drag_axis = GizmoAxis_None;
+		editor->pending_click_frame = 0;
+		editor->hot_axis = GizmoAxis_None;
+		MAYORANA_LOG("Editor: Play");
+		return;
+	}
+
+	editor->b_playing = false;
+	u32 count = ActorManagerLiveCount(frame->actors);
+	if(count > editor->snapshot->actor_count)
+	{
+		count = editor->snapshot->actor_count;
+	}
+	for(u32 idx = 0;
+		idx < count;
+		++idx)
+	{
+		ActorSetTransform(ActorManagerLiveActor(frame->actors, idx), &editor->snapshot->actors[idx].transform);
+	}
+	*frame->camera = editor->snapshot->camera;
+	MAYORANA_LOG("Editor: Stop, scene restored");
 }
 
 /** Camera: the same controls as the game. Not while Ctrl is held: Ctrl+S must not pan down. */
@@ -237,9 +275,22 @@ EditorDrawGizmo(editor_t *editor, editor_frame_t *frame)
 global_f void
 EditorUpdate(editor_t *editor, editor_frame_t *frame)
 {
+	frame->b_run_game = false;
 	frame->b_pick_request = false;
 	frame->pick_x = 0;
 	frame->pick_y = 0;
+	frame->selected_entity_id = ENTITY_ID_NONE;
+
+	if(IsKeyJustPressed(InputKey_P))
+	{
+		EditorTogglePlay(editor, frame);
+	}
+	if(editor->b_playing)
+	{
+		// The game as the player sees it: no gizmo, no outline, no picking.
+		frame->b_run_game = true;
+		return;
+	}
 
 	EditorUpdateCamera(frame);
 
@@ -306,7 +357,7 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 		EditorSelectNext(editor, frame->actors, IsKeyPressed(InputKey_Shift));
 	}
 
-	if(IsKeyPressed(InputKey_Ctrl) && IsKeyJustPressed(InputKey_S))
+	if(IsKeyPressed(InputKey_Ctrl) && IsKeyJustPressed(InputKey_S)) // only while editing: Play returned above
 	{
 		EditorSave(editor, frame->actors, frame->camera);
 	}
@@ -320,7 +371,9 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 
 global_f EDITOR_INIT(EditorInit)
 {
-	EditorStateInit(&g_editor, CommandLineGet("scene"));
+	arena_t *memory = EngineRequestMemory(enum_memory_sandbox_editor);
+	scene_desc_t *snapshot = push_struct(memory, scene_desc_t);
+	EditorStateInit(&g_editor, CommandLineGet("scene"), snapshot);
 	MAYORANA_LOG("Editor: %s", g_editor.scene_path);
 }
 
@@ -338,6 +391,11 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 	frame.dt = dt;
 
 	EditorUpdate(editor, &frame);
+
+	if(frame.b_run_game)
+	{
+		ApplicationUpdate(&engine->shared_data, dt);
+	}
 
 	if(frame.b_pick_request)
 	{

@@ -147,8 +147,16 @@ struct renderer_t
 	ID3D11Texture2D         *id_texture;          // window size, recreated on resize
 	ID3D11RenderTargetView  *id_rtv;
 	ID3D11ShaderResourceView *id_srv;             // read by the outline and the ID view
-	ID3D11Texture2D         *id_depth_buffer;
+	ID3D11Texture2D         *id_depth_buffer;     // R32_TYPELESS: written as D32_FLOAT, read as R32_FLOAT
 	ID3D11DepthStencilView  *id_depth_view;
+	ID3D11ShaderResourceView *id_depth_srv;       // the outline reads what is visible at each pixel
+
+	/* Selection: depth of the selected entity drawn ALONE (nothing in front hides it), 1 sample, window size.
+	 * Where it is < 1 there is the selected entity, whole: the outline goes round all of it, so what stands on it
+	 * (crates on the floor) does not cut lines inside. Only drawn while something is selected. */
+	ID3D11Texture2D         *selection_depth_buffer;
+	ID3D11DepthStencilView  *selection_depth_view;
+	ID3D11ShaderResourceView *selection_depth_srv;
 	ID3D11VertexShader      *id_vs;               // meshes
 	ID3D11PixelShader       *id_ps;               // meshes
 	ID3D11PixelShader       *sprite_id_ps;        // sprites (with the alpha cut), sprite_vs is shared
@@ -204,10 +212,11 @@ struct constant_buffer_id
 
 struct constant_buffer_outline
 {
-	u32 selected_id;
-	f32 radius;
-	f32 padding[2];
-	f32 color[4]; // sRGB 0..1, the shader converts it
+	f32 radius;          // pixels
+	f32 depth_tolerance; // in depth buffer units (0..1 between near and far)
+	u32 width;           // size of the images, to not read outside them
+	u32 height;
+	f32 color[4];        // sRGB 0..1, the shader converts it
 };
 
 struct constant_buffer_grid
@@ -265,7 +274,11 @@ RendererReleaseSizeDependentResources(renderer_t *renderer)
 	RendererReleaseResource((IUnknown**)&renderer->id_srv);
 	RendererReleaseResource((IUnknown**)&renderer->id_texture);
 	RendererReleaseResource((IUnknown**)&renderer->id_depth_view);
+	RendererReleaseResource((IUnknown**)&renderer->id_depth_srv);
 	RendererReleaseResource((IUnknown**)&renderer->id_depth_buffer);
+	RendererReleaseResource((IUnknown**)&renderer->selection_depth_view);
+	RendererReleaseResource((IUnknown**)&renderer->selection_depth_srv);
+	RendererReleaseResource((IUnknown**)&renderer->selection_depth_buffer);
 }
 
 /** Creates everything that has the size of the window: back buffer view, scene image (MSAA + resolved),
@@ -353,11 +366,30 @@ RendererCreateSizeDependentResources(renderer_t *renderer, u32 width, u32 height
 		return false;
 	}
 	
-	D3D11_TEXTURE2D_DESC id_depth_desc = id_desc;
-	id_depth_desc.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
-	id_depth_desc.BindFlags = D3D11_BIND_DEPTH_STENCIL;
-	if(FAILED(device->CreateTexture2D(&id_depth_desc, 0, &renderer->id_depth_buffer)) ||
-	   FAILED(device->CreateDepthStencilView(renderer->id_depth_buffer, 0, &renderer->id_depth_view)))
+	// Depth buffers that shaders also read (the outline): a "typeless" texture, seen as a depth buffer when drawing
+	// and as a float image when reading. 32 bit float, no stencil (nothing uses it).
+	D3D11_TEXTURE2D_DESC readable_depth_desc = id_desc;
+	readable_depth_desc.Format = DXGI_FORMAT_R32_TYPELESS;
+	readable_depth_desc.BindFlags = D3D11_BIND_DEPTH_STENCIL | D3D11_BIND_SHADER_RESOURCE;
+	D3D11_DEPTH_STENCIL_VIEW_DESC readable_dsv = {};
+	readable_dsv.Format = DXGI_FORMAT_D32_FLOAT;
+	readable_dsv.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2D;
+	D3D11_SHADER_RESOURCE_VIEW_DESC readable_srv = {};
+	readable_srv.Format = DXGI_FORMAT_R32_FLOAT;
+	readable_srv.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+	readable_srv.Texture2D.MipLevels = 1;
+
+	if(FAILED(device->CreateTexture2D(&readable_depth_desc, 0, &renderer->id_depth_buffer)) ||
+	   FAILED(device->CreateDepthStencilView(renderer->id_depth_buffer, &readable_dsv, &renderer->id_depth_view)) ||
+	   FAILED(device->CreateShaderResourceView(renderer->id_depth_buffer, &readable_srv, &renderer->id_depth_srv)))
+	{
+		return false;
+	}
+
+	// 6. Selection depth (see renderer_t::selection_depth_buffer).
+	if(FAILED(device->CreateTexture2D(&readable_depth_desc, 0, &renderer->selection_depth_buffer)) ||
+	   FAILED(device->CreateDepthStencilView(renderer->selection_depth_buffer, &readable_dsv, &renderer->selection_depth_view)) ||
+	   FAILED(device->CreateShaderResourceView(renderer->selection_depth_buffer, &readable_srv, &renderer->selection_depth_srv)))
 	{
 		return false;
 	}
@@ -1704,9 +1736,10 @@ RendererSetDrawEntityId(renderer_t *renderer, u32 entity_id)
 
 /** Draws the scene seen from camera (the copy of this frame, never the live engine camera).
  * b_ids: ID buffer pass, the caller has set the id shaders: every mesh writes its entity id instead of its colour,
- * and the wireframe overlay (a look, not a shape) is skipped. Same geometry and matrices in both passes. */
+ * and the wireframe overlay (a look, not a shape) is skipped. Same geometry and matrices in both passes.
+ * only_entity_id: ENTITY_ID_NONE = every mesh; otherwise only that entity's (the selection pass, with b_ids). */
 internal_f void
-RenderMeshes(renderer_t *renderer, camera_t *camera, b32 b_ids)
+RenderMeshes(renderer_t *renderer, camera_t *camera, b32 b_ids, u32 only_entity_id)
 {
 	f32 aspect = (f32)renderer->backbuffer_width / (f32)renderer->backbuffer_height;
 	
@@ -1719,6 +1752,10 @@ RenderMeshes(renderer_t *renderer, camera_t *camera, b32 b_ids)
 	{
 		transform_t transform = mesh->scene_proxy->transform;
 		u32 mesh_flags = mesh->scene_proxy->render_flags;
+		if((only_entity_id != ENTITY_ID_NONE) && (mesh->scene_proxy->entity_id != only_entity_id))
+		{
+			continue;
+		}
 
 		if(b_ids)
 		{
@@ -1752,9 +1789,10 @@ RenderMeshes(renderer_t *renderer, camera_t *camera, b32 b_ids)
 
 /** Draws the sprites (sprite_component_t). After the meshes, with depth test and depth write on like a solid object:
  * the alpha cut in the pixel shader means there is nothing half transparent to sort.
- * b_ids: ID buffer pass, each sprite writes its entity id (same quad, same alpha cut). */
+ * b_ids: ID buffer pass, each sprite writes its entity id (same quad, same alpha cut).
+ * only_entity_id: as in RenderMeshes. */
 internal_f void
-RenderSprites(renderer_t *renderer, camera_t *camera, b32 b_ids)
+RenderSprites(renderer_t *renderer, camera_t *camera, b32 b_ids, u32 only_entity_id)
 {
 	if(!renderer->sprite_vs || !renderer->sprite_ps || !renderer->cb_sprite || (g_scene->current_sprite_proxies == 0))
 	{
@@ -1781,6 +1819,10 @@ RenderSprites(renderer_t *renderer, camera_t *camera, b32 b_ids)
 		sprite_proxy_t *sprite = &g_scene->sprite_proxies[idx];
 		sprite_texture_t *texture = &renderer->sprite_textures[sprite->texture];
 		if(!texture->srv)
+		{
+			continue;
+		}
+		if((only_entity_id != ENTITY_ID_NONE) && (sprite->entity_id != only_entity_id))
 		{
 			continue;
 		}
@@ -1955,11 +1997,33 @@ RenderIdScene(renderer_t *renderer, frame_data_t *frame)
 	context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 	context->VSSetShader(renderer->id_vs, 0, 0);
 	context->PSSetShader(renderer->id_ps, 0, 0);
-	RenderMeshes(renderer, &frame->camera, true);
+	RenderMeshes(renderer, &frame->camera, true, ENTITY_ID_NONE);
 
 	if(renderer->sprite_id_ps)
 	{
-		RenderSprites(renderer, &frame->camera, true);
+		RenderSprites(renderer, &frame->camera, true, ENTITY_ID_NONE);
+	}
+	context->OMSetDepthStencilState(0, 0);
+}
+
+/** Render thread: the selected entity alone into the selection depth buffer, depth only (no image: the pixel shaders
+ * run just for the sprites' alpha cut, their output goes nowhere). */
+internal_f void
+RenderSelectionDepth(renderer_t *renderer, frame_data_t *frame)
+{
+	ID3D11DeviceContext *context = renderer->context;
+	context->OMSetRenderTargets(0, 0, renderer->selection_depth_view);
+	context->ClearDepthStencilView(renderer->selection_depth_view, D3D11_CLEAR_DEPTH, 1.0f, 0);
+
+	context->IASetInputLayout(renderer->input_layout);
+	context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+	context->VSSetShader(renderer->id_vs, 0, 0);
+	context->PSSetShader(0, 0, 0);
+	RenderMeshes(renderer, &frame->camera, true, frame->selected_entity_id);
+
+	if(renderer->sprite_id_ps)
+	{
+		RenderSprites(renderer, &frame->camera, true, frame->selected_entity_id);
 	}
 	context->OMSetDepthStencilState(0, 0);
 }
@@ -2013,10 +2077,11 @@ RenderIdShapesAndPick(renderer_t *renderer, frame_data_t *frame)
 	renderer->pick_next_slot = (renderer->pick_next_slot + 1) % RENDERER_PICK_SLOTS;
 }
 
-/** Render thread: a fullscreen triangle into the scene image (MSAA) that reads the ID image. No depth, no blending:
- * the pixel shader writes or discards. */
+/** Render thread: a fullscreen triangle into the scene image (MSAA) that reads `srvs` (t0, t1...). No depth, no
+ * blending: the pixel shader writes or discards. */
 internal_f void
-RenderFullscreenOverScene(renderer_t *renderer, ID3D11PixelShader *pixel_shader, ID3D11Buffer *constants)
+RenderFullscreenOverScene(renderer_t *renderer, ID3D11PixelShader *pixel_shader, ID3D11Buffer *constants,
+						  ID3D11ShaderResourceView **srvs, u32 srv_count)
 {
 	ID3D11DeviceContext *context = renderer->context;
 	context->OMSetRenderTargets(1, &renderer->scene_msaa_rtv, 0);
@@ -2029,26 +2094,34 @@ RenderFullscreenOverScene(renderer_t *renderer, ID3D11PixelShader *pixel_shader,
 	context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 	context->VSSetShader(renderer->blit_vs, 0, 0);
 	context->PSSetShader(pixel_shader, 0, 0);
-	context->PSSetShaderResources(0, 1, &renderer->id_srv);
+	context->PSSetShaderResources(0, srv_count, srvs);
 	context->PSSetConstantBuffers(0, 1, &constants);
 
 	context->Draw(3, 0);
 
-	// The ID image is drawn into again later this frame: it cannot stay bound for reading.
-	ID3D11ShaderResourceView *null_srv = 0;
-	context->PSSetShaderResources(0, 1, &null_srv);
+	// These images are drawn into again (later this frame or the next): they cannot stay bound for reading.
+	ID3D11ShaderResourceView *null_srvs[2] = {};
+	context->PSSetShaderResources(0, srv_count, null_srvs);
 	context->OMSetDepthStencilState(0, 0);
 }
 
-/** Render thread: orange line around the visible part of the selected entity (the ID image has no debug shapes yet,
- * so the gizmo crossing the entity does not cut the outline). */
+/** Render thread: orange line around the outside of the selected entity, where it is not behind something else
+ * (outline_ps.hlsl). Needs the ID pass drawn (its depth = what is visible). */
 internal_f void
 RenderSelectionOutline(renderer_t *renderer, frame_data_t *frame)
 {
-	if((frame->selected_entity_id == ENTITY_ID_NONE) || !renderer->outline_ps || !renderer->cb_outline || !renderer->id_srv)
+	if((frame->selected_entity_id == ENTITY_ID_NONE) || !renderer->outline_ps || !renderer->cb_outline ||
+	   !renderer->id_depth_srv || !renderer->selection_depth_srv)
 	{
 		return;
 	}
+
+	RenderSelectionDepth(renderer, frame);
+
+	// Tolerance from pixels to depth units: the orthographic depth is (distance - near) / (far - near).
+	camera_t *camera = &frame->camera;
+	f32 tolerance_world = RENDERER_SELECTION_OUTLINE_DEPTH_TOLERANCE_PIXELS *
+		CameraWorldUnitsPerPixel(camera, renderer->backbuffer_height);
 
 	D3D11_MAPPED_SUBRESOURCE mapped = {};
 	if(FAILED(renderer->context->Map(renderer->cb_outline, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)))
@@ -2057,10 +2130,10 @@ RenderSelectionOutline(renderer_t *renderer, frame_data_t *frame)
 	}
 	constant_buffer_outline *cb = (constant_buffer_outline*)mapped.pData;
 	debug_color_t color = RENDERER_SELECTION_OUTLINE_COLOR;
-	cb->selected_id = frame->selected_entity_id;
 	cb->radius = RENDERER_SELECTION_OUTLINE_RADIUS;
-	cb->padding[0] = 0.0f;
-	cb->padding[1] = 0.0f;
+	cb->depth_tolerance = tolerance_world / (camera->far_z - camera->near_z);
+	cb->width = renderer->backbuffer_width;
+	cb->height = renderer->backbuffer_height;
 	for(u32 channel = 0;
 		channel < 4;
 		++channel)
@@ -2069,7 +2142,8 @@ RenderSelectionOutline(renderer_t *renderer, frame_data_t *frame)
 	}
 	renderer->context->Unmap(renderer->cb_outline, 0);
 
-	RenderFullscreenOverScene(renderer, renderer->outline_ps, renderer->cb_outline);
+	ID3D11ShaderResourceView *srvs[2] = { renderer->selection_depth_srv, renderer->id_depth_srv };
+	RenderFullscreenOverScene(renderer, renderer->outline_ps, renderer->cb_outline, srvs, 2);
 }
 
 global_f void
@@ -2086,8 +2160,8 @@ RendererUpdate(engine_shared_data_t *engine_data)
 
 	BeginFrame(&g_renderer);
 
-	RenderMeshes(&g_renderer, &frame->camera, false);
-	RenderSprites(&g_renderer, &frame->camera, false);
+	RenderMeshes(&g_renderer, &frame->camera, false, ENTITY_ID_NONE);
+	RenderSprites(&g_renderer, &frame->camera, false, ENTITY_ID_NONE);
 	
 	// Debug overlay, drawn on top of everything (no depth test).
 	if(frame->b_debug_grid)
@@ -2119,7 +2193,7 @@ RendererUpdate(engine_shared_data_t *engine_data)
 		// ID view: the scene image is replaced by the ID image in colours (before the resolve: screenshots show it).
 		if((frame->view == RenderView_Ids) && g_renderer.id_view_ps && g_renderer.id_srv)
 		{
-			RenderFullscreenOverScene(&g_renderer, g_renderer.id_view_ps, 0);
+			RenderFullscreenOverScene(&g_renderer, g_renderer.id_view_ps, 0, &g_renderer.id_srv, 1);
 		}
 	}
 	
