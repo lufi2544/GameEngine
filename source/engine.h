@@ -69,6 +69,11 @@ struct engine_t
 	b32 b_quit_armed;        // the first Esc with unsaved changes was pressed
 };
 
+/** Engine thread, during input / update: the UI drawing list of the frame being built (ui_draw.h), in pixels.
+ * Emptied at the start of every frame, like the debug shapes. */
+global_f ui_draw_list_t*
+EngineUIDraw(engine_t *engine);
+
 /** Engine thread, during input / update: the debug drawing list of the frame being built (debug_draw.h).
  * Emptied at the start of every frame: draw again every frame what has to stay on screen. */
 global_f debug_draw_list_t*

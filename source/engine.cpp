@@ -91,7 +91,6 @@ EngineInit(engine_t *engine)
 	engine->screenshot.b_in_flight = 0;
 	engine->screenshot.b_auto_requested = false;
 	engine->selected_entity_id = ENTITY_ID_NONE;
-	EditorInit(engine);
 	engine->view = RenderView_Normal;
 	RenderViewFindByName(CommandLineGet("view"), &engine->view); // the command line only accepts valid names
 
@@ -99,7 +98,9 @@ EngineInit(engine_t *engine)
 	engine->b_unsaved_changes = false;
 	engine->b_quit_armed = false;
 
+	// Init owns the mailbox like a frame: the editor (UI atlas) and the level (meshes, sprites) send render commands.
 	RenderMailBoxAsignReserver(g_engine_reserver);
+	EditorInit(engine);
 	if(!EngineLoadLevel(engine, CommandLineGet("level")))
 	{
 		engine->exit_code = EngineExitCode_LevelLoadFailed;
@@ -192,6 +193,13 @@ EngineDebugDraw(engine_t *engine)
 {
 	frame_pipeline_t *pipeline = engine->frame_pipeline;
 	return &pipeline->buffers[pipeline->game_index].debug_draw;
+}
+
+global_f ui_draw_list_t*
+EngineUIDraw(engine_t *engine)
+{
+	frame_pipeline_t *pipeline = engine->frame_pipeline;
+	return &pipeline->buffers[pipeline->game_index].ui_draw;
 }
 
 global_f b32
@@ -397,6 +405,7 @@ EngineBeginFrame(engine_t *engine)
 
 	// The render thread is done with this buffer (SyncWithRenderThread waited for it): start its shapes from zero.
 	DebugDrawClear(&write->debug_draw);
+	UIDrawClear(&write->ui_draw);
 	write->pick.b_enabled = false;
 	
 	// The "just pressed / released" events are per frame: cleared before this frame's messages are read.

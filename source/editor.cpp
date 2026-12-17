@@ -4,6 +4,22 @@
 
 // The editor of this run (EditorInit / EditorRunFrame). The logic itself works on any editor_t (the tests make theirs).
 global editor_t g_editor;
+global editor_ui_resources_t g_editor_ui; // written once by EditorInit, read-only after
+
+struct editor_font_desc_t
+{
+	enum_editor_font font;
+	char *path;
+	char *family_name; // the name inside the file (Windows picks the font by it)
+	u32 pixel_size;    // em, pixels
+};
+
+static const editor_font_desc_t k_editor_fonts[] =
+{
+	{ EditorFont_UI,   "../data/editor/fonts/Inter-Regular.ttf",         "Inter",          15 },
+	{ EditorFont_Mono, "../data/editor/fonts/JetBrainsMono-Regular.ttf", "JetBrains Mono", 14 },
+};
+static_assert((ArrayCount(k_editor_fonts)) == EditorFont_Num, "Every editor font needs an entry in k_editor_fonts");
 
 static const gizmo_axis_desc_t k_gizmo_axes[] =
 {
@@ -359,6 +375,21 @@ global_f EDITOR_INIT(EditorInit)
 	arena_t *memory = EngineRequestMemory(enum_memory_sandbox_editor);
 	level_desc_t *snapshot = push_struct(memory, level_desc_t);
 	EditorStateInit(&g_editor, snapshot);
+
+	// The UI: atlas, fonts into it, then one upload. A font that fails falls back to the built in one (logged).
+	arena_t *ui_memory = EngineRequestMemory(enum_memory_sandbox_ui);
+	if(UIAtlasInit(&g_editor_ui.atlas, ui_memory))
+	{
+		for(u32 idx = 0;
+			idx < ArrayCount(k_editor_fonts);
+			++idx)
+		{
+			editor_font_desc_t *desc = (editor_font_desc_t*)&k_editor_fonts[idx];
+			FontLoad(&g_editor_ui.fonts[desc->font], &g_editor_ui.atlas, ui_memory, desc->path, desc->family_name,
+			         desc->pixel_size);
+		}
+		UIAtlasUpload(&g_editor_ui.atlas);
+	}
 }
 
 global_f EDITOR_RUN_FRAME(EditorRunFrame)

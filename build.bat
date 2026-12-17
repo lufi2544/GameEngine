@@ -84,5 +84,5 @@ exit /b 0
 :: Each executable has its own .obj and compiler .pdb (/Fo, /Fd) so the two builds never overwrite each other's.
 :compile
 echo Building %1 (%MODE%)...
-cl /Fe:%1 /Fo:%1.obj /Fd:%1_vc.pdb %CFLAGS% -I%SRC_DIR% -I%TESTS_DIR% -I%MAYORANA_DIR% -I%MAYORANA_REF% %MAIN_FILE% -D%FLAGS% -DWITH_EDITOR=%2 /link user32.lib D3D11.lib d3dcompiler.lib winmm.lib /SUBSYSTEM:CONSOLE /nologo
+cl /Fe:%1 /Fo:%1.obj /Fd:%1_vc.pdb %CFLAGS% -I%SRC_DIR% -I%TESTS_DIR% -I%MAYORANA_DIR% -I%MAYORANA_REF% %MAIN_FILE% -D%FLAGS% -DWITH_EDITOR=%2 /link user32.lib gdi32.lib D3D11.lib d3dcompiler.lib winmm.lib /SUBSYSTEM:CONSOLE /nologo
 exit /b %errorlevel%

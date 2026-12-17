@@ -92,6 +92,7 @@ struct renderer_t
 	ID3D11DepthStencilView   *depth_view;
 	ID3D11Texture2D          *scene_resolved;    // 1 sample per pixel, read by the blit and the screenshot
 	ID3D11ShaderResourceView *scene_resolved_srv;
+	ID3D11RenderTargetView   *scene_resolved_rtv; // the UI is drawn here, after the resolve (no MSAA: sharp text)
 	
 	ID3D11VertexShader *blit_vs;
 	ID3D11PixelShader  *blit_ps;
@@ -131,6 +132,15 @@ struct renderer_t
 	// one per text) share it.
 	sprite_texture_t sprite_textures[MAX_SPRITE_TEXTURES];
 	u32 sprite_texture_count;
+
+	// UI on top of everything (ui_draw.h, data/ui_vs.hlsl, data/ui_ps.hlsl). One texture for all of it: the atlas.
+	ID3D11VertexShader       *ui_vs;
+	ID3D11PixelShader        *ui_ps;
+	ID3D11InputLayout        *ui_input_layout;
+	ID3D11Buffer             *ui_vertex_buffer;  // UI_DRAW_MAX_VERTICES, rewritten every frame
+	ID3D11Buffer             *cb_ui;
+	ID3D11ShaderResourceView *ui_atlas_srv;
+	ID3D11RasterizerState    *rs_ui;             // scissor on, no culling
 
 	// Debug shapes on top of the scene (debug_draw.h, data/debug_vs.hlsl, data/debug_ps.hlsl).
 	ID3D11VertexShader      *debug_vs;
@@ -204,6 +214,12 @@ struct constant_buffer_debug_draw
 	float view_projection[16];
 };
 
+struct constant_buffer_ui
+{
+	float screen_size[2];
+	float padding[2];
+};
+
 struct constant_buffer_id
 {
 	u32 entity_id;
@@ -268,6 +284,7 @@ RendererReleaseSizeDependentResources(renderer_t *renderer)
 	RendererReleaseResource((IUnknown**)&renderer->depth_view);
 	RendererReleaseResource((IUnknown**)&renderer->depth_buffer);
 	RendererReleaseResource((IUnknown**)&renderer->scene_resolved_srv);
+	RendererReleaseResource((IUnknown**)&renderer->scene_resolved_rtv);
 	RendererReleaseResource((IUnknown**)&renderer->scene_resolved);
 	RendererReleaseResource((IUnknown**)&renderer->screenshot_staging);
 	RendererReleaseResource((IUnknown**)&renderer->id_rtv);
@@ -335,12 +352,14 @@ RendererCreateSizeDependentResources(renderer_t *renderer, u32 width, u32 height
 		return false;
 	}
 	
-	// 3. Resolved scene image: 1 sample per pixel, readable by shaders (blit) and copyable to staging (screenshot).
+	// 3. Resolved scene image: 1 sample per pixel, readable by shaders (blit), copyable to staging (screenshot) and
+	//    drawable (the UI goes on top of it after the resolve).
 	D3D11_TEXTURE2D_DESC resolved_desc = desc;
 	resolved_desc.SampleDesc.Count = 1;
-	resolved_desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+	resolved_desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
 	if(FAILED(device->CreateTexture2D(&resolved_desc, 0, &renderer->scene_resolved)) ||
-	   FAILED(device->CreateShaderResourceView(renderer->scene_resolved, 0, &renderer->scene_resolved_srv)))
+	   FAILED(device->CreateShaderResourceView(renderer->scene_resolved, 0, &renderer->scene_resolved_srv)) ||
+	   FAILED(device->CreateRenderTargetView(renderer->scene_resolved, 0, &renderer->scene_resolved_rtv)))
 	{
 		return false;
 	}
@@ -674,6 +693,58 @@ RendererCreateDebugDrawResources(renderer_t *renderer)
 	renderer->device->CreateDepthStencilState(&ds, &renderer->ds_no_depth);
 }
 
+/** Shaders, buffers, atlas texture and states of the UI (ui_draw.h). On failure the UI is just not drawn. */
+internal_f void
+RendererCreateUIResources(renderer_t *renderer)
+{
+	ID3DBlob *vs_blob = RendererCompileShader(L"../data/ui_vs.hlsl", "vs_5_0");
+	ID3DBlob *ps_blob = RendererCompileShader(L"../data/ui_ps.hlsl", "ps_5_0");
+
+	if(vs_blob)
+	{
+		renderer->device->CreateVertexShader(vs_blob->GetBufferPointer(), vs_blob->GetBufferSize(), 0, &renderer->ui_vs);
+
+		// Has to match ui_vertex_t: position in pixels, atlas uv, colour as 4 bytes (0..255 -> 0..1).
+		D3D11_INPUT_ELEMENT_DESC layout[] =
+		{
+			{ "POSITION", 0, DXGI_FORMAT_R32G32_FLOAT,   0, OFFSET_OF(ui_vertex_t, x),     D3D11_INPUT_PER_VERTEX_DATA, 0 },
+			{ "TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT,   0, OFFSET_OF(ui_vertex_t, u),     D3D11_INPUT_PER_VERTEX_DATA, 0 },
+			{ "COLOR",    0, DXGI_FORMAT_R8G8B8A8_UNORM, 0, OFFSET_OF(ui_vertex_t, color), D3D11_INPUT_PER_VERTEX_DATA, 0 },
+		};
+		renderer->device->CreateInputLayout(layout, ArrayCount(layout), vs_blob->GetBufferPointer(), vs_blob->GetBufferSize(), &renderer->ui_input_layout);
+		vs_blob->Release();
+	}
+
+	if(ps_blob)
+	{
+		renderer->device->CreatePixelShader(ps_blob->GetBufferPointer(), ps_blob->GetBufferSize(), 0, &renderer->ui_ps);
+		ps_blob->Release();
+	}
+
+	// DYNAMIC + WRITE_DISCARD, like the debug shapes: rewritten every frame without waiting for the GPU.
+	D3D11_BUFFER_DESC vb = {};
+	vb.Usage          = D3D11_USAGE_DYNAMIC;
+	vb.ByteWidth      = sizeof(ui_vertex_t) * UI_DRAW_MAX_VERTICES;
+	vb.BindFlags      = D3D11_BIND_VERTEX_BUFFER;
+	vb.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+	renderer->device->CreateBuffer(&vb, 0, &renderer->ui_vertex_buffer);
+
+	D3D11_BUFFER_DESC cb = {};
+	cb.Usage          = D3D11_USAGE_DYNAMIC;
+	cb.ByteWidth      = sizeof(constant_buffer_ui);
+	cb.BindFlags      = D3D11_BIND_CONSTANT_BUFFER;
+	cb.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+	renderer->device->CreateBuffer(&cb, 0, &renderer->cb_ui);
+
+	// Scissor: every batch is cut to its clip rectangle. No culling: quads are never seen from behind anyway.
+	D3D11_RASTERIZER_DESC rs = {};
+	rs.FillMode = D3D11_FILL_SOLID;
+	rs.CullMode = D3D11_CULL_NONE;
+	rs.DepthClipEnable = TRUE;
+	rs.ScissorEnable = TRUE;
+	renderer->device->CreateRasterizerState(&rs, &renderer->rs_ui);
+}
+
 /** Shaders, constant buffer and readback textures of the ID buffer. On failure picking just never answers. */
 internal_f void
 RendererCreateIdResources(renderer_t *renderer)
@@ -841,6 +912,67 @@ RendererCreateSprite(sprite_component_t *component, vec3_t feet, u32 entity_id)
 		render_command.command = command;
 		render_command.user_data = args;
 		RenderMailBoxCommitCommand(g_engine_reserver, &render_command);
+	}
+}
+
+global_f void
+RendererSetUIAtlas(u32 *pixels)
+{
+	struct set_ui_atlas_t
+	{
+		u32 *pixels; // frozen by UIAtlasUpload: alive and unchanged, safe to read from the render thread
+	};
+
+	command_t command = [](void *data)
+	{
+		set_ui_atlas_t *args = (set_ui_atlas_t*)data;
+		renderer_t *renderer = &g_renderer;
+
+		D3D11_TEXTURE2D_DESC desc = {};
+		desc.Width = UI_ATLAS_WIDTH;
+		desc.Height = UI_ATLAS_HEIGHT;
+		desc.MipLevels = 1; // drawn 1:1 (glyphs) or as flat colour (white block): no mipmaps
+		desc.ArraySize = 1;
+		// _SRGB like every colour texture: the shader reads linear values. White stays white; alpha (the glyph
+		// coverage) is never converted.
+		desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
+		desc.SampleDesc.Count = 1;
+		desc.Usage = D3D11_USAGE_IMMUTABLE;
+		desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+
+		D3D11_SUBRESOURCE_DATA initial = {};
+		initial.pSysMem = args->pixels;
+		initial.SysMemPitch = UI_ATLAS_WIDTH * sizeof(u32);
+
+		ID3D11Texture2D *texture = 0;
+		ID3D11ShaderResourceView *srv = 0;
+		if(SUCCEEDED(renderer->device->CreateTexture2D(&desc, &initial, &texture)))
+		{
+			renderer->device->CreateShaderResourceView(texture, 0, &srv);
+			texture->Release(); // the view keeps it alive
+		}
+		if(!srv)
+		{
+			MAYORANA_LOG("RendererSetUIAtlas: could not make the texture, the UI will not be drawn");
+			return;
+		}
+
+		RendererReleaseResource((IUnknown**)&renderer->ui_atlas_srv);
+		renderer->ui_atlas_srv = srv;
+	};
+
+	if(set_ui_atlas_t *args = (set_ui_atlas_t*)RenderMailBoxRequestArgsMemory(g_engine_reserver, sizeof(set_ui_atlas_t)))
+	{
+		args->pixels = pixels;
+
+		render_command_t render_command;
+		render_command.command = command;
+		render_command.user_data = args;
+		RenderMailBoxCommitCommand(g_engine_reserver, &render_command);
+	}
+	else
+	{
+		MAYORANA_LOG("RendererSetUIAtlas: no mailbox (called outside init/update?), the UI will not be drawn");
 	}
 }
 
@@ -1130,6 +1262,7 @@ bool RenderInitWindows(renderer_t *_renderer, renderer_init_params _params)
 	RendererCreateSpriteResources(_renderer);
 	RendererCreateDebugDrawResources(_renderer);
 	RendererCreateIdResources(_renderer);
+	RendererCreateUIResources(_renderer);
 
 	return true;
 }
@@ -1662,12 +1795,108 @@ BlitSceneToBackBuffer(renderer_t *renderer)
 	context->PSSetShaderResources(0, 1, &null_srv);
 }
 
+/** The UI of the frame (ui_draw.h) on top of the resolved scene image, batch by batch with its scissor. */
 internal_f void
-EndFrame(renderer_t *_renderer)
+RenderUI(renderer_t *renderer, ui_draw_list_t *list)
+{
+	if((list->vertex_count == 0) || !renderer->ui_vs || !renderer->ui_ps || !renderer->ui_input_layout ||
+	   !renderer->ui_vertex_buffer || !renderer->cb_ui || !renderer->ui_atlas_srv || !renderer->rs_ui ||
+	   !renderer->scene_resolved_rtv)
+	{
+		return;
+	}
+
+	ID3D11DeviceContext *context = renderer->context;
+
+	D3D11_MAPPED_SUBRESOURCE mapped = {};
+	if(FAILED(context->Map(renderer->ui_vertex_buffer, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)))
+	{
+		return;
+	}
+	bytes_copy(mapped.pData, list->vertices, sizeof(ui_vertex_t) * list->vertex_count);
+	context->Unmap(renderer->ui_vertex_buffer, 0);
+
+	f32 width = (f32)renderer->backbuffer_width;
+	f32 height = (f32)renderer->backbuffer_height;
+	if(SUCCEEDED(context->Map(renderer->cb_ui, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)))
+	{
+		constant_buffer_ui *cb = (constant_buffer_ui*)mapped.pData;
+		cb->screen_size[0] = width;
+		cb->screen_size[1] = height;
+		context->Unmap(renderer->cb_ui, 0);
+	}
+
+	D3D11_VIEWPORT viewport = {};
+	viewport.Width = width;
+	viewport.Height = height;
+	viewport.MaxDepth = 1.0f;
+	context->RSSetViewports(1, &viewport);
+	context->OMSetRenderTargets(1, &renderer->scene_resolved_rtv, 0);
+
+	float blend_factor[4] = {};
+	context->OMSetBlendState(renderer->bs_alpha, blend_factor, 0xFFFFFFFF);
+	context->OMSetDepthStencilState(renderer->ds_no_depth, 0);
+	context->RSSetState(renderer->rs_ui);
+
+	UINT stride = sizeof(ui_vertex_t);
+	UINT offset = 0;
+	context->IASetInputLayout(renderer->ui_input_layout);
+	context->IASetVertexBuffers(0, 1, &renderer->ui_vertex_buffer, &stride, &offset);
+	context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+	context->VSSetShader(renderer->ui_vs, 0, 0);
+	context->VSSetConstantBuffers(0, 1, &renderer->cb_ui);
+	context->PSSetShader(renderer->ui_ps, 0, 0);
+	context->PSSetShaderResources(0, 1, &renderer->ui_atlas_srv);
+	context->PSSetSamplers(0, 1, &renderer->sampler_sprite); // point: pixel art font
+
+	for(u32 batch_idx = 0;
+		batch_idx < list->batch_count;
+		++batch_idx)
+	{
+		ui_draw_batch_t *batch = &list->batches[batch_idx];
+		if(batch->vertex_count == 0)
+		{
+			continue;
+		}
+
+		// Clip rectangle -> whole pixels inside the image. Fractions round outwards: never cut a pixel the UI
+		// meant to show. Empty after clamping = nothing of it is on screen.
+		f32 x0 = (batch->clip.x0 > 0.0f) ? batch->clip.x0 : 0.0f;
+		f32 y0 = (batch->clip.y0 > 0.0f) ? batch->clip.y0 : 0.0f;
+		f32 x1 = (batch->clip.x1 < width) ? batch->clip.x1 : width;
+		f32 y1 = (batch->clip.y1 < height) ? batch->clip.y1 : height;
+		if((x1 <= x0) || (y1 <= y0))
+		{
+			continue;
+		}
+		D3D11_RECT scissor = {};
+		scissor.left   = (LONG)x0;
+		scissor.top    = (LONG)y0;
+		scissor.right  = (LONG)x1 + (((f32)(LONG)x1 < x1) ? 1 : 0);
+		scissor.bottom = (LONG)y1 + (((f32)(LONG)y1 < y1) ? 1 : 0);
+		context->RSSetScissorRects(1, &scissor);
+
+		context->Draw(batch->vertex_count, batch->first_vertex);
+	}
+
+	ID3D11ShaderResourceView *null_srv = 0;
+	context->PSSetShaderResources(0, 1, &null_srv); // the blit reads scene_resolved: it cannot stay bound as target
+	ID3D11RenderTargetView *null_rtv = 0;
+	context->OMSetRenderTargets(1, &null_rtv, 0);
+	context->OMSetBlendState(0, blend_factor, 0xFFFFFFFF);
+	context->OMSetDepthStencilState(0, 0);
+	context->RSSetState(0);
+}
+
+internal_f void
+EndFrame(renderer_t *_renderer, frame_data_t *frame)
 {
 	/* Resolve: average the 4 MSAA samples of every pixel into the normal (1 sample) scene image,
 	 * the only one the blit and the screenshot can read. */
 	_renderer->context->ResolveSubresource(_renderer->scene_resolved, 0, _renderer->scene_msaa, 0, RENDERER_SCENE_FORMAT);
+
+	// UI after the resolve, straight on the 1-sample image: no MSAA averaging on text, and the screenshot has it.
+	RenderUI(_renderer, &frame->ui_draw);
 	
 	if(_renderer->screenshot_pending)
 	{
@@ -2197,5 +2426,5 @@ RendererUpdate(engine_shared_data_t *engine_data)
 		}
 	}
 	
-	EndFrame(&g_renderer);
+	EndFrame(&g_renderer, frame);
 }

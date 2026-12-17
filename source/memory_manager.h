@@ -13,6 +13,7 @@ enum enum_memory_sandbox
 	enum_memory_sandbox_actors,
 	enum_memory_sandbox_ai,
 	enum_memory_sandbox_editor,
+	enum_memory_sandbox_ui,
 	
 	enum_memory_sandbox_num
 };
@@ -41,6 +42,8 @@ static const memory_sandbox_desc_t k_memory_sandboxes[] =
 	// The editor's copy of the level for Play / Stop (a level_desc_t, ~60 KB today). Reserved in the game build too:
 	// 4 MB of address space is not worth an #if in the engine.
 	{ enum_memory_sandbox_editor,       Megabyte(4)  },
+	// UI (ui_draw.h, font.h): the atlas (1 MB) and the scratch for rasterizing fonts. Only the editor uses it today.
+	{ enum_memory_sandbox_ui,           Megabyte(8)  },
 };
 static_assert((ArrayCount(k_memory_sandboxes)) == enum_memory_sandbox_num, "Every sandbox needs an entry in k_memory_sandboxes");
 

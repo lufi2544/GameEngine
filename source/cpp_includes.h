@@ -13,6 +13,8 @@
 #include "mesh_importer.cpp"
 #include "camera.cpp"
 #include "debug_draw.cpp"
+#include "ui_draw.cpp"
+#include "font.cpp"
 #include "renderer.cpp"
 #include "image_writer.cpp"
 #include "window.cpp"

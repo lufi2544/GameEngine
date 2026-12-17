@@ -53,6 +53,36 @@ global_f b32
 PlatformCreateDirectory(const char *path);
 
 ///////
+/// Fonts: the operating system turns the letters of a font file (TTF/OTF) into small grey images. Only that: where
+/// they go and how text is drawn is common code (font.h). Windows: GDI. macOS (later): CoreText.
+
+/** One letter as the OS drew it. Pixels, y grows down. */
+struct platform_glyph_t
+{
+	s32 offset_x;  // from the pen position to the left edge of the image
+	s32 offset_y;  // from the baseline to the top edge of the image (negative: above the baseline)
+	u32 width;     // 0 for letters with nothing to draw (space)
+	u32 height;
+	f32 advance;   // how far the pen moves after this letter
+	u8 *coverage;  // width * height, rows top to bottom: how much of each pixel the letter covers, 0..255
+};
+
+struct platform_font_t
+{
+	f32 ascent;       // from the top of a line to the baseline
+	f32 line_height;  // from one line to the next
+	platform_glyph_t *glyphs; // char_count, glyphs[idx] is the character first_char + idx
+	u32 glyph_count;
+};
+
+/** Draws the characters first_char .. first_char + char_count - 1 of the font file at path, its em at pixel_size
+ * pixels, antialiased. family_name: the name inside the file ("Inter"); Windows needs it to pick the font. Everything
+ * goes in the arena. False (with a log) if the file does not load or is not that family: the caller falls back. */
+global_f b32
+PlatformRasterizeFont(arena_t *arena, char *path, char *family_name, u32 pixel_size, u32 first_char, u32 char_count,
+                      platform_font_t *out);
+
+///////
 /// Platform Event signal
 
 struct platform_event_t;

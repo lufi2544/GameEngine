@@ -95,6 +95,12 @@ RendererCreateSprite(sprite_component_t *component, vec3_t feet, u32 entity_id);
 global_f void
 RendererSetSpriteFeet(sprite_component_t *component, vec3_t feet);
 
+/** Engine thread, while it owns the mailbox: the UI atlas texture (ui_draw.h) is made from these pixels
+ * (UI_ATLAS_WIDTH x UI_ATLAS_HEIGHT, RGBA8) on the render thread, replacing the previous one. The pixels are read
+ * later: they must stay alive and unchanged (UIAtlasUpload freezes the atlas). No atlas = no UI is drawn. */
+global_f void
+RendererSetUIAtlas(u32 *pixels);
+
 /** CPU copy of an image: RGBA, 8 bits per channel, rows from top to bottom with no padding between them.
  * The bytes are sRGB encoded, the same values an image file (PNG) stores. */
 struct image_t

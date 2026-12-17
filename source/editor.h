@@ -91,6 +91,24 @@ struct editor_frame_t
 	u32 selected_entity_id; // to outline, ENTITY_ID_NONE if nothing
 };
 
+/* The editor's fonts, like RAD Debugger: a proportional one for the UI and a monospaced one for numbers. Both free
+ * (SIL OFL, licenses next to them in data/editor/fonts/) and shipped with the editor, so it looks the same on every
+ * machine and OS. The game picks its own fonts. */
+enum enum_editor_font
+{
+	EditorFont_UI,
+	EditorFont_Mono,
+
+	EditorFont_Num
+};
+
+/** What the editor draws its UI with: its atlas (uploaded once at init) and its fonts in it. */
+struct editor_ui_resources_t
+{
+	ui_atlas_t atlas;
+	font_t fonts[EditorFont_Num];
+};
+
 struct editor_t
 {
 	b32 b_dirty;               // something moved since the last save

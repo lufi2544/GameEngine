@@ -256,6 +256,169 @@ PlatformCreateDirectory(const char *path)
 	return GetLastError() == ERROR_ALREADY_EXISTS;
 }
 
+/////////////////////
+//// FONTS (GDI)
+
+/** push_size asserts when the arena is full: fonts check first and fail softly. */
+internal_f void*
+PlatformFontPush(arena_t *arena, u64 size)
+{
+	if((arena->used + size) > arena->size)
+	{
+		return 0;
+	}
+	return push_size(arena, size);
+}
+
+internal_f b32
+PlatformFontNameEquals(char *a, char *b)
+{
+	u32 idx = 0;
+	while(a[idx] && (a[idx] == b[idx]))
+	{
+		++idx;
+	}
+	return a[idx] == b[idx];
+}
+
+/** The glyphs of an open GDI font (selected into dc), into out. */
+internal_f b32
+PlatformFontRasterizeGlyphs(arena_t *arena, HDC dc, u32 first_char, u32 char_count, platform_font_t *out)
+{
+	TEXTMETRICA metrics = {};
+	if(!GetTextMetricsA(dc, &metrics))
+	{
+		return false;
+	}
+	out->ascent = (f32)metrics.tmAscent;
+	out->line_height = (f32)(metrics.tmHeight + metrics.tmExternalLeading);
+
+	out->glyphs = (platform_glyph_t*)PlatformFontPush(arena, sizeof(platform_glyph_t) * char_count);
+	if(!out->glyphs)
+	{
+		return false;
+	}
+	out->glyph_count = char_count;
+
+	MAT2 identity = {}; // no transform: GDI wants it anyway
+	identity.eM11.value = 1;
+	identity.eM22.value = 1;
+
+	for(u32 idx = 0;
+		idx < char_count;
+		++idx)
+	{
+		UINT character = first_char + idx;
+		platform_glyph_t *glyph = &out->glyphs[idx];
+		*glyph = {};
+
+		// GRAY8: 65 levels of coverage (0..64), rows padded to 4 bytes. First call: how many bytes; second: the image.
+		GLYPHMETRICS glyph_metrics = {};
+		DWORD bytes = GetGlyphOutlineA(dc, character, GGO_GRAY8_BITMAP, &glyph_metrics, 0, 0, &identity);
+		if(bytes == GDI_ERROR)
+		{
+			return false;
+		}
+		glyph->advance = (f32)glyph_metrics.gmCellIncX;
+		if(bytes == 0)
+		{
+			continue; // nothing to draw (space): GDI still reports a 1 x 1 box, ignored
+		}
+
+		u8 *gdi_bits = (u8*)PlatformFontPush(arena, bytes);
+		if(!gdi_bits ||
+		   (GetGlyphOutlineA(dc, character, GGO_GRAY8_BITMAP, &glyph_metrics, bytes, gdi_bits, &identity) == GDI_ERROR))
+		{
+			return false;
+		}
+
+		glyph->width = glyph_metrics.gmBlackBoxX;
+		glyph->height = glyph_metrics.gmBlackBoxY;
+		glyph->offset_x = glyph_metrics.gmptGlyphOrigin.x;
+		glyph->offset_y = -glyph_metrics.gmptGlyphOrigin.y; // GDI: up from the baseline; ours: down
+		glyph->coverage = (u8*)PlatformFontPush(arena, (u64)glyph->width * glyph->height);
+		if(!glyph->coverage)
+		{
+			return false;
+		}
+
+		u32 pitch = (glyph->width + 3) & ~3u;
+		for(u32 y = 0;
+			y < glyph->height;
+			++y)
+		{
+			for(u32 x = 0;
+				x < glyph->width;
+				++x)
+			{
+				u32 level = gdi_bits[y * pitch + x]; // 0..64
+				glyph->coverage[y * glyph->width + x] = (u8)((level * 255 + 32) / 64);
+			}
+		}
+	}
+	return true;
+}
+
+global_f b32
+PlatformRasterizeFont(arena_t *arena, char *path, char *family_name, u32 pixel_size, u32 first_char, u32 char_count,
+                      platform_font_t *out)
+{
+	*out = {};
+
+	// FR_PRIVATE: the font exists only for this process while we use it, nothing is installed in the system.
+	if(AddFontResourceExA(path, FR_PRIVATE, 0) == 0)
+	{
+		MAYORANA_LOG("PlatformRasterizeFont: could not load %s", path);
+		return false;
+	}
+
+	u64 arena_used = arena->used;
+	b32 b_ok = false;
+	HDC dc = CreateCompatibleDC(0);
+	// Negative height = the em is pixel_size pixels (positive would include the line gap). ANTIALIASED: grey edges.
+	HFONT font = CreateFontA(-(s32)pixel_size, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+	                         OUT_TT_ONLY_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, family_name);
+	if(dc && font)
+	{
+		HGDIOBJ previous = SelectObject(dc, font);
+
+		// GDI never fails on an unknown name: it silently picks another font. Checked, so a typo is noticed.
+		char face[LF_FACESIZE] = {};
+		GetTextFaceA(dc, LF_FACESIZE, face);
+		if(!PlatformFontNameEquals(face, family_name))
+		{
+			MAYORANA_LOG("PlatformRasterizeFont: %s is not the family \"%s\" (Windows gave \"%s\")", path, family_name, face);
+		}
+		else if(!PlatformFontRasterizeGlyphs(arena, dc, first_char, char_count, out))
+		{
+			MAYORANA_LOG("PlatformRasterizeFont: could not draw the glyphs of %s (or the arena is full)", path);
+		}
+		else
+		{
+			b_ok = true;
+		}
+
+		SelectObject(dc, previous);
+	}
+
+	if(font)
+	{
+		DeleteObject(font);
+	}
+	if(dc)
+	{
+		DeleteDC(dc);
+	}
+	RemoveFontResourceExA(path, FR_PRIVATE, 0);
+
+	if(!b_ok)
+	{
+		arena->used = arena_used; // nothing half done stays in the arena
+		*out = {};
+	}
+	return b_ok;
+}
+
 
 
 struct platform_event_t

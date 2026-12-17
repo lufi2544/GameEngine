@@ -2,6 +2,8 @@
 
 #include "camera.h"
 #include "debug_draw.h"
+#include "ui_draw.h"
+#include "font.h"
 
 /* Data of one frame, written by the engine thread and read by the render thread.
  * There are two (frame_pipeline_t::buffers): while the render thread draws frame N from one,
@@ -24,6 +26,7 @@ struct frame_data_t
 	b32 b_debug_grid; // draw the analytic grid overlay (toggled with G)
 
 	debug_draw_list_t debug_draw; // shapes on top of the scene (gizmos), emptied at the start of every engine frame
+	ui_draw_list_t ui_draw;       // 2D UI on top of everything (pixels), emptied at the start of every engine frame
 
 	pick_request_t pick; // disabled at the start of every engine frame
 
