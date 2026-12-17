@@ -43,6 +43,10 @@ cd %BIN_DIR%
 :: Set up MSVC environment (ensure it's the correct script)
 call %BUILD_DIR%/setup_cl_x64.bat
 
+:: Type metadata for the reflection system, rebuilt every time so it never gets out of sync with the code.
+call "%THIS_DIR%generate_reflection.bat"
+if errorlevel 1 exit /b 1
+
 echo Building %MODE%...
 
 :: Compile with MSVC

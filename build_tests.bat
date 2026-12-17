@@ -37,6 +37,9 @@ cd %BIN_DIR%
 
 call %BUILD_DIR%/setup_cl_x64.bat
 
+call "%THIS_DIR%generate_reflection.bat"
+if errorlevel 1 exit /b 1
+
 echo Building tests %MODE%...
 
 cl /Fe:%BINARY_NAME% %CFLAGS% -I%SRC_DIR% -I%TESTS_DIR% -I%MAYORANA_DIR% -I%MAYORANA_REF% %MAIN_FILE% -D%FLAGS% /link user32.lib D3D11.lib d3dcompiler.lib winmm.lib /SUBSYSTEM:CONSOLE /nologo

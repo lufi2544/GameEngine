@@ -3,16 +3,24 @@
 #define PI 3.14159f
 #include "math.h"
 
-struct  vec3_t
-{	
+MY_STRUCT()
+struct vec3_t
+{
+	MY_PROPERTY()
 	f32 x, y, z;
 };
 
+MY_STRUCT()
 struct transform_t
 {
+	MY_PROPERTY()
 	vec3_t position;
+	
+	MY_PROPERTY()
 	vec3_t rotation;
-	vec3_t scale;	
+	
+	MY_PROPERTY()
+	vec3_t scale;
 };
 
 forward_f vec3_t Vec3Identity();

@@ -15,4 +15,12 @@
 
 #include "application.h"
 
+/// REFLECTION
+// Runtime side of the reflection system (type_definition, member_definition...), shared with the tool.
+#include "reflection_includes.h"
+
+// Generated on every build by generate_reflection.bat from every MY_STRUCT / MY_ENUM.
+// Must stay the LAST include: it uses sizeof and OFFSET_OF of the reflected types, so they all have to be declared.
+#include "generated/reflection_generated.h"
+
 
