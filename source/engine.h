@@ -27,16 +27,22 @@ struct managers_t
 #define SCREENSHOT_FOLDER   "../screenshots" // relative to bin/, the working directory
 
 /** Screenshots to PNG: F12 while playing, or automatic from the command line
- *  (engine.exe --screenshot <path.png> [--frames N]: renders N frames, saves the image and quits). */
+ *  (--screenshot <path.png> [--frames N]: renders N frames, saves the image and quits). */
 struct engine_screenshot_t
 {
 	char path[SCREENSHOT_PATH_MAX]; // read by the render thread while b_in_flight is 1
 	volatile s32 b_in_flight;       // 1 from the request until the render thread has written the file
 
-	b32 b_auto;                     // command line mode
-	b32 b_auto_requested;
-	u32 auto_frame;
-	const char *auto_path;          // points into the command line arguments, alive the whole run
+	b32 b_auto_requested;           // command line mode (--screenshot): asked already, quit once written
+};
+
+/* Process exit codes: what the tests (and scripts) launching the game check. */
+enum enum_engine_exit_code
+{
+	EngineExitCode_Ok = 0,
+	EngineExitCode_SceneLoadFailed = 1, // the starting scene could not be loaded (the game ran with an empty map)
+	EngineExitCode_DumpFailed = 2,      // --dump could not be written
+	EngineExitCode_BadCommandLine = 3,  // unknown or malformed argument: the game does not start
 };
 
 struct engine_t
@@ -50,18 +56,15 @@ struct engine_t
 	managers_t managers;
 
 	engine_screenshot_t screenshot;
+	s32 exit_code; // enum_engine_exit_code, returned by EngineRun
 	
 	b32 b_debug_grid; // engine thread only, copied into every frame_data_t
 };
 
-/** Reads the engine options from the command line. Call before EngineRun. */
-global_f void
-EngineParseCommandLine(engine_t *engine, s32 arg_num, char **args);
-
 /** Engine thread, only while it owns the mailbox (input/update). Saves the internal image of this frame
  * as a PNG at path. Returns false if another screenshot is still being written. */
 global_f b32
-EngineRequestScreenshot(engine_t *engine, const char *path);
+EngineRequestScreenshot(engine_t *engine, char *path);
 
 /** Same, with the next free name: screenshots/shot_000.png, shot_001.png... */
 global_f b32

@@ -72,3 +72,19 @@ ActorManagerCreateActor(actor_manager_t *manager, transform_t *transform, u32 co
 	
 	return free_actor;
 }
+
+/* free_actors is a stack: CreateActor takes the id on top, so the ids already taken are the slots above
+ * current_free_actors, the first created one at the very end. There is no destroy yet, so these are exactly the live
+ * actors, in creation order. When actors can be destroyed this has to change (the stack gets ids back). */
+global_f u32
+ActorManagerLiveCount(actor_manager_t *manager)
+{
+	return manager->max_actors - manager->current_free_actors;
+}
+
+global_f actor_t*
+ActorManagerLiveActor(actor_manager_t *manager, u32 idx)
+{
+	u32 actor_id = manager->free_actors[manager->max_actors - 1 - idx];
+	return &manager->actors[actor_id];
+}

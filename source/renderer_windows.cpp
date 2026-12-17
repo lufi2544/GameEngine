@@ -800,9 +800,9 @@ hash_function_gpu_vertex(void *key, u32 key_size)
 global_f scene_proxy_t*
 RendererCreateSceneProxy()
 {
-	if(g_scene->current_scene_proxies + 1 >= g_scene->max_scene_proxies)
+	if(g_scene->current_scene_proxies >= g_scene->max_scene_proxies)
 	{
-		// TODO LOG
+		MAYORANA_LOG("RendererCreateSceneProxy: out of scene proxies (%u)", g_scene->max_scene_proxies);
 		return 0;
 	}
 	
@@ -917,7 +917,7 @@ RendererCreateMeshFromasset(renderer_t *r, mesh_importer_data_t *importer_data, 
 	scene_proxy_t *scene_proxy = RendererCreateSceneProxy();
 	if(!scene_proxy)
 	{
-		printf(" Out of scene proxies... Take a look at the scene...\n");
+		// result.scene_proxy stays 0: the caller does not register the mesh.
 		return result;
 	}
 	
@@ -1109,6 +1109,15 @@ RendererComputeImportedMesh(mesh_importer_data_t *importer_data, mesh_component_
 		compute_imported_mesh_t *args = (compute_imported_mesh_t*)data;
 		
 		gpu_mesh_t gpu_mesh = RendererCreateMeshFromasset(&g_renderer, args->importer_data, *args->texture_name);
+		if(!gpu_mesh.scene_proxy)
+		{
+			// Out of proxies: the mesh is not drawn and the component keeps scene_proxy = 0. The import is over all
+			// the same, so the engine must not keep waiting for it.
+			MAYORANA_LOG("Mesh import: no scene proxy left, a mesh with texture %s will not be drawn", *args->texture_name);
+			PlatformAtomicDecrement(&g_engine->shared_data.mesh_import_data.pending_importing_meshes);
+			return;
+		}
+		
 		gpu_mesh.scene_proxy->transform = args->transform;
 		LIST_ADD(g_renderer.memory, g_renderer.gpu_meshes, gpu_mesh, gpu_mesh_t);	
 			

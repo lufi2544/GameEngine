@@ -1,4 +1,4 @@
-/* platform.h (Windows implementation): timer, precise wait, atomics, events. */
+/* platform.h (Windows implementation): timer, precise wait, atomics, events, files. */
 
 TEST_SUITE_BEGIN("platform");
 
@@ -90,6 +90,74 @@ TEST_CASE("an event signalled from one thread wakes a waiting thread")
 	end_thread(&waiter, true);
 	
 	CHECK_EQ(PlatformAtomicLoad(&g_tests_event_woken), 1);
+}
+
+static arena_t*
+TestsFileArena()
+{
+	static arena_t arena;
+	static bool b_initialized = false;
+	if(!b_initialized)
+	{
+		arena = push_arena(&g_memory.permanent, Megabyte(1));
+		b_initialized = true;
+	}
+	reset_arena(&arena);
+	return &arena;
+}
+
+#define TESTS_FILE_PATH "engine_tests_read_file.tmp"
+
+TEST_CASE("PlatformReadFile reads back exactly what PlatformWriteFile wrote, plus a 0")
+{
+	u8 bytes[300];
+	for(u32 idx = 0;
+		idx < sizeof(bytes);
+		++idx)
+	{
+		bytes[idx] = (u8)(idx * 7); // includes 0 bytes and \r \n: it is binary, no text conversion
+	}
+	REQUIRE(PlatformWriteFile(TESTS_FILE_PATH, bytes, sizeof(bytes)));
+
+	arena_t *arena = TestsFileArena();
+	buffer_t file = {};
+	REQUIRE(PlatformReadFile(arena, TESTS_FILE_PATH, &file));
+	CHECK(file.size == sizeof(bytes));
+	CHECK(memcmp(file.data, bytes, sizeof(bytes)) == 0);
+	CHECK(file.data[file.size] == 0);
+	CHECK(arena->used == sizeof(bytes) + 1);
+
+	DeleteFileA(TESTS_FILE_PATH);
+}
+
+TEST_CASE("PlatformReadFile: an empty file is valid")
+{
+	REQUIRE(PlatformWriteFile(TESTS_FILE_PATH, "", 0));
+
+	buffer_t file = {};
+	REQUIRE(PlatformReadFile(TestsFileArena(), TESTS_FILE_PATH, &file));
+	CHECK(file.size == 0);
+	CHECK(file.data[0] == 0);
+
+	DeleteFileA(TESTS_FILE_PATH);
+}
+
+TEST_CASE("PlatformReadFile fails softly: missing file or not enough memory")
+{
+	arena_t *arena = TestsFileArena();
+	buffer_t file = {};
+	CHECK_FALSE(PlatformReadFile(arena, "this_file_does_not_exist.tmp", &file));
+	CHECK(file.data == nullptr);
+	CHECK(arena->used == 0);
+
+	u8 bytes[64] = {};
+	REQUIRE(PlatformWriteFile(TESTS_FILE_PATH, bytes, sizeof(bytes)));
+
+	arena_t tiny_arena = push_arena(arena, 32);
+	CHECK_FALSE(PlatformReadFile(&tiny_arena, TESTS_FILE_PATH, &file));
+	CHECK(tiny_arena.used == 0);
+
+	DeleteFileA(TESTS_FILE_PATH);
 }
 
 TEST_SUITE_END();

@@ -68,8 +68,15 @@ EngineInit(engine_t *engine)
 	
 	// The application can already send render commands on init (mesh imports), they go in their own
 	// buffer that the render thread processes before the first frame.
+	engine->exit_code = EngineExitCode_Ok;
+	engine->screenshot.b_in_flight = 0;
+	engine->screenshot.b_auto_requested = false;
+
 	RenderMailBoxAsignReserver(g_engine_reserver);
-	ApplicationInit(&engine->shared_data);
+	if(!ApplicationInit(&engine->shared_data))
+	{
+		engine->exit_code = EngineExitCode_SceneLoadFailed;
+	}
 	RenderMailBoxReturnReserver(g_engine_reserver);
 }
 
@@ -141,66 +148,6 @@ RenderThreadLoop(void* data)
 ///////
 /// Screenshots
 
-/** Parses an unsigned decimal number. Returns false if the text is not one. */
-internal_f b32
-EngineParseU32(const char *text, u32 *out)
-{
-	if(!text || !*text)
-	{
-		return false;
-	}
-
-	u32 value = 0;
-	for(const char *at = text;
-		*at;
-		++at)
-	{
-		if(*at < '0' || *at > '9')
-		{
-			return false;
-		}
-		value = value * 10 + (u32)(*at - '0');
-	}
-
-	*out = value;
-	return true;
-}
-
-global_f void
-EngineParseCommandLine(engine_t *engine, s32 arg_num, char **args)
-{
-	engine_screenshot_t *shot = &engine->screenshot;
-	shot->b_in_flight = 0;
-	shot->b_auto = false;
-	shot->b_auto_requested = false;
-	shot->auto_frame = 60; // enough frames for the meshes to be imported and on screen
-	shot->auto_path = 0;
-
-	for(s32 idx = 1;
-		idx < arg_num;
-		++idx)
-	{
-		b32 b_has_value = (idx + 1) < arg_num;
-
-		if(cstr_compare(args[idx], (char*)"--screenshot") && b_has_value)
-		{
-			shot->b_auto = true;
-			shot->auto_path = args[++idx];
-		}
-		else if(cstr_compare(args[idx], (char*)"--frames") && b_has_value)
-		{
-			if(!EngineParseU32(args[++idx], &shot->auto_frame))
-			{
-				MAYORANA_LOG("--frames expects a number, got %s", args[idx]);
-			}
-		}
-		else
-		{
-			MAYORANA_LOG("Unknown command line argument: %s", args[idx]);
-		}
-	}
-}
-
 /** Render thread: the image of the requested frame is ready. */
 internal_f void
 EngineScreenshotCallback(image_t *image, void *user_data)
@@ -222,7 +169,7 @@ EngineScreenshotCallback(image_t *image, void *user_data)
 }
 
 global_f b32
-EngineRequestScreenshot(engine_t *engine, const char *path)
+EngineRequestScreenshot(engine_t *engine, char *path)
 {
 	engine_screenshot_t *shot = &engine->screenshot;
 
@@ -254,7 +201,7 @@ EngineRequestScreenshotNextName(engine_t *engine)
 
 	// SCREENSHOT_FOLDER "/shot_NNN.png", the first number that is not taken.
 	char path[SCREENSHOT_PATH_MAX];
-	const char *prefix = SCREENSHOT_FOLDER "/shot_";
+	char *prefix = SCREENSHOT_FOLDER "/shot_";
 	u32 prefix_size = cstr_size(prefix);
 	bytes_copy(path, (void*)prefix, prefix_size);
 
@@ -278,26 +225,67 @@ EngineRequestScreenshotNextName(engine_t *engine)
 	return false;
 }
 
+#define ENGINE_AUTO_SCREENSHOT_FRAME 60 // without --frames: enough for the meshes to be imported and on screen
+
 /** Command line mode: asks for the screenshot at the chosen frame, and quits once it is written. */
 internal_f void
 EngineUpdateAutoScreenshot(engine_t *engine)
 {
-	engine_screenshot_t *shot = &engine->screenshot;
-	if(!shot->b_auto)
+	char *path = CommandLineGet("screenshot");
+	if(!path)
 	{
 		return;
 	}
 
+	engine_screenshot_t *shot = &engine->screenshot;
 	if(!shot->b_auto_requested)
 	{
-		if(engine_frame >= shot->auto_frame)
+		u32 frame = ENGINE_AUTO_SCREENSHOT_FRAME;
+		CommandLineGetU32("frames", &frame);
+		if(engine_frame >= frame)
 		{
-			shot->b_auto_requested = EngineRequestScreenshot(engine, shot->auto_path);
+			shot->b_auto_requested = EngineRequestScreenshot(engine, path);
 		}
 	}
 	else if(PlatformAtomicLoad(&shot->b_in_flight) == 0)
 	{
 		engine->is_running = false;
+	}
+}
+
+/** Command line mode without screenshot: quits at --frames. (With a screenshot it quits once the image is written.) */
+internal_f void
+EngineUpdateAutoQuit(engine_t *engine)
+{
+	u32 quit_frame = 0;
+	if(!CommandLineHas("screenshot") && CommandLineGetU32("frames", &quit_frame) && (engine_frame >= quit_frame))
+	{
+		engine->is_running = false;
+	}
+}
+
+/** Engine thread, after the last frame: --dump saves what is alive now as a scene file. */
+internal_f void
+EngineDumpScene(engine_t *engine)
+{
+	char *path = CommandLineGet("dump");
+	if(!path)
+	{
+		return;
+	}
+
+	SCRATCH_ARENA(&engine->shared_data.memory->transient);
+	scene_desc_t *scene = push_struct(temp_arena, scene_desc_t);
+	b32 b_ok = SceneCapture(&engine->managers.actor_manager, g_engine_camera, scene) &&
+		SceneFileSave(temp_arena, path, scene);
+	if(!b_ok)
+	{
+		MAYORANA_LOG("--dump: could not write %s", path);
+		// A failed dump is the more important error unless the scene itself failed to load.
+		if(engine->exit_code == EngineExitCode_Ok)
+		{
+			engine->exit_code = EngineExitCode_DumpFailed;
+		}
 	}
 }
 
@@ -344,6 +332,7 @@ EngineRunLoop(engine_t *engine, f32 dt_seconds)
 	EngineInput();
 	EngineUpdate(engine, dt_seconds);
 	EngineUpdateAutoScreenshot(engine);
+	EngineUpdateAutoQuit(engine);
 
 	// The render thread draws this frame later, while we already update the next one: it gets its own
 	// copy of the camera, so a camera moved during the next update never shows up half way in this frame.
@@ -387,6 +376,7 @@ EngineRun(engine_t *engine)
 		frame_begin = frame_end;
 	}
 				
+	EngineDumpScene(engine);
 	EngineShutDown(engine);	
 	
 	// is_running is false now: wake the render thread in case it is waiting, so it can exit and be joined.
@@ -395,5 +385,5 @@ EngineRun(engine_t *engine)
 	// TODO scope the render thread somewhere else.
 	end_thread(&render_thread, true);
 	
-	return 0;
+	return (u32)engine->exit_code;
 }

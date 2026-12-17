@@ -70,7 +70,7 @@ window_t CreateAWindow(u32 x, u32 y, u32 h, u32 w)
 	
 	// Window creation
 	
-	const char WINDOW_NAME[] = "engine";	
+	char WINDOW_NAME[] = "engine";	
 	HWND window_handle = CreateWindowEx(
 										0,
 										(LPCSTR)CLASS_NAME,
@@ -111,7 +111,26 @@ window_t CreateAWindow(u32 x, u32 y, u32 h, u32 w)
 	// to be overwritten with this result. So we read the client size here too.
 	RECT client_rect;
 	GetClientRect(window_handle, &client_rect);
-	WindowSetClientSize(&result, (u32)(client_rect.right - client_rect.left), (u32)(client_rect.bottom - client_rect.top));
+	u32 client_width = (u32)(client_rect.right - client_rect.left);
+	u32 client_height = (u32)(client_rect.bottom - client_rect.top);
+	
+	// Started minimized (whoever launched us asked for it): the client area is 0x0 until the window is restored, and
+	// the renderer cannot create 0x0 buffers. Use the size it will have once restored: the restored window rectangle
+	// minus the borders and title bar of this window style.
+	if(client_width == 0 || client_height == 0)
+	{
+		WINDOWPLACEMENT placement = {};
+		placement.length = sizeof(placement);
+		GetWindowPlacement(window_handle, &placement);
+		
+		RECT borders = {};
+		AdjustWindowRectEx(&borders, WS_OVERLAPPEDWINDOW, FALSE, 0);
+		
+		RECT restored = placement.rcNormalPosition;
+		client_width = (u32)((restored.right - restored.left) - (borders.right - borders.left));
+		client_height = (u32)((restored.bottom - restored.top) - (borders.bottom - borders.top));
+	}
+	WindowSetClientSize(&result, client_width, client_height);
 	
 	return result;
 }

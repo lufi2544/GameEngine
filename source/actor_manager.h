@@ -31,3 +31,11 @@ ActorManagerRequestComponentMemory(actor_manager_t *manager, u32 max);
 
 global_f actor_t*
 ActorManagerCreateActor(actor_manager_t *manager, transform_t *transform, u32 components_max);
+
+/** Number of actors created. */
+global_f u32
+ActorManagerLiveCount(actor_manager_t *manager);
+
+/** The idx-th created actor (0 = the first one), idx < ActorManagerLiveCount. */
+global_f actor_t*
+ActorManagerLiveActor(actor_manager_t *manager, u32 idx);

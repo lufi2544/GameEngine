@@ -13,6 +13,26 @@ struct component_memory_t
 };
 
 typedef void (*component_attached_callback_t)(actor_t*, void*);
+typedef void (*component_init_t)(void *component);
+
+/* Everything needed to create a component from data (scene files) without knowing its type: one entry per
+ * enum_game_components in k_component_types (component.cpp). */
+struct component_type_desc_t
+{
+	u8 type;                                   // enum_game_components
+	char *name;                                // name in scene files: component Mesh { ... }
+	u32 meta_type;                             // reflection type of the component struct
+	u32 size;
+	component_init_t init;                     // writes the default values
+	component_attached_callback_t on_attached;
+};
+
+global_f component_type_desc_t*
+ComponentFindType(u8 type);
+
+/** By scene file name ("Mesh"). Returns 0 if there is no such component. */
+global_f component_type_desc_t*
+ComponentFindTypeByName(char *name, u32 length);
 
 
 global_f component_memory_t 

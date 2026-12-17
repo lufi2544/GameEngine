@@ -23,6 +23,8 @@
 #include <cmath>
 #include <algorithm>
 #include <vector>
+#include <string>
+#include <random>
 
 // The engine memory sandboxes, initialised once for every test that needs them (string table...).
 // They are carved from their own arena so tests can check the result.
@@ -65,6 +67,11 @@ TestsInitPlatform()
 #include "test_image_writer.cpp"
 #include "test_camera.cpp"
 #include "test_reflection.cpp"
+#include "test_text.cpp"
+#include "test_command_line.cpp"
+#include "test_serializer.cpp"
+#include "test_scene_file.cpp"
+#include "test_functional.cpp"
 
 int main(int arg_num, char** args)
 {

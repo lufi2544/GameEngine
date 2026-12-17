@@ -33,6 +33,8 @@ struct texture_t
 };
 
 
+/* Only the MY_PROPERTY members are saved in scene files: the rest is filled at runtime when the mesh is loaded. */
+MY_STRUCT()
 struct mesh_component_t
 {
 	scene_proxy_t *scene_proxy;
@@ -42,7 +44,10 @@ struct mesh_component_t
 	u32 uv_coords_num;
 	u32 flags;
 	
+	MY_PROPERTY()
 	string_t *file_name;
+	
+	MY_PROPERTY()
 	string_t *texture_name;
 };
 
@@ -63,6 +68,13 @@ MeshComponent()
 	result.texture_name = 0;
 	
 	return result;
+}
+
+/** MeshComponent() for untyped memory: the component table (component.cpp) creates components without knowing their type. */
+global_f void
+MeshComponentInit(void *component)
+{
+	*(mesh_component_t*)component = MeshComponent();
 }
 
 callback_f void

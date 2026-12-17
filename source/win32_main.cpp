@@ -22,7 +22,10 @@ void InitFramework()
 int main(int arg_num, char** args)
 {
 	InitFramework();
-	EngineParseCommandLine(g_engine, arg_num, args);
+	if(!CommandLineInit(arg_num, args))
+	{
+		return EngineExitCode_BadCommandLine;
+	}
 	u32 run_error = EngineRun(g_engine);
 	
 	return run_error;

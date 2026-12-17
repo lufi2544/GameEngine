@@ -13,7 +13,7 @@ StringTableInit(string_table_t *table)
 /* FNV-1a: simple, fast and spreads similar strings ("ab" / "ba", "file1" / "file2") over very
  * different keys. The old key was the sum of the bytes, so any reordering of the same letters collided. */
 internal_f u32
-StringTableKey(const char* string, u32 size)
+StringTableKey(char* string, u32 size)
 {
 	u8* content = (u8*)string;	
 	u32 key = 2166136261u; // FNV offset basis
@@ -33,7 +33,7 @@ StringTableKey(const char* string, u32 size)
 
 /** Looks for the string. Returns it if present, otherwise 0 and the key where it should be added. */
 internal_f string_t*
-StringTableFind(string_table_t *table, const char* string, u32 *out_free_key)
+StringTableFind(string_table_t *table, char* string, u32 *out_free_key)
 {
 	u32 key = StringTableKey(string, cstr_size(string));
 	
@@ -60,7 +60,7 @@ StringTableFind(string_table_t *table, const char* string, u32 *out_free_key)
 }
 
 global_f string_t* 
-StringTableAddString(string_table_t *table, const char* string)
+StringTableAddString(string_table_t *table, char* string)
 {	
 	u32 key = 0;
 	string_t *existing = StringTableFind(table, string, &key);
@@ -81,7 +81,7 @@ StringTableAddString(string_table_t *table, const char* string)
 }
 
 global_f string_t*
-StringTableRequestString(string_table_t* table, const char* string)
+StringTableRequestString(string_table_t* table, char* string)
 {	
 	u32 key = 0;
 	string_t* result = StringTableFind(table, string, &key);

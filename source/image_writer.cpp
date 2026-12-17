@@ -15,7 +15,7 @@
 
 /** Standard CRC32 (the one PNG and zip use). Pass 0 as crc the first time, the result of the previous call to continue. */
 global_f u32
-ImageCRC32(u32 crc, const u8 *data, u64 size)
+ImageCRC32(u32 crc, u8 *data, u64 size)
 {
 	crc = ~crc;
 	for(u64 idx = 0;
@@ -43,7 +43,7 @@ struct image_adler32_t
 };
 
 internal_f void
-ImageAdler32Update(image_adler32_t *adler, const u8 *data, u64 size)
+ImageAdler32Update(image_adler32_t *adler, u8 *data, u64 size)
 {
 	for(u64 idx = 0;
 		idx < size;
@@ -56,7 +56,7 @@ ImageAdler32Update(image_adler32_t *adler, const u8 *data, u64 size)
 
 /** Adler32 checksum, the one at the end of every zlib stream. */
 global_f u32
-ImageAdler32(const u8 *data, u64 size)
+ImageAdler32(u8 *data, u64 size)
 {
 	image_adler32_t adler = { 1, 0 };
 	ImageAdler32Update(&adler, data, size);
@@ -75,7 +75,7 @@ ImageWriteU32BigEndian(u8 *at, u32 value)
 
 /** Bytes of the pixels as PNG wants them: every row starts with a "filter" byte (0 = none) followed by its pixels. */
 internal_f u64
-ImagePNGRawSize(const image_t *image)
+ImagePNGRawSize(image_t *image)
 {
 	return (u64)image->height * (1 + (u64)image->width * 4);
 }
@@ -95,7 +95,7 @@ ImagePNGStoredBlocks(u64 raw_size)
 /** Copies `size` bytes of the PNG pixel stream, starting at `offset`, without building that stream in memory.
  * The stream is every row prefixed with its filter byte (0 = none): [0][row 0 pixels][0][row 1 pixels]... */
 internal_f void
-ImagePNGCopyRaw(const image_t *image, u64 offset, u8 *dest, u64 size)
+ImagePNGCopyRaw(image_t *image, u64 offset, u8 *dest, u64 size)
 {
 	u64 row_size = (u64)image->width * 4;
 	u64 row_stride = 1 + row_size;
@@ -129,7 +129,7 @@ ImagePNGCopyRaw(const image_t *image, u64 offset, u8 *dest, u64 size)
 
 /** Writes one chunk: length, type, data and the CRC of type + data. Returns the byte after the chunk. */
 internal_f u8*
-ImageWritePNGChunk(u8 *at, const char *type, const u8 *data, u32 data_size)
+ImageWritePNGChunk(u8 *at, char *type, u8 *data, u32 data_size)
 {
 	at = ImageWriteU32BigEndian(at, data_size);
 	
@@ -151,7 +151,7 @@ ImageWritePNGChunk(u8 *at, const char *type, const u8 *data, u32 data_size)
  * The pixel stream is written straight into the file buffer, so the only memory used is the file itself
  * (~ the size of the pixels). */
 global_f u8*
-ImageEncodePNG(arena_t *arena, const image_t *image, u64 *out_size)
+ImageEncodePNG(arena_t *arena, image_t *image, u64 *out_size)
 {
 	*out_size = 0;
 	
@@ -179,7 +179,7 @@ ImageEncodePNG(arena_t *arena, const image_t *image, u64 *out_size)
 	u8 *file = (u8*)push_size(arena, file_size);
 	u8 *at = file;
 	
-	const u8 signature[8] = { 137, 'P', 'N', 'G', '\r', '\n', 26, '\n' };
+	u8 signature[8] = { 137, 'P', 'N', 'G', '\r', '\n', 26, '\n' };
 	bytes_copy(at, (void*)signature, 8);
 	at += 8;
 	
@@ -235,7 +235,7 @@ ImageEncodePNG(arena_t *arena, const image_t *image, u64 *out_size)
 
 /** Encodes and saves the image as a PNG file. The arena is only used as scratch memory, it is left as it was. */
 global_f b32
-ImageWritePNG(arena_t *arena, const image_t *image, const char *path)
+ImageWritePNG(arena_t *arena, image_t *image, char *path)
 {
 	SCRATCH_ARENA(arena);
 

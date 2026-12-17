@@ -34,7 +34,12 @@ PlatformWaitUntil(f64 target_ms);
 
 /** Creates or overwrites the file with exactly these bytes. Returns false if anything failed. */
 global_f b32
-PlatformWriteFile(const char *path, const void *data, u64 size);
+PlatformWriteFile(char *path, void *data, u64 size);
+
+/** Reads the whole file into the arena. A 0 is added after the last byte (handy for text); out->size does not count it.
+ * Returns false, and pushes nothing, if the file does not exist, cannot be read or does not fit in the arena. */
+global_f b32
+PlatformReadFile(arena_t *arena, char *path, buffer_t *out);
 
 global_f b32
 PlatformFileExists(const char *path);

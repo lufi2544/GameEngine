@@ -1,0 +1,356 @@
+/* serializer.h: any reflected type <-> text through the reflection tables, and serializer_disk.h. */
+
+TEST_SUITE_BEGIN("serializer");
+
+static arena_t*
+TestsSerializerArena()
+{
+	static arena_t arena;
+	static bool b_initialized = false;
+	if(!b_initialized)
+	{
+		arena = push_arena(&g_memory.permanent, Megabyte(1));
+		b_initialized = true;
+	}
+	reset_arena(&arena);
+	return &arena;
+}
+
+static std::string
+TestsWriteValue(char *name, u32 meta_type, void *data)
+{
+	serializer_writer_t writer = SerializerWriterBegin(TestsSerializerArena(), Kilobyte(64));
+	SerializerWriteValue(&writer, name, meta_type, data);
+	REQUIRE_FALSE(writer.b_error);
+	buffer_t text = SerializerWriterResult(&writer);
+	return std::string((const char*)text.data, (size_t)text.size);
+}
+
+static serializer_reader_t
+TestsReader(const std::string &text, string_table_t *strings = 0)
+{
+	buffer_t buffer;
+	buffer.data = (u8*)text.data();
+	buffer.size = text.size();
+	return SerializerReaderBegin(buffer, strings);
+}
+
+/** Reads "name value" from text the way a caller does: the key, then the value. */
+static b32
+TestsReadNamed(serializer_reader_t *reader, char *expected_name, u32 meta_type, void *data)
+{
+	serializer_token_t key;
+	if(!SerializerReadKey(reader, &key) || !SerializerTokenEquals(key, expected_name))
+	{
+		return false;
+	}
+	return SerializerReadValue(reader, meta_type, data);
+}
+
+static b32
+TestsSameBits(const void *a, const void *b, size_t size)
+{
+	return memcmp(a, b, size) == 0;
+}
+
+TEST_CASE("the primitive table matches the generated meta types")
+{
+	for(u32 idx = 0;
+		idx < ArrayCount(k_serializer_primitives);
+		++idx)
+	{
+		CAPTURE(idx);
+		CHECK(k_serializer_primitives[idx].meta_type == idx + 1);
+		CHECK(k_serializer_primitives[idx].size == all_type_definitions[idx + 1]->size);
+	}
+}
+
+TEST_CASE("transform_t is written as readable text")
+{
+	transform_t transform = TransformIdentity();
+	transform.position = { 1.5f, -0.1f, 0.0f };
+	transform.scale = { 4.0f, 0.1f, 4.0f };
+
+	std::string text = TestsWriteValue("transform", MetaType_transform_t, &transform);
+	CHECK(text ==
+		  "transform\n"
+		  "{\n"
+		  "\tposition { x 1.5 y -0.1 z 0 }\n"
+		  "\trotation { x 0 y 0 z 0 }\n"
+		  "\tscale { x 4 y 0.1 z 4 }\n"
+		  "}\n");
+}
+
+TEST_CASE("transform_t round trip gives the same bits")
+{
+	transform_t original;
+	original.position = { 1.0f / 3.0f, -123.456f, 1e-7f };
+	original.rotation = { 3.14159265f, -0.0f, 2.5f };
+	original.scale = { 0.1f, 1e10f, -7.0f };
+
+	std::string text = TestsWriteValue("transform", MetaType_transform_t, &original);
+
+	transform_t read = TransformIdentity();
+	serializer_reader_t reader = TestsReader(text);
+	REQUIRE(TestsReadNamed(&reader, "transform", MetaType_transform_t, &read));
+	CHECK(SerializerReaderAtEnd(&reader));
+	CHECK(TestsSameBits(&read, &original, sizeof(transform_t)));
+}
+
+TEST_CASE("members can be in any order, on one line, with comments")
+{
+	std::string text =
+		"# a hand written transform\n"
+		"transform { scale { z 3 y 2 x 1 } position { y 5 } }  # trailing comment\n";
+
+	transform_t read = TransformIdentity();
+	serializer_reader_t reader = TestsReader(text);
+	REQUIRE(TestsReadNamed(&reader, "transform", MetaType_transform_t, &read));
+	CHECK(SerializerReaderAtEnd(&reader));
+
+	CHECK(read.scale.x == 1.0f);
+	CHECK(read.scale.y == 2.0f);
+	CHECK(read.scale.z == 3.0f);
+	CHECK(read.position.y == 5.0f);
+}
+
+TEST_CASE("missing members keep their value, unknown members are skipped with a warning")
+{
+	// "velocity" is not a member (anymore): the file must still load, and position must keep x and z.
+	std::string text =
+		"transform\n"
+		"{\n"
+		"\tposition { y 2 }\n"
+		"\tvelocity { x 1 y 1 z 1 }\n"
+		"\tcolor red\n"
+		"}\n";
+
+	transform_t read = TransformIdentity();
+	read.position = { 7.0f, 7.0f, 7.0f };
+
+	serializer_reader_t reader = TestsReader(text);
+	REQUIRE(TestsReadNamed(&reader, "transform", MetaType_transform_t, &read));
+	CHECK(reader.warning_count == 2);
+	CHECK(read.position.x == 7.0f);
+	CHECK(read.position.y == 2.0f);
+	CHECK(read.position.z == 7.0f);
+	CHECK(read.scale.x == 1.0f); // still the identity default
+}
+
+TEST_CASE("enums are written and read by name")
+{
+	InputKey key = InputKey_G;
+	std::string text = TestsWriteValue("key", MetaType_InputKey, &key);
+	CHECK(text == "key InputKey_G\n");
+
+	InputKey read = InputKey_None;
+	serializer_reader_t reader = TestsReader("key InputKey_Escape");
+	REQUIRE(TestsReadNamed(&reader, "key", MetaType_InputKey, &read));
+	CHECK(read == InputKey_Escape);
+
+	serializer_reader_t bad = TestsReader("key InputKey_Banana");
+	CHECK_FALSE(TestsReadNamed(&bad, "key", MetaType_InputKey, &read));
+	CHECK(std::string(bad.error) == "line 1: unknown enum value 'InputKey_Banana'");
+}
+
+TEST_CASE("string_t* members go through the string table, other members are not saved")
+{
+	TestsInitEngineMemory();
+	string_table_t strings = {};
+	StringTableInit(&strings);
+
+	mesh_component_t mesh = MeshComponent();
+	mesh.file_name = StringTableRequestString(&strings, "../data/cube_simple_uv.obj");
+	mesh.texture_name = StringTableRequestString(&strings, "../data/a \"quoted\" \\ name.png");
+	mesh.vertex_num = 36; // runtime data: not a MY_PROPERTY, must not be in the text
+
+	std::string text = TestsWriteValue("mesh", MetaType_mesh_component_t, &mesh);
+	CHECK(text ==
+		  "mesh\n"
+		  "{\n"
+		  "\tfile_name \"../data/cube_simple_uv.obj\"\n"
+		  "\ttexture_name \"../data/a \\\"quoted\\\" \\\\ name.png\"\n"
+		  "}\n");
+
+	mesh_component_t read = MeshComponent();
+	serializer_reader_t reader = TestsReader(text, &strings);
+	REQUIRE(TestsReadNamed(&reader, "mesh", MetaType_mesh_component_t, &read));
+
+	// Same string table entries as the originals: the strings are unique in the table.
+	CHECK(read.file_name == mesh.file_name);
+	CHECK(read.texture_name == mesh.texture_name);
+	CHECK(read.vertex_num == 0);
+}
+
+TEST_CASE("an empty string reads back as no string")
+{
+	mesh_component_t mesh = MeshComponent();
+	std::string text = TestsWriteValue("mesh", MetaType_mesh_component_t, &mesh);
+	CHECK(text == "mesh\n{\n\tfile_name \"\"\n\ttexture_name \"\"\n}\n");
+
+	mesh_component_t read = MeshComponent();
+	serializer_reader_t reader = TestsReader(text); // no string table needed: nothing to create
+	REQUIRE(TestsReadNamed(&reader, "mesh", MetaType_mesh_component_t, &read));
+	CHECK(read.file_name == nullptr);
+}
+
+TEST_CASE("blocks that are not types: keyword, argument and nesting")
+{
+	transform_t transform = TransformIdentity();
+
+	serializer_writer_t writer = SerializerWriterBegin(TestsSerializerArena(), Kilobyte(4));
+	SerializerWriteBlockBegin(&writer, "actor", 0);
+	SerializerWriteValue(&writer, "transform", MetaType_transform_t, &transform);
+	SerializerWriteBlockBegin(&writer, "component", "Mesh");
+	SerializerWriteBlockEnd(&writer);
+	SerializerWriteBlockEnd(&writer);
+	REQUIRE_FALSE(writer.b_error);
+
+	buffer_t buffer = SerializerWriterResult(&writer);
+	std::string text((const char*)buffer.data, (size_t)buffer.size);
+	CHECK(text ==
+		  "actor\n"
+		  "{\n"
+		  "\ttransform\n"
+		  "\t{\n"
+		  "\t\tposition { x 0 y 0 z 0 }\n"
+		  "\t\trotation { x 0 y 0 z 0 }\n"
+		  "\t\tscale { x 1 y 1 z 1 }\n"
+		  "\t}\n"
+		  "\tcomponent Mesh\n"
+		  "\t{\n"
+		  "\t}\n"
+		  "}\n");
+
+	// Reading it back with the block API.
+	serializer_reader_t reader = TestsReader(text);
+	serializer_token_t key;
+	REQUIRE(SerializerReadKey(&reader, &key));
+	CHECK(SerializerTokenEquals(key, "actor"));
+	REQUIRE(SerializerReadBlockBegin(&reader));
+
+	REQUIRE(SerializerReadKey(&reader, &key));
+	CHECK(SerializerTokenEquals(key, "transform"));
+	REQUIRE(SerializerReadValue(&reader, MetaType_transform_t, &transform));
+
+	REQUIRE(SerializerReadKey(&reader, &key));
+	CHECK(SerializerTokenEquals(key, "component"));
+	serializer_token_t word;
+	REQUIRE(SerializerReadWord(&reader, &word));
+	CHECK(SerializerTokenEquals(word, "Mesh"));
+	REQUIRE(SerializerReadBlockBegin(&reader));
+	CHECK_FALSE(SerializerReadKey(&reader, &key)); // empty block: at its '}'
+	REQUIRE(SerializerReadBlockEnd(&reader));
+
+	CHECK_FALSE(SerializerReadKey(&reader, &key));
+	REQUIRE(SerializerReadBlockEnd(&reader));
+	CHECK(SerializerReaderAtEnd(&reader));
+	CHECK_FALSE(reader.b_error);
+}
+
+TEST_CASE("broken texts fail with the line of the problem, never crash")
+{
+	struct broken_case_t
+	{
+		const char *text;
+		const char *error;
+	};
+
+	broken_case_t cases[] =
+	{
+		{ "transform\n{\n\tposition { x abc }\n}", "line 3: not a valid number 'abc'" },
+		{ "transform\n{\n\tposition { x 1 }\n", "line 4: expected '}' (end of the text)" },
+		{ "transform\n{\n\tposition { x 1 \n}", "line 4: expected '}' (end of the text)" },
+		{ "transform position", "line 1: expected '{' 'position'" },
+		{ "transform { position { x } }", "line 1: expected a number '}'" },
+		{ "transform { velocity { x 1 } ", "line 1: expected '}' (end of the text)" },
+		{ "transform { velocity { x 1 ", "line 1: block without its '}' (end of the text)" },
+		{ "transform { { } }", "line 1: expected a name '{'" },
+		{ "transform { position { x 1e999 } }", "line 1: not a valid number '1e999'" },
+	};
+
+	for(u32 idx = 0;
+		idx < ArrayCount(cases);
+		++idx)
+	{
+		std::string case_text = cases[idx].text;
+		CAPTURE(case_text);
+		transform_t read = TransformIdentity();
+		serializer_reader_t reader = TestsReader(cases[idx].text);
+		CHECK_FALSE(TestsReadNamed(&reader, "transform", MetaType_transform_t, &read));
+		CHECK(reader.b_error);
+		CHECK(std::string(reader.error) == cases[idx].error);
+	}
+}
+
+TEST_CASE("broken strings")
+{
+	mesh_component_t read = MeshComponent();
+
+	serializer_reader_t unterminated = TestsReader("mesh { file_name \"abc\n}");
+	CHECK_FALSE(TestsReadNamed(&unterminated, "mesh", MetaType_mesh_component_t, &read));
+	CHECK(std::string(unterminated.error) == "line 1: expected a \"string\" 'abc'");
+
+	serializer_reader_t not_string = TestsReader("mesh { file_name abc }");
+	CHECK_FALSE(TestsReadNamed(&not_string, "mesh", MetaType_mesh_component_t, &read));
+
+	serializer_reader_t no_table = TestsReader("mesh { file_name \"abc\" }");
+	CHECK_FALSE(TestsReadNamed(&no_table, "mesh", MetaType_mesh_component_t, &read));
+	CHECK(std::string(no_table.error) == "line 1: string found but the reader has no string table 'abc'");
+}
+
+TEST_CASE("pointers other than string_t* cannot be written")
+{
+	// buffer_t is reflected with a u8* member.
+	u8 bytes[4] = {};
+	buffer_t buffer;
+	buffer.data = bytes;
+	buffer.size = 4;
+
+	serializer_writer_t writer = SerializerWriterBegin(TestsSerializerArena(), Kilobyte(4));
+	SerializerWriteValue(&writer, "buffer", MetaType_buffer_t, &buffer);
+	CHECK(writer.b_error);
+}
+
+TEST_CASE("the writer never writes past its capacity")
+{
+	arena_t *arena = TestsSerializerArena();
+	serializer_writer_t writer = SerializerWriterBegin(arena, 10);
+	u8 *after = (u8*)push_size(arena, 1);
+	*after = 0xAB;
+
+	transform_t transform = TransformIdentity();
+	SerializerWriteValue(&writer, "transform", MetaType_transform_t, &transform);
+	CHECK(writer.b_error);
+	CHECK(writer.size <= 10);
+	CHECK(*after == 0xAB);
+
+	// Not enough memory for the buffer itself: an error, not an assert.
+	arena_t tiny_arena = push_arena(arena, 16);
+	serializer_writer_t no_memory = SerializerWriterBegin(&tiny_arena, 1000);
+	CHECK(no_memory.b_error);
+}
+
+TEST_CASE("disk: write the buffer to a file and read it back")
+{
+	transform_t original = TransformIdentity();
+	original.position = { 0.5f, -2.25f, 3.0f };
+
+	arena_t *arena = TestsSerializerArena();
+	serializer_writer_t writer = SerializerWriterBegin(arena, Kilobyte(4));
+	SerializerWriteValue(&writer, "transform", MetaType_transform_t, &original);
+	REQUIRE(SerializerDiskWrite("engine_tests_serializer.tmp", SerializerWriterResult(&writer)));
+
+	buffer_t file = {};
+	REQUIRE(SerializerDiskRead(arena, "engine_tests_serializer.tmp", &file));
+	DeleteFileA("engine_tests_serializer.tmp");
+
+	transform_t read = TransformIdentity();
+	serializer_reader_t reader = SerializerReaderBegin(file, 0);
+	REQUIRE(TestsReadNamed(&reader, "transform", MetaType_transform_t, &read));
+	CHECK(TestsSameBits(&read, &original, sizeof(transform_t)));
+
+	CHECK_FALSE(SerializerDiskRead(arena, "engine_tests_no_such_file.tmp", &file));
+}
+
+TEST_SUITE_END();

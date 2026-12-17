@@ -69,21 +69,21 @@ TestsEncodeDecodeAndCompare(u32 width, u32 height)
 TEST_CASE("CRC32 matches the standard check value")
 {
 	const char *text = "123456789";
-	CHECK_EQ(ImageCRC32(0, (const u8*)text, 9), 0xCBF43926u);
+	CHECK_EQ(ImageCRC32(0, (u8*)text, 9), 0xCBF43926u);
 }
 
 TEST_CASE("CRC32 can be computed in pieces")
 {
 	const char *text = "123456789";
-	u32 crc = ImageCRC32(0, (const u8*)text, 4);
-	crc = ImageCRC32(crc, (const u8*)text + 4, 5);
+	u32 crc = ImageCRC32(0, (u8*)text, 4);
+	crc = ImageCRC32(crc, (u8*)text + 4, 5);
 	CHECK_EQ(crc, 0xCBF43926u);
 }
 
 TEST_CASE("Adler32 matches the known value")
 {
 	const char *text = "Wikipedia";
-	CHECK_EQ(ImageAdler32((const u8*)text, 9), 0x11E60398u);
+	CHECK_EQ(ImageAdler32((u8*)text, 9), 0x11E60398u);
 }
 
 TEST_CASE("small image: encode and decode give the same pixels")

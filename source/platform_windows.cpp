@@ -119,7 +119,7 @@ PlatformWaitUntil(f64 target_ms)
 }
 
 global_f b32
-PlatformWriteFile(const char *path, const void *data, u64 size)
+PlatformWriteFile(char *path, void *data, u64 size)
 {
 	// WriteFile takes a 32 bit size, files over 4 GB are not something we write.
 	if(size > 0xFFFFFFFF)
@@ -144,6 +144,57 @@ PlatformWriteFile(const char *path, const void *data, u64 size)
 		return false;
 	}
 
+	return true;
+}
+
+global_f b32
+PlatformReadFile(arena_t *arena, char *path, buffer_t *out)
+{
+	out->data = 0;
+	out->size = 0;
+
+	HANDLE file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, 0);
+	if(file == INVALID_HANDLE_VALUE)
+	{
+		MAYORANA_LOG("PlatformReadFile: could not open %s (error %lu)", path, GetLastError());
+		return false;
+	}
+
+	LARGE_INTEGER file_size = {};
+	if(!GetFileSizeEx(file, &file_size) || (file_size.QuadPart >= 0xFFFFFFFF))
+	{
+		// ReadFile takes a 32 bit size, files over 4 GB are not something we read in one go.
+		MAYORANA_LOG("PlatformReadFile: could not get a usable size for %s", path);
+		CloseHandle(file);
+		return false;
+	}
+
+	// push_size asserts when the arena is full, so the space is checked first: a big file must fail softly.
+	u64 size = (u64)file_size.QuadPart;
+	if(arena->used + size + 1 > arena->size)
+	{
+		MAYORANA_LOG("PlatformReadFile: %s (%llu bytes) does not fit in the arena", path, size);
+		CloseHandle(file);
+		return false;
+	}
+
+	u64 used_before = arena->used;
+	u8 *data = (u8*)push_size(arena, size + 1);
+
+	DWORD read = 0;
+	BOOL b_ok = ReadFile(file, data, (DWORD)size, &read, 0);
+	CloseHandle(file);
+
+	if(!b_ok || (read != (DWORD)size))
+	{
+		MAYORANA_LOG("PlatformReadFile: could not read %s (error %lu)", path, GetLastError());
+		arena->used = used_before; // give the memory back
+		return false;
+	}
+
+	data[size] = 0;
+	out->data = data;
+	out->size = size;
 	return true;
 }
 

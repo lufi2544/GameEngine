@@ -61,14 +61,14 @@ TEST_CASE("many similar strings are all unique and found again")
 	for(int i = 0; i < count; ++i)
 	{
 		snprintf(name, sizeof(name), "asset_%d", i);
-		entries[i] = StringTableRequestString(&table, (const char*)name);
+		entries[i] = StringTableRequestString(&table, name);
 		REQUIRE_NE(entries[i], nullptr);
 	}
 	
 	for(int i = 0; i < count; ++i)
 	{
 		snprintf(name, sizeof(name), "asset_%d", i);
-		string_t *again = StringTableRequestString(&table, (const char*)name);
+		string_t *again = StringTableRequestString(&table, name);
 		CHECK_EQ(again, entries[i]);
 		CHECK_EQ(strcmp(again->to_cstr(), name), 0);
 	}

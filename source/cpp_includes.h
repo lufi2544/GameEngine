@@ -3,6 +3,10 @@
 
 
 #include "core.cpp"
+#include "text.cpp"
+#include "command_line.cpp"
+#include "serializer.cpp"
+#include "serializer_disk.cpp"
 #include "input.cpp"
 #include "platform.cpp"
 
@@ -15,6 +19,8 @@
 
 #include "actor.cpp"
 #include "actor_manager.cpp"
+#include "component.cpp"
+#include "scene_file.cpp"
 
 // APPLICATION LAYER
 #include "application.cpp"

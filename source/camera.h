@@ -16,13 +16,18 @@
 #define CAMERA_VIEW_HEIGHT_MIN      6.0f
 #define CAMERA_VIEW_HEIGHT_MAX      60.0f
 
+/* Scene files save only target and view_height (MY_PROPERTY): the angles are the fixed isometric ones and the rest is
+ * derived by CameraUpdate. */
+MY_STRUCT()
 struct camera_t
 {
 	// State, written by the engine thread only.
+	MY_PROPERTY()
 	vec3_t target;      // point on the ground at the centre of the screen
 	f32 yaw;            // radians, rotation around the vertical axis
 	f32 pitch;          // radians, elevation over the ground
 	f32 distance;
+	MY_PROPERTY()
 	f32 view_height;    // zoom: world units from the bottom to the top of the screen
 	f32 near_z;
 	f32 far_z;

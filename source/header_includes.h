@@ -9,11 +9,16 @@
 
 #include "window.h"
 #include "math_lib.h"
+#include "text.h"
+#include "command_line.h"
+#include "serializer.h"
+#include "serializer_disk.h"
 
 #include "engine.h"
 #include "input.h"
 
 #include "application.h"
+#include "scene_file.h"
 
 /// REFLECTION
 // Runtime side of the reflection system (type_definition, member_definition...), shared with the tool.

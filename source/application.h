@@ -4,7 +4,8 @@
 
 struct engine_shared_data_t;
 
-global_f void
+/** Loads the starting scene (--scene). Returns false if it could not be loaded: the game then runs with an empty map. */
+global_f b32
 ApplicationInit(engine_shared_data_t *engine_data);
 
 

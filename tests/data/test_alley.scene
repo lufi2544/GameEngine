@@ -1,0 +1,118 @@
+# Test alley used by the engine tests (tests/test_scene_file.cpp). Do not change it without updating them.
+camera
+{
+	target { x 0 y 0 z 0 }
+	view_height 14
+}
+actor
+{
+	transform
+	{
+		position { x 0 y -0.1 z 0 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 4 y 0.1 z 4 }
+	}
+	component Mesh
+	{
+		file_name "../data/cube_simple_uv.obj"
+		texture_name "../data/floor_tiles.png"
+	}
+}
+actor
+{
+	transform
+	{
+		position { x 0 y 1.5 z -4.25 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 4 y 1.5 z 0.25 }
+	}
+	component Mesh
+	{
+		file_name "../data/cube_simple_uv.obj"
+		texture_name "../data/wall_bricks.png"
+	}
+}
+actor
+{
+	transform
+	{
+		position { x -4.25 y 1.5 z 0 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 0.25 y 1.5 z 4 }
+	}
+	component Mesh
+	{
+		file_name "../data/cube_simple_uv.obj"
+		texture_name "../data/wall_bricks.png"
+	}
+}
+actor
+{
+	transform
+	{
+		position { x -2.5 y 0.45 z -2.5 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 0.45 y 0.45 z 0.45 }
+	}
+	component Mesh
+	{
+		file_name "../data/cube_simple_uv.obj"
+		texture_name "../data/crate.png"
+	}
+}
+actor
+{
+	transform
+	{
+		position { x 1.5 y 0.45 z -0.5 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 0.45 y 0.45 z 0.45 }
+	}
+	component Mesh
+	{
+		file_name "../data/cube_simple_uv.obj"
+		texture_name "../data/crate.png"
+	}
+}
+actor
+{
+	transform
+	{
+		position { x 1.5 y 0.45 z 0.5 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 0.45 y 0.45 z 0.45 }
+	}
+	component Mesh
+	{
+		file_name "../data/cube_simple_uv.obj"
+		texture_name "../data/crate.png"
+	}
+}
+actor
+{
+	transform
+	{
+		position { x -0.5 y 0.45 z 2.5 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 0.45 y 0.45 z 0.45 }
+	}
+	component Mesh
+	{
+		file_name "../data/cube_simple_uv.obj"
+		texture_name "../data/crate.png"
+	}
+}
+actor
+{
+	transform
+	{
+		position { x -0.5 y 1.35 z 2.5 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 0.45 y 0.45 z 0.45 }
+	}
+	component Mesh
+	{
+		file_name "../data/cube_simple_uv.obj"
+		texture_name "../data/crate.png"
+	}
+}
