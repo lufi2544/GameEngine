@@ -26,6 +26,9 @@ struct frame_data_t
 	debug_draw_list_t debug_draw; // shapes on top of the scene (gizmos), emptied at the start of every engine frame
 
 	pick_request_t pick; // disabled at the start of every engine frame
+
+	u32 view;               // enum_render_view
+	u32 selected_entity_id; // outlined (editor selection); ENTITY_ID_NONE = nothing selected
 	
 	scene_proxy_t *scene_proxies;
 	u32 scene_proxies_num;

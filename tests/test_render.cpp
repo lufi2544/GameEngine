@@ -163,11 +163,12 @@ TestsDiffImage(tests_image_t *golden, tests_image_t *actual)
 	return diff;
 }
 
-/** Renders tests/data/render/scenes/<name>.scene with the game and checks it against its golden. */
+/** Renders tests/data/render/scenes/<scene_name>.scene with the game, with extra_arguments added to the command line,
+ * and checks it against the golden <name>.png. */
 static void
-TestsRenderScene(const std::string &name)
+TestsRenderSceneWith(const std::string &name, const std::string &scene_name, const std::string &extra_arguments)
 {
-	std::string scene = TESTS_RENDER_DATA "scenes/" + name + ".scene";
+	std::string scene = TESTS_RENDER_DATA "scenes/" + scene_name + ".scene";
 	std::string golden_path = TESTS_RENDER_DATA TESTS_RENDER_PLATFORM "/" + name + ".png";
 	std::string candidate_path = TESTS_RENDER_DATA TESTS_RENDER_PLATFORM "/" + name + ".candidate.png";
 	std::string actual_path = std::string(TESTS_RENDER_FAILURES "/") + name + "_actual.png";
@@ -179,7 +180,7 @@ TestsRenderScene(const std::string &name)
 	DeleteFileA(diff_path.c_str());
 	DeleteFileA(TESTS_RENDER_SCREENSHOT);
 
-	s32 exit_code = TestsRunEngine("--scene " + scene + " " TESTS_RENDER_ARGUMENTS " --screenshot " TESTS_RENDER_SCREENSHOT);
+	s32 exit_code = TestsRunEngine("--scene " + scene + " " TESTS_RENDER_ARGUMENTS " --screenshot " TESTS_RENDER_SCREENSHOT " " + extra_arguments);
 	REQUIRE(exit_code == EngineExitCode_Ok);
 
 	tests_image_t actual;
@@ -213,6 +214,13 @@ TestsRenderScene(const std::string &name)
 		<< "%, max channel difference " << compare.max_channel_diff << "): see bin/" << actual_path << " and bin/" << diff_path);
 }
 
+/** Renders tests/data/render/scenes/<name>.scene and checks it against the golden <name>.png. */
+static void
+TestsRenderScene(const std::string &name)
+{
+	TestsRenderSceneWith(name, name, "");
+}
+
 /////////////
 /// Scenes. Each one checks something different; the scene file says what in its first line.
 
@@ -239,6 +247,11 @@ TEST_CASE("render: the camera of the scene (target and zoom)")
 TEST_CASE("render: sprites stand on their actors, with their height and texture")
 {
 	TestsRenderScene("sprites");
+}
+
+TEST_CASE("render: the ID view of the alley (picking ID buffer: a flat colour per entity, sprites cut by alpha)")
+{
+	TestsRenderSceneWith("alley_ids", "alley", "--view ids");
 }
 
 TEST_CASE("render: an empty scene")

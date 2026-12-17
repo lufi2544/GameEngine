@@ -9,6 +9,7 @@ static const command_line_option_desc_t k_command_line_options[] =
 	{ "device",     CommandLineKind_Text, "hardware", "hardware|warp", "GPU to render with: hardware, or warp (D3D11 in software, same image on every PC)" },
 	{ "width",      CommandLineKind_U32,  0, 0, "size of the drawing area in pixels, with --height (default: the usual window)" },
 	{ "height",     CommandLineKind_U32,  0, 0, "see --width" },
+	{ "view",       CommandLineKind_Text, "normal", "normal|ids", "what the screen shows: normal, or ids (a flat colour per entity: the picking ID buffer)" },
 };
 
 internal_f command_line_option_desc_t*

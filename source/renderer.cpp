@@ -10,6 +10,29 @@
 #endif // _APPLE
 
 
+static const render_view_desc_t k_render_views[] =
+{
+	{ RenderView_Normal, "normal" },
+	{ RenderView_Ids,    "ids"    },
+};
+static_assert((ArrayCount(k_render_views)) == RenderView_Num, "One entry per render view, in enum order");
+
+global_f b32
+RenderViewFindByName(char *name, u32 *out_view)
+{
+	for(u32 idx = 0;
+		idx < ArrayCount(k_render_views);
+		++idx)
+	{
+		if(cstr_compare(k_render_views[idx].name, name))
+		{
+			*out_view = k_render_views[idx].view;
+			return true;
+		}
+	}
+	return false;
+}
+
 /////////////////////
 //// Commands that only touch the render scene data (no graphics API): the same on every platform.
 

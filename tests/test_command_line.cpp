@@ -65,6 +65,30 @@ TEST_CASE("options with a list of choices accept only those")
 	CHECK_FALSE(TestsCommandLine({ "--device", "hardware|warp" }));
 }
 
+TEST_CASE("--view: every render view by its name, nothing else")
+{
+	REQUIRE(TestsCommandLine({}));
+	u32 view = RenderView_Num;
+	REQUIRE(RenderViewFindByName(CommandLineGet((char*)"view"), &view));
+	CHECK_EQ(view, (u32)RenderView_Normal);
+
+	// The choices of the option and k_render_views have to agree.
+	for(u32 idx = 0;
+		idx < (ArrayCount(k_render_views));
+		++idx)
+	{
+		char *name = k_render_views[idx].name;
+		CAPTURE(std::string(name));
+		REQUIRE(TestsCommandLine({ "--view", name }));
+		REQUIRE(RenderViewFindByName(CommandLineGet((char*)"view"), &view));
+		CHECK_EQ(view, k_render_views[idx].view);
+	}
+
+	CHECK_FALSE(TestsCommandLine({ "--view", "id" }));
+	CHECK_FALSE(TestsCommandLine({ "--view", "wireframe" }));
+	CHECK_FALSE(RenderViewFindByName((char*)"id", &view));
+}
+
 TEST_CASE("asking for an option that is not declared gives nothing")
 {
 	REQUIRE(TestsCommandLine({}));

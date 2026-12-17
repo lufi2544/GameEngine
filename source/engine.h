@@ -60,6 +60,8 @@ struct engine_t
 	s32 exit_code; // enum_engine_exit_code, returned by EngineRun
 	
 	b32 b_debug_grid; // engine thread only, copied into every frame_data_t
+	u32 view;               // enum_render_view (F2, --view), engine thread only, copied into every frame_data_t
+	u32 selected_entity_id; // outlined on screen; written by the editor. Engine thread only, copied every frame
 };
 
 /** Engine thread, during input / update: the debug drawing list of the frame being built (debug_draw.h).

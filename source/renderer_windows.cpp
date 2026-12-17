@@ -146,6 +146,7 @@ struct renderer_t
 	 * Only drawn when somebody asks (EngineRequestPick): it costs a second pass over the scene. */
 	ID3D11Texture2D         *id_texture;          // window size, recreated on resize
 	ID3D11RenderTargetView  *id_rtv;
+	ID3D11ShaderResourceView *id_srv;             // read by the outline and the ID view
 	ID3D11Texture2D         *id_depth_buffer;
 	ID3D11DepthStencilView  *id_depth_view;
 	ID3D11VertexShader      *id_vs;               // meshes
@@ -153,6 +154,9 @@ struct renderer_t
 	ID3D11PixelShader       *sprite_id_ps;        // sprites (with the alpha cut), sprite_vs is shared
 	ID3D11PixelShader       *debug_id_ps;         // debug shapes with a pick id, debug_vs is shared
 	ID3D11Buffer            *cb_id;               // the entity id of the next draw
+	ID3D11PixelShader       *outline_ps;          // selection outline (fullscreen, blit_vs is shared)
+	ID3D11PixelShader       *id_view_ps;          // --view ids (fullscreen)
+	ID3D11Buffer            *cb_outline;
 
 	/* Reading the picked pixel back. The GPU runs 1-2 frames behind the CPU: mapping the pixel right after the copy
 	 * would make the render thread wait for the GPU to catch up. Instead each request copies its pixel into its own
@@ -196,6 +200,14 @@ struct constant_buffer_id
 {
 	u32 entity_id;
 	u32 padding[3]; // constant buffers are made of 16 byte registers
+};
+
+struct constant_buffer_outline
+{
+	u32 selected_id;
+	f32 radius;
+	f32 padding[2];
+	f32 color[4]; // sRGB 0..1, the shader converts it
 };
 
 struct constant_buffer_grid
@@ -250,6 +262,7 @@ RendererReleaseSizeDependentResources(renderer_t *renderer)
 	RendererReleaseResource((IUnknown**)&renderer->scene_resolved);
 	RendererReleaseResource((IUnknown**)&renderer->screenshot_staging);
 	RendererReleaseResource((IUnknown**)&renderer->id_rtv);
+	RendererReleaseResource((IUnknown**)&renderer->id_srv);
 	RendererReleaseResource((IUnknown**)&renderer->id_texture);
 	RendererReleaseResource((IUnknown**)&renderer->id_depth_view);
 	RendererReleaseResource((IUnknown**)&renderer->id_depth_buffer);
@@ -334,7 +347,8 @@ RendererCreateSizeDependentResources(renderer_t *renderer, u32 width, u32 height
 	id_desc.Format = DXGI_FORMAT_R32_UINT;
 	id_desc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
 	if(FAILED(device->CreateTexture2D(&id_desc, 0, &renderer->id_texture)) ||
-	   FAILED(device->CreateRenderTargetView(renderer->id_texture, 0, &renderer->id_rtv)))
+	   FAILED(device->CreateRenderTargetView(renderer->id_texture, 0, &renderer->id_rtv)) ||
+	   FAILED(device->CreateShaderResourceView(renderer->id_texture, 0, &renderer->id_srv)))
 	{
 		return false;
 	}
@@ -649,6 +663,8 @@ RendererCreateIdResources(renderer_t *renderer)
 		{ L"../data/id_ps.hlsl",        &renderer->id_ps        },
 		{ L"../data/sprite_id_ps.hlsl", &renderer->sprite_id_ps },
 		{ L"../data/debug_id_ps.hlsl",  &renderer->debug_id_ps  },
+		{ L"../data/outline_ps.hlsl",   &renderer->outline_ps   },
+		{ L"../data/id_view_ps.hlsl",   &renderer->id_view_ps   },
 	};
 	for(u32 idx = 0;
 		idx < ArrayCount(pixel_shaders);
@@ -668,6 +684,9 @@ RendererCreateIdResources(renderer_t *renderer)
 	cb.BindFlags      = D3D11_BIND_CONSTANT_BUFFER;
 	cb.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
 	renderer->device->CreateBuffer(&cb, 0, &renderer->cb_id);
+
+	cb.ByteWidth = sizeof(constant_buffer_outline);
+	renderer->device->CreateBuffer(&cb, 0, &renderer->cb_outline);
 
 	D3D11_TEXTURE2D_DESC staging = {};
 	staging.Width = 1;
@@ -1905,38 +1924,21 @@ RendererReadPicks(renderer_t *renderer)
 	}
 }
 
-/** Render thread: the ID buffer pass, when the engine asked for a pick this frame. Draws the scene again into the
- * id image and copies the requested pixel to the next staging slot. */
-internal_f void
-RenderIdPass(renderer_t *renderer, frame_data_t *frame)
+/** The ID image is drawn only when something uses it this frame: a pick, the selection outline or the ID view. */
+internal_f b32
+RendererFrameNeedsIds(renderer_t *renderer, frame_data_t *frame)
 {
-	pick_request_t *pick = &frame->pick;
-	if(!pick->b_enabled)
-	{
-		return;
-	}
-
-	b32 b_inside = (pick->x >= 0) && (pick->y >= 0) &&
-		((u32)pick->x < renderer->backbuffer_width) && ((u32)pick->y < renderer->backbuffer_height);
-	if(!b_inside)
-	{
-		// Outside the window there is nothing: answered at once, no GPU work.
-		RendererPublishPick(renderer, frame->frame_number, ENTITY_ID_NONE);
-		return;
-	}
-
 	if(!renderer->id_rtv || !renderer->id_depth_view || !renderer->id_vs || !renderer->id_ps || !renderer->cb_id)
 	{
-		return;
+		return false;
 	}
+	return frame->pick.b_enabled || (frame->selected_entity_id != ENTITY_ID_NONE) || (frame->view == RenderView_Ids);
+}
 
-	// Every slot still waiting for the GPU: this request is skipped (the engine keeps the previous answer).
-	renderer_pick_slot_t *slot = &renderer->pick_slots[renderer->pick_next_slot];
-	if(!slot->staging || slot->b_pending)
-	{
-		return;
-	}
-
+/** Render thread: the scene into the ID image (meshes and sprites, the debug shapes come later on their own). */
+internal_f void
+RenderIdScene(renderer_t *renderer, frame_data_t *frame)
+{
 	ID3D11DeviceContext *context = renderer->context;
 	context->OMSetRenderTargets(1, &renderer->id_rtv, renderer->id_depth_view);
 
@@ -1959,9 +1961,41 @@ RenderIdPass(renderer_t *renderer, frame_data_t *frame)
 	{
 		RenderSprites(renderer, &frame->camera, true);
 	}
+	context->OMSetDepthStencilState(0, 0);
+}
+
+/** Render thread: the pickable debug shapes (gizmo) on top of the ID image, then the requested pixel is copied to the
+ * next free staging slot. */
+internal_f void
+RenderIdShapesAndPick(renderer_t *renderer, frame_data_t *frame)
+{
+	ID3D11DeviceContext *context = renderer->context;
+	context->OMSetRenderTargets(1, &renderer->id_rtv, renderer->id_depth_view);
 	if(renderer->debug_id_ps)
 	{
 		RenderDebugDraw(renderer, frame, true);
+	}
+
+	pick_request_t *pick = &frame->pick;
+	if(!pick->b_enabled)
+	{
+		return;
+	}
+
+	b32 b_inside = (pick->x >= 0) && (pick->y >= 0) &&
+		((u32)pick->x < renderer->backbuffer_width) && ((u32)pick->y < renderer->backbuffer_height);
+	if(!b_inside)
+	{
+		// Outside the window there is nothing: answered at once, no GPU work.
+		RendererPublishPick(renderer, frame->frame_number, ENTITY_ID_NONE);
+		return;
+	}
+
+	// Every slot still waiting for the GPU: this request is skipped (the engine keeps the previous answer).
+	renderer_pick_slot_t *slot = &renderer->pick_slots[renderer->pick_next_slot];
+	if(!slot->staging || slot->b_pending)
+	{
+		return;
 	}
 
 	// The requested pixel only: 4 bytes to bring back to the CPU, not the whole image.
@@ -1977,8 +2011,65 @@ RenderIdPass(renderer_t *renderer, frame_data_t *frame)
 	slot->frame_number = frame->frame_number;
 	slot->b_pending = true;
 	renderer->pick_next_slot = (renderer->pick_next_slot + 1) % RENDERER_PICK_SLOTS;
+}
 
+/** Render thread: a fullscreen triangle into the scene image (MSAA) that reads the ID image. No depth, no blending:
+ * the pixel shader writes or discards. */
+internal_f void
+RenderFullscreenOverScene(renderer_t *renderer, ID3D11PixelShader *pixel_shader, ID3D11Buffer *constants)
+{
+	ID3D11DeviceContext *context = renderer->context;
+	context->OMSetRenderTargets(1, &renderer->scene_msaa_rtv, 0);
+
+	float blend_factor[4] = {};
+	context->OMSetBlendState(0, blend_factor, 0xFFFFFFFF);
+	context->OMSetDepthStencilState(renderer->ds_no_depth, 0);
+	context->RSSetState(renderer->rs_solid);
+	context->IASetInputLayout(0);
+	context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+	context->VSSetShader(renderer->blit_vs, 0, 0);
+	context->PSSetShader(pixel_shader, 0, 0);
+	context->PSSetShaderResources(0, 1, &renderer->id_srv);
+	context->PSSetConstantBuffers(0, 1, &constants);
+
+	context->Draw(3, 0);
+
+	// The ID image is drawn into again later this frame: it cannot stay bound for reading.
+	ID3D11ShaderResourceView *null_srv = 0;
+	context->PSSetShaderResources(0, 1, &null_srv);
 	context->OMSetDepthStencilState(0, 0);
+}
+
+/** Render thread: orange line around the visible part of the selected entity (the ID image has no debug shapes yet,
+ * so the gizmo crossing the entity does not cut the outline). */
+internal_f void
+RenderSelectionOutline(renderer_t *renderer, frame_data_t *frame)
+{
+	if((frame->selected_entity_id == ENTITY_ID_NONE) || !renderer->outline_ps || !renderer->cb_outline || !renderer->id_srv)
+	{
+		return;
+	}
+
+	D3D11_MAPPED_SUBRESOURCE mapped = {};
+	if(FAILED(renderer->context->Map(renderer->cb_outline, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)))
+	{
+		return;
+	}
+	constant_buffer_outline *cb = (constant_buffer_outline*)mapped.pData;
+	debug_color_t color = RENDERER_SELECTION_OUTLINE_COLOR;
+	cb->selected_id = frame->selected_entity_id;
+	cb->radius = RENDERER_SELECTION_OUTLINE_RADIUS;
+	cb->padding[0] = 0.0f;
+	cb->padding[1] = 0.0f;
+	for(u32 channel = 0;
+		channel < 4;
+		++channel)
+	{
+		cb->color[channel] = (f32)((color >> (channel * 8)) & 0xFF) / 255.0f;
+	}
+	renderer->context->Unmap(renderer->cb_outline, 0);
+
+	RenderFullscreenOverScene(renderer, renderer->outline_ps, renderer->cb_outline);
 }
 
 global_f void
@@ -2007,11 +2098,30 @@ RendererUpdate(engine_shared_data_t *engine_data)
 		RenderGrid(&g_renderer, &frame->camera, &view_projection);
 	}
 
+	// Answers the GPU already finished: first, so their slots are free for this frame's request.
+	RendererReadPicks(&g_renderer);
+
+	b32 b_ids = RendererFrameNeedsIds(&g_renderer, frame);
+	if(b_ids)
+	{
+		RenderIdScene(&g_renderer, frame);
+		RenderSelectionOutline(&g_renderer, frame);
+	}
+
+	// The ID passes leave their own image bound: back to the scene image for the debug shapes.
+	g_renderer.context->OMSetRenderTargets(1, &g_renderer.scene_msaa_rtv, g_renderer.depth_view);
 	RenderDebugDraw(&g_renderer, frame, false);
 
-	// Picking: first the answers the GPU already finished (that frees their slots), then this frame's request.
-	RendererReadPicks(&g_renderer);
-	RenderIdPass(&g_renderer, frame);
+	if(b_ids)
+	{
+		RenderIdShapesAndPick(&g_renderer, frame);
+
+		// ID view: the scene image is replaced by the ID image in colours (before the resolve: screenshots show it).
+		if((frame->view == RenderView_Ids) && g_renderer.id_view_ps && g_renderer.id_srv)
+		{
+			RenderFullscreenOverScene(&g_renderer, g_renderer.id_view_ps, 0);
+		}
+	}
 	
 	EndFrame(&g_renderer);
 }

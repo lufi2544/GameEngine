@@ -317,6 +317,12 @@ HandleInput()
 		EngineRequestScreenshotNextName(g_engine);
 	}
 
+	// F2: next render view (normal -> ids -> normal).
+	if(IsKeyJustPressed(InputKey_F2))
+	{
+		g_engine->view = (g_engine->view + 1) % RenderView_Num;
+	}
+	
 	// G: debug grid overlay on / off.
 	if(IsKeyJustPressed(InputKey_G))
 	{

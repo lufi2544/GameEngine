@@ -25,6 +25,29 @@ struct mesh_importer_data_t;
  * the ID buffer stores per pixel for picking, so 0 has to mean "nothing here". */
 #define ENTITY_ID_NONE 0
 
+/* What the screen shows. F2 cycles them; --view <name> picks the one to start with (render tests, screenshots). */
+enum enum_render_view : u32
+{
+	RenderView_Normal, // the game
+	RenderView_Ids,    // the ID buffer: a flat colour per entity (black = nothing), to debug picking / entity ids
+
+	RenderView_Num
+};
+
+struct render_view_desc_t
+{
+	u32 view;   // enum_render_view
+	char *name; // in --view
+};
+
+/** The view called name ("normal", "ids"). False if there is none. */
+global_f b32
+RenderViewFindByName(char *name, u32 *out_view);
+
+// Selection outline (editor): drawn around the visible part of frame_data_t::selected_entity_id.
+#define RENDERER_SELECTION_OUTLINE_RADIUS 2.0f // pixels
+#define RENDERER_SELECTION_OUTLINE_COLOR  DebugColor(255, 140, 0, 255)
+
 /** Callback signature so we know when the scene proxy on the Renderer memory has been created and the mesh is ready to be rendered. */
 typedef void (*scene_proxy_set_t)(void*);
 

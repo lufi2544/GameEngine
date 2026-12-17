@@ -90,6 +90,9 @@ EngineInit(engine_t *engine)
 	engine->exit_code = EngineExitCode_Ok;
 	engine->screenshot.b_in_flight = 0;
 	engine->screenshot.b_auto_requested = false;
+	engine->selected_entity_id = ENTITY_ID_NONE;
+	engine->view = RenderView_Normal;
+	RenderViewFindByName(CommandLineGet("view"), &engine->view); // the command line only accepts valid names
 
 	RenderMailBoxAsignReserver(g_engine_reserver);
 	if(!ApplicationInit(&engine->shared_data))
@@ -387,6 +390,8 @@ EngineRunLoop(engine_t *engine, f32 dt_seconds)
 	// copy of the camera, so a camera moved during the next update never shows up half way in this frame.
 	write->camera = *g_engine_camera;
 	write->b_debug_grid = engine->b_debug_grid;
+	write->view = engine->view;
+	write->selected_entity_id = engine->selected_entity_id;
 
 	RenderMailBoxReturnReserver(g_engine_reserver);
 	SyncWithRenderThread(engine->frame_pipeline);
