@@ -4,7 +4,7 @@
 TEST_SUITE_BEGIN("camera");
 
 static vec3_t
-TestsCameraProject(const camera_t *camera, f32 aspect, vec3_t point)
+TestsCameraProject(camera_t *camera, f32 aspect, vec3_t point)
 {
 	mat4_t view_projection;
 	CameraComputeViewProjection(camera, aspect, &view_projection);
@@ -161,7 +161,7 @@ struct tests_billboard_screen_t
 };
 
 static tests_billboard_screen_t
-TestsBillboardOnScreen(const camera_t *camera, vec3_t feet, f32 width, f32 height, f32 depth_bias)
+TestsBillboardOnScreen(camera_t *camera, vec3_t feet, f32 width, f32 height, f32 depth_bias)
 {
 	billboard_quad_t quad = CameraComputeBillboard(camera, feet, width, height, depth_bias);
 

@@ -62,6 +62,16 @@ struct engine_t
 	b32 b_debug_grid; // engine thread only, copied into every frame_data_t
 };
 
+/** Engine thread, during input / update: the debug drawing list of the frame being built (debug_draw.h).
+ * Emptied at the start of every frame: draw again every frame what has to stay on screen. */
+global_f debug_draw_list_t*
+EngineDebugDraw(engine_t *engine);
+
+/** Engine thread, during input / update: asks which entity is drawn at pixel (x, y) of the drawing area in this
+ * frame (the last call of the frame wins). The answer arrives 1-3 frames later: RendererGetPickResult. */
+global_f void
+EngineRequestPick(engine_t *engine, s32 x, s32 y);
+
 /** Engine thread, only while it owns the mailbox (input/update). Saves the internal image of this frame
  * as a PNG at path. Returns false if another screenshot is still being written. */
 global_f b32

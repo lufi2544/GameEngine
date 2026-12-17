@@ -286,3 +286,15 @@ PlatformAtomicLoad(volatile s32 *value)
 	// Compare-exchange with the same value never changes it, but gives us a barriered read.
 	return (s32)InterlockedCompareExchange((volatile LONG*)value, 0, 0);
 }
+
+global_f s64
+PlatformAtomicExchange64(volatile s64 *target, s64 new_value)
+{
+	return (s64)InterlockedExchange64((volatile LONG64*)target, (LONG64)new_value);
+}
+
+global_f s64
+PlatformAtomicLoad64(volatile s64 *value)
+{
+	return (s64)InterlockedCompareExchange64((volatile LONG64*)value, 0, 0);
+}

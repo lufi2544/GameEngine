@@ -1,10 +1,20 @@
 /* date = February 22nd 2026 9:10 pm */
 
 #include "camera.h"
+#include "debug_draw.h"
 
 /* Data of one frame, written by the engine thread and read by the render thread.
  * There are two (frame_pipeline_t::buffers): while the render thread draws frame N from one,
  * the engine thread writes frame N+1 into the other, so they never touch the same copy. */
+/* "What entity is under this pixel?", asked by the engine for one frame (EngineRequestPick). The render thread
+ * answers a few frames later (RendererGetPickResult): reading from the GPU right away would stall both. */
+struct pick_request_t
+{
+	b32 b_enabled;
+	s32 x; // pixels of the drawing area, origin top left
+	s32 y;
+};
+
 struct frame_data_t
 {
 	u32 frame_number;
@@ -12,6 +22,10 @@ struct frame_data_t
 	camera_t camera; // copy of the engine camera at the end of this frame's update
 	
 	b32 b_debug_grid; // draw the analytic grid overlay (toggled with G)
+
+	debug_draw_list_t debug_draw; // shapes on top of the scene (gizmos), emptied at the start of every engine frame
+
+	pick_request_t pick; // disabled at the start of every engine frame
 	
 	scene_proxy_t *scene_proxies;
 	u32 scene_proxies_num;

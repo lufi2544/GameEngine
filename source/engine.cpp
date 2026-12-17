@@ -190,6 +190,23 @@ EngineScreenshotCallback(image_t *image, void *user_data)
 	PlatformAtomicExchange(&shot->b_in_flight, 0);
 }
 
+global_f debug_draw_list_t*
+EngineDebugDraw(engine_t *engine)
+{
+	frame_pipeline_t *pipeline = engine->frame_pipeline;
+	return &pipeline->buffers[pipeline->game_index].debug_draw;
+}
+
+global_f void
+EngineRequestPick(engine_t *engine, s32 x, s32 y)
+{
+	frame_pipeline_t *pipeline = engine->frame_pipeline;
+	pick_request_t *pick = &pipeline->buffers[pipeline->game_index].pick;
+	pick->b_enabled = true;
+	pick->x = x;
+	pick->y = y;
+}
+
 global_f b32
 EngineRequestScreenshot(engine_t *engine, char *path)
 {
@@ -353,6 +370,10 @@ EngineRunLoop(engine_t *engine, f32 dt_seconds)
 	frame_data_t* write = &engine->frame_pipeline->buffers[engine->frame_pipeline->game_index];
 	write->frame_number = ++engine_frame;
 
+	// The render thread is done with this buffer (SyncWithRenderThread waited for it): start its shapes from zero.
+	DebugDrawClear(&write->debug_draw);
+	write->pick.b_enabled = false;
+	
 	// The "just pressed / released" events are per frame: cleared before this frame's messages are read.
 	InputBeginFrame();
 	PlatformUpdate();

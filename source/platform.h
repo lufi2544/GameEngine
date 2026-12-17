@@ -89,3 +89,11 @@ PlatformAtomicCompareExchange(volatile s32 *target, s32 new_value, s32 expected)
 
 global_f s32
 PlatformAtomicLoad(volatile s32 *value);
+
+/** 64 bit versions: two 32 bit values that must always be read together (an id and the frame it belongs to)
+ * travel packed in one. Writes new_value and returns the previous one. */
+global_f s64
+PlatformAtomicExchange64(volatile s64 *target, s64 new_value);
+
+global_f s64
+PlatformAtomicLoad64(volatile s64 *value);

@@ -50,6 +50,17 @@ struct sprite_texture_t
 	u32 height;
 };
 
+// The GPU may run up to 3 frames behind (DXGI's default frame latency): one slot more than that keeps a request
+// going every frame while the older ones finish.
+#define RENDERER_PICK_SLOTS 4
+
+struct renderer_pick_slot_t
+{
+	ID3D11Texture2D *staging;  // 1x1 R32_UINT, readable by the CPU
+	u32 frame_number;          // the request it holds
+	b32 b_pending;             // copied, not read yet
+};
+
 struct renderer_t
 {
 	arena_t *memory;	
@@ -120,6 +131,38 @@ struct renderer_t
 	// one per text) share it.
 	sprite_texture_t sprite_textures[MAX_SPRITE_TEXTURES];
 	u32 sprite_texture_count;
+
+	// Debug shapes on top of the scene (debug_draw.h, data/debug_vs.hlsl, data/debug_ps.hlsl).
+	ID3D11VertexShader      *debug_vs;
+	ID3D11PixelShader       *debug_ps;
+	ID3D11InputLayout       *debug_input_layout;
+	ID3D11Buffer            *debug_vertex_buffer; // DEBUG_DRAW_MAX_VERTICES, rewritten every frame
+	ID3D11Buffer            *cb_debug_draw;
+	ID3D11DepthStencilState *ds_no_depth;         // no depth test and no depth write: always on top
+
+	/* ID buffer (picking): a second, hidden image of the scene where every pixel stores the entity id drawn there.
+	 * R32_UINT and NO MSAA: anti aliasing blends neighbour samples, and the blend of ids 3 and 5 would be 4, another
+	 * entity. Own depth buffer (1 sample) so it hides things exactly like the screen does.
+	 * Only drawn when somebody asks (EngineRequestPick): it costs a second pass over the scene. */
+	ID3D11Texture2D         *id_texture;          // window size, recreated on resize
+	ID3D11RenderTargetView  *id_rtv;
+	ID3D11Texture2D         *id_depth_buffer;
+	ID3D11DepthStencilView  *id_depth_view;
+	ID3D11VertexShader      *id_vs;               // meshes
+	ID3D11PixelShader       *id_ps;               // meshes
+	ID3D11PixelShader       *sprite_id_ps;        // sprites (with the alpha cut), sprite_vs is shared
+	ID3D11PixelShader       *debug_id_ps;         // debug shapes with a pick id, debug_vs is shared
+	ID3D11Buffer            *cb_id;               // the entity id of the next draw
+
+	/* Reading the picked pixel back. The GPU runs 1-2 frames behind the CPU: mapping the pixel right after the copy
+	 * would make the render thread wait for the GPU to catch up. Instead each request copies its pixel into its own
+	 * small staging texture, and they are read later, only once the GPU says they are ready (DO_NOT_WAIT).
+	 * A request never overwrites a slot still waiting: if the GPU is slow, new requests are skipped until a slot is
+	 * read. Overwriting the oldest instead would starve: with the GPU always behind, no request would ever finish. */
+	renderer_pick_slot_t pick_slots[RENDERER_PICK_SLOTS];
+	u32 pick_next_slot;           // the slot the next request uses = the oldest one (requests go round in order)
+	u32 pick_last_frame;          // frame number of the last published answer
+	volatile s64 pick_result;     // (frame_number << 32) | entity_id, 0 = no answer yet. Written by the render thread.
 };
 
 // TODO move this elsewhere
@@ -142,6 +185,17 @@ struct constant_buffer_sprite
 {
 	float view_projection[16];
 	float corners[enum_billboard_corner_num][4]; // xyz + padding, a float4 per corner in HLSL
+};
+
+struct constant_buffer_debug_draw
+{
+	float view_projection[16];
+};
+
+struct constant_buffer_id
+{
+	u32 entity_id;
+	u32 padding[3]; // constant buffers are made of 16 byte registers
 };
 
 struct constant_buffer_grid
@@ -195,6 +249,10 @@ RendererReleaseSizeDependentResources(renderer_t *renderer)
 	RendererReleaseResource((IUnknown**)&renderer->scene_resolved_srv);
 	RendererReleaseResource((IUnknown**)&renderer->scene_resolved);
 	RendererReleaseResource((IUnknown**)&renderer->screenshot_staging);
+	RendererReleaseResource((IUnknown**)&renderer->id_rtv);
+	RendererReleaseResource((IUnknown**)&renderer->id_texture);
+	RendererReleaseResource((IUnknown**)&renderer->id_depth_view);
+	RendererReleaseResource((IUnknown**)&renderer->id_depth_buffer);
 }
 
 /** Creates everything that has the size of the window: back buffer view, scene image (MSAA + resolved),
@@ -267,6 +325,25 @@ RendererCreateSizeDependentResources(renderer_t *renderer, u32 width, u32 height
 	staging_desc.Usage = D3D11_USAGE_STAGING;
 	staging_desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
 	if(FAILED(device->CreateTexture2D(&staging_desc, 0, &renderer->screenshot_staging)))
+	{
+		return false;
+	}
+	
+	// 5. ID buffer for picking + its depth buffer: one sample per pixel (an id cannot be averaged).
+	D3D11_TEXTURE2D_DESC id_desc = resolved_desc;
+	id_desc.Format = DXGI_FORMAT_R32_UINT;
+	id_desc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+	if(FAILED(device->CreateTexture2D(&id_desc, 0, &renderer->id_texture)) ||
+	   FAILED(device->CreateRenderTargetView(renderer->id_texture, 0, &renderer->id_rtv)))
+	{
+		return false;
+	}
+	
+	D3D11_TEXTURE2D_DESC id_depth_desc = id_desc;
+	id_depth_desc.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
+	id_depth_desc.BindFlags = D3D11_BIND_DEPTH_STENCIL;
+	if(FAILED(device->CreateTexture2D(&id_depth_desc, 0, &renderer->id_depth_buffer)) ||
+	   FAILED(device->CreateDepthStencilView(renderer->id_depth_buffer, 0, &renderer->id_depth_view)))
 	{
 		return false;
 	}
@@ -498,6 +575,122 @@ RendererCreateSpriteResources(renderer_t *renderer)
 	renderer->device->CreateBuffer(&desc, 0, &renderer->cb_sprite);
 
 	renderer->sprite_texture_count = 0;
+}
+
+/** Shaders, vertex buffer and states for debug shapes (debug_draw.h). On failure they are just not drawn. */
+internal_f void
+RendererCreateDebugDrawResources(renderer_t *renderer)
+{
+	ID3DBlob *vs_blob = RendererCompileShader(L"../data/debug_vs.hlsl", "vs_5_0");
+	ID3DBlob *ps_blob = RendererCompileShader(L"../data/debug_ps.hlsl", "ps_5_0");
+
+	if(vs_blob)
+	{
+		renderer->device->CreateVertexShader(vs_blob->GetBufferPointer(), vs_blob->GetBufferSize(), 0, &renderer->debug_vs);
+
+		// Has to match debug_vertex_t: position, colour as 4 bytes (0..255 -> 0..1), pick id.
+		D3D11_INPUT_ELEMENT_DESC layout[] =
+		{
+			{ "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, OFFSET_OF(debug_vertex_t, x),       D3D11_INPUT_PER_VERTEX_DATA, 0 },
+			{ "COLOR",    0, DXGI_FORMAT_R8G8B8A8_UNORM,  0, OFFSET_OF(debug_vertex_t, color),   D3D11_INPUT_PER_VERTEX_DATA, 0 },
+			{ "PICK_ID",  0, DXGI_FORMAT_R32_UINT,        0, OFFSET_OF(debug_vertex_t, pick_id), D3D11_INPUT_PER_VERTEX_DATA, 0 },
+		};
+		renderer->device->CreateInputLayout(layout, ArrayCount(layout), vs_blob->GetBufferPointer(), vs_blob->GetBufferSize(), &renderer->debug_input_layout);
+		vs_blob->Release();
+	}
+
+	if(ps_blob)
+	{
+		renderer->device->CreatePixelShader(ps_blob->GetBufferPointer(), ps_blob->GetBufferSize(), 0, &renderer->debug_ps);
+		ps_blob->Release();
+	}
+
+	// DYNAMIC + WRITE_DISCARD: the CPU rewrites it every frame and the GPU hands over a fresh piece of memory each
+	// time, so the CPU never waits for the GPU to finish drawing the previous frame's shapes.
+	D3D11_BUFFER_DESC vb = {};
+	vb.Usage          = D3D11_USAGE_DYNAMIC;
+	vb.ByteWidth      = sizeof(debug_vertex_t) * DEBUG_DRAW_MAX_VERTICES;
+	vb.BindFlags      = D3D11_BIND_VERTEX_BUFFER;
+	vb.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+	renderer->device->CreateBuffer(&vb, 0, &renderer->debug_vertex_buffer);
+
+	D3D11_BUFFER_DESC cb = {};
+	cb.Usage          = D3D11_USAGE_DYNAMIC;
+	cb.ByteWidth      = sizeof(constant_buffer_debug_draw);
+	cb.BindFlags      = D3D11_BIND_CONSTANT_BUFFER;
+	cb.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+	renderer->device->CreateBuffer(&cb, 0, &renderer->cb_debug_draw);
+
+	D3D11_DEPTH_STENCIL_DESC ds = {};
+	ds.DepthEnable = FALSE;
+	ds.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO;
+	ds.DepthFunc = D3D11_COMPARISON_ALWAYS;
+	renderer->device->CreateDepthStencilState(&ds, &renderer->ds_no_depth);
+}
+
+/** Shaders, constant buffer and readback textures of the ID buffer. On failure picking just never answers. */
+internal_f void
+RendererCreateIdResources(renderer_t *renderer)
+{
+	ID3DBlob *vs_blob = RendererCompileShader(L"../data/id_vs.hlsl", "vs_5_0");
+	if(vs_blob)
+	{
+		renderer->device->CreateVertexShader(vs_blob->GetBufferPointer(), vs_blob->GetBufferSize(), 0, &renderer->id_vs);
+		vs_blob->Release();
+	}
+
+	struct id_pixel_shader_t
+	{
+		wchar_t *path;
+		ID3D11PixelShader **shader;
+	};
+	id_pixel_shader_t pixel_shaders[] =
+	{
+		{ L"../data/id_ps.hlsl",        &renderer->id_ps        },
+		{ L"../data/sprite_id_ps.hlsl", &renderer->sprite_id_ps },
+		{ L"../data/debug_id_ps.hlsl",  &renderer->debug_id_ps  },
+	};
+	for(u32 idx = 0;
+		idx < ArrayCount(pixel_shaders);
+		++idx)
+	{
+		ID3DBlob *ps_blob = RendererCompileShader(pixel_shaders[idx].path, "ps_5_0");
+		if(ps_blob)
+		{
+			renderer->device->CreatePixelShader(ps_blob->GetBufferPointer(), ps_blob->GetBufferSize(), 0, pixel_shaders[idx].shader);
+			ps_blob->Release();
+		}
+	}
+
+	D3D11_BUFFER_DESC cb = {};
+	cb.Usage          = D3D11_USAGE_DYNAMIC;
+	cb.ByteWidth      = sizeof(constant_buffer_id);
+	cb.BindFlags      = D3D11_BIND_CONSTANT_BUFFER;
+	cb.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+	renderer->device->CreateBuffer(&cb, 0, &renderer->cb_id);
+
+	D3D11_TEXTURE2D_DESC staging = {};
+	staging.Width = 1;
+	staging.Height = 1;
+	staging.MipLevels = 1;
+	staging.ArraySize = 1;
+	staging.Format = DXGI_FORMAT_R32_UINT;
+	staging.SampleDesc.Count = 1;
+	staging.Usage = D3D11_USAGE_STAGING;
+	staging.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+	for(u32 idx = 0;
+		idx < RENDERER_PICK_SLOTS;
+		++idx)
+	{
+		renderer_pick_slot_t *slot = &renderer->pick_slots[idx];
+		slot->staging = 0;
+		slot->frame_number = 0;
+		slot->b_pending = false;
+		renderer->device->CreateTexture2D(&staging, 0, &slot->staging);
+	}
+	renderer->pick_next_slot = 0;
+	renderer->pick_last_frame = 0;
+	renderer->pick_result = 0;
 }
 
 /** Render thread: the cached texture for name, loading it the first time. Returns its index, or -1 if the cache is
@@ -884,6 +1077,8 @@ bool RenderInitWindows(renderer_t *_renderer, renderer_init_params _params)
 	}
 	
 	RendererCreateSpriteResources(_renderer);
+	RendererCreateDebugDrawResources(_renderer);
+	RendererCreateIdResources(_renderer);
 
 	return true;
 }
@@ -1434,7 +1629,7 @@ EndFrame(renderer_t *_renderer)
 
 
 internal_f void
-RenderGrid(renderer_t *renderer, const camera_t *camera, mat4_t *vp)
+RenderGrid(renderer_t *renderer, camera_t *camera, mat4_t *vp)
 {
 	if (!renderer->grid_vs || !renderer->grid_ps) 
 	{
@@ -1474,9 +1669,25 @@ RenderGrid(renderer_t *renderer, const camera_t *camera, mat4_t *vp)
 	renderer->context->OMSetBlendState(nullptr, blend_factor, 0xFFFFFFFF);
 }
 
-/** Draws the scene seen from camera (the copy of this frame, never the live engine camera). */
+/** ID buffer pass: the entity id the next draws write (pixel shaders read it from register b2). */
 internal_f void
-RenderMeshes(renderer_t *renderer, const camera_t *camera)
+RendererSetDrawEntityId(renderer_t *renderer, u32 entity_id)
+{
+	D3D11_MAPPED_SUBRESOURCE mapped = {};
+	if(SUCCEEDED(renderer->context->Map(renderer->cb_id, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)))
+	{
+		constant_buffer_id *cb = (constant_buffer_id*)mapped.pData;
+		cb->entity_id = entity_id;
+		renderer->context->Unmap(renderer->cb_id, 0);
+	}
+	renderer->context->PSSetConstantBuffers(2, 1, &renderer->cb_id);
+}
+
+/** Draws the scene seen from camera (the copy of this frame, never the live engine camera).
+ * b_ids: ID buffer pass, the caller has set the id shaders: every mesh writes its entity id instead of its colour,
+ * and the wireframe overlay (a look, not a shape) is skipped. Same geometry and matrices in both passes. */
+internal_f void
+RenderMeshes(renderer_t *renderer, camera_t *camera, b32 b_ids)
 {
 	f32 aspect = (f32)renderer->backbuffer_width / (f32)renderer->backbuffer_height;
 	
@@ -1489,6 +1700,16 @@ RenderMeshes(renderer_t *renderer, const camera_t *camera)
 	{
 		transform_t transform = mesh->scene_proxy->transform;
 		u32 mesh_flags = mesh->scene_proxy->render_flags;
+
+		if(b_ids)
+		{
+			// A mesh without an entity still writes depth (and 0): it hides what is behind it, it just cannot be picked.
+			RendererSetDrawEntityId(renderer, mesh->scene_proxy->entity_id);
+			renderer->context->RSSetState(renderer->rs_solid);
+			renderer->context->OMSetDepthStencilState(nullptr, 0);
+			RenderGPUMesh(renderer, mesh, &transform, &projTview);
+			continue;
+		}
 
 		// SOLID PASS
 		renderer->context->RSSetState(renderer->rs_solid);
@@ -1511,9 +1732,10 @@ RenderMeshes(renderer_t *renderer, const camera_t *camera)
 
 
 /** Draws the sprites (sprite_component_t). After the meshes, with depth test and depth write on like a solid object:
- * the alpha cut in the pixel shader means there is nothing half transparent to sort. */
+ * the alpha cut in the pixel shader means there is nothing half transparent to sort.
+ * b_ids: ID buffer pass, each sprite writes its entity id (same quad, same alpha cut). */
 internal_f void
-RenderSprites(renderer_t *renderer, camera_t *camera)
+RenderSprites(renderer_t *renderer, camera_t *camera, b32 b_ids)
 {
 	if(!renderer->sprite_vs || !renderer->sprite_ps || !renderer->cb_sprite || (g_scene->current_sprite_proxies == 0))
 	{
@@ -1529,7 +1751,7 @@ RenderSprites(renderer_t *renderer, camera_t *camera)
 	renderer->context->IASetInputLayout(nullptr);
 	renderer->context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
 	renderer->context->VSSetShader(renderer->sprite_vs, 0, 0);
-	renderer->context->PSSetShader(renderer->sprite_ps, 0, 0);
+	renderer->context->PSSetShader(b_ids ? renderer->sprite_id_ps : renderer->sprite_ps, 0, 0);
 	renderer->context->VSSetConstantBuffers(0, 1, &renderer->cb_sprite);
 	renderer->context->PSSetSamplers(0, 1, &renderer->sampler_sprite);
 
@@ -1545,6 +1767,10 @@ RenderSprites(renderer_t *renderer, camera_t *camera)
 		}
 
 		renderer->context->PSSetShaderResources(0, 1, &texture->srv);
+		if(b_ids)
+		{
+			RendererSetDrawEntityId(renderer, sprite->entity_id);
+		}
 		f32 width = CameraBillboardWidth(camera, sprite->height, texture->width, texture->height);
 		billboard_quad_t quad = CameraComputeBillboard(camera, sprite->feet, width, sprite->height, SPRITE_DEPTH_BIAS);
 
@@ -1567,6 +1793,194 @@ RenderSprites(renderer_t *renderer, camera_t *camera)
 	}
 }
 
+/** Debug shapes of this frame (debug_draw.h), last, on top of everything: no depth test, so a gizmo is never hidden
+ * behind a crate. Inside the MSAA image, so their edges are smoothed like the rest of the scene.
+ * b_ids: ID buffer pass, shapes write their pick id (0 = not pickable, discarded), no blending. */
+internal_f void
+RenderDebugDraw(renderer_t *renderer, frame_data_t *frame, b32 b_ids)
+{
+	debug_draw_list_t *list = &frame->debug_draw;
+	if((list->vertex_count == 0) || !renderer->debug_vs || !renderer->debug_ps || !renderer->debug_input_layout ||
+	   !renderer->debug_vertex_buffer || !renderer->cb_debug_draw)
+	{
+		return;
+	}
+
+	ID3D11DeviceContext *context = renderer->context;
+
+	D3D11_MAPPED_SUBRESOURCE mapped = {};
+	if(FAILED(context->Map(renderer->debug_vertex_buffer, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)))
+	{
+		return;
+	}
+	bytes_copy(mapped.pData, list->vertices, sizeof(debug_vertex_t) * list->vertex_count);
+	context->Unmap(renderer->debug_vertex_buffer, 0);
+
+	f32 aspect = (f32)renderer->backbuffer_width / (f32)renderer->backbuffer_height;
+	mat4_t view_projection;
+	CameraComputeViewProjection(&frame->camera, aspect, &view_projection);
+	if(SUCCEEDED(context->Map(renderer->cb_debug_draw, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)))
+	{
+		constant_buffer_debug_draw *cb = (constant_buffer_debug_draw*)mapped.pData;
+		bytes_copy(cb->view_projection, view_projection.d, sizeof(view_projection.d));
+		context->Unmap(renderer->cb_debug_draw, 0);
+	}
+
+	float blend_factor[4] = {};
+	context->OMSetBlendState(b_ids ? 0 : renderer->bs_alpha, blend_factor, 0xFFFFFFFF); // integers cannot be blended
+	context->OMSetDepthStencilState(renderer->ds_no_depth, 0);
+	context->RSSetState(renderer->rs_solid); // no culling: the triangles face either way
+
+	UINT stride = sizeof(debug_vertex_t);
+	UINT offset = 0;
+	context->IASetInputLayout(renderer->debug_input_layout);
+	context->IASetVertexBuffers(0, 1, &renderer->debug_vertex_buffer, &stride, &offset);
+	context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+	context->VSSetShader(renderer->debug_vs, 0, 0);
+	context->VSSetConstantBuffers(0, 1, &renderer->cb_debug_draw);
+	context->PSSetShader(b_ids ? renderer->debug_id_ps : renderer->debug_ps, 0, 0);
+
+	context->Draw(list->vertex_count, 0);
+
+	context->OMSetBlendState(0, blend_factor, 0xFFFFFFFF);
+	context->OMSetDepthStencilState(0, 0);
+}
+
+/** Render thread: makes an answer visible to the engine. Older than the last one published = dropped. */
+internal_f void
+RendererPublishPick(renderer_t *renderer, u32 frame_number, u32 entity_id)
+{
+	if(frame_number <= renderer->pick_last_frame)
+	{
+		return;
+	}
+	renderer->pick_last_frame = frame_number;
+	PlatformAtomicExchange64(&renderer->pick_result, (s64)(((u64)frame_number << 32) | (u64)entity_id));
+}
+
+global_f b32
+RendererGetPickResult(u32 *entity_id, u32 *frame_number)
+{
+	u64 packed = (u64)PlatformAtomicLoad64(&g_renderer.pick_result);
+	if(packed == 0)
+	{
+		return false; // frame numbers start at 1: a real answer is never 0
+	}
+	*entity_id = (u32)(packed & 0xFFFFFFFF);
+	*frame_number = (u32)(packed >> 32);
+	return true;
+}
+
+/** Render thread, every frame: reads the requests the GPU has finished, oldest first, without ever waiting. */
+internal_f void
+RendererReadPicks(renderer_t *renderer)
+{
+	for(u32 step = 0;
+		step < RENDERER_PICK_SLOTS;
+		++step)
+	{
+		renderer_pick_slot_t *slot = &renderer->pick_slots[(renderer->pick_next_slot + step) % RENDERER_PICK_SLOTS];
+		if(!slot->b_pending)
+		{
+			continue;
+		}
+
+		D3D11_MAPPED_SUBRESOURCE mapped = {};
+		HRESULT hr = renderer->context->Map(slot->staging, 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &mapped);
+		if(hr == DXGI_ERROR_WAS_STILL_DRAWING)
+		{
+			// Not ready, and the newer ones are not either (the GPU works in order).
+			return;
+		}
+
+		slot->b_pending = false;
+		if(FAILED(hr))
+		{
+			continue;
+		}
+
+		u32 entity_id = *(u32*)mapped.pData;
+		renderer->context->Unmap(slot->staging, 0);
+		RendererPublishPick(renderer, slot->frame_number, entity_id);
+	}
+}
+
+/** Render thread: the ID buffer pass, when the engine asked for a pick this frame. Draws the scene again into the
+ * id image and copies the requested pixel to the next staging slot. */
+internal_f void
+RenderIdPass(renderer_t *renderer, frame_data_t *frame)
+{
+	pick_request_t *pick = &frame->pick;
+	if(!pick->b_enabled)
+	{
+		return;
+	}
+
+	b32 b_inside = (pick->x >= 0) && (pick->y >= 0) &&
+		((u32)pick->x < renderer->backbuffer_width) && ((u32)pick->y < renderer->backbuffer_height);
+	if(!b_inside)
+	{
+		// Outside the window there is nothing: answered at once, no GPU work.
+		RendererPublishPick(renderer, frame->frame_number, ENTITY_ID_NONE);
+		return;
+	}
+
+	if(!renderer->id_rtv || !renderer->id_depth_view || !renderer->id_vs || !renderer->id_ps || !renderer->cb_id)
+	{
+		return;
+	}
+
+	// Every slot still waiting for the GPU: this request is skipped (the engine keeps the previous answer).
+	renderer_pick_slot_t *slot = &renderer->pick_slots[renderer->pick_next_slot];
+	if(!slot->staging || slot->b_pending)
+	{
+		return;
+	}
+
+	ID3D11DeviceContext *context = renderer->context;
+	context->OMSetRenderTargets(1, &renderer->id_rtv, renderer->id_depth_view);
+
+	// 0 everywhere = nothing. (For an integer image the clear values are converted to integers.)
+	float clear_ids[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+	context->ClearRenderTargetView(renderer->id_rtv, clear_ids);
+	context->ClearDepthStencilView(renderer->id_depth_view, D3D11_CLEAR_DEPTH, 1.0f, 0);
+
+	float blend_factor[4] = {};
+	context->OMSetBlendState(0, blend_factor, 0xFFFFFFFF);
+
+	// Meshes: same input layout and matrices as BeginFrame + RenderMeshes, id shaders.
+	context->IASetInputLayout(renderer->input_layout);
+	context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+	context->VSSetShader(renderer->id_vs, 0, 0);
+	context->PSSetShader(renderer->id_ps, 0, 0);
+	RenderMeshes(renderer, &frame->camera, true);
+
+	if(renderer->sprite_id_ps)
+	{
+		RenderSprites(renderer, &frame->camera, true);
+	}
+	if(renderer->debug_id_ps)
+	{
+		RenderDebugDraw(renderer, frame, true);
+	}
+
+	// The requested pixel only: 4 bytes to bring back to the CPU, not the whole image.
+	D3D11_BOX box = {};
+	box.left = (UINT)pick->x;
+	box.top = (UINT)pick->y;
+	box.front = 0;
+	box.right = box.left + 1;
+	box.bottom = box.top + 1;
+	box.back = 1;
+	context->CopySubresourceRegion(slot->staging, 0, 0, 0, 0, renderer->id_texture, 0, &box);
+
+	slot->frame_number = frame->frame_number;
+	slot->b_pending = true;
+	renderer->pick_next_slot = (renderer->pick_next_slot + 1) % RENDERER_PICK_SLOTS;
+
+	context->OMSetDepthStencilState(0, 0);
+}
+
 global_f void
 RendererUpdate(engine_shared_data_t *engine_data)
 {
@@ -1581,8 +1995,8 @@ RendererUpdate(engine_shared_data_t *engine_data)
 
 	BeginFrame(&g_renderer);
 
-	RenderMeshes(&g_renderer, &frame->camera);
-	RenderSprites(&g_renderer, &frame->camera);
+	RenderMeshes(&g_renderer, &frame->camera, false);
+	RenderSprites(&g_renderer, &frame->camera, false);
 	
 	// Debug overlay, drawn on top of everything (no depth test).
 	if(frame->b_debug_grid)
@@ -1592,6 +2006,12 @@ RendererUpdate(engine_shared_data_t *engine_data)
 		CameraComputeViewProjection(&frame->camera, aspect, &view_projection);
 		RenderGrid(&g_renderer, &frame->camera, &view_projection);
 	}
+
+	RenderDebugDraw(&g_renderer, frame, false);
+
+	// Picking: first the answers the GPU already finished (that frees their slots), then this frame's request.
+	RendererReadPicks(&g_renderer);
+	RenderIdPass(&g_renderer, frame);
 	
 	EndFrame(&g_renderer);
 }

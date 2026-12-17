@@ -12,6 +12,7 @@
 
 #include "mesh_importer.cpp"
 #include "camera.cpp"
+#include "debug_draw.cpp"
 #include "renderer.cpp"
 #include "image_writer.cpp"
 #include "window.cpp"

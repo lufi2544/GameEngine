@@ -2,12 +2,20 @@
 
 /** Unit vector from the target towards the eye, from the camera angles. */
 internal_f vec3_t
-CameraDirectionToEye(const camera_t *camera)
+CameraDirectionToEye(camera_t *camera)
 {
 	vec3_t result;
 	result.x = cosf(camera->pitch) * cosf(camera->yaw);
 	result.y = sinf(camera->pitch);
 	result.z = cosf(camera->pitch) * sinf(camera->yaw);
+	return result;
+}
+
+global_f vec3_t
+CameraViewDirection(camera_t *camera)
+{
+	vec3_t result = CameraDirectionToEye(camera);
+	Vec3MultiplyF32(&result, -1.0f);
 	return result;
 }
 
@@ -72,14 +80,14 @@ CameraZoom(camera_t *camera, f32 factor)
 }
 
 global_f f32
-CameraBillboardWidth(const camera_t *camera, f32 height, u32 texture_width, u32 texture_height)
+CameraBillboardWidth(camera_t *camera, f32 height, u32 texture_width, u32 texture_height)
 {
 	f32 on_screen_height = height * cosf(camera->pitch);
 	return on_screen_height * (f32)texture_width / (f32)texture_height;
 }
 
 global_f billboard_quad_t
-CameraComputeBillboard(const camera_t *camera, vec3_t feet, f32 width, f32 height, f32 depth_bias)
+CameraComputeBillboard(camera_t *camera, vec3_t feet, f32 width, f32 height, f32 depth_bias)
 {
 	// Same screen right as CameraPan: horizontal and perpendicular to the view, so the quad faces the camera.
 	vec3_t to_eye = CameraDirectionToEye(camera);
@@ -110,7 +118,7 @@ CameraComputeBillboard(const camera_t *camera, vec3_t feet, f32 width, f32 heigh
 }
 
 global_f void
-CameraComputeViewProjection(const camera_t *camera, f32 aspect, mat4_t *out)
+CameraComputeViewProjection(camera_t *camera, f32 aspect, mat4_t *out)
 {
 	mat4_t view;
 	Mat4LookAtLH(&view, camera->position, camera->target, camera->up);

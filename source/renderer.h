@@ -89,3 +89,10 @@ RendererRequestScreenshot(screenshot_callback_t callback, void *user_data);
 
 global_f arena_t* 
 RendererGetMemory();
+
+/** Any thread: the latest answer to EngineRequestPick. entity_id = what was drawn at the requested pixel
+ * (ENTITY_ID_NONE if nothing, or if the pixel was outside the window), frame_number = the frame_data_t::frame_number
+ * of the request it answers. False if no request has been answered yet. Requests the GPU had not finished before
+ * newer ones were answered are dropped: frame_number only goes up. */
+global_f b32
+RendererGetPickResult(u32 *entity_id, u32 *frame_number);

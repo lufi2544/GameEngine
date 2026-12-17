@@ -50,13 +50,18 @@ CameraUpdate(camera_t *camera);
 global_f void
 CameraPan(camera_t *camera, f32 right, f32 forward);
 
+/** Unit vector the camera looks along (from the eye towards the target). In an orthographic camera every pixel looks
+ * along this same direction. */
+global_f vec3_t
+CameraViewDirection(camera_t *camera);
+
 /** Multiplies the zoom (view_height) by factor: > 1 shows more of the world, < 1 gets closer. Clamped. */
 global_f void
 CameraZoom(camera_t *camera, f32 factor);
 
 /** World -> clip space matrix (projection * view) for a screen with this aspect (width / height). */
 global_f void
-CameraComputeViewProjection(const camera_t *camera, f32 aspect, mat4_t *out);
+CameraComputeViewProjection(camera_t *camera, f32 aspect, mat4_t *out);
 
 /* Billboard: the quad a 2D sprite is drawn on in the 3D world.
  * It stands vertical on the ground and only turns around the vertical axis to face the camera (yaw), it never
@@ -80,10 +85,10 @@ struct billboard_quad_t
 /** Width that makes the texels of a width x height texture look square on screen for a billboard of world height
  * `height`: seen from above, a vertical quad looks shorter (by cos(pitch)), so it is made narrower to match. */
 global_f f32
-CameraBillboardWidth(const camera_t *camera, f32 height, u32 texture_width, u32 texture_height);
+CameraBillboardWidth(camera_t *camera, f32 height, u32 texture_width, u32 texture_height);
 
 /** Corners of a billboard standing on `feet` (bottom centre of the sprite).
  * depth_bias: world units the quad is moved towards the camera. In an orthographic camera that does not move it
  * on screen, it only wins depth ties, so the feet do not flicker against the floor they stand on. */
 global_f billboard_quad_t
-CameraComputeBillboard(const camera_t *camera, vec3_t feet, f32 width, f32 height, f32 depth_bias);
+CameraComputeBillboard(camera_t *camera, vec3_t feet, f32 width, f32 height, f32 depth_bias);
