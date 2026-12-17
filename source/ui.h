@@ -45,7 +45,8 @@ enum enum_ui_size_kind
 	UISize_Pixels,       // value pixels
 	UISize_TextContent,  // the text plus the box's text_padding: on x on each side, on y half on each side
 	UISize_ParentPct,    // value (0..1) of the parent's size
-	UISize_ChildrenSum,  // along the layout axis the sum of the children, across it the biggest
+	UISize_ChildrenSum,  // along the layout axis the sum of the children, across it the biggest (children that are
+	                     // ParentPct on that axis do not count: they get their share once this size is known)
 };
 
 struct ui_size_t
@@ -58,7 +59,8 @@ struct ui_size_t
 enum enum_ui_box_flags
 {
 	UIBoxFlag_Clickable       = (1 << 0), // takes the mouse: can be hot / active, gives signals
-	UIBoxFlag_DrawBackground  = (1 << 1), // a rect of background_color (blocks the mouse: what is behind does not get it)
+	UIBoxFlag_DrawBackground  = (1 << 1), // a rect of background_color (blocks the mouse: what is behind does not get
+	                                      // it; except inside a Clickable box: it is a piece of that widget)
 	UIBoxFlag_DrawBorder      = (1 << 2), // 1 pixel of border_color around
 	UIBoxFlag_DrawText        = (1 << 3), // the display part of its string, with font and text_color
 	UIBoxFlag_DrawHotEffects  = (1 << 4), // background lighter when hot, more when active
@@ -123,6 +125,7 @@ struct ui_input_t
 	b32 b_left_down;
 	b32 b_left_pressed;   // went down this frame
 	b32 b_left_released;  // went up this frame
+	b32 b_ctrl;           // Ctrl held (snapping in widgets)
 	f32 window_width;
 	f32 window_height;
 };
@@ -146,6 +149,19 @@ struct ui_stacks_t
 	ui_color_t background_color[UI_STACK_MAX];  u32 background_color_count;
 	ui_color_t text_color[UI_STACK_MAX];        u32 text_color_count;
 	ui_color_t border_color[UI_STACK_MAX];      u32 border_color_count;
+};
+
+/** The colours of the widgets (ui_widgets.h). UIInit sets the defaults; change them freely. */
+struct ui_theme_t
+{
+	ui_color_t panel_background;
+	ui_color_t title_background;
+	ui_color_t button_background;
+	ui_color_t field_background;
+	ui_color_t text;
+	ui_color_t text_weak;   // labels next to values
+	ui_color_t border;
+	ui_color_t accent;      // checked boxes, values being dragged
 };
 
 struct ui_state_t
@@ -173,6 +189,9 @@ struct ui_state_t
 	b32 b_mouse_over_ui;                        // the mouse is over something of the UI
 	f32 press_x;                                // mouse when active_key was pressed
 	f32 press_y;
+	f32 drag_start_value;                       // for widgets that drag a value: what it was at the press
+
+	ui_theme_t theme;
 
 	ui_stacks_t stacks;
 };
@@ -201,6 +220,11 @@ UIBuildBox(ui_state_t *ui, u32 flags, char *string);
 
 global_f ui_signal_t
 UISignalFromBox(ui_state_t *ui, ui_box_t *box);
+
+/** Replaces the text the box shows this frame (copied to the frame memory), keeping its key. For widgets that only
+ * know their text after asking for the signal (a value changed by a drag shows the new value the same frame). */
+global_f void
+UIBoxSetText(ui_state_t *ui, ui_box_t *box, char *text, u32 length);
 
 /** The key a string gives under a seed (see the top of this file). Exposed for tests. */
 global_f u64

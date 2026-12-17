@@ -332,6 +332,15 @@ UIInit(ui_state_t *ui, arena_t *arena)
 	ui->hits = (ui_hit_t*)push_size(arena, hits_size);
 	ui->frame_memory = push_arena(arena, UI_FRAME_MEMORY);
 
+	ui->theme.panel_background  = UI_COLOR(30, 30, 36, 245);
+	ui->theme.title_background  = UI_COLOR(48, 48, 60, 255);
+	ui->theme.button_background = UI_COLOR(52, 54, 66, 255);
+	ui->theme.field_background  = UI_COLOR(22, 22, 28, 255);
+	ui->theme.text              = UI_DEFAULT_TEXT_COLOR;
+	ui->theme.text_weak         = UI_COLOR(150, 150, 160, 255);
+	ui->theme.border            = UI_DEFAULT_BORDER_COLOR;
+	ui->theme.accent            = UI_COLOR(255, 140, 0, 255); // the orange of the selection outline
+
 	// Every box starts free, linked by hash_next.
 	for(u32 idx = UI_MAX_BOXES;
 		idx > 0;
@@ -514,22 +523,7 @@ UIBuildBox(ui_state_t *ui, u32 flags, char *string)
 	}
 
 	box->flags = flags;
-	box->text = 0;
-	box->text_length = 0;
-	u32 length = UIDisplayLength(string);
-	if(length > 0)
-	{
-		if((ui->frame_memory.used + length) <= ui->frame_memory.size)
-		{
-			box->text = (char*)push_size(&ui->frame_memory, length);
-			bytes_copy(box->text, string, length);
-			box->text_length = length;
-		}
-		else
-		{
-			MAYORANA_LOG("UI: out of frame memory for text, \"%s\" is not shown", string);
-		}
-	}
+	UIBoxSetText(ui, box, string, UIDisplayLength(string));
 
 	box->pref_size[UIAxis_X] = UI_STACK_TOP(ui, pref_width);
 	box->pref_size[UIAxis_Y] = UI_STACK_TOP(ui, pref_height);
@@ -542,6 +536,25 @@ UIBuildBox(ui_state_t *ui, u32 flags, char *string)
 	box->text_color = UI_STACK_TOP(ui, text_color);
 	box->border_color = UI_STACK_TOP(ui, border_color);
 	return box;
+}
+
+global_f void
+UIBoxSetText(ui_state_t *ui, ui_box_t *box, char *text, u32 length)
+{
+	box->text = 0;
+	box->text_length = 0;
+	if(length == 0)
+	{
+		return;
+	}
+	if((ui->frame_memory.used + length) > ui->frame_memory.size)
+	{
+		MAYORANA_LOG("UI: out of frame memory for text, a text is not shown");
+		return;
+	}
+	box->text = (char*)push_size(&ui->frame_memory, length);
+	bytes_copy(box->text, text, length);
+	box->text_length = length;
 }
 
 global_f ui_signal_t
@@ -660,7 +673,8 @@ UILayoutDownwards(ui_box_t *box, u32 axis)
 			child;
 			child = child->next)
 		{
-			if(UIBoxIsFloating(child, axis))
+			// Floating children take no room; ParentPct ones depend on this size (counting them would be circular).
+			if(UIBoxIsFloating(child, axis) || (child->pref_size[axis].kind == UISize_ParentPct))
 			{
 				continue;
 			}
@@ -674,6 +688,15 @@ UILayoutDownwards(ui_box_t *box, u32 axis)
 			}
 		}
 		box->size[axis] = total;
+
+		// Now that this size is known, the children that are a share of it (a separator across a column sized by
+		// its contents) get theirs, and so does everything below them.
+		for(ui_box_t *child = box->first;
+			child;
+			child = child->next)
+		{
+			UILayoutUpwards(child, axis);
+		}
 	}
 }
 
@@ -787,7 +810,7 @@ UILayoutRects(ui_box_t *box, ui_rect_t clip)
 //// Drawing
 
 internal_f void
-UIDrawBox(ui_state_t *ui, ui_box_t *box, ui_rect_t clip)
+UIDrawBox(ui_state_t *ui, ui_box_t *box, ui_rect_t clip, b32 b_inside_clickable)
 {
 	ui_draw_list_t *draw = ui->draw;
 	UIDrawSetClip(draw, clip);
@@ -830,14 +853,16 @@ UIDrawBox(ui_state_t *ui, ui_box_t *box, ui_rect_t clip)
 		FontEmit(draw, box->font, x, y, box->text, box->text_length, box->text_color);
 	}
 
-	// What takes the mouse, in drawing order (children after their parent: on top of it).
-	b32 b_takes_mouse = (box->flags & (UIBoxFlag_Clickable | UIBoxFlag_DrawBackground)) != 0;
+	// What takes the mouse, in drawing order (children after their parent: on top of it). The pieces of a clickable
+	// widget (the square of a checkbox) do not: the mouse over them is the widget's.
+	b32 b_clickable = (box->flags & UIBoxFlag_Clickable) != 0;
+	b32 b_takes_mouse = b_clickable || ((box->flags & UIBoxFlag_DrawBackground) && !b_inside_clickable);
 	if(b_takes_mouse && !UIRectIsEmpty(box->visible_rect) && (ui->hit_count < UI_MAX_BOXES))
 	{
 		ui_hit_t *hit = &ui->hits[ui->hit_count++];
 		hit->rect = box->visible_rect;
 		hit->key = box->key;
-		hit->b_clickable = (box->flags & UIBoxFlag_Clickable) != 0;
+		hit->b_clickable = b_clickable;
 	}
 
 	ui_rect_t children_clip = (box->flags & UIBoxFlag_Clip) ? box->visible_rect : clip;
@@ -845,7 +870,7 @@ UIDrawBox(ui_state_t *ui, ui_box_t *box, ui_rect_t clip)
 		child;
 		child = child->next)
 	{
-		UIDrawBox(ui, child, children_clip);
+		UIDrawBox(ui, child, children_clip, b_inside_clickable || b_clickable);
 	}
 }
 
@@ -874,7 +899,7 @@ UIEndFrame(ui_state_t *ui)
 	UILayoutRects(root, window);
 
 	ui->hit_count = 0;
-	UIDrawBox(ui, root, window);
+	UIDrawBox(ui, root, window, false);
 	UIDrawSetClip(ui->draw, UI_RECT_NO_CLIP);
 
 	// Signals of this frame have seen the release: nothing is active from now on.

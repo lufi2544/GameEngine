@@ -16,6 +16,7 @@
 
 #include "engine.h"
 #include "ui.h"
+#include "ui_widgets.h"
 #include "input.h"
 
 #include "application.h"

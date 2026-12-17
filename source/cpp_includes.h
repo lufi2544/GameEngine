@@ -16,6 +16,7 @@
 #include "ui_draw.cpp"
 #include "font.cpp"
 #include "ui.cpp"
+#include "ui_widgets.cpp"
 #include "renderer.cpp"
 #include "image_writer.cpp"
 #include "window.cpp"

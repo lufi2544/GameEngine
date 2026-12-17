@@ -529,3 +529,181 @@ TEST_SUITE("ui")
 		CHECK_FALSE(UIAtlasAllocate(&t.atlas, 1, 1, &x, &y));
 	}
 }
+
+// Widgets (ui_widgets.h).
+TEST_SUITE("ui")
+{
+	static std::string
+	TestsUIFormat(f32 value, u32 decimals)
+	{
+		char text[64];
+		u32 length = UIFormatF32(text, sizeof(text), value, decimals);
+		return std::string(text, length);
+	}
+
+	TEST_CASE("widgets: numbers are shown with few decimals")
+	{
+		CHECK(TestsUIFormat(1.5f, 3) == "1.5");
+		CHECK(TestsUIFormat(-0.25f, 3) == "-0.25");
+		CHECK(TestsUIFormat(3.0f, 3) == "3");
+		CHECK(TestsUIFormat(0.05f, 3) == "0.05");
+		CHECK(TestsUIFormat(3.1660814f, 3) == "3.166");
+		CHECK(TestsUIFormat(2.9996f, 3) == "3");
+		CHECK(TestsUIFormat(-0.0001f, 3) == "0");      // rounds to zero: no "-0"
+		CHECK(TestsUIFormat(0.0f, 3) == "0");
+		CHECK(TestsUIFormat(12.5f, 0) == "13");
+		CHECK(TestsUIFormat(10000000.0f, 3) == "10000000"); // huge: TextWriteF32
+		char tiny[2];
+		CHECK(UIFormatF32(tiny, sizeof(tiny), 1.25f, 3) == 0); // does not fit: nothing
+	}
+
+	TEST_CASE("widgets: a button is clicked by press and release on it")
+	{
+		tests_ui_t t;
+		bool b_clicked = false;
+		auto build = [&]()
+		{
+			t.Begin();
+			b_clicked = UIButton(&t.ui, "Save").b_clicked;
+			t.End();
+		};
+		build();
+		t.MoveMouse(5, 5);
+		t.Press();
+		build();
+		CHECK_FALSE(b_clicked);
+		t.Release();
+		build();
+		CHECK(b_clicked);
+	}
+
+	TEST_CASE("widgets: a checkbox toggles, also clicking its square")
+	{
+		tests_ui_t t;
+		b32 value = false;
+		auto build = [&]()
+		{
+			t.Begin();
+			UICheckbox(&t.ui, "Grid", &value);
+			t.End();
+		};
+		build();
+
+		// The square is at the left (a piece of the checkbox, it must not block it).
+		t.MoveMouse(5, 5);
+		t.Press();
+		build();
+		t.Release();
+		build();
+		CHECK(value);
+
+		// Now on the text.
+		t.MoveMouse(30, 5);
+		t.Press();
+		build();
+		t.Release();
+		build();
+		CHECK_FALSE(value);
+	}
+
+	TEST_CASE("widgets: dragging a number changes it, Ctrl snaps")
+	{
+		tests_ui_t t;
+		f32 value = 1.0f;
+		ui_signal_t signal = {};
+		auto build = [&]()
+		{
+			t.Begin();
+			signal = UIDragNumber(&t.ui, "x###position_x", &value, 0.1f, 0.5f);
+			t.End();
+		};
+		build();
+		ui_rect_t field = signal.box->rect;
+		CHECK(field.x0 == doctest::Approx(16)); // after the label "x" (8 + 2 * 4)
+		CHECK(field.x1 - field.x0 == doctest::Approx(UI_DRAG_NUMBER_WIDTH));
+
+		t.MoveMouse(field.x0 + 10, field.y0 + 5);
+		t.Press();
+		build();
+		CHECK(signal.b_pressed);
+
+		t.MoveMouse(field.x0 + 23, field.y0 + 5); // 13 pixels: +1.3
+		build();
+		CHECK(signal.b_dragging);
+		CHECK(value == doctest::Approx(2.3f));
+		CHECK(std::string(signal.box->text, signal.box->text_length) == "2.3"); // shown the same frame
+
+		t.input.b_ctrl = true;
+		build();
+		CHECK(value == doctest::Approx(2.5f));
+
+		t.input.b_ctrl = false;
+		t.MoveMouse(field.x0 + 400, field.y0 + 5); // far outside the field: still dragging
+		build();
+		CHECK(value == doctest::Approx(1.0f + 39.0f));
+
+		t.Release();
+		build();
+		CHECK(signal.b_released);
+		CHECK(value == doctest::Approx(40.0f));
+
+		// After the drag, moving the mouse changes nothing.
+		t.MoveMouse(field.x0, field.y0);
+		build();
+		CHECK(value == doctest::Approx(40.0f));
+	}
+
+	TEST_CASE("widgets: a panel floats at its rect, as tall as its contents, and takes the mouse")
+	{
+		tests_ui_t t;
+		ui_box_t *contents = 0;
+		ui_box_t *button = 0;
+		auto build = [&]()
+		{
+			t.Begin();
+			contents = UIPanelBegin(&t.ui, "Inspector", ui_rect_t{ 100, 50, 300, 50 });
+			button = UIButton(&t.ui, "Ok").box;
+			UIPanelEnd(&t.ui);
+			t.End();
+		};
+		build();
+
+		ui_box_t *panel = contents->parent;
+		ui_box_t *bar = panel->first;
+		CHECK(std::string(bar->text, bar->text_length) == "Inspector");
+		CHECK_UI_RECT(bar->rect, 100, 50, 300, 64);                   // title: whole width, one text line
+		f32 contents_height = UI_PANEL_MARGIN + 14 + UI_PANEL_MARGIN; // margin, button, margin
+		CHECK_UI_RECT(panel->rect, 100, 50, 300, 64 + contents_height);
+		CHECK_UI_RECT(button->rect, 100, 64 + UI_PANEL_MARGIN, 100 + 2 * 8 + 8, 64 + UI_PANEL_MARGIN + 14);
+
+		t.MoveMouse(250, 60); // the title bar, not a button
+		build();
+		CHECK(UIWantsMouse(&t.ui));
+		t.MoveMouse(350, 60);
+		build();
+		CHECK_FALSE(UIWantsMouse(&t.ui));
+	}
+
+	TEST_CASE("widgets: rows, columns, spacers and separators")
+	{
+		tests_ui_t t;
+		t.Begin();
+		UIColumnBegin(&t.ui, "column");
+			ui_box_t *row = UIRowBegin(&t.ui, "row");
+				ui_box_t *a = UILabel(&t.ui, "ab").box;  // 2 * 8 + 8 = 24 wide
+				UISpacer(&t.ui, 10);
+				ui_box_t *b = UILabel(&t.ui, "c").box;   // 16 wide
+			UIRowEnd(&t.ui);
+			UISeparator(&t.ui);
+			ui_box_t *c = UILabel(&t.ui, "d").box;
+		UIColumnEnd(&t.ui);
+		t.End();
+
+		CHECK_UI_RECT(a->rect, 0, 0, 24, 14);
+		CHECK_UI_RECT(b->rect, 34, 0, 50, 14);
+		CHECK_UI_RECT(row->rect, 0, 0, 50, 14);
+		CHECK_UI_RECT(c->rect, 0, 21, 16, 35);              // below the 7 pixels of the separator
+		ui_box_t *separator = row->next;
+		CHECK_UI_RECT(separator->first->rect, 0, 17, 50, 18); // the line: as wide as the column, in the middle
+	}
+}
