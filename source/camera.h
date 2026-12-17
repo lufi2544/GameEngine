@@ -55,9 +55,35 @@ CameraPan(camera_t *camera, f32 right, f32 forward);
 global_f vec3_t
 CameraViewDirection(camera_t *camera);
 
+/* A ray: the points origin + t * direction, t >= 0. direction is unit length. */
+struct ray_t
+{
+	vec3_t origin;
+	vec3_t direction;
+};
+
+/** The ray through the centre of pixel (x, y) of a width x height drawing area (origin top left, y down): what the
+ * mouse points at. Orthographic: every ray goes along the view direction, only the start moves with the pixel (it
+ * starts on the plane of the eye, so everything visible is in front of it). */
+global_f ray_t
+CameraScreenRay(camera_t *camera, s32 x, s32 y, u32 width, u32 height);
+
+/** World units covered by one pixel of a drawing area `height` pixels tall (to size things in pixels: gizmo lines). */
+global_f f32
+CameraWorldUnitsPerPixel(camera_t *camera, u32 height);
+
 /** Multiplies the zoom (view_height) by factor: > 1 shows more of the world, < 1 gets closer. Clamped. */
 global_f void
 CameraZoom(camera_t *camera, f32 factor);
+
+#define CAMERA_PAN_SPEED  0.6f // screen heights per second, so panning feels the same at every zoom
+#define CAMERA_ZOOM_SPEED 1.5f // relative zoom change per second (compounded: about x4.5 per second when held)
+#define CAMERA_WHEEL_ZOOM 0.1f // relative zoom change per notch of the mouse wheel
+
+/** The camera controls, the same in the game and the editor (engine thread, reads g_input / g_input_mouse):
+ * WASD / arrows move over the map, Q / E and the mouse wheel zoom out / in. */
+global_f void
+CameraControlUpdate(camera_t *camera, f32 dt);
 
 /** World -> clip space matrix (projection * view) for a screen with this aspect (width / height). */
 global_f void

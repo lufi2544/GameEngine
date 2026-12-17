@@ -19,6 +19,7 @@
 
 #include "application.h"
 #include "scene_file.h"
+#include "editor.h"
 
 /// REFLECTION
 // Runtime side of the reflection system (type_definition, member_definition...), shared with the tool.

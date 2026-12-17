@@ -1,21 +1,21 @@
-/* Functional tests: launch the real game (bin/engine.exe, built by build.bat) with a scene, let it run a few frames
+/* Functional tests: launch the real game (bin/game.exe, built by build.bat) with a scene, let it run a few frames
  * and check what it left behind: exit code and --dump (the live actors and camera, as a scene file).
  * The game window opens minimized, without taking the focus. */
 
 TEST_SUITE_BEGIN("functional");
 
-#define TESTS_ENGINE_EXE        "engine.exe"
+#define TESTS_ENGINE_EXE        "game.exe"
 #define TESTS_ENGINE_TIMEOUT_MS 30000
 #define TESTS_ENGINE_KILLED     -1 // returned when the game did not quit in time
 #define TESTS_FUNCTIONAL_SCENE  "engine_tests_functional_scene.tmp"
 #define TESTS_FUNCTIONAL_DUMP   "engine_tests_functional_dump.tmp"
 #define TESTS_FUNCTIONAL_FRAMES "10"
 
-/** Runs bin/engine.exe with these arguments and waits. Returns its exit code. */
+/** Runs bin/game.exe with these arguments and waits. Returns its exit code. */
 static s32
 TestsRunEngine(const std::string &arguments)
 {
-	REQUIRE_MESSAGE(PlatformFileExists((char*)TESTS_ENGINE_EXE), "bin/engine.exe does not exist: build it with build.bat");
+	REQUIRE_MESSAGE(PlatformFileExists((char*)TESTS_ENGINE_EXE), "bin/game.exe does not exist: build it with build.bat");
 
 	std::string command_line = std::string(TESTS_ENGINE_EXE) + " " + arguments;
 	std::vector<char> command_line_buffer(command_line.begin(), command_line.end());
@@ -109,7 +109,7 @@ TEST_CASE("the default scene starts and is still all there when the game quits")
 	scene_desc_t *dump = TestsScene(1);
 	char error[SERIALIZER_ERROR_MAX];
 	// The default the game uses: an empty command line gives it.
-	char *no_arguments[] = { (char*)"engine.exe" };
+	char *no_arguments[] = { (char*)"game.exe" };
 	REQUIRE(CommandLineInit(1, no_arguments));
 	REQUIRE(SceneFileLoad(TestsSceneArena(), CommandLineGet((char*)"scene"), TestsSceneStrings(), expected, error));
 	b32 b_dump_loaded = SceneFileLoad(TestsSceneArena(), (char*)TESTS_FUNCTIONAL_DUMP, TestsSceneStrings(), dump, error);

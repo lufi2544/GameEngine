@@ -1,0 +1,350 @@
+/* date = December 17th 2026 */
+
+#if WITH_EDITOR
+
+// The editor of this run (EditorInit / EditorRunFrame). The logic itself works on any editor_t (the tests make theirs).
+global editor_t g_editor;
+
+static const gizmo_axis_desc_t k_gizmo_axes[] =
+{
+	{ GizmoAxis_None, ENTITY_ID_NONE,         { 0.0f, 0.0f, 0.0f }, 0,                             0                               },
+	{ GizmoAxis_X,    EDITOR_PICK_ID_GIZMO_X, { 1.0f, 0.0f, 0.0f }, DEBUG_COLOR(220, 50, 50, 255),  DEBUG_COLOR(255, 170, 160, 255) },
+	{ GizmoAxis_Y,    EDITOR_PICK_ID_GIZMO_Y, { 0.0f, 1.0f, 0.0f }, DEBUG_COLOR(60, 200, 60, 255),  DEBUG_COLOR(170, 255, 170, 255) },
+	{ GizmoAxis_Z,    EDITOR_PICK_ID_GIZMO_Z, { 0.0f, 0.0f, 1.0f }, DEBUG_COLOR(60, 110, 240, 255), DEBUG_COLOR(170, 200, 255, 255) },
+};
+static_assert((ArrayCount(k_gizmo_axes)) == GizmoAxis_Num, "One entry per gizmo axis, in enum order");
+
+/** The gizmo axis drawn with this pick id, GizmoAxis_None if it is not a gizmo arrow. */
+internal_f u32
+EditorGizmoAxisFromPickId(u32 pick_id)
+{
+	for(u32 idx = 1;
+		idx < ArrayCount(k_gizmo_axes);
+		++idx)
+	{
+		if(k_gizmo_axes[idx].pick_id == pick_id)
+		{
+			return k_gizmo_axes[idx].axis;
+		}
+	}
+	return GizmoAxis_None;
+}
+
+/** The live actor the renderer knows by entity_id, 0 if none. */
+internal_f actor_t*
+EditorFindActorByEntityId(actor_manager_t *actors, u32 entity_id)
+{
+	u32 count = ActorManagerLiveCount(actors);
+	for(u32 idx = 0;
+		idx < count;
+		++idx)
+	{
+		actor_t *actor = ActorManagerLiveActor(actors, idx);
+		if(ActorEntityId(actor) == entity_id)
+		{
+			return actor;
+		}
+	}
+	return 0;
+}
+
+internal_f void
+EditorSelect(editor_t *editor, actor_t *actor)
+{
+	if(editor->selected == actor)
+	{
+		return;
+	}
+
+	editor->selected = actor;
+	editor->drag_axis = GizmoAxis_None;
+	if(actor)
+	{
+		vec3_t p = actor->transform.position;
+		MAYORANA_LOG("Editor: selected actor %u at (%.3f, %.3f, %.3f)", actor->id, p.x, p.y, p.z);
+	}
+	else
+	{
+		MAYORANA_LOG("Editor: nothing selected");
+	}
+}
+
+/** Tab / Shift+Tab: the next / previous live actor in creation order, wrapping around. */
+internal_f void
+EditorSelectNext(editor_t *editor, actor_manager_t *actors, b32 b_backwards)
+{
+	u32 count = ActorManagerLiveCount(actors);
+	if(count == 0)
+	{
+		return;
+	}
+
+	// Nothing selected: Tab starts at the first actor, Shift+Tab at the last one.
+	u32 next = b_backwards ? (count - 1) : 0;
+	for(u32 idx = 0;
+		idx < count;
+		++idx)
+	{
+		if(ActorManagerLiveActor(actors, idx) == editor->selected)
+		{
+			next = b_backwards ? ((idx + count - 1) % count) : ((idx + 1) % count);
+			break;
+		}
+	}
+	EditorSelect(editor, ActorManagerLiveActor(actors, next));
+}
+
+global_f b32
+EditorAxisParameterUnderRay(ray_t ray, vec3_t origin, vec3_t axis, f32 *out_parameter)
+{
+	/* The closest points of two lines, axis(s) = origin + s * axis and ray(t) = ray.origin + t * ray.direction, both
+	 * unit length: the segment between them is perpendicular to both. Solving that gives
+	 *     s = (b * e - c) / (1 - b * b),  b = axis . dir,  c = axis . w,  e = dir . w,  w = origin - ray.origin.
+	 * 1 - b * b is 0 when the lines are parallel: then every point is as close, no answer. */
+	vec3_t w = Vec3Sub(origin, ray.origin);
+	f32 b = Vec3Dot(axis, ray.direction);
+	f32 c = Vec3Dot(axis, w);
+	f32 e = Vec3Dot(ray.direction, w);
+
+	f32 denominator = 1.0f - b * b;
+	if(denominator < 1e-4f)
+	{
+		return false;
+	}
+
+	*out_parameter = (b * e - c) / denominator;
+	return true;
+}
+
+internal_f f32
+EditorSnap(f32 value)
+{
+	return floorf(value / EDITOR_SNAP + 0.5f) * EDITOR_SNAP;
+}
+
+internal_f f32*
+EditorVec3Component(vec3_t *v, u32 axis)
+{
+	if(axis == GizmoAxis_X)
+	{
+		return &v->x;
+	}
+	if(axis == GizmoAxis_Y)
+	{
+		return &v->y;
+	}
+	return &v->z;
+}
+
+global_f b32
+EditorSave(editor_t *editor, actor_manager_t *actors, camera_t *camera)
+{
+	SCRATCH_ARENA(&g_memory.transient);
+	scene_desc_t *scene = push_struct(temp_arena, scene_desc_t);
+	b32 b_ok = SceneCapture(actors, camera, scene) && SceneFileSave(temp_arena, editor->scene_path, scene);
+	if(b_ok)
+	{
+		MAYORANA_LOG("Editor: saved %s", editor->scene_path);
+	}
+	else
+	{
+		MAYORANA_LOG("Editor: could NOT save %s", editor->scene_path);
+	}
+	return b_ok;
+}
+
+global_f void
+EditorStateInit(editor_t *editor, char *scene_path)
+{
+	editor->scene_path = scene_path;
+	editor->selected = 0;
+	editor->hot_axis = GizmoAxis_None;
+	editor->pending_click_frame = 0;
+	editor->drag_axis = GizmoAxis_None;
+	editor->drag_start_position = { 0.0f, 0.0f, 0.0f };
+	editor->drag_start_parameter = 0.0f;
+}
+
+/** Camera: the same controls as the game. Not while Ctrl is held: Ctrl+S must not pan down. */
+internal_f void
+EditorUpdateCamera(editor_frame_t *frame)
+{
+	if(IsKeyPressed(InputKey_Ctrl))
+	{
+		return;
+	}
+	CameraControlUpdate(frame->camera, frame->dt);
+}
+
+/** Dragging: the actor follows the point of the axis under the mouse, from where the drag started. */
+internal_f void
+EditorUpdateDrag(editor_t *editor, editor_frame_t *frame, ray_t mouse_ray)
+{
+	if(!IsMouseButtonPressed(MouseButton_Left))
+	{
+		vec3_t p = editor->selected->transform.position;
+		MAYORANA_LOG("Editor: moved actor %u to (%.3f, %.3f, %.3f)", editor->selected->id, p.x, p.y, p.z);
+		editor->drag_axis = GizmoAxis_None;
+		return;
+	}
+
+	vec3_t axis = k_gizmo_axes[editor->drag_axis].direction;
+	f32 parameter = 0.0f;
+	if(!EditorAxisParameterUnderRay(mouse_ray, editor->drag_start_position, axis, &parameter))
+	{
+		return;
+	}
+
+	vec3_t offset = axis;
+	Vec3MultiplyF32(&offset, parameter - editor->drag_start_parameter);
+	transform_t transform = editor->selected->transform;
+	Vec3Add(editor->drag_start_position, offset, &transform.position);
+
+	if(IsKeyPressed(InputKey_Ctrl))
+	{
+		f32 *component = EditorVec3Component(&transform.position, editor->drag_axis);
+		*component = EditorSnap(*component);
+	}
+
+	vec3_t current = editor->selected->transform.position;
+	b32 b_moved = (current.x != transform.position.x) || (current.y != transform.position.y) ||
+		(current.z != transform.position.z);
+	if(b_moved)
+	{
+		ActorSetTransform(editor->selected, &transform);
+	}
+}
+
+internal_f void
+EditorDrawGizmo(editor_t *editor, editor_frame_t *frame)
+{
+	f32 length = frame->camera->view_height * EDITOR_GIZMO_LENGTH;
+	f32 thickness = CameraWorldUnitsPerPixel(frame->camera, frame->window_height) * EDITOR_GIZMO_THICKNESS_PIXELS;
+	vec3_t origin = editor->selected->transform.position;
+
+	for(u32 idx = 1;
+		idx < ArrayCount(k_gizmo_axes);
+		++idx)
+	{
+		gizmo_axis_desc_t *axis = (gizmo_axis_desc_t*)&k_gizmo_axes[idx]; // k_ tables are the only const
+		b32 b_hot = (editor->drag_axis == axis->axis) ||
+			((editor->drag_axis == GizmoAxis_None) && (editor->hot_axis == axis->axis));
+		debug_color_t color = b_hot ? axis->hot_color : axis->color;
+		DebugDrawArrow(frame->debug_draw, frame->camera, origin, axis->direction, length, thickness, color, axis->pick_id);
+	}
+}
+
+global_f void
+EditorUpdate(editor_t *editor, editor_frame_t *frame)
+{
+	frame->b_pick_request = false;
+	frame->pick_x = 0;
+	frame->pick_y = 0;
+
+	EditorUpdateCamera(frame);
+
+	b32 b_has_window = (frame->window_width > 0) && (frame->window_height > 0);
+	s32 mouse_x = 0;
+	s32 mouse_y = 0;
+	InputMousePosition(&mouse_x, &mouse_y);
+
+	// What is under the mouse, every frame: hover of the gizmo now, and the answer for a click later.
+	if(b_has_window)
+	{
+		frame->b_pick_request = true;
+		frame->pick_x = mouse_x;
+		frame->pick_y = mouse_y;
+	}
+
+	if(frame->b_pick_answer)
+	{
+		editor->hot_axis = EditorGizmoAxisFromPickId(frame->picked_id);
+
+		// The click's own answer: select what was under the mouse when it was clicked.
+		if(editor->pending_click_frame && (frame->picked_frame >= editor->pending_click_frame))
+		{
+			editor->pending_click_frame = 0;
+			if(EditorGizmoAxisFromPickId(frame->picked_id) == GizmoAxis_None)
+			{
+				EditorSelect(editor, EditorFindActorByEntityId(frame->actors, frame->picked_id));
+			}
+		}
+	}
+
+	ray_t mouse_ray = {};
+	if(b_has_window)
+	{
+		mouse_ray = CameraScreenRay(frame->camera, mouse_x, mouse_y, frame->window_width, frame->window_height);
+	}
+
+	if(editor->selected && (editor->drag_axis != GizmoAxis_None) && b_has_window)
+	{
+		EditorUpdateDrag(editor, frame, mouse_ray);
+	}
+	else if(IsMouseButtonJustPressed(MouseButton_Left) && b_has_window)
+	{
+		// On an arrow of the gizmo (the one lit up): start dragging it. Anywhere else: select on the pick answer.
+		f32 parameter = 0.0f;
+		b32 b_on_arrow = editor->selected && (editor->hot_axis != GizmoAxis_None) &&
+			EditorAxisParameterUnderRay(mouse_ray, editor->selected->transform.position,
+										k_gizmo_axes[editor->hot_axis].direction, &parameter);
+		if(b_on_arrow)
+		{
+			editor->drag_axis = editor->hot_axis;
+			editor->drag_start_position = editor->selected->transform.position;
+			editor->drag_start_parameter = parameter;
+			editor->pending_click_frame = 0;
+		}
+		else
+		{
+			editor->pending_click_frame = frame->frame_number;
+		}
+	}
+
+	if(IsKeyJustPressed(InputKey_Tab) && (editor->drag_axis == GizmoAxis_None))
+	{
+		EditorSelectNext(editor, frame->actors, IsKeyPressed(InputKey_Shift));
+	}
+
+	if(IsKeyPressed(InputKey_Ctrl) && IsKeyJustPressed(InputKey_S))
+	{
+		EditorSave(editor, frame->actors, frame->camera);
+	}
+
+	if(editor->selected && b_has_window)
+	{
+		EditorDrawGizmo(editor, frame);
+	}
+	frame->selected_entity_id = editor->selected ? ActorEntityId(editor->selected) : ENTITY_ID_NONE;
+}
+
+global_f EDITOR_INIT(EditorInit)
+{
+	EditorStateInit(&g_editor, CommandLineGet("scene"));
+	MAYORANA_LOG("Editor: %s", g_editor.scene_path);
+}
+
+global_f EDITOR_RUN_FRAME(EditorRunFrame)
+{
+	editor_t *editor = &g_editor;
+
+	editor_frame_t frame = {};
+	frame.actors = &engine->managers.actor_manager;
+	frame.camera = g_engine_camera;
+	WindowGetClientSize(&engine->main_window, &frame.window_width, &frame.window_height);
+	frame.frame_number = EngineFrameNumber(engine);
+	frame.b_pick_answer = RendererGetPickResult(&frame.picked_id, &frame.picked_frame);
+	frame.debug_draw = EngineDebugDraw(engine);
+	frame.dt = dt;
+
+	EditorUpdate(editor, &frame);
+
+	if(frame.b_pick_request)
+	{
+		EngineRequestPick(engine, frame.pick_x, frame.pick_y);
+	}
+	engine->selected_entity_id = frame.selected_entity_id;
+	return true;
+}
+
+#endif // WITH_EDITOR

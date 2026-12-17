@@ -23,6 +23,7 @@
 #include "component.cpp"
 #include "sprite.cpp"
 #include "scene_file.cpp"
+#include "editor.cpp"
 
 // APPLICATION LAYER
 #include "application.cpp"

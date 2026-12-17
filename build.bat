@@ -1,7 +1,11 @@
-
 @echo off
+setlocal
 
-:: Usage: build.bat [debug|release]   (default: debug)
+:: Usage: build.bat [all|editor|game] [debug|release]   (defaults: all, debug; any order)
+::   editor -> bin/editor.exe (WITH_EDITOR=1): opens the scene in the editor, Play to run the game.
+::   game   -> bin/game.exe   (WITH_EDITOR=0): the game, nothing of the editor compiled in.
+::   all    -> both (what the tests need, and what to build before a commit).
+:: build_editor.bat / build_game.bat call this one: the flags live only here.
 
 :: Set variables
 set THIS_DIR=%~dp0
@@ -12,11 +16,29 @@ set MAIN_FILE=%SRC_DIR%/win32_main.cpp
 set MAYORANA_DIR=%SRC_DIR%/MayoranaFramework/source
 set MAYORANA_REF=%SRC_DIR%/mayorana-reflection/source
 set FLAGS=MAYORANA
-set BINARY_NAME=engine
 set BUILD_DIR=%THIS_DIR%/build
 
-set MODE=%1
-if "%MODE%"=="" set MODE=debug
+set TARGET=all
+set MODE=debug
+:parse_arguments
+if "%~1"=="" goto arguments_done
+if /i "%~1"=="all" (
+	set TARGET=all
+) else if /i "%~1"=="editor" (
+	set TARGET=editor
+) else if /i "%~1"=="game" (
+	set TARGET=game
+) else if /i "%~1"=="debug" (
+	set MODE=debug
+) else if /i "%~1"=="release" (
+	set MODE=release
+) else (
+	echo build.bat: unknown argument "%~1". Usage: build.bat [all^|editor^|game] [debug^|release]
+	exit /b 1
+)
+shift
+goto parse_arguments
+:arguments_done
 
 :: Common flags: C++17, debug info always (also in release, to debug crashes), warning level 4.
 :: /FC full paths in errors (clickable in 4coder), /Oi intrinsics.
@@ -44,14 +66,23 @@ cd %BIN_DIR%
 call %BUILD_DIR%/setup_cl_x64.bat
 
 :: Type metadata for the reflection system, rebuilt every time so it never gets out of sync with the code.
+:: Once for both executables: the same headers.
 call "%THIS_DIR%generate_reflection.bat"
 if errorlevel 1 exit /b 1
 
-echo Building %MODE%...
+if not "%TARGET%"=="game" (
+	call :compile editor 1
+	if errorlevel 1 exit /b 1
+)
+if not "%TARGET%"=="editor" (
+	call :compile game 0
+	if errorlevel 1 exit /b 1
+)
+exit /b 0
 
-:: Compile with MSVC
-:: Using Fe: in stead of OUT, since we are using unity build.
-cl /Fe:%BINARY_NAME% %CFLAGS% -I%SRC_DIR% -I%TESTS_DIR% -I%MAYORANA_DIR% -I%MAYORANA_REF% %MAIN_FILE% -D%FLAGS% /link user32.lib D3D11.lib d3dcompiler.lib winmm.lib /SUBSYSTEM:CONSOLE /nologo
-
-:: print the generated code to a file( we can do this more elegantly with the game files, but is fine ).
-::%BINARY_NAME% > game_generated.h
+:: :compile <executable name> <WITH_EDITOR 0|1>
+:: Each executable has its own .obj and compiler .pdb (/Fo, /Fd) so the two builds never overwrite each other's.
+:compile
+echo Building %1 (%MODE%)...
+cl /Fe:%1 /Fo:%1.obj /Fd:%1_vc.pdb %CFLAGS% -I%SRC_DIR% -I%TESTS_DIR% -I%MAYORANA_DIR% -I%MAYORANA_REF% %MAIN_FILE% -D%FLAGS% -DWITH_EDITOR=%2 /link user32.lib D3D11.lib d3dcompiler.lib winmm.lib /SUBSYSTEM:CONSOLE /nologo
+exit /b %errorlevel%

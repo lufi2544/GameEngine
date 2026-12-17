@@ -25,50 +25,10 @@ ApplicationInit(engine_shared_data_t *engine_data)
 	return true;
 }
 
-#define CAMERA_PAN_SPEED  0.6f // screen heights per second, so panning feels the same at every zoom
-#define CAMERA_ZOOM_SPEED 1.5f // relative zoom change per second (compounded: about x4.5 per second when held)
-
-/** WASD / arrows move the camera over the map, Q / E zoom out / in. */
-internal_f void
-ApplicationUpdateCamera(camera_t *camera, f32 dt)
-{
-	f32 right = 0.0f;
-	f32 forward = 0.0f;
-	
-	if(IsKeyPressed(InputKey_D) || IsKeyPressed(InputKey_Right))
-	{
-		right += 1.0f;
-	}
-	if(IsKeyPressed(InputKey_A) || IsKeyPressed(InputKey_Left))
-	{
-		right -= 1.0f;
-	}
-	if(IsKeyPressed(InputKey_W) || IsKeyPressed(InputKey_Up))
-	{
-		forward += 1.0f;
-	}
-	if(IsKeyPressed(InputKey_S) || IsKeyPressed(InputKey_Down))
-	{
-		forward -= 1.0f;
-	}
-	
-	f32 pan = CAMERA_PAN_SPEED * camera->view_height * dt;
-	CameraPan(camera, right * pan, forward * pan);
-	
-	if(IsKeyPressed(InputKey_Q))
-	{
-		CameraZoom(camera, 1.0f + CAMERA_ZOOM_SPEED * dt);
-	}
-	if(IsKeyPressed(InputKey_E))
-	{
-		CameraZoom(camera, 1.0f / (1.0f + CAMERA_ZOOM_SPEED * dt));
-	}
-}
-
 global_f void
 ApplicationUpdate(engine_shared_data_t *engine_data, f32 dt)
 {
-	ApplicationUpdateCamera(g_engine_camera, dt);
+	CameraControlUpdate(g_engine_camera, dt);
 }
 
 global_f void

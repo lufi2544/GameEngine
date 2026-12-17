@@ -1,0 +1,457 @@
+/* editor.h: the editor logic, with the mouse, the keys and the renderer's pick answers simulated. No GPU: the
+ * test says "the ID buffer answered X for frame N" the way RendererGetPickResult would. The actors have no
+ * components, so moving them sends no render commands. Only in the editor build: engine_tests is built with it. */
+
+#if WITH_EDITOR
+
+TEST_SUITE_BEGIN("editor");
+
+#define TESTS_EDITOR_WIDTH  1280
+#define TESTS_EDITOR_HEIGHT 720
+#define TESTS_EDITOR_SCENE  "engine_tests_editor.tmp"
+
+struct tests_editor_fixture_t
+{
+	arena_t actors_sandbox_before; // ActorManagerInit takes memory from the actors sandbox: given back at the end
+	actor_manager_t actors;
+	camera_t camera;
+	editor_t editor;
+	editor_frame_t frame;
+	u32 frame_number;
+
+	actor_t *first;
+	actor_t *second;
+	actor_t *third;
+
+	// The latest pick answer the "renderer" gives.
+	b32 b_answer;
+	u32 answer_id;
+	u32 answer_frame;
+
+	tests_editor_fixture_t()
+	{
+		TestsInitEngineMemory();
+		actors_sandbox_before = *EngineRequestMemory(enum_memory_sandbox_actors);
+		ActorManagerInit(&actors);
+		first = TestsEditorActor(0.0f, 0.0f, 0.0f);
+		second = TestsEditorActor(3.0f, 0.0f, 1.0f);
+		third = TestsEditorActor(-2.0f, 1.0f, 4.0f);
+
+		CameraIsometricInit(&camera, { 0.0f, 0.0f, 0.0f });
+		EditorStateInit(&editor, (char*)TESTS_EDITOR_SCENE);
+		frame_number = 0;
+		b_answer = false;
+		answer_id = 0;
+		answer_frame = 0;
+
+		InputReleaseAll();
+		InputBeginFrame();
+		SetMousePosition(0, 0);
+	}
+
+	~tests_editor_fixture_t()
+	{
+		InputReleaseAll();
+		InputBeginFrame();
+		DeleteFileA(TESTS_EDITOR_SCENE);
+		*EngineRequestMemory(enum_memory_sandbox_actors) = actors_sandbox_before;
+	}
+
+	actor_t *TestsEditorActor(f32 x, f32 y, f32 z)
+	{
+		transform_t transform = TransformIdentity();
+		transform.position = { x, y, z };
+		actor_t *actor = ActorManagerCreateActor(&actors, &transform, 1);
+		REQUIRE(actor != nullptr);
+		return actor;
+	}
+
+	// The renderer answers: under the pixel requested in frame `asked_in` there was `id`.
+	void Answer(u32 id, u32 asked_in)
+	{
+		b_answer = true;
+		answer_id = id;
+		answer_frame = asked_in;
+	}
+
+	// One editor frame. Input set by the test after BeginFrame and before Update is this frame's input.
+	void BeginFrame()
+	{
+		InputBeginFrame();
+	}
+
+	void Update()
+	{
+		static debug_draw_list_t debug_draw;
+		DebugDrawClear(&debug_draw);
+
+		frame = {};
+		frame.actors = &actors;
+		frame.camera = &camera;
+		frame.window_width = TESTS_EDITOR_WIDTH;
+		frame.window_height = TESTS_EDITOR_HEIGHT;
+		frame.frame_number = ++frame_number;
+		frame.b_pick_answer = b_answer;
+		frame.picked_id = answer_id;
+		frame.picked_frame = answer_frame;
+		frame.debug_draw = &debug_draw;
+		frame.dt = 1.0f / 120.0f;
+		EditorUpdate(&editor, &frame);
+	}
+
+	// A whole frame with no new input.
+	void Step()
+	{
+		BeginFrame();
+		Update();
+	}
+
+	void Click(s32 x, s32 y)
+	{
+		BeginFrame();
+		SetMousePosition(x, y);
+		SetMouseButtonState(MouseButton_Left, true);
+		Update();
+		BeginFrame();
+		SetMouseButtonState(MouseButton_Left, false);
+		Update();
+	}
+
+	// Tab from nothing selected: the first actor.
+	void SelectFirst()
+	{
+		PressKey(InputKey_Tab);
+		REQUIRE(editor.selected == first);
+	}
+
+	void PressKey(u8 key)
+	{
+		BeginFrame();
+		SetKeyState(key, true);
+		Update();
+		BeginFrame();
+		SetKeyState(key, false);
+		Update();
+	}
+};
+
+/////////////
+/// Math
+
+TEST_CASE("the mouse ray of a pixel lands on that pixel")
+{
+	camera_t camera;
+	CameraIsometricInit(&camera, { 2.0f, 0.0f, -1.0f });
+	f32 aspect = (f32)TESTS_EDITOR_WIDTH / (f32)TESTS_EDITOR_HEIGHT;
+	mat4_t view_projection;
+	CameraComputeViewProjection(&camera, aspect, &view_projection);
+
+	s32 pixels[][2] = { { 0, 0 }, { 640, 360 }, { 1279, 719 }, { 100, 600 } };
+	for(u32 idx = 0;
+		idx < (ArrayCount(pixels));
+		++idx)
+	{
+		s32 x = pixels[idx][0];
+		s32 y = pixels[idx][1];
+		ray_t ray = CameraScreenRay(&camera, x, y, TESTS_EDITOR_WIDTH, TESTS_EDITOR_HEIGHT);
+		CHECK_VEC3(ray.direction, CameraViewDirection(&camera).x, CameraViewDirection(&camera).y, CameraViewDirection(&camera).z);
+
+		// Any point along the ray projects to the centre of the pixel.
+		for(f32 t = 0.0f; t < 60.0f; t += 20.0f)
+		{
+			vec3_t p = ray.direction;
+			Vec3MultiplyF32(&p, t);
+			Vec3Add(ray.origin, p, &p);
+			vec3_t ndc = TestsCameraProject(&camera, aspect, p);
+			f32 px = (ndc.x + 1.0f) * 0.5f * TESTS_EDITOR_WIDTH;
+			f32 py = (1.0f - ndc.y) * 0.5f * TESTS_EDITOR_HEIGHT;
+			CHECK(px == doctest::Approx((f32)x + 0.5f).epsilon(1e-3));
+			CHECK(py == doctest::Approx((f32)y + 0.5f).epsilon(1e-3));
+		}
+	}
+}
+
+TEST_CASE("axis under a ray: the point of the axis the ray passes through")
+{
+	camera_t camera;
+	CameraIsometricInit(&camera, { 0.0f, 0.0f, 0.0f });
+	vec3_t view = CameraViewDirection(&camera);
+
+	vec3_t origin = { 1.0f, 0.5f, -2.0f };
+	vec3_t axes[] = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } };
+	for(u32 idx = 0;
+		idx < (ArrayCount(axes));
+		++idx)
+	{
+		// A ray along the view that goes through origin + 2.5 * axis.
+		vec3_t on_axis = axes[idx];
+		Vec3MultiplyF32(&on_axis, 2.5f);
+		Vec3Add(origin, on_axis, &on_axis);
+		vec3_t back = view;
+		Vec3MultiplyF32(&back, -30.0f);
+		ray_t ray;
+		Vec3Add(on_axis, back, &ray.origin);
+		ray.direction = view;
+
+		f32 parameter = 0.0f;
+		REQUIRE(EditorAxisParameterUnderRay(ray, origin, axes[idx], &parameter));
+		CHECK(parameter == doctest::Approx(2.5f).epsilon(1e-4));
+	}
+
+	// An axis pointing at the camera: no answer.
+	ray_t ray = { { 0, 0, 0 }, view };
+	f32 parameter = 123.0f;
+	CHECK_FALSE(EditorAxisParameterUnderRay(ray, origin, view, &parameter));
+	CHECK_EQ(parameter, 123.0f);
+}
+
+/////////////
+/// Selection
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "starts with nothing selected: no outline, no gizmo")
+{
+	Step();
+	CHECK(editor.selected == nullptr);
+	CHECK_EQ(frame.selected_entity_id, (u32)ENTITY_ID_NONE);
+	CHECK_EQ(frame.debug_draw->vertex_count, 0);
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "asks every frame for what is under the mouse")
+{
+	BeginFrame();
+	SetMousePosition(321, 123);
+	Update();
+	CHECK(frame.b_pick_request);
+	CHECK_EQ(frame.pick_x, 321);
+	CHECK_EQ(frame.pick_y, 123);
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "a click selects what was under the mouse when it was clicked")
+{
+	Step();
+
+	// The renderer still shows an answer from before the click (the third actor under the mouse back then).
+	Answer(ActorEntityId(third), frame_number);
+	Click(500, 300);
+	u32 click_frame = frame_number - 1;
+	CHECK(editor.selected == nullptr); // an old answer does not select anything
+
+	// The answer to the click's own request arrives a few frames later.
+	Step();
+	Answer(ActorEntityId(second), click_frame);
+	Step();
+	CHECK(editor.selected == second);
+	CHECK_EQ(frame.selected_entity_id, ActorEntityId(second));
+
+	// A newer answer about something else, with no click: the selection stays.
+	Answer(ActorEntityId(third), frame_number);
+	Step();
+	CHECK(editor.selected == second);
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "a click on nothing deselects")
+{
+	SelectFirst();
+	Click(10, 10);
+	Answer(ENTITY_ID_NONE, frame_number - 1);
+	Step();
+	CHECK(editor.selected == nullptr);
+	CHECK_EQ(frame.selected_entity_id, (u32)ENTITY_ID_NONE);
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "Tab and Shift+Tab go round the actors")
+{
+	Step();
+	REQUIRE(editor.selected == nullptr);
+
+	PressKey(InputKey_Tab);
+	CHECK(editor.selected == first);
+	PressKey(InputKey_Tab);
+	CHECK(editor.selected == second);
+	PressKey(InputKey_Tab);
+	CHECK(editor.selected == third);
+	PressKey(InputKey_Tab);
+	CHECK(editor.selected == first);
+
+	BeginFrame();
+	SetKeyState(InputKey_Shift, true);
+	Update();
+	PressKey(InputKey_Tab);
+	CHECK(editor.selected == third);
+}
+
+/////////////
+/// Gizmo
+
+// Mouse at the pixel where `point` is drawn.
+static void
+TestsEditorPixelOf(camera_t *camera, vec3_t point, s32 *x, s32 *y)
+{
+	f32 aspect = (f32)TESTS_EDITOR_WIDTH / (f32)TESTS_EDITOR_HEIGHT;
+	vec3_t ndc = TestsCameraProject(camera, aspect, point);
+	*x = (s32)((ndc.x + 1.0f) * 0.5f * TESTS_EDITOR_WIDTH);
+	*y = (s32)((1.0f - ndc.y) * 0.5f * TESTS_EDITOR_HEIGHT);
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "the gizmo is drawn with the pick ids of its arrows")
+{
+	SelectFirst();
+	std::vector<u32> ids;
+	for(u32 idx = 0;
+		idx < frame.debug_draw->vertex_count;
+		++idx)
+	{
+		u32 id = frame.debug_draw->vertices[idx].pick_id;
+		if(std::find(ids.begin(), ids.end(), id) == ids.end())
+		{
+			ids.push_back(id);
+		}
+	}
+	CHECK_EQ(ids.size(), 3);
+	CHECK(std::find(ids.begin(), ids.end(), EDITOR_PICK_ID_GIZMO_X) != ids.end());
+	CHECK(std::find(ids.begin(), ids.end(), EDITOR_PICK_ID_GIZMO_Y) != ids.end());
+	CHECK(std::find(ids.begin(), ids.end(), EDITOR_PICK_ID_GIZMO_Z) != ids.end());
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "dragging an arrow moves the actor along that axis only")
+{
+	SelectFirst();
+
+	// The mouse is over the X arrow (the renderer says so), on the point 0.5 along it.
+	s32 x = 0;
+	s32 y = 0;
+	TestsEditorPixelOf(&camera, { 0.5f, 0.0f, 0.0f }, &x, &y);
+	Answer(EDITOR_PICK_ID_GIZMO_X, frame_number);
+	BeginFrame();
+	SetMousePosition(x, y);
+	Update();
+	CHECK_EQ(editor.hot_axis, (u32)GizmoAxis_X);
+
+	BeginFrame();
+	SetMouseButtonState(MouseButton_Left, true);
+	Update();
+	REQUIRE_EQ(editor.drag_axis, (u32)GizmoAxis_X);
+
+	// Drag to where the point 2.0 along X is drawn: the actor moves 1.5 along X (within a pixel).
+	s32 to_x = 0;
+	s32 to_y = 0;
+	TestsEditorPixelOf(&camera, { 2.0f, 0.0f, 0.0f }, &to_x, &to_y);
+	BeginFrame();
+	SetMousePosition(to_x, to_y);
+	Update();
+	f32 pixel = CameraWorldUnitsPerPixel(&camera, TESTS_EDITOR_HEIGHT);
+	CHECK(first->transform.position.x == doctest::Approx(1.5f).epsilon(2.0f * pixel));
+	CHECK_EQ(first->transform.position.y, 0.0f);
+	CHECK_EQ(first->transform.position.z, 0.0f);
+
+	// The mouse also wanders off the axis: only the X part of the movement counts.
+	BeginFrame();
+	SetMousePosition(to_x, to_y - 200);
+	Update();
+	CHECK_EQ(first->transform.position.y, 0.0f);
+	CHECK_EQ(first->transform.position.z, 0.0f);
+
+	// Let go: the drag ends, a click elsewhere later does not move it.
+	BeginFrame();
+	SetMouseButtonState(MouseButton_Left, false);
+	Update();
+	CHECK_EQ(editor.drag_axis, (u32)GizmoAxis_None);
+	f32 released_x = first->transform.position.x;
+	BeginFrame();
+	SetMousePosition(0, 0);
+	Update();
+	CHECK_EQ(first->transform.position.x, released_x);
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "dragging the vertical arrow, with Ctrl: snapped to EDITOR_SNAP")
+{
+	SelectFirst();
+	s32 x = 0;
+	s32 y = 0;
+	TestsEditorPixelOf(&camera, { 0.0f, 0.3f, 0.0f }, &x, &y);
+	Answer(EDITOR_PICK_ID_GIZMO_Y, frame_number);
+	BeginFrame();
+	SetMousePosition(x, y);
+	SetKeyState(InputKey_Ctrl, true);
+	Update();
+	BeginFrame();
+	SetMouseButtonState(MouseButton_Left, true);
+	Update();
+	REQUIRE_EQ(editor.drag_axis, (u32)GizmoAxis_Y);
+
+	TestsEditorPixelOf(&camera, { 0.0f, 1.43f, 0.0f }, &x, &y);
+	BeginFrame();
+	SetMousePosition(x, y);
+	Update();
+	CHECK_EQ(first->transform.position.y, 1.0f); // 1.13 up from 0 -> 1.0 on the 0.5 grid
+	CHECK_EQ(first->transform.position.x, 0.0f);
+	CHECK_EQ(first->transform.position.z, 0.0f);
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "a click on an arrow does not change the selection")
+{
+	SelectFirst();
+	Answer(EDITOR_PICK_ID_GIZMO_Z, frame_number);
+	Step();
+	// Not on the arrow anymore when clicked (hot axis cleared by a newer answer): the click waits for its answer...
+	Answer(ActorEntityId(second), frame_number);
+	Step();
+	Click(400, 400);
+	// ... which says "the Z arrow": that is not an actor, the selection stays.
+	Answer(EDITOR_PICK_ID_GIZMO_Z, frame_number - 1);
+	Step();
+	CHECK(editor.selected == first);
+}
+
+/////////////
+/// Save and window
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "Ctrl+S saves the actors where they are now")
+{
+	Step();
+	transform_t moved = second->transform;
+	moved.position = { 7.5f, 0.0f, -1.0f };
+	ActorSetTransform(second, &moved);
+
+	BeginFrame();
+	SetKeyState(InputKey_Ctrl, true);
+	Update();
+	PressKey(InputKey_S);
+	REQUIRE(PlatformFileExists(TESTS_EDITOR_SCENE));
+
+	string_table_t strings;
+	StringTableInit(&strings);
+	SCRATCH_ARENA(&g_memory.transient);
+	scene_desc_t *scene = push_struct(temp_arena, scene_desc_t);
+	char error[SERIALIZER_ERROR_MAX];
+	REQUIRE(SceneFileLoad(temp_arena, (char*)TESTS_EDITOR_SCENE, &strings, scene, error));
+	REQUIRE_EQ(scene->actor_count, 3);
+	CHECK_VEC3(scene->actors[1].transform.position, 7.5f, 0.0f, -1.0f);
+
+	// Ctrl held: the camera did not pan with the S.
+	CHECK_VEC3(camera.target, 0.0f, 0.0f, 0.0f);
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "minimized window (0 x 0): no picking, no gizmo, no crash")
+{
+	SelectFirst();
+	BeginFrame();
+	SetMouseButtonState(MouseButton_Left, true);
+	frame = {};
+	static debug_draw_list_t debug_draw;
+	DebugDrawClear(&debug_draw);
+	frame.actors = &actors;
+	frame.camera = &camera;
+	frame.window_width = 0;
+	frame.window_height = 0;
+	frame.frame_number = ++frame_number;
+	frame.debug_draw = &debug_draw;
+	EditorUpdate(&editor, &frame);
+	CHECK_FALSE(frame.b_pick_request);
+	CHECK_EQ(debug_draw.vertex_count, 0);
+	CHECK(editor.selected == first);
+}
+
+TEST_SUITE_END();
+
+#endif // WITH_EDITOR

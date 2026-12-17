@@ -17,6 +17,9 @@
  * screenshot / colour picker (sRGB): the shader converts them to the linear values the scene image expects. */
 typedef u32 debug_color_t;
 
+// The same as DebugColor, usable in k_ tables (a constant, no code runs to build it).
+#define DEBUG_COLOR(r, g, b, a) ((u32)(r) | ((u32)(g) << 8) | ((u32)(b) << 16) | ((u32)(a) << 24))
+
 global_f debug_color_t
 DebugColor(u8 r, u8 g, u8 b, u8 a)
 {

@@ -91,6 +91,7 @@ EngineInit(engine_t *engine)
 	engine->screenshot.b_in_flight = 0;
 	engine->screenshot.b_auto_requested = false;
 	engine->selected_entity_id = ENTITY_ID_NONE;
+	EditorInit(engine);
 	engine->view = RenderView_Normal;
 	RenderViewFindByName(CommandLineGet("view"), &engine->view); // the command line only accepts valid names
 
@@ -100,12 +101,6 @@ EngineInit(engine_t *engine)
 		engine->exit_code = EngineExitCode_SceneLoadFailed;
 	}
 	RenderMailBoxReturnReserver(g_engine_reserver);
-}
-
-global_f void
-EngineUpdate(engine_t *engine, f32 dt_seconds)
-{
-	ApplicationUpdate(&engine->shared_data, dt_seconds);
 }
 
 global_f void 
@@ -119,12 +114,6 @@ global_f void
 EngineShutDown(engine_t *engine)
 {
 	
-}
-
-global_f void
-EngineInput()
-{
-	HandleInput();
 }
 
 volatile u32 engine_frame = 0;
@@ -198,6 +187,13 @@ EngineDebugDraw(engine_t *engine)
 {
 	frame_pipeline_t *pipeline = engine->frame_pipeline;
 	return &pipeline->buffers[pipeline->game_index].debug_draw;
+}
+
+global_f u32
+EngineFrameNumber(engine_t *engine)
+{
+	frame_pipeline_t *pipeline = engine->frame_pipeline;
+	return pipeline->buffers[pipeline->game_index].frame_number;
 }
 
 global_f void
@@ -360,17 +356,18 @@ CreateRenderThread(engine_shared_data_t *shared_data, mythread_t *render_thread,
 	start_thread(render_thread, &engine->shared_data.memory->threads, render_thread_name, RenderThreadLoop, 0);
 }
 
-/** One engine frame: input + update, then the frame is handed to the render thread. */
-global_f void
-EngineRunLoop(engine_t *engine, f32 dt_seconds)
-{					
+/** Start of an engine frame: the frame data the render thread is done with is prepared, and this frame's input read.
+ * From here until EngineEndFrame the engine thread owns the mailbox (it can send render commands). */
+internal_f void
+EngineBeginFrame(engine_t *engine)
+{
 	// The engine thread owns the geometry arena, so the reset happens here and never while the
 	// render thread could still read a mesh being imported.
 	MeshImporterTryFreeGeometryMemory(&engine->shared_data);
 	
 	RenderMailBoxAsignReserver(g_engine_reserver);
 	
-	frame_data_t* write = &engine->frame_pipeline->buffers[engine->frame_pipeline->game_index];
+	frame_data_t *write = &engine->frame_pipeline->buffers[engine->frame_pipeline->game_index];
 	write->frame_number = ++engine_frame;
 
 	// The render thread is done with this buffer (SyncWithRenderThread waited for it): start its shapes from zero.
@@ -380,14 +377,57 @@ EngineRunLoop(engine_t *engine, f32 dt_seconds)
 	// The "just pressed / released" events are per frame: cleared before this frame's messages are read.
 	InputBeginFrame();
 	PlatformUpdate();
+}
+
+/** Keys that belong to the engine, the same in the game and the editor. */
+internal_f void
+EngineHotkeys(engine_t *engine)
+{
+	if(IsKeyPressed(InputKey_Escape))
+	{
+		engine->is_running = false;
+	}
+
+	if(IsKeyJustPressed(InputKey_F12))
+	{
+		EngineRequestScreenshotNextName(engine);
+	}
+
+	// F2: next render view (normal -> ids -> normal).
+	if(IsKeyJustPressed(InputKey_F2))
+	{
+		engine->view = (engine->view + 1) % RenderView_Num;
+	}
 	
-	EngineInput();
-	EngineUpdate(engine, dt_seconds);
+	// G: debug grid overlay on / off.
+	if(IsKeyJustPressed(InputKey_G))
+	{
+		engine->b_debug_grid = !engine->b_debug_grid;
+	}
+}
+
+/** Who updates this frame: the editor in the editor build, the game otherwise. */
+internal_f void
+EngineUpdateFrame(engine_t *engine, f32 dt_seconds)
+{
+	if(EditorRunFrame(engine, dt_seconds))
+	{
+		return;
+	}
+	ApplicationUpdate(&engine->shared_data, dt_seconds);
+}
+
+/** End of an engine frame: command line automation, this frame's state copied for the render thread, and the
+ * frame handed over. */
+internal_f void
+EngineEndFrame(engine_t *engine)
+{
 	EngineUpdateAutoScreenshot(engine);
 	EngineUpdateAutoQuit(engine);
 
 	// The render thread draws this frame later, while we already update the next one: it gets its own
 	// copy of the camera, so a camera moved during the next update never shows up half way in this frame.
+	frame_data_t *write = &engine->frame_pipeline->buffers[engine->frame_pipeline->game_index];
 	write->camera = *g_engine_camera;
 	write->b_debug_grid = engine->b_debug_grid;
 	write->view = engine->view;
@@ -395,6 +435,16 @@ EngineRunLoop(engine_t *engine, f32 dt_seconds)
 
 	RenderMailBoxReturnReserver(g_engine_reserver);
 	SyncWithRenderThread(engine->frame_pipeline);
+}
+
+/** One engine frame. */
+global_f void
+EngineRunLoop(engine_t *engine, f32 dt_seconds)
+{
+	EngineBeginFrame(engine);
+	EngineHotkeys(engine);
+	EngineUpdateFrame(engine, dt_seconds);
+	EngineEndFrame(engine);
 }
 
 

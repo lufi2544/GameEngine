@@ -6,7 +6,8 @@ setlocal EnableDelayedExpansion
 ::   run_tests.bat                 quick check: every suite except the slow tests, plus boot
 ::   run_tests.bat data            one category (or several: run_tests.bat data threading)
 ::   run_tests.bat serializer      one suite (any name that is not a category is taken as a suite)
-::   run_tests.bat boot            only launches the game: it has to render 30 frames, save a screenshot and exit with 0
+::   run_tests.bat boot            only launches bin/game.exe and bin/editor.exe: each has to render 30 frames, save a
+::                                 screenshot and exit with 0
 ::   run_tests.bat slow            only the slow tests (name ending in "(slow)")
 ::   run_tests.bat all             everything: every suite, the slow tests and boot
 ::   run_tests.bat data -s         options starting with - go to doctest as they are
@@ -17,7 +18,9 @@ setlocal EnableDelayedExpansion
 set CATEGORY_core=smoke,memory,math,string_table,platform,window,input,camera,debug_draw,picking,image_writer,command_line
 set CATEGORY_threading=mailbox,actors
 set CATEGORY_data=text,reflection,serializer,scene_file
-:: functional: launches the real game (bin/engine.exe, build.bat) with scenes and checks exit code and --dump.
+:: editor: the editor logic, with simulated mouse, keys and pick answers (engine_tests is built with the editor).
+set CATEGORY_editor=editor
+:: functional: launches the real game (bin/game.exe, build.bat) with scenes and checks exit code and --dump.
 set CATEGORY_functional=functional
 set BOOT_IN_functional=1
 :: render: scenes rendered with WARP and compared with golden images (tests/data/render/), plus boot.
@@ -111,18 +114,27 @@ exit /b %TESTS_RESULT%
 :: Launches the game like a player would and checks it renders and quits cleanly. A crash gives a non zero exit code;
 :: a hang is killed after 30 seconds.
 :boot
-set BOOT_SHOT=%~dp0bin\run_tests_boot.png
+call :boot_one game
+if errorlevel 1 exit /b 1
+call :boot_one editor
+if errorlevel 1 exit /b 1
+exit /b 0
+
+:: :boot_one <game|editor>: bin/<name>.exe with the start scene.
+:boot_one
+set BOOT_EXE=%1.exe
+set BOOT_SHOT=%~dp0bin\run_tests_boot_%1.png
 if exist "%BOOT_SHOT%" del "%BOOT_SHOT%"
-powershell -NoProfile -Command "$p = Start-Process -FilePath '.\engine.exe' -ArgumentList '--screenshot','\"%BOOT_SHOT%\"','--frames','30' -PassThru -WindowStyle Minimized; if(-not $p.WaitForExit(30000)) { $p.Kill(); exit 2 }; exit $p.ExitCode"
+powershell -NoProfile -Command "$p = Start-Process -FilePath '.\%BOOT_EXE%' -ArgumentList '--screenshot','\"%BOOT_SHOT%\"','--frames','30' -PassThru -WindowStyle Minimized; if(-not $p.WaitForExit(30000)) { $p.Kill(); exit 2 }; exit $p.ExitCode"
 set BOOT_RESULT=%ERRORLEVEL%
 if not "%BOOT_RESULT%"=="0" (
-	echo [boot] FAILED: engine.exe exit code %BOOT_RESULT% ^(2 = did not quit in 30 s^)
+	echo [boot] FAILED: %BOOT_EXE% exit code %BOOT_RESULT% ^(2 = did not quit in 30 s^)
 	exit /b 1
 )
 if not exist "%BOOT_SHOT%" (
-	echo [boot] FAILED: engine.exe quit without writing the screenshot
+	echo [boot] FAILED: %BOOT_EXE% quit without writing the screenshot
 	exit /b 1
 )
 del "%BOOT_SHOT%"
-echo [boot] OK: the game rendered 30 frames, saved a screenshot and quit
+echo [boot] OK: %BOOT_EXE% rendered 30 frames, saved a screenshot and quit
 exit /b 0

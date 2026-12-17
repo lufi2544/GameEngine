@@ -69,6 +69,10 @@ struct engine_t
 global_f debug_draw_list_t*
 EngineDebugDraw(engine_t *engine);
 
+/** Engine thread: frame_data_t::frame_number of the frame being built (1 for the first one). */
+global_f u32
+EngineFrameNumber(engine_t *engine);
+
 /** Engine thread, during input / update: asks which entity is drawn at pixel (x, y) of the drawing area in this
  * frame (the last call of the frame wins). The answer arrives 1-3 frames later: RendererGetPickResult. */
 global_f void

@@ -19,6 +19,39 @@ CameraViewDirection(camera_t *camera)
 	return result;
 }
 
+global_f ray_t
+CameraScreenRay(camera_t *camera, s32 x, s32 y, u32 width, u32 height)
+{
+	// The same camera axes Mat4LookAtLH builds: forward, screen right, screen up.
+	vec3_t forward = CameraViewDirection(camera);
+	vec3_t right = Vec3Normalize(Vec3Cross(camera->up, forward));
+	vec3_t up = Vec3Cross(forward, right);
+
+	// Pixel centre -> -1..1 on both axes (y flipped: pixels go down, the screen up axis goes up).
+	f32 ndc_x = (((f32)x + 0.5f) / (f32)width) * 2.0f - 1.0f;
+	f32 ndc_y = 1.0f - (((f32)y + 0.5f) / (f32)height) * 2.0f;
+
+	// Half of the visible area in world units: view_height tall, as wide as the window shape says.
+	f32 half_height = camera->view_height * 0.5f;
+	f32 half_width = half_height * (f32)width / (f32)height;
+
+	Vec3MultiplyF32(&right, ndc_x * half_width);
+	Vec3MultiplyF32(&up, ndc_y * half_height);
+
+	ray_t result;
+	result.origin = camera->position;
+	Vec3Add(result.origin, right, &result.origin);
+	Vec3Add(result.origin, up, &result.origin);
+	result.direction = forward;
+	return result;
+}
+
+global_f f32
+CameraWorldUnitsPerPixel(camera_t *camera, u32 height)
+{
+	return camera->view_height / (f32)height;
+}
+
 global_f void
 CameraUpdate(camera_t *camera)
 {
@@ -129,4 +162,56 @@ CameraComputeViewProjection(camera_t *camera, f32 aspect, mat4_t *out)
 
 	// Column major: projection * view (the view is applied first).
 	Mat4Mul(out, &projection, &view);
+}
+
+global_f void
+CameraControlUpdate(camera_t *camera, f32 dt)
+{
+	f32 right = 0.0f;
+	f32 forward = 0.0f;
+	
+	if(IsKeyPressed(InputKey_D) || IsKeyPressed(InputKey_Right))
+	{
+		right += 1.0f;
+	}
+	if(IsKeyPressed(InputKey_A) || IsKeyPressed(InputKey_Left))
+	{
+		right -= 1.0f;
+	}
+	if(IsKeyPressed(InputKey_W) || IsKeyPressed(InputKey_Up))
+	{
+		forward += 1.0f;
+	}
+	if(IsKeyPressed(InputKey_S) || IsKeyPressed(InputKey_Down))
+	{
+		forward -= 1.0f;
+	}
+	
+	f32 pan = CAMERA_PAN_SPEED * camera->view_height * dt;
+	CameraPan(camera, right * pan, forward * pan);
+	
+	if(IsKeyPressed(InputKey_Q))
+	{
+		CameraZoom(camera, 1.0f + CAMERA_ZOOM_SPEED * dt);
+	}
+	if(IsKeyPressed(InputKey_E))
+	{
+		CameraZoom(camera, 1.0f / (1.0f + CAMERA_ZOOM_SPEED * dt));
+	}
+
+	f32 wheel = InputMouseWheel();
+	if(wheel != 0.0f)
+	{
+		// Wheel away from the user = closer. Clamped so a fast flick does not flip or jump the zoom.
+		f32 factor = 1.0f - CAMERA_WHEEL_ZOOM * wheel;
+		if(factor < 0.5f)
+		{
+			factor = 0.5f;
+		}
+		if(factor > 1.5f)
+		{
+			factor = 1.5f;
+		}
+		CameraZoom(camera, factor);
+	}
 }

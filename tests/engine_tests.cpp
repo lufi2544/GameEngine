@@ -70,6 +70,7 @@ TestsInitPlatform()
 #include "test_camera.cpp"
 #include "test_debug_draw.cpp"
 #include "test_picking.cpp"
+#include "test_editor.cpp"
 #include "test_reflection.cpp"
 #include "test_text.cpp"
 #include "test_command_line.cpp"

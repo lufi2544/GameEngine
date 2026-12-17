@@ -1,4 +1,4 @@
-/* Render tests: the real game (bin/engine.exe) renders a scene with WARP (D3D11 in software: the same image on every
+/* Render tests: the real game (bin/game.exe) renders a scene with WARP (D3D11 in software: the same image on every
  * PC) at a fixed size, and the image is compared with a golden image approved by a person.
  *
  *   scenes:  tests/data/render/scenes/<name>.scene

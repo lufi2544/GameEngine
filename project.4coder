@@ -31,6 +31,7 @@ load_paths = {
 };
 
 command_list = {
+	// Windows: build.bat builds both executables (bin/editor.exe and bin/game.exe); build_editor / build_game only one.
 	{
 		.name = "build",
 		.out = "*compilation*",
@@ -41,15 +42,61 @@ command_list = {
 			{ "build.bat", .os = "win" },
 		},
 	},
-	
+
 	{
-		.name = "run",
+		.name = "build_editor",
 		.out = "*compilation*",
 		.footer_panel = true,
 		.save_dirty_files = true,
 		.cursor_at_end = false,
 		.cmd = {
-			{ "run.bat", .os = "win" },
+			{ "build_editor.bat", .os = "win" },
+		},
+	},
+
+	{
+		.name = "build_game",
+		.out = "*compilation*",
+		.footer_panel = true,
+		.save_dirty_files = true,
+		.cursor_at_end = false,
+		.cmd = {
+			{ "build_game.bat", .os = "win" },
+		},
+	},
+
+	{
+		.name = "run_editor",
+		.out = "*compilation*",
+		.footer_panel = true,
+		.save_dirty_files = true,
+		.cursor_at_end = false,
+		.cmd = {
+			{ "run_editor.bat", .os = "win" },
+		},
+	},
+
+	{
+		.name = "run_game",
+		.out = "*compilation*",
+		.footer_panel = true,
+		.save_dirty_files = true,
+		.cursor_at_end = false,
+		.cmd = {
+			{ "run_game.bat", .os = "win" },
+		},
+	},
+
+	// Builds the tests and runs the quick check (every suite except the slow ones, plus boot: build.bat first).
+	// build_tests.bat goes in its own cmd: it leaves the folder in bin/.
+	{
+		.name = "tests",
+		.out = "*compilation*",
+		.footer_panel = true,
+		.save_dirty_files = true,
+		.cursor_at_end = false,
+		.cmd = {
+			{ "cmd /c .\\build_tests.bat && .\\run_tests.bat", .os = "win" },
 		},
 	},
 
@@ -96,21 +143,11 @@ command_list = {
 			{ "bash run_linux.sh", .os = "linux" },
 		},
 	},
-
-
-
-	{
-		.name = "clean",
-		.out = "*compilation*",
-		.footer_panel = true,
-		.save_dirty_files = true,
-		.cursor_at_end = false,
-		.cmd = {
-			{ "clean.bat", .os = "win" },
-		},
-	},
 };
 
-fkey_command[3] = "clean";
 fkey_command[4] = "build";
-fkey_command[5] = "run";
+fkey_command[5] = "run_editor";
+fkey_command[6] = "run_game";
+fkey_command[7] = "build_editor";
+fkey_command[8] = "build_game";
+fkey_command[9] = "tests";

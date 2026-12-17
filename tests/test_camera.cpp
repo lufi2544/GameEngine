@@ -299,4 +299,65 @@ TEST_CASE("billboard: the width keeps the texels square on screen")
 	CHECK(width < height * 0.5f);
 }
 
+/////////////
+/// Controls (CameraControlUpdate: keys and wheel, the same in the game and the editor)
+
+TEST_CASE("controls: W pans forward, D right, at CAMERA_PAN_SPEED screen heights per second")
+{
+	InputReleaseAll();
+	InputBeginFrame();
+	camera_t camera = {};
+	CameraIsometricInit(&camera, { 0.0f, 0.0f, 0.0f });
+	camera_t expected = camera;
+
+	SetKeyState(InputKey_W, true);
+	SetKeyState(InputKey_D, true);
+	CameraControlUpdate(&camera, 0.5f);
+	f32 pan = CAMERA_PAN_SPEED * expected.view_height * 0.5f;
+	CameraPan(&expected, pan, pan);
+	CHECK_VEC3(camera.target, expected.target.x, expected.target.y, expected.target.z);
+	CHECK_EQ(camera.view_height, expected.view_height);
+
+	// Nothing pressed: nothing moves.
+	InputReleaseAll();
+	InputBeginFrame();
+	vec3_t before = camera.target;
+	CameraControlUpdate(&camera, 0.5f);
+	CHECK_VEC3(camera.target, before.x, before.y, before.z);
+}
+
+TEST_CASE("controls: Q zooms out, E in, the wheel away from the user zooms in")
+{
+	InputReleaseAll();
+	InputBeginFrame();
+	camera_t camera = {};
+	CameraIsometricInit(&camera, { 0.0f, 0.0f, 0.0f });
+	f32 start = camera.view_height;
+
+	SetKeyState(InputKey_Q, true);
+	CameraControlUpdate(&camera, 0.1f);
+	CHECK(camera.view_height > start);
+	SetKeyState(InputKey_Q, false);
+
+	f32 zoomed_out = camera.view_height;
+	SetKeyState(InputKey_E, true);
+	CameraControlUpdate(&camera, 0.1f);
+	CHECK(camera.view_height < zoomed_out);
+	SetKeyState(InputKey_E, false);
+
+	InputBeginFrame();
+	f32 before_wheel = camera.view_height;
+	AddMouseWheel(1.0f);
+	CameraControlUpdate(&camera, 0.1f);
+	CHECK(camera.view_height == doctest::Approx(before_wheel * (1.0f - CAMERA_WHEEL_ZOOM)));
+
+	// The wheel is per frame: the next frame does not zoom again.
+	InputBeginFrame();
+	f32 after_wheel = camera.view_height;
+	CameraControlUpdate(&camera, 0.1f);
+	CHECK_EQ(camera.view_height, after_wheel);
+	InputReleaseAll();
+	InputBeginFrame();
+}
+
 TEST_SUITE_END();

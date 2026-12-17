@@ -1,0 +1,133 @@
+/* date = December 17th 2026 */
+
+/* Editor: only in the editor build (WITH_EDITOR 1, bin/editor.exe). It opens the --scene file and
+ *   - left click on something: selects its actor (orange outline); click on nothing: deselects. Tab / Shift+Tab: next /
+ *     previous actor. Nothing is selected until then;
+ *   - the gizmo of the selected actor: 3 arrows (X red, Y green, Z blue). Dragging one moves the actor along that axis
+ *     only; with Ctrl held the position snaps to EDITOR_SNAP;
+ *   - Ctrl+S: saves the scene to the --scene file;
+ *   - camera: WASD / arrows pan, Q / E and the mouse wheel zoom.
+ *
+ * What is under the mouse comes from the renderer's ID buffer (picking, see renderer.md): the editor asks for the
+ * pixel under the mouse every frame and the answer arrives a few frames later. A click waits for the answer to the
+ * request made in its own frame, so it selects what was under the mouse when it was clicked.
+ *
+ * EditorUpdate is the logic, with everything it reads and decides in an editor_frame_t (the tests fill one by hand);
+ * EditorRunFrame fills it from the engine and applies what it decided. */
+
+#ifndef WITH_EDITOR
+#error "WITH_EDITOR must be 0 or 1: build.bat defines it (editor build / game build)"
+#endif
+
+/* The API the engine calls, the same in both builds (Handmade style): each signature is written once, in a macro,
+ * and gives the real function, the stub for the game build and the pointer type (for when the editor lives in a DLL).
+ * The engine calls these without any #if: in the game build they are the empty stubs and the compiler drops them. */
+
+// Reads the command line (--scene) and starts the editor.
+#define EDITOR_INIT(name) void name(engine_t *engine)
+// One editor frame. True: the editor ran this frame (the engine does not run the game's update).
+#define EDITOR_RUN_FRAME(name) b32 name(engine_t *engine, f32 dt)
+
+typedef EDITOR_INIT(editor_init_t);
+typedef EDITOR_RUN_FRAME(editor_run_frame_t);
+
+#if WITH_EDITOR
+
+global_f EDITOR_INIT(EditorInit);
+global_f EDITOR_RUN_FRAME(EditorRunFrame);
+
+enum enum_gizmo_axis
+{
+	GizmoAxis_None,
+	GizmoAxis_X,
+	GizmoAxis_Y,
+	GizmoAxis_Z,
+
+	GizmoAxis_Num
+};
+
+// Pick ids of the gizmo arrows in the ID buffer: far above any entity id (actor id + 1).
+#define EDITOR_PICK_ID_GIZMO_X 0xFFFFFF01u
+#define EDITOR_PICK_ID_GIZMO_Y 0xFFFFFF02u
+#define EDITOR_PICK_ID_GIZMO_Z 0xFFFFFF03u
+
+struct gizmo_axis_desc_t
+{
+	u32 axis;            // enum_gizmo_axis
+	u32 pick_id;         // ENTITY_ID_NONE for GizmoAxis_None
+	vec3_t direction;
+	debug_color_t color;
+	debug_color_t hot_color; // under the mouse or being dragged
+};
+
+#define EDITOR_GIZMO_LENGTH           0.12f // fraction of the screen height: the gizmo looks the same at every zoom
+#define EDITOR_GIZMO_THICKNESS_PIXELS 4.0f
+#define EDITOR_SNAP                   0.5f  // world units, with Ctrl while dragging
+
+/* One editor frame: what it reads (in) and what it decides (out). */
+struct editor_frame_t
+{
+	// In.
+	actor_manager_t *actors;
+	camera_t *camera;
+	u32 window_width;      // drawing area in pixels; 0 x 0 when minimized (the mouse is then ignored)
+	u32 window_height;
+	u32 frame_number;      // frame_data_t::frame_number of the frame being built
+	b32 b_pick_answer;     // the renderer has answered some request (RendererGetPickResult)
+	u32 picked_id;         // the latest answer: what was under the requested pixel
+	u32 picked_frame;      // ... in the request of this frame
+	debug_draw_list_t *debug_draw;
+	f32 dt;
+
+	// Out.
+	b32 b_pick_request;    // ask for the entity under (pick_x, pick_y) this frame
+	s32 pick_x;
+	s32 pick_y;
+	u32 selected_entity_id; // to outline, ENTITY_ID_NONE if nothing
+};
+
+struct editor_t
+{
+	char *scene_path;          // where Ctrl+S saves (the --scene file)
+
+	actor_t *selected;         // 0 = nothing
+	u32 hot_axis;              // gizmo arrow under the mouse (latest pick answer), enum_gizmo_axis
+	u32 pending_click_frame;   // a left click waiting for the answer of its own frame's pick, 0 = none
+
+	// Dragging a gizmo arrow.
+	u32 drag_axis;             // GizmoAxis_None when not dragging
+	vec3_t drag_start_position;
+	f32 drag_start_parameter;  // where the mouse ray met the axis when the drag started
+};
+
+/** A fresh editor: nothing selected, nothing being dragged. */
+global_f void
+EditorStateInit(editor_t *editor, char *scene_path);
+
+/** One frame of editor logic (input from g_input / g_input_mouse). Engine thread, while it owns the mailbox:
+ * moving actors sends render commands. */
+global_f void
+EditorUpdate(editor_t *editor, editor_frame_t *frame);
+
+/** Where the ray passes closest to the line origin + s * axis (axis unit length): returns s. False if the ray runs
+ * parallel to the axis (an axis pointing at the camera cannot be dragged along). */
+global_f b32
+EditorAxisParameterUnderRay(ray_t ray, vec3_t origin, vec3_t axis, f32 *out_parameter);
+
+/** Ctrl+S: the live actors and the camera saved to editor->scene_path. */
+global_f b32
+EditorSave(editor_t *editor, actor_manager_t *actors, camera_t *camera);
+
+#else
+
+// Game build: no editor. The stubs do nothing and the game runs every frame.
+global_f EDITOR_INIT(EditorInit)
+{
+}
+
+global_f EDITOR_RUN_FRAME(EditorRunFrame)
+{
+	return false;
+}
+
+#endif // WITH_EDITOR

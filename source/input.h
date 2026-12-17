@@ -303,29 +303,3 @@ InputReleaseAll()
 		SetMouseButtonState((u8)idx, false);
 	}
 }
-
-internal_f void
-HandleInput()
-{
-	if(IsKeyPressed(InputKey_Escape))
-	{
-		g_engine->is_running = false;
-	}
-
-	if(IsKeyJustPressed(InputKey_F12))
-	{
-		EngineRequestScreenshotNextName(g_engine);
-	}
-
-	// F2: next render view (normal -> ids -> normal).
-	if(IsKeyJustPressed(InputKey_F2))
-	{
-		g_engine->view = (g_engine->view + 1) % RenderView_Num;
-	}
-	
-	// G: debug grid overlay on / off.
-	if(IsKeyJustPressed(InputKey_G))
-	{
-		g_engine->b_debug_grid = !g_engine->b_debug_grid;
-	}
-}
