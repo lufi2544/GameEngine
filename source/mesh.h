@@ -79,3 +79,6 @@ MeshComponentInit(void *component)
 
 callback_f void
 mesh_component_t_OnAttached(actor_t *actor, void* data);
+
+callback_f void
+mesh_component_t_OnTransform(actor_t *actor, void* data);

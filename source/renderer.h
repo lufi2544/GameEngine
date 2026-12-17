@@ -21,6 +21,10 @@ enum enum_renderer_flags : u32
 struct mesh_component_t;
 struct mesh_importer_data_t;
 
+/* Entity ids: how the renderer knows who each thing it draws belongs to (actors today, ActorEntityId). They are what
+ * the ID buffer stores per pixel for picking, so 0 has to mean "nothing here". */
+#define ENTITY_ID_NONE 0
+
 /** Callback signature so we know when the scene proxy on the Renderer memory has been created and the mesh is ready to be rendered. */
 typedef void (*scene_proxy_set_t)(void*);
 
@@ -41,7 +45,13 @@ global_f void
 RendererUpdate(engine_shared_data_t *engine_data);
 
 global_f void
-RendererComputeImportedMesh(mesh_importer_data_t *importer_data, mesh_component_t *_mesh_component, transform_t *transform, const char* _texture_name, scene_proxy_set_t set_callback);
+RendererComputeImportedMesh(mesh_importer_data_t *importer_data, mesh_component_t *_mesh_component, transform_t *transform, const char* _texture_name, u32 entity_id, scene_proxy_set_t set_callback);
+
+/** Engine thread, while it owns the mailbox: the mesh's proxy moves to transform. The render thread reads
+ * component->scene_proxy itself (it is the one that sets it): the import was queued before, so by then the proxy
+ * exists, or never will (out of proxies, already logged) and the command does nothing. */
+global_f void
+RendererSetMeshTransform(mesh_component_t *component, transform_t *transform);
 
 global_f scene_proxy_t*
 RendererCreateSceneProxy();
@@ -51,7 +61,12 @@ struct sprite_component_t;
 /** Engine thread, while it owns the mailbox (init/update): the renderer creates the sprite's proxy at feet, loads its
  * texture (once per texture: they are cached) and then sets component->proxy. */
 global_f void
-RendererCreateSprite(sprite_component_t *component, vec3_t feet);
+RendererCreateSprite(sprite_component_t *component, vec3_t feet, u32 entity_id);
+
+/** Engine thread, while it owns the mailbox: the sprite's proxy moves to feet. Same rules as RendererSetMeshTransform
+ * (component->proxy is read on the render thread; 0 = never got a proxy, nothing to move). */
+global_f void
+RendererSetSpriteFeet(sprite_component_t *component, vec3_t feet);
 
 /** CPU copy of an image: RGBA, 8 bits per channel, rows from top to bottom with no padding between them.
  * The bytes are sRGB encoded, the same values an image file (PNG) stores. */

@@ -37,7 +37,10 @@ until we have no more messages in the message queue.
 				ProcessWindowsInputKey(wParam, false);
 				break;
 			}
-			default:;
+			default:
+			{
+				ProcessWindowsMouse(&msg);
+			}
 		}
 		
 		// Calling the window proc in the window this message was pulled from.

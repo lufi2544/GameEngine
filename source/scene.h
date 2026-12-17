@@ -12,6 +12,7 @@ struct sprite_proxy_t
 	vec3_t feet;      // the actor's position: the bottom centre of the billboard
 	f32 height;       // world units
 	u32 texture;      // index into renderer_t::sprite_textures
+	u32 entity_id;    // who this sprite belongs to (ActorEntityId), ENTITY_ID_NONE if nobody
 };
 
 struct scene_t

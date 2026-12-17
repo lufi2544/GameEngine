@@ -352,7 +352,9 @@ EngineRunLoop(engine_t *engine, f32 dt_seconds)
 	
 	frame_data_t* write = &engine->frame_pipeline->buffers[engine->frame_pipeline->game_index];
 	write->frame_number = ++engine_frame;
-	
+
+	// The "just pressed / released" events are per frame: cleared before this frame's messages are read.
+	InputBeginFrame();
 	PlatformUpdate();
 	
 	EngineInput();

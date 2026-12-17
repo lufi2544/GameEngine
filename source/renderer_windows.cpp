@@ -549,7 +549,7 @@ RendererFindSpriteTexture(renderer_t *renderer, string_t *name)
 }
 
 global_f void
-RendererCreateSprite(sprite_component_t *component, vec3_t feet)
+RendererCreateSprite(sprite_component_t *component, vec3_t feet, u32 entity_id)
 {
 	struct create_sprite_t
 	{
@@ -557,6 +557,7 @@ RendererCreateSprite(sprite_component_t *component, vec3_t feet)
 		string_t *texture_name; // string table: stays alive and unchanged, safe to read from the render thread
 		f32 height;
 		vec3_t feet;
+		u32 entity_id;
 	};
 
 	command_t command = [](void *data)
@@ -579,6 +580,7 @@ RendererCreateSprite(sprite_component_t *component, vec3_t feet)
 		proxy->feet = args->feet;
 		proxy->height = args->height;
 		proxy->texture = (u32)texture;
+		proxy->entity_id = args->entity_id;
 
 		args->component->proxy = proxy;
 	};
@@ -589,6 +591,7 @@ RendererCreateSprite(sprite_component_t *component, vec3_t feet)
 		args->texture_name = component->texture_name;
 		args->height = component->height;
 		args->feet = feet;
+		args->entity_id = entity_id;
 
 		render_command_t render_command;
 		render_command.command = command;
@@ -928,6 +931,7 @@ RendererCreateSceneProxy()
 	// leak in (a garbage render_flags used to switch on the wireframe overlay on random meshes).
 	scene_proxy->transform = TransformIdentity();
 	scene_proxy->render_flags = 0;
+	scene_proxy->entity_id = ENTITY_ID_NONE;
 	return scene_proxy;
 }
 
@@ -1212,7 +1216,7 @@ RendererCreateMeshFromasset(renderer_t *r, mesh_importer_data_t *importer_data, 
 }
 
 global_f void
-RendererComputeImportedMesh(mesh_importer_data_t *importer_data, mesh_component_t *_mesh_component, transform_t *transform, const char* _texture_name, scene_proxy_set_t set_callback)
+RendererComputeImportedMesh(mesh_importer_data_t *importer_data, mesh_component_t *_mesh_component, transform_t *transform, const char* _texture_name, u32 entity_id, scene_proxy_set_t set_callback)
 {
 	renderer_t *renderer = &g_renderer;
 				
@@ -1222,6 +1226,7 @@ RendererComputeImportedMesh(mesh_importer_data_t *importer_data, mesh_component_
 		mesh_importer_data_t *importer_data;
 		string_t texture_name;
 		transform_t transform;
+		u32 entity_id;
 		scene_proxy_set_t set_callback;
 	};
 	
@@ -1240,6 +1245,7 @@ RendererComputeImportedMesh(mesh_importer_data_t *importer_data, mesh_component_
 		}
 		
 		gpu_mesh.scene_proxy->transform = args->transform;
+		gpu_mesh.scene_proxy->entity_id = args->entity_id;
 		LIST_ADD(g_renderer.memory, g_renderer.gpu_meshes, gpu_mesh, gpu_mesh_t);	
 			
 		args->mesh_component->scene_proxy = gpu_mesh.scene_proxy;
@@ -1261,6 +1267,7 @@ RendererComputeImportedMesh(mesh_importer_data_t *importer_data, mesh_component_
 		args->texture_name = texture_name;
 		args->set_callback = set_callback;
 		args->transform = *transform;
+		args->entity_id = entity_id;
 		
 		args->importer_data = (mesh_importer_data_t*)push_size(buffer_arena, sizeof(mesh_importer_data_t));
 		bytes_copy(args->importer_data, importer_data, sizeof(mesh_importer_data_t));

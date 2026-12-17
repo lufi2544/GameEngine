@@ -11,5 +11,12 @@ sprite_component_t_OnAttached(actor_t *actor, void *component)
 	}
 
 	// The actor's position is the sprite's feet.
-	RendererCreateSprite(sprite, actor->transform.position);
+	RendererCreateSprite(sprite, actor->transform.position, ActorEntityId(actor));
+}
+
+callback_f void
+sprite_component_t_OnTransform(actor_t *actor, void *component)
+{
+	// Only the position: a billboard always faces the camera and its size is its height (actor scale is ignored).
+	RendererSetSpriteFeet((sprite_component_t*)component, actor->transform.position);
 }

@@ -24,6 +24,12 @@ mesh_component_t_OnAttached(actor_t *actor, void* component)
 	mesh_component->face_num = mesh.face_num;
 	mesh_component->uv_coords_num = mesh.uv_coords_num;
 			
-	RendererComputeImportedMesh(&mesh, mesh_component, &transform, **mesh_component->texture_name, &ActorOnProxySet);
+	RendererComputeImportedMesh(&mesh, mesh_component, &transform, **mesh_component->texture_name, ActorEntityId(actor), &ActorOnProxySet);
 	
+}
+
+callback_f void
+mesh_component_t_OnTransform(actor_t *actor, void* component)
+{
+	RendererSetMeshTransform((mesh_component_t*)component, &actor->transform);
 }

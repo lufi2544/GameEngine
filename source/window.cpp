@@ -15,6 +15,12 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
 			
 		}break;
 		
+		case WM_KILLFOCUS:
+		{
+			// The key / button up messages now go to another window: let go of everything so nothing stays held.
+			InputReleaseAll();
+		}break;
+		
 		case WM_SIZE:
 		{
 			// Minimized reports 0x0, we keep the last size so the renderer does not resize to nothing.

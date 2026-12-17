@@ -14,8 +14,8 @@ setlocal EnableDelayedExpansion
 :: Runs from bin/ like the game, so ../data paths resolve the same way. Returns 0 only if everything passed.
 ::
 :: Categories: one line per category, the suites it runs (TEST_SUITE_BEGIN names). A new suite goes in one of them.
-set CATEGORY_core=smoke,memory,math,string_table,platform,window,camera,image_writer,command_line
-set CATEGORY_threading=mailbox
+set CATEGORY_core=smoke,memory,math,string_table,platform,window,input,camera,image_writer,command_line
+set CATEGORY_threading=mailbox,actors
 set CATEGORY_data=text,reflection,serializer,scene_file
 :: functional: launches the real game (bin/engine.exe, build.bat) with scenes and checks exit code and --dump.
 set CATEGORY_functional=functional

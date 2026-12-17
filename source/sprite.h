@@ -40,3 +40,6 @@ SpriteComponentInit(void *component)
 
 callback_f void
 sprite_component_t_OnAttached(actor_t *actor, void *component);
+
+callback_f void
+sprite_component_t_OnTransform(actor_t *actor, void *component);

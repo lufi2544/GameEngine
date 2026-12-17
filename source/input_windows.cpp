@@ -16,6 +16,11 @@ TranslateWindowsInputKey(WPARAM windows_key)
     {
         return (u8)(InputKey_Num0 + (windows_key - '0'));
     }
+
+    if (windows_key >= VK_F1 && windows_key <= VK_F12)
+    {
+        return (u8)(InputKey_F1 + (windows_key - VK_F1));
+    }
 	
     // 2. Handle non-contiguous Special Keys
     switch (windows_key)
@@ -25,8 +30,6 @@ TranslateWindowsInputKey(WPARAM windows_key)
         case VK_LEFT:    return InputKey_Left;
         case VK_RIGHT:   return InputKey_Right;
         
-        case VK_F12:     return InputKey_F12;
-
         case VK_ESCAPE:  return InputKey_Escape;
         case VK_RETURN:  return InputKey_Enter;
         case VK_SPACE:   return InputKey_Space;
@@ -44,14 +47,75 @@ TranslateWindowsInputKey(WPARAM windows_key)
 internal_f void
 ProcessWindowsInputKey(WPARAM windows_key, bool b_is_pressed)
 {
-	// This is our engine key
-	u8 input_key = TranslateWindowsInputKey(windows_key);	
-	bool b_current_state = IsKeyPressed(input_key);
-	
-	if(b_current_state != b_is_pressed)
+	// This is our engine key. Repeated key downs while held are filtered by SetKeyState.
+	u8 input_key = TranslateWindowsInputKey(windows_key);
+	SetKeyState(input_key, b_is_pressed);
+}
+
+/** Mouse messages of the engine window. Returns false if msg is not a mouse message. */
+internal_f bool
+ProcessWindowsMouse(MSG *msg)
+{
+	switch(msg->message)
 	{
-		SetKeyState(input_key, b_is_pressed);						
+		case WM_MOUSEMOVE:
+		{
+			// Client pixels, signed: with the mouse captured (button held) it can be left of / above the window.
+			SetMousePosition((s16)LOWORD(msg->lParam), (s16)HIWORD(msg->lParam));
+			return true;
+		}
+
+		case WM_LBUTTONDOWN:
+		case WM_RBUTTONDOWN:
+		case WM_MBUTTONDOWN:
+		case WM_LBUTTONUP:
+		case WM_RBUTTONUP:
+		case WM_MBUTTONUP:
+		{
+			u8 button = MouseButton_Left;
+			if(msg->message == WM_RBUTTONDOWN || msg->message == WM_RBUTTONUP)
+			{
+				button = MouseButton_Right;
+			}
+			else if(msg->message == WM_MBUTTONDOWN || msg->message == WM_MBUTTONUP)
+			{
+				button = MouseButton_Middle;
+			}
+
+			bool b_is_pressed = (msg->message == WM_LBUTTONDOWN) ||
+				(msg->message == WM_RBUTTONDOWN) ||
+				(msg->message == WM_MBUTTONDOWN);
+
+			SetMousePosition((s16)LOWORD(msg->lParam), (s16)HIWORD(msg->lParam));
+			SetMouseButtonState(button, b_is_pressed);
+
+			/* Capture: while a button is held the window keeps getting the mouse even outside it, so a drag that
+			 * leaves the window still ends with its button up and does not leave the button stuck down. */
+			bool b_any_down = IsMouseButtonPressed(MouseButton_Left) ||
+				IsMouseButtonPressed(MouseButton_Right) ||
+				IsMouseButtonPressed(MouseButton_Middle);
+			if(b_any_down)
+			{
+				SetCapture(msg->hwnd);
+			}
+			else
+			{
+				ReleaseCapture();
+			}
+			return true;
+		}
+
+		case WM_MOUSEWHEEL:
+		{
+			// One notch = WHEEL_DELTA (120); precise touchpads send fractions of it.
+			s16 delta = (s16)HIWORD(msg->wParam);
+			AddMouseWheel((f32)delta / (f32)WHEEL_DELTA);
+			return true;
+		}
+
+		default:
+		{
+			return false;
+		}
 	}
-	
-	
 }
