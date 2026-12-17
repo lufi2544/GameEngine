@@ -2,10 +2,10 @@
 
 static const command_line_option_desc_t k_command_line_options[] =
 {
-	{ "scene",      CommandLineKind_Text, "../data/scenes/test_alley.scene", 0, "starting scene (.scene, relative to bin/)" },
+	{ "level",      CommandLineKind_Text, "../data/levels/test_alley.level", 0, "starting level (.level file, relative to bin/)" },
 	{ "frames",     CommandLineKind_U32,  0, 0, "quit after N frames (with --screenshot: take it at frame N, once every mesh is loaded)" },
 	{ "screenshot", CommandLineKind_Text, 0, 0, "save a frame as PNG at this path and quit" },
-	{ "dump",       CommandLineKind_Text, 0, 0, "on quit, save the live actors and camera as a .scene at this path" },
+	{ "dump",       CommandLineKind_Text, 0, 0, "on quit, save the live actors and camera as a .level at this path" },
 	{ "device",     CommandLineKind_Text, "hardware", "hardware|warp", "GPU to render with: hardware, or warp (D3D11 in software, same image on every PC)" },
 	{ "width",      CommandLineKind_U32,  0, 0, "size of the drawing area in pixels, with --height (default: the usual window)" },
 	{ "height",     CommandLineKind_U32,  0, 0, "see --width" },

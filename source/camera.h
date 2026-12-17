@@ -16,7 +16,7 @@
 #define CAMERA_VIEW_HEIGHT_MIN      6.0f
 #define CAMERA_VIEW_HEIGHT_MAX      60.0f
 
-/* Scene files save only target and view_height (MY_PROPERTY): the angles are the fixed isometric ones and the rest is
+/* Level files save only target and view_height (MY_PROPERTY): the angles are the fixed isometric ones and the rest is
  * derived by CameraUpdate. */
 MY_STRUCT()
 struct camera_t

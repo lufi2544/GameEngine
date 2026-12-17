@@ -1,12 +1,12 @@
-/* scene_file.h: .scene text <-> scene data (step 1 of loading). Data only: nothing here creates actors or touches the
- * renderer; that is SceneInstantiate, tested by rendering from data. */
+/* level_file.h: .level text <-> level data (step 1 of loading). Data only: nothing here creates actors or touches the
+ * renderer; that is LevelInstantiate, tested by rendering from data. */
 
-TEST_SUITE_BEGIN("scene_file");
+TEST_SUITE_BEGIN("level_file");
 
-#define TESTS_ALLEY_SCENE "../tests/data/test_alley.scene"
+#define TESTS_ALLEY_LEVEL "../tests/data/test_alley.level"
 
 static string_table_t*
-TestsSceneStrings()
+TestsLevelStrings()
 {
 	static string_table_t table;
 	static bool b_initialized = false;
@@ -21,7 +21,7 @@ TestsSceneStrings()
 }
 
 static arena_t*
-TestsSceneArena()
+TestsLevelArena()
 {
 	static arena_t arena;
 	static bool b_initialized = false;
@@ -34,23 +34,23 @@ TestsSceneArena()
 	return &arena;
 }
 
-/** scene_desc_t is big (every actor slot): one static instance per need instead of the stack. */
-static scene_desc_t*
-TestsScene(u32 slot)
+/** level_desc_t is big (every actor slot): one static instance per need instead of the stack. */
+static level_desc_t*
+TestsLevel(u32 slot)
 {
-	static scene_desc_t scenes[2];
-	memset(&scenes[slot], 0xCD, sizeof(scene_desc_t)); // garbage: reading must set everything it uses
-	return &scenes[slot];
+	static level_desc_t levels[2];
+	memset(&levels[slot], 0xCD, sizeof(level_desc_t)); // garbage: reading must set everything it uses
+	return &levels[slot];
 }
 
 static b32
-TestsReadScene(const std::string &text, scene_desc_t *scene, serializer_reader_t *out_reader = 0)
+TestsReadLevel(const std::string &text, level_desc_t *level, serializer_reader_t *out_reader = 0)
 {
 	buffer_t buffer;
 	buffer.data = (u8*)text.data();
 	buffer.size = text.size();
-	serializer_reader_t reader = SerializerReaderBegin(buffer, TestsSceneStrings());
-	b32 b_ok = SceneFileRead(&reader, scene);
+	serializer_reader_t reader = SerializerReaderBegin(buffer, TestsLevelStrings());
+	b32 b_ok = LevelFileRead(&reader, level);
 	if(out_reader)
 	{
 		*out_reader = reader;
@@ -59,10 +59,10 @@ TestsReadScene(const std::string &text, scene_desc_t *scene, serializer_reader_t
 }
 
 static std::string
-TestsWriteScene(scene_desc_t *scene)
+TestsWriteLevel(level_desc_t *level)
 {
-	serializer_writer_t writer = SerializerWriterBegin(TestsSceneArena(), Kilobyte(256));
-	SceneFileWrite(&writer, scene);
+	serializer_writer_t writer = SerializerWriterBegin(TestsLevelArena(), Kilobyte(256));
+	LevelFileWrite(&writer, level);
 	REQUIRE_FALSE(writer.b_error);
 	buffer_t text = SerializerWriterResult(&writer);
 	return std::string((const char*)text.data, (size_t)text.size);
@@ -72,12 +72,12 @@ static std::string
 TestsReadTextFile(const char *path)
 {
 	buffer_t file = {};
-	REQUIRE(PlatformReadFile(TestsSceneArena(), (char*)path, &file));
+	REQUIRE(PlatformReadFile(TestsLevelArena(), (char*)path, &file));
 	return std::string((const char*)file.data, (size_t)file.size);
 }
 
 static mesh_component_t*
-TestsMesh(scene_actor_desc_t *actor, u32 idx)
+TestsMesh(level_actor_desc_t *actor, u32 idx)
 {
 	REQUIRE(idx < actor->component_count);
 	REQUIRE(actor->components[idx].type == ComponentType_Mesh);
@@ -111,23 +111,23 @@ TEST_CASE("the component table matches enum_game_components")
 
 TEST_CASE("the test alley loads with its camera, actors, transforms and meshes")
 {
-	scene_desc_t *scene = TestsScene(0);
+	level_desc_t *level = TestsLevel(0);
 	char error[SERIALIZER_ERROR_MAX];
-	REQUIRE(SceneFileLoad(TestsSceneArena(), (char*)TESTS_ALLEY_SCENE, TestsSceneStrings(), scene, error));
+	REQUIRE(LevelFileLoad(TestsLevelArena(), (char*)TESTS_ALLEY_LEVEL, TestsLevelStrings(), level, error));
 
 	// Camera: the values from the file, the rest from the isometric defaults, position already derived.
 	camera_t expected_camera;
 	CameraIsometricInit(&expected_camera, { 0.0f, 0.0f, 0.0f });
 	expected_camera.view_height = 14.0f;
 	CameraUpdate(&expected_camera);
-	CHECK(scene->camera.view_height == 14.0f);
-	CHECK(scene->camera.yaw == expected_camera.yaw);
-	CHECK(memcmp(&scene->camera.position, &expected_camera.position, sizeof(vec3_t)) == 0);
+	CHECK(level->camera.view_height == 14.0f);
+	CHECK(level->camera.yaw == expected_camera.yaw);
+	CHECK(memcmp(&level->camera.position, &expected_camera.position, sizeof(vec3_t)) == 0);
 
-	REQUIRE(scene->actor_count == 8);
+	REQUIRE(level->actor_count == 8);
 
 	// The floor slab.
-	scene_actor_desc_t *floor = &scene->actors[0];
+	level_actor_desc_t *floor = &level->actors[0];
 	CHECK_VEC3(floor->transform.position, 0.0f, -0.1f, 0.0f);
 	CHECK_VEC3(floor->transform.rotation, 0.0f, 0.0f, 0.0f);
 	CHECK_VEC3(floor->transform.scale, 4.0f, 0.1f, 4.0f);
@@ -140,22 +140,22 @@ TEST_CASE("the test alley loads with its camera, actors, transforms and meshes")
 	CHECK(floor_mesh->vertex_num == 0);
 
 	// The stacked crate, last in the file.
-	scene_actor_desc_t *stacked = &scene->actors[7];
+	level_actor_desc_t *stacked = &level->actors[7];
 	CHECK_VEC3(stacked->transform.position, -0.5f, 1.35f, 2.5f);
 	CHECK(strcmp(TestsMesh(stacked, 0)->texture_name->to_cstr(), "../data/crate.png") == 0);
 
 	// Every crate uses the same string table entries: the strings are not duplicated.
-	CHECK(TestsMesh(&scene->actors[3], 0)->texture_name == TestsMesh(&scene->actors[4], 0)->texture_name);
+	CHECK(TestsMesh(&level->actors[3], 0)->texture_name == TestsMesh(&level->actors[4], 0)->texture_name);
 }
 
 TEST_CASE("the test alley file is exactly what the writer produces")
 {
 	// Keeps the file in the canonical format: a later save (editor) changes only what was edited.
-	scene_desc_t *scene = TestsScene(0);
+	level_desc_t *level = TestsLevel(0);
 	char error[SERIALIZER_ERROR_MAX];
-	REQUIRE(SceneFileLoad(TestsSceneArena(), (char*)TESTS_ALLEY_SCENE, TestsSceneStrings(), scene, error));
+	REQUIRE(LevelFileLoad(TestsLevelArena(), (char*)TESTS_ALLEY_LEVEL, TestsLevelStrings(), level, error));
 
-	std::string file = TestsReadTextFile(TESTS_ALLEY_SCENE);
+	std::string file = TestsReadTextFile(TESTS_ALLEY_LEVEL);
 	std::string without_comment_lines;
 	size_t at = 0;
 	while(at < file.size())
@@ -169,20 +169,20 @@ TEST_CASE("the test alley file is exactly what the writer produces")
 		at = end;
 	}
 
-	CHECK(TestsWriteScene(scene) == without_comment_lines);
+	CHECK(TestsWriteLevel(level) == without_comment_lines);
 }
 
-TEST_CASE("write, read: the same scene")
+TEST_CASE("write, read: the same level")
 {
-	scene_desc_t *original = TestsScene(0);
+	level_desc_t *original = TestsLevel(0);
 	char error[SERIALIZER_ERROR_MAX];
-	REQUIRE(SceneFileLoad(TestsSceneArena(), (char*)TESTS_ALLEY_SCENE, TestsSceneStrings(), original, error));
+	REQUIRE(LevelFileLoad(TestsLevelArena(), (char*)TESTS_ALLEY_LEVEL, TestsLevelStrings(), original, error));
 	original->actors[2].transform.rotation = { 0.1f, -1.0f / 3.0f, 3.14159265f };
 	original->camera.target = { 1.25f, 0.0f, -7.5f };
 	CameraUpdate(&original->camera);
 
-	scene_desc_t *read = TestsScene(1);
-	REQUIRE(TestsReadScene(TestsWriteScene(original), read));
+	level_desc_t *read = TestsLevel(1);
+	REQUIRE(TestsReadLevel(TestsWriteLevel(original), read));
 
 	CHECK(memcmp(&read->camera, &original->camera, sizeof(camera_t)) == 0);
 	REQUIRE(read->actor_count == original->actor_count);
@@ -200,14 +200,14 @@ TEST_CASE("write, read: the same scene")
 
 TEST_CASE("save to disk and load back")
 {
-	scene_desc_t *original = TestsScene(0);
+	level_desc_t *original = TestsLevel(0);
 	char error[SERIALIZER_ERROR_MAX];
-	REQUIRE(SceneFileLoad(TestsSceneArena(), (char*)TESTS_ALLEY_SCENE, TestsSceneStrings(), original, error));
-	REQUIRE(SceneFileSave(TestsSceneArena(), (char*)"engine_tests_scene.tmp", original));
+	REQUIRE(LevelFileLoad(TestsLevelArena(), (char*)TESTS_ALLEY_LEVEL, TestsLevelStrings(), original, error));
+	REQUIRE(LevelFileSave(TestsLevelArena(), (char*)"engine_tests_level.tmp", original));
 
-	scene_desc_t *read = TestsScene(1);
-	b32 b_loaded = SceneFileLoad(TestsSceneArena(), (char*)"engine_tests_scene.tmp", TestsSceneStrings(), read, error);
-	DeleteFileA("engine_tests_scene.tmp");
+	level_desc_t *read = TestsLevel(1);
+	b32 b_loaded = LevelFileLoad(TestsLevelArena(), (char*)"engine_tests_level.tmp", TestsLevelStrings(), read, error);
+	DeleteFileA("engine_tests_level.tmp");
 	REQUIRE(b_loaded);
 	CHECK(read->actor_count == original->actor_count);
 	CHECK(memcmp(&read->actors[5].transform, &original->actors[5].transform, sizeof(transform_t)) == 0);
@@ -215,21 +215,21 @@ TEST_CASE("save to disk and load back")
 
 TEST_CASE("defaults: no camera, actor without transform, component with missing members")
 {
-	scene_desc_t *scene = TestsScene(0);
-	REQUIRE(TestsReadScene("actor { component Mesh { file_name \"a.obj\" } }", scene));
+	level_desc_t *level = TestsLevel(0);
+	REQUIRE(TestsReadLevel("actor { component Mesh { file_name \"a.obj\" } }", level));
 
 	camera_t default_camera;
 	CameraIsometricInit(&default_camera, { 0.0f, 0.0f, 0.0f });
-	CHECK(memcmp(&scene->camera, &default_camera, sizeof(camera_t)) == 0);
+	CHECK(memcmp(&level->camera, &default_camera, sizeof(camera_t)) == 0);
 
-	REQUIRE(scene->actor_count == 1);
+	REQUIRE(level->actor_count == 1);
 	transform_t identity = TransformIdentity();
-	CHECK(memcmp(&scene->actors[0].transform, &identity, sizeof(transform_t)) == 0);
-	CHECK(TestsMesh(&scene->actors[0], 0)->texture_name == nullptr);
+	CHECK(memcmp(&level->actors[0].transform, &identity, sizeof(transform_t)) == 0);
+	CHECK(TestsMesh(&level->actors[0], 0)->texture_name == nullptr);
 }
 
 static sprite_component_t*
-TestsSprite(scene_actor_desc_t *actor, u32 idx)
+TestsSprite(level_actor_desc_t *actor, u32 idx)
 {
 	REQUIRE(idx < actor->component_count);
 	REQUIRE(actor->components[idx].type == ComponentType_Sprite);
@@ -238,39 +238,39 @@ TestsSprite(scene_actor_desc_t *actor, u32 idx)
 
 TEST_CASE("sprite components: read, defaults, and together with a mesh")
 {
-	scene_desc_t *scene = TestsScene(0);
-	REQUIRE(TestsReadScene(
+	level_desc_t *level = TestsLevel(0);
+	REQUIRE(TestsReadLevel(
 		"actor { transform { position { x 0.5 y 0 z -1.5 } } component Sprite { texture_name \"../data/sprite_test.png\" height 2.5 } }\n"
 		"actor { component Sprite { texture_name \"../data/sprite_test.png\" } }\n"
-		"actor { component Mesh { file_name \"a.obj\" } component Sprite { } }\n", scene));
-	REQUIRE(scene->actor_count == 3);
+		"actor { component Mesh { file_name \"a.obj\" } component Sprite { } }\n", level));
+	REQUIRE(level->actor_count == 3);
 
-	sprite_component_t *first = TestsSprite(&scene->actors[0], 0);
+	sprite_component_t *first = TestsSprite(&level->actors[0], 0);
 	CHECK(strcmp(first->texture_name->to_cstr(), "../data/sprite_test.png") == 0);
 	CHECK(first->height == 2.5f);
 	CHECK(first->proxy == nullptr); // runtime data, never from the file
 
 	// No height: the default one. Same texture text: the same string table entry.
-	sprite_component_t *second = TestsSprite(&scene->actors[1], 0);
+	sprite_component_t *second = TestsSprite(&level->actors[1], 0);
 	CHECK(second->height == SPRITE_DEFAULT_HEIGHT);
 	CHECK(second->texture_name == first->texture_name);
 
 	// A mesh and a sprite on the same actor.
-	REQUIRE(scene->actors[2].component_count == 2);
-	CHECK(scene->actors[2].components[0].type == ComponentType_Mesh);
-	CHECK(TestsSprite(&scene->actors[2], 1)->texture_name == nullptr);
+	REQUIRE(level->actors[2].component_count == 2);
+	CHECK(level->actors[2].components[0].type == ComponentType_Mesh);
+	CHECK(TestsSprite(&level->actors[2], 1)->texture_name == nullptr);
 }
 
 TEST_CASE("sprite components: write, read, the same")
 {
-	scene_desc_t *original = TestsScene(0);
-	REQUIRE(TestsReadScene("actor { component Sprite { texture_name \"../data/sprite_test.png\" height 1.25 } }", original));
+	level_desc_t *original = TestsLevel(0);
+	REQUIRE(TestsReadLevel("actor { component Sprite { texture_name \"../data/sprite_test.png\" height 1.25 } }", original));
 
-	std::string text = TestsWriteScene(original);
+	std::string text = TestsWriteLevel(original);
 	CHECK(text.find("\tcomponent Sprite\n\t{\n\t\ttexture_name \"../data/sprite_test.png\"\n\t\theight 1.25\n\t}\n") != std::string::npos);
 
-	scene_desc_t *read = TestsScene(1);
-	REQUIRE(TestsReadScene(text, read));
+	level_desc_t *read = TestsLevel(1);
+	REQUIRE(TestsReadLevel(text, read));
 	REQUIRE(read->actor_count == 1);
 	CHECK(TestsSprite(&read->actors[0], 0)->texture_name == TestsSprite(&original->actors[0], 0)->texture_name);
 	CHECK(TestsSprite(&read->actors[0], 0)->height == 1.25f);
@@ -278,23 +278,23 @@ TEST_CASE("sprite components: write, read, the same")
 
 TEST_CASE("unknown keys are skipped with a warning")
 {
-	scene_desc_t *scene = TestsScene(0);
+	level_desc_t *level = TestsLevel(0);
 	serializer_reader_t reader;
-	REQUIRE(TestsReadScene("light { color red }\nactor { tag hero transform { position { x 2 } } }", scene, &reader));
+	REQUIRE(TestsReadLevel("light { color red }\nactor { tag hero transform { position { x 2 } } }", level, &reader));
 	CHECK(reader.warning_count == 2);
-	CHECK(scene->warning_count == 2); // kept with the scene: saving it would lose those keys
-	REQUIRE(scene->actor_count == 1);
-	CHECK(scene->actors[0].transform.position.x == 2.0f);
+	CHECK(level->warning_count == 2); // kept with the level: saving it would lose those keys
+	REQUIRE(level->actor_count == 1);
+	CHECK(level->actors[0].transform.position.x == 2.0f);
 }
 
-TEST_CASE("an empty file is an empty scene")
+TEST_CASE("an empty file is an empty level")
 {
-	scene_desc_t *scene = TestsScene(0);
-	REQUIRE(TestsReadScene("# nothing yet\n", scene));
-	CHECK(scene->actor_count == 0);
+	level_desc_t *level = TestsLevel(0);
+	REQUIRE(TestsReadLevel("# nothing yet\n", level));
+	CHECK(level->actor_count == 0);
 }
 
-TEST_CASE("broken scenes fail as a whole, with the line")
+TEST_CASE("broken levels fail as a whole, with the line")
 {
 	struct broken_case_t
 	{
@@ -310,7 +310,7 @@ TEST_CASE("broken scenes fail as a whole, with the line")
 		{ "camera { view_height big }", "line 1: not a valid number 'big'" },
 		{ "actor { }\n}", "line 2: '}' without its '{' '}'" },
 		{ "actor { component Mesh { file_name \"a\" } component Mesh { } component Mesh { } component Mesh { } component Mesh { } }",
-			"line 1: too many components in this actor (SCENE_MAX_COMPONENTS_PER_ACTOR) 'Mesh'" },
+			"line 1: too many components in this actor (LEVEL_MAX_COMPONENTS_PER_ACTOR) 'Mesh'" },
 	};
 
 	for(u32 idx = 0;
@@ -320,70 +320,70 @@ TEST_CASE("broken scenes fail as a whole, with the line")
 		std::string case_text = cases[idx].text;
 		CAPTURE(case_text);
 		serializer_reader_t reader;
-		CHECK_FALSE(TestsReadScene(case_text, TestsScene(0), &reader));
+		CHECK_FALSE(TestsReadLevel(case_text, TestsLevel(0), &reader));
 		CHECK(std::string(reader.error) == cases[idx].error);
 	}
 }
 
-TEST_CASE("more actors than SCENE_MAX_ACTORS is an error, not an overflow")
+TEST_CASE("more actors than LEVEL_MAX_ACTORS is an error, not an overflow")
 {
 	std::string text;
 	for(u32 idx = 0;
-		idx < SCENE_MAX_ACTORS + 1;
+		idx < LEVEL_MAX_ACTORS + 1;
 		++idx)
 	{
 		text += "actor { }\n";
 	}
 
 	serializer_reader_t reader;
-	CHECK_FALSE(TestsReadScene(text, TestsScene(0), &reader));
-	CHECK(std::string(reader.error) == "line " + std::to_string(SCENE_MAX_ACTORS + 1) + ": too many actors (SCENE_MAX_ACTORS) 'actor'");
+	CHECK_FALSE(TestsReadLevel(text, TestsLevel(0), &reader));
+	CHECK(std::string(reader.error) == "line " + std::to_string(LEVEL_MAX_ACTORS + 1) + ": too many actors (LEVEL_MAX_ACTORS) 'actor'");
 }
 
-TEST_CASE("every scene the game ships loads without errors or warnings")
+TEST_CASE("every level the game ships loads without errors or warnings")
 {
-	// The scenes in data/scenes/ are edited by hand (and later by the editor): a typo shows up here, not at startup.
-	const char *k_game_scenes[] =
+	// The levels in data/levels/ are edited by hand (and later by the editor): a typo shows up here, not at startup.
+	const char *k_game_levels[] =
 	{
-		"../data/scenes/test_alley.scene",
+		"../data/levels/test_alley.level",
 	};
 
 	for(u32 idx = 0;
-		idx < ArrayCount(k_game_scenes);
+		idx < ArrayCount(k_game_levels);
 		++idx)
 	{
-		std::string path = k_game_scenes[idx];
+		std::string path = k_game_levels[idx];
 		CAPTURE(path);
-		std::string text = TestsReadTextFile(k_game_scenes[idx]);
+		std::string text = TestsReadTextFile(k_game_levels[idx]);
 		serializer_reader_t reader;
-		CHECK(TestsReadScene(text, TestsScene(0), &reader));
+		CHECK(TestsReadLevel(text, TestsLevel(0), &reader));
 		CHECK(std::string(reader.error) == "");
 		CHECK(reader.warning_count == 0);
-		CHECK(TestsScene(0)->actor_count > 0);
+		CHECK(TestsLevel(0)->actor_count > 0);
 	}
 }
 
 TEST_CASE("a missing file is reported, not a crash")
 {
 	char error[SERIALIZER_ERROR_MAX];
-	CHECK_FALSE(SceneFileLoad(TestsSceneArena(), (char*)"../tests/data/no_such.scene", TestsSceneStrings(), TestsScene(0), error));
+	CHECK_FALSE(LevelFileLoad(TestsLevelArena(), (char*)"../tests/data/no_such.level", TestsLevelStrings(), TestsLevel(0), error));
 	CHECK(std::string(error) == "could not read the file");
 }
 
 /////////////
-/// Live scene: load into actors, save back (what the engine and the editor use). Actors without components: no
+/// Live level: load into actors, save back (what the engine and the editor use). Actors without components: no
 /// renderer involved.
 
-#define TESTS_LIVE_SCENE "engine_tests_live_scene.tmp"
+#define TESTS_LIVE_LEVEL "engine_tests_live_level.tmp"
 
-struct tests_live_scene_fixture_t
+struct tests_live_level_fixture_t
 {
 	arena_t actors_sandbox_before; // given back at the end (the memory test checks every sandbox is whole)
 	actor_manager_t actors;
 	camera_t camera;
-	live_scene_t live;
+	live_level_t live;
 
-	tests_live_scene_fixture_t()
+	tests_live_level_fixture_t()
 	{
 		TestsInitEngineMemory();
 		actors_sandbox_before = *EngineRequestMemory(enum_memory_sandbox_actors);
@@ -391,45 +391,45 @@ struct tests_live_scene_fixture_t
 		live = {};
 	}
 
-	~tests_live_scene_fixture_t()
+	~tests_live_level_fixture_t()
 	{
 		*EngineRequestMemory(enum_memory_sandbox_actors) = actors_sandbox_before;
-		DeleteFileA(TESTS_LIVE_SCENE);
+		DeleteFileA(TESTS_LIVE_LEVEL);
 	}
 
 	void WriteFile(const std::string &text)
 	{
-		REQUIRE(PlatformWriteFile((char*)TESTS_LIVE_SCENE, (void*)text.data(), text.size()));
+		REQUIRE(PlatformWriteFile((char*)TESTS_LIVE_LEVEL, (void*)text.data(), text.size()));
 	}
 
 	std::string ReadFile()
 	{
 		buffer_t file = {};
-		REQUIRE(PlatformReadFile(TestsSceneArena(), (char*)TESTS_LIVE_SCENE, &file));
+		REQUIRE(PlatformReadFile(TestsLevelArena(), (char*)TESTS_LIVE_LEVEL, &file));
 		return std::string((char*)file.data, (size_t)file.size);
 	}
 
 	b32 Load()
 	{
-		return LiveSceneLoad(&live, (char*)TESTS_LIVE_SCENE, TestsSceneArena(), TestsSceneStrings(), &actors, &camera);
+		return LiveLevelLoad(&live, (char*)TESTS_LIVE_LEVEL, TestsLevelArena(), TestsLevelStrings(), &actors, &camera);
 	}
 
 	b32 Save()
 	{
-		return LiveSceneSave(&live, TestsSceneArena(), &actors, &camera);
+		return LiveLevelSave(&live, TestsLevelArena(), &actors, &camera);
 	}
 };
 
-#define TESTS_LIVE_SCENE_TEXT \
+#define TESTS_LIVE_LEVEL_TEXT \
 	"camera { target { x 1 y 0 z 2 } view_height 20 }\n" \
 	"actor { transform { position { x 1 y 0 z 0 } } }\n" \
 	"actor { transform { position { x 0 y 0 z 5 } } }\n"
 
-TEST_CASE_FIXTURE(tests_live_scene_fixture_t, "live scene: load, move, save, load again: the change is there")
+TEST_CASE_FIXTURE(tests_live_level_fixture_t, "live level: load, move, save, load again: the change is there")
 {
-	WriteFile(TESTS_LIVE_SCENE_TEXT);
+	WriteFile(TESTS_LIVE_LEVEL_TEXT);
 	REQUIRE(Load());
-	CHECK_EQ(live.state, (u32)LiveScene_Loaded);
+	CHECK_EQ(live.state, (u32)LiveLevel_Loaded);
 	REQUIRE_EQ(ActorManagerLiveCount(&actors), 2);
 	CHECK_VEC3(camera.target, 1.0f, 0.0f, 2.0f);
 
@@ -438,7 +438,7 @@ TEST_CASE_FIXTURE(tests_live_scene_fixture_t, "live scene: load, move, save, loa
 	moved.position = { -3.5f, 0.25f, 5.0f };
 	ActorSetTransform(second, &moved);
 	REQUIRE(Save());
-	CHECK_FALSE(PlatformFileExists((char*)TESTS_LIVE_SCENE ".tmp"));
+	CHECK_FALSE(PlatformFileExists((char*)TESTS_LIVE_LEVEL ".tmp"));
 
 	// "Restart": a fresh world from the saved file.
 	*EngineRequestMemory(enum_memory_sandbox_actors) = actors_sandbox_before;
@@ -451,37 +451,37 @@ TEST_CASE_FIXTURE(tests_live_scene_fixture_t, "live scene: load, move, save, loa
 	CHECK_EQ(camera.view_height, 20.0f);
 }
 
-TEST_CASE_FIXTURE(tests_live_scene_fixture_t, "live scene: unknown keys -> loads, but saving is refused and the file stays")
+TEST_CASE_FIXTURE(tests_live_level_fixture_t, "live level: unknown keys -> loads, but saving is refused and the file stays")
 {
-	std::string text = TESTS_LIVE_SCENE_TEXT "light { color red }\n";
+	std::string text = TESTS_LIVE_LEVEL_TEXT "light { color red }\n";
 	WriteFile(text);
 	REQUIRE(Load());
-	CHECK_EQ(live.state, (u32)LiveScene_LoadedWithWarnings);
+	CHECK_EQ(live.state, (u32)LiveLevel_LoadedWithWarnings);
 	CHECK_EQ(ActorManagerLiveCount(&actors), 2);
 
 	CHECK_FALSE(Save());
 	CHECK_EQ(ReadFile(), text);
 }
 
-TEST_CASE_FIXTURE(tests_live_scene_fixture_t, "live scene: a broken file -> empty world, saving refused, the file stays")
+TEST_CASE_FIXTURE(tests_live_level_fixture_t, "live level: a broken file -> empty world, saving refused, the file stays")
 {
-	std::string text = TESTS_LIVE_SCENE_TEXT "actor { transform { position { x oops } } }\n";
+	std::string text = TESTS_LIVE_LEVEL_TEXT "actor { transform { position { x oops } } }\n";
 	WriteFile(text);
 	CHECK_FALSE(Load());
-	CHECK_EQ(live.state, (u32)LiveScene_Failed);
+	CHECK_EQ(live.state, (u32)LiveLevel_Failed);
 	CHECK_EQ(ActorManagerLiveCount(&actors), 0);
 
 	CHECK_FALSE(Save());
 	CHECK_EQ(ReadFile(), text);
 }
 
-TEST_CASE_FIXTURE(tests_live_scene_fixture_t, "live scene: a missing file -> saving refused, nothing created")
+TEST_CASE_FIXTURE(tests_live_level_fixture_t, "live level: a missing file -> saving refused, nothing created")
 {
-	DeleteFileA(TESTS_LIVE_SCENE);
+	DeleteFileA(TESTS_LIVE_LEVEL);
 	CHECK_FALSE(Load());
-	CHECK_EQ(live.state, (u32)LiveScene_Failed);
+	CHECK_EQ(live.state, (u32)LiveLevel_Failed);
 	CHECK_FALSE(Save());
-	CHECK_FALSE(PlatformFileExists((char*)TESTS_LIVE_SCENE));
+	CHECK_FALSE(PlatformFileExists((char*)TESTS_LIVE_LEVEL));
 }
 
 TEST_SUITE_END();

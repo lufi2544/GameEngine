@@ -1,4 +1,4 @@
-/** The game starts: the scene (actors and camera) is already loaded by the engine. */
+/** The game starts: the level (actors and camera) is already loaded by the engine. */
 global_f void
 ApplicationInit(engine_shared_data_t *engine_data)
 {

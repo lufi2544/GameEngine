@@ -29,7 +29,7 @@ struct memory_sandbox_desc_t
 	u32 size;
 };
 
-/* Predefined sandbox sizes. Measured on 2026-12-16 with the test scene (2 meshes): geometry peak ~0.5 MB,
+/* Predefined sandbox sizes. Measured on 2026-12-16 with the test level (2 meshes): geometry peak ~0.5 MB,
  * the rest a few KB. They have a big margin on purpose, textures and maps will land here in the next versions. */
 static const memory_sandbox_desc_t k_memory_sandboxes[] =
 {
@@ -38,7 +38,7 @@ static const memory_sandbox_desc_t k_memory_sandboxes[] =
 	{ enum_memory_sandbox_geometry,     Megabyte(64) },
 	{ enum_memory_sandbox_actors,       Megabyte(16) },
 	{ enum_memory_sandbox_ai,           Megabyte(8)  },
-	// The editor's copy of the scene for Play / Stop (a scene_desc_t, ~60 KB today). Reserved in the game build too:
+	// The editor's copy of the level for Play / Stop (a level_desc_t, ~60 KB today). Reserved in the game build too:
 	// 4 MB of address space is not worth an #if in the engine.
 	{ enum_memory_sandbox_editor,       Megabyte(4)  },
 };

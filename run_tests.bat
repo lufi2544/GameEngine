@@ -17,13 +17,13 @@ setlocal EnableDelayedExpansion
 :: Categories: one line per category, the suites it runs (TEST_SUITE_BEGIN names). A new suite goes in one of them.
 set CATEGORY_core=smoke,memory,math,string_table,platform,window,input,camera,debug_draw,picking,image_writer,command_line
 set CATEGORY_threading=mailbox,actors
-set CATEGORY_data=text,reflection,serializer,scene_file
+set CATEGORY_data=text,reflection,serializer,level_file
 :: editor: the editor logic, with simulated mouse, keys and pick answers (engine_tests is built with the editor).
 set CATEGORY_editor=editor
-:: functional: launches the real game (bin/game.exe, build.bat) with scenes and checks exit code and --dump.
+:: functional: launches the real game (bin/game.exe, build.bat) with levels and checks exit code and --dump.
 set CATEGORY_functional=functional
 set BOOT_IN_functional=1
-:: render: scenes rendered with WARP and compared with golden images (tests/data/render/), plus boot.
+:: render: levels rendered with WARP and compared with golden images (tests/data/render/), plus boot.
 set CATEGORY_render=render
 set BOOT_IN_render=1
 
@@ -120,7 +120,7 @@ call :boot_one editor
 if errorlevel 1 exit /b 1
 exit /b 0
 
-:: :boot_one <game|editor>: bin/<name>.exe with the start scene.
+:: :boot_one <game|editor>: bin/<name>.exe with the start level.
 :boot_one
 set BOOT_EXE=%1.exe
 set BOOT_SHOT=%~dp0bin\run_tests_boot_%1.png

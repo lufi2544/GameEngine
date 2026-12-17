@@ -18,12 +18,12 @@ typedef void (*component_attached_callback_t)(actor_t*, void*);
 typedef void (*component_init_t)(void *component);
 typedef void (*component_transform_callback_t)(actor_t*, void*); // the actor moved (ActorSetTransform)
 
-/* Everything needed to create a component from data (scene files) without knowing its type: one entry per
+/* Everything needed to create a component from data (level files) without knowing its type: one entry per
  * enum_game_components in k_component_types (component.cpp). */
 struct component_type_desc_t
 {
 	u8 type;                                   // enum_game_components
-	char *name;                                // name in scene files: component Mesh { ... }
+	char *name;                                // name in level files: component Mesh { ... }
 	u32 meta_type;                             // reflection type of the component struct
 	u32 size;
 	component_init_t init;                     // writes the default values
@@ -34,7 +34,7 @@ struct component_type_desc_t
 global_f component_type_desc_t*
 ComponentFindType(u8 type);
 
-/** By scene file name ("Mesh"). Returns 0 if there is no such component. */
+/** By level file name ("Mesh"). Returns 0 if there is no such component. */
 global_f component_type_desc_t*
 ComponentFindTypeByName(char *name, u32 length);
 

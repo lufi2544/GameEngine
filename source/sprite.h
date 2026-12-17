@@ -1,14 +1,14 @@
 /* date = December 17th 2026 */
 
 /* A 2D sprite drawn in the 3D world: a billboard (a vertical quad that always faces the camera) standing on the
- * actor's position, for characters. Attaching one to an actor, from a scene file or from code, is all it takes for it
+ * actor's position, for characters. Attaching one to an actor, from a level file or from code, is all it takes for it
  * to be drawn there. The actor's rotation and scale are not used: a billboard always faces the camera. */
 
 struct sprite_proxy_t;
 
 #define SPRITE_DEFAULT_HEIGHT 1.8f // world units: a person next to 0.9 crates and a 3 unit wall
 
-/* Only the MY_PROPERTY members are saved in scene files. */
+/* Only the MY_PROPERTY members are saved in level files. */
 MY_STRUCT()
 struct sprite_component_t
 {

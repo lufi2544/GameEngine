@@ -95,14 +95,14 @@ EngineInit(engine_t *engine)
 	engine->view = RenderView_Normal;
 	RenderViewFindByName(CommandLineGet("view"), &engine->view); // the command line only accepts valid names
 
-	engine->scene = {};
+	engine->level = {};
 	engine->b_unsaved_changes = false;
 	engine->b_quit_armed = false;
 
 	RenderMailBoxAsignReserver(g_engine_reserver);
-	if(!EngineLoadScene(engine, CommandLineGet("scene")))
+	if(!EngineLoadLevel(engine, CommandLineGet("level")))
 	{
-		engine->exit_code = EngineExitCode_SceneLoadFailed;
+		engine->exit_code = EngineExitCode_LevelLoadFailed;
 	}
 	ApplicationInit(&engine->shared_data);
 	RenderMailBoxReturnReserver(g_engine_reserver);
@@ -195,16 +195,16 @@ EngineDebugDraw(engine_t *engine)
 }
 
 global_f b32
-EngineLoadScene(engine_t *engine, char *path)
+EngineLoadLevel(engine_t *engine, char *path)
 {
-	return LiveSceneLoad(&engine->scene, path, &engine->shared_data.memory->transient, &engine->shared_data.string_table,
+	return LiveLevelLoad(&engine->level, path, &engine->shared_data.memory->transient, &engine->shared_data.string_table,
 						 &engine->managers.actor_manager, g_engine_camera);
 }
 
 global_f b32
-EngineSaveScene(engine_t *engine)
+EngineSaveLevel(engine_t *engine)
 {
-	if(!LiveSceneSave(&engine->scene, &engine->shared_data.memory->transient, &engine->managers.actor_manager,
+	if(!LiveLevelSave(&engine->level, &engine->shared_data.memory->transient, &engine->managers.actor_manager,
 					  g_engine_camera))
 	{
 		return false;
@@ -331,9 +331,9 @@ EngineUpdateAutoQuit(engine_t *engine)
 	}
 }
 
-/** Engine thread, after the last frame: --dump saves what is alive now as a scene file. */
+/** Engine thread, after the last frame: --dump saves what is alive now as a level file. */
 internal_f void
-EngineDumpScene(engine_t *engine)
+EngineDumpLevel(engine_t *engine)
 {
 	char *path = CommandLineGet("dump");
 	if(!path)
@@ -342,13 +342,13 @@ EngineDumpScene(engine_t *engine)
 	}
 
 	SCRATCH_ARENA(&engine->shared_data.memory->transient);
-	scene_desc_t *scene = push_struct(temp_arena, scene_desc_t);
-	b32 b_ok = SceneCapture(&engine->managers.actor_manager, g_engine_camera, scene) &&
-		SceneFileSave(temp_arena, path, scene);
+	level_desc_t *level = push_struct(temp_arena, level_desc_t);
+	b32 b_ok = LevelCapture(&engine->managers.actor_manager, g_engine_camera, level) &&
+		LevelFileSave(temp_arena, path, level);
 	if(!b_ok)
 	{
 		MAYORANA_LOG("--dump: could not write %s", path);
-		// A failed dump is the more important error unless the scene itself failed to load.
+		// A failed dump is the more important error unless the level itself failed to load.
 		if(engine->exit_code == EngineExitCode_Ok)
 		{
 			engine->exit_code = EngineExitCode_DumpFailed;
@@ -518,7 +518,7 @@ EngineRun(engine_t *engine)
 		frame_begin = frame_end;
 	}
 				
-	EngineDumpScene(engine);
+	EngineDumpLevel(engine);
 	EngineShutDown(engine);	
 	
 	// is_running is false now: wake the render thread in case it is waiting, so it can exit and be joined.

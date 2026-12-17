@@ -2,7 +2,7 @@
 setlocal
 
 :: Usage: build.bat [all|editor|game] [debug|release]   (defaults: all, debug; any order)
-::   editor -> bin/editor.exe (WITH_EDITOR=1): opens the scene in the editor, Play to run the game.
+::   editor -> bin/editor.exe (WITH_EDITOR=1): opens the level in the editor, Play to run the game.
 ::   game   -> bin/game.exe   (WITH_EDITOR=0): the game, nothing of the editor compiled in.
 ::   all    -> both (what the tests need, and what to build before a commit).
 :: build_editor.bat / build_game.bat call this one: the flags live only here.

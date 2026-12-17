@@ -4,7 +4,7 @@
 
 struct engine_shared_data_t;
 
-/** The game starts. The engine has already loaded the scene (--scene): actors and camera are in place. */
+/** The game starts. The engine has already loaded the level (--level): actors and camera are in place. */
 global_f void
 ApplicationInit(engine_shared_data_t *engine_data);
 

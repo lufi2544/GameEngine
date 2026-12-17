@@ -75,7 +75,7 @@ TestsInitPlatform()
 #include "test_text.cpp"
 #include "test_command_line.cpp"
 #include "test_serializer.cpp"
-#include "test_scene_file.cpp"
+#include "test_level_file.cpp"
 #include "test_functional.cpp"
 #include "test_render.cpp"
 

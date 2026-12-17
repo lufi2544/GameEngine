@@ -1,0 +1,110 @@
+/* date = December 17th 2026 */
+
+/* Level files (.level, in data/levels/): the starting state of a map, as text (serializer.h).
+ *
+ *     camera
+ *     {
+ *         target { x 0 y 0 z 0 }
+ *         view_height 14
+ *     }
+ *     actor
+ *     {
+ *         transform
+ *         {
+ *             position { x 0 y -0.1 z 0 }
+ *             ...
+ *         }
+ *         component Mesh
+ *         {
+ *             file_name "../data/cube_simple_uv.obj"
+ *             texture_name "../data/floor_tiles.png"
+ *         }
+ *     }
+ *     actor { ... }
+ *
+ * Loading is two steps, so a broken file never leaves half a level behind:
+ *   1. text -> level_desc_t (LevelFileRead): only data, nothing is created. Fails as a whole.
+ *   2. level_desc_t -> actors (LevelInstantiate): creates the actors and attaches their components.
+ *
+ * (scene.h is the renderer's scene: its proxies, what is drawn. A level is the file and its data.) */
+
+#define LEVEL_MAX_ACTORS               MAX_ACTORS
+#define LEVEL_MAX_COMPONENTS_PER_ACTOR 4
+
+struct level_component_desc_t
+{
+	u8 type;                       // enum_game_components
+	u8 data[MAX_COMPONENT_SIZE];   // the component struct (e.g. mesh_component_t): defaults + values from the file
+};
+
+struct level_actor_desc_t
+{
+	transform_t transform;
+	level_component_desc_t components[LEVEL_MAX_COMPONENTS_PER_ACTOR];
+	u32 component_count;
+};
+
+struct level_desc_t
+{
+	camera_t camera; // isometric defaults + the values in the file, ready to use (CameraUpdate done)
+	level_actor_desc_t actors[LEVEL_MAX_ACTORS];
+	u32 actor_count;
+	u32 warning_count; // unknown keys skipped while reading (LevelFileRead): saving this level would lose them
+};
+
+/** Text -> level data. Unknown keys are skipped with a warning; any error stops it (reader->error says where).
+ * string_t* members go to the reader's string table. */
+global_f b32
+LevelFileRead(serializer_reader_t *reader, level_desc_t *level);
+
+/** Level data -> text, in the same format LevelFileRead reads. */
+global_f void
+LevelFileWrite(serializer_writer_t *writer, level_desc_t *level);
+
+/** Reads the file into scratch memory and parses it. On failure error (SERIALIZER_ERROR_MAX chars) says why. */
+global_f b32
+LevelFileLoad(arena_t *scratch_arena, char *path, string_table_t *strings, level_desc_t *level, char *error);
+
+/** Writes the level as text to the file. */
+global_f b32
+LevelFileSave(arena_t *scratch_arena, char *path, level_desc_t *level);
+
+/** Live actors (transform + components with a level file name) and camera -> level data: the inverse of
+ * LevelInstantiate, for saving the current state (--dump, save games, the editor). Returns false if an actor has more
+ * components than LEVEL_MAX_COMPONENTS_PER_ACTOR (the level is then incomplete). */
+global_f b32
+LevelCapture(actor_manager_t *manager, camera_t *camera, level_desc_t *level);
+
+/** Level data -> actors in the actor manager, and the level camera into camera. Returns false if the actor manager
+ * runs out of actors (the actors created until then stay). */
+global_f b32
+LevelInstantiate(level_desc_t *level, actor_manager_t *manager, camera_t *camera);
+
+/////////////
+/// The level being played or edited: the engine loads and saves it (EngineLoadLevel / EngineSaveLevel).
+
+enum enum_live_level_state
+{
+	LiveLevel_None,                // nothing loaded
+	LiveLevel_Loaded,
+	LiveLevel_LoadedWithWarnings,  // loaded, but the file has keys we do not know: saving would lose them
+	LiveLevel_Failed,              // error in the file or too many actors: what is on screen is not the file
+};
+
+struct live_level_t
+{
+	char *path;
+	u32 state; // enum_live_level_state
+};
+
+/** The level file -> actors (into an empty actor manager) and camera (isometric default if the file has none, or if
+ * it fails). Returns false if it failed: then nothing, or only part of it, was created. */
+global_f b32
+LiveLevelLoad(live_level_t *live, char *path, arena_t *scratch_arena, string_table_t *strings,
+			  actor_manager_t *actors, camera_t *camera);
+
+/** Live actors and camera -> the level file, all or nothing (PlatformWriteFile). Refused (false, with a log) unless
+ * the level loaded cleanly: saving over a file that failed would wipe it, and over one with warnings would drop the
+ * keys we do not know. Those files are fixed by hand. */
+global_f b32
+LiveLevelSave(live_level_t *live, arena_t *scratch_arena, actor_manager_t *actors, camera_t *camera);

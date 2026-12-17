@@ -1,5 +1,5 @@
 /* text.h: numbers <-> text without the CRT. The important property is that saving a f32 as text and reading it back
- * gives exactly the same bits, so a scene saved and loaded never drifts. strtof (CRT, allowed in tests) is used as the
+ * gives exactly the same bits, so a level saved and loaded never drifts. strtof (CRT, allowed in tests) is used as the
  * reference parser. */
 
 TEST_SUITE_BEGIN("text");
@@ -129,7 +129,7 @@ TEST_CASE("f32 round trip: millions of random floats (slow)")
 
 TEST_CASE("f32 round trip: every float between 0.001 and 1000 in steps (slow)")
 {
-	// Dense walk over the range scenes live in (positions, scales), one float out of every 97.
+	// Dense walk over the range levels live in (positions, scales), one float out of every 97.
 	u32 failures = 0;
 	for(u32 bits = TestsF32Bits(0.001f);
 		bits <= TestsF32Bits(1000.0f);

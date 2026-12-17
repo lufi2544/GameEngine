@@ -1,5 +1,5 @@
-/* Functional tests: launch the real game (bin/game.exe, built by build.bat) with a scene, let it run a few frames
- * and check what it left behind: exit code and --dump (the live actors and camera, as a scene file).
+/* Functional tests: launch the real game (bin/game.exe, built by build.bat) with a level, let it run a few frames
+ * and check what it left behind: exit code and --dump (the live actors and camera, as a level file).
  * The game window opens minimized, without taking the focus. */
 
 TEST_SUITE_BEGIN("functional");
@@ -7,7 +7,7 @@ TEST_SUITE_BEGIN("functional");
 #define TESTS_ENGINE_EXE        "game.exe"
 #define TESTS_ENGINE_TIMEOUT_MS 30000
 #define TESTS_ENGINE_KILLED     -1 // returned when the game did not quit in time
-#define TESTS_FUNCTIONAL_SCENE  "engine_tests_functional_scene.tmp"
+#define TESTS_FUNCTIONAL_LEVEL  "engine_tests_functional_level.tmp"
 #define TESTS_FUNCTIONAL_DUMP   "engine_tests_functional_dump.tmp"
 #define TESTS_FUNCTIONAL_FRAMES "10"
 
@@ -62,19 +62,19 @@ TestsWriteTextFile(const char *path, const std::string &text)
 	REQUIRE(SerializerDiskWrite((char*)path, buffer));
 }
 
-/** Runs the game on scene_text for a few frames with --dump. Returns the exit code; dump gets what it saved. */
+/** Runs the game on level_text for a few frames with --dump. Returns the exit code; dump gets what it saved. */
 static s32
-TestsRunScene(const std::string &scene_text, scene_desc_t *dump, const char *executable = TESTS_ENGINE_EXE)
+TestsRunLevel(const std::string &level_text, level_desc_t *dump, const char *executable = TESTS_ENGINE_EXE)
 {
-	TestsWriteTextFile(TESTS_FUNCTIONAL_SCENE, scene_text);
+	TestsWriteTextFile(TESTS_FUNCTIONAL_LEVEL, level_text);
 	DeleteFileA(TESTS_FUNCTIONAL_DUMP);
 
-	s32 exit_code = TestsRunEngine(std::string("--scene ") + TESTS_FUNCTIONAL_SCENE + " --frames " TESTS_FUNCTIONAL_FRAMES
+	s32 exit_code = TestsRunEngine(std::string("--level ") + TESTS_FUNCTIONAL_LEVEL + " --frames " TESTS_FUNCTIONAL_FRAMES
 		" --dump " TESTS_FUNCTIONAL_DUMP, executable);
 
 	char error[SERIALIZER_ERROR_MAX];
-	b32 b_dump_loaded = SceneFileLoad(TestsSceneArena(), (char*)TESTS_FUNCTIONAL_DUMP, TestsSceneStrings(), dump, error);
-	DeleteFileA(TESTS_FUNCTIONAL_SCENE);
+	b32 b_dump_loaded = LevelFileLoad(TestsLevelArena(), (char*)TESTS_FUNCTIONAL_DUMP, TestsLevelStrings(), dump, error);
+	DeleteFileA(TESTS_FUNCTIONAL_LEVEL);
 	DeleteFileA(TESTS_FUNCTIONAL_DUMP);
 	CHECK_MESSAGE(b_dump_loaded, "the dump could not be read: " << error);
 	return exit_code;
@@ -100,27 +100,27 @@ TestsCrateActorText(vec3_t position, vec3_t rotation)
 		"texture_name \"../data/crate.png\" } }\n";
 }
 
-TEST_CASE("the default scene starts and is still all there when the game quits")
+TEST_CASE("the default level starts and is still all there when the game quits")
 {
 	DeleteFileA(TESTS_FUNCTIONAL_DUMP);
 	CHECK(TestsRunEngine("--frames " TESTS_FUNCTIONAL_FRAMES " --dump " TESTS_FUNCTIONAL_DUMP) == EngineExitCode_Ok);
 
-	scene_desc_t *expected = TestsScene(0);
-	scene_desc_t *dump = TestsScene(1);
+	level_desc_t *expected = TestsLevel(0);
+	level_desc_t *dump = TestsLevel(1);
 	char error[SERIALIZER_ERROR_MAX];
 	// The default the game uses: an empty command line gives it.
 	char *no_arguments[] = { (char*)"game.exe" };
 	REQUIRE(CommandLineInit(1, no_arguments));
-	REQUIRE(SceneFileLoad(TestsSceneArena(), CommandLineGet((char*)"scene"), TestsSceneStrings(), expected, error));
-	b32 b_dump_loaded = SceneFileLoad(TestsSceneArena(), (char*)TESTS_FUNCTIONAL_DUMP, TestsSceneStrings(), dump, error);
+	REQUIRE(LevelFileLoad(TestsLevelArena(), CommandLineGet((char*)"level"), TestsLevelStrings(), expected, error));
+	b32 b_dump_loaded = LevelFileLoad(TestsLevelArena(), (char*)TESTS_FUNCTIONAL_DUMP, TestsLevelStrings(), dump, error);
 	DeleteFileA(TESTS_FUNCTIONAL_DUMP);
 	REQUIRE(b_dump_loaded);
 
-	// Same text means same scene: the dump of an untouched scene is the scene.
-	CHECK(TestsWriteScene(dump) == TestsWriteScene(expected));
+	// Same text means same level: the dump of an untouched level is the level.
+	CHECK(TestsWriteLevel(dump) == TestsWriteLevel(expected));
 }
 
-TEST_CASE("actors start where the scene puts them")
+TEST_CASE("actors start where the level puts them")
 {
 	vec3_t positions[] =
 	{
@@ -137,16 +137,16 @@ TEST_CASE("actors start where the scene puts them")
 		{ 0.0f, 0.0f,  0.0f },
 	};
 
-	std::string scene_text = "camera { target { x 2 y 0 z -1.5 } view_height 9.5 }\n";
+	std::string level_text = "camera { target { x 2 y 0 z -1.5 } view_height 9.5 }\n";
 	for(u32 idx = 0;
 		idx < ArrayCount(positions);
 		++idx)
 	{
-		scene_text += TestsCrateActorText(positions[idx], rotations[idx]);
+		level_text += TestsCrateActorText(positions[idx], rotations[idx]);
 	}
 
-	scene_desc_t *dump = TestsScene(0);
-	CHECK(TestsRunScene(scene_text, dump) == EngineExitCode_Ok);
+	level_desc_t *dump = TestsLevel(0);
+	CHECK(TestsRunLevel(level_text, dump) == EngineExitCode_Ok);
 
 	REQUIRE(dump->actor_count == ArrayCount(positions));
 	for(u32 idx = 0;
@@ -178,22 +178,22 @@ TEST_CASE("sprites start on their actors and keep their texture and height")
 		{ {  2.25f, 1.0f, 0.75f }, 3.0f },
 	};
 
-	std::string scene_text;
+	std::string level_text;
 	for(u32 idx = 0;
 		idx < ArrayCount(sprites);
 		++idx)
 	{
 		char height[TEXT_NUMBER_MAX_CHARS] = {};
 		TextWriteF32(height, sizeof(height) - 1, sprites[idx].height);
-		scene_text += "actor { transform { " + TestsVec3Text("position", sprites[idx].position) +
+		level_text += "actor { transform { " + TestsVec3Text("position", sprites[idx].position) +
 			"} component Sprite { texture_name \"../data/sprite_test.png\" height " + height + " } }\n";
 	}
 	// And one actor with both a mesh and a sprite.
-	scene_text += "actor { transform { position { x 1 y 0 z 1 } } component Mesh { file_name \"../data/cube_simple_uv.obj\" "
+	level_text += "actor { transform { position { x 1 y 0 z 1 } } component Mesh { file_name \"../data/cube_simple_uv.obj\" "
 		"texture_name \"../data/crate.png\" } component Sprite { texture_name \"../data/sprite_test.png\" } }\n";
 
-	scene_desc_t *dump = TestsScene(0);
-	CHECK(TestsRunScene(scene_text, dump) == EngineExitCode_Ok);
+	level_desc_t *dump = TestsLevel(0);
+	CHECK(TestsRunLevel(level_text, dump) == EngineExitCode_Ok);
 	REQUIRE(dump->actor_count == ArrayCount(sprites) + 1);
 	for(u32 idx = 0;
 		idx < ArrayCount(sprites);
@@ -208,32 +208,32 @@ TEST_CASE("sprites start on their actors and keep their texture and height")
 		CHECK(strcmp(sprite->texture_name->to_cstr(), "../data/sprite_test.png") == 0);
 	}
 
-	scene_actor_desc_t *both = &dump->actors[ArrayCount(sprites)];
+	level_actor_desc_t *both = &dump->actors[ArrayCount(sprites)];
 	REQUIRE(both->component_count == 2);
 	CHECK(both->components[0].type == ComponentType_Mesh);
 	CHECK(both->components[1].type == ComponentType_Sprite);
 }
 
-TEST_CASE("the scene can fill every actor slot")
+TEST_CASE("the level can fill every actor slot")
 {
-	std::string scene_text;
+	std::string level_text;
 	for(u32 idx = 0;
 		idx < MAX_ACTORS;
 		++idx)
 	{
-		scene_text += TestsCrateActorText({ (f32)(idx % 5), 0.45f, (f32)(idx / 5) }, { 0.0f, 0.0f, 0.0f });
+		level_text += TestsCrateActorText({ (f32)(idx % 5), 0.45f, (f32)(idx / 5) }, { 0.0f, 0.0f, 0.0f });
 	}
 
-	scene_desc_t *dump = TestsScene(0);
-	CHECK(TestsRunScene(scene_text, dump) == EngineExitCode_Ok);
+	level_desc_t *dump = TestsLevel(0);
+	CHECK(TestsRunLevel(level_text, dump) == EngineExitCode_Ok);
 	REQUIRE(dump->actor_count == MAX_ACTORS);
 	CHECK(dump->actors[MAX_ACTORS - 1].transform.position.x == (f32)((MAX_ACTORS - 1) % 5));
 }
 
-TEST_CASE("an empty scene runs with no actors and the default camera")
+TEST_CASE("an empty level runs with no actors and the default camera")
 {
-	scene_desc_t *dump = TestsScene(0);
-	CHECK(TestsRunScene("# empty\n", dump) == EngineExitCode_Ok);
+	level_desc_t *dump = TestsLevel(0);
+	CHECK(TestsRunLevel("# empty\n", dump) == EngineExitCode_Ok);
 	CHECK(dump->actor_count == 0);
 
 	camera_t default_camera;
@@ -241,11 +241,11 @@ TEST_CASE("an empty scene runs with no actors and the default camera")
 	CHECK(dump->camera.view_height == default_camera.view_height);
 }
 
-TEST_CASE("a broken scene: the game reports it in the exit code and runs empty, without crashing")
+TEST_CASE("a broken level: the game reports it in the exit code and runs empty, without crashing")
 {
-	scene_desc_t *dump = TestsScene(0);
+	level_desc_t *dump = TestsLevel(0);
 	std::string broken = TestsCrateActorText({ 1.0f, 0.0f, 1.0f }, { 0.0f, 0.0f, 0.0f }) + "actor { component Laser { } }\n";
-	CHECK(TestsRunScene(broken, dump) == EngineExitCode_SceneLoadFailed);
+	CHECK(TestsRunLevel(broken, dump) == EngineExitCode_LevelLoadFailed);
 	CHECK(dump->actor_count == 0); // loading is all or nothing
 }
 
@@ -254,7 +254,7 @@ static void
 TestsReadPNGSize(const char *path, u32 *width, u32 *height)
 {
 	buffer_t file = {};
-	REQUIRE(PlatformReadFile(TestsSceneArena(), (char*)path, &file));
+	REQUIRE(PlatformReadFile(TestsLevelArena(), (char*)path, &file));
 	REQUIRE(file.size > 24);
 	u8 *at = file.data + 16;
 	*width = ((u32)at[0] << 24) | ((u32)at[1] << 16) | ((u32)at[2] << 8) | (u32)at[3];
@@ -279,10 +279,10 @@ TEST_CASE("--device warp with --width/--height renders exactly that size, and th
 	CHECK(width == 1280);
 	CHECK(height == 720);
 
-	// WARP is deterministic: the same scene gives the same bytes.
+	// WARP is deterministic: the same level gives the same bytes.
 	buffer_t a = {};
 	buffer_t b = {};
-	arena_t *arena = TestsSceneArena();
+	arena_t *arena = TestsLevelArena();
 	REQUIRE(PlatformReadFile(arena, (char*)paths[0], &a));
 	REQUIRE(PlatformReadFile(arena, (char*)paths[1], &b));
 	CHECK(a.size == b.size);
@@ -305,17 +305,17 @@ TEST_CASE("a bad command line does not start the game")
 
 #if WITH_EDITOR
 
-#define TESTS_SAVE_CYCLE_SCENE "engine_tests_save_cycle.tmp"
+#define TESTS_SAVE_CYCLE_LEVEL "engine_tests_save_cycle.tmp"
 
-/** The editor test fixture, but its world is a scene file loaded like the engine does (LiveSceneLoad). */
+/** The editor test fixture, but its world is a level file loaded like the engine does (LiveLevelLoad). */
 struct tests_save_cycle_fixture_t : tests_editor_fixture_t
 {
-	live_scene_t live;
+	live_level_t live;
 
 	tests_save_cycle_fixture_t()
 	{
 		// A crate (no components in this process: the real executables below draw it) and a character position.
-		TestsWriteTextFile(TESTS_SAVE_CYCLE_SCENE,
+		TestsWriteTextFile(TESTS_SAVE_CYCLE_LEVEL,
 			"# made by the test, not canonical: the first save rewrites it\n"
 			"actor { transform { position { x 1 y 0 z 0 } } }\n"
 			"actor { transform { position { x -2 y 0 z 3 } } }\n");
@@ -323,7 +323,7 @@ struct tests_save_cycle_fixture_t : tests_editor_fixture_t
 		*EngineRequestMemory(enum_memory_sandbox_actors) = actors_sandbox_before;
 		ActorManagerInit(&actors);
 		live = {};
-		REQUIRE(LiveSceneLoad(&live, (char*)TESTS_SAVE_CYCLE_SCENE, TestsSceneArena(), TestsSceneStrings(), &actors,
+		REQUIRE(LiveLevelLoad(&live, (char*)TESTS_SAVE_CYCLE_LEVEL, TestsLevelArena(), TestsLevelStrings(), &actors,
 							  &camera));
 		REQUIRE_EQ(ActorManagerLiveCount(&actors), 2);
 		first = ActorManagerLiveActor(&actors, 0);
@@ -333,7 +333,7 @@ struct tests_save_cycle_fixture_t : tests_editor_fixture_t
 
 	~tests_save_cycle_fixture_t()
 	{
-		DeleteFileA(TESTS_SAVE_CYCLE_SCENE);
+		DeleteFileA(TESTS_SAVE_CYCLE_LEVEL);
 	}
 
 	// What EditorRunFrame does with the editor's request.
@@ -341,14 +341,14 @@ struct tests_save_cycle_fixture_t : tests_editor_fixture_t
 	{
 		if(frame.b_save_request)
 		{
-			REQUIRE(LiveSceneSave(&live, TestsSceneArena(), &actors, &camera));
+			REQUIRE(LiveLevelSave(&live, TestsLevelArena(), &actors, &camera));
 		}
 	}
 
 	std::vector<std::string> SavedLines()
 	{
 		buffer_t file = {};
-		REQUIRE(PlatformReadFile(TestsSceneArena(), (char*)TESTS_SAVE_CYCLE_SCENE, &file));
+		REQUIRE(PlatformReadFile(TestsLevelArena(), (char*)TESTS_SAVE_CYCLE_LEVEL, &file));
 		std::vector<std::string> lines;
 		std::string line;
 		for(u64 idx = 0;
@@ -373,7 +373,7 @@ struct tests_save_cycle_fixture_t : tests_editor_fixture_t
 TEST_CASE_FIXTURE(tests_save_cycle_fixture_t, "save cycle: move with the gizmo, Ctrl+S, the editor and the game start with it")
 {
 	// A first save writes the canonical text (what any later save diffs against).
-	REQUIRE(LiveSceneSave(&live, TestsSceneArena(), &actors, &camera));
+	REQUIRE(LiveLevelSave(&live, TestsLevelArena(), &actors, &camera));
 	std::vector<std::string> before = SavedLines();
 
 	// Tab selects the crate; drag its X arrow with Ctrl (snap 0.5) from 1.5 to about 3.4: x = 1 + 1.9 -> 3.0.
@@ -429,7 +429,7 @@ TEST_CASE_FIXTURE(tests_save_cycle_fixture_t, "save cycle: move with the gizmo, 
 
 	// "Restart": the real executables open the saved file.
 	buffer_t file = {};
-	REQUIRE(PlatformReadFile(TestsSceneArena(), (char*)TESTS_SAVE_CYCLE_SCENE, &file));
+	REQUIRE(PlatformReadFile(TestsLevelArena(), (char*)TESTS_SAVE_CYCLE_LEVEL, &file));
 	std::string saved((char*)file.data, (size_t)file.size);
 	const char *executables[] = { "editor.exe", "game.exe" };
 	for(u32 idx = 0;
@@ -437,8 +437,8 @@ TEST_CASE_FIXTURE(tests_save_cycle_fixture_t, "save cycle: move with the gizmo, 
 		++idx)
 	{
 		CAPTURE(std::string(executables[idx]));
-		scene_desc_t *dump = TestsScene(1);
-		REQUIRE_EQ(TestsRunScene(saved, dump, executables[idx]), EngineExitCode_Ok);
+		level_desc_t *dump = TestsLevel(1);
+		REQUIRE_EQ(TestsRunLevel(saved, dump, executables[idx]), EngineExitCode_Ok);
 		REQUIRE_EQ(dump->actor_count, 2);
 		CHECK_VEC3(dump->actors[0].transform.position, 3.0f, 0.0f, 0.0f);
 		CHECK_VEC3(dump->actors[1].transform.position, -2.0f, 0.0f, 3.0f);

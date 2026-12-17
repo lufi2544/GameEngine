@@ -152,15 +152,15 @@ TEST_CASE("PlatformWriteFile replaces the whole file and leaves no .tmp behind")
 
 TEST_CASE("PlatformWriteFile: if the file cannot be replaced, the old one stays whole")
 {
-	REQUIRE(PlatformWriteFile(TESTS_FILE_PATH, (void*)"old scene", 9));
+	REQUIRE(PlatformWriteFile(TESTS_FILE_PATH, (void*)"old level", 9));
 
 	// Somebody has the file open without sharing (an editor, an antivirus...): the swap fails.
 	HANDLE lock = CreateFileA(TESTS_FILE_PATH, GENERIC_READ, 0, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, 0);
 	REQUIRE(lock != INVALID_HANDLE_VALUE);
-	CHECK_FALSE(PlatformWriteFile(TESTS_FILE_PATH, (void*)"new scene, longer", 17));
+	CHECK_FALSE(PlatformWriteFile(TESTS_FILE_PATH, (void*)"new level, longer", 17));
 	CloseHandle(lock);
 
-	CHECK_EQ(TestsReadWholeFile(TESTS_FILE_PATH), "old scene");
+	CHECK_EQ(TestsReadWholeFile(TESTS_FILE_PATH), "old level");
 	CHECK_FALSE(PlatformFileExists((char*)TESTS_FILE_PATH ".tmp"));
 	DeleteFileA(TESTS_FILE_PATH);
 }

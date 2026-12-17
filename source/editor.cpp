@@ -137,7 +137,7 @@ EditorVec3Component(vec3_t *v, u32 axis)
 }
 
 global_f void
-EditorStateInit(editor_t *editor, scene_desc_t *snapshot)
+EditorStateInit(editor_t *editor, level_desc_t *snapshot)
 {
 	editor->b_dirty = false;
 	editor->b_playing = false;
@@ -150,16 +150,16 @@ EditorStateInit(editor_t *editor, scene_desc_t *snapshot)
 	editor->drag_start_parameter = 0.0f;
 }
 
-/** P: Play saves the scene as it is and hands the frames to the game; Stop puts it back. Only transforms and the
+/** P: Play saves the level as it is and hands the frames to the game; Stop puts it back. Only transforms and the
  * camera come back: the game cannot create or destroy actors yet (ActorDestroy will need a full reload here). */
 internal_f void
 EditorTogglePlay(editor_t *editor, editor_frame_t *frame)
 {
 	if(!editor->b_playing)
 	{
-		if(!SceneCapture(frame->actors, frame->camera, editor->snapshot))
+		if(!LevelCapture(frame->actors, frame->camera, editor->snapshot))
 		{
-			MAYORANA_LOG("Editor: could not save the scene for Play, still editing");
+			MAYORANA_LOG("Editor: could not save the level for Play, still editing");
 			return;
 		}
 		editor->b_playing = true;
@@ -183,7 +183,7 @@ EditorTogglePlay(editor_t *editor, editor_frame_t *frame)
 		ActorSetTransform(ActorManagerLiveActor(frame->actors, idx), &editor->snapshot->actors[idx].transform);
 	}
 	*frame->camera = editor->snapshot->camera;
-	MAYORANA_LOG("Editor: Stop, scene restored");
+	MAYORANA_LOG("Editor: Stop, level restored");
 }
 
 /** Camera: the same controls as the game. Not while Ctrl is held: Ctrl+S must not pan down. */
@@ -357,7 +357,7 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 global_f EDITOR_INIT(EditorInit)
 {
 	arena_t *memory = EngineRequestMemory(enum_memory_sandbox_editor);
-	scene_desc_t *snapshot = push_struct(memory, scene_desc_t);
+	level_desc_t *snapshot = push_struct(memory, level_desc_t);
 	EditorStateInit(&g_editor, snapshot);
 }
 
@@ -380,7 +380,7 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 	{
 		ApplicationUpdate(&engine->shared_data, dt);
 	}
-	if(frame.b_save_request && EngineSaveScene(engine))
+	if(frame.b_save_request && EngineSaveLevel(engine))
 	{
 		editor->b_dirty = false;
 	}

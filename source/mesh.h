@@ -33,7 +33,7 @@ struct texture_t
 };
 
 
-/* Only the MY_PROPERTY members are saved in scene files: the rest is filled at runtime when the mesh is loaded. */
+/* Only the MY_PROPERTY members are saved in level files: the rest is filled at runtime when the mesh is loaded. */
 MY_STRUCT()
 struct mesh_component_t
 {

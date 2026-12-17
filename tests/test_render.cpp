@@ -1,7 +1,7 @@
-/* Render tests: the real game (bin/game.exe) renders a scene with WARP (D3D11 in software: the same image on every
+/* Render tests: the real game (bin/game.exe) renders a level with WARP (D3D11 in software: the same image on every
  * PC) at a fixed size, and the image is compared with a golden image approved by a person.
  *
- *   scenes:  tests/data/render/scenes/<name>.scene
+ *   levels:  tests/data/render/levels/<name>.level
  *   goldens: tests/data/render/<platform>/<name>.png   (one set per platform: D3D11 and Metal never give the same pixels)
  *
  * A missing golden is written next to where it goes as <name>.candidate.png and the test fails: look at it, and if it
@@ -163,24 +163,24 @@ TestsDiffImage(tests_image_t *golden, tests_image_t *actual)
 	return diff;
 }
 
-/** Renders tests/data/render/scenes/<scene_name>.scene with the game, with extra_arguments added to the command line,
+/** Renders tests/data/render/levels/<level_name>.level with the game, with extra_arguments added to the command line,
  * and checks it against the golden <name>.png. */
 static void
-TestsRenderSceneWith(const std::string &name, const std::string &scene_name, const std::string &extra_arguments)
+TestsRenderLevelWith(const std::string &name, const std::string &level_name, const std::string &extra_arguments)
 {
-	std::string scene = TESTS_RENDER_DATA "scenes/" + scene_name + ".scene";
+	std::string level = TESTS_RENDER_DATA "levels/" + level_name + ".level";
 	std::string golden_path = TESTS_RENDER_DATA TESTS_RENDER_PLATFORM "/" + name + ".png";
 	std::string candidate_path = TESTS_RENDER_DATA TESTS_RENDER_PLATFORM "/" + name + ".candidate.png";
 	std::string actual_path = std::string(TESTS_RENDER_FAILURES "/") + name + "_actual.png";
 	std::string diff_path = std::string(TESTS_RENDER_FAILURES "/") + name + "_diff.png";
 	CAPTURE(name);
 
-	REQUIRE_MESSAGE(PlatformFileExists(scene.c_str()), "missing scene " << scene);
+	REQUIRE_MESSAGE(PlatformFileExists(level.c_str()), "missing level " << level);
 	DeleteFileA(actual_path.c_str());
 	DeleteFileA(diff_path.c_str());
 	DeleteFileA(TESTS_RENDER_SCREENSHOT);
 
-	s32 exit_code = TestsRunEngine("--scene " + scene + " " TESTS_RENDER_ARGUMENTS " --screenshot " TESTS_RENDER_SCREENSHOT " " + extra_arguments);
+	s32 exit_code = TestsRunEngine("--level " + level + " " TESTS_RENDER_ARGUMENTS " --screenshot " TESTS_RENDER_SCREENSHOT " " + extra_arguments);
 	REQUIRE(exit_code == EngineExitCode_Ok);
 
 	tests_image_t actual;
@@ -214,49 +214,49 @@ TestsRenderSceneWith(const std::string &name, const std::string &scene_name, con
 		<< "%, max channel difference " << compare.max_channel_diff << "): see bin/" << actual_path << " and bin/" << diff_path);
 }
 
-/** Renders tests/data/render/scenes/<name>.scene and checks it against the golden <name>.png. */
+/** Renders tests/data/render/levels/<name>.level and checks it against the golden <name>.png. */
 static void
-TestsRenderScene(const std::string &name)
+TestsRenderLevel(const std::string &name)
 {
-	TestsRenderSceneWith(name, name, "");
+	TestsRenderLevelWith(name, name, "");
 }
 
 /////////////
-/// Scenes. Each one checks something different; the scene file says what in its first line.
+/// Levels. Each one checks something different; the level file says what in its first line.
 
 TEST_CASE("render: the test alley")
 {
-	TestsRenderScene("alley");
+	TestsRenderLevel("alley");
 }
 
 TEST_CASE("render: a single crate")
 {
-	TestsRenderScene("single_crate");
+	TestsRenderLevel("single_crate");
 }
 
 TEST_CASE("render: crates at different positions, heights and rotations")
 {
-	TestsRenderScene("scattered_crates");
+	TestsRenderLevel("scattered_crates");
 }
 
-TEST_CASE("render: the camera of the scene (target and zoom)")
+TEST_CASE("render: the camera of the level (target and zoom)")
 {
-	TestsRenderScene("camera_moved");
+	TestsRenderLevel("camera_moved");
 }
 
 TEST_CASE("render: sprites stand on their actors, with their height and texture")
 {
-	TestsRenderScene("sprites");
+	TestsRenderLevel("sprites");
 }
 
 TEST_CASE("render: the ID view of the alley (picking ID buffer: a flat colour per entity, sprites cut by alpha)")
 {
-	TestsRenderSceneWith("alley_ids", "alley", "--view ids");
+	TestsRenderLevelWith("alley_ids", "alley", "--view ids");
 }
 
-TEST_CASE("render: an empty scene")
+TEST_CASE("render: an empty level")
 {
-	TestsRenderScene("empty");
+	TestsRenderLevel("empty");
 }
 
 /////////////

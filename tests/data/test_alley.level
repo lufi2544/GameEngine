@@ -1,8 +1,8 @@
-# The test alley seen from another target and zoom: the camera block of the scene is applied.
+# Test alley used by the engine tests (tests/test_level_file.cpp). Do not change it without updating them.
 camera
 {
-	target { x 2 y 0 z -1.5 }
-	view_height 8
+	target { x 0 y 0 z 0 }
+	view_height 14
 }
 actor
 {
@@ -114,33 +114,5 @@ actor
 	{
 		file_name "../data/cube_simple_uv.obj"
 		texture_name "../data/crate.png"
-	}
-}
-actor
-{
-	transform
-	{
-		position { x 0.5 y 0 z -1.5 }
-		rotation { x 0 y 0 z 0 }
-		scale { x 1 y 1 z 1 }
-	}
-	component Sprite
-	{
-		texture_name "../data/sprite_test.png"
-		height 1.8
-	}
-}
-actor
-{
-	transform
-	{
-		position { x 0.5 y 0 z 3.5 }
-		rotation { x 0 y 0 z 0 }
-		scale { x 1 y 1 z 1 }
-	}
-	component Sprite
-	{
-		texture_name "../data/sprite_test.png"
-		height 1.8
 	}
 }

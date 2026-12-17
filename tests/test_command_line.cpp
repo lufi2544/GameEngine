@@ -18,9 +18,9 @@ TestsCommandLine(std::vector<const char*> arguments)
 TEST_CASE("no arguments: every option gives its default")
 {
 	REQUIRE(TestsCommandLine({}));
-	CHECK(std::string(CommandLineGet((char*)"scene")) == "../data/scenes/test_alley.scene");
+	CHECK(std::string(CommandLineGet((char*)"level")) == "../data/levels/test_alley.level");
 	CHECK(CommandLineGet((char*)"dump") == nullptr);
-	CHECK_FALSE(CommandLineHas((char*)"scene"));
+	CHECK_FALSE(CommandLineHas((char*)"level"));
 
 	u32 frames = 7;
 	CHECK_FALSE(CommandLineGetU32((char*)"frames", &frames));
@@ -29,10 +29,10 @@ TEST_CASE("no arguments: every option gives its default")
 
 TEST_CASE("given options are returned by name, in any order")
 {
-	REQUIRE(TestsCommandLine({ "--dump", "out.scene", "--frames", "30", "--scene", "a b.scene" }));
-	CHECK(std::string(CommandLineGet((char*)"scene")) == "a b.scene");
-	CHECK(std::string(CommandLineGet((char*)"dump")) == "out.scene");
-	CHECK(CommandLineHas((char*)"scene"));
+	REQUIRE(TestsCommandLine({ "--dump", "out.level", "--frames", "30", "--level", "a b.level" }));
+	CHECK(std::string(CommandLineGet((char*)"level")) == "a b.level");
+	CHECK(std::string(CommandLineGet((char*)"dump")) == "out.level");
+	CHECK(CommandLineHas((char*)"level"));
 	CHECK_FALSE(CommandLineHas((char*)"screenshot"));
 
 	u32 frames = 0;
@@ -46,8 +46,8 @@ TEST_CASE("invalid command lines are rejected")
 	CHECK_FALSE(TestsCommandLine({ "--frames" }));
 	CHECK_FALSE(TestsCommandLine({ "--frames", "ten" }));
 	CHECK_FALSE(TestsCommandLine({ "--frames", "-1" }));
-	CHECK_FALSE(TestsCommandLine({ "scene", "a.scene" }));
-	CHECK_FALSE(TestsCommandLine({ "--scene", "a.scene", "--scene", "b.scene" }));
+	CHECK_FALSE(TestsCommandLine({ "level", "a.level" }));
+	CHECK_FALSE(TestsCommandLine({ "--level", "a.level", "--level", "b.level" }));
 }
 
 TEST_CASE("options with a list of choices accept only those")

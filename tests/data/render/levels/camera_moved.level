@@ -1,8 +1,8 @@
-# The game's starting map (copy of data/scenes/test_alley.scene, frozen here so changing the game map does not change the test).
+# The test alley seen from another target and zoom: the camera block of the level is applied.
 camera
 {
-	target { x 0 y 0 z 0 }
-	view_height 14
+	target { x 2 y 0 z -1.5 }
+	view_height 8
 }
 actor
 {

@@ -1,8 +1,8 @@
-# Crates at different positions, heights and rotations (radians): they must be drawn where the scene says.
+# The game's starting map (copy of data/levels/test_alley.level, frozen here so changing the game map does not change the test).
 camera
 {
 	target { x 0 y 0 z 0 }
-	view_height 12
+	view_height 14
 }
 actor
 {
@@ -22,7 +22,35 @@ actor
 {
 	transform
 	{
-		position { x -3.5 y 0.45 z -3.5 }
+		position { x 0 y 1.5 z -4.25 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 4 y 1.5 z 0.25 }
+	}
+	component Mesh
+	{
+		file_name "../data/cube_simple_uv.obj"
+		texture_name "../data/wall_bricks.png"
+	}
+}
+actor
+{
+	transform
+	{
+		position { x -4.25 y 1.5 z 0 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 0.25 y 1.5 z 4 }
+	}
+	component Mesh
+	{
+		file_name "../data/cube_simple_uv.obj"
+		texture_name "../data/wall_bricks.png"
+	}
+}
+actor
+{
+	transform
+	{
+		position { x -2.5 y 0.45 z -2.5 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 0.45 y 0.45 z 0.45 }
 	}
@@ -36,7 +64,7 @@ actor
 {
 	transform
 	{
-		position { x 3.5 y 0.45 z 3.5 }
+		position { x 1.5 y 0.45 z -0.5 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 0.45 y 0.45 z 0.45 }
 	}
@@ -50,51 +78,9 @@ actor
 {
 	transform
 	{
-		position { x -3.5 y 0.45 z 3.5 }
-		rotation { x 0 y 0.785398 z 0 }
-		scale { x 0.45 y 0.45 z 0.45 }
-	}
-	component Mesh
-	{
-		file_name "../data/cube_simple_uv.obj"
-		texture_name "../data/crate.png"
-	}
-}
-actor
-{
-	transform
-	{
-		position { x 3.5 y 0.45 z -3.5 }
-		rotation { x 0 y 0.4 z 0 }
-		scale { x 0.45 y 0.45 z 0.45 }
-	}
-	component Mesh
-	{
-		file_name "../data/cube_simple_uv.obj"
-		texture_name "../data/crate.png"
-	}
-}
-actor
-{
-	transform
-	{
-		position { x 0 y 2 z 0 }
-		rotation { x 0.5 y 0.5 z 0.5 }
-		scale { x 0.45 y 0.45 z 0.45 }
-	}
-	component Mesh
-	{
-		file_name "../data/cube_simple_uv.obj"
-		texture_name "../data/crate.png"
-	}
-}
-actor
-{
-	transform
-	{
-		position { x 1.5 y 0.25 z -1.5 }
+		position { x 1.5 y 0.45 z 0.5 }
 		rotation { x 0 y 0 z 0 }
-		scale { x 0.25 y 0.25 z 0.25 }
+		scale { x 0.45 y 0.45 z 0.45 }
 	}
 	component Mesh
 	{
@@ -106,9 +92,23 @@ actor
 {
 	transform
 	{
-		position { x -1.5 y 0.9 z 1.5 }
+		position { x -0.5 y 0.45 z 2.5 }
 		rotation { x 0 y 0 z 0 }
-		scale { x 0.3 y 0.9 z 0.3 }
+		scale { x 0.45 y 0.45 z 0.45 }
+	}
+	component Mesh
+	{
+		file_name "../data/cube_simple_uv.obj"
+		texture_name "../data/crate.png"
+	}
+}
+actor
+{
+	transform
+	{
+		position { x -0.5 y 1.35 z 2.5 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 0.45 y 0.45 z 0.45 }
 	}
 	component Mesh
 	{

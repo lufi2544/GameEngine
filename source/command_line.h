@@ -2,7 +2,7 @@
 
 /* The command line, parsed once at startup (CommandLineInit) and then asked by name wherever an option is needed:
  *
- *     char *scene = CommandLineGet("scene");
+ *     char *level = CommandLineGet("level");
  *     u32 frames = 0;
  *     if(CommandLineGetU32("frames", &frames)) { ... }
  *

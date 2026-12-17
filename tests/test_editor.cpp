@@ -37,7 +37,7 @@ struct tests_editor_fixture_t
 		third = TestsEditorActor(-2.0f, 1.0f, 4.0f);
 
 		CameraIsometricInit(&camera, { 0.0f, 0.0f, 0.0f });
-		static scene_desc_t snapshot; // big: not on the stack
+		static level_desc_t snapshot; // big: not on the stack
 		EditorStateInit(&editor, &snapshot);
 		frame_number = 0;
 		b_answer = false;
@@ -566,7 +566,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Play while dragging: the drag is drop
 	PressKey(InputKey_P);
 	CHECK_EQ(editor.drag_axis, (u32)GizmoAxis_None);
 	PressKey(InputKey_P);
-	CHECK_EQ(first->transform.position.x, dragged_x); // Stop restores the scene as it was at Play, drag included
+	CHECK_EQ(first->transform.position.x, dragged_x); // Stop restores the level as it was at Play, drag included
 	BeginFrame();
 	SetMouseButtonState(MouseButton_Left, false);
 	Update();

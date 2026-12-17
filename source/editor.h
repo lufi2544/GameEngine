@@ -1,13 +1,13 @@
 /* date = December 17th 2026 */
 
-/* Editor: only in the editor build (WITH_EDITOR 1, bin/editor.exe). It opens the --scene file and
+/* Editor: only in the editor build (WITH_EDITOR 1, bin/editor.exe). It opens the --level file and
  *   - left click on something: selects its actor (orange outline); click on nothing: deselects. Tab / Shift+Tab: next /
  *     previous actor. Nothing is selected until then;
  *   - the gizmo of the selected actor: 3 arrows (X red, Y green, Z blue). Dragging one moves the actor along that axis
  *     only; with Ctrl held the position snaps to EDITOR_SNAP;
- *   - Ctrl+S: the engine saves the scene to its file (EngineSaveScene: refused if it did not load cleanly). Moving
+ *   - Ctrl+S: the engine saves the level to its file (EngineSaveLevel: refused if it did not load cleanly). Moving
  *     something marks unsaved changes: Esc then asks twice before quitting;
- *   - P: Play (the game runs on the scene, no gizmo or outline) / Stop (the actors' transforms and the camera go back
+ *   - P: Play (the game runs on the level, no gizmo or outline) / Stop (the actors' transforms and the camera go back
  *     to how they were when Play was pressed; the selection stays);
  *   - camera: WASD / arrows pan, Q / E and the mouse wheel zoom.
  *
@@ -26,7 +26,7 @@
  * and gives the real function, the stub for the game build and the pointer type (for when the editor lives in a DLL).
  * The engine calls these without any #if: in the game build they are the empty stubs and the compiler drops them. */
 
-// Reads the command line (--scene) and starts the editor.
+// Reads the command line (--level) and starts the editor.
 #define EDITOR_INIT(name) void name(engine_t *engine)
 // One editor frame. True: the editor ran this frame (the engine does not run the game's update).
 #define EDITOR_RUN_FRAME(name) b32 name(engine_t *engine, f32 dt)
@@ -84,7 +84,7 @@ struct editor_frame_t
 
 	// Out.
 	b32 b_run_game;        // Play: the game's update runs this frame (the editor did nothing else)
-	b32 b_save_request;    // Ctrl+S: save the scene (the engine does it)
+	b32 b_save_request;    // Ctrl+S: save the level (the engine does it)
 	b32 b_pick_request;    // ask for the entity under (pick_x, pick_y) this frame
 	s32 pick_x;
 	s32 pick_y;
@@ -97,7 +97,7 @@ struct editor_t
 
 	// Play / Stop.
 	b32 b_playing;
-	scene_desc_t *snapshot;    // the scene when Play was pressed (SceneCapture), restored by Stop
+	level_desc_t *snapshot;    // the level when Play was pressed (LevelCapture), restored by Stop
 
 	actor_t *selected;         // 0 = nothing
 	u32 hot_axis;              // gizmo arrow under the mouse (latest pick answer), enum_gizmo_axis
@@ -112,7 +112,7 @@ struct editor_t
 /** A fresh editor: nothing selected, nothing being dragged, not playing, no changes. snapshot: memory for the Play
  * copy. */
 global_f void
-EditorStateInit(editor_t *editor, scene_desc_t *snapshot);
+EditorStateInit(editor_t *editor, level_desc_t *snapshot);
 
 /** One frame of editor logic (input from g_input / g_input_mouse). Engine thread, while it owns the mailbox:
  * moving actors sends render commands. */

@@ -36,7 +36,7 @@ PlatformWaitUntil(f64 target_ms);
 
 /** Creates or overwrites the file with exactly these bytes. Returns false if anything failed.
  * All or nothing: the bytes go to "<path>.tmp" first, which then replaces the file in one step. If anything fails (or
- * the process dies half way) the old file is still there, whole: a crash while saving never leaves half a scene. */
+ * the process dies half way) the old file is still there, whole: a crash while saving never leaves half a level. */
 global_f b32
 PlatformWriteFile(char *path, void *data, u64 size);
 
