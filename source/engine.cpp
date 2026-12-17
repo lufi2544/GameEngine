@@ -136,6 +136,9 @@ RenderThreadLoop(void* data)
 	g_scene->scene_proxies = (scene_proxy_t*)push_size(renderer_memory, sizeof(scene_proxy_t) * MAX_ACTORS);
 	g_scene->current_scene_proxies = 0;
 	g_scene->max_scene_proxies = MAX_ACTORS;
+	g_scene->sprite_proxies = (sprite_proxy_t*)push_size(renderer_memory, sizeof(sprite_proxy_t) * MAX_ACTORS);
+	g_scene->current_sprite_proxies = 0;
+	g_scene->max_sprite_proxies = MAX_ACTORS;
 	
 	
 	/* One render frame per engine frame. The render thread sleeps on render_event until the engine

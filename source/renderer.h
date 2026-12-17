@@ -46,6 +46,13 @@ RendererComputeImportedMesh(mesh_importer_data_t *importer_data, mesh_component_
 global_f scene_proxy_t*
 RendererCreateSceneProxy();
 
+struct sprite_component_t;
+
+/** Engine thread, while it owns the mailbox (init/update): the renderer creates the sprite's proxy at feet, loads its
+ * texture (once per texture: they are cached) and then sets component->proxy. */
+global_f void
+RendererCreateSprite(sprite_component_t *component, vec3_t feet);
+
 /** CPU copy of an image: RGBA, 8 bits per channel, rows from top to bottom with no padding between them.
  * The bytes are sRGB encoded, the same values an image file (PNG) stores. */
 struct image_t

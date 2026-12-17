@@ -6,10 +6,22 @@
 
 // TODO: Remove a specific scene proxy from the scene.
 
+/* The renderer's copy of a sprite_component_t (sprite.h): where and how big to draw it. */
+struct sprite_proxy_t
+{
+	vec3_t feet;      // the actor's position: the bottom centre of the billboard
+	f32 height;       // world units
+	u32 texture;      // index into renderer_t::sprite_textures
+};
+
 struct scene_t
 {
 	// TODO: We will track the free scene proxies in the scene somehow.
 	scene_proxy_t* scene_proxies;
 	u32 current_scene_proxies;
 	u32 max_scene_proxies;	
+
+	sprite_proxy_t *sprite_proxies; // drawn in this order, after the meshes
+	u32 current_sprite_proxies;
+	u32 max_sprite_proxies;
 };

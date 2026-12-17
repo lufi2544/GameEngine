@@ -40,6 +40,16 @@ struct gpu_vertex_t
 	f32 u, v;
 };
 
+#define MAX_SPRITE_TEXTURES 32
+
+struct sprite_texture_t
+{
+	string_t *name;                // the key: a string table pointer
+	ID3D11ShaderResourceView *srv; // 0 if the file could not be loaded: those sprites are not drawn
+	u32 width;
+	u32 height;
+};
+
 struct renderer_t
 {
 	arena_t *memory;	
@@ -105,9 +115,11 @@ struct renderer_t
 	ID3D11VertexShader       *sprite_vs;
 	ID3D11PixelShader        *sprite_ps;
 	ID3D11Buffer             *cb_sprite;
-	ID3D11ShaderResourceView *test_sprite_srv; // TEMP 0.2: placeholder character, until sprites come from the game
-	u32                       test_sprite_width;
-	u32                       test_sprite_height;
+
+	// Sprite textures, loaded once each: sprites with the same texture_name (the same string_t*, the string table gives
+	// one per text) share it.
+	sprite_texture_t sprite_textures[MAX_SPRITE_TEXTURES];
+	u32 sprite_texture_count;
 };
 
 // TODO move this elsewhere
@@ -454,23 +466,12 @@ RendererCreateBlitResources(renderer_t *renderer)
 	return SUCCEEDED(renderer->device->CreateSamplerState(&samp, &renderer->sampler_point_clamp));
 }
 
-/* TEMP 0.2: test characters to check billboards against the test alley, drawn by the renderer itself until the
- * game can ask for sprites. One stands behind a crate (its legs must be hidden), one in front of the crate stack
- * (it must hide the crates). Positions are the feet, on tile centres. */
-#define TEST_SPRITE_TEXTURE "../data/sprite_test.png"
-#define TEST_SPRITE_HEIGHT  1.8f  // world units, a person next to 0.9 crates and a 3 unit wall
-#define SPRITE_DEPTH_BIAS   0.05f // world units towards the camera, so the feet win against the floor
-
-static const vec3_t k_test_sprite_feet[] =
-{
-	{ 0.5f, 0.0f, -1.5f },
-	{ 0.5f, 0.0f,  3.5f },
-};
+#define SPRITE_DEPTH_BIAS 0.05f // world units towards the camera, so the feet win against the floor
 
 internal_f ID3D11ShaderResourceView*
 RendererCreateTextureFromPNG(renderer_t *r, arena_t *scratch, const char *path, b32 b_mipmaps);
 
-/** Shaders, constant buffer and the test texture for billboard sprites. On failure sprites are just not drawn. */
+/** Shaders and constant buffer for billboard sprites. On failure sprites are just not drawn. */
 internal_f void
 RendererCreateSpriteResources(renderer_t *renderer)
 {
@@ -496,19 +497,103 @@ RendererCreateSpriteResources(renderer_t *renderer)
 	desc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
 	renderer->device->CreateBuffer(&desc, 0, &renderer->cb_sprite);
 
+	renderer->sprite_texture_count = 0;
+}
+
+/** Render thread: the cached texture for name, loading it the first time. Returns its index, or -1 if the cache is
+ * full. A file that cannot be loaded is cached too (srv 0), so it is not tried again every time. */
+internal_f s32
+RendererFindSpriteTexture(renderer_t *renderer, string_t *name)
+{
+	for(u32 idx = 0;
+		idx < renderer->sprite_texture_count;
+		++idx)
+	{
+		if(renderer->sprite_textures[idx].name == name)
+		{
+			return (s32)idx;
+		}
+	}
+
+	if(renderer->sprite_texture_count >= MAX_SPRITE_TEXTURES)
+	{
+		MAYORANA_LOG("Sprites: more than MAX_SPRITE_TEXTURES (%u) textures, %s not loaded", MAX_SPRITE_TEXTURES, name->to_cstr());
+		return -1;
+	}
+
+	sprite_texture_t *texture = &renderer->sprite_textures[renderer->sprite_texture_count];
+	texture->name = name;
+	texture->width = 0;
+	texture->height = 0;
+
 	// No mipmaps: pixel art is always read texel by texel (point sampler).
 	SCRATCH_ARENA(renderer->memory);
-	renderer->test_sprite_srv = RendererCreateTextureFromPNG(renderer, temp_arena, TEST_SPRITE_TEXTURE, false);
-	if(renderer->test_sprite_srv)
+	texture->srv = RendererCreateTextureFromPNG(renderer, temp_arena, name->to_cstr(), false);
+	if(texture->srv)
 	{
 		ID3D11Resource *resource = 0;
-		renderer->test_sprite_srv->GetResource(&resource);
+		texture->srv->GetResource(&resource);
 		D3D11_TEXTURE2D_DESC texture_desc = {};
 		((ID3D11Texture2D*)resource)->GetDesc(&texture_desc);
 		resource->Release();
 
-		renderer->test_sprite_width = texture_desc.Width;
-		renderer->test_sprite_height = texture_desc.Height;
+		texture->width = texture_desc.Width;
+		texture->height = texture_desc.Height;
+	}
+	else
+	{
+		MAYORANA_LOG("Sprites: could not load %s, its sprites will not be drawn", name->to_cstr());
+	}
+
+	return (s32)(renderer->sprite_texture_count++);
+}
+
+global_f void
+RendererCreateSprite(sprite_component_t *component, vec3_t feet)
+{
+	struct create_sprite_t
+	{
+		sprite_component_t *component;
+		string_t *texture_name; // string table: stays alive and unchanged, safe to read from the render thread
+		f32 height;
+		vec3_t feet;
+	};
+
+	command_t command = [](void *data)
+	{
+		create_sprite_t *args = (create_sprite_t*)data;
+
+		if(g_scene->current_sprite_proxies >= g_scene->max_sprite_proxies)
+		{
+			MAYORANA_LOG("RendererCreateSprite: out of sprite proxies (%u), a sprite will not be drawn", g_scene->max_sprite_proxies);
+			return;
+		}
+
+		s32 texture = RendererFindSpriteTexture(&g_renderer, args->texture_name);
+		if(texture < 0)
+		{
+			return;
+		}
+
+		sprite_proxy_t *proxy = &g_scene->sprite_proxies[g_scene->current_sprite_proxies++];
+		proxy->feet = args->feet;
+		proxy->height = args->height;
+		proxy->texture = (u32)texture;
+
+		args->component->proxy = proxy;
+	};
+
+	if(create_sprite_t *args = (create_sprite_t*)RenderMailBoxRequestArgsMemory(g_engine_reserver, sizeof(create_sprite_t)))
+	{
+		args->component = component;
+		args->texture_name = component->texture_name;
+		args->height = component->height;
+		args->feet = feet;
+
+		render_command_t render_command;
+		render_command.command = command;
+		render_command.user_data = args;
+		RenderMailBoxCommitCommand(g_engine_reserver, &render_command);
 	}
 }
 
@@ -838,6 +923,11 @@ RendererCreateSceneProxy()
 	}
 	
 	scene_proxy_t *scene_proxy = g_scene->scene_proxies + (g_scene->current_scene_proxies++);	
+
+	// The proxy array comes from the renderer arena, which is used as scratch before: whatever was there must not
+	// leak in (a garbage render_flags used to switch on the wireframe overlay on random meshes).
+	scene_proxy->transform = TransformIdentity();
+	scene_proxy->render_flags = 0;
 	return scene_proxy;
 }
 
@@ -1413,12 +1503,12 @@ RenderMeshes(renderer_t *renderer, const camera_t *camera)
 }
 
 
-/** Draws the test billboards. After the meshes, with depth test and depth write on like a solid object:
+/** Draws the sprites (sprite_component_t). After the meshes, with depth test and depth write on like a solid object:
  * the alpha cut in the pixel shader means there is nothing half transparent to sort. */
 internal_f void
-RenderTestSprites(renderer_t *renderer, const camera_t *camera)
+RenderSprites(renderer_t *renderer, camera_t *camera)
 {
-	if(!renderer->sprite_vs || !renderer->sprite_ps || !renderer->cb_sprite || !renderer->test_sprite_srv)
+	if(!renderer->sprite_vs || !renderer->sprite_ps || !renderer->cb_sprite || (g_scene->current_sprite_proxies == 0))
 	{
 		return;
 	}
@@ -1427,8 +1517,6 @@ RenderTestSprites(renderer_t *renderer, const camera_t *camera)
 	mat4_t view_projection;
 	CameraComputeViewProjection(camera, aspect, &view_projection);
 
-	f32 width = CameraBillboardWidth(camera, TEST_SPRITE_HEIGHT, renderer->test_sprite_width, renderer->test_sprite_height);
-
 	renderer->context->RSSetState(renderer->rs_solid); // no culling, the quad can be seen from both sides
 	renderer->context->OMSetDepthStencilState(nullptr, 0); // default: depth test + depth write
 	renderer->context->IASetInputLayout(nullptr);
@@ -1436,14 +1524,22 @@ RenderTestSprites(renderer_t *renderer, const camera_t *camera)
 	renderer->context->VSSetShader(renderer->sprite_vs, 0, 0);
 	renderer->context->PSSetShader(renderer->sprite_ps, 0, 0);
 	renderer->context->VSSetConstantBuffers(0, 1, &renderer->cb_sprite);
-	renderer->context->PSSetShaderResources(0, 1, &renderer->test_sprite_srv);
 	renderer->context->PSSetSamplers(0, 1, &renderer->sampler_sprite);
 
 	for(u32 idx = 0;
-		idx < ArrayCount(k_test_sprite_feet);
+		idx < g_scene->current_sprite_proxies;
 		++idx)
 	{
-		billboard_quad_t quad = CameraComputeBillboard(camera, k_test_sprite_feet[idx], width, TEST_SPRITE_HEIGHT, SPRITE_DEPTH_BIAS);
+		sprite_proxy_t *sprite = &g_scene->sprite_proxies[idx];
+		sprite_texture_t *texture = &renderer->sprite_textures[sprite->texture];
+		if(!texture->srv)
+		{
+			continue;
+		}
+
+		renderer->context->PSSetShaderResources(0, 1, &texture->srv);
+		f32 width = CameraBillboardWidth(camera, sprite->height, texture->width, texture->height);
+		billboard_quad_t quad = CameraComputeBillboard(camera, sprite->feet, width, sprite->height, SPRITE_DEPTH_BIAS);
 
 		D3D11_MAPPED_SUBRESOURCE mapped = {};
 		renderer->context->Map(renderer->cb_sprite, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped);
@@ -1479,7 +1575,7 @@ RendererUpdate(engine_shared_data_t *engine_data)
 	BeginFrame(&g_renderer);
 
 	RenderMeshes(&g_renderer, &frame->camera);
-	RenderTestSprites(&g_renderer, &frame->camera);
+	RenderSprites(&g_renderer, &frame->camera);
 	
 	// Debug overlay, drawn on top of everything (no depth test).
 	if(frame->b_debug_grid)

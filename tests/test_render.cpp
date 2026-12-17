@@ -236,6 +236,11 @@ TEST_CASE("render: the camera of the scene (target and zoom)")
 	TestsRenderScene("camera_moved");
 }
 
+TEST_CASE("render: sprites stand on their actors, with their height and texture")
+{
+	TestsRenderScene("sprites");
+}
+
 TEST_CASE("render: an empty scene")
 {
 	TestsRenderScene("empty");

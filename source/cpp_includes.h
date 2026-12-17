@@ -20,6 +20,7 @@
 #include "actor.cpp"
 #include "actor_manager.cpp"
 #include "component.cpp"
+#include "sprite.cpp"
 #include "scene_file.cpp"
 
 // APPLICATION LAYER

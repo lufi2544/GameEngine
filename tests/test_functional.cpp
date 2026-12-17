@@ -164,6 +164,56 @@ TEST_CASE("actors start where the scene puts them")
 	CHECK(dump->camera.view_height == 9.5f);
 }
 
+TEST_CASE("sprites start on their actors and keep their texture and height")
+{
+	struct sprite_case_t
+	{
+		vec3_t position;
+		f32 height;
+	};
+	sprite_case_t sprites[] =
+	{
+		{ {  0.5f, 0.0f, -1.5f }, 1.8f },
+		{ { -3.5f, 0.0f,  3.5f }, 1.0f },
+		{ {  2.25f, 1.0f, 0.75f }, 3.0f },
+	};
+
+	std::string scene_text;
+	for(u32 idx = 0;
+		idx < ArrayCount(sprites);
+		++idx)
+	{
+		char height[TEXT_NUMBER_MAX_CHARS] = {};
+		TextWriteF32(height, sizeof(height) - 1, sprites[idx].height);
+		scene_text += "actor { transform { " + TestsVec3Text("position", sprites[idx].position) +
+			"} component Sprite { texture_name \"../data/sprite_test.png\" height " + height + " } }\n";
+	}
+	// And one actor with both a mesh and a sprite.
+	scene_text += "actor { transform { position { x 1 y 0 z 1 } } component Mesh { file_name \"../data/cube_simple_uv.obj\" "
+		"texture_name \"../data/crate.png\" } component Sprite { texture_name \"../data/sprite_test.png\" } }\n";
+
+	scene_desc_t *dump = TestsScene(0);
+	CHECK(TestsRunScene(scene_text, dump) == EngineExitCode_Ok);
+	REQUIRE(dump->actor_count == ArrayCount(sprites) + 1);
+	for(u32 idx = 0;
+		idx < ArrayCount(sprites);
+		++idx)
+	{
+		CAPTURE(idx);
+		CHECK(memcmp(&dump->actors[idx].transform.position, &sprites[idx].position, sizeof(vec3_t)) == 0);
+		REQUIRE(dump->actors[idx].component_count == 1);
+		REQUIRE(dump->actors[idx].components[0].type == ComponentType_Sprite);
+		sprite_component_t *sprite = (sprite_component_t*)dump->actors[idx].components[0].data;
+		CHECK(sprite->height == sprites[idx].height);
+		CHECK(strcmp(sprite->texture_name->to_cstr(), "../data/sprite_test.png") == 0);
+	}
+
+	scene_actor_desc_t *both = &dump->actors[ArrayCount(sprites)];
+	REQUIRE(both->component_count == 2);
+	CHECK(both->components[0].type == ComponentType_Mesh);
+	CHECK(both->components[1].type == ComponentType_Sprite);
+}
+
 TEST_CASE("the scene can fill every actor slot")
 {
 	std::string scene_text;

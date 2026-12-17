@@ -10,6 +10,7 @@
 
 #include "component.h"
 #include "mesh.h"
+#include "sprite.h"
 #include "actor.h"
 #include "actor_manager.h"
 #include "asset_manager.h"

@@ -228,6 +228,54 @@ TEST_CASE("defaults: no camera, actor without transform, component with missing 
 	CHECK(TestsMesh(&scene->actors[0], 0)->texture_name == nullptr);
 }
 
+static sprite_component_t*
+TestsSprite(scene_actor_desc_t *actor, u32 idx)
+{
+	REQUIRE(idx < actor->component_count);
+	REQUIRE(actor->components[idx].type == ComponentType_Sprite);
+	return (sprite_component_t*)actor->components[idx].data;
+}
+
+TEST_CASE("sprite components: read, defaults, and together with a mesh")
+{
+	scene_desc_t *scene = TestsScene(0);
+	REQUIRE(TestsReadScene(
+		"actor { transform { position { x 0.5 y 0 z -1.5 } } component Sprite { texture_name \"../data/sprite_test.png\" height 2.5 } }\n"
+		"actor { component Sprite { texture_name \"../data/sprite_test.png\" } }\n"
+		"actor { component Mesh { file_name \"a.obj\" } component Sprite { } }\n", scene));
+	REQUIRE(scene->actor_count == 3);
+
+	sprite_component_t *first = TestsSprite(&scene->actors[0], 0);
+	CHECK(strcmp(first->texture_name->to_cstr(), "../data/sprite_test.png") == 0);
+	CHECK(first->height == 2.5f);
+	CHECK(first->proxy == nullptr); // runtime data, never from the file
+
+	// No height: the default one. Same texture text: the same string table entry.
+	sprite_component_t *second = TestsSprite(&scene->actors[1], 0);
+	CHECK(second->height == SPRITE_DEFAULT_HEIGHT);
+	CHECK(second->texture_name == first->texture_name);
+
+	// A mesh and a sprite on the same actor.
+	REQUIRE(scene->actors[2].component_count == 2);
+	CHECK(scene->actors[2].components[0].type == ComponentType_Mesh);
+	CHECK(TestsSprite(&scene->actors[2], 1)->texture_name == nullptr);
+}
+
+TEST_CASE("sprite components: write, read, the same")
+{
+	scene_desc_t *original = TestsScene(0);
+	REQUIRE(TestsReadScene("actor { component Sprite { texture_name \"../data/sprite_test.png\" height 1.25 } }", original));
+
+	std::string text = TestsWriteScene(original);
+	CHECK(text.find("\tcomponent Sprite\n\t{\n\t\ttexture_name \"../data/sprite_test.png\"\n\t\theight 1.25\n\t}\n") != std::string::npos);
+
+	scene_desc_t *read = TestsScene(1);
+	REQUIRE(TestsReadScene(text, read));
+	REQUIRE(read->actor_count == 1);
+	CHECK(TestsSprite(&read->actors[0], 0)->texture_name == TestsSprite(&original->actors[0], 0)->texture_name);
+	CHECK(TestsSprite(&read->actors[0], 0)->height == 1.25f);
+}
+
 TEST_CASE("unknown keys are skipped with a warning")
 {
 	scene_desc_t *scene = TestsScene(0);

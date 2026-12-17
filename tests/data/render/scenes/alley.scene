@@ -116,3 +116,31 @@ actor
 		texture_name "../data/crate.png"
 	}
 }
+actor
+{
+	transform
+	{
+		position { x 0.5 y 0 z -1.5 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Sprite
+	{
+		texture_name "../data/sprite_test.png"
+		height 1.8
+	}
+}
+actor
+{
+	transform
+	{
+		position { x 0.5 y 0 z 3.5 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Sprite
+	{
+		texture_name "../data/sprite_test.png"
+		height 1.8
+	}
+}

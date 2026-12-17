@@ -1,1 +1,29 @@
-# No actors: only the clear colour and the renderer's own test sprites (TEMP 0.2) on a black background.
+# No meshes and no camera block: only the two test characters (sprites) seen from the default camera.
+actor
+{
+	transform
+	{
+		position { x 0.5 y 0 z -1.5 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Sprite
+	{
+		texture_name "../data/sprite_test.png"
+		height 1.8
+	}
+}
+actor
+{
+	transform
+	{
+		position { x 0.5 y 0 z 3.5 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Sprite
+	{
+		texture_name "../data/sprite_test.png"
+		height 1.8
+	}
+}

@@ -1,0 +1,42 @@
+/* date = December 17th 2026 */
+
+/* A 2D sprite drawn in the 3D world: a billboard (a vertical quad that always faces the camera) standing on the
+ * actor's position, for characters. Attaching one to an actor, from a scene file or from code, is all it takes for it
+ * to be drawn there. The actor's rotation and scale are not used: a billboard always faces the camera. */
+
+struct sprite_proxy_t;
+
+#define SPRITE_DEFAULT_HEIGHT 1.8f // world units: a person next to 0.9 crates and a 3 unit wall
+
+/* Only the MY_PROPERTY members are saved in scene files. */
+MY_STRUCT()
+struct sprite_component_t
+{
+	sprite_proxy_t *proxy; // the renderer's copy, set by the render thread; 0 until then (or if it ran out of them)
+
+	MY_PROPERTY()
+	string_t *texture_name;
+
+	MY_PROPERTY()
+	f32 height; // world units, feet to head; the width follows the texture's proportions
+};
+
+global_f sprite_component_t
+SpriteComponent()
+{
+	sprite_component_t result;
+	result.proxy = 0;
+	result.texture_name = 0;
+	result.height = SPRITE_DEFAULT_HEIGHT;
+	return result;
+}
+
+/** SpriteComponent() for untyped memory: the component table (component.cpp) creates components without knowing their type. */
+global_f void
+SpriteComponentInit(void *component)
+{
+	*(sprite_component_t*)component = SpriteComponent();
+}
+
+callback_f void
+sprite_component_t_OnAttached(actor_t *actor, void *component);

@@ -1,0 +1,105 @@
+# Sprites only (plus the floor to stand on): each one must stand on its actor's position. Corners and centre of the
+# floor, different heights, one floating at y 1, and a second texture (crate.png) so the texture cache holds two.
+camera
+{
+	target { x 0 y 0 z 0 }
+	view_height 12
+}
+actor
+{
+	transform
+	{
+		position { x 0 y -0.1 z 0 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 4 y 0.1 z 4 }
+	}
+	component Mesh
+	{
+		file_name "../data/cube_simple_uv.obj"
+		texture_name "../data/floor_tiles.png"
+	}
+}
+actor
+{
+	transform
+	{
+		position { x 0 y 0 z 0 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Sprite
+	{
+		texture_name "../data/sprite_test.png"
+		height 1.8
+	}
+}
+actor
+{
+	transform
+	{
+		position { x -3.5 y 0 z -3.5 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Sprite
+	{
+		texture_name "../data/sprite_test.png"
+		height 1.8
+	}
+}
+actor
+{
+	transform
+	{
+		position { x 3.5 y 0 z 3.5 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Sprite
+	{
+		texture_name "../data/sprite_test.png"
+		height 3
+	}
+}
+actor
+{
+	transform
+	{
+		position { x -3.5 y 0 z 3.5 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Sprite
+	{
+		texture_name "../data/sprite_test.png"
+		height 1
+	}
+}
+actor
+{
+	transform
+	{
+		position { x 3.5 y 1 z -3.5 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Sprite
+	{
+		texture_name "../data/sprite_test.png"
+		height 1.8
+	}
+}
+actor
+{
+	transform
+	{
+		position { x 1.5 y 0 z -1.5 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Sprite
+	{
+		texture_name "../data/crate.png"
+		height 1
+	}
+}

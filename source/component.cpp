@@ -3,10 +3,12 @@
 static const component_type_desc_t k_component_types[] =
 {
 	{ ComponentType_None, "None", MetaType_none,             0,                        0,                 0                            },
-	{ ComponentType_Mesh, "Mesh", MetaType_mesh_component_t, sizeof(mesh_component_t), MeshComponentInit, mesh_component_t_OnAttached },
+	{ ComponentType_Mesh,   "Mesh",   MetaType_mesh_component_t,   sizeof(mesh_component_t),   MeshComponentInit,   mesh_component_t_OnAttached   },
+	{ ComponentType_Sprite, "Sprite", MetaType_sprite_component_t, sizeof(sprite_component_t), SpriteComponentInit, sprite_component_t_OnAttached },
 };
 static_assert(ArrayCount(k_component_types) == ComponentType_Num, "One entry per component type, in enum order");
 static_assert(sizeof(mesh_component_t) <= MAX_COMPONENT_SIZE, "mesh_component_t does not fit in a component slot");
+static_assert(sizeof(sprite_component_t) <= MAX_COMPONENT_SIZE, "sprite_component_t does not fit in a component slot");
 
 global_f component_type_desc_t*
 ComponentFindType(u8 type)
