@@ -1,7 +1,3 @@
-# Test alley: the map the game starts with (ApplicationInit).
-# 1 world unit = 1 tile. Floor top at y = 0, tiles from -4 to 4 in x and z. The camera looks from +x +z, so the walls
-# are on the far sides (-x, -z) and never hide the floor. The cube mesh goes from -1 to 1: scale = half the size.
-# The two characters (sprites, feet on tile centres): one behind a crate (its legs hidden), one in front of the stack.
 camera
 {
 	target { x 0 y 0 z 0 }
@@ -129,7 +125,7 @@ actor
 	}
 	component Sprite
 	{
-		texture_name "../data/textures/sprite_test.asset"
+		texture_name "../data/textures/kira.asset"
 		height 1.8
 	}
 }
@@ -143,7 +139,7 @@ actor
 	}
 	component Sprite
 	{
-		texture_name "../data/textures/sprite_test.asset"
+		texture_name "../data/textures/kira.asset"
 		height 1.8
 	}
 }

@@ -7,4 +7,9 @@ asset Actor
 		rotation { x 0 y 0 z 0 }
 		scale { x 1 y 1 z 1 }
 	}
+	component Mesh
+	{
+		file_name "../data/meshes/drone.asset"
+		texture_name "../data/textures/drone.asset"
+	}
 }
