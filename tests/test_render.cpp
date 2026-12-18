@@ -284,6 +284,12 @@ TEST_CASE("render: the ID view of the alley (picking ID buffer: a flat colour pe
 	TestsRenderLevelWith("alley_ids", "alley", "--view ids");
 }
 
+TEST_CASE("render: animated characters, each in its state, cut from their sheet (and one that is not animated)")
+{
+	// The game puts the first one to walk; with a fixed time step, the same drawing in the same frame every time.
+	TestsRenderLevelWith("animation", "animation", "--game test_game_animate.dll --time-step 90");
+}
+
 TEST_CASE("render: an empty level")
 {
 	TestsRenderLevel("empty");

@@ -1,0 +1,251 @@
+/* date = December 18th 2026 */
+#pragma once
+
+/* 2D animation: what a character's drawings are and when each one is shown. An asset (asset_file.h, "asset Animation", in
+ * data/animations/) with its states: idle, walk, shoot... Each state is a run of drawings of a sheet (a picture divided in
+ * equal cells, counted from the top left, row by row), with its speed.
+ *
+ * Who goes from one state to another is the game (ActorSetAnimationState, engine_api.h), but for one thing: a state that
+ * does not loop can say which one comes after it.
+ *
+ * States are known by their number (id): the game has it in an enum, and it is what the file keeps. The name is for
+ * people, and can change without breaking anything.
+ *
+ * An actor plays one with the Animation component; its Sprite draws it. */
+
+struct string_table_t;
+struct asset_registry_t;
+struct actor_t;
+struct actor_manager_t;
+
+#define ANIMATIONS_MAX        64 // in use at once. Handles 1..64: 0 is "none"
+#define ANIMATION_MAX_STATES  32
+#define ANIMATION_MAX_FPS     240.0f
+#define ANIMATION_DEFAULT_FPS 8.0f
+
+MY_ENUM()
+enum enum_animation_type : u32
+{
+	AnimationType_2D, // drawings of a sheet
+
+	AnimationType_Num
+};
+
+/** Where the state is in the tool's graph. The game does not look at it. */
+MY_STRUCT()
+struct animation_node_t
+{
+	MY_PROPERTY()
+	f32 x;
+
+	MY_PROPERTY()
+	f32 y;
+};
+
+MY_STRUCT()
+struct animation_state_t
+{
+	MY_PROPERTY()
+	u32 id; // from 1, each state its own
+
+	MY_PROPERTY()
+	string_t *name;
+
+	MY_PROPERTY()
+	string_t *texture; // the sheet, a Texture asset. 0 = no drawings yet: the Sprite's own is seen
+
+	MY_PROPERTY()
+	u32 cell_width; // of a drawing, in pixels
+
+	MY_PROPERTY()
+	u32 cell_height;
+
+	MY_PROPERTY()
+	u32 first_cell; // the drawings are this cell and the ones after it
+
+	MY_PROPERTY()
+	u32 frame_count;
+
+	MY_PROPERTY()
+	f32 fps; // drawings per second
+
+	MY_PROPERTY()
+	u32 directions; // 1. Here so that files do not change when characters have a drawing per direction
+
+	MY_PROPERTY()
+	bool b_loop;
+
+	MY_PROPERTY()
+	u32 next; // the state after the last drawing, 0 = it stays in it. Only if it does not loop
+
+	MY_PROPERTY()
+	animation_node_t node;
+
+	// Not in the file: from the picture (AnimationFindSheets).
+	u32 columns;      // cells in a row of the sheet, 0 = nothing to draw
+	string_t *source; // the .png
+};
+
+struct animation_t
+{
+	string_t *file; // "../data/animations/kira.asset", interned; 0 = a free entry
+	u64 write_time; // of the file when it was read (AnimationsReload)
+	u32 type;       // enum_animation_type
+	u32 initial;    // the id of the state it starts in
+	animation_state_t states[ANIMATION_MAX_STATES];
+	u32 state_count;
+};
+
+/** A piece of a picture, in pixels. width 0 = all of it. */
+struct animation_cell_t
+{
+	u32 x;
+	u32 y;
+	u32 width;
+	u32 height;
+};
+
+/** Where somebody is in an animation. */
+struct animation_player_t
+{
+	u32 state;      // id, 0 = none (an animation without states)
+	u32 frame;      // of the state
+	f32 time;       // seconds in the state
+	b32 b_finished; // it does not loop, has nothing after it and showed its last drawing for its time
+};
+
+/* Every animation in use, one copy of each. Engine thread only. */
+struct animations_t
+{
+	animation_t *animations; // ANIMATIONS_MAX + 1, indexed by handle. Entry 0 is never used
+	arena_t *scratch;        // only while a file is read
+	string_table_t *strings;
+};
+
+/** memory: what it all takes, at once. False (logged) if there is not enough. */
+global_f b32
+AnimationsInit(animations_t *animations, arena_t *memory, arena_t *scratch_arena, string_table_t *strings);
+
+/** The handle of the animation in this asset file, read the first time. 0, with a log, if it cannot be read, its drawings
+ * are not in their sheets, or there is no room for more. */
+global_f u32
+AnimationsGet(animations_t *animations, asset_registry_t *registry, string_t *file);
+
+/** 0 if there is none. */
+global_f animation_t*
+AnimationOf(animations_t *animations, u32 handle);
+
+/////////////////////////////
+/// ONE ANIMATION
+
+/** If what a file would keep of them is the same. */
+global_f b32
+AnimationsEqual(animation_t *a, animation_t *b);
+
+/** A new state, with the values it has before anybody touches it. */
+global_f animation_state_t
+AnimationStateDefault();
+
+/** 0 if it has no state with this id. */
+global_f animation_state_t*
+AnimationFindState(animation_t *animation, u32 id);
+
+/** If it can be played: ids that repeat, a "next" that is not there... False: error (SERIALIZER_ERROR_MAX chars) says what,
+ * and bad_state (optional) which one is wrong. The pictures are not looked at: AnimationFindSheets. */
+global_f b32
+AnimationCheck(animation_t *animation, char *error, u32 *bad_state = 0);
+
+/** If its drawings are in this picture. True: the state is ready to be drawn (columns, source). False: error says why. */
+global_f b32
+AnimationStateFit(animation_state_t *state, string_t *source, u32 width, u32 height, char *error);
+
+/** Finds the picture of each state and checks that its drawings are in it. False, with error, if they are not. */
+global_f b32
+AnimationFindSheets(animation_t *animation, asset_registry_t *registry, arena_t *scratch_arena, char *error);
+
+/** The piece of the sheet to draw. width 0 if the state has no drawings. */
+global_f animation_cell_t
+AnimationCell(animation_state_t *state, u32 frame);
+
+/** The block of the asset. */
+global_f b32
+AnimationRead(serializer_reader_t *reader, animation_t *animation);
+
+global_f void
+AnimationWriteMembers(serializer_writer_t *writer, animation_t *animation);
+
+/////////////////////////////
+/// PLAYING IT
+
+/** To the first drawing of the state. False if there is no such state: nothing changes. */
+global_f b32
+AnimationPlayerSet(animation_t *animation, animation_player_t *player, u32 state);
+
+/** To the initial state. */
+global_f void
+AnimationPlayerReset(animation_t *animation, animation_player_t *player);
+
+/** dt seconds more. True if what is seen changes (the state or the drawing). */
+global_f b32
+AnimationPlayerAdvance(animation_t *animation, animation_player_t *player, f32 dt);
+
+/////////////////////////////
+/// THE COMPONENT
+
+/* An actor plays this animation: its Sprite shows the drawing of each moment, with the Sprite's height. Only the MY_PROPERTY
+ * members are saved in level files: an actor always starts in the initial state. */
+MY_STRUCT()
+struct animation_component_t
+{
+	MY_PROPERTY()
+	string_t *animation; // an Animation asset
+
+	u32 handle; // of animations_t, 0 = it is not there or cannot be played
+	animation_player_t player;
+};
+
+/** The component by default, for the component table (component.cpp). */
+global_f void
+AnimationComponentInit(void *component);
+
+/** The one this actor has (the first), 0 if none. */
+global_f animation_component_t*
+AnimationComponentOf(actor_t *actor);
+
+/** What the actor's Sprite has to show. False if its animation says nothing (there is none, or its state has no drawings):
+ * the Sprite shows its own texture. */
+global_f b32
+AnimationActorDrawing(actor_t *actor, string_t **out_source, animation_cell_t *out_cell);
+
+/** Engine thread, while it owns the mailbox: to this state, from its first drawing. One that is already in it goes on as it
+ * was. False if the actor plays nothing or there is no such state. */
+global_f b32
+AnimationActorSetState(actor_t *actor, u32 state);
+
+/** Engine thread, while it owns the mailbox, every frame of play: dt more for every actor. */
+global_f void
+AnimationsUpdate(animations_t *animations, actor_manager_t *actors, f32 dt);
+
+/** The same: every actor to the start of its animation (the editor's Stop). */
+global_f void
+AnimationsRestart(animations_t *animations, actor_manager_t *actors);
+
+/** True if the file of one in use was written after it was read. A look at each file: not for every frame. */
+global_f b32
+AnimationsChanged(animations_t *animations);
+
+/** Engine thread, while it owns the mailbox: reads again the ones that changed, and the actors go on with the new one (from
+ * the initial state if the one they were in is gone). One that cannot be played now (logged) leaves the one there was.
+ * Returns how many were read; failed: how many were not, each one counted once per change. */
+global_f u32
+AnimationsReload(animations_t *animations, asset_registry_t *registry, actor_manager_t *actors, u32 *failed);
+
+/** Lets go of the animations that no live actor uses. */
+global_f void
+AnimationsUnloadUnused(animations_t *animations, actor_manager_t *actors);
+
+callback_f void
+animation_component_t_OnAttached(actor_t *actor, void *component);
+
+callback_f void
+animation_component_t_OnChanged(actor_t *actor, void *component);

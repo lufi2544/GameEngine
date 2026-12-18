@@ -1863,6 +1863,30 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Tools: its list has Telemetry, and a 
 	CHECK(TestsEditorFindUIBox(&editor.ui, "Telemetry", true) == nullptr); // closed
 }
 
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "Edit with an animation selected asks for the animation tool with it")
+{
+	tests_editor_ui_t ui(&editor);
+	editor_ui = &ui;
+	tests_asset_t list[] =
+	{
+		{ AssetType_Animation, "../data/animations/kira.asset" },
+	};
+	assets = TestsAssets(list);
+	string_t *path = assets->assets[0].path;
+	Step();
+	ui_box_t *edit = TestsEditorFindUIBox(&editor.ui, "Edit", true);
+	REQUIRE(edit);
+	Click((s32)edit->rect.x0 + 3, (s32)edit->rect.y0 + 3);
+	CHECK(frame.edit_animation == nullptr); // nothing selected
+	editor.selected_asset = path;
+	Step();
+	Click((s32)edit->rect.x0 + 3, (s32)edit->rect.y0 + 3);
+	CHECK(frame.edit_animation == path);
+	CHECK_FALSE(frame.b_edit_type_clicked);
+	Step();
+	CHECK(frame.edit_animation == nullptr);
+}
+
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "Build game: F10 and the button ask for it, also in Play; not while one is running")
 {
 	tests_editor_ui_t ui(&editor);

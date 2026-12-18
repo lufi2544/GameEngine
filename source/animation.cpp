@@ -1,0 +1,698 @@
+/* date = December 18th 2026 */
+
+/** The engine's animations (engine_t::animations), set by EngineInit. Engine thread only. */
+global animations_t *g_animations = 0;
+
+#define ANIMATION_MAX_CELL 16384 // the side of the biggest picture: more than that is a mistake
+
+global_f animation_state_t
+AnimationStateDefault()
+{
+	animation_state_t state = {};
+	state.cell_width = 48;
+	state.cell_height = 64;
+	state.frame_count = 1;
+	state.fps = ANIMATION_DEFAULT_FPS;
+	state.directions = 1;
+	state.b_loop = true;
+	return state;
+}
+
+global_f b32
+AnimationsEqual(animation_t *a, animation_t *b)
+{
+	if((a->type != b->type) || (a->initial != b->initial) || (a->state_count != b->state_count))
+	{
+		return false;
+	}
+	for(u32 idx = 0;
+		idx < a->state_count;
+		++idx)
+	{
+		if(!SerializerMembersEqual(MetaType_animation_state_t, &a->states[idx], &b->states[idx]))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+global_f animation_state_t*
+AnimationFindState(animation_t *animation, u32 id)
+{
+	for(u32 idx = 0;
+		idx < animation->state_count;
+		++idx)
+	{
+		if(animation->states[idx].id == id)
+		{
+			return &animation->states[idx];
+		}
+	}
+	return 0;
+}
+
+internal_f char*
+AnimationStateName(animation_state_t *state)
+{
+	return state->name ? state->name->to_cstr() : (char*)"(no name)";
+}
+
+/** What is wrong with this state, in error. */
+internal_f b32
+AnimationCheckState(animation_t *animation, animation_state_t *state, char *error)
+{
+	char *name = AnimationStateName(state);
+	if(state->id == 0)
+	{
+		text_format(error, SERIALIZER_ERROR_MAX, "state %s has no id (from 1)", name);
+		return false;
+	}
+	animation_state_t *same = AnimationFindState(animation, state->id); // the first one with it
+	if(same != state)
+	{
+		text_format(error, SERIALIZER_ERROR_MAX, "states %s and %s have the same id, %u", AnimationStateName(same), name, state->id);
+		return false;
+	}
+	if((state->cell_width == 0) || (state->cell_height == 0) || (state->cell_width > ANIMATION_MAX_CELL) ||
+	   (state->cell_height > ANIMATION_MAX_CELL))
+	{
+		text_format(error, SERIALIZER_ERROR_MAX, "state %s: a cell of %u x %u", name, state->cell_width, state->cell_height);
+		return false;
+	}
+	if(state->frame_count == 0)
+	{
+		text_format(error, SERIALIZER_ERROR_MAX, "state %s has no drawings (frame_count 0)", name);
+		return false;
+	}
+	if(!((state->fps > 0.0f) && (state->fps <= ANIMATION_MAX_FPS))) // written so that nan is wrong too
+	{
+		text_format(error, SERIALIZER_ERROR_MAX, "state %s: its fps has to be more than 0 and at most %u", name, (u32)ANIMATION_MAX_FPS);
+		return false;
+	}
+	if(state->directions != 1)
+	{
+		text_format(error, SERIALIZER_ERROR_MAX, "state %s: only 1 direction is supported", name);
+		return false;
+	}
+	if((state->next != 0) && state->b_loop)
+	{
+		text_format(error, SERIALIZER_ERROR_MAX, "state %s loops: it never gets to the next one", name);
+		return false;
+	}
+	if((state->next != 0) && !AnimationFindState(animation, state->next))
+	{
+		text_format(error, SERIALIZER_ERROR_MAX, "state %s: the next one, %u, does not exist", name, state->next);
+		return false;
+	}
+	return true;
+}
+
+global_f b32
+AnimationCheck(animation_t *animation, char *error, u32 *bad_state)
+{
+	for(u32 idx = 0;
+		idx < animation->state_count;
+		++idx)
+	{
+		if(!AnimationCheckState(animation, &animation->states[idx], error))
+		{
+			if(bad_state)
+			{
+				*bad_state = idx;
+			}
+			return false;
+		}
+	}
+	// Without states it is a new one: nothing to play, but nothing wrong.
+	if((animation->state_count > 0) && !AnimationFindState(animation, animation->initial))
+	{
+		text_format(error, SERIALIZER_ERROR_MAX, "the initial state, %u, does not exist", animation->initial);
+		if(bad_state)
+		{
+			*bad_state = 0;
+		}
+		return false;
+	}
+	return true;
+}
+
+global_f b32
+AnimationStateFit(animation_state_t *state, string_t *source, u32 width, u32 height, char *error)
+{
+	u32 columns = width / state->cell_width;
+	u32 cells = columns * (height / state->cell_height);
+	if((state->first_cell >= cells) || (state->frame_count > cells - state->first_cell))
+	{
+		text_format(error, SERIALIZER_ERROR_MAX, "state %s: %u drawings from cell %u do not fit in the %u cells of %s",
+		            AnimationStateName(state), state->frame_count, state->first_cell, cells, source->to_cstr());
+		state->columns = 0;
+		state->source = 0;
+		return false;
+	}
+	state->columns = columns;
+	state->source = source;
+	return true;
+}
+
+global_f b32
+AnimationFindSheets(animation_t *animation, asset_registry_t *registry, arena_t *scratch_arena, char *error)
+{
+	string_t *measured = 0; // most of the time every state is in the same sheet: it is read once
+	u32 width = 0;
+	u32 height = 0;
+	for(u32 idx = 0;
+		idx < animation->state_count;
+		++idx)
+	{
+		animation_state_t *state = &animation->states[idx];
+		char *name = AnimationStateName(state);
+		state->columns = 0;
+		state->source = 0;
+		if(!state->texture)
+		{
+			continue;
+		}
+		string_t *source = AssetRegistrySource(registry, state->texture, AssetType_Texture);
+		if(!source)
+		{
+			text_format(error, SERIALIZER_ERROR_MAX, "state %s: %s is not a texture", name, state->texture->to_cstr());
+			return false;
+		}
+		if(source != measured)
+		{
+			char *why = ImagePNGSize(scratch_arena, source->to_cstr(), &width, &height);
+			if(why)
+			{
+				text_format(error, SERIALIZER_ERROR_MAX, "state %s: %s: %s", name, source->to_cstr(), why);
+				return false;
+			}
+			measured = source;
+		}
+		if(!AnimationStateFit(state, source, width, height, error))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+global_f animation_cell_t
+AnimationCell(animation_state_t *state, u32 frame)
+{
+	animation_cell_t cell = {};
+	if(state->columns == 0)
+	{
+		return cell;
+	}
+	u32 last = state->frame_count - 1;
+	u32 at = state->first_cell + ((frame < last) ? frame : last);
+	cell.x = (at % state->columns) * state->cell_width;
+	cell.y = (at / state->columns) * state->cell_height;
+	cell.width = state->cell_width;
+	cell.height = state->cell_height;
+	return cell;
+}
+
+/////////////////////////////
+/// ITS FILE
+
+global_f b32
+AnimationRead(serializer_reader_t *reader, animation_t *animation)
+{
+	*animation = {};
+	serializer_token_t state_keys[ANIMATION_MAX_STATES + 1] = {}; // to say the line of a state that is wrong
+	if(!SerializerReadBlockBegin(reader))
+	{
+		return false;
+	}
+	serializer_token_t key;
+	while(SerializerReadKey(reader, &key))
+	{
+		if(SerializerTokenEquals(key, "type"))
+		{
+			serializer_token_t type = SerializerPeekToken(reader);
+			if(!SerializerReadValue(reader, MetaType_enum_animation_type, &animation->type))
+			{
+				return false;
+			}
+			if(animation->type >= AnimationType_Num)
+			{
+				SerializerReaderFail(reader, "unknown animation type", type);
+				return false;
+			}
+		}
+		else if(SerializerTokenEquals(key, "initial"))
+		{
+			if(!SerializerReadValue(reader, MetaType_u32, &animation->initial))
+			{
+				return false;
+			}
+		}
+		else if(SerializerTokenEquals(key, "state"))
+		{
+			if(animation->state_count >= ANIMATION_MAX_STATES)
+			{
+				SerializerReaderFail(reader, "too many states in this animation (ANIMATION_MAX_STATES)", key);
+				return false;
+			}
+			animation_state_t *state = &animation->states[animation->state_count];
+			*state = AnimationStateDefault();
+			if(!SerializerReadValue(reader, MetaType_animation_state_t, state))
+			{
+				return false;
+			}
+			state_keys[animation->state_count++] = key;
+		}
+		else
+		{
+			LOG(LogAnimation, Warning, "Line %u: unknown '%.*s' in an animation, skipped", key.line, (int)key.length, key.text);
+			++reader->warning_count;
+			SerializerSkipValue(reader);
+		}
+	}
+	if(!SerializerReadBlockEnd(reader))
+	{
+		return false;
+	}
+
+	char error[SERIALIZER_ERROR_MAX];
+	u32 bad_state = 0;
+	if(!AnimationCheck(animation, error, &bad_state))
+	{
+		SerializerReaderFail(reader, error, state_keys[bad_state]);
+		return false;
+	}
+	return true;
+}
+
+global_f void
+AnimationWriteMembers(serializer_writer_t *writer, animation_t *animation)
+{
+	SerializerWriteValue(writer, "type", MetaType_enum_animation_type, &animation->type);
+	SerializerWriteValue(writer, "initial", MetaType_u32, &animation->initial);
+	for(u32 idx = 0;
+		idx < animation->state_count;
+		++idx)
+	{
+		SerializerWriteValue(writer, "state", MetaType_animation_state_t, &animation->states[idx]);
+	}
+}
+
+/////////////////////////////
+/// ALL OF THEM
+
+global_f b32
+AnimationsInit(animations_t *animations, arena_t *memory, arena_t *scratch_arena, string_table_t *strings)
+{
+	*animations = {};
+	animations->scratch = scratch_arena;
+	animations->strings = strings;
+	u32 needed = (u32)sizeof(animation_t) * (ANIMATIONS_MAX + 1);
+	if(memory->used + needed > memory->size)
+	{
+		LOG(LogAnimation, Error, "No memory for the animations: %u bytes needed", needed);
+		return false;
+	}
+	animations->animations = push_array(memory, ANIMATIONS_MAX + 1, animation_t);
+	bytes_set(animations->animations, 0, needed);
+	return true;
+}
+
+global_f animation_t*
+AnimationOf(animations_t *animations, u32 handle)
+{
+	if(!animations || !animations->animations || (handle == 0) || (handle > ANIMATIONS_MAX) ||
+	   !animations->animations[handle].file)
+	{
+		return 0;
+	}
+	return &animations->animations[handle];
+}
+
+/** The file, read and ready to play. False (logged): animation is then half written. */
+internal_f b32
+AnimationsRead(animations_t *animations, asset_registry_t *registry, string_t *file, animation_t *animation)
+{
+	char error[SERIALIZER_ERROR_MAX];
+	u64 write_time = 0;
+	PlatformFileWriteTime(file->to_cstr(), &write_time); // before: if it is written while it is read, it is read again
+	if(!AnimationAssetLoad(animations->scratch, file->to_cstr(), animations->strings, animation, error) ||
+	   !AnimationFindSheets(animation, registry, animations->scratch, error))
+	{
+		LOG(LogAnimation, Error, "%s cannot be played: %s", file->to_cstr(), error);
+		return false;
+	}
+	animation->file = file;
+	animation->write_time = write_time;
+	return true;
+}
+
+global_f u32
+AnimationsGet(animations_t *animations, asset_registry_t *registry, string_t *file)
+{
+	if(!animations || !animations->animations || !file)
+	{
+		return 0;
+	}
+	u32 handle = 0;
+	for(u32 idx = ANIMATIONS_MAX;
+		idx > 0;
+		--idx)
+	{
+		if(animations->animations[idx].file == file)
+		{
+			return idx;
+		}
+		if(!animations->animations[idx].file)
+		{
+			handle = idx; // the first free one, at the end
+		}
+	}
+	if(handle == 0)
+	{
+		LOG(LogAnimation, Error, "No room for another animation (%u at most), %s is not played", ANIMATIONS_MAX, file->to_cstr());
+		return 0;
+	}
+	if(!AnimationsRead(animations, registry, file, &animations->animations[handle]))
+	{
+		animations->animations[handle].file = 0;
+		return 0;
+	}
+	return handle;
+}
+
+/////////////////////////////
+/// PLAYING IT
+
+global_f b32
+AnimationPlayerSet(animation_t *animation, animation_player_t *player, u32 state)
+{
+	if(!AnimationFindState(animation, state))
+	{
+		return false;
+	}
+	*player = {};
+	player->state = state;
+	return true;
+}
+
+global_f void
+AnimationPlayerReset(animation_t *animation, animation_player_t *player)
+{
+	*player = {};
+	AnimationPlayerSet(animation, player, animation->initial);
+}
+
+global_f b32
+AnimationPlayerAdvance(animation_t *animation, animation_player_t *player, f32 dt)
+{
+	animation_state_t *state = AnimationFindState(animation, player->state);
+	if(!state || player->b_finished)
+	{
+		return false;
+	}
+	u32 state_before = player->state;
+	u32 frame_before = player->frame;
+	player->time += dt;
+
+	// One that ends can be so short that the next one ends in this frame too. Bounded: two of them can go round for ever.
+	for(u32 step = 0;
+		step < ANIMATION_MAX_STATES;
+		++step)
+	{
+		f32 length = (f32)state->frame_count / state->fps;
+		if(player->time < length)
+		{
+			break;
+		}
+		if(state->b_loop)
+		{
+			player->time -= F32Floor(player->time / length) * length;
+			break;
+		}
+		if(state->next == 0)
+		{
+			player->time = length;
+			player->b_finished = true;
+			break;
+		}
+		player->time -= length; // the time left is the next one's
+		player->state = state->next;
+		state = AnimationFindState(animation, state->next); // it exists: AnimationCheck
+	}
+
+	u32 frame = (player->time > 0.0f) ? (u32)(player->time * state->fps) : 0;
+	player->frame = (frame < state->frame_count) ? frame : (state->frame_count - 1);
+	return (player->state != state_before) || (player->frame != frame_before);
+}
+
+/////////////////////////////
+/// THE COMPONENT
+
+global_f void
+AnimationComponentInit(void *component)
+{
+	*(animation_component_t*)component = {};
+}
+
+global_f animation_component_t*
+AnimationComponentOf(actor_t *actor)
+{
+	for(u32 idx = 0;
+		idx < actor->components_num;
+		++idx)
+	{
+		if(actor->components[idx].type == ComponentType_Animation)
+		{
+			return (animation_component_t*)actor->components[idx].component;
+		}
+	}
+	return 0;
+}
+
+global_f b32
+AnimationActorDrawing(actor_t *actor, string_t **out_source, animation_cell_t *out_cell)
+{
+	animation_component_t *component = AnimationComponentOf(actor);
+	animation_t *animation = component ? AnimationOf(g_animations, component->handle) : 0;
+	animation_state_t *state = animation ? AnimationFindState(animation, component->player.state) : 0;
+	if(!state || !state->source)
+	{
+		return false;
+	}
+	*out_source = state->source;
+	*out_cell = AnimationCell(state, component->player.frame);
+	return true;
+}
+
+/** The asset the component names, from its start. */
+internal_f void
+AnimationComponentSend(actor_t *actor, animation_component_t *component)
+{
+	component->handle = 0;
+	component->player = {};
+	if(component->animation)
+	{
+		asset_t *asset = g_assets ? AssetRegistryFind(g_assets, component->animation) : 0;
+		if(asset && (asset->type == AssetType_Animation))
+		{
+			component->handle = AnimationsGet(g_animations, g_assets, component->animation);
+		}
+		else
+		{
+			LOG(LogAnimation, Warning, "%s is not an animation: it is not played", component->animation->to_cstr());
+		}
+	}
+	animation_t *animation = AnimationOf(g_animations, component->handle);
+	if(animation)
+	{
+		AnimationPlayerReset(animation, &component->player);
+	}
+	SpritesRefresh(actor);
+}
+
+callback_f void
+animation_component_t_OnAttached(actor_t *actor, void *component)
+{
+	AnimationComponentSend(actor, (animation_component_t*)component);
+}
+
+callback_f void
+animation_component_t_OnChanged(actor_t *actor, void *component)
+{
+	AnimationComponentSend(actor, (animation_component_t*)component);
+}
+
+global_f b32
+AnimationActorSetState(actor_t *actor, u32 state)
+{
+	animation_component_t *component = AnimationComponentOf(actor);
+	animation_t *animation = component ? AnimationOf(g_animations, component->handle) : 0;
+	if(!animation)
+	{
+		return false;
+	}
+	if(component->player.state == state)
+	{
+		return true;
+	}
+	if(!AnimationPlayerSet(animation, &component->player, state))
+	{
+		return false;
+	}
+	SpritesRefresh(actor);
+	return true;
+}
+
+global_f void
+AnimationsUpdate(animations_t *animations, actor_manager_t *actors, f32 dt)
+{
+	TRACE(AnimationsUpdate);
+	u32 actor_count = ActorManagerLiveCount(actors);
+	for(u32 idx = 0;
+		idx < actor_count;
+		++idx)
+	{
+		actor_t *actor = ActorManagerLiveActor(actors, idx);
+		animation_component_t *component = AnimationComponentOf(actor);
+		animation_t *animation = component ? AnimationOf(animations, component->handle) : 0;
+		// Most frames nothing changes: the renderer is only told when there is another drawing to show.
+		if(animation && AnimationPlayerAdvance(animation, &component->player, dt))
+		{
+			SpritesRefresh(actor);
+		}
+	}
+}
+
+global_f void
+AnimationsRestart(animations_t *animations, actor_manager_t *actors)
+{
+	u32 actor_count = ActorManagerLiveCount(actors);
+	for(u32 idx = 0;
+		idx < actor_count;
+		++idx)
+	{
+		actor_t *actor = ActorManagerLiveActor(actors, idx);
+		animation_component_t *component = AnimationComponentOf(actor);
+		animation_t *animation = component ? AnimationOf(animations, component->handle) : 0;
+		if(animation)
+		{
+			AnimationPlayerReset(animation, &component->player);
+			SpritesRefresh(actor);
+		}
+	}
+}
+
+/** The time of the file, if it is not the one that was read. One that is not there any more did not change. */
+internal_f b32
+AnimationFileChanged(animation_t *animation, u64 *write_time)
+{
+	return animation->file && PlatformFileWriteTime(animation->file->to_cstr(), write_time) &&
+		(*write_time != animation->write_time);
+}
+
+global_f b32
+AnimationsChanged(animations_t *animations)
+{
+	for(u32 handle = 1;
+		animations->animations && (handle <= ANIMATIONS_MAX);
+		++handle)
+	{
+		u64 write_time = 0;
+		if(AnimationFileChanged(&animations->animations[handle], &write_time))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+/** The actors that play it, after it changed: what they were doing may not be there any more. */
+internal_f void
+AnimationsRefreshActors(animation_t *animation, u32 handle, actor_manager_t *actors)
+{
+	u32 actor_count = ActorManagerLiveCount(actors);
+	for(u32 idx = 0;
+		idx < actor_count;
+		++idx)
+	{
+		actor_t *actor = ActorManagerLiveActor(actors, idx);
+		animation_component_t *component = AnimationComponentOf(actor);
+		if(!component || (component->handle != handle))
+		{
+			continue;
+		}
+		if(AnimationFindState(animation, component->player.state))
+		{
+			component->player.b_finished = false;
+			AnimationPlayerAdvance(animation, &component->player, 0.0f); // within the drawings it has now
+		}
+		else
+		{
+			AnimationPlayerReset(animation, &component->player);
+		}
+		SpritesRefresh(actor);
+	}
+}
+
+global_f u32
+AnimationsReload(animations_t *animations, asset_registry_t *registry, actor_manager_t *actors, u32 *failed)
+{
+	u32 reloaded = 0;
+	*failed = 0;
+	for(u32 handle = 1;
+		animations->animations && (handle <= ANIMATIONS_MAX);
+		++handle)
+	{
+		animation_t *animation = &animations->animations[handle];
+		u64 write_time = 0;
+		if(!AnimationFileChanged(animation, &write_time))
+		{
+			continue;
+		}
+		animation_t read;
+		if(!AnimationsRead(animations, registry, animation->file, &read))
+		{
+			animation->write_time = write_time; // not again until it is written again
+			++*failed;
+			continue;
+		}
+		*animation = read;
+		AnimationsRefreshActors(animation, handle, actors);
+		LOG(LogAnimation, Log, "%s changed: read again", animation->file->to_cstr());
+		++reloaded;
+	}
+	return reloaded;
+}
+
+global_f void
+AnimationsUnloadUnused(animations_t *animations, actor_manager_t *actors)
+{
+	b32 used[ANIMATIONS_MAX + 1] = {};
+	u32 actor_count = ActorManagerLiveCount(actors);
+	for(u32 idx = 0;
+		idx < actor_count;
+		++idx)
+	{
+		actor_t *actor = ActorManagerLiveActor(actors, idx);
+		for(u32 component_idx = 0;
+			component_idx < actor->components_num;
+			++component_idx)
+		{
+			if(actor->components[component_idx].type == ComponentType_Animation)
+			{
+				used[((animation_component_t*)actor->components[component_idx].component)->handle] = true;
+			}
+		}
+	}
+	for(u32 handle = 1;
+		animations->animations && (handle <= ANIMATIONS_MAX);
+		++handle)
+	{
+		if(!used[handle])
+		{
+			animations->animations[handle].file = 0;
+		}
+	}
+}

@@ -23,6 +23,7 @@ enum enum_log_category_engine
 	LogAssetFile,
 	LogAssetManager,
 	LogAddon, // what is painted on the level (addon_shape.h, addon.h)
+	LogAnimation,
 	LogMesh,
 	LogActor,
 	LogLevel,
@@ -52,6 +53,7 @@ static const log_category_desc_t k_log_categories_engine[] =
 	{ LogAssetFile,      "LogAssetFile",      LogVerbosity_Log },
 	{ LogAssetManager,   "LogAssetManager",   LogVerbosity_Log },
 	{ LogAddon,          "LogAddon",          LogVerbosity_Log },
+	{ LogAnimation,      "LogAnimation",      LogVerbosity_Log },
 	{ LogMesh,           "LogMesh",           LogVerbosity_Log }, // Verbose: what each .obj has
 	{ LogActor,          "LogActor",          LogVerbosity_Log },
 	{ LogLevel,          "LogLevel",          LogVerbosity_Log },

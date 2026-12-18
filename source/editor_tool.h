@@ -2,7 +2,7 @@
 
 /* editor.exe as a tool (--tool <name>): a window with only that tool's UI. It is a run of its own, next to EngineRun: main
  * picks one of the two, once, and neither knows about the other. From the engine it uses the window, the renderer, the
- * input and the frames; there is no level, no game, no assets and no editor_t.
+ * input and the frames; there is no level, no game and no editor_t. The assets, only if the tool asks for them.
  *
  * A new tool = its enum + a row in k_editor_tools (editor_tool.cpp) with its two functions. The window, the frames and
  * the UI are the same for all, and the Tools list of the editor comes out of the table. */
@@ -13,6 +13,7 @@ enum enum_editor_tool
 {
 	EditorTool_None,
 	EditorTool_Telemetry,
+	EditorTool_Animation,
 
 	EditorTool_Num
 };
@@ -25,6 +26,7 @@ struct editor_tool_frame_t
 	ui_draw_list_t *draw;
 	font_t *font;
 	font_t *mono_font;
+	f32 dt; // seconds the last frame lasted
 };
 
 /** Once, before the first frame. Nobody records in a tool: the trace sandbox is free, and so is the editor one. */
@@ -33,6 +35,9 @@ typedef void editor_tool_init_t();
 /** A frame of the tool: builds its UI and does what it asks. */
 typedef void editor_tool_update_t(editor_tool_frame_t *frame);
 
+/** Esc or the X of the window: true if it can close now. False: it has something to say first (not saved). */
+typedef b32 editor_tool_can_close_t();
+
 struct editor_tool_desc_t
 {
 	u32 tool;     // enum_editor_tool
@@ -40,6 +45,7 @@ struct editor_tool_desc_t
 	char *title;  // of its window, and in the Tools list
 	editor_tool_init_t *init;
 	editor_tool_update_t *update;
+	editor_tool_can_close_t *can_close; // 0 = always
 };
 
 /** The row of a tool (not None). */

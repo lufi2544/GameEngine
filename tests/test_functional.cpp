@@ -201,6 +201,39 @@ TEST_CASE("a tool that does not exist is a wrong command line; the game has none
 	CHECK_EQ(TestsRunEngine("--tool telemetry", "engine.exe"), EngineExitCode_BadCommandLine);
 }
 
+/** The window of a process. */
+static BOOL CALLBACK
+TestsFindWindowOf(HWND window, LPARAM data)
+{
+	DWORD *process_and_window = (DWORD*)data;
+	DWORD process = 0;
+	GetWindowThreadProcessId(window, &process);
+	if((process != process_and_window[0]) || !IsWindowVisible(window))
+	{
+		return TRUE;
+	}
+	PostMessageA(window, WM_CLOSE, 0, 0); // its X
+	process_and_window[1] = 1;
+	return FALSE;
+}
+
+TEST_CASE("the X of the animation tool closes it, when there is nothing to save")
+{
+	PROCESS_INFORMATION tool = TestsStartEngine("--tool animation --asset ../data/animations/kira.asset --frames 1200", "editor.exe");
+	DWORD found[2] = { tool.dwProcessId, 0 };
+	for(u32 idx = 0;
+		(idx < 100) && !found[1];
+		++idx)
+	{
+		Sleep(50);
+		EnumWindows(TestsFindWindowOf, (LPARAM)found);
+	}
+	CHECK_EQ(found[1], 1u);
+	f64 closed_at = PlatformNow();
+	CHECK_EQ(TestsWaitEngine(tool), EngineExitCode_Ok);
+	CHECK(PlatformNow() - closed_at < 5000.0); // and not at the end of its frames
+}
+
 TEST_CASE("the default level starts and is still all there when the game quits")
 {
 	DeleteFileA(TESTS_FUNCTIONAL_DUMP);

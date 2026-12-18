@@ -16,6 +16,9 @@
 #include "input.cpp"
 #include "platform.cpp"
 
+#include "image_writer.cpp"
+#include "image_reader.cpp"
+#include "animation.cpp"
 #include "mesh_importer.cpp"
 #include "asset_manager.cpp"
 #include "camera.cpp"
@@ -24,8 +27,6 @@
 #include "font.cpp"
 #include "ui.cpp"
 #include "ui_widgets.cpp"
-#include "image_writer.cpp"
-#include "image_reader.cpp"
 #include "renderer.cpp"
 #include "window.cpp"
 #include "engine.cpp"
@@ -40,6 +41,7 @@
 #include "game_loader.cpp"
 #include "editor.cpp"
 #include "telemetry.cpp"
+#include "animation_tool.cpp"
 #include "editor_tool.cpp"
 
 TRACE_CHECK_NAMES();

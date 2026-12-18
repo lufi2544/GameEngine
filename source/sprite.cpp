@@ -1,23 +1,48 @@
 /* date = December 17th 2026 */
 
-/** Gives the sprite to the renderer, which makes its proxy or updates the one it has. */
-internal_f void
+/** Gives the sprite to the renderer, which makes its proxy or updates the one it has: the drawing its actor's animation
+ * says, or its own texture. False if there is nothing to draw. */
+internal_f b32
 SpriteComponentSend(actor_t *actor, sprite_component_t *sprite)
 {
-	if(!sprite->texture_name)
+	string_t *texture_file = 0;
+	animation_cell_t cell = {};
+	if(!AnimationActorDrawing(actor, &texture_file, &cell))
 	{
-		LOG(LogActor, Warning, "Sprite on actor %u without texture_name: not drawn", actor->id);
-		return;
-	}
-	string_t *texture_file = AssetSource(sprite->texture_name, AssetType_Texture);
-	if(!texture_file)
-	{
-		return; // AssetSource says why
+		if(!sprite->texture_name)
+		{
+			LOG(LogActor, Warning, "Sprite on actor %u without texture_name: not drawn", actor->id);
+			return false;
+		}
+		texture_file = AssetSource(sprite->texture_name, AssetType_Texture);
+		if(!texture_file)
+		{
+			return false; // AssetSource says why
+		}
 	}
 
 	// The actor's position is the sprite's feet.
-	RendererSetSprite(sprite, AssetManagerTexture(g_asset_manager, texture_file), actor->transform.position,
+	RendererSetSprite(sprite, AssetManagerTexture(g_asset_manager, texture_file), cell, actor->transform.position,
 	                  ActorEntityId(actor));
+	return true;
+}
+
+global_f void
+SpritesRefresh(actor_t *actor)
+{
+	for(u32 idx = 0;
+		idx < actor->components_num;
+		++idx)
+	{
+		if(actor->components[idx].type == ComponentType_Sprite)
+		{
+			sprite_component_t *sprite = (sprite_component_t*)actor->components[idx].component;
+			if(!SpriteComponentSend(actor, sprite))
+			{
+				RendererDestroySprite(sprite); // the last drawing of an animation it does not have any more
+			}
+		}
+	}
 }
 
 callback_f void

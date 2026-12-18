@@ -17,6 +17,7 @@ enum enum_asset_type
 	AssetType_Mesh,
 	AssetType_Texture, // textures of meshes and of sprites alike (sprite sheets will have data of their own)
 	AssetType_AddonShape, // what was painted on an actor with the editor's brush (addon_shape.h)
+	AssetType_Animation, // the states of a character and their drawings (animation.h)
 	AssetType_Level,
 
 	AssetType_Num
@@ -37,14 +38,15 @@ struct asset_type_desc_t
 #define ASSETS_LEVELS_FOLDER ASSETS_ROOT "/levels" // where the editor saves new levels
 #define ASSETS_ACTORS_FOLDER ASSETS_ROOT "/actors" // where the editor saves new actor assets
 #define ASSETS_ADDONS_FOLDER ASSETS_ROOT "/addons" // where the editor saves what is painted
+#define ASSETS_ANIMATIONS_FOLDER ASSETS_ROOT "/animations" // where the animation tool saves new ones
 
 struct asset_t
 {
 	u32 type;       // enum_asset_type
 	string_t *path; // "../data/textures/crate.asset", interned
 	char *name;     // just the file name: points inside path's text
-	asset_desc_t desc; // what its .asset says (of an actor or an addon shape, only the type: the rest is read when it is
-	                   // needed); type AssetType_None if it is not an .asset
+	asset_desc_t desc; // what its .asset says (of an actor, an addon shape or an animation, only the type: the rest is read
+	                   // when it is needed); type AssetType_None if it is not an .asset
 };
 
 struct asset_registry_t

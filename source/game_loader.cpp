@@ -97,6 +97,42 @@ GameApiActorSetTransform(u32 actor, transform_t *transform)
 	return true;
 }
 
+internal_f b32
+GameApiActorSetAnimationState(u32 actor, u32 state)
+{
+	actor_t *found = GameApiFindActor(actor);
+	if(!found)
+	{
+		return false;
+	}
+	if(!AnimationActorSetState(found, state))
+	{
+		LOG(LogGameLoader, Warning, "The game asked for the animation state %u of actor %u: it has none", state, actor);
+		return false;
+	}
+	return true;
+}
+
+internal_f b32
+GameApiActorAnimationState(u32 actor, u32 *out_state, b32 *out_finished)
+{
+	actor_t *found = GameApiFindActor(actor);
+	animation_component_t *component = found ? AnimationComponentOf(found) : 0;
+	if(!component || !AnimationOf(g_animations, component->handle))
+	{
+		return false; // not logged: it is how the game knows who has one
+	}
+	if(out_state)
+	{
+		*out_state = component->player.state;
+	}
+	if(out_finished)
+	{
+		*out_finished = component->player.b_finished;
+	}
+	return true;
+}
+
 internal_f f32
 GameApiAddonAt(vec3_t position, u32 effect)
 {
@@ -253,6 +289,8 @@ GameLoaderInit(game_loader_t *loader, arena_t *memory, actor_manager_t *actors)
 	api->ActorAt = GameApiActorAt;
 	api->ActorTransform = GameApiActorTransform;
 	api->ActorSetTransform = GameApiActorSetTransform;
+	api->ActorSetAnimationState = GameApiActorSetAnimationState;
+	api->ActorAnimationState = GameApiActorAnimationState;
 	api->AddonAt = GameApiAddonAt;
 	api->trace_recording = &g_trace.recording;
 	api->TraceBegin = TraceBegin;

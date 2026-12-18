@@ -15,11 +15,11 @@ setlocal EnableDelayedExpansion
 :: Runs from bin/ like the game, so ../data paths resolve the same way. Returns 0 only if everything passed.
 ::
 :: Categories: one line per category, the suites it runs (TEST_SUITE_BEGIN names). A new suite goes in one of them.
-set CATEGORY_core=smoke,log,memory,math,light,string_table,platform,window,input,camera,debug_draw,picking,image_writer,image_reader,command_line,ui,assets,asset_file,addon
+set CATEGORY_core=smoke,log,memory,math,light,string_table,platform,window,input,camera,debug_draw,picking,image_writer,image_reader,command_line,ui,assets,asset_file,addon,animation
 set CATEGORY_threading=trace,mailbox,actors,game_loader
 set CATEGORY_data=text,reflection,serializer,level_file,level_change
 :: editor: the editor logic, with simulated mouse, keys and pick answers (engine_tests is built with the editor).
-set CATEGORY_editor=editor,telemetry
+set CATEGORY_editor=editor,telemetry,animation_tool
 :: functional: launches the real game (bin/engine.exe + game.dll, build.bat) with levels and checks exit code and --dump.
 set CATEGORY_functional=functional
 set BOOT_IN_functional=1
@@ -118,8 +118,10 @@ call :boot_one engine
 if errorlevel 1 exit /b 1
 call :boot_one editor
 if errorlevel 1 exit /b 1
-:: Telemetry, the editor's tool in a window of its own.
+:: The editor's tools, each in a window of its own.
 call :boot_one editor --tool telemetry
+if errorlevel 1 exit /b 1
+call :boot_one editor --tool animation
 if errorlevel 1 exit /b 1
 exit /b 0
 

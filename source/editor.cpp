@@ -112,16 +112,22 @@ static const editor_notice_desc_t k_editor_notices[] =
 static_assert((ArrayCount(k_editor_notices)) == LogVerbosity_Num, "One entry per verbosity, in enum order");
 
 global_f void
+EditorNoticeSet(editor_notice_t *notice, u32 verbosity, char *format, va_list args)
+{
+	text_format_args(notice->text, sizeof(notice->text), format, args);
+	notice->verbosity = verbosity;
+	notice->b_quit_warning = false;
+	notice->b_discard_warning = false;
+	notice->seconds_left = k_editor_notices[verbosity].seconds;
+}
+
+global_f void
 EditorNotify(editor_t *editor, u32 verbosity, char *format, ...)
 {
 	va_list args;
 	va_start(args, format);
-	text_format_args(editor->notice.text, sizeof(editor->notice.text), format, args);
+	EditorNoticeSet(&editor->notice, verbosity, format, args);
 	va_end(args);
-	editor->notice.verbosity = verbosity;
-	editor->notice.b_quit_warning = false;
-	editor->notice.b_discard_warning = false;
-	editor->notice.seconds_left = k_editor_notices[verbosity].seconds;
 }
 
 /** The first Esc with unsaved changes arms the engine: the next one quits without saving. Shows the notice, and returns if
@@ -157,13 +163,10 @@ EditorFadeColor(ui_color_t color, f32 fade)
 	return (color & 0x00FFFFFF) | (alpha << 24);
 }
 
-/** The notice, centred between left and right (or in the window if it does not fit there), its bottom edge at bottom.
- * After UIEndFrame: over everything. */
-internal_f void
-EditorDrawNotice(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, font_t *font, f32 left, f32 right,
+global_f void
+EditorNoticeDraw(editor_notice_t *notice, ui_state_t *ui, f32 dt, ui_draw_list_t *draw, font_t *font, f32 left, f32 right,
                  f32 bottom)
 {
-	editor_notice_t *notice = &editor->notice;
 	if(notice->seconds_left <= 0.0f)
 	{
 		return;
@@ -172,7 +175,7 @@ EditorDrawNotice(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, 
 	f32 fade = notice->seconds_left / EDITOR_NOTICE_FADE_SECONDS;
 	fade = (fade < 1.0f) ? fade : 1.0f;
 	// A slow frame (saving, loading) does not take the notice's time with it.
-	notice->seconds_left -= (frame->dt < 0.1f) ? frame->dt : 0.1f;
+	notice->seconds_left -= (dt < 0.1f) ? dt : 0.1f;
 
 	u32 length = cstr_size(notice->text);
 	f32 padding = 10.0f;
@@ -181,14 +184,14 @@ EditorDrawNotice(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, 
 	if(right - left < width)
 	{
 		left = 0.0f;
-		right = (f32)frame->window_width;
+		right = ui->input.window_width;
 	}
 	f32 x = F32Floor((left + right - width) * 0.5f);
 	x = (x > 0.0f) ? x : 0.0f; // wider than the window: the end is what is cut
 	f32 y = F32Floor(bottom - height);
 
-	ui_theme_t *theme = &editor->ui.theme;
-	ui_rect_t window = { 0.0f, 0.0f, (f32)frame->window_width, (f32)frame->window_height };
+	ui_theme_t *theme = &ui->theme;
+	ui_rect_t window = { 0.0f, 0.0f, ui->input.window_width, ui->input.window_height };
 	ui_rect_t border = { x, y, x + width, y + height };
 	ui_rect_t inside = { border.x0 + 1.0f, border.y0 + 1.0f, border.x1 - 1.0f, border.y1 - 1.0f };
 	UIDrawSetClip(draw, window);
@@ -814,6 +817,10 @@ EditorTogglePlay(editor_t *editor, editor_frame_t *frame)
 		++idx)
 	{
 		LevelActorApply(ActorManagerLiveActor(frame->actors, idx), &editor->snapshot->actors[idx]);
+	}
+	if(g_animations)
+	{
+		AnimationsRestart(g_animations, frame->actors); // the state is not in the level: the snapshot does not have it
 	}
 	*frame->camera = editor->snapshot->camera;
 	*frame->lighting = editor->snapshot->lighting;
@@ -1461,13 +1468,18 @@ EditorBuildAssetsPanel(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, 
 	asset_t *selected_asset = editor->selected_asset ? AssetRegistryFind(frame->assets, editor->selected_asset) : 0;
 	b32 b_can_edit = selected_asset && (selected_asset->type == AssetType_Actor) && !editor->type_path;
 	b32 b_can_open = selected_asset && (selected_asset->type == AssetType_Level) && !editor->type_path;
+	b32 b_can_animate = selected_asset && (selected_asset->type == AssetType_Animation);
 	ui_signal_t edit = UIButton(ui, b_can_open ? (char*)"Open###asset_open" : (char*)"Edit###asset_open");
-	if(!b_can_edit && !b_can_open)
+	if(!b_can_edit && !b_can_open && !b_can_animate)
 	{
 		edit.box->text_color = ui->theme.text_weak;
 	}
 	frame->b_edit_type_clicked = edit.b_clicked && b_can_edit;
 	frame->b_open_level_clicked = edit.b_clicked && b_can_open;
+	if(edit.b_clicked && b_can_animate)
+	{
+		frame->edit_animation = selected_asset->path;
+	}
 	UIRowEnd(ui);
 	UISeparator(ui);
 
@@ -1928,6 +1940,7 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 	frame->asset_dragged = 0;
 	frame->b_log_clicked = false;
 	frame->open_tool = EditorTool_None;
+	frame->edit_animation = 0;
 	frame->b_build_game_clicked = false;
 	frame->log_copy = 0;
 	frame->log_copy_length = 0;
@@ -2252,7 +2265,7 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 	{
 		notice_bottom = log_panel->rect.y0 - EDITOR_UI_MARGIN;
 	}
-	EditorDrawNotice(editor, frame, draw, font, EDITOR_UI_MARGIN + EDITOR_UI_LIST_WIDTH, panel_x, notice_bottom);
+	EditorNoticeDraw(&editor->notice, ui, frame->dt, draw, font, EDITOR_UI_MARGIN + EDITOR_UI_LIST_WIDTH, panel_x, notice_bottom);
 
 	// UIWantsMouse uses the previous layout for hit testing. The panels are stationary, so include their new rects
 	// too; on the first frame this prevents a click through a panel while its first layout is being built.
@@ -3329,9 +3342,10 @@ EditorInitUI(editor_ui_resources_t *resources, ui_state_t *ui)
 	return UIInit(ui, ui_memory);
 }
 
-/** A tool, in its own window: this same program in another process. Each one once at a time. */
+/** A tool, in its own window: this same program in another process. Each one once at a time. asset: what it starts with, 0 =
+ * what it wants. */
 internal_f void
-EditorOpenTool(editor_t *editor, u32 tool)
+EditorOpenTool(editor_t *editor, u32 tool, string_t *asset)
 {
 	editor_tool_desc_t *desc = EditorToolDesc(tool);
 	platform_process_t **process = &editor->tool_processes[tool];
@@ -3345,17 +3359,48 @@ EditorOpenTool(editor_t *editor, u32 tool)
 	*process = 0;
 
 	char path[PLATFORM_MAX_PATH];
-	char command[PLATFORM_MAX_PATH + 128];
+	char command[PLATFORM_MAX_PATH * 2 + 128];
 	char output[64];
 	if(PlatformExecutablePath(path, sizeof(path)))
 	{
 		text_format(command, sizeof(command), "\"%s\" --tool %s --log ../logs/%s.log", path, desc->name, desc->name);
+		if(asset)
+		{
+			u32 length = cstr_size(command);
+			text_format(command + length, sizeof(command) - length, " --asset \"%s\"", asset->to_cstr());
+		}
 		text_format(output, sizeof(output), "../logs/%s_output.log", desc->name);
 		*process = PlatformProcessStart(command, (char*)".", output);
 	}
 	if(!*process)
 	{
 		EditorNotify(editor, LogVerbosity_Error, "%s could NOT be opened: see Log (F1)", desc->title);
+	}
+}
+
+/** The animation tool saves in its own process: here it is seen by the time of the files, also in Play. */
+internal_f void
+EditorReloadAnimations(editor_t *editor, engine_t *engine, f32 dt)
+{
+	editor->animations_wait -= dt;
+	if(editor->animations_wait > 0.0f)
+	{
+		return;
+	}
+	editor->animations_wait = EDITOR_ANIMATIONS_SECONDS;
+	u32 failed = 0;
+	u32 reloaded = EngineReloadAnimations(engine, &failed);
+	if((reloaded > 0) && !editor->b_playing)
+	{
+		AnimationsRestart(&engine->animations, &engine->managers.actor_manager); // editing, they are in their initial state
+	}
+	if(failed > 0)
+	{
+		EditorNotify(editor, LogVerbosity_Error, "The animation that changed cannot be played, the one before stays: see Log (F1)");
+	}
+	else if(reloaded > 0)
+	{
+		EditorNotify(editor, LogVerbosity_Log, "Animation reloaded");
 	}
 }
 
@@ -3568,8 +3613,13 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 	}
 	if(frame.open_tool != EditorTool_None)
 	{
-		EditorOpenTool(editor, frame.open_tool);
+		EditorOpenTool(editor, frame.open_tool, 0);
 	}
+	if(frame.edit_animation)
+	{
+		EditorOpenTool(editor, EditorTool_Animation, frame.edit_animation);
+	}
+	EditorReloadAnimations(editor, engine, dt);
 	EditorNotifyTrace(editor, &engine->trace);
 	if(frame.b_build_game_request && EngineBuildGame(engine))
 	{

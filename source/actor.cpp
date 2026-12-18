@@ -74,6 +74,7 @@ ActorRemoveComponent(actor_t *actor, u32 idx)
 		desc->on_destroy(actor, component->component);
 	}
 
+	b32 b_animation = (component->type == ComponentType_Animation);
 	u32 slot = (u32)(((u8*)component->component - actor->component_slots) / MAX_COMPONENT_SIZE);
 	actor->component_slot_state[slot] = ACTOR_REUSE_DELAY_FRAMES;
 
@@ -84,6 +85,13 @@ ActorRemoveComponent(actor_t *actor, u32 idx)
 		actor->components[move] = actor->components[move + 1];
 	}
 	--actor->components_num;
+
+	// The sprite goes back to its own texture. Not in the animation's on_destroy: there it is still in the actor, and when
+	// the whole actor is destroyed its sprite may be gone already, and would come back.
+	if(b_animation)
+	{
+		SpritesRefresh(actor);
+	}
 }
 
 global_f void

@@ -1,0 +1,155 @@
+/* date = December 18th 2026 */
+
+/* The animation tool: the states of a character (animation.h), put together over its sheets. It is editor.exe in another
+ * process (--tool animation, optionally --asset <the .asset>), with its own window. The editor opens it: Tools > Animation,
+ * or Edit in the Assets panel.
+ *
+ *   - top: which animation; make a new one, save, undo;
+ *   - middle: the sheet of the state picked, with its cells. Dragging over the drawings gives them to the state;
+ *   - under it: a node per state, with its first drawing. They are moved around, and the arrow that comes out of one says
+ *     which state comes after it when it ends;
+ *   - right: the values of the state, and how it looks moving.
+ *
+ * Undo keeps whole copies of the animation: they are small, and nothing can be forgotten. */
+
+#if WITH_EDITOR
+
+#define ANIMATION_TOOL_UNDO_MAX   64
+#define ANIMATION_TOOL_MAX_SHEETS 64
+#define ANIMATION_TOOL_NAME_MAX   48
+#define ANIMATION_TOOL_MEMORY     (sizeof(animation_t) * ANIMATION_TOOL_UNDO_MAX)
+
+// Places in the window, in pixels.
+#define ANIMATION_TOOL_MARGIN       8.0f
+#define ANIMATION_TOOL_TOP          72.0f  // under the panel of the file
+#define ANIMATION_TOOL_RIGHT_WIDTH  330.0f // the state's values and the preview
+#define ANIMATION_TOOL_PREVIEW      280.0f // height of the preview panel
+#define ANIMATION_TOOL_GRAPH_SHARE  0.42f  // of the height, the nodes
+#define ANIMATION_TOOL_NODE_WIDTH   132.0f
+#define ANIMATION_TOOL_NODE_HEIGHT  112.0f
+#define ANIMATION_TOOL_HANDLE       14.0f  // the square the arrow is pulled from
+
+/* A picture the states use, measured once. */
+struct animation_tool_sheet_t
+{
+	string_t *texture; // the asset
+	string_t *source;  // its .png, 0 = it cannot be read (logged)
+	u32 width;
+	u32 height;
+	u32 handle;        // of the asset manager
+};
+
+struct animation_tool_t
+{
+	asset_registry_t *registry;
+	asset_manager_t *asset_manager;
+	string_table_t *strings;
+	arena_t *scratch;
+
+	animation_t animation;  // what is being edited
+	string_t *file;         // its asset, 0 = none open
+	b32 b_unknown_keys;     // the file has things that saving would lose: it is not saved over
+	u32 selected;           // id of the state picked, 0 = none
+
+	// history[(history_first + n) % ANIMATION_TOOL_UNDO_MAX]: how it was after each change. The current one is at position.
+	animation_t *history;
+	u32 history_first;
+	u32 history_count;
+	u32 history_position;
+	s32 history_saved;      // the one in the file, -1 = no longer in the list
+
+	animation_tool_sheet_t sheets[ANIMATION_TOOL_MAX_SHEETS];
+	u32 sheet_count;
+	b32 bad_states[ANIMATION_MAX_STATES]; // what is wrong in them would not let it play
+	char error[SERIALIZER_ERROR_MAX];     // the first thing that is wrong, empty = it can be saved
+
+	// The sheet: where its top left corner is in its canvas, and how many pixels of the screen one of its takes.
+	string_t *sheet_shown;
+	f32 sheet_x;
+	f32 sheet_y;
+	f32 sheet_zoom;
+	b32 b_assigning;
+	u32 assign_from;        // the cell the drag began in
+
+	// The nodes.
+	f32 graph_x;
+	f32 graph_y;
+	f32 drag_x;             // of what is being dragged (a node, or the whole graph), when it was pressed
+	f32 drag_y;
+	u32 arrow_from;         // the state an arrow is being pulled from, 0 = none
+
+	// Moved with the other mouse buttons.
+	b32 b_panning;
+	b32 b_panning_graph;
+	f32 pan_mouse_x;
+	f32 pan_mouse_y;
+
+	f32 preview_at;         // in drawings
+	u32 preview_state;      // the one it is of
+	b32 b_paused;
+
+	char new_name[ANIMATION_TOOL_NAME_MAX];
+	editor_notice_t notice;
+
+	// For what is drawn at the end of the UI frame.
+	font_t *font;
+	ui_rect_t sheet_rect;
+	ui_rect_t graph_rect;
+	f32 mouse_x;
+	f32 mouse_y;
+};
+
+/** memory: ANIMATION_TOOL_MEMORY bytes. Nothing open. */
+global_f void
+AnimationToolInit(animation_tool_t *tool, arena_t *memory, asset_registry_t *registry, asset_manager_t *asset_manager,
+                  string_table_t *strings, arena_t *scratch_arena);
+
+/** Opens this asset. False, with a notice, if it cannot be read: the one there was stays. What was not saved is lost: who
+ * asks has to look at AnimationToolIsDirty. */
+global_f b32
+AnimationToolOpen(animation_tool_t *tool, string_t *file);
+
+/** Writes it. False, with a notice, if it could not be played (what is wrong) or written. */
+global_f b32
+AnimationToolSave(animation_tool_t *tool);
+
+global_f b32
+AnimationToolIsDirty(animation_tool_t *tool);
+
+global_f void
+AnimationToolUndo(animation_tool_t *tool);
+
+global_f void
+AnimationToolRedo(animation_tool_t *tool);
+
+/** A state with the sheet and cells of the one picked, and is picked. 0, with a notice, if there is no room. */
+global_f animation_state_t*
+AnimationToolAddState(animation_tool_t *tool);
+
+/** Takes the state away, and the arrows to it. */
+global_f void
+AnimationToolDeleteState(animation_tool_t *tool, u32 id);
+
+/** Another number, also for the arrows to it. False, with a notice, if it is taken. */
+global_f b32
+AnimationToolSetId(animation_tool_t *tool, u32 id, u32 new_id);
+
+/** A frame: builds the whole UI and does what it asks. While it owns the mailbox (it loads the sheets). */
+global_f void
+AnimationToolUpdate(animation_tool_t *tool, ui_state_t *ui, ui_input_t *input, ui_draw_list_t *draw, font_t *font, f32 dt);
+
+/** Nothing to lose, or it is the second time it is asked, with the warning on screen. */
+global_f b32
+AnimationToolMayClose(animation_tool_t *tool);
+
+// Its functions in k_editor_tools (editor_tool.h).
+global_f void
+AnimationToolStart();
+
+global_f void
+AnimationToolRun(editor_tool_frame_t *frame);
+
+global_f b32
+AnimationToolCanClose();
+
+#endif // WITH_EDITOR

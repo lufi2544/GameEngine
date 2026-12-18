@@ -2,6 +2,15 @@
 
 #define ASSET_FILE_MAX_SIZE       Kilobyte(16)  // text of the biggest asset we write...
 #define ADDON_SHAPE_FILE_MAX_SIZE Kilobyte(512) // ... but this one: a line per point, 4096 at most
+#define ANIMATION_FILE_MAX_SIZE   Kilobyte(64)  // ... and this one: 32 states, each up to two long names
+
+/** Where the block goes, for the types whose block is not a reflected struct. */
+struct asset_file_blocks_t
+{
+	level_actor_desc_t *actor;
+	addon_shape_t *shape;      // 0 = only checked
+	animation_t *animation;
+};
 
 /** The type called this in asset files ("Texture"), 0 if there is none. */
 internal_f asset_type_desc_t*
@@ -53,10 +62,9 @@ AssetFileSetSource(asset_desc_t *asset, string_t *source)
 	}
 }
 
-/** The whole file. actor: where an actor asset's actor goes. shape: where the strokes of an addon shape go, 0 = only
- * checked. */
+/** The whole file. */
 internal_f b32
-AssetFileReadAll(serializer_reader_t *reader, asset_desc_t *asset, level_actor_desc_t *actor, addon_shape_t *shape)
+AssetFileReadAll(serializer_reader_t *reader, asset_desc_t *asset, asset_file_blocks_t *blocks)
 {
 	*asset = {};
 
@@ -105,14 +113,21 @@ AssetFileReadAll(serializer_reader_t *reader, asset_desc_t *asset, level_actor_d
 	asset->type = type->type;
 	if(type->type == AssetType_Actor)
 	{
-		if(!LevelActorRead(reader, actor))
+		if(!LevelActorRead(reader, blocks->actor))
 		{
 			return false;
 		}
 	}
 	else if(type->type == AssetType_AddonShape)
 	{
-		if(!AddonShapeRead(reader, shape))
+		if(!AddonShapeRead(reader, blocks->shape))
+		{
+			return false;
+		}
+	}
+	else if(type->type == AssetType_Animation)
+	{
+		if(!AnimationRead(reader, blocks->animation))
 		{
 			return false;
 		}
@@ -141,8 +156,10 @@ AssetFileReadAll(serializer_reader_t *reader, asset_desc_t *asset, level_actor_d
 global_f b32
 AssetFileRead(serializer_reader_t *reader, asset_desc_t *asset)
 {
-	level_actor_desc_t actor; // read to know the file is right, and dropped
-	return AssetFileReadAll(reader, asset, &actor, 0);
+	level_actor_desc_t actor; // both read to know the file is right, and dropped
+	animation_t animation;
+	asset_file_blocks_t blocks = { &actor, 0, &animation };
+	return AssetFileReadAll(reader, asset, &blocks);
 }
 
 internal_f void
@@ -157,7 +174,7 @@ global_f void
 AssetFileWrite(serializer_writer_t *writer, asset_desc_t *asset)
 {
 	asset_type_desc_t *type = AssetTypeDesc(asset->type);
-	if(!type || (type->meta_type == MetaType_none)) // actors: ActorAssetSave, addon shapes: AddonShapeAssetSave
+	if(!type || (type->meta_type == MetaType_none)) // they have their own: ActorAssetSave...
 	{
 		LOG(LogAssetFile, Warning, "Type %u cannot be written like this", asset->type);
 		writer->b_error = true;
@@ -171,7 +188,7 @@ AssetFileWrite(serializer_writer_t *writer, asset_desc_t *asset)
 
 internal_f b32
 AssetFileLoadAll(arena_t *scratch_arena, char *path, string_table_t *strings, asset_desc_t *asset,
-                 level_actor_desc_t *actor, addon_shape_t *shape, char *error)
+                 asset_file_blocks_t *blocks, char *error)
 {
 	error[0] = 0;
 
@@ -186,7 +203,7 @@ AssetFileLoadAll(arena_t *scratch_arena, char *path, string_table_t *strings, as
 	}
 
 	serializer_reader_t reader = SerializerReaderBegin(file, strings);
-	if(!AssetFileReadAll(&reader, asset, actor, shape))
+	if(!AssetFileReadAll(&reader, asset, blocks))
 	{
 		SerializerCopyError(error, reader.error);
 		return false;
@@ -211,15 +228,19 @@ AssetFileSave(arena_t *scratch_arena, char *path, asset_desc_t *asset)
 global_f b32
 AssetFileLoad(arena_t *scratch_arena, char *path, string_table_t *strings, asset_desc_t *asset, char *error)
 {
-	level_actor_desc_t actor; // read to know the file is right, and dropped
-	return AssetFileLoadAll(scratch_arena, path, strings, asset, &actor, 0, error);
+	level_actor_desc_t actor; // both read to know the file is right, and dropped
+	animation_t animation;
+	asset_file_blocks_t blocks = { &actor, 0, &animation };
+	return AssetFileLoadAll(scratch_arena, path, strings, asset, &blocks, error);
 }
 
 global_f b32
 ActorAssetLoad(arena_t *scratch_arena, char *path, string_table_t *strings, level_actor_desc_t *actor, char *error)
 {
 	asset_desc_t asset;
-	if(!AssetFileLoadAll(scratch_arena, path, strings, &asset, actor, 0, error))
+	animation_t animation; // not its type: an error below
+	asset_file_blocks_t blocks = { actor, 0, &animation };
+	if(!AssetFileLoadAll(scratch_arena, path, strings, &asset, &blocks, error))
 	{
 		return false;
 	}
@@ -257,8 +278,10 @@ global_f b32
 AddonShapeAssetLoad(arena_t *scratch_arena, char *path, string_table_t *strings, addon_shape_t *shape, char *error)
 {
 	asset_desc_t asset;
-	level_actor_desc_t actor; // not its type: an error below
-	if(!AssetFileLoadAll(scratch_arena, path, strings, &asset, &actor, shape, error))
+	level_actor_desc_t actor; // not its type: an error below, and the same with this one
+	animation_t animation;
+	asset_file_blocks_t blocks = { &actor, shape, &animation };
+	if(!AssetFileLoadAll(scratch_arena, path, strings, &asset, &blocks, error))
 	{
 		return false;
 	}
@@ -281,6 +304,45 @@ AddonShapeAssetSave(arena_t *scratch_arena, char *path, addon_shape_t *shape)
 	{
 		AddonShapeWriteMembers(&writer, shape);
 	}
+	SerializerWriteBlockEnd(&writer);
+	if(writer.b_error)
+	{
+		return false;
+	}
+	return SerializerDiskWrite(path, SerializerWriterResult(&writer));
+}
+
+global_f b32
+AnimationAssetLoad(arena_t *scratch_arena, char *path, string_table_t *strings, animation_t *animation, char *error,
+                   u32 *warning_count)
+{
+	asset_desc_t asset;
+	level_actor_desc_t actor; // not its type: an error below
+	asset_file_blocks_t blocks = { &actor, 0, animation };
+	if(!AssetFileLoadAll(scratch_arena, path, strings, &asset, &blocks, error))
+	{
+		return false;
+	}
+	if(asset.type != AssetType_Animation)
+	{
+		SerializerCopyError(error, "it is not an animation");
+		return false;
+	}
+	if(warning_count)
+	{
+		*warning_count = asset.warning_count;
+	}
+	return true;
+}
+
+global_f b32
+AnimationAssetSave(arena_t *scratch_arena, char *path, animation_t *animation)
+{
+	SCRATCH_ARENA(scratch_arena);
+
+	serializer_writer_t writer = SerializerWriterBegin(temp_arena, ANIMATION_FILE_MAX_SIZE);
+	AssetFileWriteHeader(&writer, AssetTypeDesc(AssetType_Animation));
+	AnimationWriteMembers(&writer, animation);
 	SerializerWriteBlockEnd(&writer);
 	if(writer.b_error)
 	{

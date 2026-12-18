@@ -49,6 +49,8 @@ call :test_game b "/DTEST_GAME_CODE=2"
 if errorlevel 1 exit /b 1
 call :test_game move "/DTEST_GAME_MOVE"
 if errorlevel 1 exit /b 1
+call :test_game animate "/DTEST_GAME_ANIMATE"
+if errorlevel 1 exit /b 1
 call :test_game old "/DTEST_GAME_VERSION=1"
 if errorlevel 1 exit /b 1
 call :test_game other_structs "/DTEST_GAME_OTHER_STRUCTS"

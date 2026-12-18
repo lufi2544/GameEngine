@@ -8,15 +8,18 @@
  *     UIDrawRect(list, rect, UI_COLOR(30, 30, 40, 230));
  *     UIDrawQuad(list, rect, uv, color);     // a piece of the atlas (a glyph), tinted by color
  *
- * Every quad samples ONE texture, the UI atlas (ui_atlas_t: a white block + the glyphs of the fonts loaded into it): a
- * plain rectangle samples the white block, so rectangles and text go in the same draw call. Quads are grouped in
- * batches, one per clip rectangle (one draw call each).
+ *     UIDrawImage(list, rect, uv, UI_COLOR(255, 255, 255, 255), texture); // a piece of a texture of its own (a sheet)
+ *
+ * Nearly every quad samples ONE texture, the UI atlas (ui_atlas_t: a white block + the glyphs of the fonts loaded into
+ * it): a plain rectangle samples the white block, so rectangles and text go in the same draw call. Images are not in it:
+ * they are textures of the asset manager. Quads are grouped in batches (one draw call each), one per clip rectangle and
+ * texture.
  *
  * The list lives in frame_data_t: the engine thread writes it, the render thread draws it a frame later (like the
  * debug shapes). Full -> log once and the rest of the frame is dropped, never an overflow. */
 
 #define UI_DRAW_MAX_VERTICES 49152 // 8192 quads (6 vertices each) per frame
-#define UI_DRAW_MAX_BATCHES  512   // clip rectangle changes per frame
+#define UI_DRAW_MAX_BATCHES  512   // clip rectangle and texture changes per frame
 
 /* Colour as the bytes R, G, B, A in memory, sRGB values (what a screenshot or a colour picker shows): the shader
  * converts them to linear. Same layout as debug_color_t. */
@@ -45,6 +48,7 @@ struct ui_vertex_t
 struct ui_draw_batch_t
 {
 	ui_rect_t clip;
+	u32 texture;      // handle of the asset manager (AssetManagerTexture), 0 = the atlas
 	u32 first_vertex;
 	u32 vertex_count;
 };
@@ -92,6 +96,11 @@ UIDrawSetClip(ui_draw_list_t *list, ui_rect_t clip);
  * outside the clip. */
 global_f void
 UIDrawQuad(ui_draw_list_t *list, ui_rect_t rect, ui_rect_t uv, ui_color_t color);
+
+/** The same with a piece of a texture: a handle of the asset manager. One that is not loaded is not drawn. Pixels are not
+ * smoothed (pixel art). */
+global_f void
+UIDrawImage(ui_draw_list_t *list, ui_rect_t rect, ui_rect_t uv, ui_color_t color, u32 texture);
 
 /** A plain rectangle (the atlas white block, tinted). */
 global_f void

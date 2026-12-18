@@ -9,8 +9,10 @@ static const command_line_option_desc_t k_command_line_options[] =
 	{ "log",        CommandLineKind_Text, WITH_EDITOR ? "../logs/editor.log" : "../logs/engine.log", 0, "file the log goes to; the last run's is kept as *_prev.log" },
 	{ "trace",      CommandLineKind_Text, 0, 0, "record telemetry (trace.h) from the start, to this .trace" },
 #if WITH_EDITOR
-	{ "tool",       CommandLineKind_Text, 0, 0, "open a tool in this window, instead of the editor (telemetry; the rest in editor_tool.cpp)" },
+	{ "tool",       CommandLineKind_Text, 0, 0, "open a tool in this window, instead of the editor (telemetry, animation: editor_tool.cpp)" },
+	{ "asset",      CommandLineKind_Text, 0, 0, "with --tool animation: the .asset it starts with (default: the first one)" },
 #endif
+	{ "time-step",  CommandLineKind_U32,  0, 0, "milliseconds each frame lasts for the game, whatever it took (default: what it took): the same frame N every time" },
 	{ "game",       CommandLineKind_Text, "game.dll", 0, "the game's code (a DLL built by build.bat, relative to bin/)" },
 	{ "device",     CommandLineKind_Text, "hardware", "hardware|warp", "GPU to render with: hardware, or warp (D3D11 in software, same image on every PC)" },
 	{ "width",      CommandLineKind_U32,  0, 0, "size of the drawing area in pixels, with --height (default: the usual window)" },

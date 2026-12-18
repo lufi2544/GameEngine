@@ -10,6 +10,7 @@ enum enum_game_components
 	ComponentType_Sprite,
 	ComponentType_Light,
 	ComponentType_Addon,
+	ComponentType_Animation,
 	
 	ComponentType_Num
 };

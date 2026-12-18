@@ -22,41 +22,58 @@ UIDrawClear(ui_draw_list_t *list)
 	list->vertex_count = 0;
 	list->batch_count = 1;
 	list->batches[0].clip = UI_RECT_NO_CLIP;
+	list->batches[0].texture = 0;
 	list->batches[0].first_vertex = 0;
 	list->batches[0].vertex_count = 0;
 	list->b_full = false;
 }
 
-global_f void
-UIDrawSetClip(ui_draw_list_t *list, ui_rect_t clip)
+/** What is drawn from now on has this clip and this texture. False if there are no batches left. */
+internal_f b32
+UIDrawSetBatch(ui_draw_list_t *list, ui_rect_t clip, u32 texture)
 {
 	ui_draw_batch_t *batch = &list->batches[list->batch_count - 1];
-	if(UIRectEquals(batch->clip, clip))
+	if(UIRectEquals(batch->clip, clip) && (batch->texture == texture))
 	{
-		return;
+		return true;
 	}
 
-	// Nothing drawn with the current clip yet: just change it, no empty draw call.
+	// Nothing drawn with the current ones yet: just change them, no empty draw call.
 	if(batch->vertex_count == 0)
 	{
 		batch->clip = clip;
-		return;
+		batch->texture = texture;
+		return true;
 	}
 
 	if(list->batch_count >= UI_DRAW_MAX_BATCHES)
 	{
 		UIDrawMarkFull(list, "batches");
-		return;
+		return false;
 	}
 
 	ui_draw_batch_t *next = &list->batches[list->batch_count++];
 	next->clip = clip;
+	next->texture = texture;
 	next->first_vertex = list->vertex_count;
 	next->vertex_count = 0;
+	return true;
+}
+
+global_f void
+UIDrawSetClip(ui_draw_list_t *list, ui_rect_t clip)
+{
+	UIDrawSetBatch(list, clip, list->batches[list->batch_count - 1].texture);
 }
 
 global_f void
 UIDrawQuad(ui_draw_list_t *list, ui_rect_t rect, ui_rect_t uv, ui_color_t color)
+{
+	UIDrawImage(list, rect, uv, color, 0);
+}
+
+global_f void
+UIDrawImage(ui_draw_list_t *list, ui_rect_t rect, ui_rect_t uv, ui_color_t color, u32 texture)
 {
 	if(list->b_full)
 	{
@@ -75,6 +92,10 @@ UIDrawQuad(ui_draw_list_t *list, ui_rect_t rect, ui_rect_t uv, ui_color_t color)
 	if((list->vertex_count + 6) > UI_DRAW_MAX_VERTICES)
 	{
 		UIDrawMarkFull(list, "vertices");
+		return;
+	}
+	if(!UIDrawSetBatch(list, clip, texture))
+	{
 		return;
 	}
 

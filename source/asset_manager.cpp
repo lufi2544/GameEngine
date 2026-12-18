@@ -126,6 +126,21 @@ AssetManagerUnloadUnused(asset_manager_t *manager, asset_registry_t *registry, a
 		++actor_idx)
 	{
 		actor_t *actor = ActorManagerLiveActor(actors, actor_idx);
+		animation_component_t *playing = AnimationComponentOf(actor);
+		animation_t *animation = playing ? AnimationOf(g_animations, playing->handle) : 0;
+		for(u32 state_idx = 0;
+			animation && (state_idx < animation->state_count);
+			++state_idx)
+		{
+			// No component names them: all its states, also the ones not seen yet.
+			for(u32 handle = 1;
+				handle < manager->texture_count;
+				++handle)
+			{
+				texture_used[handle] = texture_used[handle] ||
+					(manager->textures[handle].file && (manager->textures[handle].file == animation->states[state_idx].source));
+			}
+		}
 		for(u32 component_idx = 0;
 			component_idx < actor->components_num;
 			++component_idx)

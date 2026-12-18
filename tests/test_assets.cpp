@@ -235,6 +235,23 @@ TEST_CASE("every asset type has a category name; the game's data folder scans wi
 			CHECK(TestsText(original) == TestsText(saved));
 			continue;
 		}
+		if(asset->type == AssetType_Animation)
+		{
+			// The same, and its drawings are in their sheets.
+			static animation_t animation;
+			char error[SERIALIZER_ERROR_MAX];
+			SCRATCH_ARENA(&g_memory.transient);
+			REQUIRE(AnimationAssetLoad(temp_arena, asset->path->to_cstr(), TestsLevelStrings(), &animation, error));
+			CHECK(AnimationFindSheets(&animation, &registry, temp_arena, error));
+			REQUIRE(AnimationAssetSave(temp_arena, (char*)"engine_tests_canonical.tmp", &animation));
+			buffer_t original = {};
+			buffer_t saved = {};
+			REQUIRE(PlatformReadFile(temp_arena, asset->path->to_cstr(), &original));
+			REQUIRE(PlatformReadFile(temp_arena, (char*)"engine_tests_canonical.tmp", &saved));
+			DeleteFileA("engine_tests_canonical.tmp");
+			CHECK(TestsText(original) == TestsText(saved));
+			continue;
+		}
 		CHECK(PlatformFileExists(AssetFileSource(&asset->desc)->to_cstr()));
 		buffer_t file = {};
 		REQUIRE(PlatformReadFile(&text_arena, asset->path->to_cstr(), &file));

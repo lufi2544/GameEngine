@@ -119,6 +119,9 @@ EngineInit(engine_t *engine)
 	AddonShapesInit(&engine->addon_shapes, EngineRequestMemory(enum_memory_sandbox_addons), &g_memory.transient,
 	                &engine->shared_data.string_table);
 	g_addon_shapes = &engine->addon_shapes;
+	AnimationsInit(&engine->animations, EngineRequestMemory(enum_memory_sandbox_animation), &g_memory.transient,
+	               &engine->shared_data.string_table);
+	g_animations = &engine->animations;
 	engine->b_unsaved_changes = false;
 	engine->b_quit_armed = false;
 	engine->b_keyboard_captured = false;
@@ -396,6 +399,7 @@ EngineUpdateLevelChange(engine_t *engine)
 		u32 unloaded = AssetManagerUnloadUnused(g_asset_manager, g_assets, actors);
 		LOG(LogLevel, Log, "Meshes and textures unloaded: %u", unloaded);
 		AddonShapesUnloadUnused(&engine->addon_shapes, actors);
+		AnimationsUnloadUnused(&engine->animations, actors);
 	}
 	if(!change->b_active)
 	{
@@ -496,6 +500,19 @@ EngineScanAssets(engine_t *engine)
 	TRACE(EngineScanAssets);
 	return AssetRegistryScan(&engine->assets, ASSETS_ROOT, &engine->shared_data.string_table,
 	                         &engine->shared_data.memory->transient);
+}
+
+global_f u32
+EngineReloadAnimations(engine_t *engine, u32 *failed)
+{
+	TRACE(EngineReloadAnimations);
+	*failed = 0;
+	if(!AnimationsChanged(&engine->animations))
+	{
+		return 0;
+	}
+	EngineScanAssets(engine);
+	return AnimationsReload(&engine->animations, &engine->assets, &engine->managers.actor_manager, failed);
 }
 
 global_f u32
@@ -1008,6 +1025,7 @@ EngineGameUpdate(engine_t *engine, f32 dt)
 		TRACE(GameUpdate);
 		GameLoaderUpdate(&engine->game, &g_input, dt);
 	}
+	AnimationsUpdate(&engine->animations, &engine->managers.actor_manager, dt); // after: what the game asks for is seen now
 	CameraControlUpdate(g_engine_camera, &g_input, dt);
 }
 
@@ -1062,6 +1080,7 @@ static const engine_memory_counter_t k_engine_memory_counters[] =
 	{ enum_memory_sandbox_editor,       TRACE_NAME("Memory editor KB")       },
 	{ enum_memory_sandbox_ui,           TRACE_NAME("Memory ui KB")           },
 	{ enum_memory_sandbox_addons,       TRACE_NAME("Memory addons KB")       },
+	{ enum_memory_sandbox_animation,    TRACE_NAME("Memory animation KB")    },
 };
 static_assert((ArrayCount(k_engine_memory_counters)) == enum_memory_sandbox_num - 2, "Every sandbox but the game's and the trace's is counted");
 
@@ -1135,6 +1154,14 @@ EngineRun(engine_t *engine)
 	// dt is measured begin to begin, so it includes the wait. It is clamped so a breakpoint or a
 	// window drag (Windows stops the message loop) does not make the game jump a huge step.
 	f32 max_dt_seconds = 0.1f;
+
+	// --time-step: each frame is this long for the game, whatever it took, so that frame N is always the same.
+	u32 time_step_ms = 0;
+	b32 b_fixed_step = CommandLineGetU32("time-step", &time_step_ms);
+	if(b_fixed_step)
+	{
+		dt_seconds = (f32)time_step_ms / 1000.0f;
+	}
 	
 	f64 frame_begin = PlatformNow();
 	while(engine->is_running)
@@ -1152,6 +1179,10 @@ EngineRun(engine_t *engine)
 		if(dt_seconds > max_dt_seconds)
 		{
 			dt_seconds = max_dt_seconds;
+		}
+		if(b_fixed_step)
+		{
+			dt_seconds = (f32)time_step_ms / 1000.0f;
 		}
 		frame_begin = frame_end;
 	}

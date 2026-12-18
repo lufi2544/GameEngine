@@ -154,6 +154,7 @@ struct editor_frame_t
 	string_t *asset_dragged;  // the Assets panel: this actor type's row is being dragged (place one in the level)
 	b32 b_log_clicked;        // the Log button, as F1
 	u32 open_tool;            // picked in the Tools list (enum_editor_tool), None = nothing
+	string_t *edit_animation; // Edit with an animation selected: the animation tool opens it, 0 = no
 	b32 b_game_reloaded;      // the game has new code (it is stopped): Play ends here, and the level goes back
 	b32 b_game_building;      // game.dll is being built (EngineBuildGame): the Build button waits
 	b32 b_build_game_clicked; // the Build game button, as F10
@@ -303,6 +304,7 @@ enum enum_editor_place
  * newest. It is drawn over everything but is not part of the UI: it never takes the mouse. */
 #define EDITOR_NOTICE_MAX          192
 #define EDITOR_NOTICE_FADE_SECONDS 0.4f
+#define EDITOR_ANIMATIONS_SECONDS  0.25f // between looks at the files of the animations in use
 
 struct editor_notice_t
 {
@@ -379,6 +381,7 @@ struct editor_t
 	u32 trace_failed_seen;
 
 	platform_process_t *tool_processes[EditorTool_Num]; // the windows of the tools this editor opened
+	f32 animations_wait;       // seconds until the files of the animations are looked at again
 	b32 b_quit_warned;         // the engine waits for the second Esc and the notice saying so was shown
 
 	// Editing an actor type.
@@ -413,6 +416,15 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame);
  * game's doing (Play) or Stop bringing it back. */
 global_f void
 EditorForgetLevel(editor_t *editor);
+
+/** A notice by itself, for the tools (editor_tool.h), that have no editor_t: to say something, and to draw it centred between
+ * left and right (or in the window if it does not fit there), its bottom edge at bottom; after UIEndFrame, over everything. */
+global_f void
+EditorNoticeSet(editor_notice_t *notice, u32 verbosity, char *format, va_list args);
+
+global_f void
+EditorNoticeDraw(editor_notice_t *notice, ui_state_t *ui, f32 dt, ui_draw_list_t *draw, font_t *font, f32 left, f32 right,
+                 f32 bottom);
 
 /** Shows a notice, in place of the one there is. It does not write to the log: who does the thing already does. */
 global_f void

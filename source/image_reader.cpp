@@ -585,9 +585,9 @@ ImageReadPNGChunk(u8 *file, u64 file_size, u64 *at, image_png_chunk_t *chunk)
 	return ImageCRC32(0, chunk->type, 4 + (u64)chunk->size) == ImageReadU32BigEndian(chunk->data + chunk->size);
 }
 
-/** ImageDecodePNG without giving the memory back when it fails. */
+/** The header: the size and what its pixels are. Returns 0, or what is wrong. at: after it. */
 internal_f char*
-ImageDecodePNGKeepMemory(arena_t *arena, u8 *file, u64 file_size, image_t *out)
+ImageReadPNGHeader(u8 *file, u64 file_size, u64 *at, u32 *width, u32 *height, u8 *color_type)
 {
 	u8 signature[8] = { 137, 'P', 'N', 'G', '\r', '\n', 26, '\n' };
 	if((file_size < 8) || !bytes_compare(file, signature, 8))
@@ -595,21 +595,21 @@ ImageDecodePNGKeepMemory(arena_t *arena, u8 *file, u64 file_size, image_t *out)
 		return "not a PNG";
 	}
 
-	u64 at = 8;
+	*at = 8;
 	image_png_chunk_t chunk = {};
-	if(!ImageReadPNGChunk(file, file_size, &at, &chunk) || !ImagePNGChunkIs(&chunk, "IHDR") || (chunk.size != 13))
+	if(!ImageReadPNGChunk(file, file_size, at, &chunk) || !ImagePNGChunkIs(&chunk, "IHDR") || (chunk.size != 13))
 	{
 		return "broken header";
 	}
-	u32 width = ImageReadU32BigEndian(chunk.data);
-	u32 height = ImageReadU32BigEndian(chunk.data + 4);
+	*width = ImageReadU32BigEndian(chunk.data);
+	*height = ImageReadU32BigEndian(chunk.data + 4);
 	u8 depth = chunk.data[8];
-	u8 color_type = chunk.data[9]; // 2 = RGB, 6 = RGBA
-	if((width == 0) || (height == 0) || (width > IMAGE_PNG_MAX_SIDE) || (height > IMAGE_PNG_MAX_SIDE))
+	*color_type = chunk.data[9]; // 2 = RGB, 6 = RGBA
+	if((*width == 0) || (*height == 0) || (*width > IMAGE_PNG_MAX_SIDE) || (*height > IMAGE_PNG_MAX_SIDE))
 	{
 		return "too big or empty (at most 16384 x 16384)";
 	}
-	if((depth != 8) || ((color_type != 2) && (color_type != 6)))
+	if((depth != 8) || ((*color_type != 2) && (*color_type != 6)))
 	{
 		return "only RGB and RGBA of 8 bits per channel are supported";
 	}
@@ -617,6 +617,23 @@ ImageDecodePNGKeepMemory(arena_t *arena, u8 *file, u64 file_size, image_t *out)
 	{
 		return "interlaced PNGs are not supported";
 	}
+	return 0;
+}
+
+/** ImageDecodePNG without giving the memory back when it fails. */
+internal_f char*
+ImageDecodePNGKeepMemory(arena_t *arena, u8 *file, u64 file_size, image_t *out)
+{
+	u64 at = 0;
+	u32 width = 0;
+	u32 height = 0;
+	u8 color_type = 0;
+	char *header_error = ImageReadPNGHeader(file, file_size, &at, &width, &height, &color_type);
+	if(header_error)
+	{
+		return header_error;
+	}
+	image_png_chunk_t chunk = {};
 
 	// All the chunks once: where the pixels are, how many pieces, and that the file is whole.
 	u64 chunks_start = at;
@@ -741,4 +758,19 @@ ImageReadPNG(arena_t *arena, char *path, image_t *out)
 	}
 	TRACE_BANDWIDTH(ImageDecodePNG, file.size);
 	return ImageDecodePNG(arena, file.data, file.size, out);
+}
+
+/** How much a PNG measures, without its pixels. Returns 0, or what is wrong. */
+global_f char*
+ImagePNGSize(arena_t *scratch_arena, char *path, u32 *width, u32 *height)
+{
+	SCRATCH_ARENA(scratch_arena);
+	buffer_t file = {};
+	if(!PlatformReadFile(temp_arena, path, &file))
+	{
+		return "the file could not be read";
+	}
+	u64 at = 0;
+	u8 color_type = 0;
+	return ImageReadPNGHeader(file.data, file.size, &at, width, height, &color_type);
 }

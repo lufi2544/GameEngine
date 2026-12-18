@@ -15,10 +15,10 @@ struct sprite_component_t
 	sprite_proxy_t *proxy; // the renderer's copy, set by the render thread; 0 until then (or if it ran out of them)
 
 	MY_PROPERTY()
-	string_t *texture_name;
+	string_t *texture_name; // with an Animation in the actor, only seen while it has nothing to show
 
 	MY_PROPERTY()
-	f32 height; // world units, feet to head; the width follows the texture's proportions
+	f32 height; // world units, feet to head; the width follows the proportions of the drawing
 };
 
 global_f sprite_component_t
@@ -37,6 +37,11 @@ SpriteComponentInit(void *component)
 {
 	*(sprite_component_t*)component = SpriteComponent();
 }
+
+/** Engine thread, while it owns the mailbox: what the actor's sprites show has changed (its animation goes on, or it has no
+ * animation any more). */
+global_f void
+SpritesRefresh(actor_t *actor);
 
 callback_f void
 sprite_component_t_OnAttached(actor_t *actor, void *component);

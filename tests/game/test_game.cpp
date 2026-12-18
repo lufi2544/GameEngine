@@ -4,6 +4,7 @@
  * own defines (build_tests.bat):
  *   test_game_a.dll, test_game_b.dll      TEST_GAME_CODE 1 / 2: count what they are asked, and say which code they are
  *   test_game_move.dll                    TEST_GAME_MOVE: moves the level's first actor when it starts
+ *   test_game_animate.dll                 TEST_GAME_ANIMATE: puts the level's first actor in an animation state when it starts
  *   test_game_old.dll                     TEST_GAME_VERSION: says it was built for another GAME_API_VERSION
  *   test_game_other_structs.dll           TEST_GAME_OTHER_STRUCTS: the version is right, the size of input_t is not
  *   test_game_incomplete.dll              TEST_GAME_INCOMPLETE: does not export GameUpdate */
@@ -57,6 +58,10 @@ GAME_EXPORT GAME_INIT(GameInit)
 		api->ActorSetTransform(actor, &transform);
 	}
 #endif
+#ifdef TEST_GAME_ANIMATE
+	state->b_animation_set = api->ActorSetAnimationState(0, TEST_GAME_ANIMATION_STATE);
+	state->b_animation_missing = !api->ActorSetAnimationState(0, 99);
+#endif
 }
 
 #ifndef TEST_GAME_INCOMPLETE
@@ -64,6 +69,9 @@ GAME_EXPORT GAME_UPDATE(GameUpdate)
 {
 	GAME_TRACE(api, TestGameUpdate);
 	++TestGameState(memory)->updates;
+#ifdef TEST_GAME_ANIMATE
+	api->ActorAnimationState(0, &TestGameState(memory)->animation_state, &TestGameState(memory)->b_animation_finished);
+#endif
 }
 #endif
 
@@ -81,6 +89,9 @@ GAME_EXPORT GAME_SHUTDOWN(GameShutdown)
 	transform_t transform = {};
 	state->b_moved_while_stopping = api->ActorSetTransform(0, &transform);
 	state->actors_while_stopping = api->ActorCount();
+#ifdef TEST_GAME_ANIMATE
+	state->b_animated_while_stopping = api->ActorSetAnimationState(0, TEST_GAME_ANIMATION_STATE);
+#endif
 }
 
 #include "win32_crt_memory.cpp"

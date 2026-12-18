@@ -13,6 +13,8 @@ cbuffer SpriteBuffer : register(b0)
     float4   shadow_light[MAX_SHADOW_LIGHTS];    // rgb: more light, from each light with shadows, if it gets to it
     float4   shadow_position[MAX_SHADOW_LIGHTS]; // xyz + radius of that light
     float4   shadow_points;                      // feet xyz + height
+    float4   uv_piece;  // of the texture: left, top, right, bottom (a drawing of a sheet, or all of it)
+    float4   uv_limits; // the same, half a texel inside
     uint     shadow_count;
     float    clip_under_ground; // as in triangle_vs.hlsl
 };
@@ -21,7 +23,8 @@ struct VS_OUT
 {
     float4 pos : SV_POSITION;
     float2 uv  : TEXCOORD0;
-    nointerpolation float3 light : TEXCOORD1; // sprite_id_ps.hlsl does not read it, nor the last one
+    nointerpolation float4 uv_limits : TEXCOORD1;
+    nointerpolation float3 light : TEXCOORD2; // sprite_id_ps.hlsl does not read it, nor the last one
     float clip : SV_ClipDistance0;
 };
 
@@ -31,7 +34,8 @@ VS_OUT main(uint id : SV_VertexID)
     o.pos = mul(view_projection, float4(corners[id].xyz, 1.0f));
     o.clip = (clip_under_ground > 0.0f) ? (corners[id].y - 0.001f) : 1.0f;
     // id 0 -> (0,0) top left, 1 -> (1,0), 2 -> (0,1), 3 -> (1,1) bottom right. Texture v grows downwards.
-    o.uv  = float2(id & 1, (id >> 1) & 1);
+    o.uv  = lerp(uv_piece.xy, uv_piece.zw, float2(id & 1, (id >> 1) & 1));
+    o.uv_limits = uv_limits;
 
     // How much of the character each light sees, from the feet to the head: it goes into a shadow little by little.
     o.light = light.rgb;

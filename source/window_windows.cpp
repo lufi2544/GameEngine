@@ -6,6 +6,11 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
     {		
 		case WM_CLOSE:
 		{		
+			if(g_engine && g_engine->main_window.b_asks_to_close)
+			{
+				g_engine->main_window.b_close_asked = true;
+				return 0;
+			}
 			DestroyWindow(hwnd); // triggers WM_DESTROY
 			return 0;
 		};

@@ -17,6 +17,7 @@ enum enum_memory_sandbox
 	enum_memory_sandbox_game,
 	enum_memory_sandbox_trace,
 	enum_memory_sandbox_addons,
+	enum_memory_sandbox_animation,
 	
 	enum_memory_sandbox_num
 };
@@ -53,6 +54,8 @@ static const memory_sandbox_desc_t k_memory_sandboxes[] =
 	{ enum_memory_sandbox_trace,        Megabyte(64) },
 	// What is painted on the level (addon_shape.h): the strokes, their masks and the copies on their way to the GPU (~14 MB).
 	{ enum_memory_sandbox_addons,       Megabyte(16) },
+	// The 2D animations in use (animation.h), ~200 KB.
+	{ enum_memory_sandbox_animation,    Megabyte(1)  },
 };
 static_assert((ArrayCount(k_memory_sandboxes)) == enum_memory_sandbox_num, "Every sandbox needs an entry in k_memory_sandboxes");
 

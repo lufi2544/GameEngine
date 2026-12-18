@@ -254,4 +254,37 @@ TEST_CASE_FIXTURE(tests_game_loader_fixture_t, "actors: the game moves them whil
 	CHECK_VEC3(actor->transform.position, TEST_GAME_MOVE_X, TEST_GAME_MOVE_Y, TEST_GAME_MOVE_Z);
 }
 
+TEST_CASE_FIXTURE(tests_game_loader_fixture_t, "actors: the game puts them in a state of their animation with one call, and knows when it ends")
+{
+	tests_animation_fixture_t animated;
+	animation_component_t component = {};
+	component.animation = animated.Write("initial 1 state { id 1 } state { id 2 b_loop false frame_count 2 fps 100 }");
+	animated.assets.Add(AssetType_Animation, TESTS_ANIMATION_FILE, "");
+	transform_t transform = TransformIdentity();
+	actor_t *actor = ActorManagerCreateActor(&actors, &transform);
+	actor_t *other = ActorManagerCreateActor(&actors, &transform);
+	REQUIRE(ATTACH_COMPONENT(actor, animation_component_t, component, ComponentType_Animation));
+
+	Build("test_game_animate.dll");
+	REQUIRE(GameLoaderLoad(&loader, (char*)TESTS_GAME_DLL));
+	CHECK_EQ(AnimationComponentOf(actor)->player.state, 1u);
+	Update();
+	CHECK(State()->b_animation_set);
+	CHECK(State()->b_animation_missing);
+	CHECK_EQ(State()->animation_state, (u32)TEST_GAME_ANIMATION_STATE);
+	CHECK_FALSE(State()->b_animation_finished);
+	CHECK_EQ(AnimationComponentOf(actor)->player.state, 2u);
+
+	AnimationsUpdate(&animated.animations, &actors, 1.0f);
+	Update();
+	CHECK(State()->b_animation_finished);
+
+	engine_api_t *api = &loader.api;
+	CHECK_FALSE(api->ActorAnimationState(other->id, 0, 0)); // it plays nothing
+	CHECK_FALSE(api->ActorSetAnimationState(other->id, 1));
+	CHECK(api->ActorAnimationState(actor->id, 0, 0));
+	GameLoaderStop(&loader);
+	CHECK_FALSE(State()->b_animated_while_stopping);
+}
+
 TEST_SUITE_END();

@@ -115,6 +115,29 @@ TEST_SUITE("ui")
 		CHECK(UIKeyFromString(0, "x 1.5###px") == UIKeyFromString(0, "x 2###px")); // the text changes, same box
 	}
 
+	TEST_CASE("draw list: an image goes in a batch with its texture, and what follows is of the atlas again")
+	{
+		ui_draw_list_t *list = &g_tests_ui_draw;
+		ui_rect_t rect = { 0.0f, 0.0f, 10.0f, 10.0f };
+		ui_rect_t uv = { 0.25f, 0.0f, 0.5f, 1.0f };
+		UIDrawClear(list);
+		UIDrawImage(list, rect, uv, UI_COLOR(255, 255, 255, 255), 5);
+		CHECK_EQ(list->batch_count, 1u); // nothing before it: the same batch
+		CHECK_EQ(list->batches[0].texture, 5u);
+		CHECK_EQ(list->vertices[0].u, 0.25f);
+		UIDrawImage(list, rect, uv, UI_COLOR(255, 255, 255, 255), 5);
+		CHECK_EQ(list->batch_count, 1u);
+		UIDrawRect(list, rect, UI_COLOR(1, 2, 3, 255));
+		REQUIRE_EQ(list->batch_count, 2u);
+		CHECK_EQ(list->batches[1].texture, 0u);
+		CHECK_EQ(list->batches[1].first_vertex, 12u);
+		UIDrawSetClip(list, ui_rect_t{ 0.0f, 0.0f, 5.0f, 5.0f });
+		UIDrawImage(list, ui_rect_t{ 6.0f, 6.0f, 9.0f, 9.0f }, uv, UI_COLOR(255, 255, 255, 255), 7); // cut away: no batch
+		UIDrawRect(list, rect, UI_COLOR(1, 2, 3, 255));
+		CHECK_EQ(list->batch_count, 3u);
+		CHECK_EQ(list->batches[2].texture, 0u);
+	}
+
 	TEST_CASE("text: only the part before ## is shown")
 	{
 		tests_ui_t t;

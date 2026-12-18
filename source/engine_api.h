@@ -17,6 +17,8 @@ typedef u32 engine_actor_count_t();
 typedef b32 engine_actor_at_t(u32 index, u32 *out_actor);
 typedef b32 engine_actor_transform_t(u32 actor, transform_t *out);
 typedef b32 engine_actor_set_transform_t(u32 actor, transform_t *transform);
+typedef b32 engine_actor_set_animation_state_t(u32 actor, u32 state);
+typedef b32 engine_actor_animation_state_t(u32 actor, u32 *out_state, b32 *out_finished);
 typedef f32 engine_addon_at_t(vec3_t position, u32 effect);
 
 typedef void engine_trace_begin_t(trace_scope_data_t *scope, u32 name, char *text, u64 value, u32 kind);
@@ -34,6 +36,14 @@ struct engine_api_t
 	engine_actor_at_t *ActorAt;                      // the id of the index-th one, in the order of the level file
 	engine_actor_transform_t *ActorTransform;        // where it is
 	engine_actor_set_transform_t *ActorSetTransform; // moves it, and what is drawn for it
+
+	/* The actor's animation (animation.h): its states are the numbers that its asset says. False if it plays none.
+	 * Setting: from the first drawing of that state; one that is already in it goes on as it was. False too if it has no
+	 * such state.
+	 * Asking: the state it is in, which may be the one after the last one asked for, and if it ended (it does not loop and
+	 * nothing comes after it). Either can be 0. */
+	engine_actor_set_animation_state_t *ActorSetAnimationState;
+	engine_actor_animation_state_t *ActorAnimationState;
 
 	// What is painted on the level (addon.h): how much of an effect (enum_addon_effect) there is where something stands,
 	// 0 = none .. 1. "Is this character on water?" = AddonAt(its position, AddonEffect_Water) > 0.5f.

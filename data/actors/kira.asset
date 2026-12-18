@@ -12,4 +12,8 @@ asset Actor
 		texture_name "../data/textures/kira.asset"
 		height 1.8
 	}
+	component Animation
+	{
+		animation "../data/animations/kira.asset"
+	}
 }

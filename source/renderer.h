@@ -136,10 +136,11 @@ RendererCreateSceneProxy();
 struct sprite_component_t;
 
 /** Engine thread, while it owns the mailbox (init/update): the renderer creates the sprite's proxy at feet with this
- * texture (a handle of the asset manager) and then sets component->proxy. Called again (the component was
- * edited), the same proxy takes the texture and the component's height. A texture that did not load draws nothing. */
+ * texture (a handle of the asset manager) and then sets component->proxy. cell: the piece of the texture to draw (width 0
+ * = all of it). Called again (the component was edited, or its animation goes on), the same proxy takes the new values and
+ * the component's height. A texture that did not load draws nothing. */
 global_f void
-RendererSetSprite(sprite_component_t *component, u32 texture, vec3_t feet, u32 entity_id);
+RendererSetSprite(sprite_component_t *component, u32 texture, animation_cell_t cell, vec3_t feet, u32 entity_id);
 
 /** Engine thread, while it owns the mailbox: the mesh is not drawn any more and its proxy slot is free
  * (component->scene_proxy back to 0). The GPU mesh and texture stay: others may use them. */

@@ -128,6 +128,7 @@ struct engine_t
 	level_change_t level_change;
 	asset_registry_t assets; // the project's assets (assets.h): EngineScanAssets. Engine thread only
 	asset_manager_t asset_manager; // the meshes and textures loaded, one copy of each. Engine thread only
+	animations_t animations;       // the 2D animations in use (animation.h). Engine thread only
 	addon_shapes_t addon_shapes;   // what is painted on the level (addon_shape.h). Engine thread only
 	game_loader_t game;      // game.dll, its memory and what it may call (game_api.h). Engine thread only
 	b32 b_game_reloaded;     // new code came in and the game stopped: whoever runs it (editor or engine) puts the level back
@@ -177,6 +178,11 @@ EngineSaveLevelAs(engine_t *engine, char *name, char **reason = 0);
  * asks (Refresh). */
 global_f b32
 EngineScanAssets(engine_t *engine);
+
+/** The animations in use whose file changed (the animation tool saved it) are read again: AnimationsReload. The assets are
+ * scanned first: the new one may use a sheet that has just been imported. */
+global_f u32
+EngineReloadAnimations(engine_t *engine, u32 *failed);
 
 /** Engine thread: an .asset for every file that has none (AssetRegistryImport), and they are in engine->assets. */
 global_f u32

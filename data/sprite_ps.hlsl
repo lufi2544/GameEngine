@@ -9,12 +9,15 @@ struct PS_IN
 {
     float4 pos : SV_POSITION;
     float2 uv  : TEXCOORD0;
-    nointerpolation float3 light : TEXCOORD1;
+    nointerpolation float4 uv_limits : TEXCOORD1;
+    nointerpolation float3 light : TEXCOORD2;
 };
 
 float4 main(PS_IN input) : SV_TARGET
 {
-    float4 color = SpriteTexture.Sample(SpriteSampler, input.uv);
+    // On the edge of the quad the GPU can ask for a point a little out of it (MSAA: the middle of the pixel may be outside):
+    // in a sheet that is the drawing next to it.
+    float4 color = SpriteTexture.Sample(SpriteSampler, clamp(input.uv, input.uv_limits.xy, input.uv_limits.zw));
     clip(color.a - 0.5f); // transparent texel: discard the pixel, no color and no depth written
     return float4(color.rgb * input.light, 1.0f);
 }

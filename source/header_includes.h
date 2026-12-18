@@ -19,6 +19,7 @@
 #include "asset_file.h"
 #include "addon_shape.h"
 #include "addon_effects.h"
+#include "animation.h"
 #include "input.h" // input_t: before engine.h, game_api.h passes it to GameUpdate
 
 #include "light.h"  // lighting_t goes in the frame and in the level, light_t in the renderer's scene
@@ -31,6 +32,7 @@
 #include "editor_tool.h"
 #include "editor.h"
 #include "telemetry.h"
+#include "animation_tool.h"
 
 /// REFLECTION
 // Runtime side of the reflection system (type_definition, member_definition...), shared with the tool.

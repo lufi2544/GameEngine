@@ -25,6 +25,11 @@ struct window_t
 	// so a reader never sees a new width with an old height. Written by the window events (engine thread),
 	// read by the renderer (render thread). Use the Window*ClientSize functions.
 	volatile s32 client_size_packed;
+
+	// Its X: by default it closes the window, and with it the program. With b_asks_to_close it only says so in
+	// b_close_asked, and whoever runs the window decides (something not saved). Engine thread only.
+	b32 b_asks_to_close;
+	b32 b_close_asked;
 };
 
 global_f void

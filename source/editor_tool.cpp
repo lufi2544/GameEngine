@@ -4,7 +4,8 @@
 
 static const editor_tool_desc_t k_editor_tools[] =
 {
-	{ EditorTool_Telemetry, "telemetry", "Telemetry", TelemetryToolInit, TelemetryToolUpdate },
+	{ EditorTool_Telemetry, "telemetry", "Telemetry", TelemetryToolInit, TelemetryToolUpdate, 0 },
+	{ EditorTool_Animation, "animation", "Animation", AnimationToolStart, AnimationToolRun, AnimationToolCanClose },
 };
 static_assert((ArrayCount(k_editor_tools)) == EditorTool_Num - 1, "Every tool has its row (all but None)");
 
@@ -73,13 +74,14 @@ EditorAsToolInit(engine_t *engine, editor_tool_window_t *window, editor_tool_des
 		return false;
 	}
 
+	engine->main_window.b_asks_to_close = (tool->can_close != 0);
 	tool->init();
 	return true;
 }
 
 /** One frame of the tool. */
 internal_f void
-EditorAsToolLoop(engine_t *engine, editor_tool_window_t *window, editor_tool_desc_t *tool)
+EditorAsToolLoop(engine_t *engine, editor_tool_window_t *window, editor_tool_desc_t *tool, f32 dt)
 {
 	RenderMailBoxAsignReserver(g_engine_reserver);
 	EngineOpenFrame(engine);
@@ -90,7 +92,10 @@ EditorAsToolLoop(engine_t *engine, editor_tool_window_t *window, editor_tool_des
 	ui_input_t input = EditorUIInput(width, height);
 
 	// Esc closes an open list first, and only then the window.
-	if(IsKeyJustPressed(InputKey_Escape) && !UIWantsKeyboard(&window->ui))
+	b32 b_close = IsKeyJustPressed(InputKey_Escape) && !UIWantsKeyboard(&window->ui);
+	b_close = b_close || engine->main_window.b_close_asked;
+	engine->main_window.b_close_asked = false;
+	if(b_close && (!tool->can_close || tool->can_close()))
 	{
 		engine->is_running = false;
 	}
@@ -105,6 +110,7 @@ EditorAsToolLoop(engine_t *engine, editor_tool_window_t *window, editor_tool_des
 	frame.draw = EngineUIDraw(engine);
 	frame.font = &window->resources.fonts[EditorFont_UI];
 	frame.mono_font = &window->resources.fonts[EditorFont_Mono];
+	frame.dt = dt;
 	tool->update(&frame);
 
 	EngineUpdateAutoScreenshot(engine);
@@ -130,11 +136,14 @@ EditorAsToolRun(engine_t *engine)
 	CreateRenderThread(&engine->shared_data, &render_thread, engine);
 
 	f64 frame_ms = 1000.0 / (f64)MAX_FPS;
+	f32 dt = (f32)(frame_ms / 1000.0);
 	while(engine->is_running)
 	{
 		f64 frame_begin = PlatformNow();
-		EditorAsToolLoop(engine, &g_editor_tool_window, tool);
+		EditorAsToolLoop(engine, &g_editor_tool_window, tool, dt);
 		PlatformWaitUntil(frame_begin + frame_ms);
+		dt = (f32)((PlatformNow() - frame_begin) / 1000.0);
+		dt = (dt < 0.1f) ? dt : 0.1f; // a window being moved stops the loop
 	}
 	EngineStopRenderThread(engine, &render_thread);
 	return (u32)engine->exit_code;

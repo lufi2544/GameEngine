@@ -342,6 +342,8 @@ struct constant_buffer_sprite
 	float shadow_light[MAX_SHADOW_LIGHTS][4];    // rgb of each light with shadows, if nothing is in the way
 	float shadow_position[MAX_SHADOW_LIGHTS][4]; // xyz + radius of that light
 	float shadow_points[4];                      // feet xyz + height: where it is looked at
+	float uv[4];        // the piece of the texture: left, top, right, bottom
+	float uv_limits[4]; // the same, half a texel inside: what is read never goes past it
 	u32 shadow_count;
 	float clip_under_ground; // as in constant_buffer_mvp
 	u32 padding[2];
@@ -1424,12 +1426,13 @@ RendererTraceCounters(renderer_t *renderer)
 }
 
 global_f void
-RendererSetSprite(sprite_component_t *component, u32 texture, vec3_t feet, u32 entity_id)
+RendererSetSprite(sprite_component_t *component, u32 texture, animation_cell_t cell, vec3_t feet, u32 entity_id)
 {
 	struct create_sprite_t
 	{
 		sprite_component_t *component;
 		u32 texture;
+		animation_cell_t cell;
 		f32 height;
 		vec3_t feet;
 		u32 entity_id;
@@ -1445,6 +1448,7 @@ RendererSetSprite(sprite_component_t *component, u32 texture, vec3_t feet, u32 e
 		if(existing)
 		{
 			existing->texture = args->texture;
+			existing->cell = args->cell;
 			existing->feet = args->feet;
 			existing->height = args->height;
 			existing->entity_id = args->entity_id;
@@ -1477,6 +1481,7 @@ RendererSetSprite(sprite_component_t *component, u32 texture, vec3_t feet, u32 e
 		proxy->feet = args->feet;
 		proxy->height = args->height;
 		proxy->texture = args->texture;
+		proxy->cell = args->cell;
 		proxy->entity_id = args->entity_id;
 
 		args->component->proxy = proxy;
@@ -1486,6 +1491,7 @@ RendererSetSprite(sprite_component_t *component, u32 texture, vec3_t feet, u32 e
 	{
 		args->component = component;
 		args->texture = texture;
+		args->cell = cell;
 		args->height = component->height;
 		args->feet = feet;
 		args->entity_id = entity_id;
@@ -2542,8 +2548,8 @@ RenderUI(renderer_t *renderer, ui_draw_list_t *list)
 	context->VSSetShader(renderer->ui_vs, 0, 0);
 	context->VSSetConstantBuffers(0, 1, &renderer->cb_ui);
 	context->PSSetShader(renderer->ui_ps, 0, 0);
-	context->PSSetShaderResources(0, 1, &renderer->ui_atlas_srv);
 	context->PSSetSamplers(0, 1, &renderer->sampler_sprite); // point: pixel art font
+	ID3D11ShaderResourceView *bound = 0;
 
 	for(u32 batch_idx = 0;
 		batch_idx < list->batch_count;
@@ -2571,6 +2577,21 @@ RenderUI(renderer_t *renderer, ui_draw_list_t *list)
 		scissor.right  = (LONG)x1 + (((f32)(LONG)x1 < x1) ? 1 : 0);
 		scissor.bottom = (LONG)y1 + (((f32)(LONG)y1 < y1) ? 1 : 0);
 		context->RSSetScissorRects(1, &scissor);
+
+		ID3D11ShaderResourceView *texture = renderer->ui_atlas_srv;
+		if(batch->texture != 0)
+		{
+			texture = (batch->texture < ASSET_MANAGER_MAX_TEXTURES) ? renderer->textures[batch->texture].srv : 0;
+		}
+		if(!texture)
+		{
+			continue; // an image that could not be loaded (it is in the log)
+		}
+		if(texture != bound)
+		{
+			context->PSSetShaderResources(0, 1, &texture);
+			bound = texture;
+		}
 
 		context->Draw(batch->vertex_count, batch->first_vertex);
 		RendererCountDraw(renderer, batch->vertex_count / 3);
@@ -3176,7 +3197,13 @@ RenderSprites(renderer_t *renderer, frame_data_t *frame, enum_draw_pass pass, u3
 		{
 			RendererSetDrawEntityId(renderer, sprite->entity_id);
 		}
-		f32 width = CameraBillboardWidth(&camera, sprite->height, texture->width, texture->height);
+		// One drawing of a sheet, or the whole picture. The width comes from the drawing: a sheet is as wide as all of them.
+		animation_cell_t cell = sprite->cell;
+		if(cell.width == 0)
+		{
+			cell = { 0, 0, texture->width, texture->height };
+		}
+		f32 width = CameraBillboardWidth(&camera, sprite->height, cell.width, cell.height);
 		billboard_quad_t quad = CameraComputeBillboard(&camera, sprite->feet, width, sprite->height, SPRITE_DEPTH_BIAS);
 
 		D3D11_MAPPED_SUBRESOURCE mapped = {};
@@ -3198,6 +3225,16 @@ RenderSprites(renderer_t *renderer, frame_data_t *frame, enum_draw_pass pass, u3
 		cb->light[2] = light.z;
 		cb->light[3] = 1.0f;
 		cb->clip_under_ground = b_reflection ? 1.0f : 0.0f;
+		f32 texel_u = 1.0f / (f32)texture->width;
+		f32 texel_v = 1.0f / (f32)texture->height;
+		cb->uv[0] = (f32)cell.x * texel_u;
+		cb->uv[1] = (f32)cell.y * texel_v;
+		cb->uv[2] = (f32)(cell.x + cell.width) * texel_u;
+		cb->uv[3] = (f32)(cell.y + cell.height) * texel_v;
+		cb->uv_limits[0] = cb->uv[0] + texel_u * 0.5f;
+		cb->uv_limits[1] = cb->uv[1] + texel_v * 0.5f;
+		cb->uv_limits[2] = cb->uv[2] - texel_u * 0.5f;
+		cb->uv_limits[3] = cb->uv[3] - texel_v * 0.5f;
 		renderer->context->Unmap(renderer->cb_sprite, 0);
 
 		renderer->context->Draw(enum_billboard_corner_num, 0);
