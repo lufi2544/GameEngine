@@ -83,6 +83,7 @@ EngineInit(engine_t *engine)
 	// Mesh array init
 
 	ActorManagerInit(&engine->managers.actor_manager);
+	GameLoaderInit(&engine->game, EngineRequestMemory(enum_memory_sandbox_game));
 	
 	// The application can already send render commands on init (mesh imports), they go in their own
 	// buffer that the render thread processes before the first frame.
@@ -114,7 +115,13 @@ EngineInit(engine_t *engine)
 	{
 		engine->exit_code = EngineExitCode_LevelLoadFailed;
 	}
-	ApplicationInit(&engine->shared_data);
+	// Without its code there is no game to run (nor to Play in the editor): it says why and quits.
+	if(!GameLoaderLoad(&engine->game, CommandLineGet("game")))
+	{
+		engine->exit_code = EngineExitCode_GameLoadFailed;
+		engine->is_running = false;
+	}
+	GameLoaderGameInit(&engine->game);
 	RenderMailBoxReturnReserver(g_engine_reserver);
 }
 
@@ -128,7 +135,8 @@ EngineRender(engine_t *engine)
 global_f void 
 EngineShutDown(engine_t *engine)
 {
-	
+	GameLoaderGameShutdown(&engine->game);
+	GameLoaderUnload(&engine->game);
 }
 
 volatile u32 engine_frame = 0;
@@ -672,6 +680,13 @@ EngineHotkeys(engine_t *engine)
 	}
 }
 
+global_f void
+EngineGameUpdate(engine_t *engine, f32 dt)
+{
+	GameLoaderGameUpdate(&engine->game, &g_input, dt);
+	CameraControlUpdate(g_engine_camera, &g_input, dt);
+}
+
 /** Who updates this frame: the editor in the editor build, the game otherwise. */
 internal_f void
 EngineUpdateFrame(engine_t *engine, f32 dt_seconds)
@@ -684,7 +699,7 @@ EngineUpdateFrame(engine_t *engine, f32 dt_seconds)
 	{
 		return; // between two levels: there is no world to update
 	}
-	ApplicationUpdate(&engine->shared_data, dt_seconds);
+	EngineGameUpdate(engine, dt_seconds);
 }
 
 /** End of an engine frame: command line automation, this frame's state copied for the render thread, and the

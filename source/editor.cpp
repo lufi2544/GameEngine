@@ -2068,7 +2068,7 @@ EditorUpdateCamera(editor_frame_t *frame)
 	{
 		return;
 	}
-	CameraControlUpdateWithMouse(frame->camera, frame->dt, !frame->b_ui_wants_mouse);
+	CameraControlUpdateWithMouse(frame->camera, &g_input, frame->dt, !frame->b_ui_wants_mouse);
 }
 
 /** Where the ray meets the plane through origin with this normal. False if the ray runs along the plane. */
@@ -3004,7 +3004,7 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 
 	if(frame.b_run_game)
 	{
-		ApplicationUpdate(&engine->shared_data, dt);
+		EngineGameUpdate(engine, dt);
 	}
 	char *reason = 0;
 	if(frame.b_save_request)

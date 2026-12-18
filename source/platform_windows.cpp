@@ -260,6 +260,61 @@ PlatformRenameFile(char *from, char *to)
 }
 
 global_f b32
+PlatformCopyFile(char *from, char *to)
+{
+	return CopyFileA(from, to, FALSE) != 0;
+}
+
+global_f b32
+PlatformDeleteFile(char *path)
+{
+	return DeleteFileA(path) != 0;
+}
+
+global_f b32
+PlatformFileWriteTime(char *path, u64 *out_time)
+{
+	WIN32_FILE_ATTRIBUTE_DATA data;
+	if(!GetFileAttributesExA(path, GetFileExInfoStandard, &data))
+	{
+		return false;
+	}
+	*out_time = ((u64)data.ftLastWriteTime.dwHighDateTime << 32) | (u64)data.ftLastWriteTime.dwLowDateTime;
+	return true;
+}
+
+global_f platform_library_t*
+PlatformLibraryLoad(char *path)
+{
+	return (platform_library_t*)LoadLibraryA(path);
+}
+
+global_f void*
+PlatformLibraryFunction(platform_library_t *library, char *name)
+{
+	if(!library)
+	{
+		return 0;
+	}
+	return (void*)GetProcAddress((HMODULE)library, name);
+}
+
+global_f void
+PlatformLibraryUnload(platform_library_t *library)
+{
+	if(library)
+	{
+		FreeLibrary((HMODULE)library);
+	}
+}
+
+global_f u32
+PlatformProcessId()
+{
+	return (u32)GetCurrentProcessId();
+}
+
+global_f b32
 PlatformAppendFileOpen(char *path, platform_append_file_t *out)
 {
 	// Only FILE_APPEND_DATA (no FILE_WRITE_DATA): Windows itself puts every write at the end, also with two threads.

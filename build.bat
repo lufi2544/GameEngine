@@ -1,11 +1,13 @@
 @echo off
 setlocal
 
-:: Usage: build.bat [all|editor|game] [debug|release]   (defaults: all, debug; any order)
+:: Usage: build.bat [all|editor|engine|dll] [debug|release]   (defaults: all, debug; any order)
 ::   editor -> bin/editor.exe (WITH_EDITOR=1): opens the level in the editor, Play to run the game.
-::   game   -> bin/game.exe   (WITH_EDITOR=0): the game, nothing of the editor compiled in.
-::   all    -> both (what the tests need, and what to build before a commit).
-:: build_editor.bat / build_game.bat call this one: the flags live only here.
+::   engine -> bin/engine.exe (WITH_EDITOR=0): runs the game, nothing of the editor compiled in.
+::   dll    -> bin/game.dll   only: the game's code (source/game/), which both executables load.
+::   all    -> everything (what the tests need, and what to build before a commit).
+:: editor and engine build game.dll too: without it they do not start.
+:: build_editor.bat / build_engine.bat call this one: the flags live only here.
 
 :: Set variables
 set THIS_DIR=%~dp0
@@ -26,14 +28,16 @@ if /i "%~1"=="all" (
 	set TARGET=all
 ) else if /i "%~1"=="editor" (
 	set TARGET=editor
-) else if /i "%~1"=="game" (
-	set TARGET=game
+) else if /i "%~1"=="engine" (
+	set TARGET=engine
+) else if /i "%~1"=="dll" (
+	set TARGET=dll
 ) else if /i "%~1"=="debug" (
 	set MODE=debug
 ) else if /i "%~1"=="release" (
 	set MODE=release
 ) else (
-	echo build.bat: unknown argument "%~1". Usage: build.bat [all^|editor^|game] [debug^|release]
+	echo build.bat: unknown argument "%~1". Usage: build.bat [all^|editor^|engine^|dll] [debug^|release]
 	exit /b 1
 )
 shift
@@ -58,9 +62,12 @@ if "%MODE%"=="release" (
 	REM   /GS- no check of local buffers, /Gs + /STACK the whole stack ready from the start instead of growing page by page.
 	set CFLAGS=%CFLAGS% /O2 /DWITH_CRT=0 /GS- /Gs1048576
 	set LINK_FLAGS=/NODEFAULTLIB kernel32.lib /STACK:1048576,1048576 /IGNORE:4210
+	REM The DLL has no entry point either: it has nothing to do when it is loaded.
+	set DLL_LINK_FLAGS=/NODEFAULTLIB kernel32.lib /NOENTRY
 ) else (
 	set CFLAGS=%CFLAGS% /Od /DWITH_CRT=1
 	set LINK_FLAGS=
+	set DLL_LINK_FLAGS=
 )
 
 if not exist %BIN_DIR% mkdir %BIN_DIR%
@@ -70,20 +77,31 @@ cd %BIN_DIR%
 :: Set up MSVC environment (ensure it's the correct script)
 call %BUILD_DIR%/setup_cl_x64.bat
 
+:: The game's code first: it does not need the reflection, and the executables do not start without it.
+call :compile_dll
+if errorlevel 1 exit /b 1
+if "%TARGET%"=="dll" exit /b 0
+
 :: Type metadata for the reflection system, rebuilt every time so it never gets out of sync with the code.
 :: Once for both executables: the same headers.
 call "%THIS_DIR%generate_reflection.bat"
 if errorlevel 1 exit /b 1
 
-if not "%TARGET%"=="game" (
+if not "%TARGET%"=="engine" (
 	call :compile editor 1
 	if errorlevel 1 exit /b 1
 )
 if not "%TARGET%"=="editor" (
-	call :compile game 0
+	call :compile engine 0
 	if errorlevel 1 exit /b 1
 )
 exit /b 0
+
+:: :compile_dll -> game.dll, from its own translation unit (source/game/game_main.cpp). Its own .obj and .pdb too.
+:compile_dll
+echo Building game.dll (%MODE%)...
+cl /LD /Fe:game.dll /Fo:game_dll.obj /Fd:game_dll_vc.pdb %CFLAGS% -I%SRC_DIR% -I%MAYORANA_DIR% %SRC_DIR%/game/game_main.cpp -D%FLAGS% /link /DLL %DLL_LINK_FLAGS% /nologo
+exit /b %errorlevel%
 
 :: :compile <executable name> <WITH_EDITOR 0|1>
 :: Each executable has its own .obj and compiler .pdb (/Fo, /Fd) so the two builds never overwrite each other's.

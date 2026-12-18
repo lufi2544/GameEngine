@@ -80,15 +80,15 @@ CameraZoom(camera_t *camera, f32 factor);
 #define CAMERA_ZOOM_SPEED 1.5f // relative zoom change per second (compounded: about x4.5 per second when held)
 #define CAMERA_WHEEL_ZOOM 0.1f // relative zoom change per notch of the mouse wheel
 
-/** The camera controls, the same in the game and the editor (engine thread, reads g_input / g_input_mouse):
- * WASD / arrows move over the map, Q / E and the mouse wheel zoom out / in. */
+/** The camera controls, the same in the game and the editor: WASD / arrows move over the map, Q / E and the mouse
+ * wheel zoom out / in, from this frame's input. Only the camera and the input: game.dll uses it too. */
 global_f void
-CameraControlUpdate(camera_t *camera, f32 dt);
+CameraControlUpdate(camera_t *camera, input_t *input, f32 dt);
 
 /** Same keyboard controls as CameraControlUpdate, with mouse-wheel zoom optionally disabled when the UI owns the
  * pointer. */
 global_f void
-CameraControlUpdateWithMouse(camera_t *camera, f32 dt, b32 b_allow_mouse);
+CameraControlUpdateWithMouse(camera_t *camera, input_t *input, f32 dt, b32 b_allow_mouse);
 
 /** World -> clip space matrix (projection * view) for a screen with this aspect (width / height). */
 global_f void

@@ -165,30 +165,30 @@ CameraComputeViewProjection(camera_t *camera, f32 aspect, mat4_t *out)
 }
 
 global_f void
-CameraControlUpdate(camera_t *camera, f32 dt)
+CameraControlUpdate(camera_t *camera, input_t *input, f32 dt)
 {
-	CameraControlUpdateWithMouse(camera, dt, true);
+	CameraControlUpdateWithMouse(camera, input, dt, true);
 }
 
 global_f void
-CameraControlUpdateWithMouse(camera_t *camera, f32 dt, b32 b_allow_mouse)
+CameraControlUpdateWithMouse(camera_t *camera, input_t *input, f32 dt, b32 b_allow_mouse)
 {
 	f32 right = 0.0f;
 	f32 forward = 0.0f;
 	
-	if(IsKeyPressed(InputKey_D) || IsKeyPressed(InputKey_Right))
+	if(InputIsKeyPressed(input, InputKey_D) || InputIsKeyPressed(input, InputKey_Right))
 	{
 		right += 1.0f;
 	}
-	if(IsKeyPressed(InputKey_A) || IsKeyPressed(InputKey_Left))
+	if(InputIsKeyPressed(input, InputKey_A) || InputIsKeyPressed(input, InputKey_Left))
 	{
 		right -= 1.0f;
 	}
-	if(IsKeyPressed(InputKey_W) || IsKeyPressed(InputKey_Up))
+	if(InputIsKeyPressed(input, InputKey_W) || InputIsKeyPressed(input, InputKey_Up))
 	{
 		forward += 1.0f;
 	}
-	if(IsKeyPressed(InputKey_S) || IsKeyPressed(InputKey_Down))
+	if(InputIsKeyPressed(input, InputKey_S) || InputIsKeyPressed(input, InputKey_Down))
 	{
 		forward -= 1.0f;
 	}
@@ -196,18 +196,18 @@ CameraControlUpdateWithMouse(camera_t *camera, f32 dt, b32 b_allow_mouse)
 	f32 pan = CAMERA_PAN_SPEED * camera->view_height * dt;
 	CameraPan(camera, right * pan, forward * pan);
 	
-	if(IsKeyPressed(InputKey_Q))
+	if(InputIsKeyPressed(input, InputKey_Q))
 	{
 		CameraZoom(camera, 1.0f + CAMERA_ZOOM_SPEED * dt);
 	}
-	if(IsKeyPressed(InputKey_E))
+	if(InputIsKeyPressed(input, InputKey_E))
 	{
 		CameraZoom(camera, 1.0f / (1.0f + CAMERA_ZOOM_SPEED * dt));
 	}
 
 	if(b_allow_mouse)
 	{
-		f32 wheel = InputMouseWheel();
+		f32 wheel = input->mouse.wheel;
 		if(wheel != 0.0f)
 		{
 			// Wheel away from the user = closer. Clamped so a fast flick does not flip or jump the zoom.

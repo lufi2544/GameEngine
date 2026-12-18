@@ -268,4 +268,43 @@ TEST_CASE("PlatformReadFile fails softly: missing file or not enough memory")
 	DeleteFileA(TESTS_FILE_PATH);
 }
 
+TEST_CASE("PlatformCopyFile copies over the old file; PlatformFileWriteTime changes when the file is written again")
+{
+	REQUIRE(PlatformWriteFile(TESTS_FILE_PATH, (void*)"first", 5));
+	REQUIRE(PlatformWriteFile(TESTS_FILE_PATH ".copy", (void*)"an older, longer copy", 21));
+	REQUIRE(PlatformCopyFile(TESTS_FILE_PATH, TESTS_FILE_PATH ".copy"));
+	CHECK_EQ(TestsReadWholeFile(TESTS_FILE_PATH ".copy"), "first");
+	CHECK_FALSE(PlatformCopyFile((char*)"this_file_does_not_exist.tmp", TESTS_FILE_PATH ".copy"));
+
+	u64 first_time = 0;
+	REQUIRE(PlatformFileWriteTime(TESTS_FILE_PATH, &first_time));
+	Sleep(30); // the file system's clock does not move every millisecond
+	REQUIRE(PlatformWriteFile(TESTS_FILE_PATH, (void*)"second", 6));
+	u64 second_time = 0;
+	REQUIRE(PlatformFileWriteTime(TESTS_FILE_PATH, &second_time));
+	CHECK(second_time > first_time);
+	u64 untouched = 7;
+	CHECK_FALSE(PlatformFileWriteTime((char*)"this_file_does_not_exist.tmp", &untouched));
+	CHECK_EQ(untouched, 7u);
+
+	CHECK(PlatformDeleteFile(TESTS_FILE_PATH ".copy"));
+	CHECK(PlatformDeleteFile(TESTS_FILE_PATH));
+	CHECK_FALSE(PlatformDeleteFile(TESTS_FILE_PATH));
+}
+
+TEST_CASE("PlatformLibraryLoad: a library and its functions; missing files and files that are not libraries give 0")
+{
+	platform_library_t *library = PlatformLibraryLoad((char*)"kernel32.dll");
+	REQUIRE(library != nullptr);
+	CHECK(PlatformLibraryFunction(library, (char*)"GetTickCount") != nullptr);
+	CHECK(PlatformLibraryFunction(library, (char*)"NoFunctionIsCalledThis") == nullptr);
+	PlatformLibraryUnload(library);
+
+	CHECK(PlatformLibraryLoad((char*)"engine_tests_no_such_library.dll") == nullptr);
+	REQUIRE(PlatformWriteFile(TESTS_FILE_PATH ".dll", (void*)"not a library", 13));
+	CHECK(PlatformLibraryLoad(TESTS_FILE_PATH ".dll") == nullptr);
+	CHECK(PlatformLibraryFunction(0, (char*)"GameUpdate") == nullptr);
+	PlatformDeleteFile(TESTS_FILE_PATH ".dll");
+}
+
 TEST_SUITE_END();

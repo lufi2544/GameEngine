@@ -17,24 +17,7 @@
  *
  * MAYORANA_LOG is MayoranaFramework's own (only to the console). Engine code uses LOG. */
 
-enum enum_log_verbosity
-{
-	LogVerbosity_Error,
-	LogVerbosity_Warning,
-	LogVerbosity_Log,
-	LogVerbosity_Verbose,
-
-	LogVerbosity_Num
-};
-
-struct log_category_desc_t
-{
-	u32 category;
-	char *name;
-	u32 max_verbosity; // enum_log_verbosity: the most detailed one that is written
-};
-
-#include "log_categories_engine.h"
+#include "log_categories.h" // the verbosities and the categories
 
 #define LOG_LINES_MAX 1024
 #define LOG_LINE_MAX  256  // chars of one line in the ring, with the 0. Longer ones end in "..."

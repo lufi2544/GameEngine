@@ -31,7 +31,7 @@ load_paths = {
 };
 
 command_list = {
-	// Windows: build.bat builds both executables (bin/editor.exe and bin/game.exe); build_editor / build_game only one.
+	// Windows: build.bat builds both executables (bin/editor.exe and bin/engine.exe) and bin/game.dll; build_editor / build_engine only one (plus the DLL).
 	{
 		.name = "build",
 		.out = "*compilation*",
@@ -55,13 +55,13 @@ command_list = {
 	},
 
 	{
-		.name = "build_game",
+		.name = "build_engine",
 		.out = "*compilation*",
 		.footer_panel = true,
 		.save_dirty_files = true,
 		.cursor_at_end = false,
 		.cmd = {
-			{ "build_game.bat", .os = "win" },
+			{ "build_engine.bat", .os = "win" },
 		},
 	},
 
@@ -77,13 +77,13 @@ command_list = {
 	},
 
 	{
-		.name = "run_game",
+		.name = "run_engine",
 		.out = "*compilation*",
 		.footer_panel = true,
 		.save_dirty_files = true,
 		.cursor_at_end = false,
 		.cmd = {
-			{ "run_game.bat", .os = "win" },
+			{ "run_engine.bat", .os = "win" },
 		},
 	},
 
@@ -147,7 +147,7 @@ command_list = {
 
 fkey_command[4] = "build";
 fkey_command[5] = "run_editor";
-fkey_command[6] = "run_game";
+fkey_command[6] = "run_engine";
 fkey_command[7] = "build_editor";
-fkey_command[8] = "build_game";
+fkey_command[8] = "build_engine";
 fkey_command[9] = "tests";

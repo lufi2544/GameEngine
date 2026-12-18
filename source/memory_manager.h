@@ -14,6 +14,7 @@ enum enum_memory_sandbox
 	enum_memory_sandbox_ai,
 	enum_memory_sandbox_editor,
 	enum_memory_sandbox_ui,
+	enum_memory_sandbox_game,
 	
 	enum_memory_sandbox_num
 };
@@ -44,6 +45,8 @@ static const memory_sandbox_desc_t k_memory_sandboxes[] =
 	{ enum_memory_sandbox_editor,       Megabyte(4)  },
 	// UI (ui_draw.h, font.h): the atlas (1 MB) and the scratch for rasterizing fonts. Only the editor uses it today.
 	{ enum_memory_sandbox_ui,           Megabyte(8)  },
+	// game.dll's only memory (game_memory_t: GAME_TRANSIENT_SIZE transient, the rest permanent). Kept across reloads.
+	{ enum_memory_sandbox_game,         Megabyte(64) },
 };
 static_assert((ArrayCount(k_memory_sandboxes)) == enum_memory_sandbox_num, "Every sandbox needs an entry in k_memory_sandboxes");
 

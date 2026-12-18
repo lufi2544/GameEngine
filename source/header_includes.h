@@ -15,13 +15,13 @@
 #include "serializer.h"
 #include "serializer_disk.h"
 #include "asset_file.h"
+#include "input.h" // input_t: before engine.h, game_api.h passes it to GameUpdate
 
 #include "engine.h"
 #include "ui.h"
 #include "ui_widgets.h"
-#include "input.h"
 
-#include "application.h"
+#include "application_components.h"
 #include "editor.h"
 
 /// REFLECTION

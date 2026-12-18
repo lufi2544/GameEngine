@@ -312,7 +312,7 @@ TEST_CASE("controls: W pans forward, D right, at CAMERA_PAN_SPEED screen heights
 
 	SetKeyState(InputKey_W, true);
 	SetKeyState(InputKey_D, true);
-	CameraControlUpdate(&camera, 0.5f);
+	CameraControlUpdate(&camera, &g_input, 0.5f);
 	f32 pan = CAMERA_PAN_SPEED * expected.view_height * 0.5f;
 	CameraPan(&expected, pan, pan);
 	CHECK_VEC3(camera.target, expected.target.x, expected.target.y, expected.target.z);
@@ -322,7 +322,7 @@ TEST_CASE("controls: W pans forward, D right, at CAMERA_PAN_SPEED screen heights
 	InputReleaseAll();
 	InputBeginFrame();
 	vec3_t before = camera.target;
-	CameraControlUpdate(&camera, 0.5f);
+	CameraControlUpdate(&camera, &g_input, 0.5f);
 	CHECK_VEC3(camera.target, before.x, before.y, before.z);
 }
 
@@ -335,26 +335,26 @@ TEST_CASE("controls: Q zooms out, E in, the wheel away from the user zooms in")
 	f32 start = camera.view_height;
 
 	SetKeyState(InputKey_Q, true);
-	CameraControlUpdate(&camera, 0.1f);
+	CameraControlUpdate(&camera, &g_input, 0.1f);
 	CHECK(camera.view_height > start);
 	SetKeyState(InputKey_Q, false);
 
 	f32 zoomed_out = camera.view_height;
 	SetKeyState(InputKey_E, true);
-	CameraControlUpdate(&camera, 0.1f);
+	CameraControlUpdate(&camera, &g_input, 0.1f);
 	CHECK(camera.view_height < zoomed_out);
 	SetKeyState(InputKey_E, false);
 
 	InputBeginFrame();
 	f32 before_wheel = camera.view_height;
 	AddMouseWheel(1.0f);
-	CameraControlUpdate(&camera, 0.1f);
+	CameraControlUpdate(&camera, &g_input, 0.1f);
 	CHECK(camera.view_height == doctest::Approx(before_wheel * (1.0f - CAMERA_WHEEL_ZOOM)));
 
 	// The wheel is per frame: the next frame does not zoom again.
 	InputBeginFrame();
 	f32 after_wheel = camera.view_height;
-	CameraControlUpdate(&camera, 0.1f);
+	CameraControlUpdate(&camera, &g_input, 0.1f);
 	CHECK_EQ(camera.view_height, after_wheel);
 	InputReleaseAll();
 	InputBeginFrame();

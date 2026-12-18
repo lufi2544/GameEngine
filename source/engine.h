@@ -16,6 +16,9 @@
 #include "level_file.h" // live_level_t
 #include "assets.h"     // asset_registry_t
 #include "asset_manager.h"
+#include "engine_api.h"
+#include "game_api.h"
+#include "game_loader.h"
 
 ////////// Main Engine API //////////
 
@@ -46,6 +49,7 @@ enum enum_engine_exit_code
 	EngineExitCode_LevelLoadFailed = 1, // the starting level could not be loaded (the game ran with an empty map)
 	EngineExitCode_DumpFailed = 2,      // --dump could not be written
 	EngineExitCode_BadCommandLine = 3,  // unknown or malformed argument: the game does not start
+	EngineExitCode_GameLoadFailed = 4,  // the game (--game, game.dll) could not be loaded: nothing runs
 };
 
 /* Another level in place of the one on screen (EngineRequestLevel, EngineNewLevel, EngineRestoreLevel), in steps, each at
@@ -89,6 +93,7 @@ struct engine_t
 	level_change_t level_change;
 	asset_registry_t assets; // the project's assets (assets.h): EngineScanAssets. Engine thread only
 	asset_manager_t asset_manager; // the meshes and textures loaded, one copy of each. Engine thread only
+	game_loader_t game;      // game.dll, its memory and what it may call (game_api.h). Engine thread only
 	b32 b_unsaved_changes;   // written by whoever edits (the editor): Esc asks twice before quitting
 	b32 b_quit_armed;        // the first Esc with unsaved changes was pressed
 	b32 b_keyboard_captured; // written by whoever types (the editor's UI) at the end of its frame: the next frame the
@@ -152,6 +157,11 @@ EngineUpdateActorAsset(engine_t *engine, string_t *path, actor_t *actor);
  * did not load cleanly (LiveLevelSave; reason, optional: why). Clears b_unsaved_changes when it saves. */
 global_f b32
 EngineSaveLevel(engine_t *engine, char **reason = 0);
+
+/** Engine thread: the engine frame of the game: the game acts on this frame's input (GameUpdate), then the engine
+ * shows it (the camera follows the input). The game build every frame, the editor in Play. */
+global_f void
+EngineGameUpdate(engine_t *engine, f32 dt);
 
 /** Engine thread: frame_data_t::frame_number of the frame being built (1 for the first one). */
 global_f u32

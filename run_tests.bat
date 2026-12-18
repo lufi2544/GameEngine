@@ -6,7 +6,7 @@ setlocal EnableDelayedExpansion
 ::   run_tests.bat                 quick check: every suite except the slow tests, plus boot
 ::   run_tests.bat data            one category (or several: run_tests.bat data threading)
 ::   run_tests.bat serializer      one suite (any name that is not a category is taken as a suite)
-::   run_tests.bat boot            only launches bin/game.exe and bin/editor.exe: each has to render 30 frames, save a
+::   run_tests.bat boot            only launches bin/engine.exe and bin/editor.exe: each has to render 30 frames, save a
 ::                                 screenshot and exit with 0
 ::   run_tests.bat slow            only the slow tests (name ending in "(slow)")
 ::   run_tests.bat all             everything: every suite, the slow tests and boot
@@ -20,7 +20,7 @@ set CATEGORY_threading=mailbox,actors
 set CATEGORY_data=text,reflection,serializer,level_file,level_change
 :: editor: the editor logic, with simulated mouse, keys and pick answers (engine_tests is built with the editor).
 set CATEGORY_editor=editor
-:: functional: launches the real game (bin/game.exe, build.bat) with levels and checks exit code and --dump.
+:: functional: launches the real game (bin/engine.exe + game.dll, build.bat) with levels and checks exit code and --dump.
 set CATEGORY_functional=functional
 set BOOT_IN_functional=1
 :: render: levels rendered with WARP and compared with golden images (tests/data/render/), plus boot.
@@ -114,7 +114,7 @@ exit /b %TESTS_RESULT%
 :: Launches the game like a player would and checks it renders and quits cleanly. A crash gives a non zero exit code;
 :: a hang is killed after 30 seconds.
 :boot
-call :boot_one game
+call :boot_one engine
 if errorlevel 1 exit /b 1
 call :boot_one editor
 if errorlevel 1 exit /b 1

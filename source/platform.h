@@ -30,7 +30,7 @@ global_f void
 PlatformWaitUntil(f64 target_ms);
 
 ///////
-/// Files. Paths are relative to the working directory (bin/ when launched with run_editor.bat / run_game.bat).
+/// Files. Paths are relative to the working directory (bin/ when launched with run_editor.bat / run_engine.bat).
 
 #define PLATFORM_MAX_PATH 1024 // chars, with the 0
 
@@ -51,6 +51,19 @@ PlatformFileExists(const char *path);
 /** from becomes to, in place of the file that had that name. False if from does not exist or somebody is using either. */
 global_f b32
 PlatformRenameFile(char *from, char *to);
+
+/** A copy of from at to, over the file that had that name. False if from does not exist or to is in use. */
+global_f b32
+PlatformCopyFile(char *from, char *to);
+
+/** False if it does not exist or somebody is using it (a library that is loaded). */
+global_f b32
+PlatformDeleteFile(char *path);
+
+/** When the file was last written, in the OS's units: only for comparing two of them (has it changed?). False if the
+ * file does not exist. */
+global_f b32
+PlatformFileWriteTime(char *path, u64 *out_time);
 
 /* A file that is written a piece at a time, always at its end (the log). Each append is one call to the OS: whole even
  * with several threads, and safe there if the program crashes right after. Others can read it meanwhile, not write it. */
@@ -106,6 +119,27 @@ struct platform_directory_list_t
  * fit in the arena. */
 global_f b32
 PlatformListDirectory(arena_t *arena, char *path, platform_directory_list_t *out);
+
+///////
+/// Libraries (a DLL on Windows): code loaded while the program runs. The game is one (game_loader.h).
+
+struct platform_library_t; // what the OS gives, never looked into
+
+/** 0 if it does not exist or is not a library this program can load. */
+global_f platform_library_t*
+PlatformLibraryLoad(char *path);
+
+/** A function the library exports by that name (extern "C", __declspec(dllexport)), 0 if it has none. */
+global_f void*
+PlatformLibraryFunction(platform_library_t *library, char *name);
+
+/** Its code is gone after this: nothing may point into it (functions, constant data). */
+global_f void
+PlatformLibraryUnload(platform_library_t *library);
+
+/** This process' number, unique among the ones running: for files that two instances must not share. */
+global_f u32
+PlatformProcessId();
 
 ///////
 /// Fonts: the operating system turns the letters of a font file (TTF/OTF) into small grey images. Only that: where

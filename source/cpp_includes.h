@@ -32,10 +32,8 @@
 #include "component.cpp"
 #include "sprite.cpp"
 #include "level_file.cpp"
+#include "game_loader.cpp"
 #include "editor.cpp"
-
-// APPLICATION LAYER
-#include "application.cpp"
 
 
 

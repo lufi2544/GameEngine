@@ -1,10 +1,10 @@
-/* Functional tests: launch the real game (bin/game.exe, built by build.bat) with a level, let it run a few frames
+/* Functional tests: launch the real game (bin/engine.exe + game.dll, built by build.bat) with a level, let it run a few frames
  * and check what it left behind: exit code and --dump (the live actors and camera, as a level file).
  * The game window opens minimized, without taking the focus. */
 
 TEST_SUITE_BEGIN("functional");
 
-#define TESTS_ENGINE_EXE        "game.exe"
+#define TESTS_ENGINE_EXE        "engine.exe"
 #define TESTS_ENGINE_TIMEOUT_MS 30000
 #define TESTS_ENGINE_KILLED     -1 // returned when the game did not quit in time
 #define TESTS_FUNCTIONAL_LEVEL  "engine_tests_functional_level.tmp"
@@ -12,7 +12,7 @@ TEST_SUITE_BEGIN("functional");
 #define TESTS_FUNCTIONAL_FRAMES "10"
 #define TESTS_FUNCTIONAL_LOG    "engine_tests_functional.log"
 
-/** Runs bin/<executable> (game.exe by default, or editor.exe) with these arguments and waits. Returns its exit code. */
+/** Runs bin/<executable> (engine.exe by default, or editor.exe) with these arguments and waits. Returns its exit code. */
 static s32
 TestsRunEngine(char *arguments, const char *executable = TESTS_ENGINE_EXE)
 {
@@ -118,7 +118,7 @@ TEST_CASE("the default level starts and is still all there when the game quits")
 	level_desc_t *dump = TestsLevel(1);
 	char error[SERIALIZER_ERROR_MAX];
 	// The default the game uses: an empty command line gives it.
-	char *no_arguments[] = { (char*)"game.exe" };
+	char *no_arguments[] = { (char*)"engine.exe" };
 	REQUIRE(CommandLineInit(1, no_arguments));
 	REQUIRE(LevelFileLoad(TestsLevelArena(), CommandLineGet((char*)"level"), TestsLevelStrings(), expected, error));
 	b32 b_dump_loaded = LevelFileLoad(TestsLevelArena(), (char*)TESTS_FUNCTIONAL_DUMP, TestsLevelStrings(), dump, error);
@@ -428,7 +428,7 @@ TEST_CASE_FIXTURE(tests_save_cycle_fixture_t, "save cycle: move with the gizmo, 
 	buffer_t file = {};
 	REQUIRE(PlatformReadFile(TestsLevelArena(), (char*)TESTS_SAVE_CYCLE_LEVEL, &file));
 	string_t saved = TestsText(file);
-	const char *executables[] = { "editor.exe", "game.exe" };
+	const char *executables[] = { "editor.exe", "engine.exe" };
 	for(u32 idx = 0;
 		idx < 2;
 		++idx)
@@ -547,7 +547,7 @@ TEST_CASE_FIXTURE(tests_save_cycle_fixture_t, "actor types: make one, place it, 
 	buffer_t file = {};
 	REQUIRE(PlatformReadFile(TestsLevelArena(), (char*)TESTS_SAVE_CYCLE_LEVEL, &file));
 	string_t saved = TestsText(file);
-	const char *executables[] = { "editor.exe", "game.exe" };
+	const char *executables[] = { "editor.exe", "engine.exe" };
 	for(const char *executable : executables)
 	{
 		CAPTURE(TestsText((char*)executable));
