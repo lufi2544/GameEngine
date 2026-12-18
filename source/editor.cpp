@@ -2659,7 +2659,7 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 		{
 			EditorAddComponent(editor, frame->add_component_type);
 		}
-		if(!b_editing_type && (frame->b_delete_clicked || (b_keys && IsKeyJustPressed(InputKey_Delete))))
+		if(!b_editing_type && (frame->b_delete_clicked || (b_keys && IsKeyJustPressed(InputKey_Backspace))))
 		{
 			EditorDeleteSelected(editor, frame);
 		}

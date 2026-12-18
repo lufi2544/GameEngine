@@ -1412,7 +1412,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "the Actors panel lists every actor in
 	CHECK_FALSE(frame.b_pick_request); // the click was the panel's, not the world's
 }
 
-TEST_CASE_FIXTURE(tests_editor_fixture_t, "Delete removes the selected actor; Ctrl+D duplicates it and selects the copy")
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "Backspace removes the selected actor; Ctrl+D duplicates it and selects the copy")
 {
 	tests_editor_ui_t ui(&editor);
 	editor_ui = &ui;
@@ -1420,7 +1420,9 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Delete removes the selected actor; Ct
 	PressKey(InputKey_Tab); // second
 	REQUIRE(editor.selected == second);
 
-	PressKey(InputKey_Delete);
+	PressKey(InputKey_Delete); // not this one
+	CHECK(second->b_alive);
+	PressKey(InputKey_Backspace);
 	CHECK(editor.selected == nullptr);
 	CHECK_FALSE(second->b_alive);
 	CHECK(editor.b_dirty);
@@ -1495,7 +1497,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Delete and Ctrl+D do nothing while ty
 
 	Click((s32)(name_field->rect.x0 + 20), (s32)(name_field->rect.y0 + 5));
 	REQUIRE(frame.b_ui_wants_keyboard);
-	PressKey(InputKey_Delete);
+	PressKey(InputKey_Backspace);
 	BeginFrame();
 	SetKeyState(InputKey_Ctrl, true);
 	SetKeyState(InputKey_D, true);
@@ -1513,7 +1515,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Delete and Ctrl+D do nothing while ty
 
 	PressKey(InputKey_P);
 	REQUIRE(editor.b_playing);
-	PressKey(InputKey_Delete);
+	PressKey(InputKey_Backspace);
 	CHECK_EQ(ActorManagerLiveCount(&actors), 3u);
 	PressKey(InputKey_P);
 }
@@ -1698,7 +1700,7 @@ TEST_CASE_FIXTURE(tests_editor_place_fixture_t, "placing: no Play, saving, undo,
 
 	PressKey(InputKey_P);
 	CHECK_FALSE(editor.b_playing);
-	PressKey(InputKey_Delete);
+	PressKey(InputKey_Backspace);
 	PressCtrlKey(InputKey_D);
 	PressCtrlKey(InputKey_Z);
 	CHECK_EQ(ActorManagerLiveCount(&actors), 4u);
@@ -1974,7 +1976,7 @@ TEST_CASE_FIXTURE(tests_editor_type_fixture_t, "editing a type: nothing of the l
 	PressKey(InputKey_P);
 	CHECK_FALSE(editor.b_playing);
 	PressKey(InputKey_Tab);
-	PressKey(InputKey_Delete);
+	PressKey(InputKey_Backspace);
 	PressKey(InputKey_I);
 	PressCtrlKey(InputKey_D);
 	Answer(ActorEntityId(second), frame_number + 1);
@@ -2243,7 +2245,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "undo / redo: a deleted actor comes ba
 	PressKey(InputKey_Tab);
 	PressKey(InputKey_Tab);
 	REQUIRE(editor.selected == second);
-	PressKey(InputKey_Delete);
+	PressKey(InputKey_Backspace);
 	REQUIRE_EQ(ActorManagerLiveCount(&actors), 2u);
 
 	PressCtrlKey(InputKey_Z);
@@ -2400,7 +2402,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "the isolated view ends when another a
 
 	PressKey(InputKey_I);
 	REQUIRE(editor.isolated == second);
-	PressKey(InputKey_Delete);
+	PressKey(InputKey_Backspace);
 	CHECK(editor.isolated == nullptr);
 	CHECK_EQ(frame.isolated_entity_id, (u32)ENTITY_ID_NONE);
 	CHECK_VEC3(camera.target, 1.0f, 0.0f, 1.0f);
@@ -2740,7 +2742,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "notices: undo and redo say what they 
 	PressCtrlKey(InputKey_Z);
 	CHECK(TestsText(editor.notice.text) == "Undo: Edit crate"); // more than one thing
 
-	PressKey(InputKey_Delete);
+	PressKey(InputKey_Backspace);
 	PressCtrlKey(InputKey_Z);
 	CHECK(TestsText(editor.notice.text) == "Undo: Delete crate");
 
