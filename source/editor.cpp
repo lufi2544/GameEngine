@@ -441,7 +441,7 @@ EditorAxisParameterUnderRay(ray_t ray, vec3_t origin, vec3_t axis, f32 *out_para
 internal_f f32
 EditorSnap(f32 value)
 {
-	return floorf(value / EDITOR_SNAP + 0.5f) * EDITOR_SNAP;
+	return F32Floor(value / EDITOR_SNAP + 0.5f) * EDITOR_SNAP;
 }
 
 internal_f f32*
@@ -1718,7 +1718,7 @@ EditorRingBasis(u32 axis, vec3_t *u, vec3_t *v)
 internal_f f32
 EditorSnapTo(f32 value, f32 step)
 {
-	return floorf(value / step + 0.5f) * step;
+	return F32Floor(value / step + 0.5f) * step;
 }
 
 /** A press on a lit handle: starts dragging it, if the mouse ray gives an answer for it (an axis that points at the
@@ -1809,7 +1809,7 @@ EditorUpdateDrag(editor_t *editor, editor_frame_t *frame, ray_t mouse_ray, s32 m
 		// positive angle turns a vector v0 to v1 with cross(v0, v1) along +axis.
 		vec3_t vector = Vec3Sub(hit, start.position);
 		vec3_t last = editor->drag_last_vector;
-		f32 turned = atan2f(Vec3Dot(Vec3Cross(last, vector), axis), Vec3Dot(last, vector));
+		f32 turned = F32Atan2(Vec3Dot(Vec3Cross(last, vector), axis), Vec3Dot(last, vector));
 		editor->drag_angle += turned;
 		editor->drag_last_vector = vector;
 
@@ -1927,8 +1927,8 @@ EditorDrawGizmo(editor_t *editor, editor_frame_t *frame)
 				f32 angle = (f32)segment * (2.0f * 3.14159265f / (f32)EDITOR_GIZMO_RING_SEGMENTS);
 				vec3_t a = u;
 				vec3_t b = v;
-				Vec3MultiplyF32(&a, cosf(angle) * radius);
-				Vec3MultiplyF32(&b, sinf(angle) * radius);
+				Vec3MultiplyF32(&a, F32Cos(angle) * radius);
+				Vec3MultiplyF32(&b, F32Sin(angle) * radius);
 				vec3_t point = {};
 				Vec3Add(a, b, &point);
 				Vec3Add(origin, point, &point);

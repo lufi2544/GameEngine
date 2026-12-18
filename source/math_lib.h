@@ -1,7 +1,166 @@
 /* date = January 25th 2026 11:53 am */
 
 #define PI 3.14159f
-#include "math.h"
+#include <xmmintrin.h> // the compiler's, only for the square root instruction
+
+////////////////////
+/// Functions (no math.h)
+///////////////////
+
+/* The bits of a f32, to look at its sign. */
+union f32_bits_t
+{
+	f32 value;
+	u32 bits;
+};
+
+#define F32_SIGN_BIT 0x80000000u
+
+global_f f32
+F32Abs(f32 value)
+{
+	f32_bits_t result;
+	result.value = value;
+	result.bits &= ~F32_SIGN_BIT;
+	return result.value;
+}
+
+/** The CPU has it as one instruction, exact. */
+global_f f32
+F32Sqrt(f32 value)
+{
+	return _mm_cvtss_f32(_mm_sqrt_ss(_mm_set_ss(value)));
+}
+
+global_f f32
+F32Floor(f32 value)
+{
+	// From 2^23 on a f32 has no decimals (and may not fit in a s32). Also NaN, which is not < than anything.
+	if(!(F32Abs(value) < 8388608.0f))
+	{
+		return value;
+	}
+	f32 towards_zero = (f32)(s32)value;
+	if(towards_zero == value)
+	{
+		return value; // the same one: keeps -0
+	}
+	return (towards_zero > value) ? (towards_zero - 1.0f) : towards_zero;
+}
+
+/* Sine and cosine: every angle is a number of quarter turns plus a rest of at most 45 degrees to either side. For the
+ * rest, a few terms of the series (x - x^3/3! + x^5/5! ...) are enough; the quarter says which of the two it is and
+ * its sign. In f64, so that only the last step, to f32, rounds. */
+
+#define F32_ANGLE_MAX 268435456.0f // 2^28: there two f32 in a row are 5 turns apart, the angle means nothing
+
+struct f32_sin_cos_t
+{
+	f64 sin;
+	f64 cos;
+};
+
+/** Radians. Angles past F32_ANGLE_MAX, infinite or NaN count as 0. */
+internal_f f32_sin_cos_t
+F32SinCos(f32 angle)
+{
+	f64 x = (F32Abs(angle) < F32_ANGLE_MAX) ? angle : 0.0;
+
+	// Pi/2 in two pieces: the first has few enough digits that multiplying it by quarters is exact.
+	f64 turns = x * 0.63661977236758134; // 2 / pi
+	s32 quarters = (s32)(turns + ((turns < 0.0) ? -0.5 : 0.5));
+	f64 r = (x - quarters * 1.5707963109016418) - quarters * 1.5893254773528197e-8;
+
+	f64 z = r * r;
+	f64 sin = r * (1.0 + z * (-1.0 / 6.0 + z * (1.0 / 120.0 + z * (-1.0 / 5040.0 + z * (1.0 / 362880.0 +
+		z * (-1.0 / 39916800.0 + z * (1.0 / 6227020800.0)))))));
+	f64 cos = 1.0 + z * (-1.0 / 2.0 + z * (1.0 / 24.0 + z * (-1.0 / 720.0 + z * (1.0 / 40320.0 +
+		z * (-1.0 / 3628800.0 + z * (1.0 / 479001600.0 + z * (-1.0 / 87178291200.0)))))));
+
+	// Each quarter turn: the sine becomes the cosine, and the cosine minus the sine.
+	f32_sin_cos_t result = { sin, cos };
+	if(quarters & 1)
+	{
+		result.sin = cos;
+		result.cos = -sin;
+	}
+	if(quarters & 2)
+	{
+		result.sin = -result.sin;
+		result.cos = -result.cos;
+	}
+	return result;
+}
+
+global_f f32
+F32Sin(f32 angle)
+{
+	return (f32)F32SinCos(angle).sin;
+}
+
+global_f f32
+F32Cos(f32 angle)
+{
+	return (f32)F32SinCos(angle).cos;
+}
+
+global_f f32
+F32Tan(f32 angle)
+{
+	f32_sin_cos_t result = F32SinCos(angle);
+	return (f32)(result.sin / result.cos);
+}
+
+/** The angle of the vector (x, y), from -pi to pi. Of (0, 0), 0. Not for infinite values. */
+global_f f32
+F32Atan2(f32 y, f32 x)
+{
+	// As if both were positive and the angle at most 45 degrees (the small one over the big one); turned back after.
+	f64 up = F32Abs(y);
+	f64 side = F32Abs(x);
+	b32 b_steep = up > side;
+	f64 big = b_steep ? up : side;
+	f64 small_one = b_steep ? side : up;
+	f64 t = (big > 0.0) ? (small_one / big) : 0.0;
+
+	// The series t - t^3/3 + t^5/5 ... is slow near 1: past 22.5 degrees it goes by the difference with 45.
+	b32 b_from_45 = t > 0.41421356237309505;
+	if(b_from_45)
+	{
+		t = (t - 1.0) / (t + 1.0);
+	}
+	f64 z = t * t;
+	f64 sum = 0.0;
+	for(s32 power = 25;
+		power > 0;
+		power -= 2)
+	{
+		sum = 1.0 / power - z * sum;
+	}
+	f64 angle = t * sum;
+	if(b_from_45)
+	{
+		angle += 0.78539816339744831;
+	}
+	if(b_steep)
+	{
+		angle = 1.5707963267948966 - angle;
+	}
+
+	f32_bits_t x_bits;
+	f32_bits_t y_bits;
+	x_bits.value = x;
+	y_bits.value = y;
+	if(x_bits.bits & F32_SIGN_BIT)
+	{
+		angle = 3.1415926535897931 - angle;
+	}
+	if(y_bits.bits & F32_SIGN_BIT)
+	{
+		angle = -angle;
+	}
+	return (f32)angle;
+}
 
 MY_STRUCT()
 struct vec3_t
@@ -76,7 +235,7 @@ Vec3Cross(vec3_t a, vec3_t b)
 global_f vec3_t
 Vec3Normalize(vec3_t v)
 {
-    float len = sqrtf(v.x*v.x + v.y*v.y + v.z*v.z);
+    float len = F32Sqrt(v.x*v.x + v.y*v.y + v.z*v.z);
     return { v.x/len, v.y/len, v.z/len };
 }
 
@@ -172,7 +331,7 @@ Mat4Mul(mat4_t* out, const mat4_t* a, const mat4_t* b)
 global_f void
 Mat4PerspectiveLH(mat4_t* m, float fovY, float aspect, float zn, float zf)
 {
-    float yScale = 1.0f / tanf(fovY * 0.5f);
+    float yScale = 1.0f / F32Tan(fovY * 0.5f);
     float xScale = yScale / aspect;		
 	
     m->d[0]  = xScale;
@@ -227,8 +386,8 @@ Mat4OrthographicLH(mat4_t* m, float width, float height, float zn, float zf)
 global_f void
 Mat4RotationX(mat4_t *m, float angle)
 {	
-    float c = cosf(angle);
-    float s = sinf(angle);
+    float c = F32Cos(angle);
+    float s = F32Sin(angle);
 	
     m->d[5]  = c;
     m->d[6]  = s;
@@ -239,8 +398,8 @@ Mat4RotationX(mat4_t *m, float angle)
 global_f void
 Mat4RotationY(mat4_t *m, float angle)
 {	
-    float c = cosf(angle);
-    float s = sinf(angle);
+    float c = F32Cos(angle);
+    float s = F32Sin(angle);
 	
     m->d[0]  = c;
     m->d[2]  = -s;
@@ -251,8 +410,8 @@ Mat4RotationY(mat4_t *m, float angle)
 global_f void
 Mat4RotationZ(mat4_t* m, float angle)
 {	
-    float c = cosf(angle);
-    float s = sinf(angle);
+    float c = F32Cos(angle);
+    float s = F32Sin(angle);
 	
     m->d[0] = c;
     m->d[1] = s;
@@ -302,7 +461,7 @@ Mat4Inverse(mat4_t *out, const mat4_t *m)
     inv[15] =  M[0]*M[5]*M[10]  - M[0]*M[6]*M[9]   - M[4]*M[1]*M[10] + M[4]*M[2]*M[9]  + M[8]*M[1]*M[6]   - M[8]*M[2]*M[5];
 
     float det = M[0]*inv[0] + M[1]*inv[4] + M[2]*inv[8] + M[3]*inv[12];
-    if (fabsf(det) < 1e-6f) { Mat4Identity(out); return; }
+    if (F32Abs(det) < 1e-6f) { Mat4Identity(out); return; }
 
     det = 1.0f / det;
     for (int i = 0; i < 16; i++) out->d[i] = inv[i] * det;

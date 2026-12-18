@@ -199,7 +199,7 @@ TEST_CASE("billboard: stands vertical on its feet in the world")
 
 	// Width in the world.
 	vec3_t bottom_edge = Vec3Sub(bottom_right, bottom_left);
-	CHECK_EQ(sqrtf(Vec3Dot(bottom_edge, bottom_edge)), doctest::Approx(0.8f));
+	CHECK_EQ(F32Sqrt(Vec3Dot(bottom_edge, bottom_edge)), doctest::Approx(0.8f));
 }
 
 TEST_CASE("billboard: faces the camera, upright and not mirrored on screen")

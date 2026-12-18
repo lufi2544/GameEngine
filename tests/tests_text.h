@@ -119,6 +119,22 @@ TestsNextLine(string_t *text, u32 *at, string_t *line)
 	return true;
 }
 
+static u32
+TestsF32Bits(f32 value)
+{
+	u32 bits;
+	bytes_copy(&bits, &value, sizeof(bits));
+	return bits;
+}
+
+static f32
+TestsF32FromBits(u32 bits)
+{
+	f32 value;
+	bytes_copy(&value, &bits, sizeof(value));
+	return value;
+}
+
 // doctest shows a string_t of a failed check as its text.
 namespace doctest
 {

@@ -12,22 +12,6 @@ TestsWriteF32(f32 value)
 	return TestsText(text, length);
 }
 
-static u32
-TestsF32Bits(f32 value)
-{
-	u32 bits;
-	bytes_copy(&bits, &value, sizeof(bits));
-	return bits;
-}
-
-static f32
-TestsF32FromBits(u32 bits)
-{
-	f32 value;
-	bytes_copy(&value, &bits, sizeof(value));
-	return value;
-}
-
 /** Writes the value, reads it back with our parser and with strtof: both must give the same bits. */
 static void
 TestsCheckF32RoundTrip(f32 value)

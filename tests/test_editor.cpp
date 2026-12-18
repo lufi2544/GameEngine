@@ -725,8 +725,8 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "rotate: dragging along the Y ring tur
 	CHECK(rotation.d[2] == doctest::Approx(-1.0f).epsilon(0.02f));
 
 	// Ctrl: on the 15 degree grid. Back a little (to ~-50 degrees from the start) -> 45.
-	f32 c = cosf(50.0f / EDITOR_DEGREES_PER_RADIAN);
-	f32 s = sinf(50.0f / EDITOR_DEGREES_PER_RADIAN);
+	f32 c = F32Cos(50.0f / EDITOR_DEGREES_PER_RADIAN);
+	f32 s = F32Sin(50.0f / EDITOR_DEGREES_PER_RADIAN);
 	TestsEditorPixelOf(&camera, { radius * c, 0.0f, -radius * s }, &x, &y);
 	BeginFrame();
 	SetKeyState(InputKey_Ctrl, true);

@@ -5,9 +5,9 @@ internal_f vec3_t
 CameraDirectionToEye(camera_t *camera)
 {
 	vec3_t result;
-	result.x = cosf(camera->pitch) * cosf(camera->yaw);
-	result.y = sinf(camera->pitch);
-	result.z = cosf(camera->pitch) * sinf(camera->yaw);
+	result.x = F32Cos(camera->pitch) * F32Cos(camera->yaw);
+	result.y = F32Sin(camera->pitch);
+	result.z = F32Cos(camera->pitch) * F32Sin(camera->yaw);
 	return result;
 }
 
@@ -115,7 +115,7 @@ CameraZoom(camera_t *camera, f32 factor)
 global_f f32
 CameraBillboardWidth(camera_t *camera, f32 height, u32 texture_width, u32 texture_height)
 {
-	f32 on_screen_height = height * cosf(camera->pitch);
+	f32 on_screen_height = height * F32Cos(camera->pitch);
 	return on_screen_height * (f32)texture_width / (f32)texture_height;
 }
 

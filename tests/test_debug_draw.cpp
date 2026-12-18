@@ -66,7 +66,7 @@ TEST_CASE("line: a quad as thick as asked, facing the camera")
 	{
 		vec3_t p = TestsVertexPosition(list, idx);
 		vec3_t offset = { p.x, 0.0f, p.z }; // the line is the y axis: the offset is the horizontal part
-		CHECK(sqrtf(Vec3Dot(offset, offset)) == doctest::Approx(thickness * 0.5f).epsilon(1e-4));
+		CHECK(F32Sqrt(Vec3Dot(offset, offset)) == doctest::Approx(thickness * 0.5f).epsilon(1e-4));
 		CHECK(Vec3Dot(offset, view) == doctest::Approx(0.0f).epsilon(1e-4));
 		CHECK(((p.y == doctest::Approx(0.0f)) || (p.y == doctest::Approx(2.0f))));
 	}
