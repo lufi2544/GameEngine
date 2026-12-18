@@ -54,6 +54,11 @@ struct mesh_component_t
 	// brighter than white, and it glows (a neon). Only where the texture's alpha says so: its frame does not shine.
 	MY_PROPERTY()
 	f32 emissive;
+
+	// How wet its ground is: 0 = dry, 1 = all water. Between them puddles, more and bigger. Only what faces up at the
+	// height of the mirror (y = 0) gets wet: see WetGround in data/triangle_ps.hlsl.
+	MY_PROPERTY()
+	f32 wetness;
 };
 
 
@@ -72,6 +77,7 @@ MeshComponent()
 	result.file_name = 0;
 	result.texture_name = 0;
 	result.emissive = 0.0f;
+	result.wetness = 0.0f;
 	
 	return result;
 }

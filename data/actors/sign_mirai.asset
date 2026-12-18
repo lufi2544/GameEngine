@@ -12,6 +12,7 @@ asset Actor
 		file_name "../data/meshes/city/sign_mirai.asset"
 		texture_name "../data/textures/city/sign_mirai.asset"
 		emissive 2.2
+		wetness 0
 	}
 	component Light
 	{

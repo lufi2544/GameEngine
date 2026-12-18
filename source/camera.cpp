@@ -165,6 +165,27 @@ CameraComputeViewProjection(camera_t *camera, f32 aspect, mat4_t *out)
 }
 
 global_f void
+CameraComputeReflectedViewProjection(camera_t *camera, f32 aspect, mat4_t *out)
+{
+	mat4_t view_projection;
+	CameraComputeViewProjection(camera, aspect, &view_projection);
+
+	mat4_t mirror; // the identity
+	mirror.d[5] = -1.0f; // y -> -y
+	Mat4Mul(out, &view_projection, &mirror);
+}
+
+global_f camera_t
+CameraReflected(camera_t *camera)
+{
+	camera_t result = *camera;
+	result.target.y = -camera->target.y;
+	result.pitch = -camera->pitch;
+	CameraUpdate(&result);
+	return result;
+}
+
+global_f void
 CameraControlUpdate(camera_t *camera, input_t *input, f32 dt)
 {
 	CameraControlUpdateWithMouse(camera, input, dt, true);

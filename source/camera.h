@@ -94,6 +94,16 @@ CameraControlUpdateWithMouse(camera_t *camera, input_t *input, f32 dt, b32 b_all
 global_f void
 CameraComputeViewProjection(camera_t *camera, f32 aspect, mat4_t *out);
 
+/* The mirror: the ground, the plane y = 0. What is seen in it at a pixel is the world upside down (y -> -y) at that same
+ * pixel, so the reflection is the scene drawn once more with this matrix, and a puddle reads it at its own pixel. */
+global_f void
+CameraComputeReflectedViewProjection(camera_t *camera, f32 aspect, mat4_t *out);
+
+/** The eye the mirror sees with: as far under the ground as the camera is over it. Where things look at the camera, or are
+ * moved towards it, in the reflection it is this one. */
+global_f camera_t
+CameraReflected(camera_t *camera);
+
 /* Billboard: the quad a 2D sprite is drawn on in the 3D world.
  * It stands vertical on the ground and only turns around the vertical axis to face the camera (yaw), it never
  * leans back with the camera pitch. Standing up keeps its depth honest: the feet are at the depth of the tile

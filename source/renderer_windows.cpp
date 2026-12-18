@@ -66,10 +66,20 @@ struct renderer_bloom_level_t
 	u32 height;
 };
 
+#define RENDERER_REFLECTION_DIVISOR 1 // how much smaller than the window the reflection is. 2 = a third of its time, but far signs cannot be read in it
+
 #define RENDERER_SHADOW_SIZE    512  // pixels of each side of a face
 
 #define RENDERER_BLOOM_LEVELS   6    // the smallest is 1/64 of the window: how far the glow goes
 #define RENDERER_BLOOM_STRENGTH 0.35f
+
+/** What the scene is being drawn for (RenderMeshes, RenderSprites). */
+enum enum_draw_pass
+{
+	DrawPass_Screen,
+	DrawPass_Ids,        // the hidden image of entity ids
+	DrawPass_Reflection  // upside down, for the wet ground
+};
 
 enum enum_bloom_mode // BLOOM_* in bloom_ps.hlsl
 {
@@ -163,6 +173,17 @@ struct renderer_t
 	ID3D11Buffer       *cb_bloom;
 	ID3D11BlendState   *bs_add;
 	ID3D11SamplerState *sampler_linear_clamp;
+
+	/* The scene upside down, as the wet ground reflects it (RenderReflection, WetGround in triangle_ps.hlsl). HDR, so a neon
+	 * glows in a puddle too. With mipmaps: wet but not a puddle = blurry. Only drawn if something is wet. */
+	ID3D11Texture2D          *reflection;
+	ID3D11RenderTargetView   *reflection_rtv;
+	ID3D11ShaderResourceView *reflection_srv;
+	ID3D11Texture2D          *reflection_depth;
+	ID3D11DepthStencilView   *reflection_dsv;
+	u32                       reflection_width;
+	u32                       reflection_height;
+	b32                       b_reflection;       // there is one this frame
 
 	ID3D11Buffer       *cb_lighting; // ambient and lights of the frame, for the meshes (triangle_ps.hlsl)
 
@@ -278,6 +299,8 @@ struct constant_buffer_mvp
 {
 	float mvp[16]; // first: id_vs.hlsl only reads this one
 	float world[16];
+	float clip_under_ground; // 1 = what is not over y = 0 is cut (the reflection)
+	float padding[3];
 };
 
 struct constant_buffer_debug
@@ -285,7 +308,8 @@ struct constant_buffer_debug
 	f32 debugColor[4];
 	int useDebugColor;
 	f32 emissive;   // scene_proxy_t::emissive
-	f32 padding[2]; // constant buffers are made of 16 byte registers
+	f32 wetness;    // scene_proxy_t::wetness, 0 if there is no reflection
+	f32 padding;    // constant buffers are made of 16 byte registers
 };
 
 struct constant_buffer_sprite
@@ -297,7 +321,8 @@ struct constant_buffer_sprite
 	float shadow_position[MAX_SHADOW_LIGHTS][4]; // xyz + radius of that light
 	float shadow_points[4];                      // feet xyz + height: where it is looked at
 	u32 shadow_count;
-	u32 padding[3];
+	float clip_under_ground; // as in constant_buffer_mvp
+	u32 padding[2];
 };
 
 struct constant_buffer_light // light_t in triangle_ps.hlsl
@@ -314,6 +339,9 @@ struct constant_buffer_lighting
 	u32 light_count;
 	float camera_forward[3];
 	u32 shadow_count; // the first ones have a cube of renderer_t::shadow_maps, in the same order
+	float one_over_window[2];       // from a pixel to 0..1
+	float one_over_view_height;     // from world units to 0..1 of the height of the window
+	float reflection_pixels;        // of the reflection, in a world unit
 	constant_buffer_light lights[MAX_LIGHTS];
 };
 
@@ -404,6 +432,11 @@ RendererReleaseSizeDependentResources(renderer_t *renderer)
 	RendererReleaseResource((IUnknown**)&renderer->depth_buffer);
 	RendererReleaseResource((IUnknown**)&renderer->scene_hdr_srv);
 	RendererReleaseResource((IUnknown**)&renderer->scene_hdr);
+	RendererReleaseResource((IUnknown**)&renderer->reflection_rtv);
+	RendererReleaseResource((IUnknown**)&renderer->reflection_srv);
+	RendererReleaseResource((IUnknown**)&renderer->reflection);
+	RendererReleaseResource((IUnknown**)&renderer->reflection_dsv);
+	RendererReleaseResource((IUnknown**)&renderer->reflection_depth);
 	for(u32 idx = 0;
 		idx < RENDERER_BLOOM_LEVELS;
 		++idx)
@@ -506,6 +539,30 @@ RendererCreateSizeDependentResources(renderer_t *renderer, u32 width, u32 height
 			return false;
 		}
 	}
+
+	//    What the wet ground reflects, with all its mipmaps, and its depth.
+	D3D11_TEXTURE2D_DESC reflection_desc = desc;
+	reflection_desc.Width = (width > RENDERER_REFLECTION_DIVISOR) ? (width / RENDERER_REFLECTION_DIVISOR) : 1;
+	reflection_desc.Height = (height > RENDERER_REFLECTION_DIVISOR) ? (height / RENDERER_REFLECTION_DIVISOR) : 1;
+	reflection_desc.MipLevels = 0;
+	reflection_desc.SampleDesc.Count = 1;
+	reflection_desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
+	reflection_desc.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;
+	D3D11_TEXTURE2D_DESC reflection_depth_desc = reflection_desc;
+	reflection_depth_desc.MipLevels = 1;
+	reflection_depth_desc.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
+	reflection_depth_desc.BindFlags = D3D11_BIND_DEPTH_STENCIL;
+	reflection_depth_desc.MiscFlags = 0;
+	if(FAILED(device->CreateTexture2D(&reflection_desc, 0, &renderer->reflection)) ||
+	   FAILED(device->CreateRenderTargetView(renderer->reflection, 0, &renderer->reflection_rtv)) ||
+	   FAILED(device->CreateShaderResourceView(renderer->reflection, 0, &renderer->reflection_srv)) ||
+	   FAILED(device->CreateTexture2D(&reflection_depth_desc, 0, &renderer->reflection_depth)) ||
+	   FAILED(device->CreateDepthStencilView(renderer->reflection_depth, 0, &renderer->reflection_dsv)))
+	{
+		return false;
+	}
+	renderer->reflection_width = reflection_desc.Width;
+	renderer->reflection_height = reflection_desc.Height;
 
 	//    The finished image: readable by shaders (blit), copyable to staging (screenshot) and drawable (compose, and the
 	//    UI on top).
@@ -2197,7 +2254,7 @@ RendererCreateTexture(u32 texture, string_t *file)
 }
 
 internal_f void
-SetDebugColor(renderer_t* renderer, f32 r, f32 g, f32 b, f32 a, int use, f32 emissive)
+SetDebugColor(renderer_t* renderer, f32 r, f32 g, f32 b, f32 a, int use, f32 emissive, f32 wetness)
 {
     D3D11_MAPPED_SUBRESOURCE mapped = {};
     renderer->context->Map(renderer->cb_debug, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped);
@@ -2209,12 +2266,14 @@ SetDebugColor(renderer_t* renderer, f32 r, f32 g, f32 b, f32 a, int use, f32 emi
     cb->debugColor[3] = a;
     cb->useDebugColor = use;
     cb->emissive = emissive;
+    cb->wetness = wetness;
 	
     renderer->context->Unmap(renderer->cb_debug, 0);
 }
 
 internal_f void
-RenderGPUMesh(renderer_t *renderer, gpu_mesh_t* mesh, gpu_texture_t *texture, transform_t *transform, mat4_t* projTview)
+RenderGPUMesh(renderer_t *renderer, gpu_mesh_t* mesh, gpu_texture_t *texture, transform_t *transform, mat4_t* projTview,
+              b32 b_clip_under_ground)
 {
 	UINT stride = sizeof(gpu_vertex_t);
 	UINT offset = 0;
@@ -2245,6 +2304,7 @@ RenderGPUMesh(renderer_t *renderer, gpu_mesh_t* mesh, gpu_texture_t *texture, tr
     constant_buffer_mvp* cb = (constant_buffer_mvp*)mapped.pData;
     bytes_copy(cb->mvp, mvp.d, sizeof(mvp.d));
     bytes_copy(cb->world, world_matrix.d, sizeof(world_matrix.d));
+    cb->clip_under_ground = b_clip_under_ground ? 1.0f : 0.0f;
 	
     renderer->context->Unmap(renderer->cb_mvp, 0);
 	
@@ -2737,7 +2797,7 @@ RenderShadowMaps(renderer_t *renderer, frame_data_t *frame)
 				scale = (F32Abs(transform.scale.z) > scale) ? F32Abs(transform.scale.z) : scale;
 				if(LightShadowFaceSees(face, light->position, radius, centre, mesh->radius * scale))
 				{
-					RenderGPUMesh(renderer, mesh, &renderer->textures[0], &transform, &view_projection);
+					RenderGPUMesh(renderer, mesh, &renderer->textures[0], &transform, &view_projection, false);
 				}
 			}
 		}
@@ -2753,7 +2813,7 @@ RenderShadowMaps(renderer_t *renderer, frame_data_t *frame)
 /** Render thread: the light of this frame, for the meshes (register b3). The isolated view (editor) is at full light:
  * it is for looking at the thing, and the lights are not there. */
 internal_f void
-RendererSetLighting(renderer_t *renderer, frame_data_t *frame)
+RendererSetLighting(renderer_t *renderer, frame_data_t *frame, camera_t *camera)
 {
 	TRACE(RendererSetLighting);
 	D3D11_MAPPED_SUBRESOURCE mapped = {};
@@ -2768,10 +2828,14 @@ RendererSetLighting(renderer_t *renderer, frame_data_t *frame)
 	cb->ambient[0] = ambient.x;
 	cb->ambient[1] = ambient.y;
 	cb->ambient[2] = ambient.z;
-	vec3_t forward = CameraViewDirection(&frame->camera);
+	vec3_t forward = CameraViewDirection(camera);
 	cb->camera_forward[0] = forward.x;
 	cb->camera_forward[1] = forward.y;
 	cb->camera_forward[2] = forward.z;
+	cb->one_over_window[0] = 1.0f / (f32)renderer->backbuffer_width;
+	cb->one_over_window[1] = 1.0f / (f32)renderer->backbuffer_height;
+	cb->one_over_view_height = 1.0f / camera->view_height;
+	cb->reflection_pixels = (f32)renderer->reflection_height / camera->view_height;
 
 	// Those with shadows first (the isolated view has none), then the rest.
 	u32 count = renderer->shadow_light_count;
@@ -2847,18 +2911,27 @@ RendererSpriteLight(renderer_t *renderer, frame_data_t *frame, sprite_proxy_t *s
 }
 
 /** Draws the scene seen from camera (the copy of this frame, never the live engine camera).
- * b_ids: ID buffer pass, the caller has set the id shaders: every mesh writes its entity id instead of its colour,
- * and the wireframe overlay (a look, not a shape) is skipped. Same geometry and matrices in both passes.
- * only_entity_id: ENTITY_ID_NONE = every mesh; otherwise only that entity's (the selection pass, with b_ids). */
+ * pass: DrawPass_Ids, the caller has set the id shaders: every mesh writes its entity id instead of its colour, and the
+ * wireframe overlay (a look, not a shape) is skipped. Same geometry and matrices as on the screen.
+ * DrawPass_Reflection: upside down, only what is over the ground.
+ * only_entity_id: ENTITY_ID_NONE = every mesh; otherwise only that entity's (the selection pass, with the ids). */
 internal_f void
-RenderMeshes(renderer_t *renderer, camera_t *camera, b32 b_ids, u32 only_entity_id)
+RenderMeshes(renderer_t *renderer, camera_t *camera, enum_draw_pass pass, u32 only_entity_id)
 {
 	TRACE(RenderMeshes);
 	TRACE_GPU(Meshes);
 	f32 aspect = (f32)renderer->backbuffer_width / (f32)renderer->backbuffer_height;
 	
 	mat4_t projTview;
-	CameraComputeViewProjection(camera, aspect, &projTview);
+	b32 b_reflection = (pass == DrawPass_Reflection);
+	if(b_reflection)
+	{
+		CameraComputeReflectedViewProjection(camera, aspect, &projTview);
+	}
+	else
+	{
+		CameraComputeViewProjection(camera, aspect, &projTview);
+	}
 
 	// In slot order (creation order while nothing is destroyed); free slots are skipped.
 	for(u32 slot = 0;
@@ -2879,29 +2952,29 @@ RenderMeshes(renderer_t *renderer, camera_t *camera, b32 b_ids, u32 only_entity_
 			continue;
 		}
 
-		if(b_ids)
+		if(pass == DrawPass_Ids)
 		{
 			// A mesh without an entity still writes depth (and 0): it hides what is behind it, it just cannot be picked.
 			RendererSetDrawEntityId(renderer, proxy->entity_id);
 			renderer->context->RSSetState(renderer->rs_solid);
 			renderer->context->OMSetDepthStencilState(nullptr, 0);
-			RenderGPUMesh(renderer, mesh, texture, &transform, &projTview);
+			RenderGPUMesh(renderer, mesh, texture, &transform, &projTview, b_reflection);
 			continue;
 		}
 
 		// SOLID PASS
 		renderer->context->RSSetState(renderer->rs_solid);
 		renderer->context->OMSetDepthStencilState(nullptr, 0);
-		SetDebugColor(renderer, 0, 0, 0, 0, 0, proxy->emissive); // its texture, lit
-		RenderGPUMesh(renderer, mesh, texture, &transform, &projTview);
+		SetDebugColor(renderer, 0, 0, 0, 0, 0, proxy->emissive, renderer->b_reflection ? proxy->wetness : 0.0f); // its texture, lit
+		RenderGPUMesh(renderer, mesh, texture, &transform, &projTview, b_reflection);
 
 		// WIREFRAME PASS
-		if(HasFlag(mesh_flags, RendererFlag_WireFrame))
+		if(HasFlag(mesh_flags, RendererFlag_WireFrame) && !b_reflection)
 		{
 			renderer->context->RSSetState(renderer->rs_wireframe);
 			renderer->context->OMSetDepthStencilState(renderer->ds_wireframe_overlay, 0);
-			SetDebugColor(renderer, 0, 0, 0, 1, 1, 0); // white
-			RenderGPUMesh(renderer, mesh, texture, &transform, &projTview);
+			SetDebugColor(renderer, 0, 0, 0, 1, 1, 0, 0); // white
+			RenderGPUMesh(renderer, mesh, texture, &transform, &projTview, b_reflection);
 		}
 
 		renderer->context->OMSetDepthStencilState(nullptr, 0);
@@ -2911,13 +2984,13 @@ RenderMeshes(renderer_t *renderer, camera_t *camera, b32 b_ids, u32 only_entity_
 
 /** Draws the sprites (sprite_component_t). After the meshes, with depth test and depth write on like a solid object:
  * the alpha cut in the pixel shader means there is nothing half transparent to sort.
- * b_ids: ID buffer pass, each sprite writes its entity id (same quad, same alpha cut).
- * only_entity_id: as in RenderMeshes. */
+ * pass, only_entity_id: as in RenderMeshes. With the ids each sprite writes its own (same quad, same alpha cut). */
 internal_f void
-RenderSprites(renderer_t *renderer, frame_data_t *frame, b32 b_ids, u32 only_entity_id)
+RenderSprites(renderer_t *renderer, frame_data_t *frame, enum_draw_pass pass, u32 only_entity_id)
 {
 	TRACE(RenderSprites);
-	camera_t *camera = &frame->camera;
+	b32 b_ids = (pass == DrawPass_Ids);
+	b32 b_reflection = (pass == DrawPass_Reflection);
 	if(!renderer->sprite_vs || !renderer->sprite_ps || !renderer->cb_sprite || (g_scene->current_sprite_proxies == 0))
 	{
 		return;
@@ -2926,7 +2999,16 @@ RenderSprites(renderer_t *renderer, frame_data_t *frame, b32 b_ids, u32 only_ent
 
 	f32 aspect = (f32)renderer->backbuffer_width / (f32)renderer->backbuffer_height;
 	mat4_t view_projection;
-	CameraComputeViewProjection(camera, aspect, &view_projection);
+	camera_t camera = frame->camera; // the one they are moved towards (SPRITE_DEPTH_BIAS)
+	if(b_reflection)
+	{
+		CameraComputeReflectedViewProjection(&frame->camera, aspect, &view_projection);
+		camera = CameraReflected(&frame->camera);
+	}
+	else
+	{
+		CameraComputeViewProjection(&frame->camera, aspect, &view_projection);
+	}
 
 	renderer->context->RSSetState(renderer->rs_solid); // no culling, the quad can be seen from both sides
 	renderer->context->OMSetDepthStencilState(nullptr, 0); // default: depth test + depth write
@@ -2961,8 +3043,8 @@ RenderSprites(renderer_t *renderer, frame_data_t *frame, b32 b_ids, u32 only_ent
 		{
 			RendererSetDrawEntityId(renderer, sprite->entity_id);
 		}
-		f32 width = CameraBillboardWidth(camera, sprite->height, texture->width, texture->height);
-		billboard_quad_t quad = CameraComputeBillboard(camera, sprite->feet, width, sprite->height, SPRITE_DEPTH_BIAS);
+		f32 width = CameraBillboardWidth(&camera, sprite->height, texture->width, texture->height);
+		billboard_quad_t quad = CameraComputeBillboard(&camera, sprite->feet, width, sprite->height, SPRITE_DEPTH_BIAS);
 
 		D3D11_MAPPED_SUBRESOURCE mapped = {};
 		renderer->context->Map(renderer->cb_sprite, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped);
@@ -2982,6 +3064,7 @@ RenderSprites(renderer_t *renderer, frame_data_t *frame, b32 b_ids, u32 only_ent
 		cb->light[1] = light.y;
 		cb->light[2] = light.z;
 		cb->light[3] = 1.0f;
+		cb->clip_under_ground = b_reflection ? 1.0f : 0.0f;
 		renderer->context->Unmap(renderer->cb_sprite, 0);
 
 		renderer->context->Draw(enum_billboard_corner_num, 0);
@@ -3138,11 +3221,11 @@ RenderIdScene(renderer_t *renderer, frame_data_t *frame)
 	context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 	context->VSSetShader(renderer->id_vs, 0, 0);
 	context->PSSetShader(renderer->id_ps, 0, 0);
-	RenderMeshes(renderer, &frame->camera, true, frame->isolated_entity_id);
+	RenderMeshes(renderer, &frame->camera, DrawPass_Ids, frame->isolated_entity_id);
 
 	if(renderer->sprite_id_ps)
 	{
-		RenderSprites(renderer, frame, true, frame->isolated_entity_id);
+		RenderSprites(renderer, frame, DrawPass_Ids, frame->isolated_entity_id);
 	}
 	context->OMSetDepthStencilState(0, 0);
 }
@@ -3160,11 +3243,11 @@ RenderSelectionDepth(renderer_t *renderer, frame_data_t *frame)
 	context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 	context->VSSetShader(renderer->id_vs, 0, 0);
 	context->PSSetShader(0, 0, 0);
-	RenderMeshes(renderer, &frame->camera, true, frame->selected_entity_id);
+	RenderMeshes(renderer, &frame->camera, DrawPass_Ids, frame->selected_entity_id);
 
 	if(renderer->sprite_id_ps)
 	{
-		RenderSprites(renderer, frame, true, frame->selected_entity_id);
+		RenderSprites(renderer, frame, DrawPass_Ids, frame->selected_entity_id);
 	}
 	context->OMSetDepthStencilState(0, 0);
 }
@@ -3292,6 +3375,57 @@ RenderSelectionOutline(renderer_t *renderer, frame_data_t *frame)
 	RenderFullscreenOverScene(renderer, renderer->outline_ps, renderer->cb_outline, srvs, 2);
 }
 
+/** Render thread, before the scene: what the wet ground reflects, if there is any (not in the isolated view: it is dry). */
+internal_f void
+RenderReflection(renderer_t *renderer, frame_data_t *frame)
+{
+	TRACE(RenderReflection);
+	renderer->b_reflection = false; // while it is drawn nothing in it is wet: it cannot read itself
+	b32 b_wet = false;
+	for(u32 slot = 0;
+		(slot < g_scene->current_scene_proxies) && !b_wet;
+		++slot)
+	{
+		scene_proxy_t *proxy = &g_scene->scene_proxies[slot];
+		b_wet = proxy->b_in_use && (proxy->wetness > 0.0f);
+	}
+	if(!b_wet || (frame->isolated_entity_id != ENTITY_ID_NONE))
+	{
+		return;
+	}
+
+	TRACE_GPU(Reflection);
+	ID3D11DeviceContext *context = renderer->context;
+	// It was being read until the end of the last frame: an image cannot be read and written at once.
+	ID3D11ShaderResourceView *null_srv = 0;
+	context->PSSetShaderResources(1, 1, &null_srv);
+	context->OMSetRenderTargets(1, &renderer->reflection_rtv, renderer->reflection_dsv);
+
+	D3D11_VIEWPORT viewport = {};
+	viewport.Width = (FLOAT)renderer->reflection_width;
+	viewport.Height = (FLOAT)renderer->reflection_height;
+	viewport.MaxDepth = 1.0f;
+	context->RSSetViewports(1, &viewport);
+
+	float clear_color[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+	context->ClearRenderTargetView(renderer->reflection_rtv, clear_color);
+	context->ClearDepthStencilView(renderer->reflection_dsv, D3D11_CLEAR_DEPTH, 1.0f, 0);
+
+	// As BeginFrame: the same shaders and the same lights, seen from under the ground.
+	context->IASetInputLayout(renderer->input_layout);
+	context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+	context->VSSetShader(renderer->vertex_shader, 0, 0);
+	context->PSSetShader(renderer->pixel_shader, 0, 0);
+	camera_t reflected = CameraReflected(&frame->camera);
+	RendererSetLighting(renderer, frame, &reflected);
+	RenderMeshes(renderer, &frame->camera, DrawPass_Reflection, ENTITY_ID_NONE);
+	RenderSprites(renderer, frame, DrawPass_Reflection, ENTITY_ID_NONE);
+
+	context->OMSetRenderTargets(0, 0, 0);
+	context->GenerateMips(renderer->reflection_srv);
+	renderer->b_reflection = true;
+}
+
 global_f void
 RendererUpdate(engine_shared_data_t *engine_data)
 {
@@ -3310,12 +3444,18 @@ RendererUpdate(engine_shared_data_t *engine_data)
 	RendererGPUFrameBegin(&g_renderer, frame->frame_number);
 
 	RenderShadowMaps(&g_renderer, frame);
+	RenderReflection(&g_renderer, frame);
 	BeginFrame(&g_renderer);
-	RendererSetLighting(&g_renderer, frame);
+	RendererSetLighting(&g_renderer, frame, &frame->camera);
+	if(g_renderer.b_reflection)
+	{
+		g_renderer.context->PSSetShaderResources(1, 1, &g_renderer.reflection_srv);
+		g_renderer.context->PSSetSamplers(1, 1, &g_renderer.sampler_linear_clamp);
+	}
 
 	// The isolated view (editor): only that entity, and the grid to see it against.
-	RenderMeshes(&g_renderer, &frame->camera, false, frame->isolated_entity_id);
-	RenderSprites(&g_renderer, frame, false, frame->isolated_entity_id);
+	RenderMeshes(&g_renderer, &frame->camera, DrawPass_Screen, frame->isolated_entity_id);
+	RenderSprites(&g_renderer, frame, DrawPass_Screen, frame->isolated_entity_id);
 	
 	// Debug overlay, drawn on top of everything (no depth test).
 	if(frame->b_debug_grid || (frame->isolated_entity_id != ENTITY_ID_NONE))

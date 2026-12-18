@@ -119,10 +119,10 @@ global_f void
 RendererUnloadTexture(u32 texture);
 
 /** Engine thread, while it owns the mailbox: the component is drawn with this mesh and texture (handles of the asset
- * manager) at transform, giving off `emissive` light by itself. The first time its proxy is made (component->scene_proxy, set by the render thread; it stays
+ * manager) at transform, giving off `emissive` light by itself and as wet as `wetness` says. The first time its proxy is made (component->scene_proxy, set by the render thread; it stays
  * 0 if there are no proxies left); after that the same proxy changes. */
 global_f void
-RendererSetMesh(mesh_component_t *component, u32 mesh, u32 texture, f32 emissive, transform_t *transform, u32 entity_id);
+RendererSetMesh(mesh_component_t *component, u32 mesh, u32 texture, f32 emissive, f32 wetness, transform_t *transform, u32 entity_id);
 
 /** Engine thread, while it owns the mailbox: the mesh's proxy moves to transform. The render thread reads
  * component->scene_proxy itself (it is the one that sets it): RendererSetMesh was queued before, so by then the proxy

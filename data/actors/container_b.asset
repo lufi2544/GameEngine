@@ -12,5 +12,6 @@ asset Actor
 		file_name "../data/meshes/city/container_b.asset"
 		texture_name "../data/textures/city/container_b.asset"
 		emissive 0
+		wetness 0
 	}
 }

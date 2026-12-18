@@ -12,6 +12,7 @@ asset Actor
 		file_name "../data/meshes/city/sign_hotel.asset"
 		texture_name "../data/textures/city/sign_hotel.asset"
 		emissive 2.6
+		wetness 0
 	}
 	component Light
 	{

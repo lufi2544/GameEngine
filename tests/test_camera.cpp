@@ -360,4 +360,50 @@ TEST_CASE("controls: Q zooms out, E in, the wheel away from the user zooms in")
 	InputBeginFrame();
 }
 
+TEST_CASE("reflection: what is in the mirror is the world upside down, at the same pixel")
+{
+	camera_t camera = {};
+	CameraIsometricInit(&camera, { 2.0f, 0.0f, -3.0f });
+	f32 aspect = 16.0f / 9.0f;
+	mat4_t reflected;
+	CameraComputeReflectedViewProjection(&camera, aspect, &reflected);
+
+	// The ground is where it was: a puddle reads the reflection at its own pixel.
+	vec3_t on_ground = { 4.0f, 0.0f, 1.5f };
+	vec3_t expected = TestsCameraProject(&camera, aspect, on_ground);
+	CHECK_VEC3(TestsTransformPoint(&reflected, on_ground), expected.x, expected.y, expected.z);
+
+	// A lamp is seen as far under the ground as it is over it.
+	vec3_t lamp = { 4.0f, 2.0f, 1.5f };
+	vec3_t under = { 4.0f, -2.0f, 1.5f };
+	expected = TestsCameraProject(&camera, aspect, under);
+	CHECK_VEC3(TestsTransformPoint(&reflected, lamp), expected.x, expected.y, expected.z);
+
+	// Of two things on the same line of sight of the mirror, the nearest to the water hides the other.
+	camera_t mirror = CameraReflected(&camera);
+	vec3_t away = CameraViewDirection(&mirror);
+	vec3_t near_water;
+	vec3_t further;
+	Vec3Add(on_ground, away, &near_water);
+	Vec3Add(near_water, away, &further);
+	CHECK(near_water.y > 0.0f);
+	vec3_t near_seen = TestsTransformPoint(&reflected, near_water);
+	vec3_t further_seen = TestsTransformPoint(&reflected, further);
+	CHECK(near_seen.x == doctest::Approx(further_seen.x).epsilon(1e-3));
+	CHECK(near_seen.y == doctest::Approx(further_seen.y).epsilon(1e-3));
+	CHECK(near_seen.z < further_seen.z);
+}
+
+TEST_CASE("reflection: the eye of the mirror is under the ground, as far as the camera is over it")
+{
+	camera_t camera = {};
+	CameraIsometricInit(&camera, { 2.0f, 1.0f, -3.0f });
+	camera_t mirror = CameraReflected(&camera);
+
+	CHECK_VEC3(mirror.position, camera.position.x, -camera.position.y, camera.position.z);
+	vec3_t forward = CameraViewDirection(&camera);
+	vec3_t mirror_forward = CameraViewDirection(&mirror);
+	CHECK_VEC3(mirror_forward, forward.x, -forward.y, forward.z);
+}
+
 TEST_SUITE_END();

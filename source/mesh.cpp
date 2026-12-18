@@ -29,6 +29,14 @@ MeshComponentSend(actor_t *actor, mesh_component_t *mesh_component)
 	{
 		mesh_component->emissive = 0.0f;
 	}
+	if(!(mesh_component->wetness > 0.0f))
+	{
+		mesh_component->wetness = 0.0f;
+	}
+	if(mesh_component->wetness > 1.0f)
+	{
+		mesh_component->wetness = 1.0f;
+	}
 
 	u32 mesh = 0;
 	u32 texture = 0;
@@ -42,7 +50,8 @@ MeshComponentSend(actor_t *actor, mesh_component_t *mesh_component)
 	mesh_component->vertex_num = loaded->vertex_num;
 	mesh_component->face_num = loaded->face_num;
 	mesh_component->uv_coords_num = loaded->uv_coords_num;
-	RendererSetMesh(mesh_component, mesh, texture, mesh_component->emissive, &actor->transform, ActorEntityId(actor));
+	RendererSetMesh(mesh_component, mesh, texture, mesh_component->emissive, mesh_component->wetness, &actor->transform,
+	                ActorEntityId(actor));
 }
 
 callback_f void

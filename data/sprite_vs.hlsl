@@ -14,19 +14,22 @@ cbuffer SpriteBuffer : register(b0)
     float4   shadow_position[MAX_SHADOW_LIGHTS]; // xyz + radius of that light
     float4   shadow_points;                      // feet xyz + height
     uint     shadow_count;
+    float    clip_under_ground; // as in triangle_vs.hlsl
 };
 
 struct VS_OUT
 {
     float4 pos : SV_POSITION;
     float2 uv  : TEXCOORD0;
-    nointerpolation float3 light : TEXCOORD1; // last: sprite_id_ps.hlsl does not read it
+    nointerpolation float3 light : TEXCOORD1; // sprite_id_ps.hlsl does not read it, nor the last one
+    float clip : SV_ClipDistance0;
 };
 
 VS_OUT main(uint id : SV_VertexID)
 {
     VS_OUT o;
     o.pos = mul(view_projection, float4(corners[id].xyz, 1.0f));
+    o.clip = (clip_under_ground > 0.0f) ? (corners[id].y - 0.001f) : 1.0f;
     // id 0 -> (0,0) top left, 1 -> (1,0), 2 -> (0,1), 3 -> (1,1) bottom right. Texture v grows downwards.
     o.uv  = float2(id & 1, (id >> 1) & 1);
 

@@ -10,6 +10,7 @@ struct scene_proxy_t
 	u32 texture;   // renderer_t::textures
 	u32 render_flags;
 	f32 emissive;  // mesh_component_t::emissive: the light it gives off by itself, 0 = none
+	f32 wetness;   // mesh_component_t::wetness: puddles that reflect the scene, 0 = dry
 	u32 entity_id; // who this mesh belongs to (ActorEntityId), ENTITY_ID_NONE if nobody
 	b32 b_in_use;  // false: a free slot (its mesh was destroyed), skipped and taken by the next mesh
 };

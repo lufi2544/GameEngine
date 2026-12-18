@@ -679,4 +679,35 @@ TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "duplicating copies what is sav
 	g_engine_reserver = previous_reserver;
 }
 
+TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "the wetness of a mesh stays between dry and all water")
+{
+	tests_mailbox_fixture_t mailbox_fixture;
+	reserver_t *previous_reserver = g_engine_reserver;
+	reserver_t reserver = {};
+	reserver.id = -1;
+	g_engine_reserver = &reserver;
+	tests_assets_scope_t assets;
+	component_type_desc_t *type = ComponentFindType(ComponentType_Mesh);
+	actor_t *actor = Create(0.0f);
+	mesh_component_t mesh = MeshComponent();
+	CHECK_EQ(mesh.wetness, 0.0f);
+	ActorAttachComponent(actor, &mesh, type->size, type->type, TestsComponentAttachedNothing);
+	mesh_component_t *attached = (mesh_component_t*)actor->components[0].component;
+
+	f32 written[] = { -1.0f, 0.0f, 0.4f, 1.0f, 7.0f };
+	f32 expected[] = { 0.0f, 0.0f, 0.4f, 1.0f, 1.0f };
+	REQUIRE(RenderMailBoxAsignReserver(&reserver));
+	for(u32 idx = 0;
+		idx < ArrayCount(written);
+		++idx)
+	{
+		attached->wetness = written[idx];
+		type->on_changed(actor, attached);
+		CHECK_EQ(attached->wetness, expected[idx]);
+	}
+	RenderMailBoxReturnReserver(&reserver);
+	RenderMailBoxProcessCommands();
+	g_engine_reserver = previous_reserver;
+}
+
 TEST_SUITE_END();

@@ -12,5 +12,6 @@ asset Actor
 		file_name "../data/meshes/drone.asset"
 		texture_name "../data/textures/drone.asset"
 		emissive 0
+		wetness 0
 	}
 }

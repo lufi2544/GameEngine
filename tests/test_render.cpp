@@ -4,10 +4,10 @@
  *   levels:  tests/data/render/levels/<name>.level
  *   goldens: tests/data/render/<platform>/<name>.png   (one set per platform: D3D11 and Metal never give the same pixels)
  *
- * A missing golden is written next to where it goes as <name>.candidate.png and the test fails: look at it, and if it
- * is right rename it to <name>.png (that is the approval). When a test fails, bin/render_failures/ gets the image
- * the game rendered (<name>_actual.png) and the differences (<name>_diff.png: the golden darkened, different pixels in
- * red). A change in the look on purpose means new goldens: delete the old one, run, review the candidate. */
+ * When there is no golden, or the image is not like it, the test fails and leaves what the game rendered next to the golden
+ * as <name>.candidate.png: look at it, and if it is right rename it to <name>.png, over the old one (that is the approval).
+ * The differences go to bin/render_failures/<name>_diff.png: the golden darkened, different pixels in red. A test that
+ * passes deletes its candidate: the ones there are always waiting for somebody. */
 
 TEST_SUITE_BEGIN("render");
 
@@ -201,12 +201,11 @@ TestsRenderLevelWith(char *name, char *level_name, char *extra_arguments)
 	string_t level = TestsFormat(TESTS_RENDER_DATA "levels/%s.level", level_name);
 	string_t golden_path = TestsFormat(TESTS_RENDER_DATA TESTS_RENDER_PLATFORM "/%s.png", name);
 	string_t candidate_path = TestsFormat(TESTS_RENDER_DATA TESTS_RENDER_PLATFORM "/%s.candidate.png", name);
-	string_t actual_path = TestsFormat(TESTS_RENDER_FAILURES "/%s_actual.png", name);
 	string_t diff_path = TestsFormat(TESTS_RENDER_FAILURES "/%s_diff.png", name);
 	CAPTURE(name);
 
 	REQUIRE_MESSAGE(PlatformFileExists(level.to_cstr()), "missing level " << level);
-	DeleteFileA(actual_path.to_cstr());
+	DeleteFileA(candidate_path.to_cstr());
 	DeleteFileA(diff_path.to_cstr());
 	DeleteFileA(TESTS_RENDER_SCREENSHOT);
 
@@ -222,7 +221,7 @@ TestsRenderLevelWith(char *name, char *level_name, char *extra_arguments)
 	if(!PlatformFileExists(golden_path.to_cstr()))
 	{
 		REQUIRE(TestsSavePNG(candidate_path.to_cstr(), &actual));
-		FAIL("no golden yet: review " << candidate_path << " and, if it is right, rename it to " << name << ".png");
+		FAIL("no golden yet: review " << candidate_path << " and, if it is right, rename it to " << TestsText(name) << ".png");
 	}
 
 	tests_image_t golden;
@@ -231,10 +230,10 @@ TestsRenderLevelWith(char *name, char *level_name, char *extra_arguments)
 	tests_image_compare_t compare = TestsCompareImages(&golden, &actual);
 	if(!TestsImagesMatch(&compare))
 	{
-		PlatformCreateDirectory(TESTS_RENDER_FAILURES);
-		TestsSavePNG(actual_path.to_cstr(), &actual);
+		CHECK(TestsSavePNG(candidate_path.to_cstr(), &actual));
 		if(compare.b_same_size)
 		{
+			PlatformCreateDirectory(TESTS_RENDER_FAILURES);
 			tests_image_t diff = TestsDiffImage(&golden, &actual);
 			TestsSavePNG(diff_path.to_cstr(), &diff);
 		}
@@ -242,7 +241,7 @@ TestsRenderLevelWith(char *name, char *level_name, char *extra_arguments)
 
 	CHECK_MESSAGE(compare.b_same_size, "size " << actual.width << "x" << actual.height << ", golden " << golden.width << "x" << golden.height);
 	CHECK_MESSAGE(TestsImagesMatch(&compare), compare.different_pixels << " pixels differ (" << compare.different_fraction * 100.0f
-		<< "%, max channel difference " << compare.max_channel_diff << "): see bin/" << actual_path << " and bin/" << diff_path);
+		<< "%, max channel difference " << compare.max_channel_diff << "): review " << candidate_path << " (if it is right, rename it to " << TestsText(name) << ".png) and bin/" << diff_path);
 }
 
 /** Renders tests/data/render/levels/<name>.level and checks it against the golden <name>.png. */

@@ -68,7 +68,8 @@ RendererSetMeshTransform(mesh_component_t *component, transform_t *transform)
 }
 
 global_f void
-RendererSetMesh(mesh_component_t *component, u32 mesh, u32 texture, f32 emissive, transform_t *transform, u32 entity_id)
+RendererSetMesh(mesh_component_t *component, u32 mesh, u32 texture, f32 emissive, f32 wetness, transform_t *transform,
+                u32 entity_id)
 {
 	struct set_mesh_t
 	{
@@ -76,6 +77,7 @@ RendererSetMesh(mesh_component_t *component, u32 mesh, u32 texture, f32 emissive
 		u32 mesh;
 		u32 texture;
 		f32 emissive;
+		f32 wetness;
 		transform_t transform;
 		u32 entity_id;
 	};
@@ -96,6 +98,7 @@ RendererSetMesh(mesh_component_t *component, u32 mesh, u32 texture, f32 emissive
 		proxy->mesh = args->mesh;
 		proxy->texture = args->texture;
 		proxy->emissive = args->emissive;
+		proxy->wetness = args->wetness;
 		proxy->transform = args->transform;
 		proxy->entity_id = args->entity_id;
 	};
@@ -106,6 +109,7 @@ RendererSetMesh(mesh_component_t *component, u32 mesh, u32 texture, f32 emissive
 		args->mesh = mesh;
 		args->texture = texture;
 		args->emissive = emissive;
+		args->wetness = wetness;
 		args->transform = *transform;
 		args->entity_id = entity_id;
 

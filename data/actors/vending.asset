@@ -12,6 +12,7 @@ asset Actor
 		file_name "../data/meshes/city/vending.asset"
 		texture_name "../data/textures/city/vending.asset"
 		emissive 1.3
+		wetness 0
 	}
 	component Light
 	{
