@@ -167,6 +167,12 @@ CameraComputeViewProjection(camera_t *camera, f32 aspect, mat4_t *out)
 global_f void
 CameraControlUpdate(camera_t *camera, f32 dt)
 {
+	CameraControlUpdateWithMouse(camera, dt, true);
+}
+
+global_f void
+CameraControlUpdateWithMouse(camera_t *camera, f32 dt, b32 b_allow_mouse)
+{
 	f32 right = 0.0f;
 	f32 forward = 0.0f;
 	
@@ -199,19 +205,22 @@ CameraControlUpdate(camera_t *camera, f32 dt)
 		CameraZoom(camera, 1.0f / (1.0f + CAMERA_ZOOM_SPEED * dt));
 	}
 
-	f32 wheel = InputMouseWheel();
-	if(wheel != 0.0f)
+	if(b_allow_mouse)
 	{
-		// Wheel away from the user = closer. Clamped so a fast flick does not flip or jump the zoom.
-		f32 factor = 1.0f - CAMERA_WHEEL_ZOOM * wheel;
-		if(factor < 0.5f)
+		f32 wheel = InputMouseWheel();
+		if(wheel != 0.0f)
 		{
-			factor = 0.5f;
+			// Wheel away from the user = closer. Clamped so a fast flick does not flip or jump the zoom.
+			f32 factor = 1.0f - CAMERA_WHEEL_ZOOM * wheel;
+			if(factor < 0.5f)
+			{
+				factor = 0.5f;
+			}
+			if(factor > 1.5f)
+			{
+				factor = 1.5f;
+			}
+			CameraZoom(camera, factor);
 		}
-		if(factor > 1.5f)
-		{
-			factor = 1.5f;
-		}
-		CameraZoom(camera, factor);
 	}
 }

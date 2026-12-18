@@ -85,6 +85,11 @@ CameraZoom(camera_t *camera, f32 factor);
 global_f void
 CameraControlUpdate(camera_t *camera, f32 dt);
 
+/** Same keyboard controls as CameraControlUpdate, with mouse-wheel zoom optionally disabled when the UI owns the
+ * pointer. */
+global_f void
+CameraControlUpdateWithMouse(camera_t *camera, f32 dt, b32 b_allow_mouse);
+
 /** World -> clip space matrix (projection * view) for a screen with this aspect (width / height). */
 global_f void
 CameraComputeViewProjection(camera_t *camera, f32 aspect, mat4_t *out);

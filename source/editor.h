@@ -7,8 +7,9 @@
  *     only; with Ctrl held the position snaps to EDITOR_SNAP;
  *   - Ctrl+S: the engine saves the level to its file (EngineSaveLevel: refused if it did not load cleanly). Moving
  *     something marks unsaved changes: Esc then asks twice before quitting;
- *   - P: Play (the game runs on the level, no gizmo or outline) / Stop (the actors' transforms and the camera go back
- *     to how they were when Play was pressed; the selection stays);
+ *   - The Inspector panel edits the selected actor's reflected transform, shows component properties read-only, and
+ *     has Play / Stop buttons. P does the same: Play runs the level with no gizmo or outline; Stop restores actor
+ *     transforms and camera to how they were when Play was pressed, keeping the selection;
  *   - camera: WASD / arrows pan, Q / E and the mouse wheel zoom.
  *
  * What is under the mouse comes from the renderer's ID buffer (picking, see renderer.md): the editor asks for the
@@ -66,6 +67,9 @@ struct gizmo_axis_desc_t
 #define EDITOR_GIZMO_LENGTH           0.12f // fraction of the screen height: the gizmo looks the same at every zoom
 #define EDITOR_GIZMO_THICKNESS_PIXELS 4.0f
 #define EDITOR_SNAP                   0.5f  // world units, with Ctrl while dragging
+#define EDITOR_UI_PANEL_WIDTH         320.0f
+#define EDITOR_UI_MARGIN              8.0f
+#define EDITOR_UI_VALUE_PER_PIXEL     0.01f
 
 /* One editor frame: what it reads (in) and what it decides (out). */
 struct editor_frame_t
@@ -81,6 +85,8 @@ struct editor_frame_t
 	u32 picked_frame;      // ... in the request of this frame
 	debug_draw_list_t *debug_draw;
 	f32 dt;
+	b32 b_ui_wants_mouse;  // the UI owns the pointer; no world picking or mouse camera control
+	b32 b_play_stop_clicked; // the Inspector's Play / Stop button, this frame (EditorUpdate toggles, as with P)
 
 	// Out.
 	b32 b_run_game;        // Play: the game's update runs this frame (the editor did nothing else)
@@ -112,6 +118,8 @@ struct editor_ui_resources_t
 struct editor_t
 {
 	b32 b_dirty;               // something moved since the last save
+	ui_state_t ui;
+	b32 b_ui_ready;
 
 	// Play / Stop.
 	b32 b_playing;
@@ -141,6 +149,11 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame);
  * parallel to the axis (an axis pointing at the camera cannot be dragged along). */
 global_f b32
 EditorAxisParameterUnderRay(ray_t ray, vec3_t origin, vec3_t axis, f32 *out_parameter);
+
+/** Builds this frame's editor UI and writes what it decided into the frame (b_ui_wants_mouse, b_play_stop_clicked).
+ * Before EditorUpdate, which applies it. */
+global_f void
+EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, font_t *font, font_t *mono_font);
 
 
 #else

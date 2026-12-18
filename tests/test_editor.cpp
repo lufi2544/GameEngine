@@ -9,6 +9,27 @@ TEST_SUITE_BEGIN("editor");
 #define TESTS_EDITOR_WIDTH  1280
 #define TESTS_EDITOR_HEIGHT 720
 
+// The editor's Inspector in a test: the UI and its draw list. Given to the fixture (editor_ui), every Update builds
+// the UI before EditorUpdate, as EditorRunFrame does.
+struct tests_editor_ui_t
+{
+	tests_ui_t resources;
+	ui_draw_list_t draw;
+
+	tests_editor_ui_t(editor_t *editor)
+	{
+		editor->ui = resources.ui;
+		editor->b_ui_ready = true;
+		UIDrawClear(&draw);
+	}
+
+	void Build(editor_t *editor, editor_frame_t *frame)
+	{
+		UIDrawClear(&draw);
+		EditorBuildUI(editor, frame, &draw, &resources.font, &resources.font);
+	}
+};
+
 struct tests_editor_fixture_t
 {
 	arena_t actors_sandbox_before; // ActorManagerInit takes memory from the actors sandbox: given back at the end
@@ -27,6 +48,8 @@ struct tests_editor_fixture_t
 	u32 answer_id;
 	u32 answer_frame;
 
+	tests_editor_ui_t *editor_ui; // 0: no UI, as before the Inspector
+
 	tests_editor_fixture_t()
 	{
 		TestsInitEngineMemory();
@@ -43,6 +66,7 @@ struct tests_editor_fixture_t
 		b_answer = false;
 		answer_id = 0;
 		answer_frame = 0;
+		editor_ui = 0;
 
 		InputReleaseAll();
 		InputBeginFrame();
@@ -95,6 +119,10 @@ struct tests_editor_fixture_t
 		frame.picked_frame = answer_frame;
 		frame.debug_draw = &debug_draw;
 		frame.dt = 1.0f / 120.0f;
+		if(editor_ui)
+		{
+			editor_ui->Build(&editor, &frame);
+		}
 		EditorUpdate(&editor, &frame);
 	}
 
@@ -133,6 +161,83 @@ struct tests_editor_fixture_t
 		Update();
 	}
 };
+
+static ui_box_t*
+TestsEditorFindUIBox(ui_state_t *ui, char *text, b32 b_clickable)
+{
+	for(u32 idx = 0;
+		idx < UI_MAX_BOXES;
+		++idx)
+	{
+		ui_box_t *box = &ui->boxes[idx];
+		if(!box->b_in_use || (box->text_length != cstr_size(text)))
+		{
+			continue;
+		}
+		if(b_clickable && !(box->flags & UIBoxFlag_Clickable))
+		{
+			continue;
+		}
+		if(std::string(box->text, box->text_length) == text)
+		{
+			return box;
+		}
+	}
+	return 0;
+}
+
+static ui_box_t*
+TestsEditorFindUIKey(ui_state_t *ui, u64 key)
+{
+	for(u32 idx = 0;
+		idx < UI_MAX_BOXES;
+		++idx)
+	{
+		if(ui->boxes[idx].b_in_use && (ui->boxes[idx].key == key))
+		{
+			return &ui->boxes[idx];
+		}
+	}
+	return 0;
+}
+
+
+// The Inspector's drag field of a transform member of this actor (Inspector / actor_<id> / vector / field).
+static ui_box_t*
+TestsEditorTransformField(ui_state_t *ui, actor_t *actor, char *vector, char *field)
+{
+	u64 root_key = UIKeyFromString(0, "###ui_root");
+	u64 inspector_key = UIKeyFromString(root_key, "Inspector");
+	std::string actor_key_text = "###actor_" + std::to_string(actor->id);
+	u64 actor_key = UIKeyFromString(inspector_key, (char*)actor_key_text.c_str());
+	u64 vector_key = UIKeyFromString(actor_key, vector);
+	return TestsEditorFindUIKey(ui, UIKeyFromString(vector_key, field));
+}
+
+// Boxes of this frame's tree showing `text` (keyed or not: keyless boxes are only in the tree), and how many have a key.
+static void
+TestsEditorCountTreeText(ui_box_t *box, char *text, u32 *count, u32 *keyed)
+{
+	for(ui_box_t *child = box->first;
+		child;
+		child = child->next)
+	{
+		if(std::string(child->text, child->text_length) == text)
+		{
+			++*count;
+			if(child->key != 0)
+			{
+				++*keyed;
+			}
+		}
+		TestsEditorCountTreeText(child, text, count, keyed);
+	}
+}
+
+static void
+TestsEditorNoAttach(actor_t *actor, void *component)
+{
+}
 
 /////////////
 /// Math
@@ -472,6 +577,173 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "minimized window (0 x 0): no picking,
 	CHECK_FALSE(frame.b_pick_request);
 	CHECK_EQ(debug_draw.vertex_count, 0);
 	CHECK(editor.selected == first);
+}
+
+/////////////
+/// UI inspector
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "the inspector edits reflected transform values and owns the mouse")
+{
+	SelectFirst();
+	tests_editor_ui_t ui(&editor);
+	editor_ui = &ui;
+	Step(); // first layout
+
+	ui_box_t *x_field = TestsEditorTransformField(&editor.ui, first, "position", "x");
+	REQUIRE(x_field);
+	REQUIRE(x_field->rect.x1 > x_field->rect.x0);
+	s32 field_x = (s32)(x_field->rect.x0 + 20);
+	s32 field_y = (s32)(x_field->rect.y0 + 5);
+
+	BeginFrame();
+	SetMousePosition(field_x, field_y);
+	SetMouseButtonState(MouseButton_Left, true);
+	Update();
+	CHECK(frame.b_ui_wants_mouse);
+	CHECK_FALSE(frame.b_pick_request);
+
+	BeginFrame();
+	SetMousePosition(field_x + 100, field_y);
+	Update();
+	CHECK(editor.b_dirty);
+	CHECK(first->transform.position.x > 0.9f);
+	CHECK(frame.b_ui_wants_mouse);
+	static level_desc_t captured;
+	CHECK(LevelCapture(&actors, &camera, &captured));
+	CHECK(captured.actors[0].transform.position.x > 0.9f);
+
+	// The wheel over the panel is the UI's: no zoom.
+	BeginFrame();
+	AddMouseWheel(1.0f);
+	f32 view_height = camera.view_height;
+	Update();
+	CHECK_EQ(camera.view_height, view_height);
+	CHECK_FALSE(frame.b_pick_request);
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "Tab while dragging an inspector value lets it go, the next actor stays put")
+{
+	SelectFirst();
+	tests_editor_ui_t ui(&editor);
+	editor_ui = &ui;
+	Step();
+	ui_box_t *x_field = TestsEditorTransformField(&editor.ui, first, "position", "x");
+	REQUIRE(x_field);
+	s32 field_x = (s32)(x_field->rect.x0 + 20);
+	s32 field_y = (s32)(x_field->rect.y0 + 5);
+
+	BeginFrame();
+	SetMousePosition(field_x, field_y);
+	SetMouseButtonState(MouseButton_Left, true);
+	Update();
+	BeginFrame();
+	SetMousePosition(field_x + 100, field_y);
+	Update();
+	REQUIRE(first->transform.position.x > 0.9f);
+	vec3_t first_position = first->transform.position;
+
+	// Tab with the button still down, then keep dragging.
+	BeginFrame();
+	SetKeyState(InputKey_Tab, true);
+	Update();
+	REQUIRE(editor.selected == second);
+	BeginFrame();
+	SetKeyState(InputKey_Tab, false);
+	SetMousePosition(field_x + 200, field_y);
+	Update();
+	BeginFrame();
+	SetMousePosition(field_x + 250, field_y); // a written value would be 2.5: not second's own x (3)
+	Update();
+	BeginFrame();
+	SetMouseButtonState(MouseButton_Left, false);
+	Update();
+
+	CHECK_VEC3(second->transform.position, 3.0f, 0.0f, 1.0f);
+	CHECK_VEC3(first->transform.position, first_position.x, first_position.y, first_position.z);
+	CHECK(TestsEditorTransformField(&editor.ui, second, "position", "x") != nullptr);
+	CHECK(TestsEditorTransformField(&editor.ui, first, "position", "x") == nullptr);
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "components are shown without keys: two of the same type do not collide")
+{
+	transform_t transform = TransformIdentity();
+	actor_t *actor = ActorManagerCreateActor(&actors, &transform, 3);
+	REQUIRE(actor != nullptr);
+	for(u32 idx = 0;
+		idx < 2;
+		++idx)
+	{
+		sprite_component_t sprite = {};
+		SpriteComponentInit(&sprite);
+		ActorAttachComponent(actor, &sprite, sizeof(sprite), ComponentType_Sprite, TestsEditorNoAttach);
+	}
+	REQUIRE_EQ(actor->components_num, 2u);
+
+	tests_editor_ui_t ui(&editor);
+	editor_ui = &ui;
+	PressKey(InputKey_Tab); // first
+	PressKey(InputKey_Tab);
+	PressKey(InputKey_Tab);
+	PressKey(InputKey_Tab); // the new actor
+	REQUIRE(editor.selected == actor);
+	Step();
+
+	u32 sprite_names = 0;
+	u32 keyed_names = 0;
+	TestsEditorCountTreeText(editor.ui.root, "Sprite", &sprite_names, &keyed_names);
+	CHECK_EQ(sprite_names, 2u);
+	CHECK_EQ(keyed_names, 0u);
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "the UI Play and Stop buttons use the level snapshot")
+{
+	SelectFirst();
+	tests_editor_ui_t ui(&editor);
+	editor_ui = &ui;
+	Step();
+	ui_box_t *play = TestsEditorFindUIBox(&editor.ui, "Play", true);
+	REQUIRE(play);
+	Click((s32)((play->rect.x0 + play->rect.x1) * 0.5f), (s32)((play->rect.y0 + play->rect.y1) * 0.5f));
+	REQUIRE(editor.b_playing);
+	CHECK(frame.b_run_game);
+
+	transform_t moved = second->transform;
+	moved.position = { 9.0f, 2.0f, -3.0f };
+	ActorSetTransform(second, &moved);
+	Step();
+	ui_box_t *stop = TestsEditorFindUIBox(&editor.ui, "Stop", true);
+	REQUIRE(stop);
+	Click((s32)((stop->rect.x0 + stop->rect.x1) * 0.5f), (s32)((stop->rect.y0 + stop->rect.y1) * 0.5f));
+	CHECK_FALSE(editor.b_playing);
+	CHECK_VEC3(second->transform.position, 3.0f, 0.0f, 1.0f);
+	CHECK(editor.selected == first);
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "the Play button and P in the same frame toggle once")
+{
+	tests_editor_ui_t ui(&editor);
+	editor_ui = &ui;
+	Step();
+	ui_box_t *play = TestsEditorFindUIBox(&editor.ui, "Play", true);
+	REQUIRE(play);
+
+	BeginFrame();
+	SetMousePosition((s32)((play->rect.x0 + play->rect.x1) * 0.5f), (s32)((play->rect.y0 + play->rect.y1) * 0.5f));
+	SetMouseButtonState(MouseButton_Left, true);
+	Update();
+	CHECK_FALSE(editor.b_playing);
+
+	BeginFrame();
+	SetMouseButtonState(MouseButton_Left, false); // the button's click...
+	SetKeyState(InputKey_P, true);                // ... and P, together
+	Update();
+	CHECK(frame.b_play_stop_clicked);
+	CHECK(editor.b_playing);
+
+	BeginFrame();
+	SetKeyState(InputKey_P, false);
+	Update();
+	CHECK(editor.b_playing);
 }
 
 /////////////

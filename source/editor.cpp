@@ -156,6 +156,8 @@ global_f void
 EditorStateInit(editor_t *editor, level_desc_t *snapshot)
 {
 	editor->b_dirty = false;
+	editor->ui = {};
+	editor->b_ui_ready = false;
 	editor->b_playing = false;
 	editor->snapshot = snapshot;
 	editor->selected = 0;
@@ -202,6 +204,248 @@ EditorTogglePlay(editor_t *editor, editor_frame_t *frame)
 	MAYORANA_LOG("Editor: Stop, level restored");
 }
 
+/** Text with no key: reflected member names and values can repeat across components. */
+internal_f void
+EditorDrawText(ui_state_t *ui, char *text, u32 length)
+{
+	ui_box_t *box = UIBuildBox(ui, UIBoxFlag_DrawText, "");
+	UIBoxSetText(ui, box, text, length);
+}
+
+/** An unclickable name/value row. The displayed value is copied into this frame's UI memory. */
+internal_f void
+EditorDrawReadOnlyRow(ui_state_t *ui, char *name, char *value)
+{
+	UIRowBegin(ui, "");
+	EditorDrawText(ui, name, cstr_size(name));
+	u32 length = cstr_size(value);
+	ui_box_t *value_box = UIBuildBox(ui, UIBoxFlag_DrawText, "");
+	UIBoxSetText(ui, value_box, value, length);
+	value_box->text_color = ui->theme.text_weak;
+	UIRowEnd(ui);
+}
+
+/** Read the reflected, serialized properties of a component. Pointer properties are display-only in this first
+ * inspector; string_t is the only pointer property in the current component types. All keyless: nothing here is
+ * clicked or remembered between frames, and two components with the same names can never collide. */
+internal_f void
+EditorDrawReadOnlyProperties(ui_state_t *ui, u32 meta_type, void *data)
+{
+	type_definition *type = SerializerFindType(meta_type);
+	if(!type || !(type->flags & TypeFlag_IsStruct))
+	{
+		return;
+	}
+
+	for(u32 idx = 0;
+		idx < type->member_count;
+		++idx)
+	{
+		member_definition *member = SerializerMember(type, idx);
+		void *value = (u8*)data + member->offset;
+		if((member->flags & MemberFlag_IsPointer) && (member->meta_type == MetaType_string_t))
+		{
+			string_t *string = *(string_t**)value;
+			char *text = (string && string->buffer.data) ? string->to_cstr() : "(none)";
+			EditorDrawReadOnlyRow(ui, member->name, text);
+		}
+		else if(member->meta_type == MetaType_f32)
+		{
+			char text[32];
+			u32 length = UIFormatF32(text, sizeof(text), *(f32*)value, 3);
+			text[length] = 0;
+			EditorDrawReadOnlyRow(ui, member->name, text);
+		}
+		else
+		{
+			type_definition *member_type = SerializerFindType(member->meta_type);
+			if(member_type && (member_type->flags & TypeFlag_IsStruct) && !(member->flags & MemberFlag_IsPointer))
+			{
+				UIColumnBegin(ui, "");
+				EditorDrawText(ui, member->name, cstr_size(member->name));
+				EditorDrawReadOnlyProperties(ui, member->meta_type, value);
+				UIColumnEnd(ui);
+			}
+		}
+	}
+}
+
+/** Recursively exposes reflected f32 fields through UIDragNumber. Other fields remain visible in the read-only
+ * component section below. */
+internal_f b32
+EditorDrawEditableProperties(ui_state_t *ui, u32 meta_type, void *data, font_t *mono_font)
+{
+	type_definition *type = SerializerFindType(meta_type);
+	if(!type || !(type->flags & TypeFlag_IsStruct))
+	{
+		return false;
+	}
+
+	b32 b_changed = false;
+	for(u32 idx = 0;
+		idx < type->member_count;
+		++idx)
+	{
+		member_definition *member = SerializerMember(type, idx);
+		if(member->flags & MemberFlag_IsPointer)
+		{
+			continue;
+		}
+
+		void *value = (u8*)data + member->offset;
+		if(member->meta_type == MetaType_f32)
+		{
+			f32 before = *(f32*)value;
+			UIPushFont(ui, mono_font);
+			UIDragNumber(ui, member->name, (f32*)value, EDITOR_UI_VALUE_PER_PIXEL, EDITOR_SNAP);
+			UIPopFont(ui);
+			if(before != *(f32*)value)
+			{
+				b_changed = true;
+			}
+		}
+		else
+		{
+			type_definition *member_type = SerializerFindType(member->meta_type);
+			if(member_type && (member_type->flags & TypeFlag_IsStruct))
+			{
+				UIColumnBegin(ui, member->name);
+				EditorDrawText(ui, member->name, cstr_size(member->name));
+				if(EditorDrawEditableProperties(ui, member->meta_type, value, mono_font))
+				{
+					b_changed = true;
+				}
+				UIColumnEnd(ui);
+			}
+		}
+	}
+	return b_changed;
+}
+
+/** Builds this frame's editor panel. The UI owns input over its panel, so the world cannot also consume that mouse.
+ * Only decides: what was clicked goes into the frame and EditorUpdate applies it. */
+global_f void
+EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, font_t *font, font_t *mono_font)
+{
+	frame->b_ui_wants_mouse = false;
+	frame->b_play_stop_clicked = false;
+	if(!editor->b_ui_ready || !draw || !font || !mono_font || (frame->window_width == 0) ||
+		(frame->window_height == 0))
+	{
+		return;
+	}
+
+	ui_input_t input = {};
+	s32 mouse_x = 0;
+	s32 mouse_y = 0;
+	InputMousePosition(&mouse_x, &mouse_y);
+	input.mouse_x = (f32)mouse_x;
+	input.mouse_y = (f32)mouse_y;
+	input.b_left_down = IsMouseButtonPressed(MouseButton_Left);
+	input.b_left_pressed = IsMouseButtonJustPressed(MouseButton_Left);
+	input.b_left_released = IsMouseButtonJustReleased(MouseButton_Left);
+	input.b_ctrl = IsKeyPressed(InputKey_Ctrl);
+	input.window_width = (f32)frame->window_width;
+	input.window_height = (f32)frame->window_height;
+
+	ui_state_t *ui = &editor->ui;
+	UIBeginFrame(ui, &input, draw);
+	UIPushFont(ui, font);
+	UIPushTextPadding(ui, 4.0f);
+
+	f32 panel_width = (f32)frame->window_width;
+	if(panel_width > EDITOR_UI_PANEL_WIDTH)
+	{
+		panel_width = EDITOR_UI_PANEL_WIDTH;
+	}
+	f32 panel_x = (f32)frame->window_width - panel_width - EDITOR_UI_MARGIN;
+	if(panel_x < 0.0f)
+	{
+		panel_x = 0.0f;
+	}
+	ui_rect_t panel_rect = { panel_x, EDITOR_UI_MARGIN, panel_x + panel_width, EDITOR_UI_MARGIN };
+	ui_box_t *contents = UIPanelBegin(ui, "Inspector", panel_rect);
+	ui_box_t *panel = contents->parent;
+	if(editor->b_playing)
+	{
+		frame->b_play_stop_clicked = UIButton(ui, "Stop###play_stop").b_clicked;
+	}
+	else
+	{
+		frame->b_play_stop_clicked = UIButton(ui, "Play###play_stop").b_clicked;
+	}
+
+	if(!editor->b_playing)
+	{
+		UISeparator(ui);
+		if(editor->selected)
+		{
+			char actor_id[16];
+			u32 actor_id_length = TextWriteU32(actor_id, sizeof(actor_id) - 1, editor->selected->id);
+			actor_id[actor_id_length] = 0;
+
+			// Everything of the actor hangs from a key with its id: another selection is other boxes, so a value
+			// being dragged is let go instead of being written into the newly selected actor (Tab while dragging).
+			char actor_key[32] = "###actor_";
+			u32 actor_key_prefix = cstr_size(actor_key);
+			u32 actor_key_length = TextWriteU32(actor_key + actor_key_prefix,
+			                                    sizeof(actor_key) - actor_key_prefix - 1, editor->selected->id);
+			actor_key[actor_key_prefix + actor_key_length] = 0;
+			UIColumnBegin(ui, actor_key);
+
+			EditorDrawReadOnlyRow(ui, "Actor", actor_id);
+
+			UISeparator(ui);
+			UILabel(ui, "Transform");
+			transform_t edited_transform = editor->selected->transform;
+			if(EditorDrawEditableProperties(ui, MetaType_transform_t, &edited_transform, mono_font))
+			{
+				ActorSetTransform(editor->selected, &edited_transform);
+				editor->b_dirty = true;
+			}
+
+			UISeparator(ui);
+			UILabel(ui, "Components");
+			b32 b_has_component = false;
+			for(u32 idx = 0;
+				idx < editor->selected->components_num;
+				++idx)
+			{
+				component_memory_t *component = &editor->selected->components[idx];
+				component_type_desc_t *component_type = ComponentFindType(component->type);
+				if(!component_type || (component_type->meta_type == MetaType_none))
+				{
+					continue;
+				}
+
+				b_has_component = true;
+				EditorDrawText(ui, component_type->name, cstr_size(component_type->name));
+				EditorDrawReadOnlyProperties(ui, component_type->meta_type, component->component);
+			}
+			if(!b_has_component)
+			{
+				UILabel(ui, "No components");
+			}
+			UIColumnEnd(ui);
+		}
+		else
+		{
+			UILabel(ui, "Select an actor to inspect it.");
+		}
+	}
+
+	UIPanelEnd(ui);
+	UIPopTextPadding(ui);
+	UIPopFont(ui);
+	UIEndFrame(ui);
+
+	// UIWantsMouse uses the previous layout for hit testing. The panel is stationary, so include its new rect too;
+	// on the first frame this prevents a click through the panel while its first layout is being built.
+	b32 b_over_current_panel = (input.mouse_x >= panel->rect.x0) && (input.mouse_x < panel->rect.x1) &&
+		(input.mouse_y >= panel->rect.y0) && (input.mouse_y < panel->rect.y1);
+	frame->b_ui_wants_mouse = UIWantsMouse(ui) || b_over_current_panel;
+}
+
 /** Camera: the same controls as the game. Not while Ctrl is held: Ctrl+S must not pan down. */
 internal_f void
 EditorUpdateCamera(editor_frame_t *frame)
@@ -210,7 +454,7 @@ EditorUpdateCamera(editor_frame_t *frame)
 	{
 		return;
 	}
-	CameraControlUpdate(frame->camera, frame->dt);
+	CameraControlUpdateWithMouse(frame->camera, frame->dt, !frame->b_ui_wants_mouse);
 }
 
 /** Dragging: the actor follows the point of the axis under the mouse, from where the drag started. */
@@ -282,7 +526,8 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 	frame->pick_y = 0;
 	frame->selected_entity_id = ENTITY_ID_NONE;
 
-	if(IsKeyJustPressed(InputKey_P))
+	// The key and the button do the same; both in one frame toggle once.
+	if(IsKeyJustPressed(InputKey_P) || frame->b_play_stop_clicked)
 	{
 		EditorTogglePlay(editor, frame);
 	}
@@ -301,7 +546,7 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 	InputMousePosition(&mouse_x, &mouse_y);
 
 	// What is under the mouse, every frame: hover of the gizmo now, and the answer for a click later.
-	if(b_has_window)
+	if(b_has_window && !frame->b_ui_wants_mouse)
 	{
 		frame->b_pick_request = true;
 		frame->pick_x = mouse_x;
@@ -310,7 +555,8 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 
 	if(frame->b_pick_answer)
 	{
-		editor->hot_axis = EditorGizmoAxisFromPickId(frame->picked_id);
+		editor->hot_axis = frame->b_ui_wants_mouse ? GizmoAxis_None :
+			EditorGizmoAxisFromPickId(frame->picked_id);
 
 		// The click's own answer: select what was under the mouse when it was clicked.
 		if(editor->pending_click_frame && (frame->picked_frame >= editor->pending_click_frame))
@@ -333,7 +579,7 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 	{
 		EditorUpdateDrag(editor, frame, mouse_ray);
 	}
-	else if(IsMouseButtonJustPressed(MouseButton_Left) && b_has_window)
+	else if(IsMouseButtonJustPressed(MouseButton_Left) && b_has_window && !frame->b_ui_wants_mouse)
 	{
 		// On an arrow of the gizmo (the one lit up): start dragging it. Anywhere else: select on the pick answer.
 		f32 parameter = 0.0f;
@@ -389,6 +635,7 @@ global_f EDITOR_INIT(EditorInit)
 			         desc->pixel_size);
 		}
 		UIAtlasUpload(&g_editor_ui.atlas);
+		g_editor.b_ui_ready = UIInit(&g_editor.ui, ui_memory);
 	}
 }
 
@@ -405,6 +652,8 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 	frame.debug_draw = EngineDebugDraw(engine);
 	frame.dt = dt;
 
+	EditorBuildUI(editor, &frame, EngineUIDraw(engine), &g_editor_ui.fonts[EditorFont_UI],
+	              &g_editor_ui.fonts[EditorFont_Mono]);
 	EditorUpdate(editor, &frame);
 
 	if(frame.b_run_game)
