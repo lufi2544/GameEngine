@@ -519,6 +519,7 @@ CreateMeshFromFile(engine_shared_data_t *engine_data, arena_t *memory, char *_fi
 	}
 	if (buffer.size > 0)
 	{
+		TRACE_BANDWIDTH(ImportMesh, buffer.size);
 		LOG(LogMesh, Log, "Importing %s", _file_name);
 		mesh_importer_t importer;
 		importer.source = buffer;

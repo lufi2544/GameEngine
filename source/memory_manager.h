@@ -15,6 +15,7 @@ enum enum_memory_sandbox
 	enum_memory_sandbox_editor,
 	enum_memory_sandbox_ui,
 	enum_memory_sandbox_game,
+	enum_memory_sandbox_trace,
 	
 	enum_memory_sandbox_num
 };
@@ -47,6 +48,8 @@ static const memory_sandbox_desc_t k_memory_sandboxes[] =
 	{ enum_memory_sandbox_ui,           Megabyte(8)  },
 	// game.dll's only memory (game_memory_t: GAME_TRANSIENT_SIZE transient, the rest permanent).
 	{ enum_memory_sandbox_game,         Megabyte(64) },
+	// Telemetry: the calls of each thread while it records (trace.h); in the tool, the file it shows (telemetry.h).
+	{ enum_memory_sandbox_trace,        Megabyte(64) },
 };
 static_assert((ArrayCount(k_memory_sandboxes)) == enum_memory_sandbox_num, "Every sandbox needs an entry in k_memory_sandboxes");
 

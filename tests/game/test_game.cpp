@@ -13,6 +13,7 @@
 #include "math_lib.h"
 #include "input_keys.h"
 #include "log_categories.h"
+#include "trace_scope.h"
 #include "engine_api.h"
 #include "game_api.h"
 
@@ -60,6 +61,7 @@ GAME_EXPORT GAME_INIT(GameInit)
 #ifndef TEST_GAME_INCOMPLETE
 GAME_EXPORT GAME_UPDATE(GameUpdate)
 {
+	GAME_TRACE(api, TestGameUpdate);
 	++TestGameState(memory)->updates;
 }
 #endif

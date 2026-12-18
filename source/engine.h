@@ -50,6 +50,8 @@ enum enum_engine_exit_code
 	EngineExitCode_DumpFailed = 2,      // --dump could not be written
 	EngineExitCode_BadCommandLine = 3,  // unknown or malformed argument: the game does not start
 	EngineExitCode_GameLoadFailed = 4,  // the game (--game, game.dll) could not be loaded: nothing runs
+	EngineExitCode_TraceFailed = 5,     // --trace could not be written
+	EngineExitCode_ToolFailed = 6,      // --tool could not start (no GPU, no UI)
 };
 
 /* Another level in place of the one on screen (EngineRequestLevel, EngineNewLevel, EngineRestoreLevel), in steps, each at
@@ -90,6 +92,17 @@ struct game_build_t
 	u32 finished_count;          // builds that finished: whoever waits for one sees this change
 };
 
+/* Recording telemetry (trace.h): F9, or --trace <path> for the whole run. Engine thread only. */
+struct engine_trace_t
+{
+	char path[TRACE_PATH_MAX];       // where this recording goes, "" = the next free name in TRACE_FOLDER
+	char saved_path[TRACE_PATH_MAX]; // where the last one went
+	u32 started_count;               // whoever tells the user sees these change
+	u32 saved_count;
+	u32 failed_count;                // could not be saved, or not even started
+	b32 b_was_full;                  // the last one stopped by itself: no more room
+};
+
 struct engine_t
 {
 	window_t main_window;
@@ -101,6 +114,7 @@ struct engine_t
 	managers_t managers;
 
 	engine_screenshot_t screenshot;
+	engine_trace_t trace;
 	s32 exit_code; // enum_engine_exit_code, returned by EngineRun
 	
 	b32 b_debug_grid; // engine thread only, copied into every frame_data_t
@@ -196,6 +210,15 @@ EngineGameStop(engine_t *engine);
  * GAME_BUILD_OUTPUT_PATH and, when it ends, the log. */
 global_f b32
 EngineBuildGame(engine_t *engine);
+
+/** Engine thread: starts recording telemetry, to path (0 = the next free name in TRACE_FOLDER). */
+global_f b32
+EngineStartTrace(engine_t *engine, char *path);
+
+/** Engine thread: stops recording and saves it: engine->trace.saved_path. False if nobody was recording, or it could
+ * not be saved. */
+global_f b32
+EngineStopTrace(engine_t *engine);
 
 /** Engine thread: frame_data_t::frame_number of the frame being built (1 for the first one). */
 global_f u32

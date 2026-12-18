@@ -104,6 +104,42 @@ PlatformNow()
 }
 
 
+#include <intrin.h> // the compiler's: __rdtsc
+
+global_f u64
+PlatformCPUTimer()
+{
+	return __rdtsc();
+}
+
+global_f u64
+PlatformOSTimer()
+{
+	LARGE_INTEGER ticks;
+	QueryPerformanceCounter(&ticks);
+	return (u64)ticks.QuadPart;
+}
+
+global_f u64
+PlatformOSTimerFrequency()
+{
+	LARGE_INTEGER frequency;
+	QueryPerformanceFrequency(&frequency);
+	return (u64)frequency.QuadPart;
+}
+
+global_f u32
+PlatformThreadId()
+{
+	return (u32)GetCurrentThreadId();
+}
+
+global_f u32
+PlatformCurrent()
+{
+	return Platform_Windows;
+}
+
 global_f void
 PlatformSleep(f64 sleep_for_ms)
 {
@@ -327,6 +363,13 @@ PlatformLibraryUnload(platform_library_t *library)
 	}
 }
 
+global_f b32
+PlatformExecutablePath(char *out_path, u32 capacity)
+{
+	DWORD length = GetModuleFileNameA(0, out_path, capacity);
+	return (length > 0) && (length < capacity); // cut: exactly capacity
+}
+
 global_f u32
 PlatformProcessId()
 {
@@ -417,14 +460,15 @@ PlatformAppendFileOpen(char *path, platform_append_file_t *out)
 	return out->handle != 0;
 }
 
-global_f void
+global_f b32
 PlatformAppendFileWrite(platform_append_file_t *file, void *data, u32 size)
 {
-	if(file->handle)
+	if(!file->handle)
 	{
-		DWORD written = 0;
-		WriteFile(file->handle, data, size, &written, 0);
+		return false;
 	}
+	DWORD written = 0;
+	return WriteFile(file->handle, data, size, &written, 0) && (written == size);
 }
 
 global_f void
@@ -784,6 +828,19 @@ global_f void
 PlatformMemoryBarrier()
 {
 	MemoryBarrier();
+}
+
+// On x64 a normal write and a normal read already are release and acquire for the CPU; volatile says it to MSVC.
+global_f void
+PlatformStoreRelease(volatile u32 *target, u32 value)
+{
+	*target = value;
+}
+
+global_f u32
+PlatformLoadAcquire(volatile u32 *value)
+{
+	return *value;
 }
 
 // NOTE: LONG and s32 are both 32 bit on Windows, the Interlocked* functions are full barriers.

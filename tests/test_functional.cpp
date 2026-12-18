@@ -122,6 +122,53 @@ TEST_CASE("the log goes to its file, from the first lines to the last")
 	CHECK(TestsContains((char*)file.data, "[LogMesh] Importing"));
 }
 
+TEST_CASE("--trace records the whole run: the frames of both threads, the engine's functions and the game's")
+{
+	char *path = (char*)"engine_tests_functional.trace";
+	DeleteFileA(path);
+	REQUIRE_EQ(TestsRunEngine("--frames 20 --game test_game_a.dll --trace engine_tests_functional.trace"), EngineExitCode_Ok);
+	static trace_file_t file;
+	char *reason = 0;
+	b32 b_read = TraceFileRead(TestsTraceArena(), path, &file, &reason);
+	DeleteFileA(path);
+	REQUIRE_MESSAGE(b_read, reason);
+	REQUIRE_EQ(file.header->thread_count, 2u);
+	CHECK(TestsText(file.threads[0].name) == TRACE_THREAD_ENGINE);
+	CHECK(TestsText(file.threads[1].name) == TRACE_THREAD_RENDER);
+
+	for(u32 thread = 0; thread < 2; ++thread)
+	{
+		u32 frames = 0;
+		u32 updates = 0;
+		u32 meshes = 0;
+		for(u32 idx = 0; idx < file.threads[thread].event_count; ++idx)
+		{
+			trace_event_t *event = &file.events[thread][idx];
+			if(event->kind == TraceKind_Frame)
+			{
+				++frames;
+				CHECK_EQ(event->value, frames); // 1, 2, 3... in both
+			}
+			updates += cstr_compare(file.names[event->name], (char*)"TestGameUpdate") ? 1 : 0;
+			meshes += cstr_compare(file.names[event->name], (char*)"RenderMeshes") ? 1 : 0;
+		}
+		CHECK(frames >= 19);
+		CHECK_EQ(updates, (thread == 0) ? 20u : 0u);
+		CHECK_EQ(meshes, (thread == 1) ? frames : 0u);
+	}
+}
+
+TEST_CASE("--trace to a place that does not exist is an exit code of its own")
+{
+	CHECK_EQ(TestsRunEngine("--frames 3 --trace engine_tests_no_such_folder/a.trace"), EngineExitCode_TraceFailed);
+}
+
+TEST_CASE("a tool that does not exist is a wrong command line; the game has none")
+{
+	CHECK_EQ(TestsRunEngine("--tool no_such_tool", "editor.exe"), EngineExitCode_BadCommandLine);
+	CHECK_EQ(TestsRunEngine("--tool telemetry", "engine.exe"), EngineExitCode_BadCommandLine);
+}
+
 TEST_CASE("the default level starts and is still all there when the game quits")
 {
 	DeleteFileA(TESTS_FUNCTIONAL_DUMP);

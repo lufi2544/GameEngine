@@ -14,19 +14,21 @@ TEST_SUITE_BEGIN("editor");
 struct tests_editor_ui_t
 {
 	tests_ui_t resources;
-	ui_draw_list_t draw;
+	ui_draw_list_t *draw; // big: not on the stack
 
 	tests_editor_ui_t(editor_t *editor)
 	{
 		editor->ui = resources.ui;
 		editor->b_ui_ready = true;
-		UIDrawClear(&draw);
+		static ui_draw_list_t static_draw;
+		draw = &static_draw;
+		UIDrawClear(draw);
 	}
 
 	void Build(editor_t *editor, editor_frame_t *frame)
 	{
-		UIDrawClear(&draw);
-		EditorBuildUI(editor, frame, &draw, &resources.font, &resources.font);
+		UIDrawClear(draw);
+		EditorBuildUI(editor, frame, draw, &resources.font, &resources.font);
 	}
 };
 
@@ -1838,6 +1840,29 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Log panel: F1, the newest lines, scro
 	CHECK_FALSE(editor.b_log_open);
 }
 
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "Tools: its list has Telemetry, and a click on it asks for the window once")
+{
+	tests_editor_ui_t ui(&editor);
+	editor_ui = &ui;
+	Step();
+	CHECK(TestsEditorFindUIBox(&editor.ui, "Telemetry", true) == nullptr);
+	ui_box_t *tools = TestsEditorFindUIBox(&editor.ui, "Tools", true);
+	REQUIRE(tools);
+	CHECK(tools->visible_rect.x1 == tools->rect.x1); // it fits in the panel
+	Click((s32)tools->rect.x0 + 5, (s32)tools->rect.y0 + 5);
+	CHECK_EQ(frame.open_tool, (u32)EditorTool_None);
+	Step();
+	ui_box_t *item = TestsEditorFindUIBox(&editor.ui, "Telemetry", true);
+	REQUIRE(item);
+	CHECK(item->visible_rect.x1 - item->visible_rect.x0 >= FontTextWidth(&ui.resources.font, "Telemetry", 9)); // whole
+	Click((s32)item->rect.x0 + 5, (s32)item->rect.y0 + 5);
+	CHECK_EQ(frame.open_tool, (u32)EditorTool_Telemetry);
+	CHECK(editor.selected == nullptr);
+	Step();
+	CHECK_EQ(frame.open_tool, (u32)EditorTool_None);
+	CHECK(TestsEditorFindUIBox(&editor.ui, "Telemetry", true) == nullptr); // closed
+}
+
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "Build game: F10 and the button ask for it, also in Play; not while one is running")
 {
 	tests_editor_ui_t ui(&editor);
@@ -3084,11 +3109,11 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "notices: drawn for a while, errors lo
 	editor_ui = &ui;
 	Step();
 	Step();
-	u32 without = ui.draw.vertex_count;
+	u32 without = ui.draw->vertex_count;
 
 	EditorNotify(&editor, LogVerbosity_Log, "Saved %s", "a.level");
 	Step();
-	CHECK(ui.draw.vertex_count > without);
+	CHECK(ui.draw->vertex_count > without);
 
 	// On it (the bottom, in the middle of what the panels leave): the click is the world's.
 	BeginFrame();
@@ -3107,7 +3132,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "notices: drawn for a while, errors lo
 		Step();
 	}
 	CHECK(editor.notice.seconds_left <= 0.0f);
-	CHECK_EQ(ui.draw.vertex_count, without);
+	CHECK_EQ(ui.draw->vertex_count, without);
 
 	EditorNotify(&editor, LogVerbosity_Error, "NOT saved: the file could not be written");
 	for(u32 idx = 0;
@@ -3116,13 +3141,13 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "notices: drawn for a while, errors lo
 	{
 		Step();
 	}
-	CHECK(ui.draw.vertex_count > without);
+	CHECK(ui.draw->vertex_count > without);
 
 	// Longer than the window: still drawn, from its start.
 	EditorNotify(&editor, LogVerbosity_Warning, "%s", TestsRepeat('w', 400).to_cstr());
 	CHECK_EQ(cstr_size(editor.notice.text), (u32)(EDITOR_NOTICE_MAX - 1));
 	Step();
-	CHECK(ui.draw.vertex_count > without);
+	CHECK(ui.draw->vertex_count > without);
 }
 
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "quitting without saving: the second Esc only counts while its notice is on screen")

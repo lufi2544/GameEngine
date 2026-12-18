@@ -739,5 +739,6 @@ ImageReadPNG(arena_t *arena, char *path, image_t *out)
 	{
 		return "the file could not be read";
 	}
+	TRACE_BANDWIDTH(ImageDecodePNG, file.size);
 	return ImageDecodePNG(arena, file.data, file.size, out);
 }

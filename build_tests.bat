@@ -25,7 +25,7 @@ if "%MODE%"=="" set MODE=debug
 set CFLAGS=/std:c++17 /Zi /FC /Oi /W4 /nologo
 set CFLAGS=%CFLAGS% /wd4100 /wd4189 /wd4201 /wd4505 /wd4996
 :: doctest uses C++ exceptions.
-set CFLAGS=%CFLAGS% /EHsc
+set CFLAGS=%CFLAGS% /EHsc /bigobj
 
 if "%MODE%"=="release" (
 	set CFLAGS=%CFLAGS% /O2 /DBUILD_RELEASE=1

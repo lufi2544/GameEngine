@@ -107,6 +107,7 @@ struct gizmo_axis_desc_t
 #define EDITOR_SCALE_MIN              0.01f // 0 cannot be inverted, negative turns the faces inside out (culling)
 #define EDITOR_LIGHT_MARKER_PIXELS    11.0f // centre to corner of the diamond that shows where a light is
 #define EDITOR_LIGHT_RING_PIXELS      1.5f  // thickness of the selected light's radius
+#define EDITOR_UI_TOOLS_WIDTH         140.0f // the Tools list
 #define EDITOR_UI_PANEL_WIDTH         320.0f
 #define EDITOR_UI_LIST_MAX_SHARE 0.4f // the Actors panel: at most this much of the window's height (then it scrolls)
 #define EDITOR_UI_LIST_WIDTH          240.0f // the Actors panel, on the left
@@ -149,6 +150,7 @@ struct editor_frame_t
 	string_t *asset_clicked;  // the Assets panel: this asset's row was clicked (select it)
 	string_t *asset_dragged;  // the Assets panel: this actor type's row is being dragged (place one in the level)
 	b32 b_log_clicked;        // the Log button, as F1
+	u32 open_tool;            // picked in the Tools list (enum_editor_tool), None = nothing
 	b32 b_game_reloaded;      // the game has new code (it is stopped): Play ends here, and the level goes back
 	b32 b_game_building;      // game.dll is being built (EngineBuildGame): the Build button waits
 	b32 b_build_game_clicked; // the Build game button, as F10
@@ -363,6 +365,11 @@ struct editor_t
 	editor_notice_t notice;
 	u32 game_builds_seen;      // game_build_t::finished_count already told on screen
 	u32 game_failed_seen;      // game_loader_t::failed_count, the same
+	u32 trace_started_seen;    // engine_trace_t's counts, the same
+	u32 trace_saved_seen;
+	u32 trace_failed_seen;
+
+	platform_process_t *tool_processes[EditorTool_Num]; // the windows of the tools this editor opened
 	b32 b_quit_warned;         // the engine waits for the second Esc and the notice saying so was shown
 
 	// Editing an actor type.

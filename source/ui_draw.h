@@ -15,7 +15,7 @@
  * The list lives in frame_data_t: the engine thread writes it, the render thread draws it a frame later (like the
  * debug shapes). Full -> log once and the rest of the frame is dropped, never an overflow. */
 
-#define UI_DRAW_MAX_VERTICES 24576 // 4096 quads (6 vertices each) per frame
+#define UI_DRAW_MAX_VERTICES 49152 // 8192 quads (6 vertices each) per frame
 #define UI_DRAW_MAX_BATCHES  512   // clip rectangle changes per frame
 
 /* Colour as the bytes R, G, B, A in memory, sRGB values (what a screenshot or a colour picker shows): the shader

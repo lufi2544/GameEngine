@@ -11,6 +11,8 @@
 #include "math_lib.h"
 #include "text.h"
 #include "log.h"
+#include "trace.h"
+#include "trace_file.h"
 #include "command_line.h"
 #include "serializer.h"
 #include "serializer_disk.h"
@@ -23,7 +25,9 @@
 #include "ui_widgets.h"
 
 #include "application_components.h"
+#include "editor_tool.h"
 #include "editor.h"
+#include "telemetry.h"
 
 /// REFLECTION
 // Runtime side of the reflection system (type_definition, member_definition...), shared with the tool.

@@ -27,9 +27,13 @@ int main(int arg_num, char** args)
 		return EngineExitCode_BadCommandLine;
 	}
 	LogOpenFile(CommandLineGet("log"));
-	u32 run_error = EngineRun(g_engine);
-	
-	return run_error;
+#if WITH_EDITOR
+	if(CommandLineHas("tool"))
+	{
+		return EditorAsToolRun(g_engine);
+	}
+#endif
+	return EngineRun(g_engine);
 }
 
 #include "win32_crt.cpp"

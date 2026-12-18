@@ -4,6 +4,8 @@
 
 #include "text.cpp"
 #include "log.cpp"
+#include "trace.cpp"
+#include "trace_file.cpp"
 #include "core.cpp"
 #include "command_line.cpp"
 #include "serializer.cpp"
@@ -35,6 +37,10 @@
 #include "level_file.cpp"
 #include "game_loader.cpp"
 #include "editor.cpp"
+#include "telemetry.cpp"
+#include "editor_tool.cpp"
+
+TRACE_CHECK_NAMES();
 
 
 

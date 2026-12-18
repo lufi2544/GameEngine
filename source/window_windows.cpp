@@ -152,3 +152,9 @@ window_t CreateAWindow(u32 x, u32 y, u32 h, u32 w)
 	
 	return result;
 }
+
+global_f void
+WindowSetTitle(window_t *window, char *title)
+{
+	SetWindowTextA(window->handle, title);
+}

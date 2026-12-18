@@ -1806,9 +1806,33 @@ EditorBuildLevelInspector(editor_t *editor, editor_frame_t *frame, ui_state_t *u
 	UIColumnEnd(ui);
 }
 
+/** This frame's mouse, keys and text, for a UI. */
+internal_f ui_input_t
+EditorUIInput(u32 window_width, u32 window_height)
+{
+	ui_input_t input = {};
+	s32 mouse_x = 0;
+	s32 mouse_y = 0;
+	InputMousePosition(&mouse_x, &mouse_y);
+	input.mouse_x = (f32)mouse_x;
+	input.mouse_y = (f32)mouse_y;
+	input.b_left_down = IsMouseButtonPressed(MouseButton_Left);
+	input.b_left_pressed = IsMouseButtonJustPressed(MouseButton_Left);
+	input.b_left_released = IsMouseButtonJustReleased(MouseButton_Left);
+	input.b_ctrl = IsKeyPressed(InputKey_Ctrl);
+	input.text = InputText(&input.text_count);
+	input.b_enter_pressed = IsKeyJustPressed(InputKey_Enter);
+	input.b_escape_pressed = IsKeyJustPressed(InputKey_Escape);
+	input.window_width = (f32)window_width;
+	input.window_height = (f32)window_height;
+	input.wheel = InputMouseWheel();
+	return input;
+}
+
 global_f void
 EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, font_t *font, font_t *mono_font)
 {
+	TRACE(EditorBuildUI);
 	frame->b_ui_wants_mouse = false;
 	frame->b_play_stop_clicked = false;
 	frame->b_isolate_clicked = false;
@@ -1820,6 +1844,7 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 	frame->asset_clicked = 0;
 	frame->asset_dragged = 0;
 	frame->b_log_clicked = false;
+	frame->open_tool = EditorTool_None;
 	frame->b_build_game_clicked = false;
 	frame->log_copy = 0;
 	frame->log_copy_length = 0;
@@ -1843,22 +1868,7 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 		return;
 	}
 
-	ui_input_t input = {};
-	s32 mouse_x = 0;
-	s32 mouse_y = 0;
-	InputMousePosition(&mouse_x, &mouse_y);
-	input.mouse_x = (f32)mouse_x;
-	input.mouse_y = (f32)mouse_y;
-	input.b_left_down = IsMouseButtonPressed(MouseButton_Left);
-	input.b_left_pressed = IsMouseButtonJustPressed(MouseButton_Left);
-	input.b_left_released = IsMouseButtonJustReleased(MouseButton_Left);
-	input.b_ctrl = IsKeyPressed(InputKey_Ctrl);
-	input.text = InputText(&input.text_count);
-	input.b_enter_pressed = IsKeyJustPressed(InputKey_Enter);
-	input.b_escape_pressed = IsKeyJustPressed(InputKey_Escape);
-	input.window_width = (f32)frame->window_width;
-	input.window_height = (f32)frame->window_height;
-	input.wheel = InputMouseWheel();
+	ui_input_t input = EditorUIInput(frame->window_width, frame->window_height);
 
 	ui_state_t *ui = &editor->ui;
 	frame->b_ui_had_keyboard = UIWantsKeyboard(ui);
@@ -1910,7 +1920,29 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 	{
 		frame->b_build_game_clicked = UIButton(ui, "Build game (F10)###build_game").b_clicked;
 	}
+	UISpacer(ui, 4.0f);
+	ui_signal_t tools = UIButton(ui, "Tools###tools");
+	if(tools.b_clicked)
+	{
+		UIPopupOpen(ui, tools.box->key);
+	}
 	UIRowEnd(ui);
+	// Wider than its button, to the left: on the right the window ends.
+	ui_rect_t tools_anchor = tools.box->rect;
+	tools_anchor.x0 = tools_anchor.x1 - EDITOR_UI_TOOLS_WIDTH;
+	if(UIPopupBegin(ui, tools.box->key, tools_anchor))
+	{
+		for(u32 tool = EditorTool_None + 1;
+			tool < EditorTool_Num;
+			++tool)
+		{
+			if(UIDropdownItem(ui, EditorToolDesc(tool)->title, false))
+			{
+				frame->open_tool = tool;
+			}
+		}
+		UIDropdownEnd(ui);
+	}
 
 	if(!editor->b_playing)
 	{
@@ -2866,6 +2898,7 @@ EditorUpdateOutput(editor_t *editor, editor_frame_t *frame)
 global_f void
 EditorUpdate(editor_t *editor, editor_frame_t *frame)
 {
+	TRACE(EditorUpdate);
 	editor->actors = frame->actors;
 	editor->lighting = frame->lighting;
 	frame->b_run_game = false;
@@ -3128,6 +3161,87 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 	EditorUpdateOutput(editor, frame);
 }
 
+/** The UI: atlas, fonts into it, then one upload. A font that fails falls back to the built in one (logged). False: no
+ * memory for it. */
+internal_f b32
+EditorInitUI(editor_ui_resources_t *resources, ui_state_t *ui)
+{
+	arena_t *ui_memory = EngineRequestMemory(enum_memory_sandbox_ui);
+	if(!UIAtlasInit(&resources->atlas, ui_memory))
+	{
+		return false;
+	}
+	for(u32 idx = 0;
+		idx < ArrayCount(k_editor_fonts);
+		++idx)
+	{
+		editor_font_desc_t *desc = (editor_font_desc_t*)&k_editor_fonts[idx];
+		FontLoad(&resources->fonts[desc->font], &resources->atlas, ui_memory, desc->path, desc->family_name,
+		         desc->pixel_size);
+	}
+	UIAtlasUpload(&resources->atlas);
+	return UIInit(ui, ui_memory);
+}
+
+/** A tool, in its own window: this same program in another process. Each one once at a time. */
+internal_f void
+EditorOpenTool(editor_t *editor, u32 tool)
+{
+	editor_tool_desc_t *desc = EditorToolDesc(tool);
+	platform_process_t **process = &editor->tool_processes[tool];
+	u32 exit_code = 0;
+	if(*process && !PlatformProcessPoll(*process, &exit_code))
+	{
+		EditorNotify(editor, LogVerbosity_Log, "%s is already open, in its window", desc->title);
+		return;
+	}
+	PlatformProcessClose(*process);
+	*process = 0;
+
+	char path[PLATFORM_MAX_PATH];
+	char command[PLATFORM_MAX_PATH + 128];
+	char output[64];
+	if(PlatformExecutablePath(path, sizeof(path)))
+	{
+		text_format(command, sizeof(command), "\"%s\" --tool %s --log ../logs/%s.log", path, desc->name, desc->name);
+		text_format(output, sizeof(output), "../logs/%s_output.log", desc->name);
+		*process = PlatformProcessStart(command, (char*)".", output);
+	}
+	if(!*process)
+	{
+		EditorNotify(editor, LogVerbosity_Error, "%s could NOT be opened: see Log (F1)", desc->title);
+	}
+}
+
+/** A recording started, was saved or could not be (EngineStartTrace, EngineStopTrace): said on screen. */
+internal_f void
+EditorNotifyTrace(editor_t *editor, engine_trace_t *trace)
+{
+	if(editor->trace_started_seen != trace->started_count)
+	{
+		editor->trace_started_seen = trace->started_count;
+		EditorNotify(editor, LogVerbosity_Log, "Recording telemetry: F9 stops");
+	}
+	if(editor->trace_saved_seen != trace->saved_count)
+	{
+		editor->trace_saved_seen = trace->saved_count;
+		char *name = EditorFileName(trace->saved_path);
+		if(trace->b_was_full)
+		{
+			EditorNotify(editor, LogVerbosity_Warning, "Telemetry stopped, no more room. Saved %s", name);
+		}
+		else
+		{
+			EditorNotify(editor, LogVerbosity_Log, "Telemetry saved: %s (Tools > Telemetry)", name);
+		}
+	}
+	if(editor->trace_failed_seen != trace->failed_count)
+	{
+		editor->trace_failed_seen = trace->failed_count;
+		EditorNotify(editor, LogVerbosity_Error, "Telemetry NOT saved: see Log (F1)");
+	}
+}
+
 global_f EDITOR_INIT(EditorInit)
 {
 	arena_t *memory = EngineRequestMemory(enum_memory_sandbox_editor);
@@ -3135,22 +3249,7 @@ global_f EDITOR_INIT(EditorInit)
 	editor_command_t *history = push_array(memory, EDITOR_UNDO_MAX, editor_command_t);
 	editor_command_t *type_history = push_array(memory, EDITOR_UNDO_MAX, editor_command_t);
 	EditorStateInit(&g_editor, snapshot, history, type_history);
-
-	// The UI: atlas, fonts into it, then one upload. A font that fails falls back to the built in one (logged).
-	arena_t *ui_memory = EngineRequestMemory(enum_memory_sandbox_ui);
-	if(UIAtlasInit(&g_editor_ui.atlas, ui_memory))
-	{
-		for(u32 idx = 0;
-			idx < ArrayCount(k_editor_fonts);
-			++idx)
-		{
-			editor_font_desc_t *desc = (editor_font_desc_t*)&k_editor_fonts[idx];
-			FontLoad(&g_editor_ui.fonts[desc->font], &g_editor_ui.atlas, ui_memory, desc->path, desc->family_name,
-			         desc->pixel_size);
-		}
-		UIAtlasUpload(&g_editor_ui.atlas);
-		g_editor.b_ui_ready = UIInit(&g_editor.ui, ui_memory);
-	}
+	g_editor.b_ui_ready = EditorInitUI(&g_editor_ui, &g_editor.ui);
 }
 
 global_f EDITOR_LEVEL_CHANGING(EditorLevelChanging)
@@ -3307,6 +3406,11 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 	{
 		EngineScanAssets(engine);
 	}
+	if(frame.open_tool != EditorTool_None)
+	{
+		EditorOpenTool(editor, frame.open_tool);
+	}
+	EditorNotifyTrace(editor, &engine->trace);
 	if(frame.b_build_game_request && EngineBuildGame(engine))
 	{
 		EditorNotify(editor, LogVerbosity_Log, "Building game.dll...");

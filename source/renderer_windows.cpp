@@ -550,6 +550,7 @@ RendererChooseMSAASamples(ID3D11Device *device)
 internal_f void
 RendererCaptureScreenshot(renderer_t *renderer)
 {
+	TRACE(RendererCaptureScreenshot);
 	renderer->screenshot_pending = false;
 	
 	// The pixels only live during the callback, so they come from scratch memory of the renderer arena
@@ -1165,6 +1166,7 @@ RendererSetUIAtlas(u32 *pixels)
 internal_f void
 RendererResize(renderer_t *renderer, u32 width, u32 height)
 {
+	TRACE(RendererResize);
 	// Minimized windows report 0x0, there is nothing to draw into, keep the old buffers.
 	if(width == 0 || height == 0)
 	{
@@ -1552,6 +1554,7 @@ RendererCreateSceneProxy()
 internal_f ID3D11ShaderResourceView*
 RendererCreateTextureFromPNG(renderer_t *r, arena_t *scratch, char *path, u32 *out_width, u32 *out_height)
 {
+	TRACE(RendererCreateTextureFromPNG);
 	image_t image = {};
 	char *error = ImageReadPNG(scratch, path, &image);
 	if(error)
@@ -1604,6 +1607,7 @@ RendererCreateTextureFromPNG(renderer_t *r, arena_t *scratch, char *path, u32 *o
 internal_f gpu_mesh_t
 RendererCreateMeshFromasset(renderer_t *r, mesh_importer_data_t *importer_data)
 {	
+	TRACE(RendererCreateMeshFromasset);
 	SCRATCH_ARENA(r->memory)
 	
 	u32 asset_max_verteces = importer_data->face_num * 3;
@@ -1966,6 +1970,7 @@ RenderGPUMesh(renderer_t *renderer, gpu_mesh_t* mesh, gpu_texture_t *texture, tr
 internal_f void
 BeginFrame(renderer_t *_renderer)
 {	
+	TRACE(BeginFrame);
 	// The scene is drawn into our multisampled scene image, the back buffer is only touched by the blit.
 	_renderer->context->OMSetRenderTargets(1, &_renderer->scene_msaa_rtv, _renderer->depth_view);
 
@@ -2003,6 +2008,7 @@ BeginFrame(renderer_t *_renderer)
 internal_f void
 BlitSceneToBackBuffer(renderer_t *renderer)
 {
+	TRACE(BlitSceneToBackBuffer);
 	ID3D11DeviceContext *context = renderer->context;
 
 	// With the flip model Present() unbinds the back buffer, so it is bound again every frame.
@@ -2042,6 +2048,7 @@ BlitSceneToBackBuffer(renderer_t *renderer)
 internal_f void
 RenderUI(renderer_t *renderer, ui_draw_list_t *list)
 {
+	TRACE(RenderUI);
 	if((list->vertex_count == 0) || !renderer->ui_vs || !renderer->ui_ps || !renderer->ui_input_layout ||
 	   !renderer->ui_vertex_buffer || !renderer->cb_ui || !renderer->ui_atlas_srv || !renderer->rs_ui ||
 	   !renderer->scene_resolved_rtv)
@@ -2172,6 +2179,7 @@ RenderBloomPass(renderer_t *renderer, ID3D11PixelShader *shader, u32 mode, ID3D1
 internal_f void
 RenderBloomAndCompose(renderer_t *renderer)
 {
+	TRACE(RenderBloomAndCompose);
 	ID3D11DeviceContext *context = renderer->context;
 	float blend_factor[4] = {};
 	context->OMSetBlendState(0, blend_factor, 0xFFFFFFFF);
@@ -2219,6 +2227,7 @@ RenderBloomAndCompose(renderer_t *renderer)
 internal_f void
 EndFrame(renderer_t *_renderer, frame_data_t *frame)
 {
+	TRACE(EndFrame);
 	/* Resolve: average the 4 MSAA samples of every pixel into the 1 sample HDR image, the only one shaders can read.
 	 * Then its glow, and all of it into the finished image (0..1). */
 	_renderer->context->ResolveSubresource(_renderer->scene_hdr, 0, _renderer->scene_msaa, 0, RENDERER_HDR_FORMAT);
@@ -2233,13 +2242,18 @@ EndFrame(renderer_t *_renderer, frame_data_t *frame)
 	}
 
 	BlitSceneToBackBuffer(_renderer);
-	_renderer->swap_chain->Present(1, 0);
+	{
+		// Until the screen is ready for another image: the GPU still drawing the last ones is in here too.
+		TRACE_WAIT(Present);
+		_renderer->swap_chain->Present(1, 0);
+	}
 }
 
 
 internal_f void
 RenderGrid(renderer_t *renderer, camera_t *camera, mat4_t *vp)
 {
+	TRACE(RenderGrid);
 	if (!renderer->grid_vs || !renderer->grid_ps) 
 	{
 		return;
@@ -2342,6 +2356,7 @@ RendererChooseShadowLights(renderer_t *renderer)
 internal_f void
 RenderShadowMaps(renderer_t *renderer, frame_data_t *frame)
 {
+	TRACE(RenderShadowMaps);
 	ID3D11DeviceContext *context = renderer->context;
 	renderer->shadow_light_count = 0;
 	if((frame->isolated_entity_id == ENTITY_ID_NONE) && renderer->id_vs)
@@ -2434,6 +2449,7 @@ RenderShadowMaps(renderer_t *renderer, frame_data_t *frame)
 internal_f void
 RendererSetLighting(renderer_t *renderer, frame_data_t *frame)
 {
+	TRACE(RendererSetLighting);
 	D3D11_MAPPED_SUBRESOURCE mapped = {};
 	if(FAILED(renderer->context->Map(renderer->cb_lighting, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)))
 	{
@@ -2531,6 +2547,7 @@ RendererSpriteLight(renderer_t *renderer, frame_data_t *frame, sprite_proxy_t *s
 internal_f void
 RenderMeshes(renderer_t *renderer, camera_t *camera, b32 b_ids, u32 only_entity_id)
 {
+	TRACE(RenderMeshes);
 	f32 aspect = (f32)renderer->backbuffer_width / (f32)renderer->backbuffer_height;
 	
 	mat4_t projTview;
@@ -2592,6 +2609,7 @@ RenderMeshes(renderer_t *renderer, camera_t *camera, b32 b_ids, u32 only_entity_
 internal_f void
 RenderSprites(renderer_t *renderer, frame_data_t *frame, b32 b_ids, u32 only_entity_id)
 {
+	TRACE(RenderSprites);
 	camera_t *camera = &frame->camera;
 	if(!renderer->sprite_vs || !renderer->sprite_ps || !renderer->cb_sprite || (g_scene->current_sprite_proxies == 0))
 	{
@@ -2668,6 +2686,7 @@ RenderSprites(renderer_t *renderer, frame_data_t *frame, b32 b_ids, u32 only_ent
 internal_f void
 RenderDebugDraw(renderer_t *renderer, frame_data_t *frame, b32 b_ids)
 {
+	TRACE(RenderDebugDraw);
 	debug_draw_list_t *list = &frame->debug_draw;
 	if((list->vertex_count == 0) || !renderer->debug_vs || !renderer->debug_ps || !renderer->debug_input_layout ||
 	   !renderer->debug_vertex_buffer || !renderer->cb_debug_draw)
@@ -2744,6 +2763,7 @@ RendererGetPickResult(u32 *entity_id, u32 *frame_number)
 internal_f void
 RendererReadPicks(renderer_t *renderer)
 {
+	TRACE(RendererReadPicks);
 	for(u32 step = 0;
 		step < RENDERER_PICK_SLOTS;
 		++step)
@@ -2789,6 +2809,7 @@ RendererFrameNeedsIds(renderer_t *renderer, frame_data_t *frame)
 internal_f void
 RenderIdScene(renderer_t *renderer, frame_data_t *frame)
 {
+	TRACE(RenderIdScene);
 	ID3D11DeviceContext *context = renderer->context;
 	context->OMSetRenderTargets(1, &renderer->id_rtv, renderer->id_depth_view);
 
@@ -2841,6 +2862,7 @@ RenderSelectionDepth(renderer_t *renderer, frame_data_t *frame)
 internal_f void
 RenderIdShapesAndPick(renderer_t *renderer, frame_data_t *frame)
 {
+	TRACE(RenderIdShapesAndPick);
 	ID3D11DeviceContext *context = renderer->context;
 	context->OMSetRenderTargets(1, &renderer->id_rtv, renderer->id_depth_view);
 	if(renderer->debug_id_ps)
@@ -2918,6 +2940,7 @@ RenderFullscreenOverScene(renderer_t *renderer, ID3D11PixelShader *pixel_shader,
 internal_f void
 RenderSelectionOutline(renderer_t *renderer, frame_data_t *frame)
 {
+	TRACE(RenderSelectionOutline);
 	if((frame->selected_entity_id == ENTITY_ID_NONE) || !renderer->outline_ps || !renderer->cb_outline ||
 	   !renderer->id_depth_srv || !renderer->selection_depth_srv)
 	{

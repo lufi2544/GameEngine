@@ -21,6 +21,37 @@ global_f f64
 PlatformNow();
 
 
+///////
+/// The clocks of the telemetry (trace.h). Two: the CPU's is cheap to read and fine, but nobody says how fast it goes;
+/// the OS's has a known speed. Read both twice and the first one's speed comes out.
+
+/** The CPU's own counter: always the same speed (not the one the CPU runs at), the same in every thread. */
+global_f u64
+PlatformCPUTimer();
+
+global_f u64
+PlatformOSTimer();
+
+/** Ticks per second of PlatformOSTimer. */
+global_f u64
+PlatformOSTimerFrequency();
+
+/** The calling thread's number, never 0, unique among the ones running. Cheap: the telemetry asks in every call. */
+global_f u32
+PlatformThreadId();
+
+/** Where this build runs. Written in files that travel from one to another (.trace): do not change the numbers. */
+enum enum_platform
+{
+	Platform_Unknown = 0,
+	Platform_Windows = 1,
+	Platform_MacOS = 2,
+	Platform_Linux = 3,
+};
+
+global_f u32
+PlatformCurrent();
+
 /** Sleeps the thread for roughly that time. Can overshoot ~1ms, use PlatformWaitUntil for precise waits. */
 global_f void
 PlatformSleep(f64 sleep_for_ms);
@@ -80,7 +111,8 @@ struct platform_append_file_t
 global_f b32
 PlatformAppendFileOpen(char *path, platform_append_file_t *out);
 
-global_f void
+/** False if not all of it was written (disk full), or it is not open. */
+global_f b32
 PlatformAppendFileWrite(platform_append_file_t *file, void *data, u32 size);
 
 global_f void
@@ -140,6 +172,10 @@ PlatformLibraryFunction(platform_library_t *library, char *name);
 /** Its code is gone after this: nothing may point into it (functions, constant data). */
 global_f void
 PlatformLibraryUnload(platform_library_t *library);
+
+/** The program that is running, to run it again (a tool in its own window). False if it does not fit. */
+global_f b32
+PlatformExecutablePath(char *out_path, u32 capacity);
 
 /** This process' number, unique among the ones running: for files that two instances must not share. */
 global_f u32
@@ -215,6 +251,14 @@ PlatformMemoryBarrier();
 ///////
 /// Atomics. All of them are full memory barriers: writes done before them are visible to the
 /// other thread before the atomic value itself.
+
+/** One thread writes, others read, and nobody needs to know who was first: much cheaper than the ones below. What was
+ * written before the store is seen by whoever loads the new value. */
+global_f void
+PlatformStoreRelease(volatile u32 *target, u32 value);
+
+global_f u32
+PlatformLoadAcquire(volatile u32 *value);
 
 /** Returns the new value. */
 global_f s32

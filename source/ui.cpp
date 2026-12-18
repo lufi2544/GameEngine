@@ -1039,7 +1039,8 @@ UIDrawBox(ui_state_t *ui, ui_box_t *box, ui_rect_t clip, b32 b_inside_clickable)
 		UIDrawRect(draw, ui_rect_t{ rect.x1 - 1.0f, rect.y0 + 1.0f, rect.x1, rect.y1 - 1.0f }, color);
 	}
 
-	if((box->flags & UIBoxFlag_DrawText) && box->font && (box->text_length > 0))
+	// Scrolled out of sight: its letters would only take room in the list.
+	if((box->flags & UIBoxFlag_DrawText) && box->font && (box->text_length > 0) && !UIRectIsEmpty(box->visible_rect))
 	{
 		// The text is cut to the box too (and to the clip): a label never spills over its neighbours.
 		UIDrawSetClip(draw, box->visible_rect);
@@ -1094,6 +1095,7 @@ UIDrawBox(ui_state_t *ui, ui_box_t *box, ui_rect_t clip, b32 b_inside_clickable)
 global_f void
 UIEndFrame(ui_state_t *ui)
 {
+	TRACE(UIEndFrame);
 	ui_box_t *root = ui->root;
 	if(!root)
 	{

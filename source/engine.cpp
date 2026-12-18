@@ -64,6 +64,16 @@ global_f void
 EngineInit(engine_t *engine)
 {		
 	EngineInitCore(engine);		
+
+	// Before all that takes time: with --trace the start of the engine is recorded too.
+	TraceInit(EngineRequestMemory(enum_memory_sandbox_trace));
+	TraceNameThread((char*)TRACE_THREAD_ENGINE);
+	engine->trace = {};
+	if(CommandLineHas("trace"))
+	{
+		EngineStartTrace(engine, CommandLineGet("trace"));
+	}
+	TRACE(EngineInit);
 		
 	//// RENDERER
 	////////		
@@ -150,6 +160,7 @@ global_f void
 RenderThreadLoop(void* data)
 {
 	
+	TraceNameThread((char*)TRACE_THREAD_RENDER);
 	arena_t* renderer_memory = RendererGetMemory();
 	g_scene = (scene_t*)push_size(renderer_memory, sizeof(scene_t));
 	g_scene->scene_proxies = (scene_proxy_t*)push_size(renderer_memory, sizeof(scene_proxy_t) * MAX_ACTORS);
@@ -168,7 +179,10 @@ RenderThreadLoop(void* data)
 	 * While the render thread draws frame N the engine thread is already updating frame N+1. */
 	while(true)
 	{
-		PlatformEventWait(g_engine->frame_pipeline->render_event);
+		{
+			TRACE_WAIT(WaitForEngine);
+			PlatformEventWait(g_engine->frame_pipeline->render_event);
+		}
 		if(!g_engine->is_running)
 		{
 			/* The engine thread may be waiting in SyncWithRenderThread for the frame we are skipping.
@@ -178,6 +192,9 @@ RenderThreadLoop(void* data)
 			break;
 		}
 		
+		frame_pipeline_t *pipeline = g_engine->frame_pipeline;
+		TRACE_FRAME(pipeline->buffers[pipeline->render_index].frame_number);
+
 		RenderMailBoxProcessCommands();
 		
 		EngineRender(g_engine);
@@ -187,6 +204,78 @@ RenderThreadLoop(void* data)
 		
 		PlatformEventSignal(g_engine->frame_pipeline->engine_event);		
 	}
+}
+
+///////
+/// Telemetry
+
+global_f b32
+EngineStartTrace(engine_t *engine, char *path)
+{
+	engine_trace_t *trace = &engine->trace;
+	trace->path[0] = 0;
+	if(path)
+	{
+		if(cstr_size(path) >= TRACE_PATH_MAX)
+		{
+			LOG(LogTrace, Error, "Not recording: the path is too long");
+			++trace->failed_count;
+			return false;
+		}
+		text_format(trace->path, sizeof(trace->path), "%s", path);
+	}
+	if(!StartTrace())
+	{
+		++trace->failed_count;
+		return false;
+	}
+	++trace->started_count;
+	LOG(LogTrace, Log, "Recording telemetry (F9 stops)");
+	return true;
+}
+
+global_f b32
+EngineStopTrace(engine_t *engine)
+{
+	engine_trace_t *trace = &engine->trace;
+	if(!StopTrace())
+	{
+		return false;
+	}
+	trace->b_was_full = g_trace.b_full;
+	if(trace->b_was_full)
+	{
+		LOG(LogTrace, Warning, "No more room for telemetry: it stopped by itself");
+	}
+
+	if(!trace->path[0])
+	{
+		// trace_NNN.trace, the first number that is not taken.
+		PlatformCreateDirectory(TRACE_FOLDER);
+		b32 b_free = false;
+		for(u32 number = 0;
+			!b_free && (number < 1000);
+			++number)
+		{
+			text_format(trace->path, sizeof(trace->path), "%s/trace_%03u%s", TRACE_FOLDER, number, TRACE_FILE_EXTENSION);
+			b_free = !PlatformFileExists(trace->path);
+		}
+		if(!b_free)
+		{
+			LOG(LogTrace, Error, "Trace NOT saved: there are already 1000 in %s", TRACE_FOLDER);
+			++trace->failed_count;
+			return false;
+		}
+	}
+	if(!TraceFileWrite(trace->path))
+	{
+		++trace->failed_count;
+		return false;
+	}
+	text_format(trace->saved_path, sizeof(trace->saved_path), "%s", trace->path);
+	++trace->saved_count;
+	LOG(LogTrace, Log, "Trace saved: %s", trace->saved_path);
+	return true;
 }
 
 ///////
@@ -229,6 +318,7 @@ EngineUIDraw(engine_t *engine)
 global_f b32
 EngineLoadLevel(engine_t *engine, char *path)
 {
+	TRACE(EngineLoadLevel);
 	return LiveLevelLoad(&engine->level, path, &engine->shared_data.memory->transient, &engine->shared_data.string_table,
 						 &engine->managers.actor_manager, g_engine_camera, &engine->lighting);
 }
@@ -289,6 +379,7 @@ EngineRestoreLevel(engine_t *engine, level_desc_t *level, live_level_t *live)
 internal_f void
 EngineUpdateLevelChange(engine_t *engine)
 {
+	TRACE(EngineUpdateLevelChange);
 	level_change_t *change = &engine->level_change;
 	actor_manager_t *actors = &engine->managers.actor_manager;
 
@@ -390,6 +481,7 @@ EngineSaveLevelAs(engine_t *engine, char *name, char **reason)
 global_f b32
 EngineScanAssets(engine_t *engine)
 {
+	TRACE(EngineScanAssets);
 	return AssetRegistryScan(&engine->assets, ASSETS_ROOT, &engine->shared_data.string_table,
 	                         &engine->shared_data.memory->transient);
 }
@@ -600,6 +692,7 @@ SyncWithRenderThread(frame_pipeline_t *pipeline)
 	local bool b_frame_in_flight = false;
 	if(b_frame_in_flight)
 	{
+		TRACE_WAIT(WaitForRender);
 		PlatformEventWait(pipeline->engine_event);
 	}
 	
@@ -741,26 +834,10 @@ EngineUpdateGameBuild(engine_t *engine)
 	}
 }
 
-/** Start of an engine frame: the frame data the render thread is done with is prepared, and this frame's input read.
- * From here until EngineEndFrame the engine thread owns the mailbox (it can send render commands). */
-internal_f void
-EngineBeginFrame(engine_t *engine)
+/** This frame's data, which the render thread is done with, from zero, and this frame's input read. */
+global_f void
+EngineOpenFrame(engine_t *engine)
 {
-	// The engine thread owns the geometry arena, so the reset happens here and never while the
-	// render thread could still read a mesh being imported.
-	MeshImporterTryFreeGeometryMemory(&engine->shared_data);
-
-	// Destroyed actor ids that waited long enough can be reused (the render thread is done with them).
-	ActorManagerBeginFrame(&engine->managers.actor_manager);
-	
-	RenderMailBoxAsignReserver(g_engine_reserver);
-	EngineUpdateLevelChange(engine);
-	EngineUpdateGameBuild(engine);
-	if(GameLoaderHotReload(&engine->game))
-	{
-		engine->b_game_reloaded = true;
-	}
-	
 	frame_data_t *write = &engine->frame_pipeline->buffers[engine->frame_pipeline->game_index];
 	write->frame_number = ++engine_frame;
 
@@ -771,7 +848,59 @@ EngineBeginFrame(engine_t *engine)
 	
 	// The "just pressed / released" events are per frame: cleared before this frame's messages are read.
 	InputBeginFrame();
-	PlatformUpdate();
+	{
+		TRACE(PlatformUpdate);
+		PlatformUpdate();
+	}
+}
+
+/** This frame's state copied for the render thread, and the frame handed over. The mailbox is returned. */
+global_f void
+EngineCloseFrame(engine_t *engine)
+{
+	// The render thread draws this frame later, while we already update the next one: it gets its own
+	// copy of the camera, so a camera moved during the next update never shows up half way in this frame.
+	frame_data_t *write = &engine->frame_pipeline->buffers[engine->frame_pipeline->game_index];
+	write->camera = *g_engine_camera;
+	write->lighting = engine->lighting;
+	write->b_debug_grid = engine->b_debug_grid;
+	write->view = engine->view;
+	write->selected_entity_id = engine->selected_entity_id;
+	write->isolated_entity_id = engine->isolated_entity_id;
+
+	RenderMailBoxReturnReserver(g_engine_reserver);
+	SyncWithRenderThread(engine->frame_pipeline);
+}
+
+/** Start of an engine frame: the frame data the render thread is done with is prepared, and this frame's input read.
+ * From here until EngineEndFrame the engine thread owns the mailbox (it can send render commands). */
+internal_f void
+EngineBeginFrame(engine_t *engine)
+{
+	TRACE(EngineBeginFrame);
+	// The engine thread owns the geometry arena, so the reset happens here and never while the
+	// render thread could still read a mesh being imported.
+	MeshImporterTryFreeGeometryMemory(&engine->shared_data);
+
+	// Destroyed actor ids that waited long enough can be reused (the render thread is done with them).
+	ActorManagerBeginFrame(&engine->managers.actor_manager);
+	
+	RenderMailBoxAsignReserver(g_engine_reserver);
+	EngineUpdateLevelChange(engine);
+	EngineUpdateGameBuild(engine);
+	if(g_trace.b_full && g_trace.recording)
+	{
+		EngineStopTrace(engine);
+	}
+	if(GameLoaderHotReload(&engine->game))
+	{
+		// The new code has other TRACEs in the same numbers.
+		EngineStopTrace(engine);
+		TraceForgetGameNames();
+		engine->b_game_reloaded = true;
+	}
+	
+	EngineOpenFrame(engine);
 }
 
 /** Keys that belong to the engine, the same in the game and the editor. */
@@ -806,6 +935,19 @@ EngineHotkeys(engine_t *engine)
 		EngineRequestScreenshotNextName(engine);
 	}
 
+	// F9: records telemetry, and again stops and saves it. Not text: also while typing.
+	if(IsKeyJustPressed(InputKey_F9))
+	{
+		if(g_trace.recording)
+		{
+			EngineStopTrace(engine);
+		}
+		else
+		{
+			EngineStartTrace(engine, 0);
+		}
+	}
+
 	// F2: next render view (normal -> ids -> normal).
 	if(IsKeyJustPressed(InputKey_F2))
 	{
@@ -822,7 +964,11 @@ EngineHotkeys(engine_t *engine)
 global_f void
 EngineGameUpdate(engine_t *engine, f32 dt)
 {
-	GameLoaderUpdate(&engine->game, &g_input, dt);
+	TRACE(EngineGameUpdate);
+	{
+		TRACE(GameUpdate);
+		GameLoaderUpdate(&engine->game, &g_input, dt);
+	}
 	CameraControlUpdate(g_engine_camera, &g_input, dt);
 }
 
@@ -836,6 +982,7 @@ EngineGameStop(engine_t *engine)
 internal_f void
 EngineUpdateFrame(engine_t *engine, f32 dt_seconds)
 {
+	TRACE(EngineUpdateFrame);
 	if(EditorRunFrame(engine, dt_seconds))
 	{
 		return;
@@ -862,21 +1009,22 @@ EngineUpdateFrame(engine_t *engine, f32 dt_seconds)
 internal_f void
 EngineEndFrame(engine_t *engine)
 {
+	TRACE(EngineEndFrame);
 	EngineUpdateAutoScreenshot(engine);
 	EngineUpdateAutoQuit(engine);
 
-	// The render thread draws this frame later, while we already update the next one: it gets its own
-	// copy of the camera, so a camera moved during the next update never shows up half way in this frame.
-	frame_data_t *write = &engine->frame_pipeline->buffers[engine->frame_pipeline->game_index];
-	write->camera = *g_engine_camera;
-	write->lighting = engine->lighting;
-	write->b_debug_grid = engine->b_debug_grid;
-	write->view = engine->view;
-	write->selected_entity_id = engine->selected_entity_id;
-	write->isolated_entity_id = engine->isolated_entity_id;
+	EngineCloseFrame(engine);
+}
 
-	RenderMailBoxReturnReserver(g_engine_reserver);
-	SyncWithRenderThread(engine->frame_pipeline);
+/** After the last frame: the render thread leaves its loop and ends. */
+global_f void
+EngineStopRenderThread(engine_t *engine, mythread_t *render_thread)
+{
+	// is_running is false now: wake the render thread in case it is waiting, so it can exit and be joined.
+	PlatformEventSignal(engine->frame_pipeline->render_event);
+	
+	// TODO scope the render thread somewhere else.
+	end_thread(render_thread, true);
 }
 
 /** One engine frame. */
@@ -909,9 +1057,13 @@ EngineRun(engine_t *engine)
 	f64 frame_begin = PlatformNow();
 	while(engine->is_running)
 	{
-		EngineRunLoop(engine, dt_seconds);
-		
-		PlatformWaitUntil(frame_begin + target_ms_frame);
+		{
+			TRACE_FRAME(engine_frame + 1); // the number EngineBeginFrame gives it
+			EngineRunLoop(engine, dt_seconds);
+
+			TRACE_WAIT(WaitForFrameTime); // there are at most MAX_FPS frames in a second
+			PlatformWaitUntil(frame_begin + target_ms_frame);
+		}
 		
 		f64 frame_end = PlatformNow();
 		dt_seconds = (f32)((frame_end - frame_begin) / 1000.0);
@@ -925,11 +1077,13 @@ EngineRun(engine_t *engine)
 	EngineDumpLevel(engine);
 	EngineShutDown(engine);	
 	
-	// is_running is false now: wake the render thread in case it is waiting, so it can exit and be joined.
-	PlatformEventSignal(engine->frame_pipeline->render_event);
-	
-	// TODO scope the render thread somewhere else.
-	end_thread(&render_thread, true);
+	EngineStopRenderThread(engine, &render_thread);
+
+	// --trace, or somebody quit while recording.
+	if(g_trace.recording && !EngineStopTrace(engine) && (engine->exit_code == EngineExitCode_Ok))
+	{
+		engine->exit_code = EngineExitCode_TraceFailed;
+	}
 	
 	return (u32)engine->exit_code;
 }

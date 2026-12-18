@@ -7,6 +7,10 @@ static const command_line_option_desc_t k_command_line_options[] =
 	{ "screenshot", CommandLineKind_Text, 0, 0, "save a frame as PNG at this path and quit" },
 	{ "dump",       CommandLineKind_Text, 0, 0, "on quit, save the live actors and camera as a .level at this path" },
 	{ "log",        CommandLineKind_Text, WITH_EDITOR ? "../logs/editor.log" : "../logs/engine.log", 0, "file the log goes to; the last run's is kept as *_prev.log" },
+	{ "trace",      CommandLineKind_Text, 0, 0, "record telemetry (trace.h) from the start, to this .trace" },
+#if WITH_EDITOR
+	{ "tool",       CommandLineKind_Text, 0, 0, "open a tool in this window, instead of the editor (telemetry; the rest in editor_tool.cpp)" },
+#endif
 	{ "game",       CommandLineKind_Text, "game.dll", 0, "the game's code (a DLL built by build.bat, relative to bin/)" },
 	{ "device",     CommandLineKind_Text, "hardware", "hardware|warp", "GPU to render with: hardware, or warp (D3D11 in software, same image on every PC)" },
 	{ "width",      CommandLineKind_U32,  0, 0, "size of the drawing area in pixels, with --height (default: the usual window)" },

@@ -7,7 +7,7 @@
  * A new member = filled in GameLoaderInit, and GAME_API_VERSION + 1 (game_api.h): a DLL built against another version
  * is refused.
  *
- * Whoever includes this has included mayorana.h, math_lib.h (transform_t) and log_categories.h before. */
+ * Whoever includes this has included mayorana.h, math_lib.h (transform_t), log_categories.h and trace_scope.h before. */
 
 typedef b32 engine_log_is_enabled_t(u32 category, u32 verbosity);
 typedef void engine_log_write_t(u32 category, u32 verbosity, char *format, ...);
@@ -16,6 +16,9 @@ typedef u32 engine_actor_count_t();
 typedef b32 engine_actor_at_t(u32 index, u32 *out_actor);
 typedef b32 engine_actor_transform_t(u32 actor, transform_t *out);
 typedef b32 engine_actor_set_transform_t(u32 actor, transform_t *transform);
+
+typedef void engine_trace_begin_t(trace_scope_data_t *scope, u32 name, char *text, u64 value, u32 kind);
+typedef void engine_trace_end_t(trace_scope_data_t *scope);
 
 struct engine_api_t
 {
@@ -29,6 +32,11 @@ struct engine_api_t
 	engine_actor_at_t *ActorAt;                      // the id of the index-th one, in the order of the level file
 	engine_actor_transform_t *ActorTransform;        // where it is
 	engine_actor_set_transform_t *ActorSetTransform; // moves it, and what is drawn for it
+
+	// trace.h, the engine functions of the same name. Through GAME_TRACE.
+	volatile u32 *trace_recording; // 0 while nobody records: then the functions are not even called
+	engine_trace_begin_t *TraceBegin;
+	engine_trace_end_t *TraceEnd;
 };
 
 /* LOG for the game: GAME_LOG(api, Warning, "%u enemies", count). In the category LogGame. */
@@ -40,3 +48,35 @@ struct engine_api_t
 			(api)->LogWrite(LogGame, LogVerbosity_##verbosity, (char*)format, ##__VA_ARGS__);   \
 		}                                                                                       \
 	} while(0)
+
+/* TRACE for the game: GAME_TRACE(api, UpdateEnemies), from there to the end of the scope. The DLL counts its TRACEs from
+ * the start again: its names go after the engine's. */
+struct game_trace_scope_t
+{
+	engine_api_t *api;
+	trace_scope_data_t data;
+
+	game_trace_scope_t(engine_api_t *engine_api, u32 name, char *text, u64 value)
+	{
+		api = engine_api;
+		data.thread = 0;
+		if(*api->trace_recording)
+		{
+			api->TraceBegin(&data, name, text, value, TraceKind_Work);
+		}
+	}
+
+	~game_trace_scope_t()
+	{
+		if(data.thread)
+		{
+			api->TraceEnd(&data);
+		}
+	}
+};
+
+#define GAME_TRACE_SCOPE(api, text, value) \
+	game_trace_scope_t TRACE_JOIN(trace_scope_, __LINE__)((api), TRACE_GAME_FIRST_NAME + __COUNTER__, (char*)(text), (value))
+
+#define GAME_TRACE(api, Name)                  GAME_TRACE_SCOPE(api, #Name, 0)
+#define GAME_TRACE_BANDWIDTH(api, Name, Bytes) GAME_TRACE_SCOPE(api, #Name, (Bytes))

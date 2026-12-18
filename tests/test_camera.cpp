@@ -141,7 +141,7 @@ TEST_CASE("the frame data keeps its own copy of the camera")
 	camera_t engine_camera = {};
 	CameraIsometricInit(&engine_camera, { 0.0f, 0.0f, 0.0f });
 
-	frame_data_t frame = {};
+	static frame_data_t frame = {};
 	frame.camera = engine_camera;
 
 	// The engine keeps moving its camera for the next frame; the copy being drawn must not change.

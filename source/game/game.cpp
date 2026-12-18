@@ -20,6 +20,7 @@ GAME_EXPORT GAME_INIT(GameInit)
 
 GAME_EXPORT GAME_UPDATE(GameUpdate)
 {
+	GAME_TRACE(api, UpdateGameState);
 	game_state_t *state = GameState(memory);
 	state->seconds_played += dt;
 }

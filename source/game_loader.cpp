@@ -247,6 +247,9 @@ GameLoaderInit(game_loader_t *loader, arena_t *memory, actor_manager_t *actors)
 	api->ActorAt = GameApiActorAt;
 	api->ActorTransform = GameApiActorTransform;
 	api->ActorSetTransform = GameApiActorSetTransform;
+	api->trace_recording = &g_trace.recording;
+	api->TraceBegin = TraceBegin;
+	api->TraceEnd = TraceEnd;
 }
 
 global_f b32

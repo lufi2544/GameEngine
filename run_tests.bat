@@ -16,10 +16,10 @@ setlocal EnableDelayedExpansion
 ::
 :: Categories: one line per category, the suites it runs (TEST_SUITE_BEGIN names). A new suite goes in one of them.
 set CATEGORY_core=smoke,log,memory,math,light,string_table,platform,window,input,camera,debug_draw,picking,image_writer,image_reader,command_line,ui,assets,asset_file
-set CATEGORY_threading=mailbox,actors,game_loader
+set CATEGORY_threading=trace,mailbox,actors,game_loader
 set CATEGORY_data=text,reflection,serializer,level_file,level_change
 :: editor: the editor logic, with simulated mouse, keys and pick answers (engine_tests is built with the editor).
-set CATEGORY_editor=editor
+set CATEGORY_editor=editor,telemetry
 :: functional: launches the real game (bin/engine.exe + game.dll, build.bat) with levels and checks exit code and --dump.
 set CATEGORY_functional=functional
 set BOOT_IN_functional=1
@@ -118,14 +118,19 @@ call :boot_one engine
 if errorlevel 1 exit /b 1
 call :boot_one editor
 if errorlevel 1 exit /b 1
+:: Telemetry, the editor's tool in a window of its own.
+call :boot_one editor --tool telemetry
+if errorlevel 1 exit /b 1
 exit /b 0
 
-:: :boot_one <game|editor>: bin/<name>.exe with the start level.
+:: :boot_one <game|editor> [option value]: bin/<name>.exe with the start level.
 :boot_one
 set BOOT_EXE=%1.exe
+set BOOT_ARGS=
+if not "%~2"=="" set BOOT_ARGS='%~2','%~3',
 set BOOT_SHOT=%~dp0bin\run_tests_boot_%1.png
 if exist "%BOOT_SHOT%" del "%BOOT_SHOT%"
-powershell -NoProfile -Command "$p = Start-Process -FilePath '.\%BOOT_EXE%' -ArgumentList '--log','run_tests_boot.log','--screenshot','\"%BOOT_SHOT%\"','--frames','30' -PassThru -WindowStyle Minimized; if(-not $p.WaitForExit(30000)) { $p.Kill(); exit 2 }; exit $p.ExitCode"
+powershell -NoProfile -Command "$p = Start-Process -FilePath '.\%BOOT_EXE%' -ArgumentList %BOOT_ARGS%'--log','run_tests_boot.log','--screenshot','\"%BOOT_SHOT%\"','--frames','30' -PassThru -WindowStyle Minimized; if(-not $p.WaitForExit(30000)) { $p.Kill(); exit 2 }; exit $p.ExitCode"
 set BOOT_RESULT=%ERRORLEVEL%
 if not "%BOOT_RESULT%"=="0" (
 	echo [boot] FAILED: %BOOT_EXE% exit code %BOOT_RESULT% ^(2 = did not quit in 30 s^)
@@ -136,5 +141,5 @@ if not exist "%BOOT_SHOT%" (
 	exit /b 1
 )
 del "%BOOT_SHOT%"
-echo [boot] OK: %BOOT_EXE% rendered 30 frames, saved a screenshot and quit
+echo [boot] OK: %BOOT_EXE% %~2 %~3 rendered 30 frames, saved a screenshot and quit
 exit /b 0

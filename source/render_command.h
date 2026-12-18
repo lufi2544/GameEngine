@@ -242,6 +242,7 @@ RenderMailBoxFreeReserver(reserver_t *reserver)
 global_f void
 RenderMailBoxProcessCommands()
 {
+	TRACE(RenderMailBoxProcessCommands);
 	reserver_t reserver;
 	while(RenderMailBoxTakeReadyBuffer(&reserver))
 	{
