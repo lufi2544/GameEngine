@@ -25,6 +25,18 @@ struct light_proxy_t
 	b32 b_in_use;     // false: a free slot, as in sprite_proxy_t
 };
 
+/* The renderer's copy of an addon_component_t (addon.h). */
+struct addon_proxy_t
+{
+	f32 row_x[4];     // AddonActorRows
+	f32 row_z[4];
+	u32 shape;        // the handle of its mask (RendererSetAddonMask)
+	u32 effect;       // enum_addon_effect
+	f32 strength;
+	u32 entity_id;    // it is seen on the meshes of this actor (ActorEntityId)
+	b32 b_in_use;     // false: a free slot, as in sprite_proxy_t
+};
+
 struct scene_t
 {
 	// Proxies live in fixed slots: current_* is how many slots were ever used (the loops stop there), a destroyed one
@@ -41,4 +53,8 @@ struct scene_t
 	light_proxy_t *light_proxies; // MAX_LIGHTS at most: each pixel adds up all of them
 	u32 current_light_proxies;
 	u32 max_light_proxies;
+
+	addon_proxy_t *addon_proxies;
+	u32 current_addon_proxies;
+	u32 max_addon_proxies;
 };

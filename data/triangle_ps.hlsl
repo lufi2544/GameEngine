@@ -1,9 +1,11 @@
 // A mesh: its texture times the light that reaches each pixel (the ambient of the level + every light in reach), plus
 // the light it gives off by itself (emissive, where the texture's alpha says so: the tube of a sign, not its frame).
-// Wet ground also reflects the scene (WetGround).
+// What is painted on it changes its surface before the light (addons.hlsli), and water also reflects the scene (WetSurface).
 // The result can be brighter than white: the scene image is HDR and what is over white glows (bloom_ps.hlsl).
 
 #include "shadows.hlsli"
+#include "noise.hlsli"
+#include "addons.hlsli"
 
 #define MAX_LIGHTS 64 // light.h
 #define SHADOW_SOFTNESS 0.04f // world units between the points that make the edge of a shadow soft
@@ -22,6 +24,7 @@ cbuffer DebugBuffer : register(b1)
     int    useDebugColor;
     float  emissive;
     float  wetness; // 0 = dry
+    uint   addon_count; // addons.hlsli
 };
 
 cbuffer LightBuffer : register(b3)
@@ -32,7 +35,7 @@ cbuffer LightBuffer : register(b3)
     uint    shadow_count;    // the first lights of the list, each with the shadow map of its place in it
     float2  one_over_window;       // from a pixel to 0..1
     float   one_over_view_height;  // from world units to 0..1 of the height of the window
-    float   reflection_pixels;     // of the reflection, in a world unit
+    float   reflection_pixels;     // of the reflection, in a world unit; 0 = there is none
     light_t lights[MAX_LIGHTS];
 };
 
@@ -40,25 +43,6 @@ Texture2D Texture0 : register(t0);
 SamplerState Sampler0 : register(s0);
 Texture2D    Reflection  : register(t1); // the scene upside down (RenderReflection), with mipmaps
 SamplerState LinearClamp : register(s1);
-
-// Smooth noise from 0 to 1, always the same in the same place. With whole numbers: a hash made with sin() is different in
-// each GPU, and the puddles would be in other places.
-float NoiseAt(int2 cell)
-{
-    uint hash = (uint)cell.x * 374761393u + (uint)cell.y * 668265263u;
-    hash = (hash ^ (hash >> 13)) * 1274126177u;
-    return (float)((hash ^ (hash >> 16)) & 0xFFFF) / 65535.0f;
-}
-
-float Noise(float2 where)
-{
-    float2 cell = floor(where);
-    float2 inside = where - cell;
-    float2 blend = inside * inside * (3.0f - 2.0f * inside);
-    int2 corner = int2(cell);
-    return lerp(lerp(NoiseAt(corner), NoiseAt(corner + int2(1, 0)), blend.x),
-                lerp(NoiseAt(corner + int2(0, 1)), NoiseAt(corner + int2(1, 1)), blend.x), blend.y);
-}
 
 #define PUDDLE_SIZE        2.2f  // world units, more or less
 #define PUDDLE_REFLECTION  0.8f  // of what is over it
@@ -69,36 +53,41 @@ float Noise(float2 where)
 #define DAMP_SMEAR         0.9f  // world units: rough wet ground stretches the lights towards whoever looks at them
 #define DAMP_SAMPLES       6
 
-// The ground with water on it: puddles are a mirror, the rest of the wet part a blurry and weak one.
-float3 WetGround(float3 dry, float2 pixel, float3 world_pos, float3 normal)
+// A surface with water on it: puddles are a mirror, the rest of the wet part a blurry and weak one. wetness is the water
+// of the whole ground, in its one mirror (y = 0); surface.water, what is painted on it, that can be anywhere: out of the
+// mirror it is only darker.
+float3 WetSurface(float3 dry, surface_t surface, float2 pixel, float3 world_pos, float3 normal)
 {
-    // There is one mirror, y = 0. What is not in it stays dry.
     float in_mirror = saturate((normal.y - 0.9f) * 20.0f) * saturate(2.0f - abs(world_pos.y) * 100.0f);
-    if(in_mirror <= 0.0f)
-    {
-        return dry;
-    }
-
-    float2 where = world_pos.xz / PUDDLE_SIZE + 37.0f;
-    float noise = Noise(where) * 0.6f + Noise(where * 2.3f) * 0.27f + Noise(where * 5.1f) * 0.13f;
-    float edge = lerp(1.0f, -0.05f, wetness);
-    float puddle = smoothstep(edge, edge + 0.05f, noise) * in_mirror;
+    in_mirror = (reflection_pixels > 0.0f) ? in_mirror : 0.0f; // it was not drawn this frame
+    float puddle = NoisePatches(wetness, world_pos.xz / PUDDLE_SIZE + 37.0f, 0.05f) * in_mirror;
     float damp = saturate(wetness * 3.0f) * in_mirror;
-
-    // One pixel of the reflection further down: right where a wall meets the ground, its own pixel still has some of the
-    // inside of the wall (a dotted line along it).
-    float2 uv = pixel * one_over_window;
-    uv.y += one_over_view_height / reflection_pixels;
-    float3 sharp = Reflection.SampleLevel(LinearClamp, uv, 0.8f).rgb; // a little blurry: it has no anti aliasing
-
-    float blur_level = max(log2(DAMP_BLUR * reflection_pixels), 0.0f);
-    float3 smeared = 0.0f;
-    for(int idx = 0; idx < DAMP_SAMPLES; ++idx)
+    [branch]
+    if(surface.water > 0.0f)
     {
-        float along = ((float)idx + 0.5f) / DAMP_SAMPLES - 0.5f;
-        smeared += Reflection.SampleLevel(LinearClamp, uv + float2(0.0f, along * DAMP_SMEAR * one_over_view_height), blur_level).rgb;
+        puddle = max(puddle, NoisePatches(surface.water, surface.water_where / PUDDLE_SIZE + 37.0f, 0.05f));
+        damp = max(damp, saturate(surface.water * 3.0f));
     }
-    smeared /= DAMP_SAMPLES;
+
+    float3 sharp = 0.0f;
+    float3 smeared = 0.0f;
+    [branch]
+    if(in_mirror > 0.0f)
+    {
+        // One pixel of the reflection further down: right where a wall meets the ground, its own pixel still has some of
+        // the inside of the wall (a dotted line along it).
+        float2 uv = pixel * one_over_window;
+        uv.y += one_over_view_height / reflection_pixels;
+        sharp = Reflection.SampleLevel(LinearClamp, uv, 0.8f).rgb; // a little blurry: it has no anti aliasing
+
+        float blur_level = max(log2(DAMP_BLUR * reflection_pixels), 0.0f);
+        for(int idx = 0; idx < DAMP_SAMPLES; ++idx)
+        {
+            float along = ((float)idx + 0.5f) / DAMP_SAMPLES - 0.5f;
+            smeared += Reflection.SampleLevel(LinearClamp, uv + float2(0.0f, along * DAMP_SMEAR * one_over_view_height), blur_level).rgb;
+        }
+        smeared /= DAMP_SAMPLES;
+    }
 
     float3 damp_ground = dry * (1.0f - DAMP_DARKENING * damp) + smeared * (DAMP_REFLECTION * damp);
     float3 water = dry * (1.0f - PUDDLE_DARKENING) + sharp * PUDDLE_REFLECTION;
@@ -175,12 +164,23 @@ float4 main(PS_IN input) : SV_TARGET
         light += lights[idx].color * LightAmount(lights[idx], input.world_pos, normal);
     }
 
-    float4 surface = Texture0.Sample(Sampler0, input.uv);
-    float3 color = surface.rgb * (light + emissive * surface.a);
+    float4 texel = Texture0.Sample(Sampler0, input.uv);
+    surface_t surface;
+    surface.color = texel.rgb;
+    surface.emissive = emissive * texel.a;
+    surface.water = 0.0f;
+    surface.water_where = 0.0f;
     [branch]
-    if(wetness > 0.0f)
+    if(addon_count > 0)
     {
-        color = WetGround(color, input.pos.xy, input.world_pos, normal);
+        ApplyAddons(surface, addon_count, input.world_pos, normal, LinearClamp);
+    }
+
+    float3 color = surface.color * (light + surface.emissive);
+    [branch]
+    if((wetness > 0.0f) || (surface.water > 0.0f))
+    {
+        color = WetSurface(color, surface, input.pos.xy, input.world_pos, normal);
     }
     return float4(color, 1.0f);
 }

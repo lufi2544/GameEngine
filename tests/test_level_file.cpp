@@ -359,7 +359,8 @@ TEST_CASE("broken levels fail as a whole, with the line")
 		{ "actor { transform { position { x 1 } }", "line 1: expected '}' (end of the text)" },
 		{ "camera { view_height big }", "line 1: not a valid number 'big'" },
 		{ "actor { }\n}", "line 2: '}' without its '{' '}'" },
-		{ "actor { component Mesh { file_name \"a\" } component Mesh { } component Mesh { } component Mesh { } component Mesh { } }",
+		{ "actor { component Mesh { file_name \"a\" } component Mesh { } component Mesh { } component Mesh { } component Mesh { }"
+		  " component Mesh { } component Mesh { } component Mesh { } component Mesh { } }",
 			"line 1: too many components in this actor (LEVEL_MAX_COMPONENTS_PER_ACTOR) 'Mesh'" },
 	};
 

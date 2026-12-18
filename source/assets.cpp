@@ -9,6 +9,7 @@ static const asset_type_desc_t k_asset_types[] =
 	{ AssetType_Actor,   "Actor types", 0,     0,      "Actor",   MetaType_none            }, // an actor's block
 	{ AssetType_Mesh,    "Meshes",   0,        ".obj", "Mesh",    MetaType_mesh_asset_t    },
 	{ AssetType_Texture, "Textures", 0,        ".png", "Texture", MetaType_texture_asset_t },
+	{ AssetType_AddonShape, "Addon shapes", 0, 0,      "AddonShape", MetaType_none         }, // its strokes
 	{ AssetType_Level,   "Levels",   ".level", 0,      0,         MetaType_none            },
 };
 static_assert((ArrayCount(k_asset_types)) == AssetType_Num, "k_asset_types needs one entry per enum_asset_type");

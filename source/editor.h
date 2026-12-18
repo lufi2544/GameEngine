@@ -12,6 +12,7 @@
  *     has Play / Stop buttons. P does the same: Play runs the level with no gizmo or outline; Stop restores actor
  *     transforms and camera to how they were when Play was pressed, keeping the selection. The game starts from zero
  *     at every Play. New game code (hot reload) while playing is a Stop too;
+ *   - B: the brush, that paints water, blood... on the selected actor (editor_brush.h);
  *   - camera: WASD / arrows pan, Q / E and the mouse wheel zoom.
  *
  * What is under the mouse comes from the renderer's ID buffer (picking, see renderer.md): the editor asks for the
@@ -119,6 +120,8 @@ struct gizmo_axis_desc_t
 #define EDITOR_LOG_LINES_PER_NOTCH    3
 #define EDITOR_LOG_SELECTED_COLOR     UI_COLOR(55, 75, 115, 255)
 
+#include "editor_brush.h"
+
 /* One editor frame: what it reads (in) and what it decides (out). */
 struct editor_frame_t
 {
@@ -166,6 +169,8 @@ struct editor_frame_t
 	b32 b_open_level_clicked; // the Assets panel's Open, with a level selected
 	b32 b_new_level_clicked;  // the Inspector's, with nothing selected
 	b32 b_save_level_as_clicked;
+	u32 mode_clicked_plus_one; // the Inspector's mode buttons (enum_editor_mode + 1), 0 = none
+	b32 b_unique_shape_clicked; // the brush's Make unique
 	b32 b_mouse_over_panels;  // the mouse is on a panel, whoever owns it (b_ui_wants_mouse is true for a whole drag)
 
 	// Out.
@@ -180,6 +185,7 @@ struct editor_frame_t
 	string_t *open_level_request; // this level in place of the one on screen, 0 = no
 	b32 b_new_level_request;
 	b32 b_restore_level_request; // Stop, and the actors are not the ones Play started with: the engine makes the snapshot
+	u32 new_shape_request; // enum_editor_new_shape: make that file (the engine does it), then EditorBrushShapeReady
 	b32 b_pick_request;    // ask for the entity under (pick_x, pick_y) this frame
 	s32 pick_x;
 	s32 pick_y;
@@ -214,6 +220,7 @@ enum enum_editor_command
 	EditorCommand_ActorCreate,  // New, Duplicate, placing a type
 	EditorCommand_ActorDestroy, // Delete
 	EditorCommand_Lighting,     // the ambient light of the level
+	EditorCommand_AddonStroke,  // a stroke of the brush
 
 	EditorCommand_Num
 };
@@ -336,6 +343,8 @@ struct editor_t
 	camera_t isolate_camera;   // the camera before isolating, back when leaving
 	string_t *selected_asset;  // the Assets panel's selection (its path: kept across a Refresh), 0 = nothing
 	b32 asset_category_open[AssetType_Num]; // the Assets panel's categories that show their assets
+	u32 mode;                  // enum_editor_mode (B)
+	editor_brush_t brush;
 	u32 hot_axis;              // gizmo arrow under the mouse (latest pick answer), enum_gizmo_axis
 	u32 pending_click_frame;   // a left click waiting for the answer of its own frame's pick, 0 = none
 

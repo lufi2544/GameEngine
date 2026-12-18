@@ -43,6 +43,8 @@ struct mesh_component_t
 	u32 face_num;
 	u32 uv_coords_num;
 	u32 flags;
+	vec3_t min; // the box around the mesh, in its own coordinates; all 0 if it is not drawn
+	vec3_t max;
 	
 	MY_PROPERTY()
 	string_t *file_name;
@@ -56,7 +58,7 @@ struct mesh_component_t
 	f32 emissive;
 
 	// How wet its ground is: 0 = dry, 1 = all water. Between them puddles, more and bigger. Only what faces up at the
-	// height of the mirror (y = 0) gets wet: see WetGround in data/triangle_ps.hlsl.
+	// height of the mirror (y = 0) gets wet: see WetSurface in data/triangle_ps.hlsl.
 	MY_PROPERTY()
 	f32 wetness;
 };
@@ -73,6 +75,8 @@ MeshComponent()
 	result.face_num = 0;
 	result.uv_coords_num = 0;
 	result.flags = 0;
+	result.min = {};
+	result.max = {};
 	
 	result.file_name = 0;
 	result.texture_name = 0;

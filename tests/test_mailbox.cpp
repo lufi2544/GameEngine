@@ -22,7 +22,7 @@ struct tests_mailbox_fixture_t
 };
 
 // Commands used by the tests record the order in which they run.
-static u32 g_tests_executed[1024];
+static u32 g_tests_executed[MAX_RENDER_COMMANDS_PER_FRAME];
 static u32 g_tests_executed_num;
 
 static void

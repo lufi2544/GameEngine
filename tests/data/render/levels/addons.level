@@ -1,0 +1,170 @@
+# The game's starting map (copy of data/levels/test_alley.level, frozen here so changing the game map does not change the test).
+camera
+{
+	target { x 0 y 0 z 0 }
+	view_height 14
+}
+actor
+{
+	transform
+	{
+		position { x 0 y -0.1 z 0 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 4 y 0.1 z 4 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/cube_simple_uv.asset"
+		texture_name "../data/textures/floor_tiles.asset"
+	}
+	component Addon
+	{
+		shape "../data/addons/test_puddle.asset"
+		effect AddonEffect_Water
+		strength 1
+	}
+	component Addon
+	{
+		shape "../data/addons/test_blood.asset"
+		effect AddonEffect_Blood
+		strength 1
+	}
+}
+actor
+{
+	transform
+	{
+		position { x 0 y 1.5 z -4.25 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 4 y 1.5 z 0.25 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/cube_simple_uv.asset"
+		texture_name "../data/textures/wall_bricks.asset"
+	}
+}
+actor
+{
+	transform
+	{
+		position { x -4.25 y 1.5 z 0 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 0.25 y 1.5 z 4 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/cube_simple_uv.asset"
+		texture_name "../data/textures/wall_bricks.asset"
+	}
+}
+actor
+{
+	transform
+	{
+		position { x -2.5 y 0.45 z -2.5 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 0.45 y 0.45 z 0.45 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/cube_simple_uv.asset"
+		texture_name "../data/textures/crate.asset"
+	}
+	component Addon
+	{
+		shape "../data/addons/test_spill.asset"
+		effect AddonEffect_Blood
+		strength 1
+	}
+}
+actor
+{
+	transform
+	{
+		position { x 1.5 y 0.45 z -0.5 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 0.45 y 0.45 z 0.45 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/cube_simple_uv.asset"
+		texture_name "../data/textures/crate.asset"
+	}
+	component Addon
+	{
+		shape "../data/addons/test_spill.asset"
+		effect AddonEffect_Water
+		strength 1
+	}
+}
+actor
+{
+	transform
+	{
+		position { x 1.5 y 0.45 z 0.5 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 0.45 y 0.45 z 0.45 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/cube_simple_uv.asset"
+		texture_name "../data/textures/crate.asset"
+	}
+}
+actor
+{
+	transform
+	{
+		position { x -0.5 y 0.45 z 2.5 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 0.45 y 0.45 z 0.45 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/cube_simple_uv.asset"
+		texture_name "../data/textures/crate.asset"
+	}
+}
+actor
+{
+	transform
+	{
+		position { x -0.5 y 1.35 z 2.5 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 0.45 y 0.45 z 0.45 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/cube_simple_uv.asset"
+		texture_name "../data/textures/crate.asset"
+	}
+}
+actor
+{
+	transform
+	{
+		position { x 0.5 y 0 z -1.5 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Sprite
+	{
+		texture_name "../data/textures/sprite_test.asset"
+		height 1.8
+	}
+}
+actor
+{
+	transform
+	{
+		position { x 0.5 y 0 z 3.5 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Sprite
+	{
+		texture_name "../data/textures/sprite_test.asset"
+		height 1.8
+	}
+}

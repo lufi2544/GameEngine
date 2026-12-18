@@ -10,6 +10,7 @@
 #include "input_keys.h"     // InputKey, input_t and its readers (not input.h: g_input is the engine's)
 #include "log_categories.h" // LogGame, LogVerbosity_*
 #include "trace_scope.h"    // GAME_TRACE
+#include "addon_effects.h"
 #include "engine_api.h"
 #include "game_api.h"
 

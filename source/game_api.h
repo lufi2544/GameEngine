@@ -22,7 +22,7 @@
  * Whoever includes this has included mayorana.h, math_lib.h, input_keys.h and engine_api.h before. */
 
 // Of both sides: what the DLL exports here and engine_api_t. A DLL built against another version is refused.
-#define GAME_API_VERSION 4
+#define GAME_API_VERSION 5
 
 struct game_memory_t
 {

@@ -58,6 +58,20 @@ AssetManagerMesh(asset_manager_t *manager, string_t *file)
 	mesh->vertex_num = data.vertex_num;
 	mesh->face_num = data.face_num;
 	mesh->uv_coords_num = data.uv_coords_num;
+	mesh->min = data.verteces[0];
+	mesh->max = data.verteces[0];
+	for(u32 idx = 1;
+		idx < data.vertex_num;
+		++idx)
+	{
+		vec3_t v = data.verteces[idx];
+		mesh->min.x = (v.x < mesh->min.x) ? v.x : mesh->min.x;
+		mesh->min.y = (v.y < mesh->min.y) ? v.y : mesh->min.y;
+		mesh->min.z = (v.z < mesh->min.z) ? v.z : mesh->min.z;
+		mesh->max.x = (v.x > mesh->max.x) ? v.x : mesh->max.x;
+		mesh->max.y = (v.y > mesh->max.y) ? v.y : mesh->max.y;
+		mesh->max.z = (v.z > mesh->max.z) ? v.z : mesh->max.z;
+	}
 
 	// The render thread reads the geometry memory: it is not freed until this is back to 0.
 	volatile s32 *pending = &manager->shared_data->mesh_import_data.pending_importing_meshes;

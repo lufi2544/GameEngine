@@ -328,3 +328,84 @@ RendererDestroyLight(light_component_t *component)
 		RenderMailBoxCommitCommand(g_engine_reserver, &render_command);
 	}
 }
+
+global_f void
+RendererSetAddon(addon_component_t *component, addon_proxy_t *values)
+{
+	struct set_addon_t
+	{
+		addon_component_t *component;
+		addon_proxy_t values;
+	};
+
+	command_t command = [](void *data)
+	{
+		set_addon_t *args = (set_addon_t*)data;
+		addon_proxy_t *proxy = args->component->proxy;
+
+		// Its first time: the first free slot (a destroyed addon's), else a new one.
+		for(u32 idx = 0;
+			!proxy && (idx < g_scene->current_addon_proxies);
+			++idx)
+		{
+			if(!g_scene->addon_proxies[idx].b_in_use)
+			{
+				proxy = &g_scene->addon_proxies[idx];
+			}
+		}
+		if(!proxy)
+		{
+			if(g_scene->current_addon_proxies >= g_scene->max_addon_proxies)
+			{
+				LOG(LogRenderer, Warning, "Too many addons (%u at most): one of them is not drawn", g_scene->max_addon_proxies);
+				return;
+			}
+			proxy = &g_scene->addon_proxies[g_scene->current_addon_proxies++];
+		}
+
+		*proxy = args->values;
+		proxy->b_in_use = true;
+		args->component->proxy = proxy;
+	};
+
+	if(set_addon_t *args = (set_addon_t*)RenderMailBoxRequestArgsMemory(g_engine_reserver, sizeof(set_addon_t)))
+	{
+		args->component = component;
+		args->values = *values;
+
+		render_command_t render_command;
+		render_command.command = command;
+		render_command.user_data = args;
+		RenderMailBoxCommitCommand(g_engine_reserver, &render_command);
+	}
+}
+
+global_f void
+RendererDestroyAddon(addon_component_t *component)
+{
+	struct destroy_addon_t
+	{
+		addon_component_t *component;
+	};
+
+	command_t command = [](void *data)
+	{
+		destroy_addon_t *args = (destroy_addon_t*)data;
+		addon_proxy_t *proxy = args->component->proxy;
+		if(proxy)
+		{
+			proxy->b_in_use = false;
+			args->component->proxy = 0;
+		}
+	};
+
+	if(destroy_addon_t *args = (destroy_addon_t*)RenderMailBoxRequestArgsMemory(g_engine_reserver, sizeof(destroy_addon_t)))
+	{
+		args->component = component;
+
+		render_command_t render_command;
+		render_command.command = command;
+		render_command.user_data = args;
+		RenderMailBoxCommitCommand(g_engine_reserver, &render_command);
+	}
+}

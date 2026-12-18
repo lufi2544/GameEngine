@@ -7,7 +7,8 @@
  * A new member = filled in GameLoaderInit, and GAME_API_VERSION + 1 (game_api.h): a DLL built against another version
  * is refused.
  *
- * Whoever includes this has included mayorana.h, math_lib.h (transform_t), log_categories.h and trace_scope.h before. */
+ * Whoever includes this has included mayorana.h, math_lib.h (transform_t), log_categories.h, trace_scope.h and
+ * addon_effects.h before. */
 
 typedef b32 engine_log_is_enabled_t(u32 category, u32 verbosity);
 typedef void engine_log_write_t(u32 category, u32 verbosity, char *format, ...);
@@ -16,6 +17,7 @@ typedef u32 engine_actor_count_t();
 typedef b32 engine_actor_at_t(u32 index, u32 *out_actor);
 typedef b32 engine_actor_transform_t(u32 actor, transform_t *out);
 typedef b32 engine_actor_set_transform_t(u32 actor, transform_t *transform);
+typedef f32 engine_addon_at_t(vec3_t position, u32 effect);
 
 typedef void engine_trace_begin_t(trace_scope_data_t *scope, u32 name, char *text, u64 value, u32 kind);
 typedef void engine_trace_end_t(trace_scope_data_t *scope);
@@ -32,6 +34,10 @@ struct engine_api_t
 	engine_actor_at_t *ActorAt;                      // the id of the index-th one, in the order of the level file
 	engine_actor_transform_t *ActorTransform;        // where it is
 	engine_actor_set_transform_t *ActorSetTransform; // moves it, and what is drawn for it
+
+	// What is painted on the level (addon.h): how much of an effect (enum_addon_effect) there is where something stands,
+	// 0 = none .. 1. "Is this character on water?" = AddonAt(its position, AddonEffect_Water) > 0.5f.
+	engine_addon_at_t *AddonAt;
 
 	// trace.h, the engine functions of the same name. Through GAME_TRACE.
 	volatile u32 *trace_recording; // 0 while nobody records: then the functions are not even called

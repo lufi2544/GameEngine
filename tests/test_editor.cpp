@@ -3275,6 +3275,317 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Log panel: select lines and copy them
 	CHECK_FALSE(editor.b_log_selected);
 }
 
+/////////////
+/// The brush
+
+#define TESTS_BRUSH_FOLDER "engine_tests_brush.tmp"
+
+/** A floor of 8 x 8 (the first actor), its top at y = 0, and an engine that makes the shape files that are asked for. */
+struct tests_brush_fixture_t : tests_editor_fixture_t
+{
+	tests_addon_shapes_t shapes;
+	tests_mailbox_fixture_t mailbox_fixture; // attaching an addon sends renderer commands
+	reserver_t *previous_reserver;
+	reserver_t reserver;
+	string_t *files[8]; // made by the test: deleted at the end
+	u32 file_count;
+
+	tests_brush_fixture_t()
+	{
+		previous_reserver = g_engine_reserver;
+		reserver.id = -1;
+		g_engine_reserver = &reserver;
+		REQUIRE(RenderMailBoxAsignReserver(&reserver));
+		file_count = 0;
+		strings = TestsLevelStrings();
+		assets = TestsAssets({ { AssetType_Level, "../data/levels/one.level" } });
+
+		transform_t transform = TransformIdentity();
+		transform.position = { 0.0f, -0.1f, 0.0f };
+		transform.scale = { 4.0f, 0.1f, 4.0f };
+		first->transform = transform;
+		AttachCube(first);
+		SelectFirst();
+		PressKey(InputKey_B);
+		REQUIRE(editor.mode == EditorMode_Brush);
+	}
+
+	~tests_brush_fixture_t()
+	{
+		for(u32 idx = 0;
+			idx < file_count;
+			++idx)
+		{
+			DeleteFileA(files[idx]->to_cstr());
+		}
+		RemoveDirectoryA(TESTS_BRUSH_FOLDER);
+		g_engine_reserver = previous_reserver;
+	}
+
+	void AttachCube(actor_t *actor)
+	{
+		mesh_component_t mesh = {};
+		mesh.min = { -1.0f, -1.0f, -1.0f };
+		mesh.max = { 1.0f, 1.0f, 1.0f };
+		REQUIRE(ActorAttachComponent(actor, &mesh, sizeof(mesh), ComponentType_Mesh, TestsEditorNoAttach));
+	}
+
+	// The pixel where this point of the world is seen.
+	void MouseAt(vec3_t point)
+	{
+		ray_t corner = CameraScreenRay(&camera, 0, 0, TESTS_EDITOR_WIDTH, TESTS_EDITOR_HEIGHT);
+		vec3_t right = Vec3Sub(CameraScreenRay(&camera, 1000, 0, TESTS_EDITOR_WIDTH, TESTS_EDITOR_HEIGHT).origin, corner.origin);
+		vec3_t down = Vec3Sub(CameraScreenRay(&camera, 0, 1000, TESTS_EDITOR_WIDTH, TESTS_EDITOR_HEIGHT).origin, corner.origin);
+		vec3_t to_point = Vec3Sub(point, corner.origin);
+		SetMousePosition((s32)(Vec3Dot(to_point, right) / Vec3Dot(right, right) * 1000.0f + 0.5f),
+		                 (s32)(Vec3Dot(to_point, down) / Vec3Dot(down, down) * 1000.0f + 0.5f));
+	}
+
+	// A frame, and what EditorRunFrame does after it.
+	void UpdateWithEngine()
+	{
+		Update();
+		if(frame.new_shape_request != EditorNewShape_None)
+		{
+			char name[64];
+			addon_shape_t *copy_from = EditorBrushNewShape(&editor, frame.new_shape_request, name, sizeof(name));
+			string_t *file = AddonShapesNew(&shapes.shapes, (char*)TESTS_BRUSH_FOLDER, name, copy_from);
+			REQUIRE(file != nullptr);
+			files[file_count++] = file;
+			asset_t *asset = &assets->assets[assets->count++]; // the scan
+			*asset = {};
+			asset->type = AssetType_AddonShape;
+			asset->path = file;
+			asset->name = EditorFileName(file->to_cstr());
+			EditorBrushShapeReady(&editor, frame.new_shape_request, file);
+		}
+	}
+
+	void Stroke(vec3_t from, vec3_t to)
+	{
+		BeginFrame();
+		MouseAt(from);
+		SetMouseButtonState(MouseButton_Left, true);
+		UpdateWithEngine();
+		for(u32 step = 1;
+			step <= 10;
+			++step)
+		{
+			f32 at = (f32)step / 10.0f;
+			BeginFrame();
+			MouseAt({ from.x + (to.x - from.x) * at, from.y, from.z + (to.z - from.z) * at });
+			UpdateWithEngine();
+		}
+		BeginFrame();
+		SetMouseButtonState(MouseButton_Left, false);
+		UpdateWithEngine();
+		Step();
+	}
+
+	addon_component_t *Addon(actor_t *actor)
+	{
+		for(u32 idx = 0;
+			idx < actor->components_num;
+			++idx)
+		{
+			if(actor->components[idx].type == ComponentType_Addon)
+			{
+				return (addon_component_t*)actor->components[idx].component;
+			}
+		}
+		return 0;
+	}
+
+	f32 Water(f32 x, f32 z)
+	{
+		return AddonAt(&shapes.shapes, &actors, { x, 0.0f, z }, AddonEffect_Water);
+	}
+};
+
+TEST_CASE_FIXTURE(tests_brush_fixture_t, "brush: the first stroke makes the addon and its file; it is one undo, and the next one another")
+{
+	first->name = StringTableRequestString(strings, (char*)"floor");
+	LevelActorCapture(first, &editor.selected_before);
+	transform_t before = first->transform;
+	Stroke({ 0.0f, 0.0f, 0.0f }, { 2.0f, 0.0f, 0.0f });
+	REQUIRE(Addon(first) != nullptr);
+	CHECK(TestsText(Addon(first)->shape->to_cstr()) == TESTS_BRUSH_FOLDER "/floor_Water.asset");
+	CHECK_EQ(Water(1.0f, 0.0f), 1.0f);
+	CHECK_EQ(Water(1.0f, 2.0f), 0.0f);
+	CHECK(bytes_compare(&before, &first->transform, sizeof(before))); // painting moves nothing
+	CHECK(editor.selected == first);
+	CHECK_EQ(editor.history.count, 2u); // the component and the stroke...
+	CHECK(editor.b_dirty);
+
+	Stroke({ 0.0f, 0.0f, 3.0f }, { 1.0f, 0.0f, 3.0f });
+	CHECK_EQ(file_count, 1u); // the same shape
+	CHECK_EQ(Water(0.5f, 3.0f), 1.0f);
+
+	PressCtrlKey(InputKey_Z);
+	CHECK_EQ(Water(0.5f, 3.0f), 0.0f);
+	CHECK_EQ(Water(1.0f, 0.0f), 1.0f);
+	PressCtrlKey(InputKey_Z); // ... go together
+	CHECK(Addon(first) == nullptr);
+	CHECK_EQ(editor.history.position, 0u);
+	CHECK_FALSE(editor.b_dirty);
+
+	PressCtrlKey(InputKey_Y);
+	REQUIRE(Addon(first) != nullptr);
+	CHECK_EQ(Water(1.0f, 0.0f), 1.0f);
+	CHECK_EQ(Water(0.5f, 3.0f), 0.0f);
+	PressCtrlKey(InputKey_Y);
+	CHECK_EQ(Water(0.5f, 3.0f), 1.0f);
+}
+
+TEST_CASE_FIXTURE(tests_brush_fixture_t, "brush: it paints where the mouse is, also on an actor that is turned around and on top of a crate")
+{
+	transform_t transform = first->transform;
+	transform.position = { 1.0f, 0.5f, -1.0f };
+	transform.rotation = { 0.0f, 0.7f, 0.0f };
+	transform.scale = { 2.0f, 0.5f, 3.0f };
+	first->transform = transform;
+	editor.brush.brush.radius = 0.3f;
+	Stroke({ 1.5f, 1.0f, -1.5f }, { 1.6f, 1.0f, -1.5f });
+	CHECK_EQ(AddonAt(&shapes.shapes, &actors, { 1.55f, 1.0f, -1.5f }, AddonEffect_Water), 1.0f);
+	CHECK_EQ(AddonAt(&shapes.shapes, &actors, { 1.0f, 1.0f, -1.0f }, AddonEffect_Water), 0.0f);
+}
+
+TEST_CASE_FIXTURE(tests_brush_fixture_t, "brush: off the actor a click selects; nothing is painted in Play, nor erased where there is nothing")
+{
+	u32 commands = editor.history.count;
+	Stroke({ 8.0f, 0.0f, 0.0f }, { 2.0f, 0.0f, 0.0f });
+	CHECK(Addon(first) == nullptr);
+	CHECK_NE(editor.pending_click_frame, 0u); // waits for what is there
+	Answer(ENTITY_ID_NONE, frame_number);
+	Step();
+	CHECK(editor.selected == nullptr);
+	CHECK_EQ(editor.mode, (u32)EditorMode_Brush);
+	b_answer = false;
+
+	SelectFirst();
+	editor.brush.brush.b_erase = true;
+	Stroke({ 0.0f, 0.0f, 0.0f }, { 1.0f, 0.0f, 0.0f });
+	CHECK_EQ(file_count, 0u);
+	CHECK(TestsContains(editor.notice.text, (char*)"Nothing to erase"));
+
+	editor.brush.brush.b_erase = false;
+	PressKey(InputKey_P);
+	REQUIRE(editor.b_playing);
+	Stroke({ 0.0f, 0.0f, 0.0f }, { 1.0f, 0.0f, 0.0f });
+	PressKey(InputKey_P);
+	CHECK(Addon(first) == nullptr);
+	CHECK_EQ(editor.history.count, commands);
+
+	PressKey(InputKey_B);
+	CHECK_EQ(editor.mode, (u32)EditorMode_Select);
+	Stroke({ 0.0f, 0.0f, 0.0f }, { 1.0f, 0.0f, 0.0f });
+	CHECK(Addon(first) == nullptr);
+}
+
+TEST_CASE_FIXTURE(tests_brush_fixture_t, "brush: erasing, and Ctrl + wheel for its size without moving the camera")
+{
+	Stroke({ -2.0f, 0.0f, 0.0f }, { 2.0f, 0.0f, 0.0f });
+	editor.brush.brush.b_erase = true;
+	editor.brush.brush.hardness = 1.0f;
+	Stroke({ 0.0f, 0.0f, 0.0f }, { 0.1f, 0.0f, 0.0f });
+	CHECK_EQ(Water(0.0f, 0.0f), 0.0f);
+	CHECK_EQ(Water(-2.0f, 0.0f), 1.0f);
+	PressCtrlKey(InputKey_Z);
+	CHECK_EQ(Water(0.0f, 0.0f), 1.0f);
+
+	f32 radius = editor.brush.brush.radius;
+	f32 view_height = camera.view_height;
+	BeginFrame();
+	SetKeyState(InputKey_Ctrl, true);
+	AddMouseWheel(2.0f);
+	Update();
+	BeginFrame();
+	SetKeyState(InputKey_Ctrl, false);
+	Update();
+	CHECK(editor.brush.brush.radius == doctest::Approx(radius * 1.2f));
+	CHECK_EQ(camera.view_height, view_height);
+}
+
+TEST_CASE_FIXTURE(tests_brush_fixture_t, "brush: a duplicate shares the shape until it is made unique")
+{
+	Stroke({ 0.0f, 0.0f, 0.0f }, { 1.0f, 0.0f, 0.0f });
+	PressCtrlKey(InputKey_D);
+	actor_t *copy = editor.selected;
+	REQUIRE(copy != first);
+	REQUIRE(Addon(copy) != nullptr);
+	CHECK(Addon(copy)->shape == Addon(first)->shape);
+	// The test's mesh is not a file: the copy does not get its box from the importer.
+	((mesh_component_t*)copy->components[0].component)->min = { -1.0f, -1.0f, -1.0f };
+	((mesh_component_t*)copy->components[0].component)->max = { 1.0f, 1.0f, 1.0f };
+
+	tests_editor_ui_t ui(&editor);
+	editor_ui = &ui;
+	Step();
+	Step();
+	u64 brush_key = UIKeyFromString(TestsEditorPanelKey("Inspector"), "###brush");
+	ui_box_t *unique = TestsEditorFindUIKey(&editor.ui, UIKeyFromString(brush_key, "###brush_unique"));
+	REQUIRE(unique != nullptr);
+	BeginFrame();
+	SetMousePosition((s32)unique->rect.x0 + 3, (s32)unique->rect.y0 + 3);
+	SetMouseButtonState(MouseButton_Left, true);
+	UpdateWithEngine();
+	BeginFrame();
+	SetMouseButtonState(MouseButton_Left, false);
+	UpdateWithEngine();
+	Step();
+	editor_ui = 0;
+	REQUIRE(Addon(copy)->shape != Addon(first)->shape);
+
+	addon_shape_t *original = AddonShapeOf(&shapes.shapes, Addon(first)->shape_handle);
+	addon_shape_t *own = AddonShapeOf(&shapes.shapes, Addon(copy)->shape_handle);
+	REQUIRE(own != nullptr);
+	CHECK_EQ(own->stroke_count, 1u); // with what it had
+	Stroke({ 0.0f, 0.0f, 2.0f }, { 1.0f, 0.0f, 2.0f });
+	CHECK_EQ(own->stroke_count, 2u);
+	CHECK_EQ(original->stroke_count, 1u);
+
+	PressCtrlKey(InputKey_Z);
+	PressCtrlKey(InputKey_Z);
+	CHECK(Addon(copy)->shape == Addon(first)->shape);
+}
+
+TEST_CASE_FIXTURE(tests_brush_fixture_t, "brush: opening another level loses what was painted and not saved")
+{
+	Stroke({ 0.0f, 0.0f, 0.0f }, { 1.0f, 0.0f, 0.0f });
+	string_t *file = Addon(first)->shape;
+	REQUIRE(AddonShapesSave(&shapes.shapes));
+	Stroke({ 0.0f, 0.0f, 2.0f }, { 1.0f, 0.0f, 2.0f });
+	EditorForgetLevel(&editor);
+	addon_shape_t *shape = AddonShapeOf(&shapes.shapes, AddonShapesGet(&shapes.shapes, file));
+	REQUIRE(shape != nullptr);
+	CHECK_EQ(shape->stroke_count, 1u);
+}
+
+TEST_CASE_FIXTURE(tests_brush_fixture_t, "an addon's effect is picked from a list in the Inspector")
+{
+	Stroke({ 0.0f, 0.0f, 0.0f }, { 1.0f, 0.0f, 0.0f });
+	tests_editor_ui_t ui(&editor);
+	editor_ui = &ui;
+	Step();
+	Step();
+	string_t actor_key_text = TestsFormat("###actor_%u", first->id);
+	u64 actor_key = UIKeyFromString(TestsEditorPanelKey("Inspector"), (char*)actor_key_text.to_cstr());
+	u64 component_key = UIKeyFromString(actor_key, "###component_1");
+	ui_box_t *effect = TestsEditorFindUIKey(&editor.ui, UIKeyFromString(component_key, "effect"));
+	REQUIRE(effect != nullptr);
+	CHECK(TestsText(effect->text, effect->text_length) == "Water");
+	Click((s32)effect->rect.x0 + 3, (s32)effect->rect.y0 + 3);
+	Step();
+	u64 list_key = UIKeyFromString(UIKeyFromString(0, "###ui_popup_root"), "###ui_popup_box");
+	ui_box_t *blood = TestsEditorFindUIKey(&editor.ui, UIKeyFromString(list_key, "Blood"));
+	REQUIRE(blood != nullptr);
+	CHECK(TestsEditorFindUIKey(&editor.ui, UIKeyFromString(list_key, "Num")) == nullptr);
+	Click((s32)blood->rect.x0 + 3, (s32)blood->rect.y0 + 3);
+	Step();
+	CHECK_EQ((u32)Addon(first)->effect, (u32)AddonEffect_Blood);
+	CHECK(editor.b_dirty);
+}
+
 TEST_SUITE_END();
 
 #endif // WITH_EDITOR

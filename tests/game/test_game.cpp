@@ -14,6 +14,7 @@
 #include "input_keys.h"
 #include "log_categories.h"
 #include "trace_scope.h"
+#include "addon_effects.h"
 #include "engine_api.h"
 #include "game_api.h"
 

@@ -43,6 +43,8 @@ MeshComponentSend(actor_t *actor, mesh_component_t *mesh_component)
 	if(!MeshComponentFind(mesh_component, &mesh, &texture))
 	{
 		RendererDestroyMesh(mesh_component); // does nothing if it was not drawn
+		mesh_component->min = {};
+		mesh_component->max = {};
 		return;
 	}
 
@@ -50,6 +52,8 @@ MeshComponentSend(actor_t *actor, mesh_component_t *mesh_component)
 	mesh_component->vertex_num = loaded->vertex_num;
 	mesh_component->face_num = loaded->face_num;
 	mesh_component->uv_coords_num = loaded->uv_coords_num;
+	mesh_component->min = loaded->min;
+	mesh_component->max = loaded->max;
 	RendererSetMesh(mesh_component, mesh, texture, mesh_component->emissive, mesh_component->wetness, &actor->transform,
 	                ActorEntityId(actor));
 }

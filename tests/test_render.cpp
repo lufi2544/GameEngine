@@ -389,4 +389,9 @@ TEST_CASE("golden: city (ambient light, lights on the world and on characters, n
 	TestsRenderLevel("city");
 }
 
+TEST_CASE("golden: addons (painted water and blood, on the floor and on top of crates)")
+{
+	TestsRenderLevel("addons");
+}
+
 TEST_SUITE_END();

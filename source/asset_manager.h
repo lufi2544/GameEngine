@@ -24,6 +24,8 @@ struct loaded_mesh_t
 	u32 vertex_num;
 	u32 face_num;
 	u32 uv_coords_num;
+	vec3_t min; // the box around it
+	vec3_t max;
 };
 
 struct loaded_texture_t

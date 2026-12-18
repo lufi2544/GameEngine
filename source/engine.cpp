@@ -116,6 +116,9 @@ EngineInit(engine_t *engine)
 	EngineScanAssets(engine);
 	AssetManagerInit(&engine->asset_manager, &engine->shared_data);
 	g_asset_manager = &engine->asset_manager;
+	AddonShapesInit(&engine->addon_shapes, EngineRequestMemory(enum_memory_sandbox_addons), &g_memory.transient,
+	                &engine->shared_data.string_table);
+	g_addon_shapes = &engine->addon_shapes;
 	engine->b_unsaved_changes = false;
 	engine->b_quit_armed = false;
 	engine->b_keyboard_captured = false;
@@ -127,6 +130,7 @@ EngineInit(engine_t *engine)
 	{
 		engine->exit_code = EngineExitCode_LevelLoadFailed;
 	}
+	AddonShapesUpload(&engine->addon_shapes); // seen from the first frame
 	// Without its code there is no game to run (nor to Play in the editor): it says why and quits. It only loads it: the
 	// game starts with its first frame (EngineGameUpdate), which in the editor is Play.
 	if(!GameLoaderLoad(&engine->game, CommandLineGet("game")))
@@ -172,6 +176,9 @@ RenderThreadLoop(void* data)
 	g_scene->light_proxies = (light_proxy_t*)push_size(renderer_memory, sizeof(light_proxy_t) * MAX_LIGHTS);
 	g_scene->current_light_proxies = 0;
 	g_scene->max_light_proxies = MAX_LIGHTS;
+	g_scene->addon_proxies = push_array(renderer_memory, ADDON_PROXIES_MAX, addon_proxy_t);
+	g_scene->current_addon_proxies = 0;
+	g_scene->max_addon_proxies = ADDON_PROXIES_MAX;
 	
 	
 	/* One render frame per engine frame. The render thread sleeps on render_event until the engine
@@ -388,6 +395,7 @@ EngineUpdateLevelChange(engine_t *engine)
 		change->b_unload = false;
 		u32 unloaded = AssetManagerUnloadUnused(g_asset_manager, g_assets, actors);
 		LOG(LogLevel, Log, "Meshes and textures unloaded: %u", unloaded);
+		AddonShapesUnloadUnused(&engine->addon_shapes, actors);
 	}
 	if(!change->b_active)
 	{
@@ -471,6 +479,10 @@ EngineSaveLevelAs(engine_t *engine, char *name, char **reason)
 	{
 		return false;
 	}
+	if(!EngineSaveAddonShapes(engine, reason))
+	{
+		return false;
+	}
 	engine->level = live;
 	engine->b_unsaved_changes = false;
 	engine->b_quit_armed = false;
@@ -493,6 +505,31 @@ EngineImportAssets(engine_t *engine)
 	                           &engine->shared_data.memory->transient);
 }
 
+global_f b32
+EngineSaveAddonShapes(engine_t *engine, char **reason)
+{
+	if(AddonShapesSave(&engine->addon_shapes))
+	{
+		return true;
+	}
+	if(reason)
+	{
+		*reason = "what is painted could not be written (see the log)";
+	}
+	return false;
+}
+
+global_f string_t*
+EngineNewAddonShape(engine_t *engine, char *name, addon_shape_t *copy_from, char **reason)
+{
+	string_t *file = AddonShapesNew(&engine->addon_shapes, (char*)ASSETS_ADDONS_FOLDER, name, copy_from, reason);
+	if(file)
+	{
+		EngineScanAssets(engine);
+	}
+	return file;
+}
+
 global_f string_t*
 EngineSaveActorAsset(engine_t *engine, actor_t *actor, char **reason)
 {
@@ -509,6 +546,7 @@ EngineSaveActorAsset(engine_t *engine, actor_t *actor, char **reason)
 	                                   &engine->shared_data.string_table, &desc, reason);
 	if(path)
 	{
+		EngineSaveAddonShapes(engine, 0); // the type names its shapes: they have to be as they are seen
 		EngineScanAssets(engine);
 	}
 	return path;
@@ -532,7 +570,8 @@ global_f b32
 EngineSaveLevel(engine_t *engine, char **reason)
 {
 	if(!LiveLevelSave(&engine->level, &engine->shared_data.memory->transient, &engine->managers.actor_manager,
-					  g_engine_camera, &engine->lighting, reason))
+					  g_engine_camera, &engine->lighting, reason) ||
+	   !EngineSaveAddonShapes(engine, reason))
 	{
 		return false;
 	}
@@ -1022,6 +1061,7 @@ static const engine_memory_counter_t k_engine_memory_counters[] =
 	{ enum_memory_sandbox_ai,           TRACE_NAME("Memory ai KB")           },
 	{ enum_memory_sandbox_editor,       TRACE_NAME("Memory editor KB")       },
 	{ enum_memory_sandbox_ui,           TRACE_NAME("Memory ui KB")           },
+	{ enum_memory_sandbox_addons,       TRACE_NAME("Memory addons KB")       },
 };
 static_assert((ArrayCount(k_engine_memory_counters)) == enum_memory_sandbox_num - 2, "Every sandbox but the game's and the trace's is counted");
 
@@ -1053,6 +1093,7 @@ EngineEndFrame(engine_t *engine)
 	EngineUpdateAutoScreenshot(engine);
 	EngineUpdateAutoQuit(engine);
 	EngineTraceCounters(engine);
+	AddonShapesUpload(&engine->addon_shapes);
 
 	EngineCloseFrame(engine);
 }

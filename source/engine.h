@@ -128,6 +128,7 @@ struct engine_t
 	level_change_t level_change;
 	asset_registry_t assets; // the project's assets (assets.h): EngineScanAssets. Engine thread only
 	asset_manager_t asset_manager; // the meshes and textures loaded, one copy of each. Engine thread only
+	addon_shapes_t addon_shapes;   // what is painted on the level (addon_shape.h). Engine thread only
 	game_loader_t game;      // game.dll, its memory and what it may call (game_api.h). Engine thread only
 	b32 b_game_reloaded;     // new code came in and the game stopped: whoever runs it (editor or engine) puts the level back
 	game_build_t game_build; // building game.dll from the editor (EngineBuildGame). Engine thread only
@@ -180,6 +181,14 @@ EngineScanAssets(engine_t *engine);
 /** Engine thread: an .asset for every file that has none (AssetRegistryImport), and they are in engine->assets. */
 global_f u32
 EngineImportAssets(engine_t *engine);
+
+/** A new addon shape asset in data/addons/ (AddonShapesNew), already in the registry. */
+global_f string_t*
+EngineNewAddonShape(engine_t *engine, char *name, addon_shape_t *copy_from, char **reason = 0);
+
+/** Writes what was painted since the last time. With the level: EngineSaveLevel and EngineSaveLevelAs do it. */
+global_f b32
+EngineSaveAddonShapes(engine_t *engine, char **reason);
 
 /** Engine thread: the actor -> a new actor asset named after it (ActorAssetSaveNew, in ASSETS_ACTORS_FOLDER), and it
  * is in engine->assets. Returns its path, 0 if it could not be saved (reason, optional: why). The actor does not change. */

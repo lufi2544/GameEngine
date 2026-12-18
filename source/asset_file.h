@@ -10,6 +10,7 @@
  *     }
  *
  * Actor assets (kinds of actor) come from no other file: their block is an actor's, as in a level (LevelActorRead).
+ * Addon shapes (what is painted with the brush) neither: their block is their strokes (AddonShapeRead).
  *
  * The word after "asset" says what it is (k_asset_types), not the extension: two assets that come from the same kind
  * of file (a mesh's texture and a sprite sheet, both .png) can be different types. The block is the reflected struct
@@ -20,6 +21,7 @@
 
 struct string_table_t;
 struct level_actor_desc_t;
+struct addon_shape_t;
 
 #define ASSET_FILE_EXTENSION ".asset"
 #define ASSET_FILE_VERSION   1 // of the format: a file with another version is an error
@@ -81,6 +83,19 @@ ActorAssetLoad(arena_t *scratch_arena, char *path, string_table_t *strings, leve
  * is on the floor (x, z). Its height (y), rotation and scale are the kind's. */
 global_f b32
 ActorAssetSave(arena_t *scratch_arena, char *path, level_actor_desc_t *actor);
+
+/** Addon shapes: the file -> its strokes. False, with error, if it is not one (shape is then half written). */
+global_f b32
+AddonShapeAssetLoad(arena_t *scratch_arena, char *path, string_table_t *strings, addon_shape_t *shape, char *error);
+
+/** shape 0: a file without strokes. */
+global_f b32
+AddonShapeAssetSave(arena_t *scratch_arena, char *path, addon_shape_t *shape);
+
+/** The path (PLATFORM_MAX_PATH chars) of a new asset of this folder (made if it is not there): "crate.asset", or
+ * "crate_2.asset"... if it is taken. Characters a file name cannot have are written as '_'. False, with reason. */
+global_f b32
+AssetFileNewPath(char *path, char *folder, char *name, char **reason);
 
 /** ActorAssetSave to a new file of this folder (made if it is not there), named after the actor: "crate.asset", or
  * "crate_2.asset", "crate_3.asset"... if it is taken: never over another file. Characters a file name cannot have are

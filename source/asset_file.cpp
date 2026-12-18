@@ -1,6 +1,7 @@
 /* date = December 18th 2026 */
 
-#define ASSET_FILE_MAX_SIZE Kilobyte(16) // text of the biggest asset we write
+#define ASSET_FILE_MAX_SIZE       Kilobyte(16)  // text of the biggest asset we write...
+#define ADDON_SHAPE_FILE_MAX_SIZE Kilobyte(512) // ... but this one: a line per point, 4096 at most
 
 /** The type called this in asset files ("Texture"), 0 if there is none. */
 internal_f asset_type_desc_t*
@@ -52,9 +53,10 @@ AssetFileSetSource(asset_desc_t *asset, string_t *source)
 	}
 }
 
-/** The whole file. actor: where an actor asset's actor goes. */
+/** The whole file. actor: where an actor asset's actor goes. shape: where the strokes of an addon shape go, 0 = only
+ * checked. */
 internal_f b32
-AssetFileReadAll(serializer_reader_t *reader, asset_desc_t *asset, level_actor_desc_t *actor)
+AssetFileReadAll(serializer_reader_t *reader, asset_desc_t *asset, level_actor_desc_t *actor, addon_shape_t *shape)
 {
 	*asset = {};
 
@@ -108,6 +110,13 @@ AssetFileReadAll(serializer_reader_t *reader, asset_desc_t *asset, level_actor_d
 			return false;
 		}
 	}
+	else if(type->type == AssetType_AddonShape)
+	{
+		if(!AddonShapeRead(reader, shape))
+		{
+			return false;
+		}
+	}
 	else if(!SerializerReadValue(reader, type->meta_type, &asset->texture))
 	{
 		return false;
@@ -133,7 +142,7 @@ global_f b32
 AssetFileRead(serializer_reader_t *reader, asset_desc_t *asset)
 {
 	level_actor_desc_t actor; // read to know the file is right, and dropped
-	return AssetFileReadAll(reader, asset, &actor);
+	return AssetFileReadAll(reader, asset, &actor, 0);
 }
 
 internal_f void
@@ -148,7 +157,7 @@ global_f void
 AssetFileWrite(serializer_writer_t *writer, asset_desc_t *asset)
 {
 	asset_type_desc_t *type = AssetTypeDesc(asset->type);
-	if(!type || (type->meta_type == MetaType_none)) // actors: ActorAssetSave
+	if(!type || (type->meta_type == MetaType_none)) // actors: ActorAssetSave, addon shapes: AddonShapeAssetSave
 	{
 		LOG(LogAssetFile, Warning, "Type %u cannot be written like this", asset->type);
 		writer->b_error = true;
@@ -162,7 +171,7 @@ AssetFileWrite(serializer_writer_t *writer, asset_desc_t *asset)
 
 internal_f b32
 AssetFileLoadAll(arena_t *scratch_arena, char *path, string_table_t *strings, asset_desc_t *asset,
-                 level_actor_desc_t *actor, char *error)
+                 level_actor_desc_t *actor, addon_shape_t *shape, char *error)
 {
 	error[0] = 0;
 
@@ -177,7 +186,7 @@ AssetFileLoadAll(arena_t *scratch_arena, char *path, string_table_t *strings, as
 	}
 
 	serializer_reader_t reader = SerializerReaderBegin(file, strings);
-	if(!AssetFileReadAll(&reader, asset, actor))
+	if(!AssetFileReadAll(&reader, asset, actor, shape))
 	{
 		SerializerCopyError(error, reader.error);
 		return false;
@@ -203,14 +212,14 @@ global_f b32
 AssetFileLoad(arena_t *scratch_arena, char *path, string_table_t *strings, asset_desc_t *asset, char *error)
 {
 	level_actor_desc_t actor; // read to know the file is right, and dropped
-	return AssetFileLoadAll(scratch_arena, path, strings, asset, &actor, error);
+	return AssetFileLoadAll(scratch_arena, path, strings, asset, &actor, 0, error);
 }
 
 global_f b32
 ActorAssetLoad(arena_t *scratch_arena, char *path, string_table_t *strings, level_actor_desc_t *actor, char *error)
 {
 	asset_desc_t asset;
-	if(!AssetFileLoadAll(scratch_arena, path, strings, &asset, actor, error))
+	if(!AssetFileLoadAll(scratch_arena, path, strings, &asset, actor, 0, error))
 	{
 		return false;
 	}
@@ -244,6 +253,42 @@ ActorAssetSave(arena_t *scratch_arena, char *path, level_actor_desc_t *actor)
 	return SerializerDiskWrite(path, SerializerWriterResult(&writer));
 }
 
+global_f b32
+AddonShapeAssetLoad(arena_t *scratch_arena, char *path, string_table_t *strings, addon_shape_t *shape, char *error)
+{
+	asset_desc_t asset;
+	level_actor_desc_t actor; // not its type: an error below
+	if(!AssetFileLoadAll(scratch_arena, path, strings, &asset, &actor, shape, error))
+	{
+		return false;
+	}
+	if(asset.type != AssetType_AddonShape)
+	{
+		SerializerCopyError(error, "it is not an addon shape");
+		return false;
+	}
+	return true;
+}
+
+global_f b32
+AddonShapeAssetSave(arena_t *scratch_arena, char *path, addon_shape_t *shape)
+{
+	SCRATCH_ARENA(scratch_arena);
+
+	serializer_writer_t writer = SerializerWriterBegin(temp_arena, ADDON_SHAPE_FILE_MAX_SIZE);
+	AssetFileWriteHeader(&writer, AssetTypeDesc(AssetType_AddonShape));
+	if(shape)
+	{
+		AddonShapeWriteMembers(&writer, shape);
+	}
+	SerializerWriteBlockEnd(&writer);
+	if(writer.b_error)
+	{
+		return false;
+	}
+	return SerializerDiskWrite(path, SerializerWriterResult(&writer));
+}
+
 /** Letters, digits, '-', '_', '.', ' ': fine in a file name on every system. */
 internal_f b32
 AssetFileIsNameChar(char c)
@@ -252,7 +297,59 @@ AssetFileIsNameChar(char c)
 		(c == '-') || (c == '_') || (c == '.') || (c == ' ');
 }
 
-#define ACTOR_ASSET_MAX_SAME_NAME 999
+#define ASSET_FILE_MAX_SAME_NAME 999
+
+global_f b32
+AssetFileNewPath(char *path, char *folder, char *name, char **reason)
+{
+	u32 folder_length = cstr_size(folder);
+	u32 name_length = cstr_size(name);
+	u32 extension_length = cstr_size(ASSET_FILE_EXTENSION);
+	// '/', '_' and the number, and the 0 at the end.
+	if(folder_length + 1 + name_length + 1 + TEXT_NUMBER_MAX_CHARS + extension_length + 1 > PLATFORM_MAX_PATH)
+	{
+		*reason = "the name is too long for a file";
+		LOG(LogAssetFile, Warning, "The name is too long for a file: %s", name);
+		return false;
+	}
+	if(!PlatformCreateDirectory(folder))
+	{
+		*reason = "the folder could not be made";
+		LOG(LogAssetFile, Error, "Could not make the folder %s", folder);
+		return false;
+	}
+
+	bytes_copy(path, folder, folder_length);
+	path[folder_length] = '/';
+	char *base = path + folder_length + 1;
+	for(u32 idx = 0;
+		idx < name_length;
+		++idx)
+	{
+		base[idx] = AssetFileIsNameChar(name[idx]) ? name[idx] : '_';
+	}
+	char *base_end = base + name_length;
+
+	for(u32 number = 1;
+		number <= ASSET_FILE_MAX_SAME_NAME;
+		++number)
+	{
+		char *end = base_end;
+		if(number > 1)
+		{
+			*end++ = '_';
+			end += TextWriteU32(end, TEXT_NUMBER_MAX_CHARS, number);
+		}
+		bytes_copy(end, (void*)ASSET_FILE_EXTENSION, extension_length + 1); // with the 0
+		if(!PlatformFileExists(path))
+		{
+			return true;
+		}
+	}
+	*reason = "there are too many files with that name";
+	LOG(LogAssetFile, Warning, "%u files are already called %s", ASSET_FILE_MAX_SAME_NAME, name);
+	return false;
+}
 
 global_f string_t*
 ActorAssetSaveNew(arena_t *scratch_arena, char *folder, string_table_t *strings, level_actor_desc_t *actor,
@@ -268,62 +365,17 @@ ActorAssetSaveNew(arena_t *scratch_arena, char *folder, string_table_t *strings,
 		return 0;
 	}
 
-	char *name = actor->name->to_cstr();
-	u32 folder_length = cstr_size(folder);
-	u32 name_length = cstr_size(name);
-	u32 extension_length = cstr_size(ASSET_FILE_EXTENSION);
 	char path[PLATFORM_MAX_PATH];
-	// '/', '_' and the number, and the 0 at the end.
-	if(folder_length + 1 + name_length + 1 + TEXT_NUMBER_MAX_CHARS + extension_length + 1 > PLATFORM_MAX_PATH)
+	if(!AssetFileNewPath(path, folder, actor->name->to_cstr(), reason))
 	{
-		*reason = "the name is too long for a file";
-		LOG(LogAssetFile, Warning, "The name is too long for a file: %s", name);
 		return 0;
 	}
-	if(!PlatformCreateDirectory(folder))
+	if(!ActorAssetSave(scratch_arena, path, actor))
 	{
-		*reason = "the folder could not be made";
-		LOG(LogAssetFile, Error, "Could not make the folder %s", folder);
+		*reason = "the file could not be written";
+		LOG(LogAssetFile, Error, "Could NOT write %s", path);
 		return 0;
 	}
-
-	bytes_copy(path, folder, folder_length);
-	path[folder_length] = '/';
-	char *base = path + folder_length + 1;
-	for(u32 idx = 0;
-		idx < name_length;
-		++idx)
-	{
-		base[idx] = AssetFileIsNameChar(name[idx]) ? name[idx] : '_';
-	}
-	char *base_end = base + name_length;
-
-	for(u32 number = 1;
-		number <= ACTOR_ASSET_MAX_SAME_NAME;
-		++number)
-	{
-		char *end = base_end;
-		if(number > 1)
-		{
-			*end++ = '_';
-			end += TextWriteU32(end, TEXT_NUMBER_MAX_CHARS, number);
-		}
-		bytes_copy(end, (void*)ASSET_FILE_EXTENSION, extension_length + 1); // with the 0
-		if(PlatformFileExists(path))
-		{
-			continue;
-		}
-
-		if(!ActorAssetSave(scratch_arena, path, actor))
-		{
-			*reason = "the file could not be written";
-			LOG(LogAssetFile, Error, "Could NOT write %s", path);
-			return 0;
-		}
-		LOG(LogAssetFile, Log, "Saved %s", path);
-		return StringTableRequestString(strings, path);
-	}
-	*reason = "there are too many files with that name";
-	LOG(LogAssetFile, Warning, "%u files are already called %s", ACTOR_ASSET_MAX_SAME_NAME, name);
-	return 0;
+	LOG(LogAssetFile, Log, "Saved %s", path);
+	return StringTableRequestString(strings, path);
 }

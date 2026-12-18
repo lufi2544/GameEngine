@@ -80,6 +80,7 @@ TestsInitPlatform()
 #include "test_debug_draw.cpp"
 #include "test_ui.cpp"
 #include "test_picking.cpp"
+#include "test_addon.cpp"
 #include "test_editor.cpp"
 #include "test_telemetry.cpp"
 #include "test_reflection.cpp"

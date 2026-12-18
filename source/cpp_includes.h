@@ -12,6 +12,7 @@
 #include "serializer_disk.cpp"
 #include "assets.cpp"
 #include "asset_file.cpp"
+#include "addon_shape.cpp"
 #include "input.cpp"
 #include "platform.cpp"
 
@@ -34,6 +35,7 @@
 #include "component.cpp"
 #include "sprite.cpp"
 #include "light.cpp"
+#include "addon.cpp"
 #include "level_file.cpp"
 #include "game_loader.cpp"
 #include "editor.cpp"

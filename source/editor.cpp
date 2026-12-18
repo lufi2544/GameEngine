@@ -421,6 +421,8 @@ static const editor_command_desc_t k_editor_command_types[] =
 	  EditorCommandActorMake,       EditorCommandActorUnmake     },
 	{ EditorCommand_Lighting,     "Ambient light", sizeof(editor_command_lighting_t),
 	  EditorCommandLightingUndo,    EditorCommandLightingRedo    },
+	{ EditorCommand_AddonStroke,  "Paint",  sizeof(editor_command_addon_stroke_t),
+	  EditorCommandAddonStrokeUndo, EditorCommandAddonStrokeRedo },
 };
 static_assert((ArrayCount(k_editor_command_types)) == EditorCommand_Num, "One entry per editor command, in enum order");
 static_assert(sizeof(editor_command_actor_t) <= EDITOR_COMMAND_PAYLOAD_MAX, "Every payload fits in a command");
@@ -470,6 +472,9 @@ EditorModifyVerb(editor_command_actor_modify_t *command)
 	return EditorActorDescEqual(&rest, before) ? verb : (char*)"Edit";
 }
 
+internal_f char*
+EditorFileName(char *path);
+
 /** "Move crate_01": for the log and the notice. */
 internal_f void
 EditorCommandDescribe(editor_command_t *command, char *dest, u32 capacity)
@@ -479,6 +484,12 @@ EditorCommandDescribe(editor_command_t *command, char *dest, u32 capacity)
 	if(command->type == EditorCommand_Lighting)
 	{
 		text_format(dest, capacity, "%s", verb); // it is not about an actor
+		return;
+	}
+	if(command->type == EditorCommand_AddonStroke)
+	{
+		string_t *shape = ((editor_command_addon_stroke_t*)command->payload)->shape;
+		text_format(dest, capacity, "%s %s", verb, EditorFileName(shape->to_cstr()));
 		return;
 	}
 	if(command->type == EditorCommand_ActorModify)
@@ -738,6 +749,8 @@ EditorStateInit(editor_t *editor, level_desc_t *snapshot, editor_command_t *hist
 	editor->drag_start_mouse_y = 0;
 	editor->place_state = EditorPlace_None;
 	editor->place_actor = 0;
+	editor->mode = EditorMode_Select;
+	EditorBrushInit(&editor->brush);
 }
 
 /** The isolated view: only the selected actor, on the grid, the camera on it; leaving puts the camera back. */
@@ -1020,6 +1033,64 @@ EditorDrawAssetDropdown(ui_state_t *ui, char *member_name, u32 asset_type, edito
 	return b_changed;
 }
 
+/** "AddonEffect_Water" -> "Water": what its type already says is not repeated. */
+internal_f char*
+EditorEnumShownName(char *name)
+{
+	for(char *at = name;
+		*at;
+		++at)
+	{
+		if(*at == '_')
+		{
+			return at + 1;
+		}
+	}
+	return name;
+}
+
+/** A reflected enum as a dropdown of its names. Returns true if another one was picked. */
+internal_f b32
+EditorDrawEnumDropdown(ui_state_t *ui, char *member_name, type_definition *type, u32 *value)
+{
+	static_assert(sizeof(enum_addon_effect) == sizeof(u32), "The enums reflected in components are u32");
+	char *shown = "?";
+	for(u32 idx = 0;
+		idx < type->member_count;
+		++idx)
+	{
+		member_definition *member = SerializerMember(type, idx); // in an enum, its offset is the value
+		if((u32)member->offset == *value)
+		{
+			shown = EditorEnumShownName(member->name);
+		}
+	}
+	if(!UIDropdownBegin(ui, member_name, shown, cstr_size(shown)))
+	{
+		return false;
+	}
+	b32 b_changed = false;
+	for(u32 idx = 0;
+		idx < type->member_count;
+		++idx)
+	{
+		member_definition *member = SerializerMember(type, idx);
+		char *name = EditorEnumShownName(member->name);
+		if(cstr_compare(name, "Num"))
+		{
+			continue; // how many there are, not one of them
+		}
+		b32 b_current = ((u32)member->offset == *value);
+		if(UIDropdownItem(ui, name, b_current) && !b_current)
+		{
+			*value = (u32)member->offset;
+			b_changed = true;
+		}
+	}
+	UIDropdownEnd(ui);
+	return b_changed;
+}
+
 /** Edits the reflected properties of a struct in place: f32 with UIDragNumber (drag or type), string_t* with
  * UITextField (typed; the accepted text goes through the string table, empty is refused: every string property
  * today is a file) and, if the property is an asset, a "<" button that assigns the selected asset; nested structs
@@ -1132,6 +1203,13 @@ EditorDrawEditableProperties(ui_state_t *ui, u32 meta_type, void *data, font_t *
 					b_changed = true;
 				}
 				UIColumnEnd(ui);
+			}
+			else if(member_type && (member_type->flags & TypeFlag_IsEnum))
+			{
+				if(EditorDrawEnumDropdown(ui, member->name, member_type, (u32*)value))
+				{
+					b_changed = true;
+				}
 			}
 		}
 	}
@@ -1335,6 +1413,7 @@ EditorForgetLevel(editor_t *editor)
 	editor->place_actor = 0;
 	editor->b_changed = false;
 	editor->b_lighting_changed = false;
+	editor->brush.b_painting = false;
 
 	if(editor->b_playing)
 	{
@@ -1345,6 +1424,10 @@ EditorForgetLevel(editor_t *editor)
 		editor_command_t *entries = editor->history.entries;
 		editor->history = {};
 		editor->history.entries = entries;
+		if(g_addon_shapes)
+		{
+			AddonShapesForgetChanges(g_addon_shapes); // what was painted and not saved goes with the level
+		}
 	}
 	editor->b_level_restoring = false;
 }
@@ -1862,6 +1945,8 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 	frame->b_new_clicked = false;
 	frame->remove_component_plus_one = 0;
 	frame->add_component_type = ComponentType_None;
+	frame->mode_clicked_plus_one = 0;
+	frame->b_unique_shape_clicked = false;
 	if(!editor->b_ui_ready || !draw || !font || !mono_font || (frame->window_width == 0) ||
 		(frame->window_height == 0))
 	{
@@ -1947,6 +2032,10 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 	if(!editor->b_playing)
 	{
 		UISeparator(ui);
+		if(!editor->type_path)
+		{
+			EditorBuildBrushUI(editor, frame, ui, mono_font);
+		}
 		if(editor->selected)
 		{
 			char actor_id[16];
@@ -2023,12 +2112,15 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 
 			UISeparator(ui);
 			UILabel(ui, "Transform");
-			char gizmo_text[48];
-			u32 gizmo_length = EditorAppend(gizmo_text, 0, sizeof(gizmo_text), "Gizmo: ");
-			gizmo_length = EditorAppend(gizmo_text, gizmo_length, sizeof(gizmo_text), k_gizmo_modes[editor->gizmo_mode].name);
-			gizmo_length = EditorAppend(gizmo_text, gizmo_length, sizeof(gizmo_text), " (Space)");
-			gizmo_text[gizmo_length] = 0;
-			EditorDrawReadOnlyRow(ui, "", gizmo_text);
+			if(!EditorBrushIsOn(editor)) // the brush has no gizmo
+			{
+				char gizmo_text[48];
+				u32 gizmo_length = EditorAppend(gizmo_text, 0, sizeof(gizmo_text), "Gizmo: ");
+				gizmo_length = EditorAppend(gizmo_text, gizmo_length, sizeof(gizmo_text), k_gizmo_modes[editor->gizmo_mode].name);
+				gizmo_length = EditorAppend(gizmo_text, gizmo_length, sizeof(gizmo_text), " (Space)");
+				gizmo_text[gizmo_length] = 0;
+				EditorDrawReadOnlyRow(ui, "", gizmo_text);
+			}
 			transform_t edited_transform = editor->selected->transform;
 			if(EditorDrawTransform(ui, &edited_transform, mono_font))
 			{
@@ -2895,6 +2987,8 @@ EditorUpdateOutput(editor_t *editor, editor_frame_t *frame)
 	frame->isolated_entity_id = editor->isolated ? ActorEntityId(editor->isolated) : ENTITY_ID_NONE;
 }
 
+#include "editor_brush.cpp"
+
 global_f void
 EditorUpdate(editor_t *editor, editor_frame_t *frame)
 {
@@ -2910,6 +3004,7 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 	frame->b_restore_level_request = false;
 	frame->b_save_type_request = false;
 	frame->b_save_edited_type_request = false;
+	frame->new_shape_request = EditorNewShape_None;
 	frame->b_pick_request = false;
 	frame->pick_x = 0;
 	frame->pick_y = 0;
@@ -2927,6 +3022,16 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 
 	if(frame->b_level_changing)
 	{
+		EditorUpdateOutput(editor, frame);
+		return;
+	}
+
+	if(editor->brush.b_painting)
+	{
+		EditorUpdateCamera(frame); // first: the stroke goes where the mouse is seen
+		EditorUpdateBrush(editor, frame);
+		EditorDrawLights(editor, frame);
+		EditorDrawBrush(editor, frame);
 		EditorUpdateOutput(editor, frame);
 		return;
 	}
@@ -3017,6 +3122,29 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 		b_editing_type = (editor->type_path != 0);
 	}
 
+	// B or the Inspector's buttons: the mode. Not in the middle of a gizmo drag.
+	if(!b_editing_type && (editor->drag_axis == GizmoAxis_None))
+	{
+		if(b_keys && !IsKeyPressed(InputKey_Ctrl) && IsKeyJustPressed(InputKey_B))
+		{
+			editor->mode = (editor->mode == EditorMode_Brush) ? EditorMode_Select : EditorMode_Brush;
+		}
+		else if(frame->mode_clicked_plus_one)
+		{
+			editor->mode = frame->mode_clicked_plus_one - 1;
+		}
+	}
+	b32 b_brush = EditorBrushIsOn(editor);
+	if(b_brush)
+	{
+		editor->hot_axis = GizmoAxis_None; // there is no gizmo
+		if(!frame->b_ui_wants_mouse && IsKeyPressed(InputKey_Ctrl)) // with Ctrl the camera does not zoom
+		{
+			editor->brush.brush.radius *= 1.0f + EDITOR_BRUSH_WHEEL * g_input.mouse.wheel;
+			AddonBrushClamp(&editor->brush.brush);
+		}
+	}
+
 	b32 b_has_window = (frame->window_width > 0) && (frame->window_height > 0);
 	s32 mouse_x = 0;
 	s32 mouse_y = 0;
@@ -3038,7 +3166,7 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 
 	if(frame->b_pick_answer)
 	{
-		editor->hot_axis = frame->b_ui_wants_mouse ? GizmoAxis_None :
+		editor->hot_axis = (frame->b_ui_wants_mouse || b_brush) ? GizmoAxis_None :
 			EditorGizmoAxisFromPickId(editor->gizmo_mode, frame->picked_id);
 
 		// The click's own answer: select what was under the mouse when it was clicked.
@@ -3064,6 +3192,16 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 	}
 	else if(IsMouseButtonJustPressed(MouseButton_Left) && b_has_window && !frame->b_ui_wants_mouse)
 	{
+		if(b_brush && EditorBrushPress(editor, frame, mouse_ray))
+		{
+			// The frame is the stroke's: nothing else may touch the actor or the history.
+			editor->pending_click_frame = 0;
+			EditorDrawLights(editor, frame);
+			EditorDrawBrush(editor, frame);
+			EditorUpdateOutput(editor, frame);
+			return;
+		}
+
 		// On a handle of the gizmo (the one lit up): start dragging it. Anywhere else: select on the pick answer.
 		b32 b_on_handle = editor->selected && (editor->hot_axis != GizmoAxis_None) &&
 			EditorGizmoBeginDrag(editor, frame, mouse_ray, mouse_y);
@@ -3078,7 +3216,7 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 	}
 
 	// Space: the next gizmo mode (not in the middle of a drag).
-	if(b_keys && IsKeyJustPressed(InputKey_Space) && (editor->drag_axis == GizmoAxis_None))
+	if(!b_brush && b_keys && IsKeyJustPressed(InputKey_Space) && (editor->drag_axis == GizmoAxis_None))
 	{
 		editor->gizmo_mode = (editor->gizmo_mode + 1) % GizmoMode_Num;
 		editor->hot_axis = GizmoAxis_None; // the lit handle was of the other mode
@@ -3144,7 +3282,11 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 	}
 
 	EditorDrawLights(editor, frame); // before the gizmo, which goes on top
-	if(editor->selected && b_has_window)
+	if(b_brush)
+	{
+		EditorDrawBrush(editor, frame);
+	}
+	else if(editor->selected && b_has_window)
 	{
 		EditorDrawGizmo(editor, frame);
 	}
@@ -3156,6 +3298,10 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 	if(!b_editing_type && (editor->drag_axis == GizmoAxis_None))
 	{
 		EditorUpdateLevelRequests(editor, frame);
+	}
+	if(b_brush && frame->b_unique_shape_clicked && editor->selected)
+	{
+		frame->new_shape_request = EditorNewShape_Unique;
 	}
 	frame->b_save_type_request = frame->b_save_type_clicked && editor->selected && (editor->drag_axis == GizmoAxis_None);
 	EditorUpdateOutput(editor, frame);
@@ -3301,6 +3447,20 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 		EditorNotify(editor, LogVerbosity_Error, "New game code NOT loaded: see Log (F1)");
 	}
 	char *reason = 0;
+	if(frame.new_shape_request != EditorNewShape_None)
+	{
+		char name[PLATFORM_MAX_PATH / 2];
+		addon_shape_t *copy_from = EditorBrushNewShape(editor, frame.new_shape_request, name, sizeof(name));
+		string_t *file = EngineNewAddonShape(engine, name, copy_from, &reason);
+		if(file)
+		{
+			EditorBrushShapeReady(editor, frame.new_shape_request, file);
+		}
+		else
+		{
+			EditorNotify(editor, LogVerbosity_Error, "NOT painted: %s", reason);
+		}
+	}
 	if(frame.b_save_request)
 	{
 		if(EngineSaveLevel(engine, &reason))
@@ -3428,7 +3588,8 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 	engine->b_quit_armed = EditorUpdateQuitWarning(editor, engine->b_quit_armed);
 	engine->b_unsaved_changes = editor->b_dirty;
 	engine->b_keyboard_captured = frame.b_ui_wants_keyboard ||
-		(editor->place_state != EditorPlace_None) || (editor->type_path != 0); // Esc cancels, or leaves the type
+		(editor->place_state != EditorPlace_None) || (editor->type_path != 0) || // Esc cancels, or leaves the type
+		editor->brush.b_painting; // and does not quit in the middle of a stroke
 
 	if(frame.b_pick_request)
 	{

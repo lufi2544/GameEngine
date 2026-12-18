@@ -172,6 +172,25 @@ RendererSetLightPosition(light_component_t *component, vec3_t position);
 global_f void
 RendererDestroyLight(light_component_t *component);
 
+struct addon_component_t;
+struct addon_proxy_t;
+
+/** Engine thread, while it owns the mailbox: the addon is seen on its actor as proxy says (copied). The first time its
+ * proxy is made (component->proxy, set by the render thread; with ADDON_PROXIES_MAX already there, logged and it is not
+ * seen); after that the same one changes. */
+global_f void
+RendererSetAddon(addon_component_t *component, addon_proxy_t *proxy);
+
+/** Engine thread, while it owns the mailbox: the addon is not seen any more and its proxy slot is free. */
+global_f void
+RendererDestroyAddon(addon_component_t *component);
+
+/** Engine thread, while it owns the mailbox: the mask of an addon shape (its handle; ADDON_MASK_SIZE x ADDON_MASK_SIZE, a
+ * byte per point, from -half_size to half_size). The pixels are read later, by the render thread: it sets in_flight to 0
+ * when it is done with them. False: it could not be sent, and nobody reads them. */
+global_f b32
+RendererSetAddonMask(u32 shape, u8 *pixels, f32 half_size, volatile s32 *in_flight);
+
 /** Engine thread, while it owns the mailbox: the UI atlas texture (ui_draw.h) is made from these pixels
  * (UI_ATLAS_WIDTH x UI_ATLAS_HEIGHT, RGBA8) on the render thread, replacing the previous one. The pixels are read
  * later: they must stay alive and unchanged (UIAtlasUpload freezes the atlas). No atlas = no UI is drawn. */

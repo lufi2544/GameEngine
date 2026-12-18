@@ -33,7 +33,7 @@
  * (scene.h is the renderer's scene: its proxies, what is drawn. A level is the file and its data.) */
 
 #define LEVEL_MAX_ACTORS               MAX_ACTORS
-#define LEVEL_MAX_COMPONENTS_PER_ACTOR 4
+#define LEVEL_MAX_COMPONENTS_PER_ACTOR 8
 
 struct level_component_desc_t
 {

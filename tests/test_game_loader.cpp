@@ -250,6 +250,7 @@ TEST_CASE_FIXTURE(tests_game_loader_fixture_t, "actors: the game moves them whil
 	GameLoaderStop(&loader);
 	CHECK_FALSE(State()->b_moved_while_stopping);
 	CHECK_EQ(State()->actors_while_stopping, 0u);
+	CHECK_EQ(api->AddonAt(transform.position, AddonEffect_Water), 0.0f); // nothing is there for it either
 	CHECK_VEC3(actor->transform.position, TEST_GAME_MOVE_X, TEST_GAME_MOVE_Y, TEST_GAME_MOVE_Z);
 }
 

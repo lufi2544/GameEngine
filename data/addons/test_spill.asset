@@ -1,0 +1,13 @@
+version 1
+asset AddonShape
+{
+	stroke
+	{
+		brush { radius 0.3 hardness 0.4 strength 1 b_erase false }
+		point { x -0.15 z -0.1 }
+		point { x -0.075 z -0.025 }
+		point { x 0 z 0.05 }
+		point { x 0.075 z 0.125 }
+		point { x 0.15 z 0.2 }
+	}
+}

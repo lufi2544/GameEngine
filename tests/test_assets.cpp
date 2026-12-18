@@ -219,6 +219,22 @@ TEST_CASE("every asset type has a category name; the game's data folder scans wi
 			CHECK(TestsText(original) == TestsText(saved));
 			continue;
 		}
+		if(asset->type == AssetType_AddonShape)
+		{
+			// The same. It has its own memory: they are the long ones.
+			static addon_shape_t shape;
+			char error[SERIALIZER_ERROR_MAX];
+			SCRATCH_ARENA(&g_memory.transient);
+			REQUIRE(AddonShapeAssetLoad(temp_arena, asset->path->to_cstr(), TestsLevelStrings(), &shape, error));
+			REQUIRE(AddonShapeAssetSave(temp_arena, (char*)"engine_tests_canonical.tmp", &shape));
+			buffer_t original = {};
+			buffer_t saved = {};
+			REQUIRE(PlatformReadFile(temp_arena, asset->path->to_cstr(), &original));
+			REQUIRE(PlatformReadFile(temp_arena, (char*)"engine_tests_canonical.tmp", &saved));
+			DeleteFileA("engine_tests_canonical.tmp");
+			CHECK(TestsText(original) == TestsText(saved));
+			continue;
+		}
 		CHECK(PlatformFileExists(AssetFileSource(&asset->desc)->to_cstr()));
 		buffer_t file = {};
 		REQUIRE(PlatformReadFile(&text_arena, asset->path->to_cstr(), &file));

@@ -9,6 +9,7 @@ enum enum_game_components
 	ComponentType_Mesh,
 	ComponentType_Sprite,
 	ComponentType_Light,
+	ComponentType_Addon,
 	
 	ComponentType_Num
 };

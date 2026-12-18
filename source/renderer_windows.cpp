@@ -174,7 +174,7 @@ struct renderer_t
 	ID3D11BlendState   *bs_add;
 	ID3D11SamplerState *sampler_linear_clamp;
 
-	/* The scene upside down, as the wet ground reflects it (RenderReflection, WetGround in triangle_ps.hlsl). HDR, so a neon
+	/* The scene upside down, as the wet ground reflects it (RenderReflection, WetSurface in triangle_ps.hlsl). HDR, so a neon
 	 * glows in a puddle too. With mipmaps: wet but not a puddle = blurry. Only drawn if something is wet. */
 	ID3D11Texture2D          *reflection;
 	ID3D11RenderTargetView   *reflection_rtv;
@@ -197,6 +197,12 @@ struct renderer_t
 	u32                       shadow_light_count;
 	b32                       b_shadow_lights_full;             // already in the log
 	
+	/* What is painted on the level (addon_shape.h, data/addons.hlsli): an image per shape, one byte per point. */
+	ID3D11Texture2D          *addon_masks;
+	ID3D11ShaderResourceView *addon_masks_srv;
+	f32                       addon_half_size[ADDON_SHAPES_MAX + 1]; // by handle: what each one covers, 0 = not here yet
+	ID3D11Buffer             *cb_addons;
+
 	ID3D11VertexShader *blit_vs;
 	ID3D11PixelShader  *blit_ps;
 	ID3D11SamplerState *sampler_point_clamp;
@@ -309,7 +315,23 @@ struct constant_buffer_debug
 	int useDebugColor;
 	f32 emissive;   // scene_proxy_t::emissive
 	f32 wetness;    // scene_proxy_t::wetness, 0 if there is no reflection
-	f32 padding;    // constant buffers are made of 16 byte registers
+	u32 addon_count; // in constant_buffer_addons
+};
+
+/* What is painted on the mesh being drawn (data/addons.hlsli). */
+struct constant_buffer_addon
+{
+	f32 row_x[4];
+	f32 row_z[4];
+	f32 half_size;
+	f32 strength;
+	u32 effect;
+	u32 mask;
+};
+
+struct constant_buffer_addons
+{
+	constant_buffer_addon addons[ADDONS_PER_ACTOR];
 };
 
 struct constant_buffer_sprite
@@ -928,6 +950,33 @@ RendererCreateShadowResources(renderer_t *renderer)
 	}
 }
 
+/** The images of what is painted on the level. On failure it is not drawn. */
+internal_f void
+RendererCreateAddonResources(renderer_t *renderer)
+{
+	D3D11_TEXTURE2D_DESC desc = {};
+	desc.Width = ADDON_MASK_SIZE;
+	desc.Height = ADDON_MASK_SIZE;
+	desc.MipLevels = 1; // seen from this camera a texel is never smaller than a pixel by much
+	desc.ArraySize = ADDON_SHAPES_MAX;
+	desc.Format = DXGI_FORMAT_R8_UNORM;
+	desc.SampleDesc.Count = 1;
+	desc.Usage = D3D11_USAGE_DEFAULT;
+	desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+	D3D11_BUFFER_DESC cb = {};
+	cb.Usage = D3D11_USAGE_DYNAMIC;
+	cb.ByteWidth = sizeof(constant_buffer_addons);
+	cb.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+	cb.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+	// The view goes last: without it there are no masks (RendererSetAddonMask), and nothing is drawn.
+	if(FAILED(renderer->device->CreateBuffer(&cb, 0, &renderer->cb_addons)) ||
+	   FAILED(renderer->device->CreateTexture2D(&desc, 0, &renderer->addon_masks)) ||
+	   FAILED(renderer->device->CreateShaderResourceView(renderer->addon_masks, 0, &renderer->addon_masks_srv)))
+	{
+		LOG(LogRenderer, Error, "The images of the addons could not be created: what is painted is not drawn");
+	}
+}
+
 #define SPRITE_DEPTH_BIAS 0.05f // world units towards the camera, so the feet win against the floor
 
 internal_f ID3D11ShaderResourceView*
@@ -1509,6 +1558,46 @@ RendererSetUIAtlas(u32 *pixels)
 	}
 }
 
+global_f b32
+RendererSetAddonMask(u32 shape, u8 *pixels, f32 half_size, volatile s32 *in_flight)
+{
+	struct set_addon_mask_t
+	{
+		u32 shape;
+		f32 half_size;
+		u8 *pixels;
+		volatile s32 *in_flight;
+	};
+
+	command_t command = [](void *data)
+	{
+		set_addon_mask_t *args = (set_addon_mask_t*)data;
+		renderer_t *renderer = &g_renderer;
+		if(renderer->addon_masks_srv)
+		{
+			renderer->context->UpdateSubresource(renderer->addon_masks, args->shape - 1, 0, args->pixels, ADDON_MASK_SIZE, 0);
+			renderer->addon_half_size[args->shape] = args->half_size;
+		}
+		PlatformAtomicExchange(args->in_flight, 0);
+	};
+
+	set_addon_mask_t *args = (set_addon_mask_t*)RenderMailBoxRequestArgsMemory(g_engine_reserver, sizeof(set_addon_mask_t));
+	if(!args)
+	{
+		return false;
+	}
+	args->shape = shape;
+	args->half_size = half_size;
+	args->pixels = pixels;
+	args->in_flight = in_flight;
+
+	render_command_t render_command;
+	render_command.command = command;
+	render_command.user_data = args;
+	RenderMailBoxCommitCommand(g_engine_reserver, &render_command);
+	return true;
+}
+
 /** Render thread: rebuilds the back buffer for a new window client size. */
 internal_f void
 RendererResize(renderer_t *renderer, u32 width, u32 height)
@@ -1818,6 +1907,7 @@ bool RenderInitWindows(renderer_t *_renderer, renderer_init_params _params)
 	}
 	
 	RendererCreateShadowResources(_renderer);
+	RendererCreateAddonResources(_renderer);
 	RendererCreateSpriteResources(_renderer);
 	RendererCreateDebugDrawResources(_renderer);
 	RendererCreateIdResources(_renderer);
@@ -2254,7 +2344,7 @@ RendererCreateTexture(u32 texture, string_t *file)
 }
 
 internal_f void
-SetDebugColor(renderer_t* renderer, f32 r, f32 g, f32 b, f32 a, int use, f32 emissive, f32 wetness)
+SetDebugColor(renderer_t* renderer, f32 r, f32 g, f32 b, f32 a, int use, f32 emissive, f32 wetness, u32 addon_count)
 {
     D3D11_MAPPED_SUBRESOURCE mapped = {};
     renderer->context->Map(renderer->cb_debug, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped);
@@ -2267,6 +2357,7 @@ SetDebugColor(renderer_t* renderer, f32 r, f32 g, f32 b, f32 a, int use, f32 emi
     cb->useDebugColor = use;
     cb->emissive = emissive;
     cb->wetness = wetness;
+    cb->addon_count = addon_count;
 	
     renderer->context->Unmap(renderer->cb_debug, 0);
 }
@@ -2835,7 +2926,7 @@ RendererSetLighting(renderer_t *renderer, frame_data_t *frame, camera_t *camera)
 	cb->one_over_window[0] = 1.0f / (f32)renderer->backbuffer_width;
 	cb->one_over_window[1] = 1.0f / (f32)renderer->backbuffer_height;
 	cb->one_over_view_height = 1.0f / camera->view_height;
-	cb->reflection_pixels = (f32)renderer->reflection_height / camera->view_height;
+	cb->reflection_pixels = renderer->b_reflection ? ((f32)renderer->reflection_height / camera->view_height) : 0.0f;
 
 	// Those with shadows first (the isolated view has none), then the rest.
 	u32 count = renderer->shadow_light_count;
@@ -2910,6 +3001,47 @@ RendererSpriteLight(renderer_t *renderer, frame_data_t *frame, sprite_proxy_t *s
 	return result;
 }
 
+/** Render thread: what is painted on this entity, for its next draws (register b4). Returns how many addons. */
+internal_f u32
+RendererSetAddons(renderer_t *renderer, u32 entity_id)
+{
+	constant_buffer_addons addons = {};
+	u32 count = 0;
+	for(u32 idx = 0;
+		(entity_id != ENTITY_ID_NONE) && (idx < g_scene->current_addon_proxies) && (count < ADDONS_PER_ACTOR);
+		++idx)
+	{
+		addon_proxy_t *proxy = &g_scene->addon_proxies[idx];
+		if(!proxy->b_in_use || (proxy->entity_id != entity_id) || !(renderer->addon_half_size[proxy->shape] > 0.0f))
+		{
+			continue;
+		}
+		constant_buffer_addon *addon = &addons.addons[count++];
+		bytes_copy(addon->row_x, proxy->row_x, sizeof(addon->row_x));
+		bytes_copy(addon->row_z, proxy->row_z, sizeof(addon->row_z));
+		addon->half_size = renderer->addon_half_size[proxy->shape];
+		addon->strength = proxy->strength;
+		addon->effect = proxy->effect;
+		addon->mask = proxy->shape - 1;
+	}
+	if(count == 0)
+	{
+		return 0;
+	}
+
+	D3D11_MAPPED_SUBRESOURCE mapped = {};
+	if(FAILED(renderer->context->Map(renderer->cb_addons, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)))
+	{
+		return 0;
+	}
+	bytes_copy(mapped.pData, &addons, sizeof(addons));
+	renderer->context->Unmap(renderer->cb_addons, 0);
+	renderer->context->PSSetConstantBuffers(4, 1, &renderer->cb_addons);
+	renderer->context->PSSetShaderResources(4, 1, &renderer->addon_masks_srv);
+	renderer->context->PSSetSamplers(1, 1, &renderer->sampler_linear_clamp);
+	return count;
+}
+
 /** Draws the scene seen from camera (the copy of this frame, never the live engine camera).
  * pass: DrawPass_Ids, the caller has set the id shaders: every mesh writes its entity id instead of its colour, and the
  * wireframe overlay (a look, not a shape) is skipped. Same geometry and matrices as on the screen.
@@ -2965,7 +3097,8 @@ RenderMeshes(renderer_t *renderer, camera_t *camera, enum_draw_pass pass, u32 on
 		// SOLID PASS
 		renderer->context->RSSetState(renderer->rs_solid);
 		renderer->context->OMSetDepthStencilState(nullptr, 0);
-		SetDebugColor(renderer, 0, 0, 0, 0, 0, proxy->emissive, renderer->b_reflection ? proxy->wetness : 0.0f); // its texture, lit
+		u32 addon_count = RendererSetAddons(renderer, proxy->entity_id);
+		SetDebugColor(renderer, 0, 0, 0, 0, 0, proxy->emissive, renderer->b_reflection ? proxy->wetness : 0.0f, addon_count); // its texture, lit
 		RenderGPUMesh(renderer, mesh, texture, &transform, &projTview, b_reflection);
 
 		// WIREFRAME PASS
@@ -2973,7 +3106,7 @@ RenderMeshes(renderer_t *renderer, camera_t *camera, enum_draw_pass pass, u32 on
 		{
 			renderer->context->RSSetState(renderer->rs_wireframe);
 			renderer->context->OMSetDepthStencilState(renderer->ds_wireframe_overlay, 0);
-			SetDebugColor(renderer, 0, 0, 0, 1, 1, 0, 0); // white
+			SetDebugColor(renderer, 0, 0, 0, 1, 1, 0, 0, 0); // white
 			RenderGPUMesh(renderer, mesh, texture, &transform, &projTview, b_reflection);
 		}
 
@@ -3388,6 +3521,13 @@ RenderReflection(renderer_t *renderer, frame_data_t *frame)
 	{
 		scene_proxy_t *proxy = &g_scene->scene_proxies[slot];
 		b_wet = proxy->b_in_use && (proxy->wetness > 0.0f);
+	}
+	for(u32 idx = 0;
+		(idx < g_scene->current_addon_proxies) && !b_wet;
+		++idx)
+	{
+		addon_proxy_t *addon = &g_scene->addon_proxies[idx];
+		b_wet = addon->b_in_use && AddonEffectDesc(addon->effect)->b_reflects;
 	}
 	if(!b_wet || (frame->isolated_entity_id != ENTITY_ID_NONE))
 	{
