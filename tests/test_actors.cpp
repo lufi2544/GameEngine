@@ -63,6 +63,121 @@ TestsTransform(f32 x, f32 y, f32 z)
 	return result;
 }
 
+// An actor manager of its own; the memory it takes from the actors sandbox is given back at the end.
+struct tests_actor_manager_fixture_t
+{
+	arena_t sandbox_before;
+	actor_manager_t manager;
+
+	tests_actor_manager_fixture_t()
+	{
+		TestsInitEngineMemory();
+		sandbox_before = *EngineRequestMemory(enum_memory_sandbox_actors);
+		ActorManagerInit(&manager);
+	}
+
+	~tests_actor_manager_fixture_t()
+	{
+		*EngineRequestMemory(enum_memory_sandbox_actors) = sandbox_before;
+	}
+
+	actor_t *Create(f32 x)
+	{
+		transform_t transform = TransformIdentity();
+		transform.position = { x, 0.0f, 0.0f };
+		return ActorManagerCreateActor(&manager, &transform, 3);
+	}
+};
+
+TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "destroying an actor keeps the creation order of the rest")
+{
+	actor_t *a = Create(1.0f);
+	actor_t *b = Create(2.0f);
+	actor_t *c = Create(3.0f);
+	REQUIRE(a != nullptr);
+	REQUIRE(b != nullptr);
+	REQUIRE(c != nullptr);
+	REQUIRE_EQ(ActorManagerLiveCount(&manager), 3u);
+
+	ActorManagerDestroyActor(&manager, b);
+	CHECK_FALSE(b->b_alive);
+	REQUIRE_EQ(ActorManagerLiveCount(&manager), 2u);
+	CHECK(ActorManagerLiveActor(&manager, 0) == a);
+	CHECK(ActorManagerLiveActor(&manager, 1) == c);
+
+	// What is saved: the two that are alive, in order.
+	camera_t camera = {};
+	CameraIsometricInit(&camera, { 0.0f, 0.0f, 0.0f });
+	static level_desc_t captured;
+	REQUIRE(LevelCapture(&manager, &camera, &captured));
+	REQUIRE_EQ(captured.actor_count, 2u);
+	CHECK_EQ(captured.actors[0].transform.position.x, 1.0f);
+	CHECK_EQ(captured.actors[1].transform.position.x, 3.0f);
+
+	// A new one goes at the end.
+	actor_t *d = Create(4.0f);
+	REQUIRE(d != nullptr);
+	CHECK(ActorManagerLiveActor(&manager, 2) == d);
+
+	// Destroying what is not alive does nothing.
+	ActorManagerDestroyActor(&manager, b);
+	CHECK_EQ(ActorManagerLiveCount(&manager), 3u);
+}
+
+TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "a destroyed id is reused only after ACTOR_REUSE_DELAY_FRAMES frames")
+{
+	actor_t *actors[MAX_ACTORS];
+	for(u32 idx = 0;
+		idx < MAX_ACTORS;
+		++idx)
+	{
+		actors[idx] = Create((f32)idx);
+		REQUIRE(actors[idx] != nullptr);
+	}
+	CHECK(Create(0.0f) == nullptr); // full
+
+	u32 destroyed_id = actors[5]->id;
+	ActorManagerDestroyActor(&manager, actors[5]);
+	CHECK(Create(0.0f) == nullptr); // the same frame: still waiting
+	for(u32 frame = 1;
+		frame < ACTOR_REUSE_DELAY_FRAMES;
+		++frame)
+	{
+		ActorManagerBeginFrame(&manager);
+		CHECK(Create(0.0f) == nullptr);
+	}
+	ActorManagerBeginFrame(&manager);
+	actor_t *reused = Create(9.0f);
+	REQUIRE(reused != nullptr);
+	CHECK_EQ(reused->id, destroyed_id);
+	CHECK(reused->b_alive);
+	CHECK_EQ(reused->components_num, 0u);
+}
+
+static void
+TestsComponentAttachedCount(actor_t *actor, void *component)
+{
+	++*(u32*)component; // the test's component is a counter
+}
+
+TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "creating and destroying forever never runs out: each id reuses its own memory")
+{
+	for(u32 round = 0;
+		round < 1000;
+		++round)
+	{
+		actor_t *actor = Create((f32)round);
+		REQUIRE(actor != nullptr);
+		u32 counter = round;
+		ActorAttachComponent(actor, &counter, sizeof(counter), ComponentType_None, TestsComponentAttachedCount);
+		ActorAttachComponent(actor, &counter, sizeof(counter), ComponentType_None, TestsComponentAttachedCount);
+		CHECK_EQ(*(u32*)actor->components[1].component, round + 1);
+		ActorManagerDestroyActor(&manager, actor);
+		ActorManagerBeginFrame(&manager);
+	}
+	CHECK_EQ(ActorManagerLiveCount(&manager), 0u);
+}
+
 TEST_CASE("entity id: never ENTITY_ID_NONE, one per actor")
 {
 	actor_t first = {};
@@ -174,6 +289,156 @@ TEST_CASE_FIXTURE(tests_actor_fixture_t, "an edited sprite updates its own proxy
 	CHECK_EQ(g_scene ? g_scene->current_sprite_proxies : 0, proxies_before);
 
 	g_renderer.sprite_textures[0].name = previous_name;
+}
+
+TEST_CASE("every component type that is drawn lets go of it when its actor is destroyed")
+{
+	// A drawn component (it follows its actor) without on_destroy would leave its proxy drawn after the actor is gone.
+	for(u32 type = 1;
+		type < ComponentType_Num;
+		++type)
+	{
+		component_type_desc_t *desc = ComponentFindType((u8)type);
+		CAPTURE(std::string(desc->name));
+		if(desc->on_transform)
+		{
+			CHECK_NE(desc->on_destroy, nullptr);
+		}
+	}
+}
+
+TEST_CASE_FIXTURE(tests_actor_fixture_t, "a destroyed sprite frees its proxy slot")
+{
+	sprite_component_t sprite = SpriteComponent();
+	ActorAttachComponent(&actor, &sprite, sizeof(sprite), ComponentType_Sprite, TestsComponentAttachedNothing);
+	sprite_component_t *attached = (sprite_component_t*)actor.components[0].component;
+	sprite_proxy_t sprite_proxy = {};
+	sprite_proxy.b_in_use = true;
+	attached->proxy = &sprite_proxy;
+
+	REQUIRE(RenderMailBoxAsignReserver(&reserver));
+	ComponentFindType(ComponentType_Sprite)->on_destroy(&actor, attached);
+	RenderMailBoxReturnReserver(&reserver);
+	CHECK(sprite_proxy.b_in_use); // only when the render thread runs it
+	RenderMailBoxProcessCommands();
+
+	CHECK_FALSE(sprite_proxy.b_in_use);
+	CHECK(attached->proxy == nullptr);
+}
+
+TEST_CASE_FIXTURE(tests_actor_fixture_t, "a destroyed mesh frees its GPU slot and proxy, and the next mesh takes them")
+{
+	// A scene of its own (no GPU: the mesh's buffers are 0, releasing skips them).
+	scene_t *previous_scene = g_scene;
+	scene_t scene = {};
+	scene_proxy_t proxies[4] = {};
+	scene.scene_proxies = proxies;
+	scene.max_scene_proxies = ArrayCount(proxies);
+	g_scene = &scene;
+	gpu_mesh_t previous_meshes[2] = { g_renderer.gpu_meshes[0], g_renderer.gpu_meshes[1] };
+
+	scene_proxy_t *first = RendererCreateSceneProxy();
+	scene_proxy_t *second = RendererCreateSceneProxy();
+	REQUIRE(first == &proxies[0]);
+	REQUIRE(second == &proxies[1]);
+	g_renderer.gpu_meshes[1] = {};
+	g_renderer.gpu_meshes[1].scene_proxy = second;
+	g_renderer.gpu_meshes[1].indexes_count = 36;
+
+	mesh_component_t mesh = MeshComponent();
+	ActorAttachComponent(&actor, &mesh, sizeof(mesh), ComponentType_Mesh, TestsComponentAttachedNothing);
+	mesh_component_t *attached = (mesh_component_t*)actor.components[0].component;
+	attached->scene_proxy = second;
+
+	REQUIRE(RenderMailBoxAsignReserver(&reserver));
+	ComponentFindType(ComponentType_Mesh)->on_destroy(&actor, attached);
+	RenderMailBoxReturnReserver(&reserver);
+	RenderMailBoxProcessCommands();
+
+	CHECK_FALSE(second->b_in_use);
+	CHECK(first->b_in_use);
+	CHECK(attached->scene_proxy == nullptr);
+	CHECK(g_renderer.gpu_meshes[1].scene_proxy == nullptr);
+	CHECK_EQ(g_renderer.gpu_meshes[1].indexes_count, 0u);
+
+	// The free slot is taken before a new one: nothing grows.
+	CHECK(RendererCreateSceneProxy() == second);
+	CHECK_EQ(scene.current_scene_proxies, 2u);
+
+	g_renderer.gpu_meshes[0] = previous_meshes[0];
+	g_renderer.gpu_meshes[1] = previous_meshes[1];
+	g_scene = previous_scene;
+}
+
+TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "destroying an actor destroys what its components made")
+{
+	tests_mailbox_fixture_t mailbox_fixture;
+	reserver_t *previous_reserver = g_engine_reserver;
+	reserver_t reserver = {};
+	reserver.id = -1;
+	g_engine_reserver = &reserver;
+
+	actor_t *actor = Create(0.0f);
+	REQUIRE(actor != nullptr);
+	sprite_component_t sprite = SpriteComponent();
+	ActorAttachComponent(actor, &sprite, sizeof(sprite), ComponentType_Sprite, TestsComponentAttachedNothing);
+	sprite_proxy_t sprite_proxy = {};
+	sprite_proxy.b_in_use = true;
+	((sprite_component_t*)actor->components[0].component)->proxy = &sprite_proxy;
+
+	REQUIRE(RenderMailBoxAsignReserver(&reserver));
+	ActorManagerDestroyActor(&manager, actor);
+	RenderMailBoxReturnReserver(&reserver);
+	RenderMailBoxProcessCommands();
+	CHECK_FALSE(sprite_proxy.b_in_use);
+
+	g_engine_reserver = previous_reserver;
+}
+
+TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "duplicating copies what is saved, never the renderer's proxies")
+{
+	tests_mailbox_fixture_t mailbox_fixture;
+	reserver_t *previous_reserver = g_engine_reserver;
+	reserver_t reserver = {};
+	reserver.id = -1;
+	g_engine_reserver = &reserver;
+
+	actor_t *source = Create(2.0f);
+	REQUIRE(source != nullptr);
+	sprite_component_t sprite = SpriteComponent();
+	sprite.texture_name = StringTableRequestString(TestsLevelStrings(), (char*)"../data/tests_dup.png");
+	sprite.height = 2.25f;
+	ActorAttachComponent(source, &sprite, sizeof(sprite), ComponentType_Sprite, TestsComponentAttachedNothing);
+	sprite_proxy_t source_proxy = {};
+	((sprite_component_t*)source->components[0].component)->proxy = &source_proxy;
+
+	// The copy is attached with the real on_attached: it asks the renderer for a sprite of its own (not run here).
+	REQUIRE(RenderMailBoxAsignReserver(&reserver));
+	actor_t *copy = ActorManagerDuplicateActor(&manager, source);
+	u32 commands = g_render_mailbox->command_current[reserver.id];
+	RenderMailBoxReturnReserver(&reserver);
+
+	REQUIRE(copy != nullptr);
+	CHECK(copy != source);
+	CHECK(ActorManagerLiveActor(&manager, 1) == copy);
+	CHECK_VEC3(copy->transform.position, 2.0f, 0.0f, 0.0f);
+	REQUIRE_EQ(copy->components_num, 1u);
+	sprite_component_t *copied = (sprite_component_t*)copy->components[0].component;
+	CHECK(copied != (sprite_component_t*)source->components[0].component);
+	CHECK(copied->texture_name == sprite.texture_name);
+	CHECK_EQ(copied->height, 2.25f);
+	CHECK(copied->proxy == nullptr);
+	CHECK_EQ(commands, 1u);
+
+	// The level snapshot neither: a capture never carries the live proxies.
+	camera_t camera = {};
+	CameraIsometricInit(&camera, { 0.0f, 0.0f, 0.0f });
+	static level_desc_t captured;
+	REQUIRE(LevelCapture(&manager, &camera, &captured));
+	CHECK(((sprite_component_t*)captured.actors[0].components[0].data)->proxy == nullptr);
+	CHECK_EQ(((sprite_component_t*)captured.actors[0].components[0].data)->height, 2.25f);
+
+	g_engine_reserver = previous_reserver;
 }
 
 TEST_SUITE_END();

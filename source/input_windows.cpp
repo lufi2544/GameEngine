@@ -39,6 +39,7 @@ TranslateWindowsInputKey(WPARAM windows_key)
         case VK_SHIFT:   return InputKey_Shift;
         case VK_CONTROL: return InputKey_Ctrl;
         case VK_MENU:    return InputKey_Alt; // 'Alt' key is VK_MENU in Win32
+        case VK_DELETE:  return InputKey_Delete;
 		
         default:         return InputKey_None;
     }

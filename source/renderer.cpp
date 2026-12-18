@@ -68,6 +68,36 @@ RendererSetMeshTransform(mesh_component_t *component, transform_t *transform)
 }
 
 global_f void
+RendererDestroySprite(sprite_component_t *component)
+{
+	struct destroy_sprite_t
+	{
+		sprite_component_t *component;
+	};
+
+	command_t command = [](void *data)
+	{
+		destroy_sprite_t *args = (destroy_sprite_t*)data;
+		sprite_proxy_t *proxy = args->component->proxy;
+		if(proxy)
+		{
+			proxy->b_in_use = false;
+			args->component->proxy = 0;
+		}
+	};
+
+	if(destroy_sprite_t *args = (destroy_sprite_t*)RenderMailBoxRequestArgsMemory(g_engine_reserver, sizeof(destroy_sprite_t)))
+	{
+		args->component = component;
+
+		render_command_t render_command;
+		render_command.command = command;
+		render_command.user_data = args;
+		RenderMailBoxCommitCommand(g_engine_reserver, &render_command);
+	}
+}
+
+global_f void
 RendererSetSpriteFeet(sprite_component_t *component, vec3_t feet)
 {
 	struct set_sprite_feet_t

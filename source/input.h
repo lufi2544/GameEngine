@@ -80,6 +80,7 @@ enum InputKey : u8
     InputKey_Shift,
     InputKey_Ctrl,
     InputKey_Alt,
+    InputKey_Delete,
 		
 		
 	InputKey_Num

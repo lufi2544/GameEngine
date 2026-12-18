@@ -8,4 +8,5 @@ struct scene_proxy_t
 	transform_t transform;	
 	u32 render_flags;
 	u32 entity_id; // who this mesh belongs to (ActorEntityId), ENTITY_ID_NONE if nobody
+	b32 b_in_use;  // false: a free slot (its mesh was destroyed), skipped and taken by the next mesh
 };

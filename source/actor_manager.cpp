@@ -1,45 +1,27 @@
-
 global_f void
 ActorManagerInit(actor_manager_t *manager)
 {
-	actor_manager_t result;
-	
-	arena_t* actors_memory = EngineRequestMemory(enum_memory_sandbox_actors);	
-	manager->current_actors = 0;
+	arena_t *actors_memory = EngineRequestMemory(enum_memory_sandbox_actors);
 	manager->max_actors = MAX_ACTORS;
 	manager->actors = (actor_t*)push_size(actors_memory, sizeof(actor_t) * MAX_ACTORS);
-	
 	manager->free_actors = (u32*)push_size(actors_memory, sizeof(u32) * MAX_ACTORS);
+	manager->live_ids = (u32*)push_size(actors_memory, sizeof(u32) * MAX_ACTORS);
+	manager->quarantine_ids = (u32*)push_size(actors_memory, sizeof(u32) * MAX_ACTORS);
+	manager->quarantine_frames = (u32*)push_size(actors_memory, sizeof(u32) * MAX_ACTORS);
+	manager->components = (component_memory_t*)push_size(actors_memory,
+	                                                     sizeof(component_memory_t) * MAX_COMPONENTS_PER_ACTOR * MAX_ACTORS);
+	manager->components_memory = (u8*)push_size(actors_memory, MAX_ACTORS * MAX_COMPONENTS_PER_ACTOR * MAX_COMPONENT_SIZE);
+
 	manager->current_free_actors = manager->max_actors;
-	
-	for(u32 idx = 0; 
+	manager->live_count = 0;
+	manager->quarantine_count = 0;
+	for(u32 idx = 0;
 		idx < manager->max_actors;
 		++idx)
 	{
+		manager->actors[idx] = {};
 		manager->free_actors[idx] = idx;
 	}
-	
-	manager->current_components = 0;
-	manager->max_components = MAX_COMPONENTS_PER_ACTOR * MAX_ACTORS;
-	manager->components = (component_memory_t*)push_size(actors_memory, sizeof(component_memory_t) * MAX_COMPONENTS_PER_ACTOR * MAX_ACTORS);		
-	manager->components_memory = push_arena(actors_memory, MAX_ACTORS * MAX_COMPONENTS_PER_ACTOR * MAX_COMPONENT_SIZE);
-}
-
-
-global_f component_memory_t*
-ActorManagerRequestComponentMemory(actor_manager_t *manager, u32 max)
-{
-	if(manager->current_components + max > manager->max_components)
-	{
-		printf("Not enough space for more components\n");
-		assert(false);
-	}
-
-	// Each actor gets its own block of `max` slots, the next actor starts after it (not just one slot later,
-	// or two actors would share slots).
-	component_memory_t *result = manager->components + manager->current_components;
-	manager->current_components += max;
-	return result;
 }
 
 global_f actor_t*
@@ -47,44 +29,149 @@ ActorManagerCreateActor(actor_manager_t *manager, transform_t *transform, u32 co
 {
 	if(manager->current_free_actors == 0)
 	{
+		MAYORANA_LOG("ActorManagerCreateActor: no free actor (%u alive, %u waiting to be reused)", manager->live_count,
+		             manager->quarantine_count);
 		return 0;
 	}
-	
+
 	if(components_max > MAX_COMPONENTS_PER_ACTOR)
 	{
-		printf(" Requesting actor with more components than MAX_COMPONENTS_PER_ACTOR \n");
+		MAYORANA_LOG("ActorManagerCreateActor: %u components asked, MAX_COMPONENTS_PER_ACTOR is %u", components_max,
+		             MAX_COMPONENTS_PER_ACTOR);
 		assert(false);
+		components_max = MAX_COMPONENTS_PER_ACTOR;
 	}
-	
-	// free_actors is a stack of unused ids: take the one on top. (Using the counter itself as the id gave
-	// MAX_ACTORS for the first actor, one past the end of the array.)
+
+	// free_actors is a stack of unused ids: take the one on top.
 	u32 actor_id = manager->free_actors[--manager->current_free_actors];
-	actor_t *free_actor =  &manager->actors[actor_id];
-	free_actor->id = actor_id;
-	free_actor->components_num = 0;
-	free_actor->components_max = components_max;
-	free_actor->transform = *transform;
-	
-	free_actor->components = ActorManagerRequestComponentMemory(manager, components_max);
-	
-	arena_t *actors_memory = EngineRequestMemory(enum_memory_sandbox_actors);		
-	free_actor->components_memory = push_arena(&manager->components_memory, MAX_COMPONENT_SIZE * components_max);
-	
-	return free_actor;
+	actor_t *actor = &manager->actors[actor_id];
+	*actor = {};
+	actor->id = actor_id;
+	actor->b_alive = true;
+	actor->transform = *transform;
+	actor->components_num = 0;
+	actor->components_max = components_max;
+
+	// The id's own block: the same memory every time this id is created.
+	actor->components = manager->components + actor_id * MAX_COMPONENTS_PER_ACTOR;
+	actor->components_memory.data = manager->components_memory + actor_id * MAX_COMPONENTS_PER_ACTOR * MAX_COMPONENT_SIZE;
+	actor->components_memory.used = 0;
+	actor->components_memory.size = MAX_COMPONENTS_PER_ACTOR * MAX_COMPONENT_SIZE;
+	actor->components_memory.temp_count = 0;
+
+	manager->live_ids[manager->live_count++] = actor_id;
+	return actor;
 }
 
-/* free_actors is a stack: CreateActor takes the id on top, so the ids already taken are the slots above
- * current_free_actors, the first created one at the very end. There is no destroy yet, so these are exactly the live
- * actors, in creation order. When actors can be destroyed this has to change (the stack gets ids back). */
+global_f void
+ActorManagerDestroyActor(actor_manager_t *manager, actor_t *actor)
+{
+	if(!actor || !actor->b_alive)
+	{
+		MAYORANA_LOG("ActorManagerDestroyActor: the actor is not alive");
+		return;
+	}
+
+	for(u32 idx = 0;
+		idx < actor->components_num;
+		++idx)
+	{
+		component_memory_t *component = &actor->components[idx];
+		component_type_desc_t *desc = ComponentFindType(component->type);
+		if(desc && desc->on_destroy)
+		{
+			desc->on_destroy(actor, component->component);
+		}
+	}
+	actor->b_alive = false;
+
+	// Out of the creation order, keeping the order of the rest (the level file is saved in it).
+	for(u32 idx = 0;
+		idx < manager->live_count;
+		++idx)
+	{
+		if(manager->live_ids[idx] == actor->id)
+		{
+			for(u32 move = idx;
+				move + 1 < manager->live_count;
+				++move)
+			{
+				manager->live_ids[move] = manager->live_ids[move + 1];
+			}
+			--manager->live_count;
+			break;
+		}
+	}
+
+	manager->quarantine_ids[manager->quarantine_count] = actor->id;
+	manager->quarantine_frames[manager->quarantine_count] = ACTOR_REUSE_DELAY_FRAMES;
+	++manager->quarantine_count;
+}
+
+global_f actor_t*
+ActorManagerDuplicateActor(actor_manager_t *manager, actor_t *source)
+{
+	if(!source || !source->b_alive)
+	{
+		return 0;
+	}
+
+	actor_t *actor = ActorManagerCreateActor(manager, &source->transform, source->components_max);
+	if(!actor)
+	{
+		return 0;
+	}
+	actor->name = source->name; // the same label: names are not identities (people rename the copy if they want)
+
+	for(u32 idx = 0;
+		idx < source->components_num;
+		++idx)
+	{
+		component_memory_t *component = &source->components[idx];
+		component_type_desc_t *type = ComponentFindType(component->type);
+		if(!type || (type->meta_type == MetaType_none))
+		{
+			continue; // not a component of the table (nothing to copy it with)
+		}
+
+		u8 data[MAX_COMPONENT_SIZE];
+		ComponentCopySaved(type, data, component->component);
+		ActorAttachComponent(actor, data, type->size, type->type, type->on_attached);
+	}
+	return actor;
+}
+
+global_f void
+ActorManagerBeginFrame(actor_manager_t *manager)
+{
+	u32 idx = 0;
+	while(idx < manager->quarantine_count)
+	{
+		--manager->quarantine_frames[idx];
+		if(manager->quarantine_frames[idx] == 0)
+		{
+			manager->free_actors[manager->current_free_actors++] = manager->quarantine_ids[idx];
+
+			// The last entry takes its place: the order of the waiting ones does not matter.
+			--manager->quarantine_count;
+			manager->quarantine_ids[idx] = manager->quarantine_ids[manager->quarantine_count];
+			manager->quarantine_frames[idx] = manager->quarantine_frames[manager->quarantine_count];
+		}
+		else
+		{
+			++idx;
+		}
+	}
+}
+
 global_f u32
 ActorManagerLiveCount(actor_manager_t *manager)
 {
-	return manager->max_actors - manager->current_free_actors;
+	return manager->live_count;
 }
 
 global_f actor_t*
 ActorManagerLiveActor(actor_manager_t *manager, u32 idx)
 {
-	u32 actor_id = manager->free_actors[manager->max_actors - 1 - idx];
-	return &manager->actors[actor_id];
+	return &manager->actors[manager->live_ids[idx]];
 }

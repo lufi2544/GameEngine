@@ -56,6 +56,7 @@ LevelFileReadActor(serializer_reader_t *reader, level_desc_t *level, serializer_
 	}
 
 	level_actor_desc_t *actor = &level->actors[level->actor_count];
+	actor->name = 0;
 	actor->transform = TransformIdentity();
 	actor->component_count = 0;
 
@@ -67,7 +68,14 @@ LevelFileReadActor(serializer_reader_t *reader, level_desc_t *level, serializer_
 	serializer_token_t key;
 	while(SerializerReadKey(reader, &key))
 	{
-		if(SerializerTokenEquals(key, "transform"))
+		if(SerializerTokenEquals(key, "name"))
+		{
+			if(!SerializerReadStringValue(reader, &actor->name))
+			{
+				return false;
+			}
+		}
+		else if(SerializerTokenEquals(key, "transform"))
 		{
 			if(!SerializerReadValue(reader, MetaType_transform_t, &actor->transform))
 			{
@@ -154,6 +162,10 @@ LevelFileWrite(serializer_writer_t *writer, level_desc_t *level)
 	{
 		level_actor_desc_t *actor = &level->actors[actor_idx];
 		SerializerWriteBlockBegin(writer, "actor", 0);
+		if(actor->name)
+		{
+			SerializerWriteStringValue(writer, "name", actor->name); // only if it has one: unnamed actors stay as they were
+		}
 		SerializerWriteValue(writer, "transform", MetaType_transform_t, &actor->transform);
 
 		for(u32 component_idx = 0;
@@ -239,6 +251,7 @@ LevelInstantiate(level_desc_t *level, actor_manager_t *manager, camera_t *camera
 			MAYORANA_LOG("LevelInstantiate: out of actors at actor %u", actor_idx);
 			return false;
 		}
+		actor->name = desc->name;
 
 		for(u32 component_idx = 0;
 			component_idx < desc->component_count;
@@ -267,6 +280,7 @@ LevelCapture(actor_manager_t *manager, camera_t *camera, level_desc_t *level)
 	{
 		actor_t *actor = ActorManagerLiveActor(manager, actor_idx);
 		level_actor_desc_t *desc = &level->actors[level->actor_count++];
+		desc->name = actor->name;
 		desc->transform = actor->transform;
 		desc->component_count = 0;
 
@@ -288,10 +302,11 @@ LevelCapture(actor_manager_t *manager, camera_t *camera, level_desc_t *level)
 				return false;
 			}
 
-			// The whole struct, runtime fields included: the writer only saves the reflected ones.
+			// Only what is saved: the runtime fields (proxies) stay at their defaults, so instantiating this again
+			// (Play / Stop snapshot) never points at the live actor's proxies.
 			level_component_desc_t *out = &desc->components[desc->component_count++];
 			out->type = type->type;
-			bytes_copy(out->data, component->component, type->size);
+			ComponentCopySaved(type, out->data, component->component);
 		}
 	}
 	return true;

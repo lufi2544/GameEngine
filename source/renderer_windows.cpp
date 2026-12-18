@@ -117,7 +117,7 @@ struct renderer_t
 	ID3D11RasterizerState *rs_wireframe;
 	ID3D11RasterizerState *rs_solid;	
 	
-	list_t gpu_meshes; // gpu_mesh_t
+	gpu_mesh_t gpu_meshes[MAX_ACTORS]; // slot i = the mesh of g_scene->scene_proxies[i] (same max, same index)
 	
 	
 	ID3D11SamplerState *sampler_world;  // anisotropic + mipmaps, wrap: 3D world textures
@@ -898,7 +898,19 @@ RendererSetSprite(sprite_component_t *component, vec3_t feet, u32 entity_id)
 			return;
 		}
 
-		if(g_scene->current_sprite_proxies >= g_scene->max_sprite_proxies)
+		// The first free slot (a destroyed sprite's), else a new one.
+		sprite_proxy_t *proxy = 0;
+		for(u32 idx = 0;
+			idx < g_scene->current_sprite_proxies;
+			++idx)
+		{
+			if(!g_scene->sprite_proxies[idx].b_in_use)
+			{
+				proxy = &g_scene->sprite_proxies[idx];
+				break;
+			}
+		}
+		if(!proxy && (g_scene->current_sprite_proxies >= g_scene->max_sprite_proxies))
 		{
 			MAYORANA_LOG("RendererSetSprite: out of sprite proxies (%u), a sprite will not be drawn", g_scene->max_sprite_proxies);
 			return;
@@ -910,7 +922,11 @@ RendererSetSprite(sprite_component_t *component, vec3_t feet, u32 entity_id)
 			return;
 		}
 
-		sprite_proxy_t *proxy = &g_scene->sprite_proxies[g_scene->current_sprite_proxies++];
+		if(!proxy)
+		{
+			proxy = &g_scene->sprite_proxies[g_scene->current_sprite_proxies++];
+		}
+		proxy->b_in_use = true;
 		proxy->feet = args->feet;
 		proxy->height = args->height;
 		proxy->texture = (u32)texture;
@@ -1235,8 +1251,7 @@ bool RenderInitWindows(renderer_t *_renderer, renderer_init_params _params)
 		_renderer->device->CreateSamplerState(&samp, &_renderer->sampler_sprite);
 	}
 	
-	
-	_renderer->gpu_meshes.size = 0;
+
 
 	// Grid shaders
 	{
@@ -1317,19 +1332,34 @@ hash_function_gpu_vertex(void *key, u32 key_size)
 global_f scene_proxy_t*
 RendererCreateSceneProxy()
 {
-	if(g_scene->current_scene_proxies >= g_scene->max_scene_proxies)
+	// The first free slot (a destroyed mesh's), else a new one.
+	scene_proxy_t *scene_proxy = 0;
+	for(u32 idx = 0;
+		idx < g_scene->current_scene_proxies;
+		++idx)
 	{
-		MAYORANA_LOG("RendererCreateSceneProxy: out of scene proxies (%u)", g_scene->max_scene_proxies);
-		return 0;
+		if(!g_scene->scene_proxies[idx].b_in_use)
+		{
+			scene_proxy = &g_scene->scene_proxies[idx];
+			break;
+		}
 	}
-	
-	scene_proxy_t *scene_proxy = g_scene->scene_proxies + (g_scene->current_scene_proxies++);	
+	if(!scene_proxy)
+	{
+		if(g_scene->current_scene_proxies >= g_scene->max_scene_proxies)
+		{
+			MAYORANA_LOG("RendererCreateSceneProxy: out of scene proxies (%u)", g_scene->max_scene_proxies);
+			return 0;
+		}
+		scene_proxy = g_scene->scene_proxies + (g_scene->current_scene_proxies++);
+	}
 
 	// The proxy array comes from the renderer arena, which is used as scratch before: whatever was there must not
 	// leak in (a garbage render_flags used to switch on the wireframe overlay on random meshes).
 	scene_proxy->transform = TransformIdentity();
 	scene_proxy->render_flags = 0;
 	scene_proxy->entity_id = ENTITY_ID_NONE;
+	scene_proxy->b_in_use = true;
 	return scene_proxy;
 }
 
@@ -1644,7 +1674,8 @@ RendererComputeImportedMesh(mesh_importer_data_t *importer_data, mesh_component_
 		
 		gpu_mesh.scene_proxy->transform = args->transform;
 		gpu_mesh.scene_proxy->entity_id = args->entity_id;
-		LIST_ADD(g_renderer.memory, g_renderer.gpu_meshes, gpu_mesh, gpu_mesh_t);	
+		u32 slot = (u32)(gpu_mesh.scene_proxy - g_scene->scene_proxies);
+		g_renderer.gpu_meshes[slot] = gpu_mesh;
 			
 		args->mesh_component->scene_proxy = gpu_mesh.scene_proxy;
 		PlatformAtomicDecrement(&g_engine->shared_data.mesh_import_data.pending_importing_meshes);
@@ -1676,6 +1707,45 @@ RendererComputeImportedMesh(mesh_importer_data_t *importer_data, mesh_component_
 		
 		RenderMailBoxCommitCommand(g_engine_reserver, &render_command);
 	}				
+}
+
+global_f void
+RendererDestroyMesh(mesh_component_t *component)
+{
+	struct destroy_mesh_t
+	{
+		mesh_component_t *component;
+	};
+
+	command_t command = [](void *data)
+	{
+		destroy_mesh_t *args = (destroy_mesh_t*)data;
+		scene_proxy_t *proxy = args->component->scene_proxy;
+		if(!proxy)
+		{
+			return; // never got a proxy (out of them): nothing was made
+		}
+
+		// The GPU memory goes back now: buffers and texture are this mesh's own (textures of meshes are not shared).
+		u32 slot = (u32)(proxy - g_scene->scene_proxies);
+		gpu_mesh_t *mesh = &g_renderer.gpu_meshes[slot];
+		RendererReleaseResource((IUnknown**)&mesh->vertex_buffer);
+		RendererReleaseResource((IUnknown**)&mesh->index_buffer);
+		RendererReleaseResource((IUnknown**)&mesh->texture_srv);
+		*mesh = {};
+		proxy->b_in_use = false;
+		args->component->scene_proxy = 0;
+	};
+
+	if(destroy_mesh_t *args = (destroy_mesh_t*)RenderMailBoxRequestArgsMemory(g_engine_reserver, sizeof(destroy_mesh_t)))
+	{
+		args->component = component;
+
+		render_command_t render_command;
+		render_command.command = command;
+		render_command.user_data = args;
+		RenderMailBoxCommitCommand(g_engine_reserver, &render_command);
+	}
 }
 
 internal_f void
@@ -1994,10 +2064,16 @@ RenderMeshes(renderer_t *renderer, camera_t *camera, b32 b_ids, u32 only_entity_
 	mat4_t projTview;
 	CameraComputeViewProjection(camera, aspect, &projTview);
 
-	// we will just render the list in this case.For now this is what I have, is not cache friendly neither optimal, but is fine for now.
-	gpu_mesh_t *mesh = 0;
-	LIST_FOREACH(gpu_mesh_t, mesh, renderer->gpu_meshes)
+	// In slot order (creation order while nothing is destroyed); free slots are skipped.
+	for(u32 slot = 0;
+		slot < g_scene->current_scene_proxies;
+		++slot)
 	{
+		gpu_mesh_t *mesh = &renderer->gpu_meshes[slot];
+		if(!g_scene->scene_proxies[slot].b_in_use || !mesh->scene_proxy)
+		{
+			continue;
+		}
 		transform_t transform = mesh->scene_proxy->transform;
 		u32 mesh_flags = mesh->scene_proxy->render_flags;
 		if((only_entity_id != ENTITY_ID_NONE) && (mesh->scene_proxy->entity_id != only_entity_id))
@@ -2065,6 +2141,10 @@ RenderSprites(renderer_t *renderer, camera_t *camera, b32 b_ids, u32 only_entity
 		++idx)
 	{
 		sprite_proxy_t *sprite = &g_scene->sprite_proxies[idx];
+		if(!sprite->b_in_use)
+		{
+			continue;
+		}
 		sprite_texture_t *texture = &renderer->sprite_textures[sprite->texture];
 		if(!texture->srv)
 		{

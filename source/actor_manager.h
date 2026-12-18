@@ -1,41 +1,64 @@
 /* date = May 14th 2026 7:02 pm */
 
+/* The actors of the world: at most MAX_ACTORS alive. Each actor id owns a fixed block of component slots and of
+ * component memory (MAX_COMPONENTS_PER_ACTOR of them), so destroying an actor and creating another one in its id
+ * reuses that block: nothing grows.
+ *
+ * Destroyed ids are not given out again at once: the render thread processes the commands of a frame while the
+ * engine already writes the next one, so a "destroy" sent in frame N may still be reading the old components when
+ * frame N+1 runs. An id waits ACTOR_REUSE_DELAY_FRAMES (ActorManagerBeginFrame counts them) before it is free again:
+ * by then the render thread is done with it (the engine is never more than one frame ahead). */
+
+#define ACTOR_REUSE_DELAY_FRAMES 2
 
 struct actor_manager_t
 {
-	arena_t memory;
-	
-	actor_t *actors;
-	u32 current_actors;
-	u32 max_actors;
-	
-	u32* free_actors;
+	actor_t *actors;                 // MAX_ACTORS, indexed by id
+
+	u32 *free_actors;                // stack of ids that can be created (the top one is taken)
 	u32 current_free_actors;
-	
-	
-	component_memory_t* components;	
-	u32 current_components;
-	u32 max_components;
-	
-	arena_t components_memory; // main memory to pass to the actors when created so they can allocate components memory as needed.
+	u32 max_actors;
+
+	u32 *live_ids;                   // alive ids in creation order (what levels are saved in)
+	u32 live_count;
+
+	u32 *quarantine_ids;             // destroyed, waiting to be free again
+	u32 *quarantine_frames;          // frames still to wait, per entry
+	u32 quarantine_count;
+
+	component_memory_t *components;  // MAX_COMPONENTS_PER_ACTOR slots per id
+	u8 *components_memory;           // MAX_COMPONENTS_PER_ACTOR * MAX_COMPONENT_SIZE bytes per id
 };
 
 
 global_f void
 ActorManagerInit(actor_manager_t *manager);
 
-
-global_f component_memory_t* 
-ActorManagerRequestComponentMemory(actor_manager_t *manager, u32 max);
-
-
+/** A new actor at transform, with room for components_max components (<= MAX_COMPONENTS_PER_ACTOR; one is always
+ * kept free, see ActorAttachComponent). 0 if every id is alive or waiting to be reused. */
 global_f actor_t*
 ActorManagerCreateActor(actor_manager_t *manager, transform_t *transform, u32 components_max);
 
-/** Number of actors created. */
+/** Engine thread, while it owns the mailbox: each component lets go of what it made (on_destroy: proxies, GPU
+ * meshes), the actor stops being alive and its id waits ACTOR_REUSE_DELAY_FRAMES to be reused. The actor_t stays
+ * readable (not alive) until then; nobody must keep using the pointer. */
+global_f void
+ActorManagerDestroyActor(actor_manager_t *manager, actor_t *actor);
+
+/** A new actor with source's transform and a copy of each of its components (only what is saved, ComponentCopySaved),
+ * attached with their on_attached: it gets meshes and sprites of its own. Engine thread, while it owns the mailbox.
+ * 0 if there is no free actor. */
+global_f actor_t*
+ActorManagerDuplicateActor(actor_manager_t *manager, actor_t *source);
+
+/** Engine thread, at the start of every frame: ids that waited long enough are free again. */
+global_f void
+ActorManagerBeginFrame(actor_manager_t *manager);
+
+/** Number of actors alive. */
 global_f u32
 ActorManagerLiveCount(actor_manager_t *manager);
 
-/** The idx-th created actor (0 = the first one), idx < ActorManagerLiveCount. */
+/** The idx-th alive actor in creation order (0 = the oldest), idx < ActorManagerLiveCount. */
 global_f actor_t*
 ActorManagerLiveActor(actor_manager_t *manager, u32 idx);

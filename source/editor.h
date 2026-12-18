@@ -68,6 +68,7 @@ struct gizmo_axis_desc_t
 #define EDITOR_GIZMO_THICKNESS_PIXELS 4.0f
 #define EDITOR_SNAP                   0.5f  // world units, with Ctrl while dragging
 #define EDITOR_UI_PANEL_WIDTH         320.0f
+#define EDITOR_UI_LIST_WIDTH          240.0f // the Actors panel, on the left
 #define EDITOR_UI_MARGIN              8.0f
 #define EDITOR_UI_VALUE_PER_PIXEL     0.01f
 
@@ -89,6 +90,9 @@ struct editor_frame_t
 	b32 b_play_stop_clicked; // the Inspector's Play / Stop button, this frame (EditorUpdate toggles, as with P)
 	b32 b_ui_wants_keyboard; // something of the UI is being typed into: no editor keys (P, Tab, Ctrl+S, camera)
 	string_table_t *strings; // where typed strings (component properties) are interned; 0 = not editable
+	actor_t *list_clicked;   // the Actors panel: this row was clicked (select it)
+	b32 b_duplicate_clicked; // the Actors panel's Duplicate / Delete buttons (EditorUpdate applies them, as the keys)
+	b32 b_delete_clicked;
 
 	// Out.
 	b32 b_run_game;        // Play: the game's update runs this frame (the editor did nothing else)

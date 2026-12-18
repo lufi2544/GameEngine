@@ -59,6 +59,16 @@ SerializerWriteValue(serializer_writer_t *writer, char *name, u32 meta_type, voi
 global_f void
 SerializerWriteMembers(serializer_writer_t *writer, u32 meta_type, void *data);
 
+/** One "name "text"" line for a string that is not a member of a reflected struct (0 writes ""). */
+global_f void
+SerializerWriteStringValue(serializer_writer_t *writer, char *name, string_t *string);
+
+/** Copies only the reflected members of a struct (what levels save) from src to dest, leaving every other byte of
+ * dest as it was: runtime fields (pointers to the renderer's proxies...) are not copied. Pointers are copied as
+ * pointers (string_t* stays the same interned string). */
+global_f void
+SerializerCopyMembers(u32 meta_type, void *dest, void *src);
+
 /** Opens a block that is not a reflected type, e.g. "actor {" or "component Mesh {" (argument can be 0). */
 global_f void
 SerializerWriteBlockBegin(serializer_writer_t *writer, char *keyword, char *argument);
@@ -112,6 +122,10 @@ SerializerReadBlockEnd(serializer_reader_t *reader);
 /** Reads a value of a reflected type into data. Struct members missing from the text are left untouched. */
 global_f b32
 SerializerReadValue(serializer_reader_t *reader, u32 meta_type, void *data);
+
+/** Reads a string ("..." or "" = 0) into *out, through the reader's string table. */
+global_f b32
+SerializerReadStringValue(serializer_reader_t *reader, string_t **out);
 
 /** Skips the value after an unknown key: one word / string, or a whole { } block. */
 global_f void

@@ -276,6 +276,25 @@ TEST_CASE("sprite components: write, read, the same")
 	CHECK(TestsSprite(&read->actors[0], 0)->height == 1.25f);
 }
 
+TEST_CASE("actor names: optional, written first only when there is one, read back the same")
+{
+	level_desc_t *original = TestsLevel(0);
+	REQUIRE(TestsReadLevel("actor { name \"crate \\\"01\\\"\" transform { position { x 1 y 0 z 0 } } }\nactor { }", original));
+	REQUIRE(original->actor_count == 2);
+	REQUIRE(original->actors[0].name != nullptr);
+	CHECK(std::string(original->actors[0].name->to_cstr()) == "crate \"01\"");
+	CHECK(original->actors[1].name == nullptr);
+
+	std::string text = TestsWriteLevel(original);
+	CHECK(text.find("actor\n{\n\tname \"crate \\\"01\\\"\"\n\ttransform") != std::string::npos);
+	CHECK(text.find("name", text.find("name") + 1) == std::string::npos); // the unnamed one has no name line
+
+	level_desc_t *read = TestsLevel(1);
+	REQUIRE(TestsReadLevel(text, read));
+	CHECK(read->actors[0].name == original->actors[0].name);
+	CHECK(read->actors[1].name == nullptr);
+}
+
 TEST_CASE("unknown keys are skipped with a warning")
 {
 	level_desc_t *level = TestsLevel(0);

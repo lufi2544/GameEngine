@@ -18,6 +18,7 @@ typedef void (*component_attached_callback_t)(actor_t*, void*);
 typedef void (*component_init_t)(void *component);
 typedef void (*component_transform_callback_t)(actor_t*, void*); // the actor moved (ActorSetTransform)
 typedef void (*component_changed_callback_t)(actor_t*, void*);   // its saved properties were edited (the editor)
+typedef void (*component_destroy_callback_t)(actor_t*, void*);   // its actor is destroyed: let go of what it made
 
 /* Everything needed to create a component from data (level files) without knowing its type: one entry per
  * enum_game_components in k_component_types (component.cpp). */
@@ -32,10 +33,17 @@ struct component_type_desc_t
 	component_transform_callback_t on_transform; // 0 if the component does not care where the actor is
 	component_changed_callback_t on_changed;     // makes an edit show (the renderer's copy); 0 = cannot be edited yet:
 	                                             // the editor shows its properties read only
+	component_destroy_callback_t on_destroy;     // lets go of what it made (proxies, GPU meshes); 0 = made nothing
 };
 
 global_f component_type_desc_t*
 ComponentFindType(u8 type);
+
+/** dest = a new component of this type with src's saved values: defaults (init: runtime fields at 0) + the reflected
+ * members of src. For copies that will be attached again (duplicating, the level snapshot): a raw copy would share
+ * src's renderer proxies. */
+global_f void
+ComponentCopySaved(component_type_desc_t *type, void *dest, void *src);
 
 /** By level file name ("Mesh"). Returns 0 if there is no such component. */
 global_f component_type_desc_t*

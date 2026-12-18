@@ -239,6 +239,15 @@ TestsEditorCountTreeText(ui_box_t *box, char *text, u32 *count, u32 *keyed)
 	}
 }
 
+// The Actors panel's row of this actor.
+static ui_box_t*
+TestsEditorListRow(ui_state_t *ui, actor_t *actor)
+{
+	u64 panel_key = UIKeyFromString(UIKeyFromString(0, "###ui_root"), "Actors");
+	std::string row_key = "###list_actor_" + std::to_string(actor->id);
+	return TestsEditorFindUIKey(ui, UIKeyFromString(panel_key, (char*)row_key.c_str()));
+}
+
 static void
 TestsEditorNoAttach(actor_t *actor, void *component)
 {
@@ -871,6 +880,204 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "a component without on_changed (Mesh)
 	TestsEditorCountTreeText(editor.ui.root, "file_name", &count, &keyed);
 	CHECK_EQ(count, 1u);
 	CHECK_EQ(keyed, 0u);
+}
+
+/////////////
+/// Actors panel, delete, duplicate, names
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "the Actors panel lists every actor in order; a click selects")
+{
+	tests_editor_ui_t ui(&editor);
+	editor_ui = &ui;
+	Step();
+	ui_box_t *rows[3] = { TestsEditorListRow(&editor.ui, first), TestsEditorListRow(&editor.ui, second),
+	                      TestsEditorListRow(&editor.ui, third) };
+	REQUIRE(rows[0]);
+	REQUIRE(rows[1]);
+	REQUIRE(rows[2]);
+	CHECK(rows[0]->rect.y0 < rows[1]->rect.y0);
+	CHECK(rows[1]->rect.y0 < rows[2]->rect.y0);
+	std::string label = "Actor " + std::to_string(second->id);
+	CHECK(std::string(rows[1]->text, rows[1]->text_length) == label);
+
+	Click((s32)(rows[1]->rect.x0 + 10), (s32)(rows[1]->rect.y0 + 5));
+	CHECK(editor.selected == second);
+	CHECK_FALSE(frame.b_pick_request); // the click was the panel's, not the world's
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "Delete removes the selected actor; Ctrl+D duplicates it and selects the copy")
+{
+	tests_editor_ui_t ui(&editor);
+	editor_ui = &ui;
+	PressKey(InputKey_Tab);
+	PressKey(InputKey_Tab); // second
+	REQUIRE(editor.selected == second);
+
+	PressKey(InputKey_Delete);
+	CHECK(editor.selected == nullptr);
+	CHECK_FALSE(second->b_alive);
+	CHECK(editor.b_dirty);
+	REQUIRE_EQ(ActorManagerLiveCount(&actors), 2u);
+	CHECK(ActorManagerLiveActor(&actors, 0) == first);
+	CHECK(ActorManagerLiveActor(&actors, 1) == third);
+	Step();
+	CHECK(TestsEditorListRow(&editor.ui, second) == nullptr);
+
+	// Ctrl+D on the first: a copy at the end of the list, in the same place, selected.
+	PressKey(InputKey_Tab);
+	REQUIRE(editor.selected == first);
+	transform_t moved = first->transform;
+	moved.position = { 1.5f, 0.0f, -2.0f };
+	ActorSetTransform(first, &moved);
+	BeginFrame();
+	SetKeyState(InputKey_Ctrl, true);
+	SetKeyState(InputKey_D, true);
+	Update();
+	BeginFrame();
+	SetKeyState(InputKey_D, false);
+	SetKeyState(InputKey_Ctrl, false);
+	Update();
+	REQUIRE_EQ(ActorManagerLiveCount(&actors), 3u);
+	actor_t *copy = ActorManagerLiveActor(&actors, 2);
+	CHECK(copy != first);
+	CHECK(editor.selected == copy);
+	CHECK_VEC3(copy->transform.position, 1.5f, 0.0f, -2.0f);
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "the Duplicate and Delete buttons act on the selected actor; with nothing selected they do nothing")
+{
+	tests_editor_ui_t ui(&editor);
+	editor_ui = &ui;
+	Step();
+	ui_box_t *duplicate = TestsEditorFindUIBox(&editor.ui, "Duplicate", true);
+	ui_box_t *destroy = TestsEditorFindUIBox(&editor.ui, "Delete", true);
+	REQUIRE(duplicate);
+	REQUIRE(destroy);
+	s32 duplicate_x = (s32)((duplicate->rect.x0 + duplicate->rect.x1) * 0.5f);
+	s32 duplicate_y = (s32)((duplicate->rect.y0 + duplicate->rect.y1) * 0.5f);
+	s32 destroy_x = (s32)((destroy->rect.x0 + destroy->rect.x1) * 0.5f);
+	s32 destroy_y = (s32)((destroy->rect.y0 + destroy->rect.y1) * 0.5f);
+
+	Click(destroy_x, destroy_y);
+	CHECK_EQ(ActorManagerLiveCount(&actors), 3u);
+
+	PressKey(InputKey_Tab);
+	Click(duplicate_x, duplicate_y);
+	REQUIRE_EQ(ActorManagerLiveCount(&actors), 4u);
+	actor_t *copy = ActorManagerLiveActor(&actors, 3);
+	CHECK(editor.selected == copy);
+
+	Click(destroy_x, destroy_y);
+	CHECK_EQ(ActorManagerLiveCount(&actors), 3u);
+	CHECK_FALSE(copy->b_alive);
+	CHECK(editor.selected == nullptr);
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "Delete and Ctrl+D do nothing while typing or playing")
+{
+	tests_editor_ui_t ui(&editor);
+	editor_ui = &ui;
+	strings = TestsLevelStrings();
+	SelectFirst();
+	Step();
+	u64 inspector_key = UIKeyFromString(UIKeyFromString(0, "###ui_root"), "Inspector");
+	std::string actor_key_text = "###actor_" + std::to_string(first->id);
+	u64 actor_key = UIKeyFromString(inspector_key, (char*)actor_key_text.c_str());
+	ui_box_t *name_field = TestsEditorFindUIKey(&editor.ui, UIKeyFromString(actor_key, "actor_name"));
+	REQUIRE(name_field);
+
+	Click((s32)(name_field->rect.x0 + 20), (s32)(name_field->rect.y0 + 5));
+	REQUIRE(frame.b_ui_wants_keyboard);
+	PressKey(InputKey_Delete);
+	BeginFrame();
+	SetKeyState(InputKey_Ctrl, true);
+	SetKeyState(InputKey_D, true);
+	Update();
+	BeginFrame();
+	SetKeyState(InputKey_D, false);
+	SetKeyState(InputKey_Ctrl, false);
+	SetKeyState(InputKey_Escape, true);
+	Update();
+	BeginFrame();
+	SetKeyState(InputKey_Escape, false);
+	Update();
+	CHECK_EQ(ActorManagerLiveCount(&actors), 3u);
+	CHECK(first->b_alive);
+
+	PressKey(InputKey_P);
+	REQUIRE(editor.b_playing);
+	PressKey(InputKey_Delete);
+	CHECK_EQ(ActorManagerLiveCount(&actors), 3u);
+	PressKey(InputKey_P);
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "an actor's name is typed in the inspector, shown in the list and saved")
+{
+	tests_editor_ui_t ui(&editor);
+	editor_ui = &ui;
+	strings = TestsLevelStrings();
+	SelectFirst();
+	Step();
+	u64 inspector_key = UIKeyFromString(UIKeyFromString(0, "###ui_root"), "Inspector");
+	std::string actor_key_text = "###actor_" + std::to_string(first->id);
+	u64 actor_key = UIKeyFromString(inspector_key, (char*)actor_key_text.c_str());
+	ui_box_t *name_field = TestsEditorFindUIKey(&editor.ui, UIKeyFromString(actor_key, "actor_name"));
+	REQUIRE(name_field);
+
+	Click((s32)(name_field->rect.x0 + 20), (s32)(name_field->rect.y0 + 5));
+	BeginFrame();
+	for(char *at = (char*)"crate_01";
+		*at;
+		++at)
+	{
+		InputAddTextChar((u8)*at);
+	}
+	SetKeyState(InputKey_Enter, true);
+	Update();
+	BeginFrame();
+	SetKeyState(InputKey_Enter, false);
+	Update();
+
+	REQUIRE(first->name != nullptr);
+	CHECK(std::string(first->name->to_cstr()) == "crate_01");
+	CHECK(editor.b_dirty);
+	ui_box_t *row = TestsEditorListRow(&editor.ui, first);
+	REQUIRE(row);
+	CHECK(std::string(row->text, row->text_length) == "crate_01");
+
+	static level_desc_t captured;
+	REQUIRE(LevelCapture(&actors, &camera, &captured));
+	CHECK(captured.actors[0].name == first->name);
+
+	// A duplicate keeps the label; an empty name removes it.
+	PressKey(InputKey_Tab); // second
+	PressKey(InputKey_Tab); // third
+	PressKey(InputKey_Tab); // first
+	REQUIRE(editor.selected == first);
+	BeginFrame();
+	SetKeyState(InputKey_Ctrl, true);
+	SetKeyState(InputKey_D, true);
+	Update();
+	BeginFrame();
+	SetKeyState(InputKey_D, false);
+	SetKeyState(InputKey_Ctrl, false);
+	Update();
+	CHECK(editor.selected->name == first->name);
+
+	PressKey(InputKey_Tab); // wraps to first
+	REQUIRE(editor.selected == first);
+	Step();
+	name_field = TestsEditorFindUIKey(&editor.ui, UIKeyFromString(actor_key, "actor_name")); // its boxes are new
+	REQUIRE(name_field);
+	Click((s32)(name_field->rect.x0 + 20), (s32)(name_field->rect.y0 + 5));
+	BeginFrame();
+	InputAddTextChar(INPUT_TEXT_BACKSPACE);
+	SetKeyState(InputKey_Enter, true);
+	Update();
+	BeginFrame();
+	SetKeyState(InputKey_Enter, false);
+	Update();
+	CHECK(first->name == nullptr);
 }
 
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "the UI Play and Stop buttons use the level snapshot")

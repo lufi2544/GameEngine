@@ -91,6 +91,16 @@ struct sprite_component_t;
 global_f void
 RendererSetSprite(sprite_component_t *component, vec3_t feet, u32 entity_id);
 
+/** Engine thread, while it owns the mailbox: the mesh is not drawn any more; the render thread releases its GPU
+ * buffers and texture and frees its proxy slot (component->scene_proxy back to 0). Its actor is being destroyed. */
+global_f void
+RendererDestroyMesh(mesh_component_t *component);
+
+/** Engine thread, while it owns the mailbox: the sprite is not drawn any more and its proxy slot is free (the cached
+ * texture stays: other sprites may use it). Its actor is being destroyed. */
+global_f void
+RendererDestroySprite(sprite_component_t *component);
+
 /** Engine thread, while it owns the mailbox: the sprite's proxy moves to feet. Same rules as RendererSetMeshTransform
  * (component->proxy is read on the render thread; 0 = never got a proxy, nothing to move). */
 global_f void

@@ -382,6 +382,40 @@ SerializerWriteValue(serializer_writer_t *writer, char *name, u32 meta_type, voi
 }
 
 global_f void
+SerializerWriteStringValue(serializer_writer_t *writer, char *name, string_t *string)
+{
+	SerializerWriteNamed(writer, name, MetaType_string_t, &string, true);
+}
+
+global_f void
+SerializerCopyMembers(u32 meta_type, void *dest, void *src)
+{
+	type_definition *type = SerializerFindType(meta_type);
+	if(!type || !(type->flags & TypeFlag_IsStruct))
+	{
+		return;
+	}
+
+	for(u32 idx = 0;
+		idx < type->member_count;
+		++idx)
+	{
+		member_definition *member = SerializerMember(type, idx);
+		u32 size = sizeof(void*);
+		if(!(member->flags & MemberFlag_IsPointer))
+		{
+			type_definition *member_type = SerializerFindType(member->meta_type);
+			if(!member_type)
+			{
+				continue;
+			}
+			size = member_type->size;
+		}
+		bytes_copy((u8*)dest + member->offset, (u8*)src + member->offset, size);
+	}
+}
+
+global_f void
 SerializerWriteMembers(serializer_writer_t *writer, u32 meta_type, void *data)
 {
 	type_definition *type = SerializerFindType(meta_type);
@@ -983,4 +1017,10 @@ global_f b32
 SerializerReadValue(serializer_reader_t *reader, u32 meta_type, void *data)
 {
 	return SerializerReadTyped(reader, meta_type, data, false);
+}
+
+global_f b32
+SerializerReadStringValue(serializer_reader_t *reader, string_t **out)
+{
+	return SerializerReadTyped(reader, MetaType_string_t, out, true);
 }

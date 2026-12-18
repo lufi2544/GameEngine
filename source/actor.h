@@ -10,6 +10,8 @@ struct actor_t
 {	
 	
 	u32 id;
+	b32 b_alive;            // created and not destroyed (actor_manager.h)
+	string_t *name;         // optional label for people (editor, level file); 0 = none. Not an identity: can repeat
 	transform_t transform;	
 	
 	component_memory_t *components;

@@ -15,6 +15,12 @@ sprite_component_t_OnAttached(actor_t *actor, void *component)
 }
 
 callback_f void
+sprite_component_t_OnDestroy(actor_t *actor, void *component)
+{
+	RendererDestroySprite((sprite_component_t*)component);
+}
+
+callback_f void
 sprite_component_t_OnChanged(actor_t *actor, void *component)
 {
 	// Texture and height go to the same proxy (or make it, if the old texture never gave one).

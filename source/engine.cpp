@@ -398,6 +398,9 @@ EngineBeginFrame(engine_t *engine)
 	// The engine thread owns the geometry arena, so the reset happens here and never while the
 	// render thread could still read a mesh being imported.
 	MeshImporterTryFreeGeometryMemory(&engine->shared_data);
+
+	// Destroyed actor ids that waited long enough can be reused (the render thread is done with them).
+	ActorManagerBeginFrame(&engine->managers.actor_manager);
 	
 	RenderMailBoxAsignReserver(g_engine_reserver);
 	

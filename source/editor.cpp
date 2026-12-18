@@ -369,6 +369,114 @@ EditorDrawEditableProperties(ui_state_t *ui, u32 meta_type, void *data, font_t *
 	return b_changed;
 }
 
+/** What the Actors panel shows for an actor: its name, or "Actor <id>" without one, then its component types. */
+internal_f u32
+EditorActorLabel(actor_t *actor, char *dest, u32 capacity)
+{
+	u32 length = 0;
+	char *name = (actor->name && actor->name->buffer.data) ? actor->name->to_cstr() : 0;
+	if(name)
+	{
+		for(char *at = name;
+			*at && (length + 1 < capacity);
+			++at)
+		{
+			dest[length++] = *at;
+		}
+	}
+	else
+	{
+		char *prefix = "Actor ";
+		for(char *at = prefix;
+			*at && (length + 1 < capacity);
+			++at)
+		{
+			dest[length++] = *at;
+		}
+		length += TextWriteU32(dest + length, capacity - length - 1, actor->id);
+	}
+
+	for(u32 idx = 0;
+		idx < actor->components_num;
+		++idx)
+	{
+		component_type_desc_t *type = ComponentFindType(actor->components[idx].type);
+		if(!type || (type->meta_type == MetaType_none))
+		{
+			continue;
+		}
+		char *separator = (idx == 0) ? "  " : ", ";
+		for(char *at = separator;
+			*at && (length + 1 < capacity);
+			++at)
+		{
+			dest[length++] = *at;
+		}
+		for(char *at = type->name;
+			*at && (length + 1 < capacity);
+			++at)
+		{
+			dest[length++] = *at;
+		}
+	}
+	return length;
+}
+
+/** The Actors panel: every live actor in creation order (click = select), Duplicate and Delete for the selected one.
+ * Only decides: what was clicked goes into the frame. Returns the panel box. */
+internal_f ui_box_t*
+EditorBuildActorList(editor_t *editor, editor_frame_t *frame, ui_state_t *ui)
+{
+	ui_rect_t rect = { EDITOR_UI_MARGIN, EDITOR_UI_MARGIN, EDITOR_UI_MARGIN + EDITOR_UI_LIST_WIDTH, EDITOR_UI_MARGIN };
+	ui_box_t *contents = UIPanelBegin(ui, "Actors", rect);
+
+	UIRowBegin(ui, "");
+	ui_signal_t duplicate = UIButton(ui, "Duplicate");
+	ui_signal_t destroy = UIButton(ui, "Delete");
+	if(!editor->selected)
+	{
+		// Nothing to act on: shown dimmed, clicks do nothing.
+		duplicate.box->text_color = ui->theme.text_weak;
+		destroy.box->text_color = ui->theme.text_weak;
+	}
+	frame->b_duplicate_clicked = duplicate.b_clicked && (editor->selected != 0);
+	frame->b_delete_clicked = destroy.b_clicked && (editor->selected != 0);
+	UIRowEnd(ui);
+	UISeparator(ui);
+
+	u32 count = ActorManagerLiveCount(frame->actors);
+	for(u32 idx = 0;
+		idx < count;
+		++idx)
+	{
+		actor_t *actor = ActorManagerLiveActor(frame->actors, idx);
+		char key[32];
+		EditorNumberedKey(key, sizeof(key), "list_actor_", actor->id);
+		u32 flags = UIBoxFlag_Clickable | UIBoxFlag_DrawBackground | UIBoxFlag_DrawText | UIBoxFlag_DrawHotEffects;
+		ui_box_t *row = UIBuildBox(ui, flags, key);
+		row->pref_size[UIAxis_X] = UIParentPct(1.0f, 0.0f);
+
+		char label[128];
+		u32 length = EditorActorLabel(actor, label, sizeof(label));
+		UIBoxSetText(ui, row, label, length);
+
+		b32 b_selected = (actor == editor->selected);
+		row->background_color = b_selected ? ui->theme.title_background : ui->theme.panel_background;
+		row->text_color = b_selected ? ui->theme.accent : ui->theme.text;
+		if(UISignalFromBox(ui, row).b_clicked)
+		{
+			frame->list_clicked = actor;
+		}
+	}
+	if(count == 0)
+	{
+		UILabel(ui, "No actors");
+	}
+
+	UIPanelEnd(ui);
+	return contents->parent;
+}
+
 /** Builds this frame's editor panel. The UI owns input over its panel, so the world cannot also consume that mouse.
  * Only decides: what was clicked goes into the frame and EditorUpdate applies it. */
 global_f void
@@ -377,6 +485,9 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 	frame->b_ui_wants_mouse = false;
 	frame->b_play_stop_clicked = false;
 	frame->b_ui_wants_keyboard = false;
+	frame->list_clicked = 0;
+	frame->b_duplicate_clicked = false;
+	frame->b_delete_clicked = false;
 	if(!editor->b_ui_ready || !draw || !font || !mono_font || (frame->window_width == 0) ||
 		(frame->window_height == 0))
 	{
@@ -441,7 +552,32 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 			EditorNumberedKey(actor_key, sizeof(actor_key), "actor_", editor->selected->id);
 			UIColumnBegin(ui, actor_key);
 
-			EditorDrawReadOnlyRow(ui, "Actor", actor_id);
+			// The name: typed, empty = no name.
+			if(frame->strings)
+			{
+				actor_t *selected = editor->selected;
+				char *name = (selected->name && selected->name->buffer.data) ? selected->name->to_cstr() : "";
+				ui_signal_t name_signal = UITextField(ui, "name###actor_name", name, cstr_size(name));
+				if(name_signal.b_committed)
+				{
+					u32 typed_length = 0;
+					char *typed = UIEditText(ui, &typed_length);
+					string_t *new_name = 0;
+					if(typed_length > 0)
+					{
+						char typed_cstr[UI_EDIT_MAX + 1];
+						bytes_copy(typed_cstr, typed, typed_length);
+						typed_cstr[typed_length] = 0;
+						new_name = StringTableRequestString(frame->strings, typed_cstr);
+					}
+					if(new_name != selected->name)
+					{
+						selected->name = new_name;
+						editor->b_dirty = true;
+					}
+				}
+			}
+			EditorDrawReadOnlyRow(ui, "Id", actor_id);
 
 			UISeparator(ui);
 			UILabel(ui, "Transform");
@@ -501,14 +637,21 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 	}
 
 	UIPanelEnd(ui);
+
+	ui_box_t *list_panel = 0;
+	if(!editor->b_playing)
+	{
+		list_panel = EditorBuildActorList(editor, frame, ui);
+	}
+
 	UIPopTextPadding(ui);
 	UIPopFont(ui);
 	UIEndFrame(ui);
 
-	// UIWantsMouse uses the previous layout for hit testing. The panel is stationary, so include its new rect too;
-	// on the first frame this prevents a click through the panel while its first layout is being built.
-	b32 b_over_current_panel = (input.mouse_x >= panel->rect.x0) && (input.mouse_x < panel->rect.x1) &&
-		(input.mouse_y >= panel->rect.y0) && (input.mouse_y < panel->rect.y1);
+	// UIWantsMouse uses the previous layout for hit testing. The panels are stationary, so include their new rects
+	// too; on the first frame this prevents a click through a panel while its first layout is being built.
+	b32 b_over_current_panel = UIRectContains(panel->rect, input.mouse_x, input.mouse_y) ||
+		(list_panel && UIRectContains(list_panel->rect, input.mouse_x, input.mouse_y));
 	frame->b_ui_wants_mouse = UIWantsMouse(ui) || b_over_current_panel;
 	frame->b_ui_wants_keyboard = UIWantsKeyboard(ui);
 }
@@ -584,6 +727,41 @@ EditorDrawGizmo(editor_t *editor, editor_frame_t *frame)
 	}
 }
 
+/** Delete: the selected actor is destroyed (its meshes and sprites go with it) and nothing is selected. */
+internal_f void
+EditorDeleteSelected(editor_t *editor, editor_frame_t *frame)
+{
+	actor_t *actor = editor->selected;
+	if(!actor)
+	{
+		return;
+	}
+	MAYORANA_LOG("Editor: actor %u deleted", actor->id);
+	EditorSelect(editor, 0);
+	editor->pending_click_frame = 0;
+	ActorManagerDestroyActor(frame->actors, actor);
+	editor->b_dirty = true;
+}
+
+/** Duplicate (Ctrl+D): a copy of the selected actor in the same place, selected (the gizmo is ready to move it). */
+internal_f void
+EditorDuplicateSelected(editor_t *editor, editor_frame_t *frame)
+{
+	if(!editor->selected)
+	{
+		return;
+	}
+	actor_t *copy = ActorManagerDuplicateActor(frame->actors, editor->selected);
+	if(!copy)
+	{
+		MAYORANA_LOG("Editor: no free actor to duplicate into (MAX_ACTORS %u)", MAX_ACTORS);
+		return;
+	}
+	MAYORANA_LOG("Editor: actor %u duplicated as %u", editor->selected->id, copy->id);
+	EditorSelect(editor, copy);
+	editor->b_dirty = true;
+}
+
 global_f void
 EditorUpdate(editor_t *editor, editor_frame_t *frame)
 {
@@ -608,6 +786,23 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 	}
 
 	EditorUpdateCamera(frame);
+
+	// The Actors panel and its keys. Not in the middle of a gizmo drag (the dragged actor must stay the selected one).
+	if(frame->list_clicked)
+	{
+		EditorSelect(editor, frame->list_clicked);
+	}
+	if(editor->drag_axis == GizmoAxis_None)
+	{
+		if(frame->b_delete_clicked || (b_keys && IsKeyJustPressed(InputKey_Delete)))
+		{
+			EditorDeleteSelected(editor, frame);
+		}
+		if(frame->b_duplicate_clicked || (b_keys && IsKeyPressed(InputKey_Ctrl) && IsKeyJustPressed(InputKey_D)))
+		{
+			EditorDuplicateSelected(editor, frame);
+		}
+	}
 
 	b32 b_has_window = (frame->window_width > 0) && (frame->window_height > 0);
 	s32 mouse_x = 0;

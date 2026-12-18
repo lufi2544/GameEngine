@@ -39,6 +39,7 @@ struct level_component_desc_t
 
 struct level_actor_desc_t
 {
+	string_t *name;                // optional ("name "crate_01""), 0 = none
 	transform_t transform;
 	level_component_desc_t components[LEVEL_MAX_COMPONENTS_PER_ACTOR];
 	u32 component_count;

@@ -33,3 +33,9 @@ mesh_component_t_OnTransform(actor_t *actor, void* component)
 {
 	RendererSetMeshTransform((mesh_component_t*)component, &actor->transform);
 }
+
+callback_f void
+mesh_component_t_OnDestroy(actor_t *actor, void* component)
+{
+	RendererDestroyMesh((mesh_component_t*)component);
+}
