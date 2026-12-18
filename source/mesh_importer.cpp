@@ -270,7 +270,7 @@ ImportMesh(arena_t *_temp_arena, const mesh_importer_t *_importer)
 					
 					if (face_comp_count != 3)
 					{
-						printf("⚠️ Face had %d components instead of 3!\n", face_comp_count);
+						LOG(LogMesh, Warning, "A face has %d components instead of 3", face_comp_count);
 					}
 					
 					
@@ -292,7 +292,6 @@ ImportMesh(arena_t *_temp_arena, const mesh_importer_t *_importer)
 		}
 	}
 	
-	printf("COUNTER: %i \n", counter);
 	
 	
 	return first_element;
@@ -517,7 +516,7 @@ CreateMeshFromFile(engine_shared_data_t *engine_data, arena_t *memory, char *_fi
     if (buffer.size == 0){ return result; }
 	if (buffer.size > 0)
 	{
-		printf("Importing mesh %s \n", _file_name);
+		LOG(LogMesh, Log, "Importing %s", _file_name);
 		mesh_importer_t importer;
 		importer.source = buffer;
 		importer.at = 0;
@@ -554,9 +553,8 @@ CreateMeshFromFile(engine_shared_data_t *engine_data, arena_t *memory, char *_fi
 		result.vertex_num /= 3;
 		result.face_num /= 3;
 		result.uv_coords_num /= 2;
-		printf("iterated ver: %i \n", result.vertex_num);
-		printf("iterated face: %i \n", result.face_num);		
-		printf("iterated uv_corods: %i \n", result.uv_coords_num);		
+		LOG(LogMesh, Verbose, "%s: %i vertices, %i faces, %i uvs", _file_name, result.vertex_num, result.face_num,
+		    result.uv_coords_num);
 		
 		result.verteces = push_array(memory, result.vertex_num, vec3_t);
 		result.faces = push_array(memory, result.face_num, face_t);
@@ -619,7 +617,6 @@ CreateMeshFromFile(engine_shared_data_t *engine_data, arena_t *memory, char *_fi
 	
 
 	
-	printf("Mesh with : %i verteces. \n", result.vertex_num);
 	return result;
 }
 

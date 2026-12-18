@@ -83,7 +83,7 @@ RenderMailBoxRequestMemoryArena(reserver_t *reserver)
 {
 	if(reserver->id < 0)
 	{
-		MAYORANA_LOG("RenderMailBoxRequestMemoryArena: reserver does not own a buffer.");
+		LOG(LogRenderCommands, Error, "RenderMailBoxRequestMemoryArena: reserver does not own a buffer.");
 		return 0;
 	}
 	
@@ -96,7 +96,7 @@ RenderMailBoxRequestArgsMemory(reserver_t *reserver, u32 size)
 {
 	if(reserver->id < 0)
 	{
-		MAYORANA_LOG("RenderMailBoxRequestArgsMemory: reserver does not own a buffer.");
+		LOG(LogRenderCommands, Error, "RenderMailBoxRequestArgsMemory: reserver does not own a buffer.");
 		return 0;
 	}
 	
@@ -109,7 +109,7 @@ RenderMailBoxCommitCommand(reserver_t *reserver, render_command_t *command)
 {
 	if(reserver->id < 0)
 	{
-		MAYORANA_LOG("RenderMailBoxCommitCommand: reserver does not own a buffer.");
+		LOG(LogRenderCommands, Error, "RenderMailBoxCommitCommand: reserver does not own a buffer.");
 		return;
 	}
 	
@@ -120,7 +120,7 @@ RenderMailBoxCommitCommand(reserver_t *reserver, render_command_t *command)
 	if(*command_current >= g_render_mailbox->command_max)
 	{
 		// Dropping a command means the render thread state gets out of sync with the game, make it loud.
-		MAYORANA_LOG("RenderMailBoxCommitCommand: command buffer full (%u commands), command DROPPED.", g_render_mailbox->command_max);
+		LOG(LogRenderCommands, Error, "RenderMailBoxCommitCommand: command buffer full (%u commands), command DROPPED.", g_render_mailbox->command_max);
 		return;
 	}
 	
@@ -144,7 +144,7 @@ RenderMailBoxAsignReserver(reserver_t *reserver)
 	}
 	
 	// With the frame sync the render thread is at most one frame behind, so this should not happen.
-	MAYORANA_LOG("RenderMailBoxAsignReserver: no free command buffer, this frame's render commands are lost.");
+	LOG(LogRenderCommands, Error, "RenderMailBoxAsignReserver: no free command buffer, this frame's render commands are lost.");
 	reserver->id = -1;
 	return false;
 }

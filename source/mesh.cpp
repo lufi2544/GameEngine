@@ -4,7 +4,7 @@ MeshComponentFind(mesh_component_t *mesh_component, u32 *out_mesh, u32 *out_text
 {
 	if(!mesh_component->file_name || !mesh_component->texture_name)
 	{
-		MAYORANA_LOG("Mesh: without a mesh or a texture, it is not drawn");
+		LOG(LogMesh, Warning, "Without a mesh or a texture, it is not drawn");
 		return false;
 	}
 
@@ -13,7 +13,7 @@ MeshComponentFind(mesh_component_t *mesh_component, u32 *out_mesh, u32 *out_text
 	*out_mesh = (mesh_file && texture_file) ? AssetManagerMesh(g_asset_manager, mesh_file) : 0;
 	if(*out_mesh == 0)
 	{
-		MAYORANA_LOG("Mesh: %s with %s is not drawn", mesh_component->file_name->to_cstr(),
+		LOG(LogMesh, Warning, "%s with %s is not drawn", mesh_component->file_name->to_cstr(),
 		             mesh_component->texture_name->to_cstr());
 		return false;
 	}

@@ -162,7 +162,7 @@ ImageEncodePNG(arena_t *arena, image_t *image, u64 *out_size)
 	u64 zlib_size = 2 + blocks * 5 + raw_size + 4;
 	if(zlib_size > 0xFFFFFFFF)
 	{
-		MAYORANA_LOG("ImageEncodePNG: image too big for one IDAT chunk");
+		LOG(LogEngine, Error, "ImageEncodePNG: image too big for one IDAT chunk");
 		return 0;
 	}
 	
@@ -172,7 +172,7 @@ ImageEncodePNG(arena_t *arena, image_t *image, u64 *out_size)
 	// push_size asserts when the arena is full, so the space is checked first to fail softly.
 	if(arena->used + file_size > arena->size)
 	{
-		MAYORANA_LOG("ImageEncodePNG: not enough memory in the arena");
+		LOG(LogEngine, Error, "ImageEncodePNG: not enough memory in the arena");
 		return 0;
 	}
 	

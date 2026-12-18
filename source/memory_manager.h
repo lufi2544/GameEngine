@@ -64,7 +64,7 @@ EngineMemoryInit(arena_t *memory)
 		
 		if(!sandbox->memory.data)
 		{
-			MAYORANA_LOG("EngineMemoryInit: not enough permanent memory for sandbox %u", (u32)desc->type);
+			LOG(LogMemory, Error, "EngineMemoryInit: not enough permanent memory for sandbox %u", (u32)desc->type);
 		}
 	}
 }

@@ -81,6 +81,17 @@ PlatformInit()
 	g_platform_wait_timer = CreateWaitableTimerExW(0, 0, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
 }
 
+global_f void
+PlatformConsoleWrite(char *text, u32 length)
+{
+	HANDLE console = GetStdHandle(STD_OUTPUT_HANDLE);
+	if(console && (console != INVALID_HANDLE_VALUE))
+	{
+		DWORD written = 0;
+		WriteFile(console, text, length, &written, 0);
+	}
+}
+
 global_f f64
 PlatformNow()
 {
@@ -147,7 +158,7 @@ PlatformWriteFile(char *path, void *data, u64 size)
 	}
 	if((length + sizeof(temp_suffix)) > sizeof(temp_path))
 	{
-		MAYORANA_LOG("PlatformWriteFile: path too long %s", path);
+		LOG(LogPlatform, Warning, "PlatformWriteFile: path too long %s", path);
 		return false;
 	}
 	for(u32 idx = 0;
@@ -166,7 +177,7 @@ PlatformWriteFile(char *path, void *data, u64 size)
 	HANDLE file = CreateFileA(temp_path, GENERIC_WRITE, 0, 0, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
 	if(file == INVALID_HANDLE_VALUE)
 	{
-		MAYORANA_LOG("PlatformWriteFile: could not open %s (error %lu)", temp_path, GetLastError());
+		LOG(LogPlatform, Error, "PlatformWriteFile: could not open %s (error %lu)", temp_path, GetLastError());
 		return false;
 	}
 
@@ -178,7 +189,7 @@ PlatformWriteFile(char *path, void *data, u64 size)
 
 	if(!b_ok || written != (DWORD)size)
 	{
-		MAYORANA_LOG("PlatformWriteFile: could not write %s (error %lu)", temp_path, GetLastError());
+		LOG(LogPlatform, Error, "PlatformWriteFile: could not write %s (error %lu)", temp_path, GetLastError());
 		DeleteFileA(temp_path);
 		return false;
 	}
@@ -186,7 +197,7 @@ PlatformWriteFile(char *path, void *data, u64 size)
 	// The swap: one operation for the file system, the old file is replaced whole or not at all.
 	if(!MoveFileExA(temp_path, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
 	{
-		MAYORANA_LOG("PlatformWriteFile: could not replace %s (error %lu)", path, GetLastError());
+		LOG(LogPlatform, Error, "PlatformWriteFile: could not replace %s (error %lu)", path, GetLastError());
 		DeleteFileA(temp_path);
 		return false;
 	}
@@ -203,7 +214,7 @@ PlatformReadFile(arena_t *arena, char *path, buffer_t *out)
 	HANDLE file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, 0);
 	if(file == INVALID_HANDLE_VALUE)
 	{
-		MAYORANA_LOG("PlatformReadFile: could not open %s (error %lu)", path, GetLastError());
+		LOG(LogPlatform, Warning, "PlatformReadFile: could not open %s (error %lu)", path, GetLastError());
 		return false;
 	}
 
@@ -211,7 +222,7 @@ PlatformReadFile(arena_t *arena, char *path, buffer_t *out)
 	if(!GetFileSizeEx(file, &file_size) || (file_size.QuadPart >= 0xFFFFFFFF))
 	{
 		// ReadFile takes a 32 bit size, files over 4 GB are not something we read in one go.
-		MAYORANA_LOG("PlatformReadFile: could not get a usable size for %s", path);
+		LOG(LogPlatform, Warning, "PlatformReadFile: could not get a usable size for %s", path);
 		CloseHandle(file);
 		return false;
 	}
@@ -220,7 +231,7 @@ PlatformReadFile(arena_t *arena, char *path, buffer_t *out)
 	u64 size = (u64)file_size.QuadPart;
 	if(arena->used + size + 1 > arena->size)
 	{
-		MAYORANA_LOG("PlatformReadFile: %s (%llu bytes) does not fit in the arena", path, size);
+		LOG(LogPlatform, Error, "PlatformReadFile: %s (%llu bytes) does not fit in the arena", path, size);
 		CloseHandle(file);
 		return false;
 	}
@@ -234,7 +245,7 @@ PlatformReadFile(arena_t *arena, char *path, buffer_t *out)
 
 	if(!b_ok || (read != (DWORD)size))
 	{
-		MAYORANA_LOG("PlatformReadFile: could not read %s (error %lu)", path, GetLastError());
+		LOG(LogPlatform, Warning, "PlatformReadFile: could not read %s (error %lu)", path, GetLastError());
 		arena->used = used_before; // give the memory back
 		return false;
 	}
@@ -300,7 +311,7 @@ PlatformListDirectory(arena_t *arena, char *path, platform_directory_list_t *out
 	HANDLE handle = PlatformFindFirst(path, &find);
 	if(handle == INVALID_HANDLE_VALUE)
 	{
-		MAYORANA_LOG("PlatformListDirectory: cannot open the directory %s", path);
+		LOG(LogPlatform, Warning, "PlatformListDirectory: cannot open the directory %s", path);
 		return false;
 	}
 	u32 count = 0;
@@ -318,7 +329,7 @@ PlatformListDirectory(arena_t *arena, char *path, platform_directory_list_t *out
 	u64 entries_size = (u64)count * sizeof(platform_directory_entry_t);
 	if(arena->used + entries_size > arena->size)
 	{
-		MAYORANA_LOG("PlatformListDirectory: not enough memory for %u entries of %s", count, path);
+		LOG(LogPlatform, Error, "PlatformListDirectory: not enough memory for %u entries of %s", count, path);
 		return false;
 	}
 	platform_directory_entry_t *entries = (platform_directory_entry_t*)push_size(arena, entries_size);
@@ -354,7 +365,7 @@ PlatformListDirectory(arena_t *arena, char *path, platform_directory_list_t *out
 
 	if(!b_ok)
 	{
-		MAYORANA_LOG("PlatformListDirectory: not enough memory for the names of %s", path);
+		LOG(LogPlatform, Error, "PlatformListDirectory: not enough memory for the names of %s", path);
 		arena->used = used_before;
 		return false;
 	}
@@ -476,7 +487,7 @@ PlatformRasterizeFont(arena_t *arena, char *path, char *family_name, u32 pixel_s
 	// FR_PRIVATE: the font exists only for this process while we use it, nothing is installed in the system.
 	if(AddFontResourceExA(path, FR_PRIVATE, 0) == 0)
 	{
-		MAYORANA_LOG("PlatformRasterizeFont: could not load %s", path);
+		LOG(LogPlatform, Error, "PlatformRasterizeFont: could not load %s", path);
 		return false;
 	}
 
@@ -495,11 +506,11 @@ PlatformRasterizeFont(arena_t *arena, char *path, char *family_name, u32 pixel_s
 		GetTextFaceA(dc, LF_FACESIZE, face);
 		if(!PlatformFontNameEquals(face, family_name))
 		{
-			MAYORANA_LOG("PlatformRasterizeFont: %s is not the family \"%s\" (Windows gave \"%s\")", path, family_name, face);
+			LOG(LogPlatform, Warning, "PlatformRasterizeFont: %s is not the family \"%s\" (Windows gave \"%s\")", path, family_name, face);
 		}
 		else if(!PlatformFontRasterizeGlyphs(arena, dc, first_char, char_count, out))
 		{
-			MAYORANA_LOG("PlatformRasterizeFont: could not draw the glyphs of %s (or the arena is full)", path);
+			LOG(LogPlatform, Warning, "PlatformRasterizeFont: could not draw the glyphs of %s (or the arena is full)", path);
 		}
 		else
 		{

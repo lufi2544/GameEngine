@@ -1724,6 +1724,113 @@ TEST_CASE_FIXTURE(tests_editor_place_fixture_t, "placing: a type whose file is g
 	CHECK_EQ(editor.place_state, (u32)EditorPlace_None);
 }
 
+// The text of a row of the Log panel ("" if it is empty or closed).
+static bool
+TestsEditorLogRowIs(editor_t *editor, u32 row, char *expected)
+{
+	char key[32];
+	TextFormat(key, sizeof(key), "###log_row_%u", row);
+	ui_box_t *box = TestsEditorFindUIKey(&editor->ui, UIKeyFromString(TestsEditorPanelKey((char*)"Log"), key));
+	u32 length = box ? box->text_length : 0;
+	return (length == cstr_size(expected)) && (memcmp(box ? box->text : "", expected, length) == 0);
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "Log panel: F1, the newest lines, scrolling up stays there, Clear and the filters")
+{
+	tests_editor_ui_t ui(&editor);
+	editor_ui = &ui;
+	editor.log_first_line = LogLinesWritten(); // the other tests' lines
+	Step();
+	LOG(LogActor, Warning, "line %u", 0u);
+	CHECK(TestsEditorLogRowIs(&editor, 0, (char*)"")); // closed
+
+	PressKey(InputKey_F1);
+	REQUIRE(editor.b_log_open);
+	Step();
+	CHECK(TestsEditorLogRowIs(&editor, 0, (char*)"[LogActor] line 0"));
+	CHECK(TestsEditorLogRowIs(&editor, 1, (char*)""));
+	ui_box_t *panel = TestsEditorFindUIKey(&editor.ui, UIKeyFromString(UIKeyFromString(0, "###ui_root"), "Log"));
+	REQUIRE(panel);
+	CHECK(panel->rect.y1 == doctest::Approx((f32)TESTS_EDITOR_HEIGHT - EDITOR_UI_MARGIN));
+
+	for(u32 idx = 1; idx < 30; ++idx)
+	{
+		LOG(LogActor, Warning, "line %u", idx);
+	}
+	Step();
+	CHECK(TestsEditorLogRowIs(&editor, 0, (char*)"[LogActor] line 20"));
+	CHECK(TestsEditorLogRowIs(&editor, EDITOR_LOG_ROWS - 1, (char*)"[LogActor] line 29"));
+
+	// The wheel over it: 3 lines up, no zoom, and a new line does not move them.
+	f32 zoom = camera.view_height;
+	BeginFrame();
+	SetMousePosition((s32)panel->rect.x0 + 30, (s32)panel->rect.y1 - 30);
+	AddMouseWheel(1.0f);
+	Update();
+	CHECK(TestsEditorLogRowIs(&editor, EDITOR_LOG_ROWS - 1, (char*)"[LogActor] line 26"));
+	CHECK_EQ(camera.view_height, zoom);
+	LOG(LogEditor, Error, "new one");
+	Step();
+	CHECK(TestsEditorLogRowIs(&editor, EDITOR_LOG_ROWS - 1, (char*)"[LogActor] line 26"));
+	BeginFrame();
+	AddMouseWheel(100.0f);
+	Update();
+	CHECK(TestsEditorLogRowIs(&editor, 0, (char*)"[LogActor] line 0")); // the top: full, not further
+	BeginFrame();
+	AddMouseWheel(-100.0f);
+	Update();
+	CHECK(editor.b_log_follow);
+	CHECK(TestsEditorLogRowIs(&editor, EDITOR_LOG_ROWS - 1, (char*)"[LogEditor] new one"));
+
+	// Filters.
+	editor.log_verbosity = LogVerbosity_Error;
+	Step();
+	CHECK(TestsEditorLogRowIs(&editor, 0, (char*)"[LogEditor] new one"));
+	CHECK(TestsEditorLogRowIs(&editor, 1, (char*)""));
+	editor.log_verbosity = LogVerbosity_Verbose;
+	editor.log_category = LogActor;
+	Step();
+	CHECK(TestsEditorLogRowIs(&editor, EDITOR_LOG_ROWS - 1, (char*)"[LogActor] line 29"));
+	editor.log_category = LogCategory_EngineNum;
+
+	ui_box_t *clear = TestsEditorFindUIBox(&editor.ui, (char*)"Clear", true);
+	REQUIRE(clear);
+	Click((s32)clear->rect.x0 + 5, (s32)clear->rect.y0 + 5);
+	Step();
+	CHECK(TestsEditorLogRowIs(&editor, 0, (char*)""));
+
+	PressKey(InputKey_P); // it stays in Play
+	LOG(LogActor, Log, "playing");
+	Step();
+	CHECK(TestsEditorLogRowIs(&editor, 0, (char*)"[LogEditor] Play"));
+	CHECK(TestsEditorLogRowIs(&editor, 1, (char*)"[LogActor] playing"));
+	PressKey(InputKey_P);
+	PressKey(InputKey_F1);
+	CHECK_FALSE(editor.b_log_open);
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "Log panel: the category list opens upwards and picks")
+{
+	tests_editor_ui_t ui(&editor);
+	editor_ui = &ui;
+	editor.b_log_open = true;
+	Step();
+	Step();
+	u64 log_key = TestsEditorPanelKey((char*)"Log");
+	ui_box_t *field = TestsEditorFindUIKey(&editor.ui, UIKeyFromString(log_key, "###log_category"));
+	REQUIRE(field);
+	Click((s32)field->rect.x0 + 5, (s32)field->rect.y0 + 5);
+	Step();
+	REQUIRE(editor.ui.popup_box != nullptr);
+	CHECK(editor.ui.popup_rect.y1 <= field->rect.y0 + 0.5f);
+	CHECK(editor.ui.popup_rect.y0 >= 0.0f);
+	ui_box_t *item = TestsEditorFindUIBox(&editor.ui, (char*)"LogPlatform", true);
+	REQUIRE(item);
+	Click((s32)item->rect.x0 + 5, (s32)item->rect.y0 + 5);
+	CHECK_EQ(editor.log_category, (u32)LogPlatform);
+	CHECK(editor.selected == nullptr);
+}
+
 struct tests_editor_type_fixture_t : tests_editor_place_fixture_t
 {
 	// The type's row and then the Edit button.

@@ -2,8 +2,9 @@
 
 
 
-#include "core.cpp"
 #include "text.cpp"
+#include "log.cpp"
+#include "core.cpp"
 #include "command_line.cpp"
 #include "serializer.cpp"
 #include "serializer_disk.cpp"

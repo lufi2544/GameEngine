@@ -91,7 +91,7 @@ CommandLineInit(s32 arg_num, char **args)
 		char *argument = args[idx];
 		if((argument[0] != '-') || (argument[1] != '-'))
 		{
-			MAYORANA_LOG("Command line: expected --option, got %s", argument);
+			LOG(LogCommandLine, Error, "Expected --option, got %s", argument);
 			return false;
 		}
 
@@ -99,13 +99,13 @@ CommandLineInit(s32 arg_num, char **args)
 		command_line_option_desc_t *option = CommandLineFindOption(name);
 		if(!option)
 		{
-			MAYORANA_LOG("Command line: unknown option %s", argument);
+			LOG(LogCommandLine, Error, "Unknown option %s", argument);
 			return false;
 		}
 
 		if((idx + 1) >= arg_num)
 		{
-			MAYORANA_LOG("Command line: %s without a value", argument);
+			LOG(LogCommandLine, Error, "%s without a value", argument);
 			return false;
 		}
 		char *value = args[idx + 1];
@@ -115,26 +115,26 @@ CommandLineInit(s32 arg_num, char **args)
 			u32 number = 0;
 			if(!TextParseU32(value, cstr_size(value), &number))
 			{
-				MAYORANA_LOG("Command line: %s expects a number, got %s", argument, value);
+				LOG(LogCommandLine, Error, "%s expects a number, got %s", argument, value);
 				return false;
 			}
 		}
 
 		if(option->choices && !CommandLineIsChoice(option->choices, value))
 		{
-			MAYORANA_LOG("Command line: %s must be one of %s, got %s", argument, option->choices, value);
+			LOG(LogCommandLine, Error, "%s must be one of %s, got %s", argument, option->choices, value);
 			return false;
 		}
 
 		if(CommandLineFindValue(name))
 		{
-			MAYORANA_LOG("Command line: %s given twice", argument);
+			LOG(LogCommandLine, Error, "%s given twice", argument);
 			return false;
 		}
 
 		if(g_command_line.value_count >= COMMAND_LINE_MAX_VALUES)
 		{
-			MAYORANA_LOG("Command line: more than COMMAND_LINE_MAX_VALUES options");
+			LOG(LogCommandLine, Error, "More than COMMAND_LINE_MAX_VALUES options");
 			return false;
 		}
 
@@ -151,7 +151,7 @@ CommandLineGet(char *name)
 	command_line_option_desc_t *option = CommandLineFindOption(name);
 	if(!option)
 	{
-		MAYORANA_LOG("CommandLineGet: '%s' is not in k_command_line_options", name);
+		LOG(LogCommandLine, Error, "CommandLineGet: '%s' is not in k_command_line_options", name);
 		return 0;
 	}
 

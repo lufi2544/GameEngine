@@ -121,7 +121,7 @@ SerializerWriterBegin(arena_t *arena, u64 capacity)
 	// push_size asserts when the arena is full: check first, a writer without memory just reports an error.
 	if(arena->used + capacity > arena->size)
 	{
-		MAYORANA_LOG("Serializer: no space for a %llu byte buffer", capacity);
+		LOG(LogSerializer, Error, "No space for a %llu byte buffer", capacity);
 		writer.b_error = true;
 		return writer;
 	}
@@ -145,7 +145,7 @@ SerializerWriterFail(serializer_writer_t *writer, char *message, char *name)
 {
 	if(!writer->b_error)
 	{
-		MAYORANA_LOG("Serializer: %s (%s)", message, name);
+		LOG(LogSerializer, Warning, "%s (%s)", message, name);
 	}
 	writer->b_error = true;
 }
@@ -681,7 +681,7 @@ SerializerReaderFail(serializer_reader_t *reader, char *message, serializer_toke
 		SerializerErrorAppend(reader, &at, "'", 1);
 	}
 
-	MAYORANA_LOG("Serializer: %s", reader->error);
+	LOG(LogSerializer, Warning, "%s", reader->error);
 }
 
 global_f void
@@ -1041,7 +1041,7 @@ SerializerReadTyped(serializer_reader_t *reader, u32 meta_type, void *data, b32 
 		if(!member)
 		{
 			// The type does not have this member (any more): skip it so old files still load.
-			MAYORANA_LOG("Serializer: line %u: '%.*s' is not a member of %s, skipped", key.line, (int)key.length, key.text, type->name);
+			LOG(LogSerializer, Warning, "Line %u: '%.*s' is not a member of %s, skipped", key.line, (int)key.length, key.text, type->name);
 			reader->warning_count += 1;
 			SerializerSkipValue(reader);
 			continue;

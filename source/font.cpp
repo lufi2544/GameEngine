@@ -216,7 +216,7 @@ FontLoad(font_t *font, ui_atlas_t *atlas, arena_t *scratch_arena, char *path, ch
 	if(!PlatformRasterizeFont(temp_arena, path, family_name, pixel_size, FONT_FIRST_CHAR, FONT_GLYPH_COUNT, &raster))
 	{
 		u32 scale = (pixel_size + FONT_FALLBACK_SIZE / 2) / FONT_FALLBACK_SIZE;
-		MAYORANA_LOG("FontLoad: %s did not load, using the built in font at %ux", path, (scale > 0) ? scale : 1);
+		LOG(LogUI, Warning, "FontLoad: %s did not load, using the built in font at %ux", path, (scale > 0) ? scale : 1);
 		return FontLoadFallback(font, atlas, scale);
 	}
 

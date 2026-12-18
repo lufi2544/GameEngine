@@ -150,7 +150,7 @@ AssetFileWrite(serializer_writer_t *writer, asset_desc_t *asset)
 	asset_type_desc_t *type = AssetTypeDesc(asset->type);
 	if(!type || (type->meta_type == MetaType_none)) // actors: ActorAssetSave
 	{
-		MAYORANA_LOG("Asset file: type %u cannot be written like this", asset->type);
+		LOG(LogAssetFile, Warning, "Type %u cannot be written like this", asset->type);
 		writer->b_error = true;
 		return;
 	}
@@ -259,7 +259,7 @@ ActorAssetSaveNew(arena_t *scratch_arena, char *folder, string_table_t *strings,
 {
 	if(!actor->name || (cstr_size(actor->name->to_cstr()) == 0))
 	{
-		MAYORANA_LOG("Actor asset: the actor has no name to call the file");
+		LOG(LogAssetFile, Warning, "The actor has no name to call the file");
 		return 0;
 	}
 
@@ -271,12 +271,12 @@ ActorAssetSaveNew(arena_t *scratch_arena, char *folder, string_table_t *strings,
 	// '/', '_' and the number, and the 0 at the end.
 	if(folder_length + 1 + name_length + 1 + TEXT_NUMBER_MAX_CHARS + extension_length + 1 > PLATFORM_MAX_PATH)
 	{
-		MAYORANA_LOG("Actor asset: the name is too long for a file: %s", name);
+		LOG(LogAssetFile, Warning, "The name is too long for a file: %s", name);
 		return 0;
 	}
 	if(!PlatformCreateDirectory(folder))
 	{
-		MAYORANA_LOG("Actor asset: could not make the folder %s", folder);
+		LOG(LogAssetFile, Error, "Could not make the folder %s", folder);
 		return 0;
 	}
 
@@ -309,12 +309,12 @@ ActorAssetSaveNew(arena_t *scratch_arena, char *folder, string_table_t *strings,
 
 		if(!ActorAssetSave(scratch_arena, path, actor))
 		{
-			MAYORANA_LOG("Actor asset: could NOT write %s", path);
+			LOG(LogAssetFile, Error, "Could NOT write %s", path);
 			return 0;
 		}
-		MAYORANA_LOG("Actor asset: saved %s", path);
+		LOG(LogAssetFile, Log, "Saved %s", path);
 		return StringTableRequestString(strings, path);
 	}
-	MAYORANA_LOG("Actor asset: %u files are already called %s", ACTOR_ASSET_MAX_SAME_NAME, name);
+	LOG(LogAssetFile, Warning, "%u files are already called %s", ACTOR_ASSET_MAX_SAME_NAME, name);
 	return 0;
 }

@@ -5,7 +5,7 @@
 internal_f void
 LevelFileWarnUnknownKey(serializer_reader_t *reader, serializer_token_t key, char *where)
 {
-	MAYORANA_LOG("Level file: line %u: unknown '%.*s' in %s, skipped", key.line, (int)key.length, key.text, where);
+	LOG(LogLevel, Warning, "Line %u: unknown '%.*s' in %s, skipped", key.line, (int)key.length, key.text, where);
 	reader->warning_count += 1;
 	SerializerSkipValue(reader);
 }
@@ -255,7 +255,7 @@ LevelInstantiate(level_desc_t *level, actor_manager_t *manager, camera_t *camera
 		actor_t *actor = ActorManagerCreateActor(manager, &desc->transform);
 		if(!actor)
 		{
-			MAYORANA_LOG("LevelInstantiate: out of actors at actor %u", actor_idx);
+			LOG(LogLevel, Error, "LevelInstantiate: out of actors at actor %u", actor_idx);
 			return false;
 		}
 		actor->name = desc->name;
@@ -297,7 +297,7 @@ LevelActorCapture(actor_t *actor, level_actor_desc_t *desc)
 
 		if(desc->component_count >= LEVEL_MAX_COMPONENTS_PER_ACTOR)
 		{
-			MAYORANA_LOG("LevelCapture: actor %u has more than LEVEL_MAX_COMPONENTS_PER_ACTOR components", actor->id);
+			LOG(LogLevel, Warning, "LevelCapture: actor %u has more than LEVEL_MAX_COMPONENTS_PER_ACTOR components", actor->id);
 			return false;
 		}
 
@@ -400,20 +400,20 @@ LiveLevelLoad(live_level_t *live, char *path, arena_t *scratch_arena, string_tab
 	if(!LevelFileLoad(temp_arena, path, strings, level, error))
 	{
 		// Nothing was created: an empty map and the default camera, and the log says why.
-		MAYORANA_LOG("Level: could not load %s: %s", path, error);
+		LOG(LogLevel, Error, "Could not load %s: %s", path, error);
 		return false;
 	}
 
 	if(!LevelInstantiate(level, actors, camera))
 	{
-		MAYORANA_LOG("Level: %s has more actors than fit, some are missing", path);
+		LOG(LogLevel, Error, "%s has more actors than fit, some are missing", path);
 		return false;
 	}
 
 	if(level->warning_count > 0)
 	{
 		live->state = LiveLevel_LoadedWithWarnings;
-		MAYORANA_LOG("Level: %s has %u unknown keys (skipped, see above): it will not be saved over, they would be lost",
+		LOG(LogLevel, Warning, "%s has %u unknown keys (skipped, see above): it will not be saved over, they would be lost",
 					 path, level->warning_count);
 	}
 	else
@@ -431,7 +431,7 @@ LiveLevelSave(live_level_t *live, arena_t *scratch_arena, actor_manager_t *actor
 		char *reason = (live->state == LiveLevel_LoadedWithWarnings) ?
 			"it has unknown keys that would be lost: fix the file by hand" :
 			"it did not load: saving would replace the file with what is on screen";
-		MAYORANA_LOG("Level: NOT saved, %s (%s)", reason, live->path ? live->path : "no file");
+		LOG(LogLevel, Error, "NOT saved, %s (%s)", reason, live->path ? live->path : "no file");
 		return false;
 	}
 
@@ -439,9 +439,9 @@ LiveLevelSave(live_level_t *live, arena_t *scratch_arena, actor_manager_t *actor
 	level_desc_t *level = push_struct(temp_arena, level_desc_t);
 	if(!LevelCapture(actors, camera, level) || !LevelFileSave(temp_arena, live->path, level))
 	{
-		MAYORANA_LOG("Level: could NOT save %s", live->path);
+		LOG(LogLevel, Error, "Could NOT save %s", live->path);
 		return false;
 	}
-	MAYORANA_LOG("Level: saved %s", live->path);
+	LOG(LogLevel, Log, "Saved %s", live->path);
 	return true;
 }

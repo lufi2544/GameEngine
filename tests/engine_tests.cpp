@@ -60,6 +60,7 @@ TestsInitPlatform()
 // 5. Tests.
 #include "test_smoke.cpp"
 #include "test_memory.cpp"
+#include "test_log.cpp"
 #include "test_math.cpp"
 #include "test_window.cpp"
 #include "test_input.cpp"

@@ -214,11 +214,11 @@ SetKeyState(u8 key, bool b_is_pressed)
 #if INPUT_DEBUG
 	if(b_is_pressed)
 	{
-		MAYORANA_LOG("Input %u presses", key);
+		LOG(LogInput, Verbose, "Input %u presses", key);
 	}
 	else
 	{
-		MAYORANA_LOG("Input %u release", key);
+		LOG(LogInput, Verbose, "Input %u release", key);
 	}
 #endif // INPUT_DEBUG
 

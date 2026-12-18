@@ -104,6 +104,9 @@ struct gizmo_axis_desc_t
 #define EDITOR_UI_LIST_WIDTH          240.0f // the Actors panel, on the left
 #define EDITOR_UI_MARGIN              8.0f
 #define EDITOR_UI_VALUE_PER_PIXEL     0.01f
+#define EDITOR_LOG_ROWS               10    // lines the Log panel shows at once
+#define EDITOR_LOG_MIN_WIDTH          200.0f // between the side panels; with less room it is not shown
+#define EDITOR_LOG_LINES_PER_NOTCH    3
 
 /* One editor frame: what it reads (in) and what it decides (out). */
 struct editor_frame_t
@@ -134,6 +137,7 @@ struct editor_frame_t
 	asset_registry_t *assets; // the project's assets (the Assets panel); 0 = no panel
 	string_t *asset_clicked;  // the Assets panel: this asset's row was clicked (select it)
 	string_t *asset_dragged;  // the Assets panel: this actor type's row is being dragged (place one in the level)
+	b32 b_log_clicked;        // the Log button, as F1
 	b32 b_edit_type_clicked;  // the Assets panel's Edit: open the selected actor type
 	b32 b_save_edited_type_clicked;  // the Inspector's buttons while editing a type
 	b32 b_leave_type_clicked;
@@ -285,6 +289,15 @@ struct editor_t
 	vec3_t drag_last_vector;   // rotate: centre -> where the mouse ray met the ring's plane, last frame
 	f32 drag_angle;            // rotate: radians turned since the drag started
 	s32 drag_start_mouse_y;    // scale with the middle cube: the mouse when the drag started
+
+	// The Log panel (F1): the engine's log (log.h), read only. Only the rows on screen are built: a box per line of the
+	// log would use up the UI's.
+	b32 b_log_open;
+	b32 b_log_follow;          // showing the newest lines; false after scrolling up
+	u32 log_last_line;         // without following: the number of the line at the bottom, it stays there
+	u32 log_first_line;        // Clear: the ones before are not shown
+	u32 log_category;          // only this one, LogCategory_EngineNum = all
+	u32 log_verbosity;         // enum_log_verbosity: this one and the more serious ones
 
 	// Editing an actor type.
 	string_t *type_path;       // its asset, 0 = editing the level

@@ -537,3 +537,332 @@ TextParseF32(char *text, u32 length, f32 *out)
 	*out = TextF32FromBits(TextF32Bits(result) | sign_bit);
 	return true;
 }
+
+///////
+/// Format
+
+struct text_format_t
+{
+	char *dest;
+	u32 capacity; // without the 0
+	u32 length;
+};
+
+struct text_format_spec_t
+{
+	b32 b_left;
+	b32 b_zeros;
+	u32 width;
+	s32 precision; // -1 = not given
+	u32 size;      // 0 = int, 1 = l, 2 = ll or z
+};
+
+internal_f void
+TextFormatPutChar(text_format_t *out, char c)
+{
+	if(out->length < out->capacity)
+	{
+		out->dest[out->length++] = c;
+	}
+}
+
+internal_f void
+TextFormatPutRepeated(text_format_t *out, char c, u32 count)
+{
+	for(u32 idx = 0;
+		idx < count;
+		++idx)
+	{
+		TextFormatPutChar(out, c);
+	}
+}
+
+/** The text in its width. Zeros go between the sign and the digits. */
+internal_f void
+TextFormatPut(text_format_t *out, text_format_spec_t *spec, char *text, u32 length, b32 b_number)
+{
+	u32 padding = (spec->width > length) ? (spec->width - length) : 0;
+	b32 b_zeros = spec->b_zeros && b_number && !spec->b_left;
+	u32 at = 0;
+	if(!spec->b_left && !b_zeros)
+	{
+		TextFormatPutRepeated(out, ' ', padding);
+	}
+	if(b_zeros)
+	{
+		if((length > 0) && (text[0] == '-'))
+		{
+			TextFormatPutChar(out, text[at++]);
+		}
+		TextFormatPutRepeated(out, '0', padding);
+	}
+	for(;
+		at < length;
+		++at)
+	{
+		TextFormatPutChar(out, text[at]);
+	}
+	if(spec->b_left)
+	{
+		TextFormatPutRepeated(out, ' ', padding);
+	}
+}
+
+/** Returns the chars written. dest: at least 20. */
+internal_f u32
+TextWriteU64Base(char *dest, u64 value, u32 base, char *digits)
+{
+	char reversed[20]; // 2^64 in base 10
+	u32 length = 0;
+	do
+	{
+		reversed[length++] = digits[value % base];
+		value /= base;
+	} while(value > 0);
+	for(u32 idx = 0;
+		idx < length;
+		++idx)
+	{
+		dest[idx] = reversed[length - 1 - idx];
+	}
+	return length;
+}
+
+#define TEXT_FORMAT_MAX_DECIMALS 9
+
+/** With exactly this many decimals. dest: at least 48. */
+internal_f u32
+TextWriteF64Decimals(char *dest, f64 value, u32 decimals)
+{
+	f64 magnitude = (value < 0.0) ? -value : value;
+	if((value != value) || (magnitude >= 1e18))
+	{
+		return TextWriteF32(dest, TEXT_NUMBER_MAX_CHARS, (f32)value); // nan, inf, huge
+	}
+	if(decimals > TEXT_FORMAT_MAX_DECIMALS)
+	{
+		decimals = TEXT_FORMAT_MAX_DECIMALS;
+	}
+	u64 power = 1;
+	for(u32 idx = 0;
+		idx < decimals;
+		++idx)
+	{
+		power *= 10;
+	}
+	u64 whole = (u64)magnitude;
+	u64 fraction = (u64)((magnitude - (f64)whole) * (f64)power + 0.5);
+	if(fraction >= power) // 0.9996 with 3 decimals: 1.000
+	{
+		fraction -= power;
+		++whole;
+	}
+
+	u32 length = 0;
+	if(value < 0.0)
+	{
+		dest[length++] = '-';
+	}
+	length += TextWriteU64Base(&dest[length], whole, 10, "0123456789");
+	if(decimals > 0)
+	{
+		dest[length++] = '.';
+		char digits[20];
+		u32 digits_length = TextWriteU64Base(digits, fraction, 10, "0123456789");
+		for(u32 idx = digits_length;
+			idx < decimals;
+			++idx)
+		{
+			dest[length++] = '0';
+		}
+		bytes_copy(&dest[length], digits, digits_length);
+		length += digits_length;
+	}
+	return length;
+}
+
+/** The flags, width, precision and size after a '%'. Returns where the type letter is. */
+internal_f char*
+TextFormatReadSpec(char *at, text_format_spec_t *spec, va_list *args)
+{
+	*spec = {};
+	spec->precision = -1;
+	while((*at == '-') || (*at == '0'))
+	{
+		if(*at == '-')
+		{
+			spec->b_left = true;
+		}
+		else
+		{
+			spec->b_zeros = true;
+		}
+		++at;
+	}
+	while((*at >= '0') && (*at <= '9'))
+	{
+		spec->width = spec->width * 10 + (u32)(*at++ - '0');
+	}
+	if(*at == '.')
+	{
+		++at;
+		spec->precision = 0;
+		if(*at == '*')
+		{
+			spec->precision = va_arg(*args, int);
+			++at;
+		}
+		while((*at >= '0') && (*at <= '9'))
+		{
+			spec->precision = spec->precision * 10 + (*at++ - '0');
+		}
+	}
+	if(*at == 'z')
+	{
+		spec->size = 2;
+		++at;
+	}
+	while(*at == 'l')
+	{
+		++spec->size;
+		++at;
+	}
+	return at;
+}
+
+global_f u32
+TextFormatArgs(char *dest, u32 capacity, char *format, va_list args)
+{
+	if(capacity == 0)
+	{
+		return 0;
+	}
+	text_format_t out = { dest, capacity - 1, 0 };
+
+	char *at = format;
+	while(*at)
+	{
+		if(*at != '%')
+		{
+			TextFormatPutChar(&out, *at++);
+			continue;
+		}
+
+		char *start = at;
+		text_format_spec_t spec;
+		at = TextFormatReadSpec(at + 1, &spec, &args);
+		char type = *at;
+		if(type)
+		{
+			++at;
+		}
+
+		char number[64];
+		u32 length = 0;
+		if(type == '%')
+		{
+			TextFormatPutChar(&out, '%');
+		}
+		else if(type == 'c')
+		{
+			number[0] = (char)va_arg(args, int);
+			TextFormatPut(&out, &spec, number, 1, false);
+		}
+		else if((type == 's') && (spec.size == 0))
+		{
+			char *text = va_arg(args, char*);
+			if(!text)
+			{
+				text = "(null)";
+			}
+			// Up to the precision without looking for the 0: %.*s texts may not have one.
+			while(((spec.precision < 0) || (length < (u32)spec.precision)) && text[length])
+			{
+				++length;
+			}
+			TextFormatPut(&out, &spec, text, length, false);
+		}
+		else if((type == 's') && (spec.size == 1))
+		{
+			wchar_t *text = va_arg(args, wchar_t*);
+			while(text && *text)
+			{
+				TextFormatPutChar(&out, (*text < 128) ? (char)*text : '?');
+				++text;
+			}
+		}
+		else if((type == 'd') || (type == 'i'))
+		{
+			s64 value = 0;
+			if(spec.size >= 2)
+			{
+				value = va_arg(args, long long);
+			}
+			else if(spec.size == 1)
+			{
+				value = va_arg(args, long);
+			}
+			else
+			{
+				value = va_arg(args, int);
+			}
+			u64 magnitude = (u64)value;
+			if(value < 0)
+			{
+				number[length++] = '-';
+				magnitude = 0 - magnitude; // right for the smallest s64 too, which has no positive
+			}
+			length += TextWriteU64Base(&number[length], magnitude, 10, "0123456789");
+			TextFormatPut(&out, &spec, number, length, true);
+		}
+		else if((type == 'u') || (type == 'x') || (type == 'X'))
+		{
+			u64 value = 0;
+			if(spec.size >= 2)
+			{
+				value = va_arg(args, unsigned long long);
+			}
+			else if(spec.size == 1)
+			{
+				value = va_arg(args, unsigned long);
+			}
+			else
+			{
+				value = va_arg(args, unsigned int);
+			}
+			char *digits = (type == 'X') ? (char*)"0123456789ABCDEF" : (char*)"0123456789abcdef";
+			length = TextWriteU64Base(number, value, (type == 'u') ? 10 : 16, digits);
+			TextFormatPut(&out, &spec, number, length, true);
+		}
+		else if(type == 'f')
+		{
+			length = TextWriteF64Decimals(number, va_arg(args, double), (spec.precision < 0) ? 6 : (u32)spec.precision);
+			TextFormatPut(&out, &spec, number, length, true);
+		}
+		else if(type == 'g')
+		{
+			length = TextWriteF32(number, sizeof(number), (f32)va_arg(args, double));
+			TextFormatPut(&out, &spec, number, length, true);
+		}
+		else
+		{
+			while(*start)
+			{
+				TextFormatPutChar(&out, *start++);
+			}
+			break;
+		}
+	}
+	dest[out.length] = 0;
+	return out.length;
+}
+
+global_f u32
+TextFormat(char *dest, u32 capacity, char *format, ...)
+{
+	va_list args;
+	va_start(args, format);
+	u32 length = TextFormatArgs(dest, capacity, format, args);
+	va_end(args);
+	return length;
+}

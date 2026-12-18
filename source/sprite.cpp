@@ -6,7 +6,7 @@ SpriteComponentSend(actor_t *actor, sprite_component_t *sprite)
 {
 	if(!sprite->texture_name)
 	{
-		MAYORANA_LOG("Sprite on actor %u without texture_name: not drawn", actor->id);
+		LOG(LogActor, Warning, "Sprite on actor %u without texture_name: not drawn", actor->id);
 		return;
 	}
 	string_t *texture_file = AssetSource(sprite->texture_name, AssetType_Texture);

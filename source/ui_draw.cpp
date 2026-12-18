@@ -12,7 +12,7 @@ UIDrawMarkFull(ui_draw_list_t *list, char *what)
 	if(!list->b_full)
 	{
 		list->b_full = true;
-		MAYORANA_LOG("UIDraw: out of %s this frame, the rest of the UI is not drawn", what);
+		LOG(LogUI, Warning, "UIDraw: out of %s this frame, the rest of the UI is not drawn", what);
 	}
 }
 
@@ -115,7 +115,7 @@ UIAtlasInit(ui_atlas_t *atlas, arena_t *arena)
 	u64 size = sizeof(u32) * UI_ATLAS_WIDTH * UI_ATLAS_HEIGHT;
 	if((arena->used + size) > arena->size)
 	{
-		MAYORANA_LOG("UIAtlasInit: the atlas (%llu bytes) does not fit in the arena", size);
+		LOG(LogUI, Error, "UIAtlasInit: the atlas (%llu bytes) does not fit in the arena", size);
 		return false;
 	}
 	atlas->pixels = (u32*)push_size(arena, size);
@@ -150,7 +150,7 @@ UIAtlasAllocate(ui_atlas_t *atlas, u32 width, u32 height, u32 *x, u32 *y)
 {
 	if(atlas->b_uploaded || !atlas->pixels)
 	{
-		MAYORANA_LOG("UIAtlasAllocate: the atlas is %s", atlas->pixels ? "already uploaded (frozen)" : "not initialised");
+		LOG(LogUI, Error, "UIAtlasAllocate: the atlas is %s", atlas->pixels ? "already uploaded (frozen)" : "not initialised");
 		return false;
 	}
 
@@ -163,7 +163,7 @@ UIAtlasAllocate(ui_atlas_t *atlas, u32 width, u32 height, u32 *x, u32 *y)
 	}
 	if(((atlas->shelf_x + width) > UI_ATLAS_WIDTH) || ((atlas->shelf_y + height) > UI_ATLAS_HEIGHT))
 	{
-		MAYORANA_LOG("UIAtlasAllocate: the atlas is full (%u x %u texels asked)", width, height);
+		LOG(LogUI, Warning, "UIAtlasAllocate: the atlas is full (%u x %u texels asked)", width, height);
 		return false;
 	}
 

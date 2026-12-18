@@ -22,7 +22,7 @@ ActorAttachComponent(actor_t *actor, void* to_add_component, u32 size, u8 type, 
 {
 	if(size > MAX_COMPONENT_SIZE)
 	{
-		MAYORANA_LOG("ActorAttachComponent: component of %u bytes, MAX_COMPONENT_SIZE is %u", size, MAX_COMPONENT_SIZE);
+		LOG(LogActor, Warning, "ActorAttachComponent: component of %u bytes, MAX_COMPONENT_SIZE is %u", size, MAX_COMPONENT_SIZE);
 		return false;
 	}
 
@@ -39,7 +39,7 @@ ActorAttachComponent(actor_t *actor, void* to_add_component, u32 size, u8 type, 
 	}
 	if((slot == MAX_COMPONENTS_PER_ACTOR) || (actor->components_num >= MAX_COMPONENTS_PER_ACTOR))
 	{
-		MAYORANA_LOG("ActorAttachComponent: actor %u has no free component slot (type %u not attached)", actor->id, type);
+		LOG(LogActor, Warning, "ActorAttachComponent: actor %u has no free component slot (type %u not attached)", actor->id, type);
 		return false;
 	}
 

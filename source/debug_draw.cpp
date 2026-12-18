@@ -17,7 +17,7 @@ DebugDrawTriangle(debug_draw_list_t *list, vec3_t a, vec3_t b, vec3_t c, debug_c
 	{
 		if(!list->b_full)
 		{
-			MAYORANA_LOG("DebugDraw: more than DEBUG_DRAW_MAX_VERTICES (%u) this frame, the rest is not drawn", DEBUG_DRAW_MAX_VERTICES);
+			LOG(LogRenderer, Warning, "DebugDraw: more than DEBUG_DRAW_MAX_VERTICES (%u) this frame, the rest is not drawn", DEBUG_DRAW_MAX_VERTICES);
 			list->b_full = true;
 		}
 		return false;

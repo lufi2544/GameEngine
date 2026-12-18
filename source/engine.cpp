@@ -34,7 +34,7 @@ EngineInitFramePipeline(engine_t *engine)
 	}
 	else if(b_has_width || b_has_height)
 	{
-		MAYORANA_LOG("--width and --height go together and above 0: using the usual window");
+		LOG(LogEngine, Warning, "--width and --height go together and above 0: using the usual window");
 	}
 	engine->main_window = CreateAWindow(200, 200, window_height, window_width);
 }
@@ -69,11 +69,11 @@ EngineInit(engine_t *engine)
 	////////		
 	if(RendererInit())
 	{
-		MAYORANA_LOG("Renderer Init successfully");
+		LOG(LogEngine, Log, "Renderer initialised");
 	}
 	else
 	{
-		MAYORANA_LOG("Windows: Renderer NOT INITALIZED! ");		
+		LOG(LogEngine, Error, "The renderer could not be initialised");		
 	}		
 	
 	// TODO Maybe application layer and move this to the engine shared data layer
@@ -184,11 +184,11 @@ EngineScreenshotCallback(image_t *image, void *user_data)
 	// The renderer arena is owned by the render thread, which is the one running this, so it is safe as scratch.
 	if(ImageWritePNG(RendererGetMemory(), image, shot->path))
 	{
-		MAYORANA_LOG("Screenshot saved: %s", shot->path);
+		LOG(LogEngine, Log, "Screenshot saved: %s", shot->path);
 	}
 	else
 	{
-		MAYORANA_LOG("Screenshot could NOT be saved: %s", shot->path);
+		LOG(LogEngine, Error, "Screenshot could NOT be saved: %s", shot->path);
 	}
 
 	// Last thing: from here on the engine thread may reuse shot->path.
@@ -254,10 +254,10 @@ EngineUpdateActorAsset(engine_t *engine, string_t *path, actor_t *actor)
 	if(!LevelActorCapture(actor, &desc) ||
 	   !ActorAssetSave(&engine->shared_data.memory->transient, path->to_cstr(), &desc))
 	{
-		MAYORANA_LOG("Actor asset: could NOT save %s", path->to_cstr());
+		LOG(LogAssetFile, Error, "Could NOT save %s", path->to_cstr());
 		return false;
 	}
-	MAYORANA_LOG("Actor asset: saved %s", path->to_cstr());
+	LOG(LogAssetFile, Log, "Saved %s", path->to_cstr());
 	return true;
 }
 
@@ -299,14 +299,14 @@ EngineRequestScreenshot(engine_t *engine, char *path)
 	u32 path_size = cstr_size(path);
 	if(path_size == 0 || path_size >= SCREENSHOT_PATH_MAX)
 	{
-		MAYORANA_LOG("EngineRequestScreenshot: invalid path");
+		LOG(LogEngine, Warning, "EngineRequestScreenshot: invalid path");
 		return false;
 	}
 
 	// Only one screenshot at a time: the render thread reads shot->path until it is done.
 	if(PlatformAtomicCompareExchange(&shot->b_in_flight, 1, 0) != 0)
 	{
-		MAYORANA_LOG("EngineRequestScreenshot: previous screenshot still being written, ignored");
+		LOG(LogEngine, Warning, "EngineRequestScreenshot: previous screenshot still being written, ignored");
 		return false;
 	}
 
@@ -344,7 +344,7 @@ EngineRequestScreenshotNextName(engine_t *engine)
 		}
 	}
 
-	MAYORANA_LOG("EngineRequestScreenshotNextName: 1000 screenshots already in %s", SCREENSHOT_FOLDER);
+	LOG(LogEngine, Warning, "EngineRequestScreenshotNextName: 1000 screenshots already in %s", SCREENSHOT_FOLDER);
 	return false;
 }
 
@@ -407,7 +407,7 @@ EngineDumpLevel(engine_t *engine)
 		LevelFileSave(temp_arena, path, level);
 	if(!b_ok)
 	{
-		MAYORANA_LOG("--dump: could not write %s", path);
+		LOG(LogEngine, Error, "--dump: could not write %s", path);
 		// A failed dump is the more important error unless the level itself failed to load.
 		if(engine->exit_code == EngineExitCode_Ok)
 		{
@@ -483,7 +483,7 @@ EngineHotkeys(engine_t *engine)
 		if(engine->b_unsaved_changes && !engine->b_quit_armed)
 		{
 			engine->b_quit_armed = true;
-			MAYORANA_LOG("Unsaved changes: Esc again quits WITHOUT saving (Ctrl+S saves)");
+			LOG(LogEngine, Warning, "Unsaved changes: Esc again quits WITHOUT saving (Ctrl+S saves)");
 		}
 		else
 		{

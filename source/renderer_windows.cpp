@@ -421,7 +421,7 @@ RendererChooseMSAASamples(ID3D11Device *device)
 		}
 	}
 	
-	MAYORANA_LOG("Renderer: MSAA x%u not supported, rendering without anti aliasing", RENDERER_MSAA_SAMPLES);
+	LOG(LogRenderer, Warning, "MSAA x%u not supported, rendering without anti aliasing", RENDERER_MSAA_SAMPLES);
 	return 1;
 }
 
@@ -443,7 +443,7 @@ RendererCaptureScreenshot(renderer_t *renderer)
 	// push_size asserts when the arena is full, check first to fail softly.
 	if(temp_arena->used + pixels_size > temp_arena->size)
 	{
-		MAYORANA_LOG("RendererCaptureScreenshot: not enough renderer memory for a %ux%u screenshot", image.width, image.height);
+		LOG(LogRenderer, Error, "RendererCaptureScreenshot: not enough renderer memory for a %ux%u screenshot", image.width, image.height);
 		return;
 	}
 	image.pixels = (u8*)push_size(temp_arena, pixels_size);
@@ -456,7 +456,7 @@ RendererCaptureScreenshot(renderer_t *renderer)
 	D3D11_MAPPED_SUBRESOURCE mapped = {};
 	if(FAILED(context->Map(renderer->screenshot_staging, 0, D3D11_MAP_READ, 0, &mapped)))
 	{
-		MAYORANA_LOG("RendererCaptureScreenshot: could not map the staging texture");
+		LOG(LogRenderer, Error, "RendererCaptureScreenshot: could not map the staging texture");
 		return;
 	}
 	
@@ -514,7 +514,7 @@ RendererRequestScreenshot(screenshot_callback_t callback, void *user_data)
 	request_screenshot_t *args = (request_screenshot_t*)RenderMailBoxRequestArgsMemory(g_engine_reserver, sizeof(request_screenshot_t));
 	if(!args)
 	{
-		MAYORANA_LOG("RendererRequestScreenshot: no mailbox memory, screenshot ignored");
+		LOG(LogRenderer, Warning, "RendererRequestScreenshot: no mailbox memory, screenshot ignored");
 		return;
 	}
 
@@ -537,13 +537,15 @@ RendererCompileShader(const wchar_t *path, const char *target)
 	HRESULT hr = D3DCompileFromFile(path, 0, 0, "main", target, 0, 0, &blob, &errors);
 	if(errors)
 	{
-		MAYORANA_LOG("Shader %ls: %s", path, (char*)errors->GetBufferPointer());
+		// With text but compiled: only warnings.
+		u32 verbosity = FAILED(hr) ? LogVerbosity_Error : LogVerbosity_Warning;
+		LogWrite(LogRenderer, verbosity, "Shader %ls: %s", path, (char*)errors->GetBufferPointer());
 		errors->Release();
 	}
 
 	if(FAILED(hr))
 	{
-		MAYORANA_LOG("Shader %ls failed to compile (0x%08lx)", path, (unsigned long)hr);
+		LOG(LogRenderer, Error, "Shader %ls failed to compile (0x%08lx)", path, (unsigned long)hr);
 		if(blob)
 		{
 			blob->Release();
@@ -842,7 +844,7 @@ RendererSetSprite(sprite_component_t *component, u32 texture, vec3_t feet, u32 e
 		}
 		if(!proxy && (g_scene->current_sprite_proxies >= g_scene->max_sprite_proxies))
 		{
-			MAYORANA_LOG("RendererSetSprite: out of sprite proxies (%u), a sprite will not be drawn", g_scene->max_sprite_proxies);
+			LOG(LogRenderer, Error, "RendererSetSprite: out of sprite proxies (%u), a sprite will not be drawn", g_scene->max_sprite_proxies);
 			return;
 		}
 
@@ -912,7 +914,7 @@ RendererSetUIAtlas(u32 *pixels)
 		}
 		if(!srv)
 		{
-			MAYORANA_LOG("RendererSetUIAtlas: could not make the texture, the UI will not be drawn");
+			LOG(LogRenderer, Error, "RendererSetUIAtlas: could not make the texture, the UI will not be drawn");
 			return;
 		}
 
@@ -931,7 +933,7 @@ RendererSetUIAtlas(u32 *pixels)
 	}
 	else
 	{
-		MAYORANA_LOG("RendererSetUIAtlas: no mailbox (called outside init/update?), the UI will not be drawn");
+		LOG(LogRenderer, Error, "RendererSetUIAtlas: no mailbox (called outside init/update?), the UI will not be drawn");
 	}
 }
 
@@ -956,13 +958,13 @@ RendererResize(renderer_t *renderer, u32 width, u32 height)
 	HRESULT hr = renderer->swap_chain->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, 0);
 	if(FAILED(hr))
 	{
-		MAYORANA_LOG("RendererResize: ResizeBuffers failed (0x%08lx)", (unsigned long)hr);
+		LOG(LogRenderer, Error, "RendererResize: ResizeBuffers failed (0x%08lx)", (unsigned long)hr);
 		return;
 	}
 	
 	if(!RendererCreateSizeDependentResources(renderer, width, height))
 	{
-		MAYORANA_LOG("RendererResize: could not recreate the back buffer views");
+		LOG(LogRenderer, Error, "RendererResize: could not recreate the back buffer views");
 	}
 }
 
@@ -994,7 +996,7 @@ RendererChooseDriverType()
 			return k_renderer_devices[idx].driver_type;
 		}
 	}
-	MAYORANA_LOG("Renderer: unknown device %s, using the GPU", device);
+	LOG(LogRenderer, Warning, "Unknown device %s, using the GPU", device);
 	return D3D_DRIVER_TYPE_HARDWARE;
 }
 
@@ -1077,13 +1079,13 @@ bool RenderInitWindows(renderer_t *_renderer, renderer_init_params _params)
 	_renderer->screenshot_pending = false;
 	if(!RendererCreateSizeDependentResources(_renderer, _params.width, _params.height))
 	{
-		MAYORANA_LOG("RenderInitWindows: could not create the window sized resources");
+		LOG(LogRenderer, Error, "RenderInitWindows: could not create the window sized resources");
 		return false;
 	}
 
 	if(!RendererCreateBlitResources(_renderer))
 	{
-		MAYORANA_LOG("RenderInitWindows: could not create the blit resources");
+		LOG(LogRenderer, Error, "RenderInitWindows: could not create the blit resources");
 		return false;
 	}
 	
@@ -1182,12 +1184,28 @@ bool RenderInitWindows(renderer_t *_renderer, renderer_init_params _params)
 		ID3DBlob *vs_blob = 0, *ps_blob = 0, *err = 0;
 
 		HRESULT hr_vs = D3DCompileFromFile(L"../data/grid_vs.hlsl", 0, 0, "main", "vs_5_0", 0, 0, &vs_blob, &err);
-		if (FAILED(hr_vs)) printf("grid_vs failed hr=0x%08X\n", hr_vs);
-		if (err) { printf("grid_vs error: %s\n", (char*)err->GetBufferPointer()); err->Release(); err = 0; }
+		if(FAILED(hr_vs))
+		{
+			LOG(LogRenderer, Error, "Shader grid_vs failed to compile (0x%08lx)", hr_vs);
+		}
+		if(err)
+		{
+			LOG(LogRenderer, Error, "Shader grid_vs: %s", (char*)err->GetBufferPointer());
+			err->Release();
+			err = 0;
+		}
 
 		HRESULT hr_ps = D3DCompileFromFile(L"../data/grid_ps.hlsl", 0, 0, "main", "ps_5_0", 0, 0, &ps_blob, &err);
-		if (FAILED(hr_ps)) printf("grid_ps failed hr=0x%08X\n", hr_ps);
-		if (err) { printf("grid_ps error: %s\n", (char*)err->GetBufferPointer()); err->Release(); err = 0; }
+		if(FAILED(hr_ps))
+		{
+			LOG(LogRenderer, Error, "Shader grid_ps failed to compile (0x%08lx)", hr_ps);
+		}
+		if(err)
+		{
+			LOG(LogRenderer, Error, "Shader grid_ps: %s", (char*)err->GetBufferPointer());
+			err->Release();
+			err = 0;
+		}
 
 		if (vs_blob) { _renderer->device->CreateVertexShader(vs_blob->GetBufferPointer(), vs_blob->GetBufferSize(), 0, &_renderer->grid_vs); vs_blob->Release(); }
 		if (ps_blob) { _renderer->device->CreatePixelShader( ps_blob->GetBufferPointer(), ps_blob->GetBufferSize(), 0, &_renderer->grid_ps); ps_blob->Release(); }
@@ -1272,7 +1290,7 @@ RendererCreateSceneProxy()
 	{
 		if(g_scene->current_scene_proxies >= g_scene->max_scene_proxies)
 		{
-			MAYORANA_LOG("RendererCreateSceneProxy: out of scene proxies (%u)", g_scene->max_scene_proxies);
+			LOG(LogRenderer, Warning, "RendererCreateSceneProxy: out of scene proxies (%u)", g_scene->max_scene_proxies);
 			return 0;
 		}
 		scene_proxy = g_scene->scene_proxies + (g_scene->current_scene_proxies++);
@@ -1303,21 +1321,21 @@ RendererCreateTextureFromPNG(renderer_t *r, arena_t *scratch, char *path, u32 *o
 	upng_t *png = upng_new_from_file(scratch, path);
 	if(!png)
 	{
-		MAYORANA_LOG("Texture %s: file not found", path);
+		LOG(LogRenderer, Error, "Texture %s: file not found", path);
 		return 0;
 	}
 
 	upng_decode(scratch, png);
 	if(upng_get_error(png) != UPNG_EOK)
 	{
-		MAYORANA_LOG("Texture %s: PNG decode error %d", path, (s32)upng_get_error(png));
+		LOG(LogRenderer, Error, "Texture %s: PNG decode error %d", path, (s32)upng_get_error(png));
 		return 0;
 	}
 
 	// The GPU texture is RGBA, 8 bits per channel. Other PNG layouts (RGB, grey...) would be read as garbage.
 	if(upng_get_format(png) != UPNG_RGBA8)
 	{
-		MAYORANA_LOG("Texture %s: only RGBA 8 bit PNGs are supported (format %d)", path, (s32)upng_get_format(png));
+		LOG(LogRenderer, Error, "Texture %s: only RGBA 8 bit PNGs are supported (format %d)", path, (s32)upng_get_format(png));
 		return 0;
 	}
 
@@ -1345,7 +1363,7 @@ RendererCreateTextureFromPNG(renderer_t *r, arena_t *scratch, char *path, u32 *o
 	ID3D11Texture2D *texture = 0;
 	if(FAILED(r->device->CreateTexture2D(&desc, 0, &texture)))
 	{
-		MAYORANA_LOG("Texture %s: could not create the GPU texture", path);
+		LOG(LogRenderer, Error, "Texture %s: could not create the GPU texture", path);
 		return 0;
 	}
 	r->context->UpdateSubresource(texture, 0, 0, pixels, width * 4, 0); // RGBA8 = 4 bytes per pixel
@@ -1355,7 +1373,7 @@ RendererCreateTextureFromPNG(renderer_t *r, arena_t *scratch, char *path, u32 *o
 	texture->Release(); // the view keeps its own reference
 	if(FAILED(hr))
 	{
-		MAYORANA_LOG("Texture %s: could not create the shader view", path);
+		LOG(LogRenderer, Error, "Texture %s: could not create the shader view", path);
 		return 0;
 	}
 
@@ -1527,7 +1545,7 @@ RendererCreateMeshFromasset(renderer_t *r, mesh_importer_data_t *importer_data)
 	result.indexes_count = indexes_num;
 	
 	
-	printf("verteces: %i, indexes: %i\n", unique_verteces, indexes_num);
+	LOG(LogRenderer, Verbose, "Mesh: %i vertices, %i indexes", unique_verteces, indexes_num);
     
 	
 	return result;	

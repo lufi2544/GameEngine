@@ -30,7 +30,7 @@ ActorManagerCreateActor(actor_manager_t *manager, transform_t *transform)
 {
 	if(manager->current_free_actors == 0)
 	{
-		MAYORANA_LOG("ActorManagerCreateActor: no free actor (%u alive, %u waiting to be reused)", manager->live_count,
+		LOG(LogActor, Warning, "ActorManagerCreateActor: no free actor (%u alive, %u waiting to be reused)", manager->live_count,
 		             manager->quarantine_count);
 		return 0;
 	}
@@ -58,7 +58,7 @@ ActorManagerDestroyActor(actor_manager_t *manager, actor_t *actor)
 {
 	if(!actor || !actor->b_alive)
 	{
-		MAYORANA_LOG("ActorManagerDestroyActor: the actor is not alive");
+		LOG(LogActor, Warning, "ActorManagerDestroyActor: the actor is not alive");
 		return;
 	}
 

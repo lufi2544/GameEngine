@@ -19,7 +19,7 @@
 	}                                                                                       \
 	else                                                                                    \
 	{                                                                                       \
-		MAYORANA_LOG("UI: the " #name " stack is full (%u), push ignored", UI_STACK_MAX);   \
+		LOG(LogUI, Warning, "The " #name " stack is full (%u), push ignored", UI_STACK_MAX);   \
 	}
 
 #define UI_STACK_POP(ui, name)                                                              \
@@ -29,7 +29,7 @@
 	}                                                                                       \
 	else                                                                                    \
 	{                                                                                       \
-		MAYORANA_LOG("UI: pop of " #name " without a push, ignored");                       \
+		LOG(LogUI, Warning, "Pop of " #name " without a push, ignored");                       \
 	}
 
 #define UI_STACK_TOP(ui, name) ((ui)->stacks.name[(ui)->stacks.name##_count - 1])
@@ -324,7 +324,7 @@ UIInit(ui_state_t *ui, arena_t *arena)
 	u64 hits_size = sizeof(ui_hit_t) * UI_MAX_BOXES;
 	if((arena->used + boxes_size + hits_size + UI_FRAME_MEMORY) > arena->size)
 	{
-		MAYORANA_LOG("UIInit: the UI memory (%llu bytes) does not fit in the arena", boxes_size + hits_size + UI_FRAME_MEMORY);
+		LOG(LogUI, Error, "UIInit: the UI memory (%llu bytes) does not fit in the arena", boxes_size + hits_size + UI_FRAME_MEMORY);
 		return false;
 	}
 
@@ -521,6 +521,7 @@ UIPopupBegin(ui_state_t *ui, u64 key, ui_rect_t anchor)
 	ui_box_t *box = UIBuildBox(ui, flags | UIBoxFlag_ScrollY, "###ui_popup_box");
 	box->fixed_position[UIAxis_X] = anchor.x0;
 	box->fixed_position[UIAxis_Y] = anchor.y1;
+	ui->popup_anchor_top = anchor.y0;
 	box->pref_size[UIAxis_X] = UIPixels(anchor.x1 - anchor.x0, 1.0f);
 	box->pref_size[UIAxis_Y] = UIChildrenSum(1.0f);
 	box->max_height = UI_POPUP_MAX_HEIGHT;
@@ -606,7 +607,7 @@ UIBuildBox(ui_state_t *ui, u32 flags, char *string)
 		if(box && (box->last_frame_touched == ui->frame_index))
 		{
 			// Two boxes with the same key in one frame: the second one gets none (it works, but cannot be hot).
-			MAYORANA_LOG("UI: the key of \"%s\" is used twice this frame (use ## to tell them apart)", string);
+			LOG(LogUI, Warning, "The key of \"%s\" is used twice this frame (use ## to tell them apart)", string);
 			box = 0;
 			key = 0;
 		}
@@ -621,7 +622,7 @@ UIBuildBox(ui_state_t *ui, u32 flags, char *string)
 			if(!ui->b_out_of_boxes)
 			{
 				ui->b_out_of_boxes = true;
-				MAYORANA_LOG("UI: out of boxes (%u), the rest of this frame's UI is not shown", UI_MAX_BOXES);
+				LOG(LogUI, Warning, "Out of boxes (%u), the rest of this frame's UI is not shown", UI_MAX_BOXES);
 			}
 			static ui_box_t s_dummy;
 			s_dummy = {};
@@ -691,7 +692,7 @@ UIBoxSetText(ui_state_t *ui, ui_box_t *box, char *text, u32 length)
 	}
 	if((ui->frame_memory.used + length) > ui->frame_memory.size)
 	{
-		MAYORANA_LOG("UI: out of frame memory for text, a text is not shown");
+		LOG(LogUI, Warning, "Out of frame memory for text, a text is not shown");
 		return;
 	}
 	box->text = (char*)push_size(&ui->frame_memory, length);
@@ -1130,6 +1131,20 @@ UIEndFrame(ui_state_t *ui)
 		popup_root->rel_position[UIAxis_X] = 0.0f;
 		popup_root->rel_position[UIAxis_Y] = 0.0f;
 		UILayoutRects(popup_root, window);
+
+		// Past the bottom of the window (its height is only known now): above its opener, or as low as it fits.
+		ui_box_t *popup = ui->popup_box;
+		if(popup && (popup->rect.y1 > window.y1))
+		{
+			f32 height = popup->rect.y1 - popup->rect.y0;
+			f32 top = ui->popup_anchor_top - height;
+			if(top < 0.0f)
+			{
+				top = (window.y1 > height) ? (window.y1 - height) : 0.0f;
+			}
+			popup->rel_position[UIAxis_Y] = top;
+			UILayoutRects(popup_root, window);
+		}
 		UIDrawBox(ui, popup_root, window, false);
 	}
 	ui->popup_rect = ui->popup_box ? ui->popup_box->rect : ui_rect_t{};

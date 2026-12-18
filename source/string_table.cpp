@@ -54,7 +54,7 @@ StringTableFind(string_table_t *table, char* string, u32 *out_free_key)
 		}
 	}
 	
-	MAYORANA_LOG("StringTableFind: %u collisions in a row for \"%s\", this should never happen.", STRING_TABLE_MAX_PROBES, string);
+	LOG(LogStringTable, Error, "StringTableFind: %u collisions in a row for \"%s\", this should never happen.", STRING_TABLE_MAX_PROBES, string);
 	*out_free_key = key;
 	return 0;
 }
@@ -73,9 +73,7 @@ StringTableAddString(string_table_t *table, char* string)
 	string_t to_add = STRING_V(table->memory, string);
 	HASH_MAP_ADD_GET(table->string_map, u32, string_t, key, to_add, result);
 	
-	printf(" ========= \n");
-	printf("String Table: Added string to the table. String --> \"%s\" \n", string);
-	printf(" ========= \n");
+	LOG(LogStringTable, Verbose, "Added \"%s\"", string);
 	
 	return result;
 }
@@ -89,8 +87,6 @@ StringTableRequestString(string_table_t* table, char* string)
 	// Create a new entry if the string not found
 	if(result == 0)
 	{
-		printf(" ========= \n");
-		printf("String Table: string \"%s\" not found on the table. Adding it...\n", string);
 		return StringTableAddString(table, string);
 	}
 	

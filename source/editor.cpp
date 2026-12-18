@@ -216,7 +216,7 @@ EditorLiveActorAt(editor_t *editor, u32 live_index)
 {
 	if(live_index >= ActorManagerLiveCount(editor->actors))
 	{
-		MAYORANA_LOG("Editor: undo / redo found no actor at %u", live_index);
+		LOG(LogEditor, Warning, "Undo / redo found no actor at %u", live_index);
 		return 0;
 	}
 	return ActorManagerLiveActor(editor->actors, live_index);
@@ -229,7 +229,7 @@ EditorCreateActorAt(editor_t *editor, u32 live_index, level_actor_desc_t *desc)
 	actor_t *actor = ActorManagerCreateActor(editor->actors, &desc->transform);
 	if(!actor)
 	{
-		MAYORANA_LOG("Editor: undo / redo has no free actor (MAX_ACTORS %u)", MAX_ACTORS);
+		LOG(LogEditor, Warning, "Undo / redo has no free actor (MAX_ACTORS %u)", MAX_ACTORS);
 		return;
 	}
 	LevelActorApply(actor, desc);
@@ -318,7 +318,7 @@ EditorUndo(editor_t *editor)
 	EditorHistoryFlush(editor);
 	if(editor->history.position == 0)
 	{
-		MAYORANA_LOG("Editor: nothing to undo");
+		LOG(LogEditor, Log, "Nothing to undo");
 		return;
 	}
 	u32 group = EditorHistoryEntry(editor, editor->history.position - 1)->group;
@@ -327,7 +327,7 @@ EditorUndo(editor_t *editor)
 		--editor->history.position;
 		editor_command_t *command = EditorHistoryEntry(editor, editor->history.position);
 		editor_command_desc_t *desc = (editor_command_desc_t*)&k_editor_command_types[command->type]; // k_ table
-		MAYORANA_LOG("Editor: undo %s", desc->name);
+		LOG(LogEditor, Log, "Undo %s", desc->name);
 		desc->undo(editor, command->payload);
 	}
 	EditorHistoryAfterApply(editor);
@@ -340,7 +340,7 @@ EditorRedo(editor_t *editor)
 	EditorHistoryFlush(editor);
 	if(editor->history.position == editor->history.count)
 	{
-		MAYORANA_LOG("Editor: nothing to redo");
+		LOG(LogEditor, Log, "Nothing to redo");
 		return;
 	}
 	u32 group = EditorHistoryEntry(editor, editor->history.position)->group;
@@ -349,7 +349,7 @@ EditorRedo(editor_t *editor)
 	{
 		editor_command_t *command = EditorHistoryEntry(editor, editor->history.position);
 		editor_command_desc_t *desc = (editor_command_desc_t*)&k_editor_command_types[command->type]; // k_ table
-		MAYORANA_LOG("Editor: redo %s", desc->name);
+		LOG(LogEditor, Log, "Redo %s", desc->name);
 		desc->redo(editor, command->payload);
 		++editor->history.position;
 	}
@@ -383,11 +383,11 @@ EditorSelect(editor_t *editor, actor_t *actor)
 	{
 		LevelActorCapture(actor, &editor->selected_before);
 		vec3_t p = actor->transform.position;
-		MAYORANA_LOG("Editor: selected actor %u at (%.3f, %.3f, %.3f)", actor->id, p.x, p.y, p.z);
+		LOG(LogEditor, Log, "Selected actor %u at (%.3f, %.3f, %.3f)", actor->id, p.x, p.y, p.z);
 	}
 	else
 	{
-		MAYORANA_LOG("Editor: nothing selected");
+		LOG(LogEditor, Log, "Nothing selected");
 	}
 }
 
@@ -470,6 +470,12 @@ EditorStateInit(editor_t *editor, level_desc_t *snapshot, editor_command_t *hist
 	editor->type_path = 0;
 	editor->type_actor = 0;
 	editor->type_previous_selected = 0;
+	editor->b_log_open = false;
+	editor->b_log_follow = true;
+	editor->log_last_line = 0;
+	editor->log_first_line = 0;
+	editor->log_category = LogCategory_EngineNum;
+	editor->log_verbosity = LogVerbosity_Verbose;
 	editor->b_type_discard_armed = false;
 	editor->b_dirty = false;
 	editor->ui = {};
@@ -508,13 +514,13 @@ EditorIsolate(editor_t *editor, editor_frame_t *frame, b32 b_on)
 		editor->isolate_camera = *frame->camera;
 		frame->camera->target = editor->selected->transform.position;
 		CameraUpdate(frame->camera);
-		MAYORANA_LOG("Editor: actor %u isolated", editor->selected->id);
+		LOG(LogEditor, Log, "Actor %u isolated", editor->selected->id);
 	}
 	else if(!b_on && editor->isolated)
 	{
 		editor->isolated = 0;
 		*frame->camera = editor->isolate_camera;
-		MAYORANA_LOG("Editor: back to the level");
+		LOG(LogEditor, Log, "Back to the level");
 	}
 }
 
@@ -529,14 +535,14 @@ EditorTogglePlay(editor_t *editor, editor_frame_t *frame)
 		EditorHistoryFlush(editor); // an edit in progress is recorded before the game runs
 		if(!LevelCapture(frame->actors, frame->camera, editor->snapshot))
 		{
-			MAYORANA_LOG("Editor: could not save the level for Play, still editing");
+			LOG(LogEditor, Error, "Could not save the level for Play, still editing");
 			return;
 		}
 		editor->b_playing = true;
 		editor->drag_axis = GizmoAxis_None;
 		editor->pending_click_frame = 0;
 		editor->hot_axis = GizmoAxis_None;
-		MAYORANA_LOG("Editor: Play");
+		LOG(LogEditor, Log, "Play");
 		return;
 	}
 
@@ -557,7 +563,7 @@ EditorTogglePlay(editor_t *editor, editor_frame_t *frame)
 	{
 		LevelActorCapture(editor->selected, &editor->selected_before);
 	}
-	MAYORANA_LOG("Editor: Stop, level restored");
+	LOG(LogEditor, Log, "Stop, level restored");
 }
 
 /** Text with no key: reflected member names and values can repeat across components. */
@@ -1160,6 +1166,188 @@ EditorBuildAssetsPanel(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, 
 	return contents->parent;
 }
 
+struct editor_log_verbosity_desc_t
+{
+	u32 verbosity;
+	char *filter_name;  // in the Show list: this one and the more serious ones
+	u32 color;          // 0 = the theme's text
+};
+
+static const editor_log_verbosity_desc_t k_editor_log_verbosities[] =
+{
+	{ LogVerbosity_Error,   "Errors",            UI_COLOR(255, 95, 95, 255)   },
+	{ LogVerbosity_Warning, "Errors, warnings",  UI_COLOR(255, 210, 90, 255)  },
+	{ LogVerbosity_Log,     "All but verbose",   0                            },
+	{ LogVerbosity_Verbose, "All",               UI_COLOR(150, 150, 160, 255) },
+};
+static_assert((ArrayCount(k_editor_log_verbosities)) == LogVerbosity_Num, "Every verbosity has its colour");
+
+/** Clear, the filters and, after scrolling up, the way back to the newest lines. */
+internal_f void
+EditorBuildLogToolbar(editor_t *editor, ui_state_t *ui)
+{
+	UIRowBegin(ui, "");
+	if(UIButton(ui, "Clear").b_clicked)
+	{
+		editor->log_first_line = LogLinesWritten();
+		editor->b_log_follow = true;
+	}
+	UISpacer(ui, 8.0f);
+
+	b32 b_all = (editor->log_category >= LogCategory_EngineNum);
+	char *category = b_all ? (char*)"All" : LogCategoryDesc(editor->log_category)->name;
+	if(UIDropdownBegin(ui, "Category###log_category", category, cstr_size(category)))
+	{
+		if(UIDropdownItem(ui, "All", b_all))
+		{
+			editor->log_category = LogCategory_EngineNum;
+		}
+		for(u32 idx = 0;
+			idx < LogCategory_EngineNum;
+			++idx)
+		{
+			if(UIDropdownItem(ui, LogCategoryDesc(idx)->name, idx == editor->log_category))
+			{
+				editor->log_category = idx;
+			}
+		}
+		UIDropdownEnd(ui);
+	}
+	UISpacer(ui, 8.0f);
+
+	char *show = k_editor_log_verbosities[editor->log_verbosity].filter_name;
+	if(UIDropdownBegin(ui, "Show###log_show", show, cstr_size(show)))
+	{
+		for(u32 idx = 0;
+			idx < ArrayCount(k_editor_log_verbosities);
+			++idx)
+		{
+			if(UIDropdownItem(ui, k_editor_log_verbosities[idx].filter_name, idx == editor->log_verbosity))
+			{
+				editor->log_verbosity = idx;
+			}
+		}
+		UIDropdownEnd(ui);
+	}
+
+	if(!editor->b_log_follow)
+	{
+		UISpacer(ui, 8.0f);
+		if(UIButton(ui, "Newest").b_clicked)
+		{
+			editor->b_log_follow = true;
+		}
+	}
+	UIRowEnd(ui);
+}
+
+/** The numbers of the lines in the log that pass the filters, oldest first. Returns how many. */
+internal_f u32
+EditorCollectLogLines(editor_t *editor, u32 *numbers)
+{
+	u32 end = LogLinesWritten();
+	u32 begin = (end > LOG_LINES_MAX) ? (end - LOG_LINES_MAX) : 0;
+	if(begin < editor->log_first_line)
+	{
+		begin = editor->log_first_line;
+	}
+	u32 count = 0;
+	for(u32 number = begin;
+		number < end;
+		++number)
+	{
+		log_line_t line;
+		if(LogReadLine(number, &line) && (line.verbosity <= editor->log_verbosity) &&
+		   ((editor->log_category >= LogCategory_EngineNum) || (line.category == editor->log_category)))
+		{
+			numbers[count++] = number;
+		}
+	}
+	return count;
+}
+
+/** The Log panel, from left to right and with its bottom edge at bottom. The wheel scrolls it: up stops on those lines
+ * (new ones do not move them), down to the end follows the newest again. Returns the panel box, 0 if it does not fit. */
+internal_f ui_box_t*
+EditorBuildLogPanel(editor_t *editor, ui_state_t *ui, f32 left, f32 right, f32 bottom)
+{
+	if(right - left < EDITOR_LOG_MIN_WIDTH)
+	{
+		return 0;
+	}
+	ui_rect_t rect = { left, 0.0f, right, 0.0f };
+	ui_box_t *contents = UIPanelBegin(ui, "Log", rect);
+	ui_box_t *panel = contents->parent;
+	f32 height = panel->rect.y1 - panel->rect.y0; // always the same rows: last frame's height is this one's
+	if(height <= 0.0f)
+	{
+		height = (f32)(EDITOR_LOG_ROWS + 3) * UITextBoxHeight(ui); // first frame: no layout yet
+	}
+	panel->fixed_position[UIAxis_Y] = bottom - height;
+
+	EditorBuildLogToolbar(editor, ui);
+	UISeparator(ui);
+
+	static u32 numbers[LOG_LINES_MAX]; // big for the stack; engine thread only
+	u32 count = EditorCollectLogLines(editor, numbers);
+
+	// end: one past the line at the bottom. The first rows are always full if there are lines enough.
+	u32 end = count;
+	if(!editor->b_log_follow)
+	{
+		end = 0;
+		while((end < count) && (numbers[end] <= editor->log_last_line))
+		{
+			++end;
+		}
+	}
+	b32 b_over = UIRectContains(panel->rect, ui->input.mouse_x, ui->input.mouse_y) && (ui->popup_key == 0);
+	if(b_over && (ui->input.wheel != 0.0f))
+	{
+		s32 moved = (s32)end - (s32)(ui->input.wheel * (f32)EDITOR_LOG_LINES_PER_NOTCH);
+		end = (moved > 0) ? (u32)moved : 0;
+	}
+	u32 lowest = (count < EDITOR_LOG_ROWS) ? count : EDITOR_LOG_ROWS;
+	if(end < lowest)
+	{
+		end = lowest;
+	}
+	if(end >= count)
+	{
+		end = count;
+		editor->b_log_follow = true;
+	}
+	else
+	{
+		editor->b_log_follow = false;
+		editor->log_last_line = numbers[end - 1];
+	}
+
+	u32 first = (end > EDITOR_LOG_ROWS) ? (end - EDITOR_LOG_ROWS) : 0;
+	for(u32 row = 0;
+		row < EDITOR_LOG_ROWS;
+		++row)
+	{
+		char key[32];
+		EditorNumberedKey(key, sizeof(key), "log_row_", row);
+		ui_box_t *box = UIBuildBox(ui, UIBoxFlag_DrawText, key);
+		box->pref_size[UIAxis_X] = UIParentPct(1.0f, 0.0f);
+
+		char text[LOG_LINE_MAX + 64];
+		u32 length = 0;
+		log_line_t line;
+		if((first + row < end) && LogReadLine(numbers[first + row], &line))
+		{
+			length = TextFormat(text, sizeof(text), "[%s] %s", LogCategoryDesc(line.category)->name, line.text);
+			u32 color = k_editor_log_verbosities[line.verbosity].color;
+			box->text_color = color ? color : ui->theme.text;
+		}
+		UIBoxSetText(ui, box, text, length);
+	}
+	UIPanelEnd(ui);
+	return panel;
+}
+
 /** Builds this frame's editor panel. The UI owns input over its panel, so the world cannot also consume that mouse.
  * Only decides: what was clicked goes into the frame and EditorUpdate applies it. */
 global_f void
@@ -1175,6 +1363,7 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 	frame->b_delete_clicked = false;
 	frame->asset_clicked = 0;
 	frame->asset_dragged = 0;
+	frame->b_log_clicked = false;
 	frame->b_edit_type_clicked = false;
 	frame->b_save_edited_type_clicked = false;
 	frame->b_leave_type_clicked = false;
@@ -1232,6 +1421,7 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 	ui_rect_t panel_rect = { panel_x, EDITOR_UI_MARGIN, panel_x + panel_width, panel_bottom };
 	ui_box_t *contents = UIPanelBegin(ui, "Inspector", panel_rect);
 	ui_box_t *panel = contents->parent;
+	UIRowBegin(ui, "");
 	if(editor->b_playing)
 	{
 		frame->b_play_stop_clicked = UIButton(ui, "Stop###play_stop").b_clicked;
@@ -1245,6 +1435,9 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 		}
 		frame->b_play_stop_clicked = play.b_clicked && !editor->type_path;
 	}
+	UISpacer(ui, 4.0f);
+	frame->b_log_clicked = UIButton(ui, "Log (F1)###log_toggle").b_clicked;
+	UIRowEnd(ui);
 
 	if(!editor->b_playing)
 	{
@@ -1443,13 +1636,21 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 		}
 	}
 
+	// Between the side panels, in Play too.
+	ui_box_t *log_panel = 0;
+	if(editor->b_log_open)
+	{
+		f32 log_left = EDITOR_UI_MARGIN + EDITOR_UI_LIST_WIDTH + EDITOR_UI_MARGIN;
+		log_panel = EditorBuildLogPanel(editor, ui, log_left, panel_x - EDITOR_UI_MARGIN, panel_bottom);
+	}
+
 	UIPopTextPadding(ui);
 	UIPopFont(ui);
 	UIEndFrame(ui);
 
 	// UIWantsMouse uses the previous layout for hit testing. The panels are stationary, so include their new rects
 	// too; on the first frame this prevents a click through a panel while its first layout is being built.
-	ui_box_t *panels[3] = { panel, list_panel, assets_panel };
+	ui_box_t *panels[4] = { panel, list_panel, assets_panel, log_panel };
 	b32 b_over_current_panel = false;
 	for(u32 idx = 0;
 		idx < ArrayCount(panels);
@@ -1570,7 +1771,7 @@ EditorUpdateDrag(editor_t *editor, editor_frame_t *frame, ray_t mouse_ray, s32 m
 	actor_t *actor = editor->selected;
 	if(!IsMouseButtonPressed(MouseButton_Left))
 	{
-		MAYORANA_LOG("Editor: %s of actor %u done", k_gizmo_modes[editor->gizmo_mode].name, actor->id);
+		LOG(LogEditor, Log, "%s of actor %u done", k_gizmo_modes[editor->gizmo_mode].name, actor->id);
 		editor->drag_axis = GizmoAxis_None;
 		return;
 	}
@@ -1762,7 +1963,7 @@ EditorDeleteSelected(editor_t *editor, editor_frame_t *frame)
 	{
 		return;
 	}
-	MAYORANA_LOG("Editor: actor %u deleted", actor->id);
+	LOG(LogEditor, Log, "Actor %u deleted", actor->id);
 	EditorSelect(editor, 0); // records its edit in progress first
 	editor->pending_click_frame = 0;
 	static editor_command_actor_t payload; // big for the stack; engine thread only
@@ -1784,10 +1985,10 @@ EditorNewActor(editor_t *editor, editor_frame_t *frame)
 	actor_t *actor = ActorManagerCreateActor(frame->actors, &transform);
 	if(!actor)
 	{
-		MAYORANA_LOG("Editor: no free actor for a new one (MAX_ACTORS %u)", MAX_ACTORS);
+		LOG(LogEditor, Warning, "No free actor for a new one (MAX_ACTORS %u)", MAX_ACTORS);
 		return;
 	}
-	MAYORANA_LOG("Editor: new actor %u", actor->id);
+	LOG(LogEditor, Log, "New actor %u", actor->id);
 	EditorHistoryFlush(editor);
 	EditorHistoryPushActor(editor, EditorCommand_ActorCreate, actor);
 	EditorSelect(editor, actor);
@@ -1812,7 +2013,7 @@ EditorAddComponent(editor_t *editor, u32 type)
 	}
 	if(ActorAttachComponent(actor, data, desc->size, desc->type, desc->on_attached))
 	{
-		MAYORANA_LOG("Editor: %s added to actor %u", desc->name, actor->id);
+		LOG(LogEditor, Log, "%s added to actor %u", desc->name, actor->id);
 		editor->b_changed = true;
 	}
 }
@@ -1829,10 +2030,10 @@ EditorDuplicateSelected(editor_t *editor, editor_frame_t *frame)
 	actor_t *copy = ActorManagerDuplicateActor(frame->actors, editor->selected);
 	if(!copy)
 	{
-		MAYORANA_LOG("Editor: no free actor to duplicate into (MAX_ACTORS %u)", MAX_ACTORS);
+		LOG(LogEditor, Warning, "No free actor to duplicate into (MAX_ACTORS %u)", MAX_ACTORS);
 		return;
 	}
-	MAYORANA_LOG("Editor: actor %u duplicated as %u", editor->selected->id, copy->id);
+	LOG(LogEditor, Log, "Actor %u duplicated as %u", editor->selected->id, copy->id);
 	EditorHistoryPushActor(editor, EditorCommand_ActorCreate, copy);
 	EditorSelect(editor, copy);
 }
@@ -1867,7 +2068,7 @@ EditorLoadType(editor_frame_t *frame, string_t *path, level_actor_desc_t *desc)
 	}
 	if(!ActorAssetLoad(&g_memory.transient, path->to_cstr(), frame->strings, desc, error))
 	{
-		MAYORANA_LOG("Editor: could not read %s: %s", path->to_cstr(), error);
+		LOG(LogEditor, Error, "Could not read %s: %s", path->to_cstr(), error);
 		return false;
 	}
 	return true;
@@ -1885,7 +2086,7 @@ EditorTypeBegin(editor_t *editor, editor_frame_t *frame)
 	actor_t *actor = ActorManagerCreateActor(frame->actors, &desc.transform);
 	if(!actor)
 	{
-		MAYORANA_LOG("Editor: no free actor to edit a type with (MAX_ACTORS %u)", MAX_ACTORS);
+		LOG(LogEditor, Warning, "No free actor to edit a type with (MAX_ACTORS %u)", MAX_ACTORS);
 		return;
 	}
 	LevelActorApply(actor, &desc);
@@ -1903,7 +2104,7 @@ EditorTypeBegin(editor_t *editor, editor_frame_t *frame)
 	editor->hot_axis = GizmoAxis_None;
 	EditorSelect(editor, actor);
 	EditorIsolate(editor, frame, true);
-	MAYORANA_LOG("Editor: editing the type %s", editor->type_path->to_cstr());
+	LOG(LogEditor, Log, "Editing the type %s", editor->type_path->to_cstr());
 }
 
 /** Back to the level. With changes not saved, the first time only warns. */
@@ -1914,11 +2115,11 @@ EditorTypeLeave(editor_t *editor, editor_frame_t *frame)
 	if((editor->history.saved != (s32)editor->history.position) && !editor->b_type_discard_armed)
 	{
 		editor->b_type_discard_armed = true;
-		MAYORANA_LOG("Editor: the type has unsaved changes: again leaves WITHOUT saving them (Ctrl+S saves)");
+		LOG(LogEditor, Warning, "The type has unsaved changes: again leaves WITHOUT saving them (Ctrl+S saves)");
 		return;
 	}
 
-	MAYORANA_LOG("Editor: done with the type %s", editor->type_path->to_cstr());
+	LOG(LogEditor, Log, "Done with the type %s", editor->type_path->to_cstr());
 	EditorIsolate(editor, frame, false);
 	EditorSelect(editor, 0);
 	ActorManagerDestroyActor(frame->actors, editor->type_actor);
@@ -1967,7 +2168,7 @@ EditorPlaceCancel(editor_t *editor, editor_frame_t *frame)
 	{
 		ActorManagerDestroyActor(frame->actors, editor->place_actor);
 		editor->place_actor = 0;
-		MAYORANA_LOG("Editor: placing cancelled");
+		LOG(LogEditor, Log, "Placing cancelled");
 	}
 	editor->place_state = EditorPlace_Cancelled;
 }
@@ -2008,7 +2209,7 @@ EditorPlaceMove(editor_t *editor, editor_frame_t *frame)
 	editor->place_actor = ActorManagerCreateActor(frame->actors, transform);
 	if(!editor->place_actor)
 	{
-		MAYORANA_LOG("Editor: no free actor to place (MAX_ACTORS %u)", MAX_ACTORS);
+		LOG(LogEditor, Warning, "No free actor to place (MAX_ACTORS %u)", MAX_ACTORS);
 		editor->place_state = EditorPlace_Cancelled;
 		return;
 	}
@@ -2048,7 +2249,7 @@ EditorUpdatePlacing(editor_t *editor, editor_frame_t *frame)
 		if(actor)
 		{
 			vec3_t p = actor->transform.position;
-			MAYORANA_LOG("Editor: %s placed as actor %u at (%.3f, %.3f, %.3f)", actor->type->to_cstr(), actor->id,
+			LOG(LogEditor, Log, "%s placed as actor %u at (%.3f, %.3f, %.3f)", actor->type->to_cstr(), actor->id,
 			             p.x, p.y, p.z);
 			EditorHistoryPushActor(editor, EditorCommand_ActorCreate, actor);
 			EditorSelect(editor, actor);
@@ -2082,6 +2283,12 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 	frame->pick_y = 0;
 	frame->selected_entity_id = ENTITY_ID_NONE;
 	frame->isolated_entity_id = ENTITY_ID_NONE;
+
+	// F1 is not text: it works while typing too, and in Play.
+	if(IsKeyJustPressed(InputKey_F1) || frame->b_log_clicked)
+	{
+		editor->b_log_open = !editor->b_log_open;
+	}
 
 	b32 b_editing_type = (editor->type_path != 0);
 	if(!editor->b_playing && !b_editing_type && ((editor->place_state != EditorPlace_None) || frame->asset_dragged))
@@ -2127,7 +2334,7 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 		}
 		if(editor->selected && frame->remove_component_plus_one)
 		{
-			MAYORANA_LOG("Editor: component %u of actor %u removed", frame->remove_component_plus_one - 1,
+			LOG(LogEditor, Log, "Component %u of actor %u removed", frame->remove_component_plus_one - 1,
 			             editor->selected->id);
 			ActorRemoveComponent(editor->selected, frame->remove_component_plus_one - 1);
 			editor->b_changed = true;

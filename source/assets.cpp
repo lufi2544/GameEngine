@@ -162,7 +162,7 @@ AssetsScanFolder(asset_registry_t *registry, char *folder, u32 depth, string_tab
 		char path[PLATFORM_MAX_PATH];
 		if(!AssetsJoinPath(path, folder, entry->name))
 		{
-			MAYORANA_LOG("Assets: path too long, left out: %s/%s", folder, entry->name);
+			LOG(LogAssetRegistry, Warning, "Path too long, left out: %s/%s", folder, entry->name);
 			continue;
 		}
 
@@ -183,7 +183,7 @@ AssetsScanFolder(asset_registry_t *registry, char *folder, u32 depth, string_tab
 			char error[SERIALIZER_ERROR_MAX];
 			if(!AssetFileLoad(scratch_arena, path, strings, &desc, error))
 			{
-				MAYORANA_LOG("Assets: %s left out: %s", path, error);
+				LOG(LogAssetRegistry, Error, "%s left out: %s", path, error);
 				continue;
 			}
 			type = desc.type;
@@ -194,7 +194,7 @@ AssetsScanFolder(asset_registry_t *registry, char *folder, u32 depth, string_tab
 		}
 		if(registry->count >= registry->capacity)
 		{
-			MAYORANA_LOG("Assets: more than %u assets, the rest are left out (ASSETS_MAX)", registry->capacity);
+			LOG(LogAssetRegistry, Warning, "More than %u assets, the rest are left out (ASSETS_MAX)", registry->capacity);
 			registry->b_full = true;
 			b_ok = false;
 			break;
@@ -224,7 +224,7 @@ AssetRegistryScan(asset_registry_t *registry, char *root, string_table_t *string
 	scratch_arena->used = used_before;
 	if(!b_root_exists)
 	{
-		MAYORANA_LOG("Assets: cannot read the assets folder %s", root);
+		LOG(LogAssetRegistry, Error, "Cannot read the assets folder %s", root);
 		return false;
 	}
 
@@ -323,7 +323,7 @@ AssetsImportFile(asset_registry_t *registry, char *path, u32 type, string_table_
 	char asset_path[PLATFORM_MAX_PATH];
 	if(!AssetsMakeAssetPath(asset_path, path, type_desc->source_extension, 0))
 	{
-		MAYORANA_LOG("Assets: path too long, not imported: %s", path);
+		LOG(LogAssetRegistry, Warning, "Path too long, not imported: %s", path);
 		return false;
 	}
 	if(PlatformFileExists(asset_path))
@@ -335,7 +335,7 @@ AssetsImportFile(asset_registry_t *registry, char *path, u32 type, string_table_
 		   !AssetsMakeAssetPath(asset_path, path, type_desc->source_extension, type_desc->file_name) ||
 		   PlatformFileExists(asset_path))
 		{
-			MAYORANA_LOG("Assets: %s not imported, %s is already there", path, asset_path);
+			LOG(LogAssetRegistry, Warning, "%s not imported, %s is already there", path, asset_path);
 			return false;
 		}
 	}
@@ -345,10 +345,10 @@ AssetsImportFile(asset_registry_t *registry, char *path, u32 type, string_table_
 	AssetFileSetSource(&asset, source);
 	if(!AssetFileSave(scratch_arena, asset_path, &asset))
 	{
-		MAYORANA_LOG("Assets: could NOT write %s", asset_path);
+		LOG(LogAssetRegistry, Error, "Could NOT write %s", asset_path);
 		return false;
 	}
-	MAYORANA_LOG("Assets: imported %s as %s", path, asset_path);
+	LOG(LogAssetRegistry, Log, "Imported %s as %s", path, asset_path);
 
 	// In the registry from now on (at the end, the scan after the import sorts it): the next file may want its name.
 	if(registry->count < registry->capacity)
@@ -383,7 +383,7 @@ AssetsImportFolder(asset_registry_t *registry, char *folder, u32 depth, string_t
 		char path[PLATFORM_MAX_PATH];
 		if(!AssetsJoinPath(path, folder, entry->name))
 		{
-			MAYORANA_LOG("Assets: path too long, left out: %s/%s", folder, entry->name);
+			LOG(LogAssetRegistry, Warning, "Path too long, left out: %s/%s", folder, entry->name);
 			continue;
 		}
 
@@ -417,7 +417,7 @@ AssetRegistryImport(asset_registry_t *registry, char *root, string_table_t *stri
 	// What is already imported has to be known for sure: with a half read registry it would write duplicates.
 	if(!AssetRegistryScan(registry, root, strings, scratch_arena))
 	{
-		MAYORANA_LOG("Assets: nothing imported, the assets could not be read");
+		LOG(LogAssetRegistry, Error, "Nothing imported, the assets could not be read");
 		return 0;
 	}
 	u32 imported = AssetsImportFolder(registry, root, 0, strings, scratch_arena);
@@ -425,7 +425,7 @@ AssetRegistryImport(asset_registry_t *registry, char *root, string_table_t *stri
 	{
 		AssetRegistryScan(registry, root, strings, scratch_arena);
 	}
-	MAYORANA_LOG("Assets: %u imported", imported);
+	LOG(LogAssetRegistry, Log, "%u imported", imported);
 	return imported;
 }
 
@@ -435,12 +435,12 @@ AssetRegistrySource(asset_registry_t *registry, string_t *path, u32 type)
 	asset_t *asset = AssetRegistryFind(registry, path);
 	if(!asset)
 	{
-		MAYORANA_LOG("Assets: %s is not an asset of the project", path ? path->to_cstr() : "(none)");
+		LOG(LogAssetRegistry, Warning, "%s is not an asset of the project", path ? path->to_cstr() : "(none)");
 		return 0;
 	}
 	if(asset->type != type)
 	{
-		MAYORANA_LOG("Assets: %s is in %s, it should be in %s", path->to_cstr(), AssetTypeDesc(asset->type)->name,
+		LOG(LogAssetRegistry, Warning, "%s is in %s, it should be in %s", path->to_cstr(), AssetTypeDesc(asset->type)->name,
 		             AssetTypeDesc(type)->name);
 		return 0;
 	}
@@ -452,7 +452,7 @@ AssetSource(string_t *path, u32 type)
 {
 	if(!g_assets)
 	{
-		MAYORANA_LOG("Assets: asked for %s before the assets were scanned", path ? path->to_cstr() : "(none)");
+		LOG(LogAssetRegistry, Warning, "Asked for %s before the assets were scanned", path ? path->to_cstr() : "(none)");
 		return 0;
 	}
 	return AssetRegistrySource(g_assets, path, type);

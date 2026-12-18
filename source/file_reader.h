@@ -19,7 +19,7 @@ read_file(arena_t *_arena, const char *_file_name)
 	FILE* file = fopen(_file_name, "rb");
 	if(!file)
 	{
-		fprintf(stderr, "Unable to open the file %s \n", _file_name);
+		LOG(LogPlatform, Error, "read_file: could not open %s", _file_name);
 		return result;
 	}
 	
@@ -56,7 +56,7 @@ read_file(arena_t *_arena, const char *_file_name)
 	if(read_elements == 0)
 	{
 		// successfully read the file do stuff
-		fprintf(stderr, "Unable to read the file %s \n", _file_name);		
+		LOG(LogPlatform, Error, "read_file: could not read %s", _file_name);		
 		return result;
 	}
 	

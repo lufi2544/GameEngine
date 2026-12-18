@@ -231,6 +231,7 @@ struct ui_state_t
 	u64 popup_declared_frame;                   // UIPopupBegin ran in this frame: one not declared closes
 	ui_box_t *popup_box;                        // this frame's popup box (0 if not declared yet)
 	ui_rect_t popup_rect;                       // its rect in the last layout: a click outside closes it
+	f32 popup_anchor_top;                       // the opener's top edge: the popup goes above it if it does not fit below
 	b32 b_popup_ate_click;                      // this frame's press closed the popup: it is the UI's, not the world's
 
 	ui_theme_t theme;

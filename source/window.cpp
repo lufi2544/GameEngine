@@ -105,7 +105,7 @@ window_t CreateAWindow(u32 x, u32 y, u32 h, u32 w)
 	result.width = w;
 	if(window_handle == 0)
 	{
-		MAYORANA_LOG("The window handle is null");
+		LOG(LogWindow, Error, "The window handle is null");
 		return result;
 	}
 	
@@ -171,7 +171,7 @@ window_t CreateAWindow(u32 x, u32 y, u32 h, u32 w)
     g_x11_display = XOpenDisplay(NULL);
     if (!g_x11_display)
     {
-        MAYORANA_LOG("Failed to open X11 display");
+        LOG(LogWindow, Error, "Failed to open X11 display");
         return result;
     }
 

@@ -27,12 +27,12 @@ AssetManagerMesh(asset_manager_t *manager, string_t *file)
 
 	if(manager->mesh_count >= ASSET_MANAGER_MAX_MESHES)
 	{
-		MAYORANA_LOG("Asset manager: no room for another mesh (%u), %s not loaded", ASSET_MANAGER_MAX_MESHES, file->to_cstr());
+		LOG(LogAssetManager, Error, "No room for another mesh (%u), %s not loaded", ASSET_MANAGER_MAX_MESHES, file->to_cstr());
 		return 0;
 	}
 	if(!PlatformFileExists(file->to_cstr()))
 	{
-		MAYORANA_LOG("Asset manager: %s does not exist", file->to_cstr());
+		LOG(LogAssetManager, Error, "%s does not exist", file->to_cstr());
 		return 0;
 	}
 
@@ -40,7 +40,7 @@ AssetManagerMesh(asset_manager_t *manager, string_t *file)
 	                                               file->to_cstr());
 	if(data.face_num == 0)
 	{
-		MAYORANA_LOG("Asset manager: %s has no faces", file->to_cstr());
+		LOG(LogAssetManager, Error, "%s has no faces", file->to_cstr());
 		return 0;
 	}
 
@@ -73,7 +73,7 @@ AssetManagerTexture(asset_manager_t *manager, string_t *file)
 
 	if(manager->texture_count >= ASSET_MANAGER_MAX_TEXTURES)
 	{
-		MAYORANA_LOG("Asset manager: no room for another texture (%u), %s not loaded", ASSET_MANAGER_MAX_TEXTURES,
+		LOG(LogAssetManager, Error, "No room for another texture (%u), %s not loaded", ASSET_MANAGER_MAX_TEXTURES,
 		             file->to_cstr());
 		return 0;
 	}

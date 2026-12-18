@@ -10,6 +10,7 @@
 #include "window.h"
 #include "math_lib.h"
 #include "text.h"
+#include "log.h"
 #include "command_line.h"
 #include "serializer.h"
 #include "serializer_disk.h"
