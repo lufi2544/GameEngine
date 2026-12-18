@@ -14,6 +14,7 @@
 #include "actor.h"
 #include "actor_manager.h"
 #include "level_file.h" // live_level_t
+#include "assets.h"     // asset_registry_t
 #include "asset_manager.h"
 
 ////////// Main Engine API //////////
@@ -65,6 +66,7 @@ struct engine_t
 	u32 selected_entity_id; // outlined on screen; written by the editor. Engine thread only, copied every frame
 
 	live_level_t level;      // the level on screen: EngineLoadLevel / EngineSaveLevel
+	asset_registry_t assets; // the project's assets (assets.h): EngineScanAssets. Engine thread only
 	b32 b_unsaved_changes;   // written by whoever edits (the editor): Esc asks twice before quitting
 	b32 b_quit_armed;        // the first Esc with unsaved changes was pressed
 	b32 b_keyboard_captured; // written by whoever types (the editor's UI) at the end of its frame: the next frame the
@@ -85,6 +87,11 @@ EngineDebugDraw(engine_t *engine);
  * False if it failed: the map is then empty or incomplete and the level cannot be saved. */
 global_f b32
 EngineLoadLevel(engine_t *engine, char *path);
+
+/** Engine thread: finds the project's assets again (ASSETS_ROOT) into engine->assets. Asked by whoever shows them
+ * (the editor: at start and with Refresh). */
+global_f b32
+EngineScanAssets(engine_t *engine);
 
 /** Engine thread, while it owns the mailbox: the live actors and camera -> engine->level's file. Refused if the level
  * did not load cleanly (LiveLevelSave). Clears b_unsaved_changes when it saves. */

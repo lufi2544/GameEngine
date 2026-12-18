@@ -7,6 +7,7 @@
 #include "command_line.cpp"
 #include "serializer.cpp"
 #include "serializer_disk.cpp"
+#include "assets.cpp"
 #include "input.cpp"
 #include "platform.cpp"
 

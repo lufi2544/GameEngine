@@ -109,6 +109,39 @@ TEST_CASE("the component table matches enum_game_components")
 	CHECK(ComponentFindTypeByName((char*)"None", 4) == nullptr);
 }
 
+TEST_CASE("every asset property names a string_t* member of its component, with a real asset type")
+{
+	REQUIRE(ComponentAssetPropertyCount() > 0);
+	for(u32 idx = 0;
+		idx < ComponentAssetPropertyCount();
+		++idx)
+	{
+		component_asset_property_desc_t *desc = ComponentAssetProperty(idx);
+		CAPTURE(std::string(desc->member_name));
+		component_type_desc_t *component = ComponentFindType(desc->component_type);
+		REQUIRE(component != nullptr);
+		CHECK(desc->asset_type > (u32)AssetType_None);
+		CHECK(desc->asset_type < (u32)AssetType_Num);
+
+		type_definition *type = (type_definition*)all_type_definitions[component->meta_type];
+		REQUIRE(type != nullptr);
+		b32 b_found = false;
+		for(u32 member_idx = 0;
+			member_idx < type->member_count;
+			++member_idx)
+		{
+			member_definition *member = (member_definition*)&type->members[member_idx];
+			if(std::string(member->name) == desc->member_name)
+			{
+				b_found = (member->meta_type == MetaType_string_t) && ((member->flags & MemberFlag_IsPointer) != 0);
+			}
+		}
+		CHECK(b_found);
+		CHECK_EQ(ComponentAssetPropertyType(desc->component_type, desc->member_name), desc->asset_type);
+	}
+	CHECK_EQ(ComponentAssetPropertyType(ComponentType_Sprite, (char*)"height"), (u32)AssetType_None);
+}
+
 TEST_CASE("the test alley loads with its camera, actors, transforms and meshes")
 {
 	level_desc_t *level = TestsLevel(0);

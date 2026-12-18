@@ -161,6 +161,13 @@ EditorStateInit(editor_t *editor, level_desc_t *snapshot)
 	editor->b_playing = false;
 	editor->snapshot = snapshot;
 	editor->selected = 0;
+	editor->selected_asset = 0;
+	for(u32 idx = 0;
+		idx < AssetType_Num;
+		++idx)
+	{
+		editor->asset_category_open[idx] = false;
+	}
 	editor->hot_axis = GizmoAxis_None;
 	editor->pending_click_frame = 0;
 	editor->drag_axis = GizmoAxis_None;
@@ -292,13 +299,69 @@ EditorNumberedKey(char *dest, u32 capacity, char *prefix, u32 number)
 	dest[length] = 0;
 }
 
+/** Appends text to dest[length..capacity - 1]. Returns the new length. */
+internal_f u32
+EditorAppend(char *dest, u32 length, u32 capacity, char *text)
+{
+	for(char *at = text;
+		*at && (length + 1 < capacity);
+		++at)
+	{
+		dest[length++] = *at;
+	}
+	return length;
+}
+
+/** Where the editable properties come from and what they can take: the component type (its asset properties,
+ * ComponentAssetPropertyType) and the asset selected in the Assets panel. */
+struct editor_property_context_t
+{
+	string_table_t *strings;  // 0: strings are not shown
+	u32 component_type;       // ComponentType_None: no asset properties
+	string_t *selected_asset; // 0 = none
+	asset_registry_t *assets; // 0 = none
+};
+
+/** The "<" button next to an asset property: assigns the asset selected in the Assets panel, if it is of the type
+ * the property takes (dimmed and inert otherwise). Returns true if it assigned. */
+internal_f b32
+EditorDrawUseAssetButton(ui_state_t *ui, char *member_name, u32 asset_type, editor_property_context_t *context,
+                         string_t **slot)
+{
+	asset_t *selected = 0;
+	if(context->assets)
+	{
+		selected = AssetRegistryFind(context->assets, context->selected_asset);
+	}
+	b32 b_usable = selected && (selected->type == asset_type);
+
+	char key[64];
+	u32 length = EditorAppend(key, 0, sizeof(key), "<###use_");
+	length = EditorAppend(key, length, sizeof(key), member_name);
+	key[length] = 0;
+	ui_signal_t signal = UIButton(ui, key);
+	if(!b_usable)
+	{
+		signal.box->text_color = ui->theme.text_weak;
+		return false;
+	}
+	if(signal.b_clicked && (*slot != selected->path))
+	{
+		*slot = selected->path;
+		return true;
+	}
+	return false;
+}
+
 /** Edits the reflected properties of a struct in place: f32 with UIDragNumber (drag or type), string_t* with
  * UITextField (typed; the accepted text goes through the string table, empty is refused: every string property
- * today is a file), nested structs recursively. Returns true if something changed this frame. strings = 0: strings
- * are not shown. */
+ * today is a file) and, if the property is an asset, a "<" button that assigns the selected asset; nested structs
+ * recursively. Returns true if something changed this frame. */
 internal_f b32
-EditorDrawEditableProperties(ui_state_t *ui, u32 meta_type, void *data, font_t *mono_font, string_table_t *strings)
+EditorDrawEditableProperties(ui_state_t *ui, u32 meta_type, void *data, font_t *mono_font,
+                             editor_property_context_t *context)
 {
+	string_table_t *strings = context->strings;
 	type_definition *type = SerializerFindType(meta_type);
 	if(!type || !(type->flags & TypeFlag_IsStruct))
 	{
@@ -318,7 +381,20 @@ EditorDrawEditableProperties(ui_state_t *ui, u32 meta_type, void *data, font_t *
 			{
 				string_t **slot = (string_t**)value;
 				char *text = (*slot && (*slot)->buffer.data) ? (*slot)->to_cstr() : "";
+				u32 asset_type = ComponentAssetPropertyType(context->component_type, member->name);
+				if(asset_type != AssetType_None)
+				{
+					UIRowBegin(ui, "");
+				}
 				ui_signal_t signal = UITextField(ui, member->name, text, cstr_size(text));
+				if(asset_type != AssetType_None)
+				{
+					if(EditorDrawUseAssetButton(ui, member->name, asset_type, context, slot))
+					{
+						b_changed = true;
+					}
+					UIRowEnd(ui);
+				}
 				if(signal.b_committed)
 				{
 					u32 typed_length = 0;
@@ -358,7 +434,7 @@ EditorDrawEditableProperties(ui_state_t *ui, u32 meta_type, void *data, font_t *
 			{
 				UIColumnBegin(ui, member->name);
 				EditorDrawText(ui, member->name, cstr_size(member->name));
-				if(EditorDrawEditableProperties(ui, member->meta_type, value, mono_font, strings))
+				if(EditorDrawEditableProperties(ui, member->meta_type, value, mono_font, context))
 				{
 					b_changed = true;
 				}
@@ -366,6 +442,72 @@ EditorDrawEditableProperties(ui_state_t *ui, u32 meta_type, void *data, font_t *
 			}
 		}
 	}
+	return b_changed;
+}
+
+enum enum_editor_vector_kind
+{
+	EditorVector_Position,
+	EditorVector_Rotation, // radians in the actor, degrees in the inspector
+	EditorVector_Scale,    // never below EDITOR_SCALE_MIN
+};
+
+/** One vec3 of the transform: a column with x, y, z (keys "<name>" / "x"...). Returns true if it changed. */
+internal_f b32
+EditorDrawTransformVector(ui_state_t *ui, char *name, vec3_t *vector, u32 kind, font_t *mono_font)
+{
+	b32 b_changed = false;
+	UIColumnBegin(ui, name);
+	EditorDrawText(ui, name, cstr_size(name));
+	UIPushFont(ui, mono_font);
+
+	char *axis_names[3] = { "x", "y", "z" };
+	f32 *values[3] = { &vector->x, &vector->y, &vector->z };
+	for(u32 idx = 0;
+		idx < 3;
+		++idx)
+	{
+		if(kind == EditorVector_Rotation)
+		{
+			// Shown and edited in degrees. Written back only if the degrees changed: opening the inspector never
+			// changes the saved radians (degrees -> radians is not an exact round trip).
+			f32 degrees = *values[idx] * EDITOR_DEGREES_PER_RADIAN;
+			f32 before = degrees;
+			UIDragNumber(ui, axis_names[idx], &degrees, EDITOR_DEGREES_PER_PIXEL, EDITOR_ROTATION_SNAP);
+			if(degrees != before)
+			{
+				*values[idx] = degrees / EDITOR_DEGREES_PER_RADIAN;
+				b_changed = true;
+			}
+		}
+		else
+		{
+			f32 before = *values[idx];
+			UIDragNumber(ui, axis_names[idx], values[idx], EDITOR_UI_VALUE_PER_PIXEL, EDITOR_SNAP);
+			if((kind == EditorVector_Scale) && (*values[idx] < EDITOR_SCALE_MIN))
+			{
+				*values[idx] = EDITOR_SCALE_MIN;
+			}
+			if(*values[idx] != before)
+			{
+				b_changed = true;
+			}
+		}
+	}
+
+	UIPopFont(ui);
+	UIColumnEnd(ui);
+	return b_changed;
+}
+
+/** The transform: position (world units), rotation (degrees), scale (with a minimum). Returns true if it changed. */
+internal_f b32
+EditorDrawTransform(ui_state_t *ui, transform_t *transform, font_t *mono_font)
+{
+	b32 b_changed = false;
+	b_changed |= EditorDrawTransformVector(ui, "position", &transform->position, EditorVector_Position, mono_font);
+	b_changed |= EditorDrawTransformVector(ui, "rotation", &transform->rotation, EditorVector_Rotation, mono_font);
+	b_changed |= EditorDrawTransformVector(ui, "scale", &transform->scale, EditorVector_Scale, mono_font);
 	return b_changed;
 }
 
@@ -477,6 +619,89 @@ EditorBuildActorList(editor_t *editor, editor_frame_t *frame, ui_state_t *ui)
 	return contents->parent;
 }
 
+/** The Assets panel, below the Actors one (top = where that one ended last frame): one foldable header per asset type
+ * ("> Meshes (12)"), its assets by file name; a click selects one. Refresh scans again. Without scrolling yet: what
+ * does not fit is clipped. Returns the panel box. */
+internal_f ui_box_t*
+EditorBuildAssetsPanel(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, f32 top)
+{
+	ui_rect_t rect = { EDITOR_UI_MARGIN, top, EDITOR_UI_MARGIN + EDITOR_UI_LIST_WIDTH, top };
+	ui_box_t *contents = UIPanelBegin(ui, "Assets", rect);
+
+	if(UIButton(ui, "Refresh").b_clicked)
+	{
+		frame->b_refresh_assets = true;
+	}
+	UISeparator(ui);
+
+	asset_registry_t *assets = frame->assets;
+	u32 first = 0;
+	for(u32 type = AssetType_None + 1;
+		type < AssetType_Num;
+		++type)
+	{
+		// The assets are sorted by type: this type's are [first, end).
+		u32 end = first;
+		while((end < assets->count) && (assets->assets[end].type == type))
+		{
+			++end;
+		}
+
+		asset_type_desc_t *desc = AssetTypeDesc(type);
+		b32 b_open = editor->asset_category_open[type];
+		char header[64];
+		u32 length = EditorAppend(header, 0, sizeof(header), b_open ? "v " : "> ");
+		length = EditorAppend(header, length, sizeof(header), desc->name);
+		length = EditorAppend(header, length, sizeof(header), " (");
+		length += TextWriteU32(header + length, sizeof(header) - length - 1, end - first);
+		length = EditorAppend(header, length, sizeof(header), ")");
+		char key[32];
+		EditorNumberedKey(key, sizeof(key), "asset_category_", type);
+		u32 flags = UIBoxFlag_Clickable | UIBoxFlag_DrawBackground | UIBoxFlag_DrawText | UIBoxFlag_DrawHotEffects;
+		ui_box_t *header_box = UIBuildBox(ui, flags, key);
+		header_box->pref_size[UIAxis_X] = UIParentPct(1.0f, 0.0f);
+		header_box->background_color = ui->theme.title_background;
+		UIBoxSetText(ui, header_box, header, length);
+		if(UISignalFromBox(ui, header_box).b_clicked)
+		{
+			editor->asset_category_open[type] = !b_open;
+		}
+
+		if(b_open)
+		{
+			for(u32 idx = first;
+				idx < end;
+				++idx)
+			{
+				asset_t *asset = &assets->assets[idx];
+				// Keyed by the path: the same row after a Refresh, whatever its index.
+				char row_key[PLATFORM_MAX_PATH + 16];
+				u32 key_length = EditorAppend(row_key, 0, sizeof(row_key), "###asset_");
+				key_length = EditorAppend(row_key, key_length, sizeof(row_key), asset->path->to_cstr());
+				row_key[key_length] = 0;
+				ui_box_t *row = UIBuildBox(ui, flags, row_key);
+				row->pref_size[UIAxis_X] = UIParentPct(1.0f, 0.0f);
+				char label[PLATFORM_MAX_PATH];
+				u32 label_length = EditorAppend(label, 0, sizeof(label), "  ");
+				label_length = EditorAppend(label, label_length, sizeof(label), asset->name);
+				UIBoxSetText(ui, row, label, label_length);
+
+				b32 b_selected = (asset->path == editor->selected_asset);
+				row->background_color = b_selected ? ui->theme.title_background : ui->theme.panel_background;
+				row->text_color = b_selected ? ui->theme.accent : ui->theme.text;
+				if(UISignalFromBox(ui, row).b_clicked)
+				{
+					frame->asset_clicked = asset->path;
+				}
+			}
+		}
+		first = end;
+	}
+
+	UIPanelEnd(ui);
+	return contents->parent;
+}
+
 /** Builds this frame's editor panel. The UI owns input over its panel, so the world cannot also consume that mouse.
  * Only decides: what was clicked goes into the frame and EditorUpdate applies it. */
 global_f void
@@ -488,6 +713,8 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 	frame->list_clicked = 0;
 	frame->b_duplicate_clicked = false;
 	frame->b_delete_clicked = false;
+	frame->asset_clicked = 0;
+	frame->b_refresh_assets = false;
 	if(!editor->b_ui_ready || !draw || !font || !mono_font || (frame->window_width == 0) ||
 		(frame->window_height == 0))
 	{
@@ -582,7 +809,7 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 			UISeparator(ui);
 			UILabel(ui, "Transform");
 			transform_t edited_transform = editor->selected->transform;
-			if(EditorDrawEditableProperties(ui, MetaType_transform_t, &edited_transform, mono_font, 0))
+			if(EditorDrawTransform(ui, &edited_transform, mono_font))
 			{
 				ActorSetTransform(editor->selected, &edited_transform);
 				editor->b_dirty = true;
@@ -610,8 +837,13 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 				if(component_type->on_changed)
 				{
 					// Edited in place; on_changed makes it show (the renderer's copy). Saved as it is (LevelCapture).
+					editor_property_context_t context = {};
+					context.strings = frame->strings;
+					context.component_type = component_type->type;
+					context.selected_asset = editor->selected_asset;
+					context.assets = frame->assets;
 					if(EditorDrawEditableProperties(ui, component_type->meta_type, component->component, mono_font,
-					                                frame->strings))
+					                                &context))
 					{
 						component_type->on_changed(editor->selected, component->component);
 						editor->b_dirty = true;
@@ -639,9 +871,20 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 	UIPanelEnd(ui);
 
 	ui_box_t *list_panel = 0;
+	ui_box_t *assets_panel = 0;
 	if(!editor->b_playing)
 	{
 		list_panel = EditorBuildActorList(editor, frame, ui);
+		if(frame->assets)
+		{
+			// Below the Actors panel as it was laid out last frame (its height changes with the actors).
+			f32 top = list_panel->rect.y1 + EDITOR_UI_MARGIN;
+			if(list_panel->rect.y1 <= list_panel->rect.y0)
+			{
+				top = EDITOR_UI_MARGIN; // first frame: no layout yet
+			}
+			assets_panel = EditorBuildAssetsPanel(editor, frame, ui, top);
+		}
 	}
 
 	UIPopTextPadding(ui);
@@ -650,8 +893,17 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 
 	// UIWantsMouse uses the previous layout for hit testing. The panels are stationary, so include their new rects
 	// too; on the first frame this prevents a click through a panel while its first layout is being built.
-	b32 b_over_current_panel = UIRectContains(panel->rect, input.mouse_x, input.mouse_y) ||
-		(list_panel && UIRectContains(list_panel->rect, input.mouse_x, input.mouse_y));
+	ui_box_t *panels[3] = { panel, list_panel, assets_panel };
+	b32 b_over_current_panel = false;
+	for(u32 idx = 0;
+		idx < ArrayCount(panels);
+		++idx)
+	{
+		if(panels[idx] && UIRectContains(panels[idx]->rect, input.mouse_x, input.mouse_y))
+		{
+			b_over_current_panel = true;
+		}
+	}
 	frame->b_ui_wants_mouse = UIWantsMouse(ui) || b_over_current_panel;
 	frame->b_ui_wants_keyboard = UIWantsKeyboard(ui);
 }
@@ -787,6 +1039,11 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 
 	EditorUpdateCamera(frame);
 
+	if(frame->asset_clicked)
+	{
+		editor->selected_asset = frame->asset_clicked;
+	}
+
 	// The Actors panel and its keys. Not in the middle of a gizmo drag (the dragged actor must stay the selected one).
 	if(frame->list_clicked)
 	{
@@ -815,6 +1072,12 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 		frame->b_pick_request = true;
 		frame->pick_x = mouse_x;
 		frame->pick_y = mouse_y;
+	}
+
+	// Over the UI no pick is asked, so no answer would ever turn the lit arrow off: off now.
+	if(frame->b_ui_wants_mouse)
+	{
+		editor->hot_axis = GizmoAxis_None;
 	}
 
 	if(frame->b_pick_answer)
@@ -901,6 +1164,8 @@ global_f EDITOR_INIT(EditorInit)
 		UIAtlasUpload(&g_editor_ui.atlas);
 		g_editor.b_ui_ready = UIInit(&g_editor.ui, ui_memory);
 	}
+
+	EngineScanAssets(engine);
 }
 
 global_f EDITOR_RUN_FRAME(EditorRunFrame)
@@ -916,6 +1181,7 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 	frame.debug_draw = EngineDebugDraw(engine);
 	frame.dt = dt;
 	frame.strings = &engine->shared_data.string_table;
+	frame.assets = &engine->assets;
 
 	EditorBuildUI(editor, &frame, EngineUIDraw(engine), &g_editor_ui.fonts[EditorFont_UI],
 	              &g_editor_ui.fonts[EditorFont_Mono]);
@@ -928,6 +1194,10 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 	if(frame.b_save_request && EngineSaveLevel(engine))
 	{
 		editor->b_dirty = false;
+	}
+	if(frame.b_refresh_assets)
+	{
+		EngineScanAssets(engine);
 	}
 	engine->b_unsaved_changes = editor->b_dirty;
 	engine->b_keyboard_captured = frame.b_ui_wants_keyboard;

@@ -263,6 +263,107 @@ PlatformCreateDirectory(const char *path)
 	return GetLastError() == ERROR_ALREADY_EXISTS;
 }
 
+/** "." and ".." are not entries: they are the directory itself and its parent. */
+internal_f b32
+PlatformIsDirectoryEntry(WIN32_FIND_DATAA *find)
+{
+	char *name = find->cFileName;
+	b32 b_dot = (name[0] == '.') && (name[1] == 0);
+	b32 b_dot_dot = (name[0] == '.') && (name[1] == '.') && (name[2] == 0);
+	return !b_dot && !b_dot_dot;
+}
+
+/** Calls FindFirstFile on "<path>/*". INVALID_HANDLE_VALUE if the path does not fit or does not exist. */
+internal_f HANDLE
+PlatformFindFirst(char *path, WIN32_FIND_DATAA *find)
+{
+	char pattern[PLATFORM_MAX_PATH];
+	u32 length = cstr_size(path);
+	if(length + 3 > PLATFORM_MAX_PATH)
+	{
+		return INVALID_HANDLE_VALUE;
+	}
+	bytes_copy(pattern, path, length);
+	pattern[length + 0] = '/';
+	pattern[length + 1] = '*';
+	pattern[length + 2] = 0;
+	return FindFirstFileA(pattern, find);
+}
+
+global_f b32
+PlatformListDirectory(arena_t *arena, char *path, platform_directory_list_t *out)
+{
+	*out = {};
+
+	// Two passes: count first, so the entries are one array; then the names after it.
+	WIN32_FIND_DATAA find = {};
+	HANDLE handle = PlatformFindFirst(path, &find);
+	if(handle == INVALID_HANDLE_VALUE)
+	{
+		MAYORANA_LOG("PlatformListDirectory: cannot open the directory %s", path);
+		return false;
+	}
+	u32 count = 0;
+	do
+	{
+		if(PlatformIsDirectoryEntry(&find))
+		{
+			++count;
+		}
+	}
+	while(FindNextFileA(handle, &find));
+	FindClose(handle);
+
+	u64 used_before = arena->used;
+	u64 entries_size = (u64)count * sizeof(platform_directory_entry_t);
+	if(arena->used + entries_size > arena->size)
+	{
+		MAYORANA_LOG("PlatformListDirectory: not enough memory for %u entries of %s", count, path);
+		return false;
+	}
+	platform_directory_entry_t *entries = (platform_directory_entry_t*)push_size(arena, entries_size);
+
+	handle = PlatformFindFirst(path, &find);
+	if(handle == INVALID_HANDLE_VALUE)
+	{
+		arena->used = used_before;
+		return false;
+	}
+	u32 filled = 0;
+	b32 b_ok = true;
+	do
+	{
+		if(!PlatformIsDirectoryEntry(&find) || (filled >= count)) // a file created between the passes is left out
+		{
+			continue;
+		}
+		u32 name_size = cstr_size(find.cFileName) + 1;
+		if(arena->used + name_size > arena->size)
+		{
+			b_ok = false;
+			break;
+		}
+		char *name = (char*)push_size(arena, name_size);
+		bytes_copy(name, find.cFileName, name_size);
+		entries[filled].name = name;
+		entries[filled].b_directory = (find.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+		++filled;
+	}
+	while(FindNextFileA(handle, &find));
+	FindClose(handle);
+
+	if(!b_ok)
+	{
+		MAYORANA_LOG("PlatformListDirectory: not enough memory for the names of %s", path);
+		arena->used = used_before;
+		return false;
+	}
+
+	out->entries = entries;
+	out->count = filled;
+	return true;
+}
+
 /////////////////////
 //// FONTS (GDI)
 

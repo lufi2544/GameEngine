@@ -49,6 +49,7 @@ struct tests_editor_fixture_t
 	u32 answer_frame;
 
 	tests_editor_ui_t *editor_ui; // 0: no UI, as before the Inspector
+	asset_registry_t *assets;
 	string_table_t *strings;      // frame.strings (0: strings in the Inspector are not editable)
 
 	tests_editor_fixture_t()
@@ -69,6 +70,7 @@ struct tests_editor_fixture_t
 		answer_frame = 0;
 		editor_ui = 0;
 		strings = 0;
+		assets = 0;
 
 		InputReleaseAll();
 		InputBeginFrame();
@@ -89,6 +91,22 @@ struct tests_editor_fixture_t
 		actor_t *actor = ActorManagerCreateActor(&actors, &transform, 1);
 		REQUIRE(actor != nullptr);
 		return actor;
+	}
+
+	// A registry without disk: these paths (interned), in this order (sorted by type, as a scan leaves them).
+	asset_registry_t *TestsAssets(std::vector<std::pair<u32, std::string>> list)
+	{
+		static asset_registry_t registry;
+		AssetRegistryInit(&registry);
+		for(auto &item : list)
+		{
+			asset_t *asset = &registry.assets[registry.count++];
+			asset->type = item.first;
+			asset->path = StringTableRequestString(TestsLevelStrings(), (char*)item.second.c_str());
+			char *text = asset->path->to_cstr();
+			asset->name = text + item.second.rfind('/') + 1;
+		}
+		return &registry;
 	}
 
 	// The renderer answers: under the pixel requested in frame `asked_in` there was `id`.
@@ -122,6 +140,7 @@ struct tests_editor_fixture_t
 		frame.debug_draw = &debug_draw;
 		frame.dt = 1.0f / 120.0f;
 		frame.strings = strings;
+		frame.assets = assets;
 		if(editor_ui)
 		{
 			editor_ui->Build(&editor, &frame);
@@ -161,6 +180,25 @@ struct tests_editor_fixture_t
 		Update();
 		BeginFrame();
 		SetKeyState(key, false);
+		Update();
+	}
+
+	// Click on a field (no drag: typing), type `text` and press Enter.
+	void TypeInto(ui_box_t *field, const char *text)
+	{
+		REQUIRE(field != nullptr);
+		Click((s32)(field->rect.x0 + 20), (s32)(field->rect.y0 + 5));
+		BeginFrame();
+		for(const char *at = text;
+			*at;
+			++at)
+		{
+			InputAddTextChar((u8)*at);
+		}
+		SetKeyState(InputKey_Enter, true);
+		Update();
+		BeginFrame();
+		SetKeyState(InputKey_Enter, false);
 		Update();
 	}
 };
@@ -856,6 +894,113 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "a sprite's height and texture are edi
 	g_engine_reserver = previous_reserver;
 }
 
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "rotation is shown and typed in degrees; just showing it never changes the saved radians")
+{
+	transform_t transform = first->transform;
+	transform.rotation = { 0.1234567f, 1.5707964f, 0.0f }; // y = pi / 2
+	ActorSetTransform(first, &transform);
+	u32 x_bits_before;
+	memcpy(&x_bits_before, &first->transform.rotation.x, sizeof(u32));
+
+	SelectFirst();
+	tests_editor_ui_t ui(&editor);
+	editor_ui = &ui;
+	Step();
+	Step();
+	ui_box_t *rotation_y = TestsEditorTransformField(&editor.ui, first, "rotation", "y");
+	REQUIRE(rotation_y);
+	CHECK(std::string(rotation_y->text, rotation_y->text_length) == "90");
+
+	u32 x_bits_after;
+	memcpy(&x_bits_after, &first->transform.rotation.x, sizeof(u32));
+	CHECK_EQ(x_bits_after, x_bits_before);
+	CHECK_FALSE(editor.b_dirty);
+
+	TypeInto(rotation_y, "45");
+	CHECK(first->transform.rotation.y == doctest::Approx(0.7853982f));
+	CHECK(editor.b_dirty);
+	memcpy(&x_bits_after, &first->transform.rotation.x, sizeof(u32));
+	CHECK_EQ(x_bits_after, x_bits_before);
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "rotation drag with Ctrl snaps to EDITOR_ROTATION_SNAP degrees")
+{
+	SelectFirst();
+	tests_editor_ui_t ui(&editor);
+	editor_ui = &ui;
+	Step();
+	ui_box_t *rotation_z = TestsEditorTransformField(&editor.ui, first, "rotation", "z");
+	REQUIRE(rotation_z);
+	s32 x = (s32)(rotation_z->rect.x0 + 20);
+	s32 y = (s32)(rotation_z->rect.y0 + 5);
+
+	BeginFrame();
+	SetMousePosition(x, y);
+	SetMouseButtonState(MouseButton_Left, true);
+	Update();
+	BeginFrame();
+	SetKeyState(InputKey_Ctrl, true);
+	SetMousePosition(x + 50, y); // 25 degrees -> 30 with the snap
+	Update();
+	BeginFrame();
+	SetMouseButtonState(MouseButton_Left, false); // released with Ctrl still held: the snapped value stays
+	Update();
+	BeginFrame();
+	SetKeyState(InputKey_Ctrl, false);
+	Update();
+	CHECK(first->transform.rotation.z * EDITOR_DEGREES_PER_RADIAN == doctest::Approx(30.0f));
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "scale never goes below EDITOR_SCALE_MIN, typed or dragged")
+{
+	SelectFirst();
+	tests_editor_ui_t ui(&editor);
+	editor_ui = &ui;
+	Step();
+	TypeInto(TestsEditorTransformField(&editor.ui, first, "scale", "x"), "-3");
+	CHECK_EQ(first->transform.scale.x, EDITOR_SCALE_MIN);
+	TypeInto(TestsEditorTransformField(&editor.ui, first, "scale", "y"), "0");
+	CHECK_EQ(first->transform.scale.y, EDITOR_SCALE_MIN);
+
+	ui_box_t *scale_z = TestsEditorTransformField(&editor.ui, first, "scale", "z");
+	REQUIRE(scale_z);
+	s32 x = (s32)(scale_z->rect.x0 + 20);
+	s32 y = (s32)(scale_z->rect.y0 + 5);
+	BeginFrame();
+	SetMousePosition(x, y);
+	SetMouseButtonState(MouseButton_Left, true);
+	Update();
+	BeginFrame();
+	SetMousePosition(x - 500, y); // -5 from 1
+	Update();
+	BeginFrame();
+	SetMouseButtonState(MouseButton_Left, false);
+	Update();
+	CHECK_EQ(first->transform.scale.z, EDITOR_SCALE_MIN);
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "the lit gizmo arrow goes off when the mouse moves onto the UI")
+{
+	SelectFirst();
+	tests_editor_ui_t ui(&editor);
+	editor_ui = &ui;
+	BeginFrame();
+	SetMousePosition(640, 400);
+	Update();
+	Answer(EDITOR_PICK_ID_GIZMO_X, frame_number);
+	Step();
+	REQUIRE_EQ(editor.hot_axis, (u32)GizmoAxis_X);
+
+	ui_box_t *panel_field = TestsEditorTransformField(&editor.ui, first, "position", "x");
+	REQUIRE(panel_field);
+	b_answer = false; // over the UI no pick is asked: no new answer comes
+	BeginFrame();
+	SetMousePosition((s32)panel_field->rect.x0 + 5, (s32)panel_field->rect.y0 + 5);
+	Update();
+	CHECK(frame.b_ui_wants_mouse);
+	CHECK_EQ(editor.hot_axis, (u32)GizmoAxis_None);
+}
+
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "a component without on_changed (Mesh) is shown read only")
 {
 	transform_t transform = TransformIdentity();
@@ -1078,6 +1223,131 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "an actor's name is typed in the inspe
 	SetKeyState(InputKey_Enter, false);
 	Update();
 	CHECK(first->name == nullptr);
+}
+
+/////////////
+/// Assets panel
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "the Assets panel: folded categories with their count; open one, click an asset, Refresh")
+{
+	tests_editor_ui_t ui(&editor);
+	editor_ui = &ui;
+	assets = TestsAssets({ { AssetType_Mesh, "../data/crate.obj" },
+	                       { AssetType_Texture, "../data/a.png" },
+	                       { AssetType_Texture, "../data/sprites/b.png" } });
+	Step();
+	Step(); // the panel goes below the Actors one once that has a layout
+	ui_box_t *meshes = TestsEditorFindUIBox(&editor.ui, "> Meshes (1)", true);
+	ui_box_t *textures = TestsEditorFindUIBox(&editor.ui, "> Textures (2)", true);
+	REQUIRE(meshes);
+	REQUIRE(textures);
+	REQUIRE(TestsEditorFindUIBox(&editor.ui, "> Levels (0)", true));
+	ui_box_t *actors_panel_row = TestsEditorListRow(&editor.ui, third);
+	REQUIRE(actors_panel_row);
+	CHECK(meshes->rect.y0 > actors_panel_row->rect.y1);
+	CHECK(TestsEditorFindUIBox(&editor.ui, "  b.png", true) == nullptr);
+
+	Click((s32)textures->rect.x0 + 10, (s32)textures->rect.y0 + 5);
+	CHECK_FALSE(frame.b_pick_request); // the UI's click
+	Step();
+	REQUIRE(TestsEditorFindUIBox(&editor.ui, "v Textures (2)", true));
+	ui_box_t *b_row = TestsEditorFindUIBox(&editor.ui, "  b.png", true);
+	REQUIRE(b_row);
+	CHECK(TestsEditorFindUIBox(&editor.ui, "  crate.obj", true) == nullptr); // Meshes still folded
+
+	Click((s32)b_row->rect.x0 + 10, (s32)b_row->rect.y0 + 5);
+	REQUIRE(editor.selected_asset != nullptr);
+	CHECK(std::string(editor.selected_asset->to_cstr()) == "../data/sprites/b.png");
+	CHECK(editor.selected == nullptr); // selecting an asset is not selecting an actor
+
+	ui_box_t *refresh = TestsEditorFindUIBox(&editor.ui, "Refresh", true);
+	REQUIRE(refresh);
+	BeginFrame();
+	SetMousePosition((s32)refresh->rect.x0 + 5, (s32)refresh->rect.y0 + 5);
+	SetMouseButtonState(MouseButton_Left, true);
+	Update();
+	BeginFrame();
+	SetMouseButtonState(MouseButton_Left, false);
+	Update();
+	CHECK(frame.b_refresh_assets);
+	Step();
+	CHECK_FALSE(frame.b_refresh_assets);
+	CHECK(std::string(editor.selected_asset->to_cstr()) == "../data/sprites/b.png"); // kept
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "the < button of an asset property assigns the selected asset, only if it is of its type")
+{
+	tests_mailbox_fixture_t mailbox_fixture; // own mailbox: the change sends a renderer command
+	reserver_t *previous_reserver = g_engine_reserver;
+	reserver_t reserver = {};
+	reserver.id = -1;
+	g_engine_reserver = &reserver;
+	strings = TestsLevelStrings();
+	assets = TestsAssets({ { AssetType_Mesh, "../data/tests_use.obj" },
+	                       { AssetType_Texture, "../data/tests_use.png" } });
+
+	transform_t transform = TransformIdentity();
+	actor_t *actor = ActorManagerCreateActor(&actors, &transform, 2);
+	REQUIRE(actor != nullptr);
+	sprite_component_t sprite = SpriteComponent();
+	sprite.texture_name = StringTableRequestString(strings, (char*)"../data/tests_old.png");
+	ActorAttachComponent(actor, &sprite, sizeof(sprite), ComponentType_Sprite, TestsEditorNoAttach);
+	sprite_component_t *attached = (sprite_component_t*)actor->components[0].component;
+	string_t *old_texture = attached->texture_name;
+
+	tests_editor_ui_t ui(&editor);
+	editor_ui = &ui;
+	PressKey(InputKey_Tab);
+	PressKey(InputKey_Tab);
+	PressKey(InputKey_Tab);
+	PressKey(InputKey_Tab);
+	REQUIRE(editor.selected == actor);
+	Step();
+
+	u64 root_key = UIKeyFromString(0, "###ui_root");
+	u64 inspector_key = UIKeyFromString(root_key, "Inspector");
+	std::string actor_key_text = "###actor_" + std::to_string(actor->id);
+	u64 actor_key = UIKeyFromString(inspector_key, (char*)actor_key_text.c_str());
+	u64 component_key = UIKeyFromString(actor_key, "###component_0");
+	ui_box_t *use = TestsEditorFindUIKey(&editor.ui, UIKeyFromString(component_key, "use_texture_name"));
+	REQUIRE(use);
+	REQUIRE(TestsEditorFindUIKey(&editor.ui, UIKeyFromString(component_key, "texture_name")));
+	CHECK(TestsEditorFindUIKey(&editor.ui, UIKeyFromString(component_key, "use_height")) == nullptr); // not an asset
+	s32 use_x = (s32)((use->rect.x0 + use->rect.x1) * 0.5f);
+	s32 use_y = (s32)((use->rect.y0 + use->rect.y1) * 0.5f);
+
+	// Nothing selected, then a mesh: dimmed, the click does nothing.
+	Click(use_x, use_y);
+	CHECK(attached->texture_name == old_texture);
+	editor.selected_asset = assets->assets[0].path; // the mesh
+	Click(use_x, use_y);
+	CHECK(attached->texture_name == old_texture);
+	CHECK_FALSE(editor.b_dirty);
+
+	// A texture: assigned (the same interned pointer), on_changed sent it to the renderer, unsaved changes.
+	editor.selected_asset = assets->assets[1].path;
+	REQUIRE(RenderMailBoxAsignReserver(&reserver));
+	Click(use_x, use_y);
+	u32 commands = g_render_mailbox->command_current[reserver.id];
+	RenderMailBoxReturnReserver(&reserver);
+	CHECK(attached->texture_name == assets->assets[1].path);
+	CHECK(editor.b_dirty);
+	CHECK(commands > 0);
+
+	g_engine_reserver = previous_reserver;
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "no Assets panel while playing")
+{
+	tests_editor_ui_t ui(&editor);
+	editor_ui = &ui;
+	assets = TestsAssets({ { AssetType_Mesh, "../data/crate.obj" } });
+	Step();
+	REQUIRE(TestsEditorFindUIBox(&editor.ui, "> Meshes (1)", true));
+	PressKey(InputKey_P);
+	Step();
+	CHECK(TestsEditorFindUIBox(&editor.ui, "> Meshes (1)", true) == nullptr);
+	PressKey(InputKey_P);
 }
 
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "the UI Play and Stop buttons use the level snapshot")

@@ -183,6 +183,53 @@ TEST_CASE("PlatformReadFile: an empty file is valid")
 	DeleteFileA(TESTS_FILE_PATH);
 }
 
+#define TESTS_DIRECTORY_PATH "engine_tests_directory.tmp"
+
+TEST_CASE("PlatformListDirectory: files and directories, without . and .., not what is inside them")
+{
+	PlatformCreateDirectory(TESTS_DIRECTORY_PATH);
+	PlatformCreateDirectory(TESTS_DIRECTORY_PATH "/inner");
+	REQUIRE(PlatformWriteFile(TESTS_DIRECTORY_PATH "/a.png", (void*)"a", 1));
+	REQUIRE(PlatformWriteFile(TESTS_DIRECTORY_PATH "/b.obj", (void*)"b", 1));
+	REQUIRE(PlatformWriteFile(TESTS_DIRECTORY_PATH "/inner/c.level", (void*)"c", 1));
+
+	arena_t *arena = TestsFileArena();
+	platform_directory_list_t list = {};
+	REQUIRE(PlatformListDirectory(arena, TESTS_DIRECTORY_PATH, &list));
+	std::map<std::string, bool> found;
+	for(u32 idx = 0;
+		idx < list.count;
+		++idx)
+	{
+		found[list.entries[idx].name] = list.entries[idx].b_directory != 0;
+	}
+	CHECK_EQ(found.size(), 3u);
+	CHECK(found.count("a.png") == 1);
+	CHECK(found.count("b.obj") == 1);
+	CHECK(found.count("inner") == 1);
+	CHECK(found["inner"]);
+	CHECK_FALSE(found["a.png"]);
+
+	// Not enough memory: false and nothing pushed.
+	static u8 tiny_memory[sizeof(platform_directory_entry_t) * 3 + 4]; // the entries fit, the names do not
+	arena_t tiny = {};
+	tiny.data = tiny_memory;
+	tiny.size = sizeof(tiny_memory);
+	platform_directory_list_t tiny_list = {};
+	CHECK_FALSE(PlatformListDirectory(&tiny, TESTS_DIRECTORY_PATH, &tiny_list));
+	CHECK_EQ(tiny.used, 0u);
+	CHECK_EQ(tiny_list.count, 0u);
+
+	// Missing directory.
+	CHECK_FALSE(PlatformListDirectory(arena, "engine_tests_no_such_directory", &tiny_list));
+
+	DeleteFileA(TESTS_DIRECTORY_PATH "/inner/c.level");
+	DeleteFileA(TESTS_DIRECTORY_PATH "/a.png");
+	DeleteFileA(TESTS_DIRECTORY_PATH "/b.obj");
+	RemoveDirectoryA(TESTS_DIRECTORY_PATH "/inner");
+	RemoveDirectoryA(TESTS_DIRECTORY_PATH);
+}
+
 TEST_CASE("PlatformReadFile fails softly: missing file or not enough memory")
 {
 	arena_t *arena = TestsFileArena();

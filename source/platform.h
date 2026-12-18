@@ -52,6 +52,24 @@ PlatformFileExists(const char *path);
 global_f b32
 PlatformCreateDirectory(const char *path);
 
+struct platform_directory_entry_t
+{
+	char *name;       // just the name ("crate.png"), 0 terminated, in the arena
+	b32 b_directory;
+};
+
+struct platform_directory_list_t
+{
+	platform_directory_entry_t *entries; // in the arena, in the order the OS gives them (not sorted)
+	u32 count;
+};
+
+/** What a directory holds (files and directories, without "." and ".."), not what is inside its directories: the
+ * caller goes down if it wants to. Returns false, and pushes nothing, if the directory does not exist or does not
+ * fit in the arena. */
+global_f b32
+PlatformListDirectory(arena_t *arena, char *path, platform_directory_list_t *out);
+
 ///////
 /// Fonts: the operating system turns the letters of a font file (TTF/OTF) into small grey images. Only that: where
 /// they go and how text is drawn is common code (font.h). Windows: GDI. macOS (later): CoreText.

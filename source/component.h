@@ -49,6 +49,25 @@ ComponentCopySaved(component_type_desc_t *type, void *dest, void *src);
 global_f component_type_desc_t*
 ComponentFindTypeByName(char *name, u32 length);
 
+/** A string property of a component that names an asset (a path): which type of asset it takes. */
+struct component_asset_property_desc_t
+{
+	u32 component_type; // enum_game_components
+	char *member_name;  // the reflected member (string_t*)
+	u32 asset_type;     // enum_asset_type
+};
+
+/** The asset type a component's property takes (the editor assigns the selected asset to it), AssetType_None if the
+ * property is not an asset. */
+global_f u32
+ComponentAssetPropertyType(u32 component_type, char *member_name);
+
+global_f u32
+ComponentAssetPropertyCount();
+
+global_f component_asset_property_desc_t*
+ComponentAssetProperty(u32 idx);
+
 
 global_f component_memory_t 
 CreateComponent(arena_t *_arena, u8 _type, u32 _size)

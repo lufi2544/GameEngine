@@ -67,6 +67,10 @@ struct gizmo_axis_desc_t
 #define EDITOR_GIZMO_LENGTH           0.12f // fraction of the screen height: the gizmo looks the same at every zoom
 #define EDITOR_GIZMO_THICKNESS_PIXELS 4.0f
 #define EDITOR_SNAP                   0.5f  // world units, with Ctrl while dragging
+#define EDITOR_ROTATION_SNAP          15.0f // degrees, with Ctrl while dragging a rotation in the inspector
+#define EDITOR_DEGREES_PER_PIXEL      0.5f  // dragging a rotation in the inspector
+#define EDITOR_DEGREES_PER_RADIAN     57.29577951f
+#define EDITOR_SCALE_MIN              0.01f // 0 cannot be inverted, negative turns the faces inside out (culling)
 #define EDITOR_UI_PANEL_WIDTH         320.0f
 #define EDITOR_UI_LIST_WIDTH          240.0f // the Actors panel, on the left
 #define EDITOR_UI_MARGIN              8.0f
@@ -93,8 +97,11 @@ struct editor_frame_t
 	actor_t *list_clicked;   // the Actors panel: this row was clicked (select it)
 	b32 b_duplicate_clicked; // the Actors panel's Duplicate / Delete buttons (EditorUpdate applies them, as the keys)
 	b32 b_delete_clicked;
+	asset_registry_t *assets; // the project's assets (the Assets panel); 0 = no panel
+	string_t *asset_clicked;  // the Assets panel: this asset's row was clicked (select it)
 
 	// Out.
+	b32 b_refresh_assets;  // the Assets panel's Refresh: scan the assets again (the engine does it)
 	b32 b_run_game;        // Play: the game's update runs this frame (the editor did nothing else)
 	b32 b_save_request;    // Ctrl+S: save the level (the engine does it)
 	b32 b_pick_request;    // ask for the entity under (pick_x, pick_y) this frame
@@ -132,6 +139,8 @@ struct editor_t
 	level_desc_t *snapshot;    // the level when Play was pressed (LevelCapture), restored by Stop
 
 	actor_t *selected;         // 0 = nothing
+	string_t *selected_asset;  // the Assets panel's selection (its path: kept across a Refresh), 0 = nothing
+	b32 asset_category_open[AssetType_Num]; // the Assets panel's categories that show their assets
 	u32 hot_axis;              // gizmo arrow under the mouse (latest pick answer), enum_gizmo_axis
 	u32 pending_click_frame;   // a left click waiting for the answer of its own frame's pick, 0 = none
 

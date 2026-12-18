@@ -37,6 +37,48 @@ ComponentCopySaved(component_type_desc_t *type, void *dest, void *src)
 	SerializerCopyMembers(type->meta_type, dest, src);
 }
 
+/* Which properties are assets. A table and not a reflection flag: marking it in MY_PROPERTY would need the
+ * reflection tool to read arguments. A test checks every entry names a string_t* member of its component. */
+static const component_asset_property_desc_t k_component_asset_properties[] =
+{
+	{ ComponentType_Mesh,   "file_name",    AssetType_Mesh    },
+	{ ComponentType_Mesh,   "texture_name", AssetType_Texture },
+	{ ComponentType_Sprite, "texture_name", AssetType_Texture },
+};
+
+global_f u32
+ComponentAssetPropertyCount()
+{
+	return ArrayCount(k_component_asset_properties);
+}
+
+global_f component_asset_property_desc_t*
+ComponentAssetProperty(u32 idx)
+{
+	if(idx >= (ArrayCount(k_component_asset_properties)))
+	{
+		return 0;
+	}
+	// The table is const: the one cast for it.
+	return (component_asset_property_desc_t*)&k_component_asset_properties[idx];
+}
+
+global_f u32
+ComponentAssetPropertyType(u32 component_type, char *member_name)
+{
+	for(u32 idx = 0;
+		idx < ArrayCount(k_component_asset_properties);
+		++idx)
+	{
+		component_asset_property_desc_t *desc = ComponentAssetProperty(idx);
+		if((desc->component_type == component_type) && cstr_compare(desc->member_name, member_name))
+		{
+			return desc->asset_type;
+		}
+	}
+	return AssetType_None;
+}
+
 global_f component_type_desc_t*
 ComponentFindTypeByName(char *name, u32 length)
 {

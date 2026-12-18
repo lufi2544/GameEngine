@@ -95,6 +95,7 @@ EngineInit(engine_t *engine)
 	RenderViewFindByName(CommandLineGet("view"), &engine->view); // the command line only accepts valid names
 
 	engine->level = {};
+	AssetRegistryInit(&engine->assets);
 	engine->b_unsaved_changes = false;
 	engine->b_quit_armed = false;
 	engine->b_keyboard_captured = false;
@@ -208,6 +209,13 @@ EngineLoadLevel(engine_t *engine, char *path)
 {
 	return LiveLevelLoad(&engine->level, path, &engine->shared_data.memory->transient, &engine->shared_data.string_table,
 						 &engine->managers.actor_manager, g_engine_camera);
+}
+
+global_f b32
+EngineScanAssets(engine_t *engine)
+{
+	return AssetRegistryScan(&engine->assets, ASSETS_ROOT, &engine->shared_data.string_table,
+	                         &engine->shared_data.memory->transient);
 }
 
 global_f b32

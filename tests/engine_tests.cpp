@@ -23,6 +23,7 @@
 #include <cmath>
 #include <algorithm>
 #include <vector>
+#include <map>
 #include <string>
 #include <random>
 
@@ -64,6 +65,7 @@ TestsInitPlatform()
 #include "test_input.cpp"
 #include "test_string_table.cpp"
 #include "test_platform.cpp"
+#include "test_assets.cpp"
 #include "test_mailbox.cpp"
 #include "test_actors.cpp"
 #include "test_image_writer.cpp"
