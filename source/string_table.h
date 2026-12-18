@@ -5,6 +5,9 @@
 // String look up for persistent strings memory
 //////////////////////////////////////////////
 
+// Different strings at most. Once full, asking for a new one gives 0 (with an error in the log).
+#define STRING_TABLE_MAX_STRINGS 4096
+
 struct string_table_t
 {
 	arena_t *memory;

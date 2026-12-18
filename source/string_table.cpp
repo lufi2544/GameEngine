@@ -5,7 +5,7 @@ StringTableInit(string_table_t *table)
 {
 	arena_t *memory = EngineRequestMemory(enum_memory_sandbox_string_table);
 	table->memory = memory;
-	table->string_map = HASH_MAP(memory, 100, u32, string_t, hash_function_u32);
+	table->string_map = HASH_MAP(memory, STRING_TABLE_MAX_STRINGS, u32, string_t, hash_function_u32);
 	
 }
 
@@ -72,6 +72,13 @@ StringTableAddString(string_table_t *table, char* string)
 	string_t* result;
 	string_t to_add = STRING_V(table->memory, string);
 	HASH_MAP_ADD_GET(table->string_map, u32, string_t, key, to_add, result);
+	
+	if(!result)
+	{
+		LOG(LogStringTable, Error, "The string table is full (STRING_TABLE_MAX_STRINGS %u): \"%s\" is lost",
+			STRING_TABLE_MAX_STRINGS, string);
+		return 0;
+	}
 	
 	LOG(LogStringTable, Verbose, "Added \"%s\"", string);
 	

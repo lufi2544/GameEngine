@@ -51,11 +51,10 @@ TEST_CASE("many similar strings are all unique and found again")
 	string_table_t table = {};
 	StringTableInit(&table);
 	
-	// The table map has 100 slots, stay below.
 	// NOTE: (const char*) casts: string_table.h declares the functions with `char*` but string_table.cpp
 	// defines them with `const char*`, so a non-const char* would pick the declared-but-undefined overload.
-	const int count = 90;
-	string_t *entries[count];
+	const int count = STRING_TABLE_MAX_STRINGS;
+	static string_t *entries[count];
 	char name[32];
 	
 	for(int i = 0; i < count; ++i)
@@ -64,6 +63,15 @@ TEST_CASE("many similar strings are all unique and found again")
 		entries[i] = StringTableRequestString(&table, name);
 		REQUIRE_NE(entries[i], nullptr);
 	}
+	
+	// Full: a new one is not added, and the log says it.
+	u32 line_number = LogLinesWritten();
+	CHECK_EQ(StringTableRequestString(&table, "one_too_many"), nullptr);
+	log_line_t line;
+	REQUIRE(LogReadLine(LogLinesWritten() - 1, &line));
+	CHECK(LogLinesWritten() > line_number);
+	CHECK_EQ(line.verbosity, (u32)LogVerbosity_Error);
+	CHECK(TestsContains(line.text, "one_too_many"));
 	
 	for(int i = 0; i < count; ++i)
 	{
