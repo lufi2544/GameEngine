@@ -2801,6 +2801,35 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "notices: drawn for a while, errors lo
 	CHECK(ui.draw.vertex_count > without);
 }
 
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "quitting without saving: the second Esc only counts while its notice is on screen")
+{
+	tests_editor_ui_t ui(&editor);
+	editor_ui = &ui;
+	CHECK_FALSE(EditorUpdateQuitWarning(&editor, false));
+
+	REQUIRE(EditorUpdateQuitWarning(&editor, true));
+	CHECK(TestsContains(editor.notice.text, "Esc again quits"));
+	Step();
+	CHECK(EditorUpdateQuitWarning(&editor, true));
+
+	// It goes away with time.
+	for(u32 idx = 0;
+		idx < 6 * 120;
+		++idx)
+	{
+		Step();
+	}
+	CHECK_FALSE(EditorUpdateQuitWarning(&editor, true));
+
+	// And when something else is done meanwhile. After that, it warns again.
+	REQUIRE(EditorUpdateQuitWarning(&editor, true));
+	PressCtrlKey(InputKey_Z);
+	CHECK_FALSE(EditorUpdateQuitWarning(&editor, true));
+	CHECK(TestsText(editor.notice.text) == "Nothing to undo");
+	CHECK(EditorUpdateQuitWarning(&editor, true));
+	CHECK(TestsContains(editor.notice.text, "Esc again quits"));
+}
+
 TEST_SUITE_END();
 
 #endif // WITH_EDITOR

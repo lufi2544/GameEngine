@@ -79,6 +79,8 @@ window_t CreateAWindow(u32 x, u32 y, u32 h, u32 w)
 	WindowClass.lpfnWndProc = WindowProc;
 	WindowClass.hInstance = Instance;
 	WindowClass.lpszClassName = CLASS_NAME;
+	// Without one Windows leaves whatever cursor there was when the mouse came in (the busy one, a resize arrow...).
+	WindowClass.hCursor = LoadCursor(0, IDC_ARROW);
 	
 	RegisterClass(&WindowClass);
 	

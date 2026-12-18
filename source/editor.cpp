@@ -119,7 +119,33 @@ EditorNotify(editor_t *editor, u32 verbosity, char *format, ...)
 	text_format_args(editor->notice.text, sizeof(editor->notice.text), format, args);
 	va_end(args);
 	editor->notice.verbosity = verbosity;
+	editor->notice.b_quit_warning = false;
 	editor->notice.seconds_left = k_editor_notices[verbosity].seconds;
+}
+
+/** The first Esc with unsaved changes arms the engine: the next one quits without saving. Shows the notice, and returns if
+ * it is still armed: only while the notice is on screen. Otherwise an Esc minutes later would lose the work. */
+internal_f b32
+EditorUpdateQuitWarning(editor_t *editor, b32 b_quit_armed)
+{
+	if(!b_quit_armed)
+	{
+		editor->b_quit_warned = false;
+		return false;
+	}
+	if(!editor->b_quit_warned)
+	{
+		EditorNotify(editor, LogVerbosity_Warning, "Unsaved changes: Esc again quits WITHOUT saving (Ctrl+S saves)");
+		editor->notice.b_quit_warning = true;
+		editor->b_quit_warned = true;
+		return true;
+	}
+	if(!editor->notice.b_quit_warning || (editor->notice.seconds_left <= 0.0f))
+	{
+		editor->b_quit_warned = false; // gone, or another notice took its place: the work goes on
+		return false;
+	}
+	return true;
 }
 
 /** The colour with its alpha multiplied by 0..1. */
@@ -2791,12 +2817,7 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 	{
 		EngineScanAssets(engine);
 	}
-	// The first Esc with unsaved changes: the engine only writes it to the log (EngineHotkeys).
-	if(engine->b_quit_armed && !editor->b_quit_warned)
-	{
-		EditorNotify(editor, LogVerbosity_Warning, "Unsaved changes: Esc again quits WITHOUT saving (Ctrl+S saves)");
-	}
-	editor->b_quit_warned = engine->b_quit_armed;
+	engine->b_quit_armed = EditorUpdateQuitWarning(editor, engine->b_quit_armed);
 	engine->b_unsaved_changes = editor->b_dirty;
 	engine->b_keyboard_captured = frame.b_ui_wants_keyboard ||
 		(editor->place_state != EditorPlace_None) || (editor->type_path != 0); // Esc cancels, or leaves the type

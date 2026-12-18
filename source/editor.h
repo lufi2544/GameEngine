@@ -266,6 +266,7 @@ struct editor_notice_t
 	char text[EDITOR_NOTICE_MAX];
 	u32 verbosity;             // enum_log_verbosity: its colour and how long it stays
 	f32 seconds_left;          // 0 = nothing to show
+	b32 b_quit_warning;        // it is the "Esc again quits" one (EditorUpdateQuitWarning)
 };
 
 struct editor_t
@@ -312,7 +313,7 @@ struct editor_t
 	u32 log_verbosity;         // enum_log_verbosity: this one and the more serious ones
 
 	editor_notice_t notice;
-	b32 b_quit_warned;         // the engine's "Esc again quits" is already on screen
+	b32 b_quit_warned;         // the engine waits for the second Esc and the notice saying so was shown
 
 	// Editing an actor type.
 	string_t *type_path;       // its asset, 0 = editing the level
