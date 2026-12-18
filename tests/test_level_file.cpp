@@ -395,6 +395,7 @@ TEST_CASE("every level the game ships loads without errors or warnings")
 	const char *k_game_levels[] =
 	{
 		"../data/levels/test_alley.level",
+		"../data/levels/Dungeon1.level",
 	};
 
 	for(u32 idx = 0;

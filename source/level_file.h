@@ -111,6 +111,7 @@ enum enum_live_level_state
 	LiveLevel_None,                // nothing loaded
 	LiveLevel_Loaded,
 	LiveLevel_LoadedWithWarnings,  // loaded, but the file has keys we do not know: saving would lose them
+	LiveLevel_New,                 // made in the editor, no file yet (path 0): it needs one to be saved (EngineSaveLevelAs)
 	LiveLevel_Failed,              // error in the file or too many actors: what is on screen is not the file
 };
 
@@ -125,6 +126,11 @@ struct live_level_t
 global_f b32
 LiveLevelLoad(live_level_t *live, char *path, arena_t *scratch_arena, string_table_t *strings,
 			  actor_manager_t *actors, camera_t *camera);
+
+/** The second half of LiveLevelLoad: level (already read from path) -> actors, into an empty actor manager, and the
+ * camera. False if they do not all fit. */
+global_f b32
+LiveLevelMake(live_level_t *live, char *path, level_desc_t *level, actor_manager_t *actors, camera_t *camera);
 
 /** Live actors and camera -> the level file, all or nothing (PlatformWriteFile). Refused (false, with a log) unless
  * the level loaded cleanly: saving over a file that failed would wipe it, and over one with warnings would drop the

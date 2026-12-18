@@ -2601,6 +2601,119 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "the Play button and P in the same fra
 }
 
 /////////////
+/// Open, New level, Save as
+
+// Two levels in the Assets panel, the first one selected.
+struct tests_editor_level_fixture_t : tests_editor_fixture_t
+{
+	tests_editor_ui_t ui;
+
+	tests_editor_level_fixture_t() : ui(&editor)
+	{
+		editor_ui = &ui;
+		strings = TestsLevelStrings();
+		assets = TestsAssets({ { AssetType_Level, "../data/levels/one.level" }, { AssetType_Level, "../data/levels/two.level" } });
+		editor.selected_asset = assets->assets[0].path;
+		Step();
+		Step();
+	}
+
+	void ClickButton(const char *text)
+	{
+		ui_box_t *button = TestsEditorFindUIBox(&editor.ui, (char*)text, true);
+		REQUIRE(button);
+		Click((s32)button->rect.x0 + 5, (s32)button->rect.y0 + 5);
+	}
+};
+
+TEST_CASE_FIXTURE(tests_editor_level_fixture_t, "Open and New level: asked to the engine; with unsaved changes, twice")
+{
+	ClickButton("Open");
+	CHECK(frame.open_level_request == editor.selected_asset);
+	ClickButton("New level");
+	CHECK(frame.b_new_level_request);
+	CHECK(frame.open_level_request == nullptr);
+
+	editor.history.saved = -1; // something is not saved
+	Step();
+	REQUIRE(editor.b_dirty);
+	ClickButton("Open");
+	CHECK(frame.open_level_request == nullptr);
+	CHECK(editor.notice.b_discard_warning);
+	ClickButton("Open");
+	CHECK(frame.open_level_request == editor.selected_asset);
+
+	// Once the warning is gone, it has to warn again.
+	editor.notice = {};
+	ClickButton("New level");
+	CHECK_FALSE(frame.b_new_level_request);
+	ClickButton("New level");
+	CHECK(frame.b_new_level_request);
+}
+
+TEST_CASE_FIXTURE(tests_editor_level_fixture_t, "Save as: only with a name")
+{
+	ClickButton("Save as");
+	CHECK_FALSE(frame.b_save_level_as_request);
+	text_format(editor.level_name, sizeof(editor.level_name), "street");
+	ClickButton("Save as");
+	CHECK(frame.b_save_level_as_request);
+	Step();
+	CHECK_FALSE(frame.b_save_level_as_request);
+}
+
+TEST_CASE_FIXTURE(tests_editor_level_fixture_t, "another level: the editor lets go of the old actors and their history")
+{
+	SelectFirst();
+	transform_t transform = first->transform;
+	transform.position.y = 4.0f;
+	ActorSetTransform(first, &transform);
+	editor.b_changed = true;
+	Step();
+	REQUIRE_EQ(editor.history.count, 1u);
+	PressKey(InputKey_I);
+	REQUIRE(editor.isolated == first);
+
+	EditorForgetLevel(&editor);
+	CHECK(editor.selected == nullptr);
+	CHECK(editor.isolated == nullptr);
+	CHECK_EQ(editor.history.count, 0u);
+	Step();
+	CHECK_FALSE(editor.b_dirty);
+}
+
+TEST_CASE_FIXTURE(tests_editor_level_fixture_t, "the game changes level in Play: Stop asks for the one being edited, with its history")
+{
+	SelectFirst();
+	transform_t transform = first->transform;
+	transform.position.y = 4.0f;
+	ActorSetTransform(first, &transform);
+	editor.b_changed = true;
+	Step();
+	REQUIRE_EQ(editor.history.count, 1u);
+	PressKey(InputKey_P);
+	REQUIRE(editor.b_playing);
+
+	EditorForgetLevel(&editor); // the engine, when the game's request is done
+	ActorManagerDestroyActor(&actors, third);
+	BeginFrame();
+	SetKeyState(InputKey_P, true);
+	Update();
+	CHECK_FALSE(editor.b_playing);
+	CHECK(frame.b_restore_level_request);
+	CHECK_FALSE(frame.b_run_game);
+	CHECK_EQ(editor.snapshot->actor_count, 3u);
+
+	EditorForgetLevel(&editor); // the engine again, to put the level back
+	CHECK_EQ(editor.history.count, 1u);
+	BeginFrame();
+	SetKeyState(InputKey_P, false);
+	Update();
+	CHECK_FALSE(frame.b_restore_level_request);
+	CHECK(editor.b_dirty); // as before Play
+}
+
+/////////////
 /// Play / Stop
 
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "Play: the game runs, without gizmo, outline or picking")

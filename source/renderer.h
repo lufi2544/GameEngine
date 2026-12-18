@@ -78,6 +78,14 @@ RendererCreateMesh(u32 mesh, mesh_importer_data_t *data, volatile s32 *pending);
 global_f void
 RendererCreateTexture(u32 texture, string_t *file);
 
+/** For the asset manager (engine thread, while it owns the mailbox): the GPU memory of this handle is let go. Nothing
+ * that is drawn may still use it. */
+global_f void
+RendererUnloadMesh(u32 mesh);
+
+global_f void
+RendererUnloadTexture(u32 texture);
+
 /** Engine thread, while it owns the mailbox: the component is drawn with this mesh and texture (handles of the asset
  * manager) at transform. The first time its proxy is made (component->scene_proxy, set by the render thread; it stays
  * 0 if there are no proxies left); after that the same proxy changes. */

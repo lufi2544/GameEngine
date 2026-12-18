@@ -17,7 +17,7 @@ setlocal EnableDelayedExpansion
 :: Categories: one line per category, the suites it runs (TEST_SUITE_BEGIN names). A new suite goes in one of them.
 set CATEGORY_core=smoke,log,memory,math,string_table,platform,window,input,camera,debug_draw,picking,image_writer,image_reader,command_line,ui,assets,asset_file
 set CATEGORY_threading=mailbox,actors
-set CATEGORY_data=text,reflection,serializer,level_file
+set CATEGORY_data=text,reflection,serializer,level_file,level_change
 :: editor: the editor logic, with simulated mouse, keys and pick answers (engine_tests is built with the editor).
 set CATEGORY_editor=editor
 :: functional: launches the real game (bin/game.exe, build.bat) with levels and checks exit code and --dump.

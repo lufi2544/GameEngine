@@ -15,17 +15,22 @@ AssetManagerInit(asset_manager_t *manager, engine_shared_data_t *shared_data)
 global_f u32
 AssetManagerMesh(asset_manager_t *manager, string_t *file)
 {
-	for(u32 handle = 1;
-		handle < manager->mesh_count;
-		++handle)
+	u32 handle = manager->mesh_count; // the first free one
+	for(u32 idx = 1;
+		idx < manager->mesh_count;
+		++idx)
 	{
-		if(manager->meshes[handle].file == file)
+		if(manager->meshes[idx].file == file)
 		{
-			return handle;
+			return idx;
+		}
+		if((manager->meshes[idx].file == 0) && (handle == manager->mesh_count))
+		{
+			handle = idx;
 		}
 	}
 
-	if(manager->mesh_count >= ASSET_MANAGER_MAX_MESHES)
+	if(handle >= ASSET_MANAGER_MAX_MESHES)
 	{
 		LOG(LogAssetManager, Error, "No room for another mesh (%u), %s not loaded", ASSET_MANAGER_MAX_MESHES, file->to_cstr());
 		return 0;
@@ -44,7 +49,10 @@ AssetManagerMesh(asset_manager_t *manager, string_t *file)
 		return 0;
 	}
 
-	u32 handle = manager->mesh_count++;
+	if(handle == manager->mesh_count)
+	{
+		++manager->mesh_count;
+	}
 	loaded_mesh_t *mesh = &manager->meshes[handle];
 	mesh->file = file;
 	mesh->vertex_num = data.vertex_num;
@@ -61,25 +69,103 @@ AssetManagerMesh(asset_manager_t *manager, string_t *file)
 global_f u32
 AssetManagerTexture(asset_manager_t *manager, string_t *file)
 {
-	for(u32 handle = 1;
-		handle < manager->texture_count;
-		++handle)
+	u32 handle = manager->texture_count; // the first free one
+	for(u32 idx = 1;
+		idx < manager->texture_count;
+		++idx)
 	{
-		if(manager->textures[handle].file == file)
+		if(manager->textures[idx].file == file)
 		{
-			return handle;
+			return idx;
+		}
+		if((manager->textures[idx].file == 0) && (handle == manager->texture_count))
+		{
+			handle = idx;
 		}
 	}
 
-	if(manager->texture_count >= ASSET_MANAGER_MAX_TEXTURES)
+	if(handle >= ASSET_MANAGER_MAX_TEXTURES)
 	{
 		LOG(LogAssetManager, Error, "No room for another texture (%u), %s not loaded", ASSET_MANAGER_MAX_TEXTURES,
 		             file->to_cstr());
 		return 0;
 	}
 
-	u32 handle = manager->texture_count++;
+	if(handle == manager->texture_count)
+	{
+		++manager->texture_count;
+	}
 	manager->textures[handle].file = file;
 	RendererCreateTexture(handle, file);
 	return handle;
+}
+
+global_f u32
+AssetManagerUnloadUnused(asset_manager_t *manager, asset_registry_t *registry, actor_manager_t *actors)
+{
+	b32 mesh_used[ASSET_MANAGER_MAX_MESHES] = {};
+	b32 texture_used[ASSET_MANAGER_MAX_TEXTURES] = {};
+
+	u32 actor_count = ActorManagerLiveCount(actors);
+	for(u32 actor_idx = 0;
+		actor_idx < actor_count;
+		++actor_idx)
+	{
+		actor_t *actor = ActorManagerLiveActor(actors, actor_idx);
+		for(u32 component_idx = 0;
+			component_idx < actor->components_num;
+			++component_idx)
+		{
+			for(u32 property_idx = 0;
+				property_idx < ComponentAssetPropertyCount();
+				++property_idx)
+			{
+				component_asset_property_desc_t *property = ComponentAssetProperty(property_idx);
+				string_t *path = ComponentAssetPath(&actor->components[component_idx], property);
+				asset_t *asset = path ? AssetRegistryFind(registry, path) : 0;
+				string_t *file = asset ? AssetFileSource(&asset->desc) : 0;
+				if(!file)
+				{
+					continue;
+				}
+				for(u32 handle = 1;
+					handle < manager->mesh_count;
+					++handle)
+				{
+					mesh_used[handle] = mesh_used[handle] || (manager->meshes[handle].file == file);
+				}
+				for(u32 handle = 1;
+					handle < manager->texture_count;
+					++handle)
+				{
+					texture_used[handle] = texture_used[handle] || (manager->textures[handle].file == file);
+				}
+			}
+		}
+	}
+
+	u32 unloaded = 0;
+	for(u32 handle = 1;
+		handle < manager->mesh_count;
+		++handle)
+	{
+		if(manager->meshes[handle].file && !mesh_used[handle])
+		{
+			manager->meshes[handle] = {};
+			RendererUnloadMesh(handle);
+			++unloaded;
+		}
+	}
+	for(u32 handle = 1;
+		handle < manager->texture_count;
+		++handle)
+	{
+		if(manager->textures[handle].file && !texture_used[handle])
+		{
+			manager->textures[handle] = {};
+			RendererUnloadTexture(handle);
+			++unloaded;
+		}
+	}
+	return unloaded;
 }

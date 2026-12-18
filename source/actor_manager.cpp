@@ -1,3 +1,16 @@
+/** With every id free: a stack, taken from the top, with the lowest ids on top, so they go 0, 1, 2... whatever MAX_ACTORS
+ * is. */
+internal_f void
+ActorManagerSortFreeIds(actor_manager_t *manager)
+{
+	for(u32 idx = 0;
+		idx < manager->max_actors;
+		++idx)
+	{
+		manager->free_actors[idx] = manager->max_actors - 1 - idx;
+	}
+}
+
 global_f void
 ActorManagerInit(actor_manager_t *manager)
 {
@@ -20,9 +33,8 @@ ActorManagerInit(actor_manager_t *manager)
 		++idx)
 	{
 		manager->actors[idx] = {};
-		// A stack, taken from the top: the lowest ids on top, so they go 0, 1, 2... whatever MAX_ACTORS is.
-		manager->free_actors[idx] = manager->max_actors - 1 - idx;
 	}
+	ActorManagerSortFreeIds(manager);
 }
 
 global_f actor_t*
@@ -159,6 +171,12 @@ ActorManagerBeginFrame(actor_manager_t *manager)
 		{
 			++idx;
 		}
+	}
+
+	// The world was emptied (another level is coming): its actors get the same ids as if it was the first one.
+	if((manager->current_free_actors == manager->max_actors) && (manager->live_count == 0))
+	{
+		ActorManagerSortFreeIds(manager);
 	}
 }
 

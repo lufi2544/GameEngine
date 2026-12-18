@@ -95,6 +95,8 @@ EngineInit(engine_t *engine)
 	RenderViewFindByName(CommandLineGet("view"), &engine->view); // the command line only accepts valid names
 
 	engine->level = {};
+	engine->level_change = {};
+	engine->level_change.level = push_struct(&g_memory.permanent, level_desc_t);
 	// Before the level: its components name assets, and what they come from is in the registry.
 	AssetRegistryInit(&engine->assets);
 	g_assets = &engine->assets;
@@ -214,6 +216,157 @@ EngineLoadLevel(engine_t *engine, char *path)
 {
 	return LiveLevelLoad(&engine->level, path, &engine->shared_data.memory->transient, &engine->shared_data.string_table,
 						 &engine->managers.actor_manager, g_engine_camera);
+}
+
+/** A change to this level starts (or replaces the one under way). */
+internal_f void
+EngineStartLevelChange(engine_t *engine, level_desc_t *level, live_level_t live)
+{
+	level_change_t *change = &engine->level_change;
+	bytes_copy(change->level, level, sizeof(level_desc_t));
+	change->live = live;
+	change->b_active = true;
+}
+
+global_f b32
+EngineRequestLevel(engine_t *engine, char *path, char **reason)
+{
+	// Read aside: a change under way keeps its level if this one is broken.
+	SCRATCH_ARENA(&engine->shared_data.memory->transient);
+	level_desc_t *level = push_struct(temp_arena, level_desc_t);
+	char *error = engine->level_change.error;
+	if(!LevelFileLoad(temp_arena, path, &engine->shared_data.string_table, level, error))
+	{
+		LOG(LogLevel, Error, "Could not load %s: %s. The level does not change", path, error);
+		if(reason)
+		{
+			*reason = error;
+		}
+		return false;
+	}
+
+	// The path lives as long as the level: in the string table, whoever asked.
+	live_level_t live = {};
+	live.path = StringTableRequestString(&engine->shared_data.string_table, path)->to_cstr();
+	EngineStartLevelChange(engine, level, live);
+	return true;
+}
+
+global_f void
+EngineNewLevel(engine_t *engine)
+{
+	SCRATCH_ARENA(&engine->shared_data.memory->transient);
+	level_desc_t *level = push_struct(temp_arena, level_desc_t);
+	level->actor_count = 0;
+	level->warning_count = 0;
+	CameraIsometricInit(&level->camera, { 0.0f, 0.0f, 0.0f });
+	EngineStartLevelChange(engine, level, {});
+}
+
+global_f void
+EngineRestoreLevel(engine_t *engine, level_desc_t *level, live_level_t *live)
+{
+	EngineStartLevelChange(engine, level, *live);
+}
+
+/** Start of a frame, with the mailbox: the next step of the change of level, if there is one (level_change_t). */
+internal_f void
+EngineUpdateLevelChange(engine_t *engine)
+{
+	level_change_t *change = &engine->level_change;
+	actor_manager_t *actors = &engine->managers.actor_manager;
+
+	if(change->b_unload)
+	{
+		change->b_unload = false;
+		u32 unloaded = AssetManagerUnloadUnused(g_asset_manager, g_assets, actors);
+		LOG(LogLevel, Log, "Meshes and textures unloaded: %u", unloaded);
+	}
+	if(!change->b_active)
+	{
+		return;
+	}
+
+	if(!change->b_emptied)
+	{
+		EditorLevelChanging(engine); // it lets go of the actors it points to
+		while(ActorManagerLiveCount(actors) > 0)
+		{
+			ActorManagerDestroyActor(actors, ActorManagerLiveActor(actors, ActorManagerLiveCount(actors) - 1));
+		}
+		engine->level = {};
+		engine->selected_entity_id = ENTITY_ID_NONE;
+		engine->isolated_entity_id = ENTITY_ID_NONE;
+		change->b_emptied = true;
+		return;
+	}
+
+	if(actors->quarantine_count > 0)
+	{
+		return;
+	}
+	b32 b_made = LiveLevelMake(&engine->level, change->live.path, change->level, actors, g_engine_camera);
+	if(b_made && (change->live.state != LiveLevel_None))
+	{
+		engine->level.state = change->live.state;
+	}
+	change->b_active = false;
+	change->b_emptied = false;
+	change->b_unload = true;
+	LOG(LogLevel, Log, "Level: %s, %u actors", engine->level.path ? engine->level.path : "new", ActorManagerLiveCount(actors));
+}
+
+global_f b32
+EngineSaveLevelAs(engine_t *engine, char *name, char **reason)
+{
+	char *unused_reason;
+	reason = reason ? reason : &unused_reason;
+	*reason = 0;
+
+	char path[PLATFORM_MAX_PATH];
+	u32 name_length = cstr_size(name);
+	if((name_length == 0) || (name_length > PLATFORM_MAX_PATH / 2))
+	{
+		*reason = "the level needs a name, the file is called like it";
+	}
+	else
+	{
+		text_format(path, sizeof(path), "%s/%s.level", ASSETS_LEVELS_FOLDER, name);
+		char *file_name = path + cstr_size(ASSETS_LEVELS_FOLDER) + 1;
+		for(u32 idx = 0;
+			idx < name_length;
+			++idx)
+		{
+			file_name[idx] = AssetFileIsNameChar(file_name[idx]) ? file_name[idx] : '_';
+		}
+		if(PlatformFileExists(path))
+		{
+			*reason = "there is already a level with that name";
+		}
+		else if(!PlatformCreateDirectory(ASSETS_LEVELS_FOLDER))
+		{
+			*reason = "the folder could not be made";
+		}
+	}
+	if(*reason)
+	{
+		LOG(LogLevel, Error, "NOT saved as \"%s\": %s", name, *reason);
+		return false;
+	}
+
+	live_level_t live;
+	live.path = StringTableRequestString(&engine->shared_data.string_table, path)->to_cstr();
+	live.state = LiveLevel_Loaded;
+	if(!LiveLevelSave(&live, &engine->shared_data.memory->transient, &engine->managers.actor_manager, g_engine_camera,
+	                  reason))
+	{
+		return false;
+	}
+	engine->level = live;
+	engine->b_unsaved_changes = false;
+	engine->b_quit_armed = false;
+	EngineScanAssets(engine);
+	return true;
 }
 
 global_f b32
@@ -372,7 +525,8 @@ EngineUpdateAutoScreenshot(engine_t *engine)
 
 		// Meshes are imported in the background: an image taken before they are all in would miss some, and the
 		// same scene would not always give the same image.
-		b32 b_meshes_loaded = PlatformAtomicLoad(&engine->shared_data.mesh_import_data.pending_importing_meshes) == 0;
+		b32 b_meshes_loaded = !engine->level_change.b_active &&
+			(PlatformAtomicLoad(&engine->shared_data.mesh_import_data.pending_importing_meshes) == 0);
 		if((engine_frame >= frame) && b_meshes_loaded)
 		{
 			shot->b_auto_requested = EngineRequestScreenshot(engine, path);
@@ -458,6 +612,7 @@ EngineBeginFrame(engine_t *engine)
 	ActorManagerBeginFrame(&engine->managers.actor_manager);
 	
 	RenderMailBoxAsignReserver(g_engine_reserver);
+	EngineUpdateLevelChange(engine);
 	
 	frame_data_t *write = &engine->frame_pipeline->buffers[engine->frame_pipeline->game_index];
 	write->frame_number = ++engine_frame;
@@ -524,6 +679,10 @@ EngineUpdateFrame(engine_t *engine, f32 dt_seconds)
 	if(EditorRunFrame(engine, dt_seconds))
 	{
 		return;
+	}
+	if(engine->level_change.b_emptied)
+	{
+		return; // between two levels: there is no world to update
 	}
 	ApplicationUpdate(&engine->shared_data, dt_seconds);
 }

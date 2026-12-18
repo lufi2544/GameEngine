@@ -9,8 +9,11 @@
  * (renderer_t::meshes / textures, the same index), written by the commands sent from here. The mailbox runs them in
  * order, so a proxy that uses a handle always comes after the command that made it.
  *
- * Nothing is unloaded: destroying an actor leaves its mesh for the others (or for undo). It will go with the level,
- * when levels can be changed. */
+ * Destroying an actor leaves its mesh for the others (or for undo). What nobody uses goes when the level changes
+ * (AssetManagerUnloadUnused), and its handle is free for another file. */
+
+struct asset_registry_t;
+struct actor_manager_t;
 
 #define ASSET_MANAGER_MAX_MESHES   256 // handles 1..255: 0 is "none" (nothing is drawn)
 #define ASSET_MANAGER_MAX_TEXTURES 256
@@ -32,7 +35,7 @@ struct asset_manager_t
 {
 	engine_shared_data_t *shared_data; // memory and the count of imports in flight
 
-	// Indexed by handle. Entry 0 is never used; *_count is the next free one.
+	// Indexed by handle. Entry 0 is never used; from *_count on, none has been. Before it, file 0 = unloaded: free.
 	loaded_mesh_t meshes[ASSET_MANAGER_MAX_MESHES];
 	u32 mesh_count;
 	loaded_texture_t textures[ASSET_MANAGER_MAX_TEXTURES];
@@ -53,3 +56,8 @@ AssetManagerMesh(asset_manager_t *manager, string_t *file);
  * its meshes are black. 0, with a log, if there are no handles left. */
 global_f u32
 AssetManagerTexture(asset_manager_t *manager, string_t *file);
+
+/** Engine thread, while it owns the mailbox: unloads the meshes and textures that no live actor's component names.
+ * Returns how many. registry: where the files of the components' assets are. */
+global_f u32
+AssetManagerUnloadUnused(asset_manager_t *manager, asset_registry_t *registry, actor_manager_t *actors);

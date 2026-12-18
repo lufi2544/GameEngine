@@ -404,13 +404,25 @@ LiveLevelLoad(live_level_t *live, char *path, arena_t *scratch_arena, string_tab
 		return false;
 	}
 
+	return LiveLevelMake(live, path, level, actors, camera);
+}
+
+global_f b32
+LiveLevelMake(live_level_t *live, char *path, level_desc_t *level, actor_manager_t *actors, camera_t *camera)
+{
+	live->path = path;
+	live->state = LiveLevel_Failed;
 	if(!LevelInstantiate(level, actors, camera))
 	{
-		LOG(LogLevel, Error, "%s has more actors than fit, some are missing", path);
+		LOG(LogLevel, Error, "%s has more actors than fit, some are missing", path ? path : "The new level");
 		return false;
 	}
 
-	if(level->warning_count > 0)
+	if(!path)
+	{
+		live->state = LiveLevel_New;
+	}
+	else if(level->warning_count > 0)
 	{
 		live->state = LiveLevel_LoadedWithWarnings;
 		LOG(LogLevel, Warning, "%s has %u unknown keys (skipped, see above): it will not be saved over, they would be lost",
@@ -431,9 +443,15 @@ LiveLevelSave(live_level_t *live, arena_t *scratch_arena, actor_manager_t *actor
 	*reason = 0;
 	if(live->state != LiveLevel_Loaded)
 	{
-		*reason = (live->state == LiveLevel_LoadedWithWarnings) ?
-			"it has unknown keys that would be lost: fix the file by hand" :
-			"it did not load: saving would replace the file with what is on screen";
+		*reason = "it did not load: saving would replace the file with what is on screen";
+		if(live->state == LiveLevel_LoadedWithWarnings)
+		{
+			*reason = "it has unknown keys that would be lost: fix the file by hand";
+		}
+		else if(live->state == LiveLevel_New)
+		{
+			*reason = "the level has no file yet: with nothing selected, write its Name and press Save as";
+		}
 		LOG(LogLevel, Error, "NOT saved, %s (%s)", *reason, live->path ? live->path : "no file");
 		return false;
 	}

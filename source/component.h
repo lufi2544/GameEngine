@@ -68,6 +68,10 @@ ComponentAssetPropertyCount();
 global_f component_asset_property_desc_t*
 ComponentAssetProperty(u32 idx);
 
+/** What this component has in that property (a path, maybe 0). 0 too if the property is of another component type. */
+global_f string_t*
+ComponentAssetPath(component_memory_t *component, component_asset_property_desc_t *property);
+
 
 global_f component_memory_t 
 CreateComponent(arena_t *_arena, u8 _type, u32 _size)

@@ -1567,6 +1567,56 @@ RendererCreateMesh(u32 mesh, mesh_importer_data_t *data, volatile s32 *pending)
 	}
 }
 
+/** A command whose only argument is a handle. */
+internal_f void
+RendererSendHandleCommand(command_t command, u32 handle)
+{
+	if(u32 *args = (u32*)RenderMailBoxRequestArgsMemory(g_engine_reserver, sizeof(u32)))
+	{
+		*args = handle;
+
+		render_command_t render_command;
+		render_command.command = command;
+		render_command.user_data = args;
+		RenderMailBoxCommitCommand(g_engine_reserver, &render_command);
+	}
+}
+
+global_f void
+RendererUnloadMesh(u32 mesh)
+{
+	// Release: D3D11 frees the memory once the GPU has finished the frames that still read it.
+	command_t command = [](void *data)
+	{
+		gpu_mesh_t *gpu_mesh = &g_renderer.meshes[*(u32*)data];
+		if(gpu_mesh->vertex_buffer)
+		{
+			gpu_mesh->vertex_buffer->Release();
+		}
+		if(gpu_mesh->index_buffer)
+		{
+			gpu_mesh->index_buffer->Release();
+		}
+		*gpu_mesh = {};
+	};
+	RendererSendHandleCommand(command, mesh);
+}
+
+global_f void
+RendererUnloadTexture(u32 texture)
+{
+	command_t command = [](void *data)
+	{
+		gpu_texture_t *gpu_texture = &g_renderer.textures[*(u32*)data];
+		if(gpu_texture->srv)
+		{
+			gpu_texture->srv->Release();
+		}
+		*gpu_texture = {};
+	};
+	RendererSendHandleCommand(command, texture);
+}
+
 global_f void
 RendererCreateTexture(u32 texture, string_t *file)
 {

@@ -120,6 +120,7 @@ EditorNotify(editor_t *editor, u32 verbosity, char *format, ...)
 	va_end(args);
 	editor->notice.verbosity = verbosity;
 	editor->notice.b_quit_warning = false;
+	editor->notice.b_discard_warning = false;
 	editor->notice.seconds_left = k_editor_notices[verbosity].seconds;
 }
 
@@ -679,6 +680,10 @@ EditorStateInit(editor_t *editor, level_desc_t *snapshot, editor_command_t *hist
 	editor->b_ui_ready = false;
 	editor->b_playing = false;
 	editor->snapshot = snapshot;
+	editor->play_level = {};
+	editor->b_level_changed_in_play = false;
+	editor->b_level_restoring = false;
+	editor->level_name[0] = 0;
 	editor->selected = 0;
 	editor->isolated = 0;
 	editor->selected_asset = 0;
@@ -722,7 +727,8 @@ EditorIsolate(editor_t *editor, editor_frame_t *frame, b32 b_on)
 }
 
 /** P: Play saves the level as it is and hands the frames to the game; Stop puts it back: each actor as it
- * was (LevelActorApply) and the camera. The game cannot create or destroy actors yet (then Stop will need more). */
+ * was (LevelActorApply) and the camera. If the game went to another level, or created or destroyed actors, the engine makes
+ * them all again from the copy (b_restore_level_request). */
 internal_f void
 EditorTogglePlay(editor_t *editor, editor_frame_t *frame)
 {
@@ -736,6 +742,8 @@ EditorTogglePlay(editor_t *editor, editor_frame_t *frame)
 			EditorNotify(editor, LogVerbosity_Error, "Cannot play: the level could not be kept to restore it (see the log)");
 			return;
 		}
+		editor->play_level = frame->level ? *frame->level : live_level_t{};
+		editor->b_level_changed_in_play = false;
 		editor->b_playing = true;
 		editor->drag_axis = GizmoAxis_None;
 		editor->pending_click_frame = 0;
@@ -746,9 +754,13 @@ EditorTogglePlay(editor_t *editor, editor_frame_t *frame)
 
 	editor->b_playing = false;
 	u32 count = ActorManagerLiveCount(frame->actors);
-	if(count > editor->snapshot->actor_count)
+	if(editor->b_level_changed_in_play || (count != editor->snapshot->actor_count))
 	{
-		count = editor->snapshot->actor_count;
+		editor->b_level_changed_in_play = false;
+		editor->b_level_restoring = true;
+		frame->b_restore_level_request = true;
+		LOG(LogEditor, Log, "Stop, going back to the level");
+		return;
 	}
 	for(u32 idx = 0;
 		idx < count;
@@ -1247,6 +1259,39 @@ EditorBuildActorList(editor_t *editor, editor_frame_t *frame, ui_state_t *ui)
 	return contents->parent;
 }
 
+global_f void
+EditorForgetLevel(editor_t *editor)
+{
+	if(editor->type_path)
+	{
+		editor->history = editor->level_history;
+		editor->type_path = 0;
+		editor->type_actor = 0;
+		editor->type_previous_selected = 0;
+		editor->b_type_discard_armed = false;
+	}
+	editor->selected = 0;
+	editor->isolated = 0;
+	editor->drag_axis = GizmoAxis_None;
+	editor->hot_axis = GizmoAxis_None;
+	editor->pending_click_frame = 0;
+	editor->place_state = EditorPlace_None;
+	editor->place_actor = 0;
+	editor->b_changed = false;
+
+	if(editor->b_playing)
+	{
+		editor->b_level_changed_in_play = true;
+	}
+	else if(!editor->b_level_restoring)
+	{
+		editor_command_t *entries = editor->history.entries;
+		editor->history = {};
+		editor->history.entries = entries;
+	}
+	editor->b_level_restoring = false;
+}
+
 /** The Assets panel, below the Actors one (top = where that one ended last frame): one foldable header per asset type
  * ("> Meshes (12)"), its assets by file name; a click selects one. Refresh scans again. What
  * does not fit scrolls. Returns the panel box. */
@@ -1275,12 +1320,14 @@ EditorBuildAssetsPanel(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, 
 	UISpacer(ui, 4.0f);
 	asset_t *selected_asset = editor->selected_asset ? AssetRegistryFind(frame->assets, editor->selected_asset) : 0;
 	b32 b_can_edit = selected_asset && (selected_asset->type == AssetType_Actor) && !editor->type_path;
-	ui_signal_t edit = UIButton(ui, "Edit");
-	if(!b_can_edit)
+	b32 b_can_open = selected_asset && (selected_asset->type == AssetType_Level) && !editor->type_path;
+	ui_signal_t edit = UIButton(ui, b_can_open ? (char*)"Open###asset_open" : (char*)"Edit###asset_open");
+	if(!b_can_edit && !b_can_open)
 	{
 		edit.box->text_color = ui->theme.text_weak;
 	}
 	frame->b_edit_type_clicked = edit.b_clicked && b_can_edit;
+	frame->b_open_level_clicked = edit.b_clicked && b_can_open;
 	UIRowEnd(ui);
 	UISeparator(ui);
 
@@ -1651,6 +1698,36 @@ EditorBuildLogPanel(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, f32
 
 /** Builds this frame's editor panel. The UI owns input over its panel, so the world cannot also consume that mouse.
  * Only decides: what was clicked goes into the frame and EditorUpdate applies it. */
+/** With nothing selected the Inspector shows the level: its file, New level, and a name to save it as another one. */
+internal_f void
+EditorBuildLevelInspector(editor_t *editor, editor_frame_t *frame, ui_state_t *ui)
+{
+	char *path = frame->level ? frame->level->path : 0;
+	EditorDrawReadOnlyRow(ui, "Level", path ? EditorFileName(path) : (char*)"new, without a file");
+
+	ui_signal_t name = UITextField(ui, "Name###level_name", editor->level_name, cstr_size(editor->level_name));
+	if(name.b_committed)
+	{
+		u32 length = 0;
+		char *typed = UIEditText(ui, &length);
+		length = (length < EDITOR_LEVEL_NAME_MAX) ? length : (EDITOR_LEVEL_NAME_MAX - 1);
+		bytes_copy(editor->level_name, typed, length);
+		editor->level_name[length] = 0;
+	}
+
+	UIRowBegin(ui, "");
+	b32 b_has_name = (editor->level_name[0] != 0);
+	ui_signal_t save_as = UIButton(ui, "Save as###level_save_as");
+	if(!b_has_name)
+	{
+		save_as.box->text_color = ui->theme.text_weak;
+	}
+	frame->b_save_level_as_clicked = save_as.b_clicked && b_has_name;
+	UISpacer(ui, 4.0f);
+	frame->b_new_level_clicked = UIButton(ui, "New level###level_new").b_clicked;
+	UIRowEnd(ui);
+}
+
 global_f void
 EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, font_t *font, font_t *mono_font)
 {
@@ -1669,6 +1746,9 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 	frame->log_copy_length = 0;
 	frame->log_copy_lines = 0;
 	frame->b_edit_type_clicked = false;
+	frame->b_open_level_clicked = false;
+	frame->b_new_level_clicked = false;
+	frame->b_save_level_as_clicked = false;
 	frame->b_save_edited_type_clicked = false;
 	frame->b_leave_type_clicked = false;
 	frame->b_ui_had_keyboard = false;
@@ -1915,6 +1995,8 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 		else
 		{
 			UILabel(ui, "Select an actor to inspect it.");
+			UISeparator(ui);
+			EditorBuildLevelInspector(editor, frame, ui);
 		}
 	}
 
@@ -2576,6 +2658,36 @@ EditorUpdatePlacing(editor_t *editor, editor_frame_t *frame)
 	return true;
 }
 
+/** Open and New level: what is on screen goes. With unsaved changes the first time only warns; the second counts while its
+ * notice is on screen (as with Esc to quit). */
+internal_f void
+EditorUpdateLevelRequests(editor_t *editor, editor_frame_t *frame)
+{
+	frame->b_save_level_as_request = frame->b_save_level_as_clicked;
+	if(!frame->b_open_level_clicked && !frame->b_new_level_clicked)
+	{
+		return;
+	}
+
+	EditorHistoryFlush(editor);
+	EditorUpdateDirty(editor);
+	if(editor->b_dirty && !(editor->notice.b_discard_warning && (editor->notice.seconds_left > 0.0f)))
+	{
+		LOG(LogEditor, Warning, "Unsaved changes: again loses them (Ctrl+S saves)");
+		EditorNotify(editor, LogVerbosity_Warning, "Unsaved changes: again loses them (Ctrl+S saves)");
+		editor->notice.b_discard_warning = true;
+		return;
+	}
+	if(frame->b_open_level_clicked)
+	{
+		frame->open_level_request = editor->selected_asset;
+	}
+	else
+	{
+		frame->b_new_level_request = true;
+	}
+}
+
 /** What the engine draws marked: the selected actor, or the one being placed. And if there is something to save. */
 internal_f void
 EditorUpdateOutput(editor_t *editor, editor_frame_t *frame)
@@ -2592,6 +2704,10 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 	editor->actors = frame->actors;
 	frame->b_run_game = false;
 	frame->b_save_request = false;
+	frame->b_save_level_as_request = false;
+	frame->open_level_request = 0;
+	frame->b_new_level_request = false;
+	frame->b_restore_level_request = false;
 	frame->b_save_type_request = false;
 	frame->b_save_edited_type_request = false;
 	frame->b_pick_request = false;
@@ -2604,6 +2720,12 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 	if(IsKeyJustPressed(InputKey_F1) || frame->b_log_clicked)
 	{
 		editor->b_log_open = !editor->b_log_open;
+	}
+
+	if(frame->b_level_changing)
+	{
+		EditorUpdateOutput(editor, frame);
+		return;
 	}
 
 	b32 b_editing_type = (editor->type_path != 0);
@@ -2622,6 +2744,10 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 	if(!b_editing_type && ((b_keys && IsKeyJustPressed(InputKey_P)) || frame->b_play_stop_clicked))
 	{
 		EditorTogglePlay(editor, frame);
+	}
+	if(frame->b_restore_level_request)
+	{
+		return; // these actors go now
 	}
 	if(editor->b_playing)
 	{
@@ -2817,6 +2943,10 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 	{
 		EditorIsolate(editor, frame, false);
 	}
+	if(!b_editing_type && (editor->drag_axis == GizmoAxis_None))
+	{
+		EditorUpdateLevelRequests(editor, frame);
+	}
 	frame->b_save_type_request = frame->b_save_type_clicked && editor->selected && (editor->drag_axis == GizmoAxis_None);
 	EditorUpdateOutput(editor, frame);
 }
@@ -2846,6 +2976,11 @@ global_f EDITOR_INIT(EditorInit)
 	}
 }
 
+global_f EDITOR_LEVEL_CHANGING(EditorLevelChanging)
+{
+	EditorForgetLevel(&g_editor);
+}
+
 global_f EDITOR_RUN_FRAME(EditorRunFrame)
 {
 	editor_t *editor = &g_editor;
@@ -2860,6 +2995,8 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 	frame.dt = dt;
 	frame.strings = &engine->shared_data.string_table;
 	frame.assets = &engine->assets;
+	frame.level = &engine->level;
+	frame.b_level_changing = engine->level_change.b_emptied;
 
 	EditorBuildUI(editor, &frame, EngineUIDraw(engine), &g_editor_ui.fonts[EditorFont_UI],
 	              &g_editor_ui.fonts[EditorFont_Mono]);
@@ -2880,6 +3017,44 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 		else
 		{
 			EditorNotify(editor, LogVerbosity_Error, "NOT saved: %s", reason);
+		}
+	}
+	if(frame.b_save_level_as_request)
+	{
+		if(EngineSaveLevelAs(engine, editor->level_name, &reason))
+		{
+			EditorMarkSaved(editor);
+			EditorNotify(editor, LogVerbosity_Log, "Saved as %s", EditorFileName(engine->level.path));
+			editor->level_name[0] = 0;
+		}
+		else
+		{
+			EditorNotify(editor, LogVerbosity_Error, "NOT saved: %s", reason);
+		}
+	}
+	if(frame.b_restore_level_request)
+	{
+		EngineRestoreLevel(engine, editor->snapshot, &editor->play_level);
+	}
+	else if(frame.b_new_level_request)
+	{
+		EngineNewLevel(engine);
+		EditorNotify(editor, LogVerbosity_Log, "New level");
+	}
+	else if(frame.open_level_request)
+	{
+		char *name = EditorFileName(frame.open_level_request->to_cstr());
+		if(!EngineRequestLevel(engine, frame.open_level_request->to_cstr(), &reason))
+		{
+			EditorNotify(editor, LogVerbosity_Error, "NOT opened, %s: %s", name, reason);
+		}
+		else if(engine->level_change.level->warning_count > 0)
+		{
+			EditorNotify(editor, LogVerbosity_Warning, "%s has unknown keys (see the log): it cannot be saved over", name);
+		}
+		else
+		{
+			EditorNotify(editor, LogVerbosity_Log, "Opened %s", name);
 		}
 	}
 	if(frame.b_save_edited_type_request)

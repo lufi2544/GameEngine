@@ -586,6 +586,19 @@ TEST_CASE("the asset manager says no when it is full, and 0 is never a handle")
 	tests_assets_scope_t assets;
 	g_asset_manager->mesh_count = ASSET_MANAGER_MAX_MESHES;
 	g_asset_manager->texture_count = ASSET_MANAGER_MAX_TEXTURES;
+	string_t *other = StringTableRequestString(TestsLevelStrings(), (char*)"tests_other");
+	for(u32 idx = 1;
+		idx < ASSET_MANAGER_MAX_MESHES;
+		++idx)
+	{
+		g_asset_manager->meshes[idx].file = other; // without a file they would be free
+	}
+	for(u32 idx = 1;
+		idx < ASSET_MANAGER_MAX_TEXTURES;
+		++idx)
+	{
+		g_asset_manager->textures[idx].file = other;
+	}
 	string_t *file = StringTableRequestString(TestsLevelStrings(), (char*)"../data/meshes/cube_simple_uv.obj");
 	CHECK_EQ(AssetManagerMesh(g_asset_manager, file), 0u);
 	CHECK_EQ(AssetManagerTexture(g_asset_manager, file), 0u);

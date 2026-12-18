@@ -33,13 +33,18 @@
 // One editor frame. True: the editor ran this frame (the engine does not run the game's update).
 #define EDITOR_RUN_FRAME(name) b32 name(engine_t *engine, f32 dt)
 
+// The level on screen is about to go (EngineUpdateLevelChange): none of its actors can be pointed to any more.
+#define EDITOR_LEVEL_CHANGING(name) void name(engine_t *engine)
+
 typedef EDITOR_INIT(editor_init_t);
 typedef EDITOR_RUN_FRAME(editor_run_frame_t);
+typedef EDITOR_LEVEL_CHANGING(editor_level_changing_t);
 
 #if WITH_EDITOR
 
 global_f EDITOR_INIT(EditorInit);
 global_f EDITOR_RUN_FRAME(EditorRunFrame);
+global_f EDITOR_LEVEL_CHANGING(EditorLevelChanging);
 
 enum enum_gizmo_axis
 {
@@ -104,6 +109,7 @@ struct gizmo_axis_desc_t
 #define EDITOR_UI_LIST_WIDTH          240.0f // the Actors panel, on the left
 #define EDITOR_UI_MARGIN              8.0f
 #define EDITOR_UI_VALUE_PER_PIXEL     0.01f
+#define EDITOR_LEVEL_NAME_MAX         64
 #define EDITOR_LOG_ROWS               10    // lines the Log panel shows at once
 #define EDITOR_LOG_MIN_WIDTH          200.0f // between the side panels; with less room it is not shown
 #define EDITOR_LOG_LINES_PER_NOTCH    3
@@ -146,6 +152,11 @@ struct editor_frame_t
 	b32 b_save_edited_type_clicked;  // the Inspector's buttons while editing a type
 	b32 b_leave_type_clicked;
 	b32 b_ui_had_keyboard;    // something was being typed into (or a list open) when the frame began: its Esc is the UI's
+	live_level_t *level;      // the level on screen, to show it and for Stop; 0 = unknown
+	b32 b_level_changing;     // between two levels: the world is empty, the editor only builds its UI
+	b32 b_open_level_clicked; // the Assets panel's Open, with a level selected
+	b32 b_new_level_clicked;  // the Inspector's, with nothing selected
+	b32 b_save_level_as_clicked;
 	b32 b_mouse_over_panels;  // the mouse is on a panel, whoever owns it (b_ui_wants_mouse is true for a whole drag)
 
 	// Out.
@@ -155,6 +166,10 @@ struct editor_frame_t
 	b32 b_save_edited_type_request; // Ctrl+S while editing a type: write type_actor to type_path (the engine does it)
 	b32 b_run_game;        // Play: the game's update runs this frame (the editor did nothing else)
 	b32 b_save_request;    // Ctrl+S: save the level (the engine does it)
+	b32 b_save_level_as_request; // ... to a new file called level_name
+	string_t *open_level_request; // this level in place of the one on screen, 0 = no
+	b32 b_new_level_request;
+	b32 b_restore_level_request; // Stop, and the actors are not the ones Play started with: the engine makes the snapshot
 	b32 b_pick_request;    // ask for the entity under (pick_x, pick_y) this frame
 	s32 pick_x;
 	s32 pick_y;
@@ -270,6 +285,7 @@ struct editor_notice_t
 	char text[EDITOR_NOTICE_MAX];
 	u32 verbosity;             // enum_log_verbosity: its colour and how long it stays
 	f32 seconds_left;          // 0 = nothing to show
+	b32 b_discard_warning;     // it is the "again loses the changes" one (Open, New level)
 	b32 b_quit_warning;        // it is the "Esc again quits" one (EditorUpdateQuitWarning)
 };
 
@@ -289,6 +305,11 @@ struct editor_t
 	// Play / Stop.
 	b32 b_playing;
 	level_desc_t *snapshot;    // the level when Play was pressed (LevelCapture), restored by Stop
+	live_level_t play_level;   // ... and which one it was
+	b32 b_level_changed_in_play; // the game went to another level: Stop has to bring this one back
+	b32 b_level_restoring;     // that is what the next change of level is: the history is still good
+
+	char level_name[EDITOR_LEVEL_NAME_MAX]; // typed for Save as
 
 	actor_t *selected;         // 0 = nothing
 	actor_t *isolated;         // the isolated view (I): only this actor, on the grid; 0 = the whole level
@@ -352,6 +373,11 @@ EditorMarkSaved(editor_t *editor);
 global_f void
 EditorUpdate(editor_t *editor, editor_frame_t *frame);
 
+/** The level goes (EditorLevelChanging): nothing selected, dragged nor isolated, and an empty history, except if it is the
+ * game's doing (Play) or Stop bringing it back. */
+global_f void
+EditorForgetLevel(editor_t *editor);
+
 /** Shows a notice, in place of the one there is. It does not write to the log: who does the thing already does. */
 global_f void
 EditorNotify(editor_t *editor, u32 verbosity, char *format, ...);
@@ -382,6 +408,10 @@ global_f EDITOR_INIT(EditorInit)
 global_f EDITOR_RUN_FRAME(EditorRunFrame)
 {
 	return false;
+}
+
+global_f EDITOR_LEVEL_CHANGING(EditorLevelChanging)
+{
 }
 
 #endif // WITH_EDITOR
