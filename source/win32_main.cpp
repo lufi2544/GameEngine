@@ -31,3 +31,4 @@ int main(int arg_num, char** args)
 	return run_error;
 }
 
+#include "win32_crt.cpp"

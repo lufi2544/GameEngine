@@ -41,6 +41,11 @@ struct command_line_t
 
 global command_line_t g_command_line;
 
+/** The text of the command line cut into arguments, with the rules of Windows: spaces separate, "..." keeps them, and \"
+ * is a quote. storage: at least as big as the text, with its 0. Returns how many, or -1 if there are more than max. */
+global_f s32
+CommandLineSplit(char *text, char *storage, char **args, s32 max);
+
 /** Parses and validates the arguments into g_command_line. Returns false, logging why, if they are not valid. */
 global_f b32
 CommandLineInit(s32 arg_num, char **args);

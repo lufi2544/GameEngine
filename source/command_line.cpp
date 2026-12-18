@@ -79,6 +79,80 @@ CommandLineFindValue(char *name)
 	return 0;
 }
 
+global_f s32
+CommandLineSplit(char *text, char *storage, char **args, s32 max)
+{
+	s32 count = 0;
+	char *at = text;
+	char *out = storage;
+	for(;;)
+	{
+		while((*at == ' ') || (*at == '\t'))
+		{
+			++at;
+		}
+		if(*at == 0)
+		{
+			return count;
+		}
+		if(count == max)
+		{
+			return -1;
+		}
+		args[count] = out;
+
+		b32 b_in_quotes = false;
+		while(*at && (b_in_quotes || ((*at != ' ') && (*at != '\t'))))
+		{
+			// Backslashes are normal letters (paths), unless a quote comes after them: there each pair is one backslash,
+			// and one left over makes the quote a letter. Not in the program's path, the first argument.
+			u32 backslashes = 0;
+			while((count > 0) && (at[backslashes] == '\\'))
+			{
+				++backslashes;
+			}
+			b32 b_quote_after = (at[backslashes] == '"');
+			u32 to_write = b_quote_after ? (backslashes / 2) : backslashes;
+			for(u32 idx = 0;
+				idx < to_write;
+				++idx)
+			{
+				*out++ = '\\';
+			}
+			at += backslashes;
+
+			if(!b_quote_after)
+			{
+				if(backslashes == 0)
+				{
+					*out++ = *at++;
+				}
+				continue;
+			}
+			if(backslashes & 1)
+			{
+				*out++ = '"';
+			}
+			else if((count > 0) && b_in_quotes && (at[1] == '"')) // "" inside quotes: a quote
+			{
+				*out++ = '"';
+				++at;
+			}
+			else
+			{
+				b_in_quotes = !b_in_quotes;
+			}
+			++at;
+		}
+		if(*at)
+		{
+			++at; // the space: its place is the 0's, so storage is always enough
+		}
+		*out++ = 0;
+		++count;
+	}
+}
+
 global_f b32
 CommandLineInit(s32 arg_num, char **args)
 {

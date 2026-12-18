@@ -53,9 +53,14 @@ set CFLAGS=/std:c++17 /Zi /FC /Oi /W4 /nologo
 set CFLAGS=%CFLAGS% /wd4100 /wd4189 /wd4201 /wd4505 /wd4996
 
 if "%MODE%"=="release" (
-	set CFLAGS=%CFLAGS% /O2
+	REM Release does not link the C library (source/win32_crt.cpp has what the compiler needs from it):
+	REM   /IGNORE:4210 global constructors: win32_crt.cpp runs them.
+	REM   /GS- no check of local buffers, /Gs + /STACK the whole stack ready from the start instead of growing page by page.
+	set CFLAGS=%CFLAGS% /O2 /DWITH_CRT=0 /GS- /Gs1048576
+	set LINK_FLAGS=/NODEFAULTLIB kernel32.lib /STACK:1048576,1048576 /IGNORE:4210
 ) else (
-	set CFLAGS=%CFLAGS% /Od
+	set CFLAGS=%CFLAGS% /Od /DWITH_CRT=1
+	set LINK_FLAGS=
 )
 
 if not exist %BIN_DIR% mkdir %BIN_DIR%
@@ -84,5 +89,5 @@ exit /b 0
 :: Each executable has its own .obj and compiler .pdb (/Fo, /Fd) so the two builds never overwrite each other's.
 :compile
 echo Building %1 (%MODE%)...
-cl /Fe:%1 /Fo:%1.obj /Fd:%1_vc.pdb %CFLAGS% -I%SRC_DIR% -I%TESTS_DIR% -I%MAYORANA_DIR% -I%MAYORANA_REF% %MAIN_FILE% -D%FLAGS% -DWITH_EDITOR=%2 /link user32.lib gdi32.lib D3D11.lib d3dcompiler.lib winmm.lib /SUBSYSTEM:CONSOLE /nologo
+cl /Fe:%1 /Fo:%1.obj /Fd:%1_vc.pdb %CFLAGS% -I%SRC_DIR% -I%TESTS_DIR% -I%MAYORANA_DIR% -I%MAYORANA_REF% %MAIN_FILE% -D%FLAGS% -DWITH_EDITOR=%2 /link user32.lib gdi32.lib D3D11.lib d3dcompiler.lib winmm.lib /SUBSYSTEM:CONSOLE %LINK_FLAGS% /nologo
 exit /b %errorlevel%

@@ -50,6 +50,43 @@ TEST_CASE("given options are returned by name, in any order")
 	CHECK(frames == 30);
 }
 
+TEST_CASE("the text of the command line is cut like Windows does")
+{
+	struct { const char *text; s32 count; const char *args[4]; } cases[] =
+	{
+		{ "game.exe",                                  1, { "game.exe" } },
+		{ "",                                          0, {} },
+		{ "game.exe  --frames\t30 ",                   3, { "game.exe", "--frames", "30" } },
+		{ "\"C:\\my games\\game.exe\" --level \"a b\"", 3, { "C:\\my games\\game.exe", "--level", "a b" } },
+		{ "\"C:\\bin\\\" x",                          2, { "C:\\bin\\", "x" } }, // no escapes in the program's path
+		{ "g a\\b \\\\c",                             3, { "g", "a\\b", "\\\\c" } },
+		{ "g \"c:\\dir\\\\\" x",                      3, { "g", "c:\\dir\\", "x" } },
+		{ "g a\\\"b \"say \\\"hi\\\"\"",               3, { "g", "a\"b", "say \"hi\"" } },
+		{ "g \"\" \"a\"\"b\"",                          3, { "g", "", "a\"b" } },
+		{ "g --dump=\"a b\"c",                         2, { "g", "--dump=a bc" } },
+		{ "g \"not closed",                            2, { "g", "not closed" } },
+	};
+	for(auto &item : cases)
+	{
+		CAPTURE(item.text);
+		char storage[64];
+		bytes_set(storage, 0x7F, sizeof(storage));
+		char *args[4] = {};
+		REQUIRE_EQ(CommandLineSplit((char*)item.text, storage, args, 4), item.count);
+		for(s32 idx = 0;
+			idx < item.count;
+			++idx)
+		{
+			CHECK(TestsText(args[idx]) == item.args[idx]);
+		}
+		CHECK_EQ(storage[cstr_size((char*)item.text) + 1], 0x7F); // never more than the text and its 0
+	}
+
+	char storage[64];
+	char *args[2] = {};
+	CHECK_EQ(CommandLineSplit((char*)"a b c", storage, args, 2), -1);
+}
+
 TEST_CASE("invalid command lines are rejected")
 {
 	CHECK_FALSE(TestsCommandLine({ "--no_such_option", "1" }));
