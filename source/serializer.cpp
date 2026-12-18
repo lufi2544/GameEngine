@@ -438,6 +438,16 @@ SerializerMembersEqual(u32 meta_type, void *a, void *b)
 				continue;
 			}
 			size = member_type->size;
+
+			// A struct inside: member by member too, its padding does not count either.
+			if(member_type->flags & TypeFlag_IsStruct)
+			{
+				if(!SerializerMembersEqual(member->meta_type, (u8*)a + member->offset, (u8*)b + member->offset))
+				{
+					return false;
+				}
+				continue;
+			}
 		}
 		if(!bytes_compare((u8*)a + member->offset, (u8*)b + member->offset, size))
 		{

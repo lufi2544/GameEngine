@@ -80,6 +80,11 @@ enum enum_ui_box_flags
 	                                      // where. Needs a key (scroll_y is kept) and usually Clip
 };
 
+struct ui_box_t;
+
+/** Draws what a box cannot by itself (the colours of a picker), over its background and under its border, in its rect. */
+typedef void (*ui_box_draw_t)(ui_draw_list_t *draw, ui_box_t *box);
+
 struct ui_box_t
 {
 	// Tree of this frame.
@@ -107,6 +112,8 @@ struct ui_box_t
 	ui_color_t background_color;
 	ui_color_t text_color;
 	ui_color_t border_color;
+	ui_box_draw_t custom_draw;  // 0 = nothing more
+	f32 custom_values[3];       // for custom_draw
 	f32 max_height;             // > 0: a ChildrenSum height stops there (a panel as tall as its contents, up to it)
 
 	// Scroll (ScrollY, keyed boxes keep it): how far down its children are seen, and how tall they are together.
@@ -225,6 +232,11 @@ struct ui_state_t
 	char edit_text[UI_EDIT_MAX];
 	u32 edit_length;
 	b32 b_edit_select_all;                      // all of edit_text is selected: the first character replaces it
+
+	// Colour picker (one: its popup). Hue, saturation and value of color_rgb, the colour it last gave: black has no hue
+	// and grey neither, so they cannot be taken back from the colour without losing where the marks were.
+	f32 color_hsv[3];
+	f32 color_rgb[3];
 
 	// Popup: one open at a time (a dropdown's list). Identified by the key of the box that opened it.
 	u64 popup_key;                              // 0 = none open

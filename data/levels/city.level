@@ -111,6 +111,7 @@ actor
 			intensity 3.2
 			radius 7.5
 			offset { x 0 y -0.4 z 1.1 }
+			b_shadows true
 		}
 	}
 }
@@ -138,6 +139,7 @@ actor
 			intensity 1.6
 			radius 4.5
 			offset { x 0 y -0.3 z 0.9 }
+			b_shadows false
 		}
 	}
 }
@@ -165,6 +167,7 @@ actor
 			intensity 2.4
 			radius 7
 			offset { x 1.1 y -0.5 z 0 }
+			b_shadows true
 		}
 	}
 }
@@ -192,6 +195,7 @@ actor
 			intensity 1.2
 			radius 3.5
 			offset { x 0.8 y -0.2 z 0 }
+			b_shadows false
 		}
 	}
 }
@@ -219,6 +223,7 @@ actor
 			intensity 3.2
 			radius 6
 			offset { x 1 y -0.4 z 0 }
+			b_shadows true
 		}
 	}
 }
@@ -382,6 +387,7 @@ actor
 			intensity 1.3
 			radius 3
 			offset { x 0.9 y 0.9 z 0 }
+			b_shadows false
 		}
 	}
 }
@@ -409,6 +415,7 @@ actor
 			intensity 1.4
 			radius 3.2
 			offset { x 1 y 1.1 z 0 }
+			b_shadows false
 		}
 	}
 }
@@ -436,6 +443,7 @@ actor
 			intensity 1.4
 			radius 3.2
 			offset { x 1 y 1.1 z 0 }
+			b_shadows false
 		}
 	}
 }
@@ -463,6 +471,7 @@ actor
 			intensity 1.2
 			radius 2.6
 			offset { x 0 y 0.5 z 1.1 }
+			b_shadows false
 		}
 	}
 }
@@ -677,6 +686,7 @@ actor
 			intensity 3.4
 			radius 6
 			offset { x 0 y 2.6 z 0.55 }
+			b_shadows true
 		}
 	}
 }
@@ -704,6 +714,7 @@ actor
 			intensity 3.4
 			radius 6
 			offset { x 0 y 2.6 z 0.55 }
+			b_shadows true
 		}
 	}
 }
@@ -731,6 +742,7 @@ actor
 			intensity 3.4
 			radius 6
 			offset { x 0 y 2.6 z 0.55 }
+			b_shadows true
 		}
 	}
 }
@@ -836,6 +848,7 @@ actor
 			intensity 2
 			radius 3.5
 			offset { x 0 y 0 z 0 }
+			b_shadows false
 		}
 	}
 }
@@ -856,6 +869,7 @@ actor
 			intensity 1.6
 			radius 3.5
 			offset { x 0 y 0 z 0 }
+			b_shadows false
 		}
 	}
 }
@@ -876,6 +890,7 @@ actor
 			intensity 1.6
 			radius 3.5
 			offset { x 0 y 0 z 0 }
+			b_shadows false
 		}
 	}
 }
@@ -896,6 +911,7 @@ actor
 			intensity 2
 			radius 3.5
 			offset { x 0 y 0 z 0 }
+			b_shadows false
 		}
 	}
 }
@@ -916,6 +932,7 @@ actor
 			intensity 1.6
 			radius 3
 			offset { x 0 y 0 z 0 }
+			b_shadows false
 		}
 	}
 }
@@ -936,6 +953,7 @@ actor
 			intensity 2
 			radius 3.5
 			offset { x 0 y 0 z 0 }
+			b_shadows false
 		}
 	}
 }
@@ -956,6 +974,7 @@ actor
 			intensity 2
 			radius 3.5
 			offset { x 0 y 0 z 0 }
+			b_shadows false
 		}
 	}
 }

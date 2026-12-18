@@ -14,6 +14,12 @@
 #define UI_DRAG_NUMBER_WIDTH    90.0f // pixels of the value box of UIDragNumber
 #define UI_DRAG_NUMBER_DECIMALS 3     // shown (the value keeps all its precision)
 #define UI_TEXT_FIELD_WIDTH     200.0f // pixels of the text box of UITextField
+#define UI_COLOR_BUTTON_WIDTH   48.0f // UIColorButton: the sample, and the square and the hue bar of its popup
+#define UI_COLOR_BUTTON_HEIGHT  16.0f
+#define UI_COLOR_SQUARE_WIDTH   192.0f
+#define UI_COLOR_SQUARE_HEIGHT  144.0f
+#define UI_COLOR_HUE_WIDTH      18.0f
+#define UI_COLOR_CELL           6.0f  // pixels of each step of the square
 #define UI_PANEL_MARGIN         4.0f  // pixels above and below the contents of a panel
 
 /** Text, not clickable. */
@@ -100,3 +106,16 @@ UIDropdownItem(ui_state_t *ui, char *text, b32 b_current);
 
 global_f void
 UIDropdownEnd(ui_state_t *ui);
+
+/** rgb <-> hue, saturation and value, all 0..1 (hue 0 = red, 1/3 = green, 2/3 = blue; 1 is red again). */
+global_f void
+UIColorToHSV(f32 *rgb, f32 *hsv);
+
+global_f void
+UIColorFromHSV(f32 *hsv, f32 *rgb);
+
+/** A sample of the colour (3 f32, 0..1, as it is seen: sRGB). A click opens a picker under it (a popup): a square with
+ * how pure (to the right) and how bright (up) it is, and a bar with the hue; press or drag in them. Returns true if the
+ * colour changed this frame. string: its key ("###color"). */
+global_f b32
+UIColorButton(ui_state_t *ui, char *string, f32 *rgb);

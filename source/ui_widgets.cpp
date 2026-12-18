@@ -514,3 +514,208 @@ UIDropdownEnd(ui_state_t *ui)
 {
 	UIPopupEnd(ui);
 }
+
+internal_f f32
+UIClamp01(f32 value)
+{
+	return (value < 0.0f) ? 0.0f : ((value > 1.0f) ? 1.0f : value);
+}
+
+global_f void
+UIColorToHSV(f32 *rgb, f32 *hsv)
+{
+	f32 max = (rgb[0] > rgb[1]) ? rgb[0] : rgb[1];
+	max = (rgb[2] > max) ? rgb[2] : max;
+	f32 min = (rgb[0] < rgb[1]) ? rgb[0] : rgb[1];
+	min = (rgb[2] < min) ? rgb[2] : min;
+	f32 range = max - min;
+
+	f32 sixths = 0.0f; // of the way around the colours, from red
+	if(range > 0.0f)
+	{
+		if(max == rgb[0])
+		{
+			sixths = (rgb[1] - rgb[2]) / range;
+			sixths += (sixths < 0.0f) ? 6.0f : 0.0f;
+		}
+		else if(max == rgb[1])
+		{
+			sixths = (rgb[2] - rgb[0]) / range + 2.0f;
+		}
+		else
+		{
+			sixths = (rgb[0] - rgb[1]) / range + 4.0f;
+		}
+	}
+	hsv[0] = sixths / 6.0f;
+	hsv[1] = (max > 0.0f) ? (range / max) : 0.0f;
+	hsv[2] = max;
+}
+
+global_f void
+UIColorFromHSV(f32 *hsv, f32 *rgb)
+{
+	// How much of each: all near its own hue, none on the other side, a ramp in between.
+	f32 sixths = hsv[0] * 6.0f;
+	f32 pure[3] = { F32Abs(sixths - 3.0f) - 1.0f, 2.0f - F32Abs(sixths - 2.0f), 2.0f - F32Abs(sixths - 4.0f) };
+	for(u32 idx = 0;
+		idx < 3;
+		++idx)
+	{
+		f32 amount = UIClamp01(pure[idx]);
+		rgb[idx] = hsv[2] * (1.0f - hsv[1] * (1.0f - amount));
+	}
+}
+
+internal_f ui_color_t
+UIColorOfHSV(f32 hue, f32 saturation, f32 value)
+{
+	f32 hsv[3] = { hue, saturation, value };
+	f32 rgb[3];
+	UIColorFromHSV(hsv, rgb);
+	return UI_COLOR((u32)(rgb[0] * 255.0f + 0.5f), (u32)(rgb[1] * 255.0f + 0.5f), (u32)(rgb[2] * 255.0f + 0.5f), 255);
+}
+
+/** A frame around a point or a row, white with a dark edge: seen over any colour. */
+internal_f void
+UIDrawColorMark(ui_draw_list_t *draw, ui_rect_t rect)
+{
+	ui_color_t colors[2] = { UI_COLOR(0, 0, 0, 255), UI_COLOR(255, 255, 255, 255) };
+	for(u32 idx = 0;
+		idx < 2;
+		++idx)
+	{
+		f32 in = (f32)idx;
+		ui_rect_t r = { rect.x0 + in, rect.y0 + in, rect.x1 - in, rect.y1 - in };
+		UIDrawRect(draw, ui_rect_t{ r.x0, r.y0, r.x1, r.y0 + 1.0f }, colors[idx]);
+		UIDrawRect(draw, ui_rect_t{ r.x0, r.y1 - 1.0f, r.x1, r.y1 }, colors[idx]);
+		UIDrawRect(draw, ui_rect_t{ r.x0, r.y0 + 1.0f, r.x0 + 1.0f, r.y1 - 1.0f }, colors[idx]);
+		UIDrawRect(draw, ui_rect_t{ r.x1 - 1.0f, r.y0 + 1.0f, r.x1, r.y1 - 1.0f }, colors[idx]);
+	}
+}
+
+/** Cells of one colour, not 4 coloured corners: the GPU mixes the corners in linear light, and the colour under the mouse
+ * would not be the one it gives. */
+internal_f void
+UIDrawColorSquare(ui_draw_list_t *draw, ui_box_t *box)
+{
+	f32 hue = box->custom_values[0];
+	ui_rect_t rect = box->rect;
+	for(f32 y = 0.0f;
+		y < UI_COLOR_SQUARE_HEIGHT;
+		y += UI_COLOR_CELL)
+	{
+		for(f32 x = 0.0f;
+			x < UI_COLOR_SQUARE_WIDTH;
+			x += UI_COLOR_CELL)
+		{
+			f32 saturation = x / (UI_COLOR_SQUARE_WIDTH - UI_COLOR_CELL);
+			f32 value = 1.0f - y / (UI_COLOR_SQUARE_HEIGHT - UI_COLOR_CELL);
+			ui_rect_t cell = { rect.x0 + x, rect.y0 + y, rect.x0 + x + UI_COLOR_CELL, rect.y0 + y + UI_COLOR_CELL };
+			UIDrawRect(draw, cell, UIColorOfHSV(hue, saturation, value));
+		}
+	}
+
+	f32 x = UIRound(rect.x0 + box->custom_values[1] * UI_COLOR_SQUARE_WIDTH);
+	f32 y = UIRound(rect.y0 + (1.0f - box->custom_values[2]) * UI_COLOR_SQUARE_HEIGHT);
+	UIDrawColorMark(draw, ui_rect_t{ x - 4.0f, y - 4.0f, x + 5.0f, y + 5.0f });
+}
+
+internal_f void
+UIDrawColorHues(ui_draw_list_t *draw, ui_box_t *box)
+{
+	ui_rect_t rect = box->rect;
+	for(f32 y = 0.0f;
+		y < UI_COLOR_SQUARE_HEIGHT;
+		y += 2.0f)
+	{
+		ui_rect_t row = { rect.x0, rect.y0 + y, rect.x1, rect.y0 + y + 2.0f };
+		UIDrawRect(draw, row, UIColorOfHSV(y / UI_COLOR_SQUARE_HEIGHT, 1.0f, 1.0f));
+	}
+	f32 y = UIRound(rect.y0 + box->custom_values[0] * UI_COLOR_SQUARE_HEIGHT);
+	UIDrawColorMark(draw, ui_rect_t{ rect.x0 - 2.0f, y - 3.0f, rect.x1 + 2.0f, y + 3.0f });
+}
+
+/** The square and the bar. True if something in them was pressed or dragged. */
+internal_f b32
+UIColorPicker(ui_state_t *ui, f32 *hsv)
+{
+	b32 b_picked = false;
+	UIRowBegin(ui, "###picker");
+	UISpacer(ui, 8.0f);
+
+	ui_box_t *square = UIBuildBox(ui, UIBoxFlag_Clickable, "###square");
+	square->pref_size[UIAxis_X] = UIPixels(UI_COLOR_SQUARE_WIDTH, 1.0f);
+	square->pref_size[UIAxis_Y] = UIPixels(UI_COLOR_SQUARE_HEIGHT, 1.0f);
+	ui_signal_t signal = UISignalFromBox(ui, square);
+	if(signal.b_pressed || signal.b_dragging)
+	{
+		hsv[1] = UIClamp01((ui->input.mouse_x - square->rect.x0) / UI_COLOR_SQUARE_WIDTH);
+		hsv[2] = 1.0f - UIClamp01((ui->input.mouse_y - square->rect.y0) / UI_COLOR_SQUARE_HEIGHT);
+		b_picked = true;
+	}
+
+	UISpacer(ui, 10.0f);
+	ui_box_t *hues = UIBuildBox(ui, UIBoxFlag_Clickable, "###hues");
+	hues->pref_size[UIAxis_X] = UIPixels(UI_COLOR_HUE_WIDTH, 1.0f);
+	hues->pref_size[UIAxis_Y] = UIPixels(UI_COLOR_SQUARE_HEIGHT, 1.0f);
+	signal = UISignalFromBox(ui, hues);
+	if(signal.b_pressed || signal.b_dragging)
+	{
+		hsv[0] = UIClamp01((ui->input.mouse_y - hues->rect.y0) / UI_COLOR_SQUARE_HEIGHT);
+		b_picked = true;
+	}
+	UISpacer(ui, 8.0f);
+	UIRowEnd(ui);
+
+	// After both: the square has the hue of this frame.
+	square->custom_draw = UIDrawColorSquare;
+	hues->custom_draw = UIDrawColorHues;
+	bytes_copy(square->custom_values, hsv, sizeof(square->custom_values));
+	bytes_copy(hues->custom_values, hsv, sizeof(hues->custom_values));
+	return b_picked;
+}
+
+global_f b32
+UIColorButton(ui_state_t *ui, char *string, f32 *rgb)
+{
+	ui_box_t *box = UIBuildBox(ui, UIBoxFlag_Clickable | UIBoxFlag_DrawBackground | UIBoxFlag_DrawBorder, string);
+	box->pref_size[UIAxis_X] = UIPixels(UI_COLOR_BUTTON_WIDTH, 1.0f);
+	box->pref_size[UIAxis_Y] = UIPixels(UI_COLOR_BUTTON_HEIGHT, 1.0f);
+	ui_signal_t signal = UISignalFromBox(ui, box);
+	if(signal.b_clicked && box->key)
+	{
+		UIPopupOpen(ui, box->key);
+		UIColorToHSV(rgb, ui->color_hsv);
+		bytes_copy(ui->color_rgb, rgb, sizeof(ui->color_rgb));
+	}
+
+	b32 b_open = UIPopupIsOpen(ui, box->key);
+	b32 b_changed = false;
+	if(b_open && UIPopupBegin(ui, box->key, box->rect))
+	{
+		ui->popup_box->pref_size[UIAxis_X] = UIChildrenSum(1.0f);
+		if(!bytes_compare(ui->color_rgb, rgb, sizeof(ui->color_rgb)))
+		{
+			UIColorToHSV(rgb, ui->color_hsv); // somebody else changed it
+		}
+		UISpacer(ui, 8.0f);
+		if(UIColorPicker(ui, ui->color_hsv))
+		{
+			f32 picked[3];
+			UIColorFromHSV(ui->color_hsv, picked);
+			b_changed = !bytes_compare(picked, rgb, sizeof(picked));
+			bytes_copy(rgb, picked, sizeof(picked));
+		}
+		bytes_copy(ui->color_rgb, rgb, sizeof(ui->color_rgb));
+		UISpacer(ui, 8.0f);
+		UIPopupEnd(ui);
+	}
+
+	// The colour after this frame's changes.
+	f32 shown[3] = { UIClamp01(rgb[0]), UIClamp01(rgb[1]), UIClamp01(rgb[2]) };
+	box->background_color = UI_COLOR((u32)(shown[0] * 255.0f + 0.5f), (u32)(shown[1] * 255.0f + 0.5f),
+	                                 (u32)(shown[2] * 255.0f + 0.5f), 255);
+	box->border_color = (b_open || signal.b_hovering) ? ui->theme.accent : ui->theme.border;
+	return b_changed;
+}

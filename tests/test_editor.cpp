@@ -2888,6 +2888,36 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Stop puts the level's ambient light b
 	CHECK_EQ(lighting.ambient.b, 0.3f);
 }
 
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "a light's shadows: a checkbox in the Inspector, undone like the rest")
+{
+	tests_mailbox_fixture_t mailbox_fixture; // own mailbox: the change sends a renderer command
+	reserver_t *previous_reserver = g_engine_reserver;
+	reserver_t reserver = {};
+	reserver.id = -1;
+	g_engine_reserver = &reserver;
+	light_component_t light = LightComponent();
+	ActorAttachComponent(second, &light, sizeof(light), ComponentType_Light, TestsEditorNoAttach);
+	light_component_t *attached = (light_component_t*)second->components[second->components_num - 1].component;
+
+	tests_editor_ui_t ui(&editor);
+	editor_ui = &ui;
+	EditorSelect(&editor, second);
+	Step();
+	Step();
+	ui_box_t *box = TestsEditorFindUIBox(&editor.ui, "b_shadows", true);
+	REQUIRE(box);
+	REQUIRE(RenderMailBoxAsignReserver(&reserver));
+	Click((s32)((box->rect.x0 + box->rect.x1) * 0.5f), (s32)((box->rect.y0 + box->rect.y1) * 0.5f));
+	Step();
+	CHECK(attached->light.b_shadows);
+	CHECK(editor.b_dirty);
+	PressCtrlKey(InputKey_Z);
+	CHECK_FALSE(attached->light.b_shadows);
+	CHECK_FALSE(editor.b_dirty);
+	RenderMailBoxReturnReserver(&reserver);
+	g_engine_reserver = previous_reserver;
+}
+
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "a light has a mark that selects its actor, and the selected one shows its reach; not in Play")
 {
 	light_component_t light = LightComponent();

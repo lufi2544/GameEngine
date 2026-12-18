@@ -1020,23 +1020,6 @@ EditorDrawAssetDropdown(ui_state_t *ui, char *member_name, u32 asset_type, edito
 	return b_changed;
 }
 
-/** A box of this colour: the numbers alone do not say which one it is. */
-internal_f void
-EditorDrawColorSwatch(ui_state_t *ui, light_color_t *color)
-{
-	u32 r = (u32)(color->r * 255.0f + 0.5f);
-	u32 g = (u32)(color->g * 255.0f + 0.5f);
-	u32 b = (u32)(color->b * 255.0f + 0.5f);
-	UIPushBackgroundColor(ui, UI_COLOR(r, g, b, 255));
-	UIRowBegin(ui, "");
-	UISpacer(ui, 4.0f); // in line with the labels
-	ui_box_t *box = UIBuildBox(ui, UIBoxFlag_DrawBackground | UIBoxFlag_DrawBorder, "");
-	box->pref_size[0] = UIPixels(48.0f, 1.0f);
-	box->pref_size[1] = UIPixels(14.0f, 1.0f);
-	UIRowEnd(ui);
-	UIPopBackgroundColor(ui);
-}
-
 /** Edits the reflected properties of a struct in place: f32 with UIDragNumber (drag or type), string_t* with
  * UITextField (typed; the accepted text goes through the string table, empty is refused: every string property
  * today is a file) and, if the property is an asset, a "<" button that assigns the selected asset; nested structs
@@ -1105,7 +1088,16 @@ EditorDrawEditableProperties(ui_state_t *ui, u32 meta_type, void *data, font_t *
 			continue;
 		}
 
-		if(member->meta_type == MetaType_f32)
+		if(member->meta_type == MetaType_bool)
+		{
+			b32 b_value = *(bool*)value;
+			if(UICheckbox(ui, member->name, &b_value).b_clicked)
+			{
+				*(bool*)value = (b_value != 0);
+				b_changed = true;
+			}
+		}
+		else if(member->meta_type == MetaType_f32)
 		{
 			f32 before = *(f32*)value;
 			UIPushFont(ui, mono_font);
@@ -1125,7 +1117,15 @@ EditorDrawEditableProperties(ui_state_t *ui, u32 meta_type, void *data, font_t *
 				EditorDrawText(ui, member->name, cstr_size(member->name));
 				if(member->meta_type == MetaType_light_color_t)
 				{
-					EditorDrawColorSwatch(ui, (light_color_t*)value);
+					// Seen, not only its numbers; a click opens the picker.
+					static_assert(sizeof(light_color_t) == 3 * sizeof(f32), "r, g, b: what UIColorButton takes");
+					UIRowBegin(ui, "");
+					UISpacer(ui, 4.0f); // in line with the labels
+					if(UIColorButton(ui, "###color_picker", (f32*)value))
+					{
+						b_changed = true;
+					}
+					UIRowEnd(ui);
 				}
 				if(EditorDrawEditableProperties(ui, member->meta_type, value, mono_font, context))
 				{

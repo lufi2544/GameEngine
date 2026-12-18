@@ -26,6 +26,10 @@ struct gpu_mesh_t
 
 	u32 vertex_count;	
 	u32 indexes_count;	
+
+	// The sphere around it (its own units): what cannot be seen from a light is not drawn in its shadows.
+	vec3_t centre;
+	f32 radius;
 };
 
 struct gpu_vertex_t
@@ -61,6 +65,8 @@ struct renderer_bloom_level_t
 	u32 width;
 	u32 height;
 };
+
+#define RENDERER_SHADOW_SIZE    512  // pixels of each side of a face
 
 #define RENDERER_BLOOM_LEVELS   6    // the smallest is 1/64 of the window: how far the glow goes
 #define RENDERER_BLOOM_STRENGTH 0.35f
@@ -117,6 +123,16 @@ struct renderer_t
 	ID3D11SamplerState *sampler_linear_clamp;
 
 	ID3D11Buffer       *cb_lighting; // ambient and lights of the frame, for the meshes (triangle_ps.hlsl)
+
+	/* Shadows (data/shadows.hlsli): MAX_SHADOW_LIGHTS cubes of 6 depth images, one for each light that casts them. Not of
+	 * the size of the window. */
+	ID3D11Texture2D          *shadow_maps;
+	ID3D11DepthStencilView   *shadow_dsv[MAX_SHADOW_LIGHTS * LIGHT_SHADOW_FACES];
+	ID3D11ShaderResourceView *shadow_srv;
+	ID3D11SamplerState       *sampler_shadow;
+	light_proxy_t            *shadow_lights[MAX_SHADOW_LIGHTS]; // whose is each cube, this frame
+	u32                       shadow_light_count;
+	b32                       b_shadow_lights_full;             // already in the log
 	
 	ID3D11VertexShader *blit_vs;
 	ID3D11PixelShader  *blit_ps;
@@ -228,7 +244,12 @@ struct constant_buffer_sprite
 {
 	float view_projection[16];
 	float corners[enum_billboard_corner_num][4]; // xyz + padding, a float4 per corner in HLSL
-	float light[4]; // rgb, linear
+	float light[4]; // rgb, linear: what gets to it for sure
+	float shadow_light[MAX_SHADOW_LIGHTS][4];    // rgb of each light with shadows, if nothing is in the way
+	float shadow_position[MAX_SHADOW_LIGHTS][4]; // xyz + radius of that light
+	float shadow_points[4];                      // feet xyz + height: where it is looked at
+	u32 shadow_count;
+	u32 padding[3];
 };
 
 struct constant_buffer_light // light_t in triangle_ps.hlsl
@@ -244,7 +265,7 @@ struct constant_buffer_lighting
 	float ambient[3];
 	u32 light_count;
 	float camera_forward[3];
-	float padding;
+	u32 shadow_count; // the first ones have a cube of renderer_t::shadow_maps, in the same order
 	constant_buffer_light lights[MAX_LIGHTS];
 };
 
@@ -634,7 +655,7 @@ RendererCompileShader(const wchar_t *path, const char *target)
 {
 	ID3DBlob *blob = 0;
 	ID3DBlob *errors = 0;
-	HRESULT hr = D3DCompileFromFile(path, 0, 0, "main", target, 0, 0, &blob, &errors);
+	HRESULT hr = D3DCompileFromFile(path, 0, D3D_COMPILE_STANDARD_FILE_INCLUDE, "main", target, 0, 0, &blob, &errors);
 	if(errors)
 	{
 		// With text but compiled: only warnings.
@@ -750,6 +771,54 @@ RendererCreateBloomResources(renderer_t *renderer)
 	return SUCCEEDED(renderer->device->CreateBuffer(&cb, 0, &renderer->cb_bloom)) &&
 		SUCCEEDED(renderer->device->CreateBlendState(&blend, &renderer->bs_add)) &&
 		SUCCEEDED(renderer->device->CreateSamplerState(&samp, &renderer->sampler_linear_clamp));
+}
+
+/** The images of the shadows. On failure no light casts them. */
+internal_f void
+RendererCreateShadowResources(renderer_t *renderer)
+{
+	ID3D11Device *device = renderer->device;
+	D3D11_TEXTURE2D_DESC desc = {};
+	desc.Width = RENDERER_SHADOW_SIZE;
+	desc.Height = RENDERER_SHADOW_SIZE;
+	desc.MipLevels = 1;
+	desc.ArraySize = MAX_SHADOW_LIGHTS * LIGHT_SHADOW_FACES;
+	desc.Format = DXGI_FORMAT_R16_TYPELESS; // written as depth, read as a number: 16 bits are enough for a few meters
+	desc.SampleDesc.Count = 1;
+	desc.BindFlags = D3D11_BIND_DEPTH_STENCIL | D3D11_BIND_SHADER_RESOURCE;
+	desc.MiscFlags = D3D11_RESOURCE_MISC_TEXTURECUBE;
+
+	D3D11_SHADER_RESOURCE_VIEW_DESC srv = {};
+	srv.Format = DXGI_FORMAT_R16_UNORM;
+	srv.ViewDimension = D3D11_SRV_DIMENSION_TEXTURECUBEARRAY;
+	srv.TextureCubeArray.MipLevels = 1;
+	srv.TextureCubeArray.NumCubes = MAX_SHADOW_LIGHTS;
+
+	D3D11_SAMPLER_DESC samp = {};
+	samp.Filter = D3D11_FILTER_COMPARISON_MIN_MAG_LINEAR_MIP_POINT;
+	samp.AddressU = D3D11_TEXTURE_ADDRESS_CLAMP;
+	samp.AddressV = D3D11_TEXTURE_ADDRESS_CLAMP;
+	samp.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+	samp.ComparisonFunc = D3D11_COMPARISON_LESS_EQUAL; // lit: not further than the first thing the light sees
+
+	b32 b_ok = SUCCEEDED(device->CreateTexture2D(&desc, 0, &renderer->shadow_maps)) &&
+		SUCCEEDED(device->CreateSamplerState(&samp, &renderer->sampler_shadow));
+	for(u32 idx = 0;
+		b_ok && (idx < (ArrayCount(renderer->shadow_dsv)));
+		++idx)
+	{
+		D3D11_DEPTH_STENCIL_VIEW_DESC dsv = {};
+		dsv.Format = DXGI_FORMAT_D16_UNORM;
+		dsv.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2DARRAY;
+		dsv.Texture2DArray.FirstArraySlice = idx;
+		dsv.Texture2DArray.ArraySize = 1;
+		b_ok = SUCCEEDED(device->CreateDepthStencilView(renderer->shadow_maps, &dsv, &renderer->shadow_dsv[idx]));
+	}
+	// Last: without it there are no shadows (RendererChooseShadowLights).
+	if(!b_ok || FAILED(device->CreateShaderResourceView(renderer->shadow_maps, &srv, &renderer->shadow_srv)))
+	{
+		LOG(LogRenderer, Error, "The images of the shadows could not be created: no light casts them");
+	}
 }
 
 #define SPRITE_DEPTH_BIAS 0.05f // world units towards the camera, so the feet win against the floor
@@ -1399,6 +1468,7 @@ bool RenderInitWindows(renderer_t *_renderer, renderer_init_params _params)
 		_renderer->device->CreateBuffer(&desc, 0, &_renderer->cb_grid);
 	}
 	
+	RendererCreateShadowResources(_renderer);
 	RendererCreateSpriteResources(_renderer);
 	RendererCreateDebugDrawResources(_renderer);
 	RendererCreateIdResources(_renderer);
@@ -1692,6 +1762,26 @@ RendererCreateMeshFromasset(renderer_t *r, mesh_importer_data_t *importer_data)
 	
 	result.vertex_count = unique_verteces;
 	result.indexes_count = indexes_num;
+
+	// The sphere around its box.
+	vec3_t min = {};
+	vec3_t max = {};
+	for(u32 idx = 0;
+		idx < unique_verteces;
+		++idx)
+	{
+		gpu_vertex_t *v = &temp_verteces[idx];
+		min.x = ((idx == 0) || (v->x < min.x)) ? v->x : min.x;
+		min.y = ((idx == 0) || (v->y < min.y)) ? v->y : min.y;
+		min.z = ((idx == 0) || (v->z < min.z)) ? v->z : min.z;
+		max.x = ((idx == 0) || (v->x > max.x)) ? v->x : max.x;
+		max.y = ((idx == 0) || (v->y > max.y)) ? v->y : max.y;
+		max.z = ((idx == 0) || (v->z > max.z)) ? v->z : max.z;
+	}
+	vec3_t half = Vec3Sub(max, min);
+	Vec3MultiplyF32(&half, 0.5f);
+	Vec3Add(min, half, &result.centre);
+	result.radius = F32Sqrt(Vec3Dot(half, half));
 	
 	
 	LOG(LogRenderer, Verbose, "Mesh: %i vertices, %i indexes", unique_verteces, indexes_num);
@@ -2202,6 +2292,143 @@ RendererSetDrawEntityId(renderer_t *renderer, u32 entity_id)
 	renderer->context->PSSetConstantBuffers(2, 1, &renderer->cb_id);
 }
 
+/** The cube of this light in the shadow maps, -1 = it casts no shadows. */
+internal_f s32
+RendererShadowOf(renderer_t *renderer, light_proxy_t *light)
+{
+	for(u32 idx = 0;
+		idx < renderer->shadow_light_count;
+		++idx)
+	{
+		if(renderer->shadow_lights[idx] == light)
+		{
+			return (s32)idx;
+		}
+	}
+	return -1;
+}
+
+/** Render thread, every frame: the first MAX_SHADOW_LIGHTS lights that want shadows get a cube. */
+internal_f void
+RendererChooseShadowLights(renderer_t *renderer)
+{
+	b32 b_full = false;
+	renderer->shadow_light_count = 0;
+	for(u32 idx = 0;
+		renderer->shadow_srv && (idx < g_scene->current_light_proxies);
+		++idx)
+	{
+		light_proxy_t *light = &g_scene->light_proxies[idx];
+		if(!light->b_in_use || !light->light.b_shadows)
+		{
+			continue;
+		}
+		if(renderer->shadow_light_count == MAX_SHADOW_LIGHTS)
+		{
+			b_full = true;
+			break;
+		}
+		renderer->shadow_lights[renderer->shadow_light_count++] = light;
+	}
+	if(b_full && !renderer->b_shadow_lights_full)
+	{
+		LOG(LogRenderer, Warning, "Too many lights with shadows (%u at most): the rest go through everything", MAX_SHADOW_LIGHTS);
+	}
+	renderer->b_shadow_lights_full = b_full;
+}
+
+/** Render thread, before the scene: what each light with shadows sees in each direction, only the depth. The isolated view
+ * (editor) has no lights, so no shadows. */
+internal_f void
+RenderShadowMaps(renderer_t *renderer, frame_data_t *frame)
+{
+	ID3D11DeviceContext *context = renderer->context;
+	renderer->shadow_light_count = 0;
+	if((frame->isolated_entity_id == ENTITY_ID_NONE) && renderer->id_vs)
+	{
+		RendererChooseShadowLights(renderer);
+	}
+
+	// They were being read until the end of the last frame: an image cannot be read and written at once.
+	ID3D11ShaderResourceView *null_srv = 0;
+	context->PSSetShaderResources(3, 1, &null_srv);
+	context->VSSetShaderResources(3, 1, &null_srv);
+
+	if(renderer->shadow_light_count > 0)
+	{
+		D3D11_VIEWPORT viewport = {};
+		viewport.Width = (FLOAT)RENDERER_SHADOW_SIZE;
+		viewport.Height = (FLOAT)RENDERER_SHADOW_SIZE;
+		viewport.MaxDepth = 1.0f;
+		context->RSSetViewports(1, &viewport);
+		context->RSSetState(renderer->rs_solid);
+		context->OMSetDepthStencilState(0, 0);
+		context->IASetInputLayout(renderer->input_layout);
+		context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+		context->VSSetShader(renderer->id_vs, 0, 0); // only the position
+		context->PSSetShader(0, 0, 0);
+	}
+
+	for(u32 shadow = 0;
+		shadow < renderer->shadow_light_count;
+		++shadow)
+	{
+		light_proxy_t *light = renderer->shadow_lights[shadow];
+		f32 radius = light->light.radius;
+		mat4_t projection;
+		Mat4PerspectiveLH(&projection, 3.14159265f * 0.5f, 1.0f, radius * LIGHT_SHADOW_NEAR_SHARE, radius);
+
+		for(u32 face = 0;
+			face < LIGHT_SHADOW_FACES;
+			++face)
+		{
+			ID3D11DepthStencilView *dsv = renderer->shadow_dsv[shadow * LIGHT_SHADOW_FACES + face];
+			context->OMSetRenderTargets(0, 0, dsv);
+			context->ClearDepthStencilView(dsv, D3D11_CLEAR_DEPTH, 1.0f, 0);
+
+			vec3_t at = {};
+			vec3_t up = {};
+			LightShadowFace(face, &at, &up);
+			Vec3Add(light->position, at, &at);
+			mat4_t view;
+			mat4_t view_projection;
+			Mat4LookAtLH(&view, light->position, at, up);
+			Mat4Mul(&view_projection, &projection, &view);
+
+			for(u32 slot = 0;
+				slot < g_scene->current_scene_proxies;
+				++slot)
+			{
+				scene_proxy_t *proxy = &g_scene->scene_proxies[slot];
+				gpu_mesh_t *mesh = &renderer->meshes[proxy->mesh];
+				if(!proxy->b_in_use || (mesh->indexes_count == 0))
+				{
+					continue;
+				}
+
+				// The sphere around the mesh, in the world.
+				transform_t transform = proxy->transform;
+				light_t at_centre = {};
+				at_centre.offset = mesh->centre;
+				vec3_t centre = LightWorldPosition(&at_centre, &transform);
+				f32 scale = F32Abs(transform.scale.x);
+				scale = (F32Abs(transform.scale.y) > scale) ? F32Abs(transform.scale.y) : scale;
+				scale = (F32Abs(transform.scale.z) > scale) ? F32Abs(transform.scale.z) : scale;
+				if(LightShadowFaceSees(face, light->position, radius, centre, mesh->radius * scale))
+				{
+					RenderGPUMesh(renderer, mesh, &renderer->textures[0], &transform, &view_projection);
+				}
+			}
+		}
+	}
+
+	context->OMSetRenderTargets(0, 0, 0);
+	context->PSSetShaderResources(3, 1, &renderer->shadow_srv);
+	context->VSSetShaderResources(3, 1, &renderer->shadow_srv);
+	context->PSSetSamplers(3, 1, &renderer->sampler_shadow);
+	context->VSSetSamplers(3, 1, &renderer->sampler_shadow);
+}
+
 /** Render thread: the light of this frame, for the meshes (register b3). The isolated view (editor) is at full light:
  * it is for looking at the thing, and the lights are not there. */
 internal_f void
@@ -2224,7 +2451,8 @@ RendererSetLighting(renderer_t *renderer, frame_data_t *frame)
 	cb->camera_forward[1] = forward.y;
 	cb->camera_forward[2] = forward.z;
 
-	u32 count = 0;
+	// Those with shadows first (the isolated view has none), then the rest.
+	u32 count = renderer->shadow_light_count;
 	for(u32 idx = 0;
 		!b_isolated && (idx < g_scene->current_light_proxies);
 		++idx)
@@ -2234,7 +2462,8 @@ RendererSetLighting(renderer_t *renderer, frame_data_t *frame)
 		{
 			continue;
 		}
-		constant_buffer_light *light = &cb->lights[count++];
+		s32 shadow = RendererShadowOf(renderer, proxy);
+		constant_buffer_light *light = (shadow >= 0) ? &cb->lights[shadow] : &cb->lights[count++];
 		vec3_t color = LightColorLinear(proxy->light.color);
 		light->position[0] = proxy->position.x;
 		light->position[1] = proxy->position.y;
@@ -2245,14 +2474,21 @@ RendererSetLighting(renderer_t *renderer, frame_data_t *frame)
 		light->color[2] = color.z * proxy->light.intensity;
 	}
 	cb->light_count = count;
+	cb->shadow_count = renderer->shadow_light_count;
 	renderer->context->Unmap(renderer->cb_lighting, 0);
 	renderer->context->PSSetConstantBuffers(3, 1, &renderer->cb_lighting);
 }
 
-/** All the light a sprite gets (linear): one value, taken at the middle of its height. */
+/** All the light a sprite gets (linear): one value, taken at the middle of its height. What comes from lights with shadows
+ * goes apart into cb: whether it arrives is in the GPU (sprite_vs.hlsl). */
 internal_f vec3_t
-RendererSpriteLight(frame_data_t *frame, sprite_proxy_t *sprite)
+RendererSpriteLight(renderer_t *renderer, frame_data_t *frame, sprite_proxy_t *sprite, constant_buffer_sprite *cb)
 {
+	cb->shadow_count = renderer->shadow_light_count;
+	cb->shadow_points[0] = sprite->feet.x;
+	cb->shadow_points[1] = sprite->feet.y;
+	cb->shadow_points[2] = sprite->feet.z;
+	cb->shadow_points[3] = sprite->height;
 	if(frame->isolated_entity_id != ENTITY_ID_NONE)
 	{
 		return { 1.0f, 1.0f, 1.0f };
@@ -2265,10 +2501,25 @@ RendererSpriteLight(frame_data_t *frame, sprite_proxy_t *sprite)
 		++idx)
 	{
 		light_proxy_t *proxy = &g_scene->light_proxies[idx];
-		if(proxy->b_in_use)
+		if(!proxy->b_in_use)
 		{
-			Vec3Add(result, LightOnSprite(&proxy->light, proxy->position, middle), &result);
+			continue;
 		}
+		vec3_t light = LightOnSprite(&proxy->light, proxy->position, middle);
+		s32 shadow = RendererShadowOf(renderer, proxy);
+		if(shadow < 0)
+		{
+			Vec3Add(result, light, &result);
+			continue;
+		}
+		cb->shadow_light[shadow][0] = light.x;
+		cb->shadow_light[shadow][1] = light.y;
+		cb->shadow_light[shadow][2] = light.z;
+		cb->shadow_light[shadow][3] = 0.0f;
+		cb->shadow_position[shadow][0] = proxy->position.x;
+		cb->shadow_position[shadow][1] = proxy->position.y;
+		cb->shadow_position[shadow][2] = proxy->position.z;
+		cb->shadow_position[shadow][3] = proxy->light.radius;
 	}
 	return result;
 }
@@ -2400,7 +2651,7 @@ RenderSprites(renderer_t *renderer, frame_data_t *frame, b32 b_ids, u32 only_ent
 			cb->corners[corner][2] = quad.corners[corner].z;
 			cb->corners[corner][3] = 1.0f;
 		}
-		vec3_t light = RendererSpriteLight(frame, sprite);
+		vec3_t light = RendererSpriteLight(renderer, frame, sprite, cb);
 		cb->light[0] = light.x;
 		cb->light[1] = light.y;
 		cb->light[2] = light.z;
@@ -2715,6 +2966,7 @@ RendererUpdate(engine_shared_data_t *engine_data)
 	frame_pipeline_t *pipeline = g_engine->frame_pipeline;
 	frame_data_t *frame = &pipeline->buffers[pipeline->render_index];
 
+	RenderShadowMaps(&g_renderer, frame);
 	BeginFrame(&g_renderer);
 	RendererSetLighting(&g_renderer, frame);
 

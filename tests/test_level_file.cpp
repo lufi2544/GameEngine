@@ -496,16 +496,41 @@ TEST_CASE("the light of a level: white if the file says nothing, and then it is 
 	CHECK(SerializerMembersEqual(MetaType_lighting_t, &level->lighting, &again->lighting));
 }
 
+TEST_CASE("two lights are equal if their members are: not the bytes between them, also in a struct inside another")
+{
+	light_component_t a;
+	light_component_t b;
+	bytes_set(&a, 0xAA, sizeof(a));
+	bytes_set(&b, 0x55, sizeof(b));
+	light_component_t light = LightComponent();
+	light_component_t *both[2] = { &a, &b };
+	for(u32 idx = 0;
+		idx < 2;
+		++idx)
+	{
+		both[idx]->light.color = light.light.color;
+		both[idx]->light.intensity = light.light.intensity;
+		both[idx]->light.radius = light.light.radius;
+		both[idx]->light.offset = light.light.offset;
+		both[idx]->light.b_shadows = false;
+	}
+	CHECK(SerializerMembersEqual(MetaType_light_component_t, &a, &b));
+	b.light.b_shadows = true;
+	CHECK_FALSE(SerializerMembersEqual(MetaType_light_component_t, &a, &b));
+}
+
 TEST_CASE("a light component goes to the file and back")
 {
 	level_desc_t *level = TestsLevel(0);
-	REQUIRE(TestsReadLevel("actor { component Light { light { color { g 0.5 } radius 8 offset { y 2 } } } }", level));
+	REQUIRE(TestsReadLevel("actor { component Light { light { color { g 0.5 } radius 8 offset { y 2 } b_shadows true } } }", level));
 	REQUIRE_EQ(level->actors[0].component_count, 1u);
 	light_t *light = &((light_component_t*)level->actors[0].components[0].data)->light;
 	CHECK_EQ(light->color.r, 1.0f); // what is missing keeps its default
 	CHECK_EQ(light->color.g, 0.5f);
 	CHECK_EQ(light->intensity, LIGHT_DEFAULT_INTENSITY);
 	CHECK_EQ(light->radius, 8.0f);
+	CHECK(light->b_shadows);
+	CHECK_FALSE(LightComponent().light.b_shadows);
 
 	string_t text = TestsWriteLevel(level);
 	level_desc_t *again = TestsLevel(1);

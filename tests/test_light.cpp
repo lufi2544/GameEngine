@@ -63,6 +63,47 @@ TEST_CASE("the offset of a light turns and scales with its actor")
 	CHECK(turned.z == doctest::Approx(5.0f));
 }
 
+TEST_CASE("the shadows of a light look everywhere around it: each thing is in the face it is in front of")
+{
+	vec3_t light = { 1.0f, 2.0f, 3.0f };
+	for(u32 face = 0;
+		face < LIGHT_SHADOW_FACES;
+		++face)
+	{
+		vec3_t forward = {};
+		vec3_t up = {};
+		LightShadowFace(face, &forward, &up);
+		CHECK_EQ(Vec3Dot(forward, up), 0.0f);
+
+		// Something small straight ahead: only there.
+		vec3_t ahead = forward;
+		Vec3MultiplyF32(&ahead, 4.0f);
+		Vec3Add(light, ahead, &ahead);
+		for(u32 other = 0;
+			other < LIGHT_SHADOW_FACES;
+			++other)
+		{
+			CHECK_EQ((LightShadowFaceSees(other, light, 5.0f, ahead, 0.1f) != 0), (other == face));
+		}
+
+		// On the light, or so big that it is all around: in every one.
+		CHECK(LightShadowFaceSees(face, light, 5.0f, light, 0.1f));
+		CHECK(LightShadowFaceSees(face, light, 5.0f, ahead, 20.0f));
+		// Out of reach, and when a part of it gets within reach.
+		ahead = forward;
+		Vec3MultiplyF32(&ahead, 7.0f);
+		Vec3Add(light, ahead, &ahead);
+		CHECK_FALSE(LightShadowFaceSees(face, light, 5.0f, ahead, 1.0f));
+		CHECK(LightShadowFaceSees(face, light, 5.0f, ahead, 2.5f));
+	}
+
+	// On the edge between two faces: in both.
+	vec3_t corner = { 4.0f, 2.0f, 6.0f };
+	CHECK(LightShadowFaceSees(0, light, 5.0f, corner, 0.1f));
+	CHECK(LightShadowFaceSees(4, light, 5.0f, corner, 0.1f));
+	CHECK_FALSE(LightShadowFaceSees(1, light, 5.0f, corner, 0.1f));
+}
+
 TEST_CASE("a sprite gets the same light from any side, and none out of reach")
 {
 	light_t light = LightComponent().light;

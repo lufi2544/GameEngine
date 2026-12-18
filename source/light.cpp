@@ -95,6 +95,49 @@ LightOnSprite(light_t *light, vec3_t light_position, vec3_t point)
 	return result;
 }
 
+struct light_shadow_face_t
+{
+	vec3_t forward;
+	vec3_t up;
+};
+
+static const light_shadow_face_t k_light_shadow_faces[] =
+{
+	{ {  1.0f,  0.0f,  0.0f }, { 0.0f, 1.0f,  0.0f } },
+	{ { -1.0f,  0.0f,  0.0f }, { 0.0f, 1.0f,  0.0f } },
+	{ {  0.0f,  1.0f,  0.0f }, { 0.0f, 0.0f, -1.0f } },
+	{ {  0.0f, -1.0f,  0.0f }, { 0.0f, 0.0f,  1.0f } },
+	{ {  0.0f,  0.0f,  1.0f }, { 0.0f, 1.0f,  0.0f } },
+	{ {  0.0f,  0.0f, -1.0f }, { 0.0f, 1.0f,  0.0f } },
+};
+static_assert((ArrayCount(k_light_shadow_faces)) == LIGHT_SHADOW_FACES, "One entry per face of a cube");
+
+global_f void
+LightShadowFace(u32 face, vec3_t *forward, vec3_t *up)
+{
+	*forward = k_light_shadow_faces[face].forward;
+	*up = k_light_shadow_faces[face].up;
+}
+
+global_f b32
+LightShadowFaceSees(u32 face, vec3_t light_position, f32 light_radius, vec3_t centre, f32 radius)
+{
+	vec3_t to_centre = Vec3Sub(centre, light_position);
+	f32 reach = light_radius + radius;
+	if(Vec3Dot(to_centre, to_centre) >= reach * reach)
+	{
+		return false;
+	}
+
+	// A face sees a pyramid with sides at 45 degrees: a point is in it if it is further forward than to the sides. A
+	// sphere, if it sticks into it: its centre can be outside by radius * sqrt(2).
+	vec3_t forward = k_light_shadow_faces[face].forward;
+	vec3_t up = k_light_shadow_faces[face].up;
+	vec3_t right = Vec3Cross(up, forward);
+	f32 ahead = Vec3Dot(to_centre, forward) + radius * 1.41421356f;
+	return (F32Abs(Vec3Dot(to_centre, up)) <= ahead) && (F32Abs(Vec3Dot(to_centre, right)) <= ahead);
+}
+
 global_f light_component_t
 LightComponent()
 {
@@ -104,6 +147,7 @@ LightComponent()
 	result.light.intensity = LIGHT_DEFAULT_INTENSITY;
 	result.light.radius = LIGHT_DEFAULT_RADIUS;
 	result.light.offset = { 0.0f, 1.0f, 0.0f }; // not on the floor: it would not light it (it would be edge on)
+	result.light.b_shadows = false;
 	return result;
 }
 

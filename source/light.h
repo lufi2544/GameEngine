@@ -2,7 +2,7 @@
 
 /* Lights. light_t is a point light as data (it knows nothing of actors); light_component_t puts one on an actor. What
  * a surface shows is its texture times the light that reaches it: the ambient of the level (lighting_t, the same
- * everywhere) plus every light within reach. They do not cast shadows yet: a light goes through walls.
+ * everywhere) plus every light within reach. A light goes through walls unless it has b_shadows.
  *
  * Colours are the ones you see in a colour picker (sRGB, 0..1). The renderer works in linear: LightColorLinear. */
 
@@ -10,6 +10,11 @@ struct actor_t;
 struct light_proxy_t;
 
 #define MAX_LIGHTS 64 // in the level at once: each pixel looks at all of them (see LightBuffer in data/triangle_ps.hlsl)
+
+// Lights with b_shadows that cast them at once: each one is the scene drawn up to 6 more times. Also in data/sprite_vs.hlsl.
+#define MAX_SHADOW_LIGHTS 8
+#define LIGHT_SHADOW_FACES 6
+#define LIGHT_SHADOW_NEAR_SHARE 0.01f // of the radius: what is nearer than this to the light casts no shadow (data/shadows.hlsli)
 
 #define LIGHT_DEFAULT_INTENSITY 3.0f
 #define LIGHT_DEFAULT_RADIUS    5.0f
@@ -42,6 +47,9 @@ struct light_t
 
 	MY_PROPERTY()
 	vec3_t offset; // from the actor, in its own axes (it turns and scales with it): the bulb of a lamp post
+
+	MY_PROPERTY()
+	bool b_shadows; // the meshes cast shadows from it (MAX_SHADOW_LIGHTS); the sprites do not, but they are in them
 };
 
 /** The light of the level that does not come from any light. */
@@ -83,6 +91,15 @@ LightFalloff(f32 distance, f32 radius);
  * stays flat), in linear. */
 global_f vec3_t
 LightOnSprite(light_t *light, vec3_t light_position, vec3_t point);
+
+/** A light's shadows are the scene seen from it in the 6 directions of a cube. Where face 0..5 looks and what is up in it,
+ * in the order and with the orientation D3D11 gives to the images of a cube. */
+global_f void
+LightShadowFace(u32 face, vec3_t *forward, vec3_t *up);
+
+/** If a sphere (what is around a mesh) can be seen in that face: otherwise it is not drawn there. */
+global_f b32
+LightShadowFaceSees(u32 face, vec3_t light_position, f32 light_radius, vec3_t centre, f32 radius);
 
 /* Only the MY_PROPERTY members are saved in level files. */
 MY_STRUCT()

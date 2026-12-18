@@ -339,6 +339,7 @@ Mat4PerspectiveLH(mat4_t* m, float fovY, float aspect, float zn, float zf)
     m->d[10] = zf / (zf - zn);
     m->d[11] = 1.0f;
     m->d[14] = -zn * zf / (zf - zn);
+    m->d[15] = 0.0f; // w is the depth alone (a mat4_t starts as the identity)
 }
 
 

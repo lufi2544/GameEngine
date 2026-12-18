@@ -1167,4 +1167,113 @@ TEST_SUITE("ui")
 		build();
 		CHECK_EQ(popup->scroll_y, 2.0f * UI_SCROLL_PIXELS_PER_NOTCH);
 	}
+
+	TEST_CASE("colours: hue, saturation and value are the same colour as r, g, b")
+	{
+		f32 red[3] = { 1.0f, 0.0f, 0.0f };
+		f32 dark_cyan[3] = { 0.0f, 0.5f, 0.5f };
+		f32 grey[3] = { 0.25f, 0.25f, 0.25f };
+		f32 hsv[3];
+		UIColorToHSV(red, hsv);
+		CHECK_VEC3((vec3_t{ hsv[0], hsv[1], hsv[2] }), 0.0f, 1.0f, 1.0f);
+		UIColorToHSV(dark_cyan, hsv);
+		CHECK_VEC3((vec3_t{ hsv[0], hsv[1], hsv[2] }), 0.5f, 1.0f, 0.5f);
+		UIColorToHSV(grey, hsv);
+		CHECK_VEC3((vec3_t{ hsv[0], hsv[1], hsv[2] }), 0.0f, 0.0f, 0.25f);
+
+		// Every colour goes and comes back.
+		for(u32 idx = 0;
+			idx < 6 * 6 * 6;
+			++idx)
+		{
+			f32 rgb[3] = { (f32)(idx % 6) / 5.0f, (f32)(idx / 6 % 6) / 5.0f, (f32)(idx / 36) / 5.0f };
+			f32 back[3];
+			UIColorToHSV(rgb, hsv);
+			UIColorFromHSV(hsv, back);
+			CHECK_VEC3((vec3_t{ back[0], back[1], back[2] }), rgb[0], rgb[1], rgb[2]);
+		}
+	}
+
+	TEST_CASE("colour button: a click opens the picker, the square and the bar change the colour, a click outside closes it")
+	{
+		tests_ui_t t;
+		f32 rgb[3] = { 1.0f, 0.0f, 0.0f };
+		b32 b_changed = false;
+		auto build = [&]()
+		{
+			t.Begin();
+			UIPanelBegin(&t.ui, "Panel", { 10.0f, 10.0f, 330.0f, 10.0f });
+			b_changed = UIColorButton(&t.ui, "###color", rgb);
+			UIPanelEnd(&t.ui);
+			t.End();
+		};
+		auto press = [&](f32 x, f32 y)
+		{
+			t.MoveMouse(x, y);
+			t.Press();
+			build();
+		};
+		auto release = [&]()
+		{
+			t.Release();
+			build();
+		};
+		u64 panel = UIKeyFromString(UIKeyFromString(UIKeyFromString(0, "###ui_root"), "Panel"), "###ui_panel_contents");
+		u64 picker = UIKeyFromString(UIKeyFromString(UIKeyFromString(0, "###ui_popup_root"), "###ui_popup_box"), "###picker");
+
+		build();
+		ui_box_t *button = UIFindBox(&t.ui, UIKeyFromString(panel, "###color"));
+		REQUIRE(button != nullptr);
+		CHECK(UIFindBox(&t.ui, UIKeyFromString(picker, "###square")) == nullptr);
+		press(button->rect.x0 + 5.0f, button->rect.y0 + 5.0f);
+		release();
+		build();
+		ui_box_t *square = UIFindBox(&t.ui, UIKeyFromString(picker, "###square"));
+		ui_box_t *hues = UIFindBox(&t.ui, UIKeyFromString(picker, "###hues"));
+		REQUIRE(square != nullptr);
+		REQUIRE(hues != nullptr);
+		CHECK(rgb[0] == 1.0f); // looking at it changes nothing
+		CHECK_FALSE(b_changed);
+		CHECK_FALSE(t.ui.draw->b_full);
+		ui_rect_t s = square->rect;
+		ui_rect_t h = hues->rect;
+		CHECK(s.x1 < h.x0);
+		CHECK(square->visible_rect.y1 == s.y1); // all of it in its popup
+		CHECK(hues->visible_rect.x1 == h.x1);
+
+		// In the middle of the bar: cyan, at the press.
+		press(h.x0 + 4.0f, h.y0 + UI_COLOR_SQUARE_HEIGHT * 0.5f);
+		CHECK(b_changed);
+		CHECK_VEC3((vec3_t{ rgb[0], rgb[1], rgb[2] }), 0.0f, 1.0f, 1.0f);
+		release();
+
+		// Dragged out of the square, down: black, and it stays at its edge.
+		press(s.x0 + UI_COLOR_SQUARE_WIDTH * 0.5f, s.y0);
+		CHECK_VEC3((vec3_t{ rgb[0], rgb[1], rgb[2] }), 0.5f, 1.0f, 1.0f);
+		t.MoveMouse(s.x0 + UI_COLOR_SQUARE_WIDTH * 0.5f, s.y1 + 100.0f);
+		build();
+		CHECK_VEC3((vec3_t{ rgb[0], rgb[1], rgb[2] }), 0.0f, 0.0f, 0.0f);
+		release();
+
+		// Black has no hue: the picker still knows it was cyan.
+		press(s.x1 - 0.01f, s.y0 + UI_COLOR_SQUARE_HEIGHT * 0.5f);
+		CHECK(rgb[0] < 0.001f);
+		CHECK(rgb[1] == doctest::Approx(0.5f));
+		CHECK(rgb[2] == doctest::Approx(0.5f));
+		release();
+
+		// Somebody else changes it (undo): the picker follows.
+		rgb[0] = 0.0f;
+		rgb[1] = 1.0f;
+		rgb[2] = 0.0f;
+		build();
+		CHECK(t.ui.color_hsv[0] == doctest::Approx(1.0f / 3.0f));
+		CHECK(rgb[1] == 1.0f);
+
+		press(900.0f, 600.0f);
+		release();
+		build();
+		CHECK(UIFindBox(&t.ui, UIKeyFromString(picker, "###square")) == nullptr);
+		CHECK(rgb[1] == 1.0f);
+	}
 }

@@ -678,6 +678,7 @@ UIBuildBox(ui_state_t *ui, u32 flags, char *string)
 	box->text_color = UI_STACK_TOP(ui, text_color);
 	box->border_color = UI_STACK_TOP(ui, border_color);
 	box->max_height = 0.0f;
+	box->custom_draw = 0;
 	return box;
 }
 
@@ -1023,6 +1024,10 @@ UIDrawBox(ui_state_t *ui, ui_box_t *box, ui_rect_t clip, b32 b_inside_clickable)
 			}
 		}
 		UIDrawRect(draw, rect, color);
+	}
+	if(box->custom_draw)
+	{
+		box->custom_draw(draw, box);
 	}
 
 	if(box->flags & UIBoxFlag_DrawBorder)

@@ -21,6 +21,7 @@ asset Actor
 			intensity 1.2
 			radius 3.5
 			offset { x 0.8 y -0.2 z 0 }
+			b_shadows false
 		}
 	}
 }
