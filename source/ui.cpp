@@ -417,6 +417,26 @@ UIBeginFrame(ui_state_t *ui, ui_input_t *input, ui_draw_list_t *draw)
 		UIClearFocus(ui);
 	}
 
+	// The popup: closed if the last frame did not declare it, with Esc, or with a press outside it. That press is the
+	// UI's: nothing under it gets it (not a widget, not the world behind).
+	ui->b_popup_ate_click = false;
+	ui->popup_box = 0;
+	if(ui->popup_key)
+	{
+		b32 b_declared = ui->popup_declared_frame == (ui->frame_index - 1);
+		b32 b_press_outside = input->b_left_pressed && !UIRectContains(ui->popup_rect, input->mouse_x, input->mouse_y);
+		if(!b_declared || input->b_escape_pressed || b_press_outside)
+		{
+			ui->popup_key = 0;
+		}
+		if(b_declared && b_press_outside)
+		{
+			ui->b_popup_ate_click = true;
+			ui->hot_key = 0;
+			ui->b_mouse_over_ui = true;
+		}
+	}
+
 	UI_STACK_RESET(ui, child_layout_axis, UIAxis_X);
 	UI_STACK_RESET(ui, pref_width, UITextContent(1.0f));
 	UI_STACK_RESET(ui, pref_height, UITextContent(1.0f));
@@ -433,7 +453,67 @@ UIBeginFrame(ui_state_t *ui, ui_input_t *input, ui_draw_list_t *draw)
 	root->pref_size[UIAxis_X] = UIPixels(input->window_width, 1.0f);
 	root->pref_size[UIAxis_Y] = UIPixels(input->window_height, 1.0f);
 	ui->root = root;
+
+	// The popups' root: another whole window, its own tree (no parent), laid out and drawn after root.
+	ui->stacks.parent_count = 0;
+	ui->popup_root = 0;
+	ui_box_t *popup_root = UIBuildBox(ui, 0, "###ui_popup_root");
+	popup_root->pref_size[UIAxis_X] = UIPixels(input->window_width, 1.0f);
+	popup_root->pref_size[UIAxis_Y] = UIPixels(input->window_height, 1.0f);
+	ui->popup_root = popup_root;
 	UI_STACK_RESET(ui, parent, root);
+}
+
+global_f void
+UIPopupOpen(ui_state_t *ui, u64 key)
+{
+	ui->popup_key = key;
+	ui->popup_declared_frame = ui->frame_index; // it may be declared later this frame, or from the next one on
+	ui->popup_rect = {};
+}
+
+global_f b32
+UIPopupIsOpen(ui_state_t *ui, u64 key)
+{
+	return key && (ui->popup_key == key);
+}
+
+global_f void
+UIPopupClose(ui_state_t *ui)
+{
+	ui->popup_key = 0;
+}
+
+global_f b32
+UIPopupBegin(ui_state_t *ui, u64 key, ui_rect_t anchor)
+{
+	if(!UIPopupIsOpen(ui, key) || !ui->popup_root || ui->popup_box)
+	{
+		return false;
+	}
+	ui->popup_declared_frame = ui->frame_index;
+
+	UIPushParent(ui, ui->popup_root);
+	u32 flags = UIBoxFlag_DrawBackground | UIBoxFlag_DrawBorder | UIBoxFlag_Clip | UIBoxFlag_FloatingX |
+	            UIBoxFlag_FloatingY;
+	ui_box_t *box = UIBuildBox(ui, flags, "");
+	box->fixed_position[UIAxis_X] = anchor.x0;
+	box->fixed_position[UIAxis_Y] = anchor.y1;
+	box->pref_size[UIAxis_X] = UIPixels(anchor.x1 - anchor.x0, 1.0f);
+	box->pref_size[UIAxis_Y] = UIChildrenSum(1.0f);
+	box->child_layout_axis = UIAxis_Y;
+	box->background_color = ui->theme.panel_background;
+	box->border_color = ui->theme.border;
+	ui->popup_box = box;
+	UIPushParent(ui, box);
+	return true;
+}
+
+global_f void
+UIPopupEnd(ui_state_t *ui)
+{
+	UIPopParent(ui); // the popup box
+	UIPopParent(ui); // popup_root
 }
 
 global_f b32
@@ -445,7 +525,7 @@ UIWantsMouse(ui_state_t *ui)
 global_f b32
 UIWantsKeyboard(ui_state_t *ui)
 {
-	return ui->focus_key != 0;
+	return (ui->focus_key != 0) || (ui->popup_key != 0); // an open popup takes Esc (it closes it)
 }
 
 global_f void
@@ -946,6 +1026,27 @@ UIEndFrame(ui_state_t *ui)
 
 	ui->hit_count = 0;
 	UIDrawBox(ui, root, window, false);
+
+	// The popups after everything: drawn on top, and later in the hits (on top for the mouse too).
+	ui_box_t *popup_root = ui->popup_root;
+	if(popup_root)
+	{
+		for(u32 axis = 0;
+			axis < UIAxis_Num;
+			++axis)
+		{
+			UILayoutIndependent(popup_root, axis);
+			UILayoutUpwards(popup_root, axis);
+			UILayoutDownwards(popup_root, axis);
+			UILayoutSolveViolations(popup_root, axis);
+			UILayoutPosition(popup_root, axis);
+		}
+		popup_root->rel_position[UIAxis_X] = 0.0f;
+		popup_root->rel_position[UIAxis_Y] = 0.0f;
+		UILayoutRects(popup_root, window);
+		UIDrawBox(ui, popup_root, window, false);
+	}
+	ui->popup_rect = ui->popup_box ? ui->popup_box->rect : ui_rect_t{};
 	UIDrawSetClip(ui->draw, UI_RECT_NO_CLIP);
 
 	// Signals of this frame have seen the release: nothing is active from now on.

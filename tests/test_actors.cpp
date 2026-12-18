@@ -254,10 +254,39 @@ TEST_CASE("every component type that is drawn somewhere follows its actor")
 	CHECK_NE(ComponentFindType(ComponentType_Sprite)->on_transform, nullptr);
 }
 
-TEST_CASE("components the editor can edit have on_changed; Mesh is read only until meshes can be imported again")
+TEST_CASE("components the editor edits have on_changed: Sprite, and Mesh (imported again)")
 {
 	CHECK_NE(ComponentFindType(ComponentType_Sprite)->on_changed, nullptr);
-	CHECK_EQ(ComponentFindType(ComponentType_Mesh)->on_changed, nullptr);
+	CHECK_NE(ComponentFindType(ComponentType_Mesh)->on_changed, nullptr);
+}
+
+TEST_CASE_FIXTURE(tests_actor_fixture_t, "a mesh changed to a file that does not exist: the old one goes, nothing is imported")
+{
+	mesh_component_t mesh = MeshComponent();
+	mesh.file_name = StringTableRequestString(TestsLevelStrings(), (char*)"../data/engine_tests_no_such_mesh.obj");
+	mesh.texture_name = StringTableRequestString(TestsLevelStrings(), (char*)"../data/crate.png");
+	ActorAttachComponent(&actor, &mesh, sizeof(mesh), ComponentType_Mesh, TestsComponentAttachedNothing);
+	mesh_component_t *attached = (mesh_component_t*)actor.components[0].component;
+
+	// Only the destroy goes to the renderer: importing a missing file used to send an empty mesh and leave the
+	// import counter at -1. (A file that exists needs the engine's geometry memory: checked by hand in the editor.)
+	REQUIRE(RenderMailBoxAsignReserver(&reserver));
+	ComponentFindType(ComponentType_Mesh)->on_changed(&actor, attached);
+	u32 commands = g_render_mailbox->command_current[reserver.id];
+	RenderMailBoxReturnReserver(&reserver);
+	CHECK_EQ(commands, 1u);
+	RenderMailBoxProcessCommands();
+	CHECK(attached->scene_proxy == nullptr);
+
+	// Without a texture name, neither.
+	attached->texture_name = 0;
+	attached->file_name = StringTableRequestString(TestsLevelStrings(), (char*)"../data/cube_simple_uv.obj");
+	REQUIRE(RenderMailBoxAsignReserver(&reserver));
+	ComponentFindType(ComponentType_Mesh)->on_changed(&actor, attached);
+	commands = g_render_mailbox->command_current[reserver.id];
+	RenderMailBoxReturnReserver(&reserver);
+	CHECK_EQ(commands, 1u);
+	RenderMailBoxProcessCommands();
 }
 
 TEST_CASE_FIXTURE(tests_actor_fixture_t, "an edited sprite updates its own proxy (no new one), its texture only when it changes")

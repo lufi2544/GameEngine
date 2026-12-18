@@ -188,6 +188,8 @@ struct ui_state_t
 	u64 frame_index;
 
 	ui_box_t *root;                             // the whole window
+	ui_box_t *popup_root;                       // the whole window too, laid out and drawn AFTER root: on top of
+	                                            // every panel and not clipped by them (UIPopupBegin)
 	ui_draw_list_t *draw;
 	ui_input_t input;
 
@@ -208,6 +210,13 @@ struct ui_state_t
 	char edit_text[UI_EDIT_MAX];
 	u32 edit_length;
 	b32 b_edit_select_all;                      // all of edit_text is selected: the first character replaces it
+
+	// Popup: one open at a time (a dropdown's list). Identified by the key of the box that opened it.
+	u64 popup_key;                              // 0 = none open
+	u64 popup_declared_frame;                   // UIPopupBegin ran in this frame: one not declared closes
+	ui_box_t *popup_box;                        // this frame's popup box (0 if not declared yet)
+	ui_rect_t popup_rect;                       // its rect in the last layout: a click outside closes it
+	b32 b_popup_ate_click;                      // this frame's press closed the popup: it is the UI's, not the world's
 
 	ui_theme_t theme;
 
@@ -245,6 +254,28 @@ UISetFocus(ui_state_t *ui, ui_box_t *box, char *text, u32 length);
 /** The focus goes; edit_text stays as it was until the next UISetFocus (a widget reads it the frame it commits). */
 global_f void
 UIClearFocus(ui_state_t *ui);
+
+/** Popups (a dropdown's list): drawn over everything, under popup_root. One open at a time, identified by the key of
+ * the box that opens it. It closes with a click outside it (that click is the UI's: UIWantsMouse, nothing under it
+ * gets it), with Esc (while one is open the UI wants the keyboard: Esc is not the app's), with UIPopupClose, or when
+ * a frame does not declare it. */
+global_f void
+UIPopupOpen(ui_state_t *ui, u64 key);
+
+global_f b32
+UIPopupIsOpen(ui_state_t *ui, u64 key);
+
+global_f void
+UIPopupClose(ui_state_t *ui);
+
+/** If the popup of `key` is open: builds its box under popup_root, below anchor (pixels, the opener's rect), at least
+ * as wide as it, children top to bottom; it is the parent until UIPopupEnd. Returns false (and builds nothing) if it
+ * is not open: then do not call UIPopupEnd. */
+global_f b32
+UIPopupBegin(ui_state_t *ui, u64 key, ui_rect_t anchor);
+
+global_f void
+UIPopupEnd(ui_state_t *ui);
 
 /** A box, child of the current parent, with the current styles. Same key as last frame = same box. */
 global_f ui_box_t*

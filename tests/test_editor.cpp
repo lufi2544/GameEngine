@@ -803,7 +803,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "typing into an inspector value: the l
 	CHECK(editor.selected == second);
 }
 
-TEST_CASE_FIXTURE(tests_editor_fixture_t, "a sprite's height and texture are edited in the inspector and sent to the renderer")
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "a sprite's height is edited in the inspector and sent to the renderer")
 {
 	tests_mailbox_fixture_t mailbox_fixture; // own mailbox: the edit sends a renderer command
 	reserver_t *previous_reserver = g_engine_reserver;
@@ -855,31 +855,6 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "a sprite's height and texture are edi
 	SetKeyState(InputKey_Enter, false);
 	Update();
 
-	// Texture: typed path, interned; empty is refused.
-	Click((s32)(texture_field->rect.x0 + 20), (s32)(texture_field->rect.y0 + 5));
-	BeginFrame();
-	for(char *at = (char*)"../data/tests_new.png";
-		*at;
-		++at)
-	{
-		InputAddTextChar((u8)*at);
-	}
-	SetKeyState(InputKey_Enter, true);
-	Update();
-	CHECK(attached->texture_name == StringTableRequestString(strings, (char*)"../data/tests_new.png"));
-	BeginFrame();
-	SetKeyState(InputKey_Enter, false);
-	Update();
-
-	Click((s32)(texture_field->rect.x0 + 20), (s32)(texture_field->rect.y0 + 5));
-	BeginFrame();
-	InputAddTextChar(INPUT_TEXT_BACKSPACE); // all selected: clears it
-	SetKeyState(InputKey_Enter, true);
-	Update();
-	CHECK(attached->texture_name == StringTableRequestString(strings, (char*)"../data/tests_new.png"));
-	BeginFrame();
-	SetKeyState(InputKey_Enter, false);
-	Update();
 	RenderMailBoxReturnReserver(&reserver);
 
 	// Saved as edited.
@@ -1001,14 +976,25 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "the lit gizmo arrow goes off when the
 	CHECK_EQ(editor.hot_axis, (u32)GizmoAxis_None);
 }
 
-TEST_CASE_FIXTURE(tests_editor_fixture_t, "a component without on_changed (Mesh) is shown read only")
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "asset properties are dropdowns of the assets of their type: pick one, close outside or with Esc")
 {
+	tests_mailbox_fixture_t mailbox_fixture; // own mailbox: picking sends renderer commands
+	reserver_t *previous_reserver = g_engine_reserver;
+	reserver_t reserver = {};
+	reserver.id = -1;
+	g_engine_reserver = &reserver;
+	strings = TestsLevelStrings();
+	assets = TestsAssets({ { AssetType_Mesh, "../data/tests_pick.obj" },
+	                       { AssetType_Texture, "../data/tests_pick_a.png" },
+	                       { AssetType_Texture, "../data/sprites/tests_pick_b.png" } });
+
 	transform_t transform = TransformIdentity();
 	actor_t *actor = ActorManagerCreateActor(&actors, &transform, 2);
 	REQUIRE(actor != nullptr);
-	mesh_component_t mesh = MeshComponent();
-	ActorAttachComponent(actor, &mesh, sizeof(mesh), ComponentType_Mesh, TestsEditorNoAttach);
-	strings = TestsLevelStrings();
+	sprite_component_t sprite = SpriteComponent();
+	sprite.texture_name = assets->assets[1].path;
+	ActorAttachComponent(actor, &sprite, sizeof(sprite), ComponentType_Sprite, TestsEditorNoAttach);
+	sprite_component_t *attached = (sprite_component_t*)actor->components[0].component;
 
 	tests_editor_ui_t ui(&editor);
 	editor_ui = &ui;
@@ -1019,12 +1005,93 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "a component without on_changed (Mesh)
 	REQUIRE(editor.selected == actor);
 	Step();
 
-	// No clickable box for its properties: they are text.
-	u32 count = 0;
-	u32 keyed = 0;
-	TestsEditorCountTreeText(editor.ui.root, "file_name", &count, &keyed);
-	CHECK_EQ(count, 1u);
-	CHECK_EQ(keyed, 0u);
+	u64 inspector_key = UIKeyFromString(UIKeyFromString(0, "###ui_root"), "Inspector");
+	std::string actor_key_text = "###actor_" + std::to_string(actor->id);
+	u64 actor_key = UIKeyFromString(inspector_key, (char*)actor_key_text.c_str());
+	u64 component_key = UIKeyFromString(actor_key, "###component_0");
+	ui_box_t *field = TestsEditorFindUIKey(&editor.ui, UIKeyFromString(component_key, "texture_name"));
+	REQUIRE(field);
+	CHECK(std::string(field->text, field->text_length) == "tests_pick_a.png"); // by file name
+	s32 field_x = (s32)field->rect.x0 + 10;
+	s32 field_y = (s32)field->rect.y0 + 5;
+
+	// Open: only textures, by file name, keyed by path.
+	Click(field_x, field_y);
+	Step();
+	u64 popup_root_key = UIKeyFromString(0, "###ui_popup_root");
+	ui_box_t *b_item = TestsEditorFindUIKey(&editor.ui, UIKeyFromString(popup_root_key, "###../data/sprites/tests_pick_b.png"));
+	REQUIRE(b_item);
+	CHECK(std::string(b_item->text, b_item->text_length) == "tests_pick_b.png");
+	CHECK(TestsEditorFindUIKey(&editor.ui, UIKeyFromString(popup_root_key, "###../data/tests_pick.obj")) == nullptr);
+	CHECK(frame.b_ui_wants_keyboard); // the list takes Esc: the engine must not quit
+
+	// Pick b: assigned, on_changed (a renderer command), unsaved changes, closed.
+	REQUIRE(RenderMailBoxAsignReserver(&reserver));
+	Click((s32)b_item->rect.x0 + 5, (s32)b_item->rect.y0 + 3);
+	u32 commands = g_render_mailbox->command_current[reserver.id];
+	RenderMailBoxReturnReserver(&reserver);
+	CHECK(attached->texture_name == assets->assets[2].path);
+	CHECK(editor.b_dirty);
+	CHECK(commands > 0);
+	Step();
+	CHECK_FALSE(frame.b_ui_wants_keyboard);
+
+	// Open, then a click on the world: closes, and does not select or deselect anything.
+	Click(field_x, field_y);
+	Step();
+	REQUIRE(frame.b_ui_wants_keyboard);
+	BeginFrame();
+	SetMousePosition(640, 600);
+	SetMouseButtonState(MouseButton_Left, true);
+	Update();
+	CHECK(frame.b_ui_wants_mouse);
+	CHECK_FALSE(frame.b_pick_request);
+	BeginFrame();
+	SetMouseButtonState(MouseButton_Left, false);
+	Update();
+	CHECK_FALSE(frame.b_ui_wants_keyboard);
+	CHECK(editor.selected == actor);
+
+	// Open, Esc closes; Tab and P were not the editor's while it was open.
+	Click(field_x, field_y);
+	Step();
+	PressKey(InputKey_P);
+	CHECK_FALSE(editor.b_playing);
+	PressKey(InputKey_Escape);
+	CHECK_FALSE(frame.b_ui_wants_keyboard);
+	CHECK(attached->texture_name == assets->assets[2].path);
+
+	g_engine_reserver = previous_reserver;
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "a mesh's file and texture are dropdowns too (Mesh is editable)")
+{
+	transform_t transform = TransformIdentity();
+	actor_t *actor = ActorManagerCreateActor(&actors, &transform, 2);
+	REQUIRE(actor != nullptr);
+	mesh_component_t mesh = MeshComponent();
+	ActorAttachComponent(actor, &mesh, sizeof(mesh), ComponentType_Mesh, TestsEditorNoAttach);
+	strings = TestsLevelStrings();
+	assets = TestsAssets({ { AssetType_Mesh, "../data/tests_pick.obj" } });
+
+	tests_editor_ui_t ui(&editor);
+	editor_ui = &ui;
+	PressKey(InputKey_Tab);
+	PressKey(InputKey_Tab);
+	PressKey(InputKey_Tab);
+	PressKey(InputKey_Tab);
+	REQUIRE(editor.selected == actor);
+	Step();
+
+	u64 inspector_key = UIKeyFromString(UIKeyFromString(0, "###ui_root"), "Inspector");
+	std::string actor_key_text = "###actor_" + std::to_string(actor->id);
+	u64 actor_key = UIKeyFromString(inspector_key, (char*)actor_key_text.c_str());
+	u64 component_key = UIKeyFromString(actor_key, "###component_0");
+	ui_box_t *file_field = TestsEditorFindUIKey(&editor.ui, UIKeyFromString(component_key, "file_name"));
+	REQUIRE(file_field);
+	CHECK((file_field->flags & UIBoxFlag_Clickable) != 0);
+	CHECK(TestsEditorFindUIKey(&editor.ui, UIKeyFromString(component_key, "texture_name")) != nullptr);
+	CHECK(TestsEditorFindUIKey(&editor.ui, UIKeyFromString(component_key, "use_file_name")) != nullptr);
 }
 
 /////////////

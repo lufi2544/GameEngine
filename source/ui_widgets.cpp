@@ -465,3 +465,46 @@ UITextField(ui_state_t *ui, char *string, char *text, u32 length)
 	UIRowEnd(ui);
 	return signal;
 }
+
+global_f b32
+UIDropdownBegin(ui_state_t *ui, char *string, char *current, u32 length)
+{
+	ui_box_t *field = UIFieldRowBegin(ui, string, UI_TEXT_FIELD_WIDTH);
+	ui_signal_t signal = UISignalFromBox(ui, field);
+	// A click while open never gets here as a click: the press outside the list closed it and was eaten.
+	if(signal.b_clicked && field->key)
+	{
+		UIPopupOpen(ui, field->key);
+	}
+	b32 b_open = UIPopupIsOpen(ui, field->key);
+	if(b_open)
+	{
+		field->border_color = ui->theme.accent;
+	}
+	UIBoxSetText(ui, field, current, length);
+	UIRowEnd(ui);
+
+	return b_open && UIPopupBegin(ui, field->key, field->rect);
+}
+
+global_f b32
+UIDropdownItem(ui_state_t *ui, char *text, b32 b_current)
+{
+	u32 flags = UIBoxFlag_Clickable | UIBoxFlag_DrawBackground | UIBoxFlag_DrawText | UIBoxFlag_DrawHotEffects;
+	ui_box_t *item = UIBuildBox(ui, flags, text);
+	item->pref_size[UIAxis_X] = UIParentPct(1.0f, 0.0f);
+	item->background_color = ui->theme.panel_background;
+	item->text_color = b_current ? ui->theme.accent : ui->theme.text;
+	b32 b_clicked = UISignalFromBox(ui, item).b_clicked;
+	if(b_clicked)
+	{
+		UIPopupClose(ui);
+	}
+	return b_clicked;
+}
+
+global_f void
+UIDropdownEnd(ui_state_t *ui)
+{
+	UIPopupEnd(ui);
+}

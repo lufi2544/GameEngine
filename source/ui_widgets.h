@@ -81,3 +81,22 @@ UIEditText(ui_state_t *ui, u32 *length);
  * TextWriteF32 writes them. Returns the characters written, 0 if it does not fit (nothing written then). */
 global_f u32
 UIFormatF32(char *dest, u32 capacity, f32 value, u32 decimals);
+
+/** A dropdown: "label [current]", a click opens a list under it (a popup: over everything) and a click on an item
+ * picks it and closes the list; a click outside or Esc closes it without picking.
+ *     if(UIDropdownBegin(ui, "texture###tex", current, length))
+ *     {
+ *         if(UIDropdownItem(ui, "crate.png", b_is_current)) ...
+ *         UIDropdownEnd(ui);
+ *     }
+ * Returns true while the list is open (then build the items and call UIDropdownEnd). Items are keyed by their
+ * text: no two the same in one list. */
+global_f b32
+UIDropdownBegin(ui_state_t *ui, char *string, char *current, u32 length);
+
+/** One item of the open list (b_current: shown in the accent colour). True the frame it is clicked (closes the list). */
+global_f b32
+UIDropdownItem(ui_state_t *ui, char *text, b32 b_current);
+
+global_f void
+UIDropdownEnd(ui_state_t *ui);

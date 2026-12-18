@@ -353,6 +353,56 @@ EditorDrawUseAssetButton(ui_state_t *ui, char *member_name, u32 asset_type, edit
 	return false;
 }
 
+/** An asset property as a dropdown: shows the current asset's file name (the whole path if it is not a known asset)
+ * and lists the assets of its type by file name. Returns true if another one was picked (*slot = its path). */
+internal_f b32
+EditorDrawAssetDropdown(ui_state_t *ui, char *member_name, u32 asset_type, editor_property_context_t *context,
+                        string_t **slot)
+{
+	asset_t *current = context->assets ? AssetRegistryFind(context->assets, *slot) : 0;
+	char *shown = current ? current->name : ((*slot && (*slot)->buffer.data) ? (*slot)->to_cstr() : "");
+	if(!UIDropdownBegin(ui, member_name, shown, cstr_size(shown)))
+	{
+		return false;
+	}
+
+	b32 b_changed = false;
+	b32 b_any = false;
+	if(context->assets)
+	{
+		for(u32 idx = 0;
+			idx < context->assets->count;
+			++idx)
+		{
+			asset_t *asset = &context->assets->assets[idx];
+			if(asset->type != asset_type)
+			{
+				continue;
+			}
+			b_any = true;
+			// "name###path": shown by file name, keyed by path (two folders can have the same file name).
+			char item[PLATFORM_MAX_PATH * 2];
+			u32 length = EditorAppend(item, 0, sizeof(item), asset->name);
+			length = EditorAppend(item, length, sizeof(item), "###");
+			length = EditorAppend(item, length, sizeof(item), asset->path->to_cstr());
+			item[length] = 0;
+			if(UIDropdownItem(ui, item, asset->path == *slot) && (asset->path != *slot))
+			{
+				*slot = asset->path;
+				b_changed = true;
+			}
+		}
+	}
+	if(!b_any)
+	{
+		ui_box_t *none = UIBuildBox(ui, UIBoxFlag_DrawText, "");
+		UIBoxSetText(ui, none, "No assets of this type", cstr_size("No assets of this type"));
+		none->text_color = ui->theme.text_weak;
+	}
+	UIDropdownEnd(ui);
+	return b_changed;
+}
+
 /** Edits the reflected properties of a struct in place: f32 with UIDragNumber (drag or type), string_t* with
  * UITextField (typed; the accepted text goes through the string table, empty is refused: every string property
  * today is a file) and, if the property is an asset, a "<" button that assigns the selected asset; nested structs
@@ -380,21 +430,26 @@ EditorDrawEditableProperties(ui_state_t *ui, u32 meta_type, void *data, font_t *
 			if((member->meta_type == MetaType_string_t) && strings)
 			{
 				string_t **slot = (string_t**)value;
-				char *text = (*slot && (*slot)->buffer.data) ? (*slot)->to_cstr() : "";
 				u32 asset_type = ComponentAssetPropertyType(context->component_type, member->name);
 				if(asset_type != AssetType_None)
 				{
+					// An asset: picked from a list of the assets of its type (never typed: no path that does not
+					// exist gets in), or the "<" button with the one selected in the Assets panel.
 					UIRowBegin(ui, "");
-				}
-				ui_signal_t signal = UITextField(ui, member->name, text, cstr_size(text));
-				if(asset_type != AssetType_None)
-				{
+					if(EditorDrawAssetDropdown(ui, member->name, asset_type, context, slot))
+					{
+						b_changed = true;
+					}
 					if(EditorDrawUseAssetButton(ui, member->name, asset_type, context, slot))
 					{
 						b_changed = true;
 					}
 					UIRowEnd(ui);
+					continue;
 				}
+
+				char *text = (*slot && (*slot)->buffer.data) ? (*slot)->to_cstr() : "";
+				ui_signal_t signal = UITextField(ui, member->name, text, cstr_size(text));
 				if(signal.b_committed)
 				{
 					u32 typed_length = 0;
@@ -851,7 +906,7 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 				}
 				else
 				{
-					// An edit would not show (Mesh: needs importing again): read only.
+					// No on_changed: an edit would not show, read only.
 					EditorDrawReadOnlyProperties(ui, component_type->meta_type, component->component);
 				}
 				UIColumnEnd(ui);

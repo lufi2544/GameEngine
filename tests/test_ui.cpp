@@ -885,6 +885,124 @@ TEST_SUITE("ui")
 		CHECK(stored == "../data/b.png");
 	}
 
+	TEST_CASE("widgets: a dropdown opens a list over everything; an item picks and closes; outside, Esc or not declaring closes")
+	{
+		tests_ui_t t;
+		std::string current = "a.png";
+		std::string picked;
+		bool b_open = false;
+		bool b_declare = true;
+		bool b_behind_clicked = false;
+		f32 behind_top = 400.0f; // moved under the dropdown after the first frame: the list must cover it
+		ui_box_t *field = 0;
+		auto build = [&]()
+		{
+			t.Begin();
+			picked.clear();
+			UIPanelBegin(&t.ui, "Panel", { 10.0f, 10.0f, 330.0f, 10.0f }); // clips its children
+			if(b_declare)
+			{
+				b_open = UIDropdownBegin(&t.ui, "texture###tex", (char*)current.c_str(), (u32)current.size());
+				field = UIFindBox(&t.ui, UIKeyFromString(UIKeyFromString(UIKeyFromString(0, "###ui_root"), "Panel"), "###tex"));
+				if(b_open)
+				{
+					const char *items[3] = { "a.png", "b.png", "c.png" };
+					for(int idx = 0; idx < 3; ++idx)
+					{
+						if(UIDropdownItem(&t.ui, (char*)items[idx], current == items[idx]))
+						{
+							picked = items[idx];
+						}
+					}
+					UIDropdownEnd(&t.ui);
+				}
+			}
+			UIPanelEnd(&t.ui);
+			// Declared after the dropdown's panel: without the popup layer it would be drawn over the list.
+			UIPanelBegin(&t.ui, "Behind", { 10.0f, behind_top, 330.0f, behind_top + 200.0f });
+			ui_box_t *behind = UIBuildBox(&t.ui, UIBoxFlag_Clickable | UIBoxFlag_DrawBackground, "behind");
+			behind->pref_size[UIAxis_X] = UIParentPct(1.0f, 1.0f);
+			behind->pref_size[UIAxis_Y] = UIPixels(150.0f, 1.0f);
+			b_behind_clicked = UISignalFromBox(&t.ui, behind).b_clicked;
+			UIPanelEnd(&t.ui);
+			t.End();
+		};
+		auto click = [&](f32 x, f32 y)
+		{
+			t.MoveMouse(x, y);
+			t.Press();
+			build();
+			t.Release();
+			build();
+		};
+
+		build();
+		REQUIRE(field != nullptr);
+		ui_rect_t field_rect = field->rect;
+		CHECK(std::string(field->text, field->text_length) == "a.png");
+		behind_top = field_rect.y1 + 2.0f;
+		build();
+		CHECK_FALSE(b_open);
+
+		// Open: the list is under the field, as wide, over the panel behind.
+		click(field_rect.x0 + 10, field_rect.y0 + 5);
+		REQUIRE(b_open);
+		CHECK(UIWantsKeyboard(&t.ui)); // Esc is the list's
+		build();
+		ui_box_t *b_item = UIFindBox(&t.ui, UIKeyFromString(UIKeyFromString(0, "###ui_popup_root"), "b.png"));
+		REQUIRE(b_item != nullptr);
+		CHECK(b_item->rect.y0 >= field_rect.y1 - 0.5f);
+		CHECK(b_item->rect.x0 == doctest::Approx(field_rect.x0));
+		CHECK(b_item->rect.x1 == doctest::Approx(field_rect.x1));
+		CHECK(b_item->rect.y0 > behind_top); // really over the panel behind
+
+		// An item: picked, closed, the panel behind got nothing.
+		click(b_item->rect.x0 + 5, b_item->rect.y0 + 3);
+		CHECK(picked == "b.png");
+		CHECK_FALSE(b_behind_clicked);
+		current = picked;
+		build();
+		CHECK_FALSE(b_open);
+
+		// A press outside (on the panel behind): closes, eaten, the panel behind is not clicked.
+		click(field_rect.x0 + 10, field_rect.y0 + 5);
+		REQUIRE(b_open);
+		build();
+		t.MoveMouse(field_rect.x0 + 200, behind_top + 180.0f);
+		t.Press();
+		build();
+		CHECK(UIWantsMouse(&t.ui));
+		CHECK_FALSE(b_open);
+		t.Release();
+		build();
+		CHECK_FALSE(b_behind_clicked);
+		CHECK(picked.empty());
+
+		// Clicking the field again while open closes it (the press outside the list), it does not reopen.
+		click(field_rect.x0 + 10, field_rect.y0 + 5);
+		REQUIRE(b_open);
+		click(field_rect.x0 + 10, field_rect.y0 + 5);
+		CHECK_FALSE(b_open);
+
+		// Esc closes.
+		click(field_rect.x0 + 10, field_rect.y0 + 5);
+		REQUIRE(b_open);
+		t.input.b_escape_pressed = true;
+		build();
+		CHECK_FALSE(b_open);
+		CHECK_FALSE(UIWantsKeyboard(&t.ui));
+
+		// Not declared for a frame: closed.
+		click(field_rect.x0 + 10, field_rect.y0 + 5);
+		REQUIRE(b_open);
+		b_declare = false;
+		build();
+		b_declare = true;
+		build();
+		CHECK_FALSE(b_open);
+		CHECK(current == "b.png");
+	}
+
 	TEST_CASE("widgets: a panel floats at its rect, as tall as its contents, and takes the mouse")
 	{
 		tests_ui_t t;
