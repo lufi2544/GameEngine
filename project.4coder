@@ -65,6 +65,18 @@ command_list = {
 		},
 	},
 
+	// Only bin/game.dll: with the editor or the engine open, its new code is loaded at the next frame (hot reload).
+	{
+		.name = "build_dll",
+		.out = "*compilation*",
+		.footer_panel = true,
+		.save_dirty_files = true,
+		.cursor_at_end = false,
+		.cmd = {
+			{ "build.bat dll", .os = "win" },
+		},
+	},
+
 	{
 		.name = "run_editor",
 		.out = "*compilation*",
@@ -151,3 +163,4 @@ fkey_command[6] = "run_engine";
 fkey_command[7] = "build_editor";
 fkey_command[8] = "build_engine";
 fkey_command[9] = "tests";
+fkey_command[10] = "build_dll";

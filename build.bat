@@ -98,10 +98,17 @@ if not "%TARGET%"=="editor" (
 exit /b 0
 
 :: :compile_dll -> game.dll, from its own translation unit (source/game/game_main.cpp). Its own .obj and .pdb too.
+:: Hot reload (game_loader.h): an engine running loads a copy of game.dll, so the linker can write this one.
+::   - game.dll.lock exists while it is written: the engine does not take a DLL the linker has not finished;
+::   - the linker's .pdb has a new name every build: a debugger keeps the old one open, and the DLL names its own.
 :compile_dll
 echo Building game.dll (%MODE%)...
-cl /LD /Fe:game.dll /Fo:game_dll.obj /Fd:game_dll_vc.pdb %CFLAGS% -I%SRC_DIR% -I%MAYORANA_DIR% %SRC_DIR%/game/game_main.cpp -D%FLAGS% /link /DLL %DLL_LINK_FLAGS% /nologo
-exit /b %errorlevel%
+echo building > game.dll.lock
+del game_link_*.pdb > NUL 2> NUL
+cl /LD /Fe:game.dll /Fo:game_dll.obj /Fd:game_dll_vc.pdb %CFLAGS% -I%SRC_DIR% -I%MAYORANA_DIR% %SRC_DIR%/game/game_main.cpp -D%FLAGS% /link /DLL /PDB:game_link_%random%.pdb %DLL_LINK_FLAGS% /nologo
+set DLL_RESULT=%errorlevel%
+del game.dll.lock
+exit /b %DLL_RESULT%
 
 :: :compile <executable name> <WITH_EDITOR 0|1>
 :: Each executable has its own .obj and compiler .pdb (/Fo, /Fd) so the two builds never overwrite each other's.

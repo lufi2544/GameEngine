@@ -12,6 +12,11 @@ GAME_EXPORT GAME_API_VERSION_FUNCTION(GameApiVersion)
 	return GAME_API_VERSION;
 }
 
+GAME_EXPORT GAME_STATE_SIZE_FUNCTION(GameStateSize)
+{
+	return sizeof(game_state_t);
+}
+
 GAME_EXPORT GAME_INIT(GameInit)
 {
 	game_state_t *state = push_struct(&memory->permanent, game_state_t);

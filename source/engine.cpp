@@ -621,6 +621,8 @@ EngineBeginFrame(engine_t *engine)
 	
 	RenderMailBoxAsignReserver(g_engine_reserver);
 	EngineUpdateLevelChange(engine);
+	// With the mailbox: a reload whose state changed size runs GameInit, which may touch actors.
+	GameLoaderHotReload(&engine->game);
 	
 	frame_data_t *write = &engine->frame_pipeline->buffers[engine->frame_pipeline->game_index];
 	write->frame_number = ++engine_frame;

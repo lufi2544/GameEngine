@@ -6,9 +6,9 @@
  * is one translation unit, so a DLL that included it would get its own copy of every global (g_engine, g_log,
  * g_memory...), empty. What it can do is in two things the engine hands over on every call:
  *   - game_memory_t: the only memory the game has. Its state goes at the start of `permanent`. The engine never moves
- *     it nor empties it: after a reload the new code goes on with the same bytes;
- *   - engine_api_t (engine_api.h): the engine functions it may call, and the things they work on (the actors, the
- *     camera).
+ *     it nor empties it: after a reload the new code goes on with the same bytes (unless the state's size changed:
+ *     GameStateSize);
+ *   - engine_api_t (engine_api.h): the engine functions it may call.
  *
  * Rules for the game's code (source/game/):
  *   - never g_memory nor SCRATCH_ARENA (in the DLL they are an empty copy): its own arenas only;
@@ -20,7 +20,7 @@
  * Whoever includes this has included mayorana.h, input_keys.h and engine_api.h before. */
 
 // Of both sides: what the DLL exports here and engine_api_t. A DLL built against another version is refused.
-#define GAME_API_VERSION 1
+#define GAME_API_VERSION 2
 
 struct game_memory_t
 {
@@ -35,6 +35,9 @@ struct game_memory_t
 
 // The GAME_API_VERSION the DLL was built with.
 #define GAME_API_VERSION_FUNCTION(name) u32 name()
+// sizeof the game's state (game_state_t). A reload that changes it can not go on with the old bytes: the engine warns,
+// sets the memory to zero and calls GameInit again.
+#define GAME_STATE_SIZE_FUNCTION(name) u32 name()
 // Once, when the engine starts: the level is already loaded. Memory is all zero the first time.
 #define GAME_INIT(name) void name(game_memory_t *memory, engine_api_t *api)
 // One frame of the game. input = this frame's input (input_keys.h), only to read.
@@ -43,6 +46,7 @@ struct game_memory_t
 #define GAME_SHUTDOWN(name) void name(game_memory_t *memory, engine_api_t *api)
 
 typedef GAME_API_VERSION_FUNCTION(game_api_version_t);
+typedef GAME_STATE_SIZE_FUNCTION(game_state_size_t);
 typedef GAME_INIT(game_init_t);
 typedef GAME_UPDATE(game_update_t);
 typedef GAME_SHUTDOWN(game_shutdown_t);

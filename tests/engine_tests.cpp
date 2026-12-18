@@ -32,7 +32,15 @@ TestsInitEngineMemory()
 	static bool b_initialized = false;
 	if(!b_initialized)
 	{
-		g_tests_engine_memory = push_arena(&g_memory.permanent, Megabyte(200));
+		// What the sandboxes add up to, plus room: push_arena never gives the last byte of its parent.
+		u64 size = Megabyte(1);
+		for(u32 idx = 0;
+			idx < ArrayCount(k_memory_sandboxes);
+			++idx)
+		{
+			size += k_memory_sandboxes[idx].size;
+		}
+		g_tests_engine_memory = push_arena(&g_memory.permanent, (u32)size);
 		g_tests_engine_memory_original_size = g_tests_engine_memory.size;
 		EngineMemoryInit(&g_tests_engine_memory);
 		b_initialized = true;
