@@ -12,6 +12,7 @@ enum enum_trace_kind
 	TraceKind_Work,
 	TraceKind_Wait,  // the thread does nothing (the other thread, the screen, the 120 FPS): not counted as work
 	TraceKind_Frame, // a whole frame of this thread; trace_event_t::value is its number
+	TraceKind_Counter, // not a time: trace_event_t::value is how many of something there are in this frame
 
 	TraceKind_Num
 };

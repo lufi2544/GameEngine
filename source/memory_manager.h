@@ -87,3 +87,11 @@ EngineRequestMemory(enum_memory_sandbox type)
 	return &g_sandboxes[type].memory;
 }
 
+/** How much of a sandbox is taken, also what push_arena cut off its end (that makes the sandbox smaller, not fuller). Any
+ * thread, only to show it: its owner may be changing it. */
+global_f u64
+EngineMemoryTaken(enum_memory_sandbox type)
+{
+	arena_t *memory = &g_sandboxes[type].memory;
+	return (u64)k_memory_sandboxes[type].size - ((u64)memory->size - (u64)memory->used);
+}

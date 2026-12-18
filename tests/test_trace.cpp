@@ -302,6 +302,69 @@ TEST_CASE("a trace saved and read is the same; a broken one is refused and leave
 	CHECK_FALSE(TraceFileRead(arena, (char*)"engine_tests_no_such.trace", &file, &reason));
 }
 
+TEST_CASE("a counter is a number in its place, and nothing while nobody records")
+{
+	tests_trace_scope_t scope;
+	TRACE_COUNTER(Crates, 1);
+	REQUIRE(StartTrace());
+	{
+		TRACE(Around);
+		TRACE_COUNTER(Crates, 7);
+		TRACE_COUNTER(Big one, 0xFFFFFFFFFFull);
+	}
+	StopTrace();
+	trace_event_t *events = 0;
+	REQUIRE_EQ(TraceThreadEvents(&g_trace.threads[0], &events), 3u);
+	CHECK(TestsText(g_trace.names[events[0].name]) == "Crates");
+	CHECK_EQ(events[0].value, 7u);
+	CHECK_EQ((u32)events[0].kind, (u32)TraceKind_Counter);
+	CHECK_EQ(events[0].begin, events[0].end);
+	CHECK_EQ(events[1].value, 0xFFFFFFFFu); // as big as it can say
+	CHECK_EQ((u32)events[2].depth, 0u);
+}
+
+TEST_CASE("what the GPU did goes to a row of its own, only of the recording it was in, and into the file")
+{
+	tests_trace_scope_t scope;
+	trace_event_t event = {};
+	event.begin = PlatformCPUTimer();
+	event.end = event.begin + 100;
+	TraceAddEvent(TRACE_THREAD_GPU_ID, (char*)TRACE_THREAD_GPU, 0, TRACE_NAME("Nobody"), event);
+	REQUIRE(StartTrace());
+	u32 session = g_trace.recording;
+	TraceAddEvent(TRACE_THREAD_GPU_ID, (char*)TRACE_THREAD_GPU, session, TRACE_NAME("Shadows"), event);
+	event.end = event.begin + 50; // one that says it ended before the one before
+	TraceAddEvent(TRACE_THREAD_GPU_ID, (char*)TRACE_THREAD_GPU, session, TRACE_NAME("Bloom"), event);
+	TraceAddEvent(TRACE_THREAD_GPU_ID, (char*)TRACE_THREAD_GPU, session + 1, TRACE_NAME("Other"), event);
+	CHECK(TraceCPUFrequencySoFar() > 0.0);
+	StopTrace();
+	TraceAddEvent(TRACE_THREAD_GPU_ID, (char*)TRACE_THREAD_GPU, session, TRACE_NAME("Late"), event);
+
+	REQUIRE(TraceFileWrite((char*)TESTS_TRACE_PATH));
+	static trace_file_t file;
+	char *reason = 0;
+	arena_t *arena = TestsTraceArena();
+	REQUIRE_MESSAGE(TraceFileRead(arena, (char*)TESTS_TRACE_PATH, &file, &reason), reason);
+	REQUIRE_EQ(file.header->thread_count, 1u);
+	CHECK(TestsText(file.threads[0].name) == TRACE_THREAD_GPU);
+	REQUIRE_EQ(file.threads[0].event_count, 2u);
+	CHECK(TestsText(file.names[file.events[0][0].name]) == "Shadows");
+	CHECK_EQ(file.events[0][1].end, file.events[0][0].end);
+
+	// A file of version 1 is the same without these two things; one of a version still to come is refused.
+	buffer_t whole = {};
+	REQUIRE(PlatformReadFile(arena, (char*)TESTS_TRACE_PATH, &whole));
+	trace_file_header_t *header = (trace_file_header_t*)whole.data;
+	u32 versions[] = { 0, 1, TRACE_FILE_VERSION, TRACE_FILE_VERSION + 1 };
+	for(u32 idx = 0; idx < (ArrayCount(versions)); ++idx)
+	{
+		header->version = versions[idx];
+		file = {};
+		b32 b_read = (TraceFileParse(whole, &file) == 0);
+		CHECK_EQ(b_read, (b32)((versions[idx] >= 1) && (versions[idx] <= TRACE_FILE_VERSION)));
+	}
+}
+
 TEST_CASE("the game's names are copied, and forgotten when its code changes")
 {
 	tests_trace_scope_t scope;

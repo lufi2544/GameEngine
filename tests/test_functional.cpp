@@ -122,7 +122,7 @@ TEST_CASE("the log goes to its file, from the first lines to the last")
 	CHECK(TestsContains((char*)file.data, "[LogMesh] Importing"));
 }
 
-TEST_CASE("--trace records the whole run: the frames of both threads, the engine's functions and the game's")
+TEST_CASE("--trace records the whole run: the frames of both threads and of the GPU, the engine's functions and the game's")
 {
 	char *path = (char*)"engine_tests_functional.trace";
 	DeleteFileA(path);
@@ -132,9 +132,10 @@ TEST_CASE("--trace records the whole run: the frames of both threads, the engine
 	b32 b_read = TraceFileRead(TestsTraceArena(), path, &file, &reason);
 	DeleteFileA(path);
 	REQUIRE_MESSAGE(b_read, reason);
-	REQUIRE_EQ(file.header->thread_count, 2u);
+	REQUIRE_EQ(file.header->thread_count, 3u);
 	CHECK(TestsText(file.threads[0].name) == TRACE_THREAD_ENGINE);
 	CHECK(TestsText(file.threads[1].name) == TRACE_THREAD_RENDER);
+	CHECK(TestsText(file.threads[2].name) == TRACE_THREAD_GPU);
 
 	for(u32 thread = 0; thread < 2; ++thread)
 	{
@@ -156,6 +157,37 @@ TEST_CASE("--trace records the whole run: the frames of both threads, the engine
 		CHECK_EQ(updates, (thread == 0) ? 20u : 0u);
 		CHECK_EQ(meshes, (thread == 1) ? frames : 0u);
 	}
+
+	// The GPU answers some frames later: the last ones are not there, and one it could not measure is skipped.
+	u32 last_number = 0;
+	u32 gpu_frames = 0;
+	u32 shadows = 0;
+	for(u32 idx = 0; idx < file.threads[2].event_count; ++idx)
+	{
+		trace_event_t *event = &file.events[2][idx];
+		CHECK(event->end - event->begin < file.header->cpu_frequency); // less than a second
+		if(event->kind == TraceKind_Frame)
+		{
+			CHECK(event->value > last_number);
+			last_number = event->value;
+			++gpu_frames;
+		}
+		shadows += cstr_compare(file.names[event->name], (char*)"Shadow maps") ? 1 : 0;
+	}
+	CHECK(gpu_frames >= 5);
+	CHECK_EQ(shadows, gpu_frames);
+
+	u32 draw_calls = 0;
+	for(u32 idx = 0; idx < file.threads[1].event_count; ++idx)
+	{
+		trace_event_t *event = &file.events[1][idx];
+		if((event->kind == TraceKind_Counter) && cstr_compare(file.names[event->name], (char*)"Draw calls"))
+		{
+			++draw_calls;
+			CHECK(event->value > 0);
+		}
+	}
+	CHECK(draw_calls >= 19);
 }
 
 TEST_CASE("--trace to a place that does not exist is an exit code of its own")

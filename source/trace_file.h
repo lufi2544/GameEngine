@@ -10,7 +10,8 @@
  * Fixed sizes, no pointers, little endian (every CPU the game runs on) and with the speed of the clock it was measured
  * with: one recorded on a Mac opens on Windows, and the other way round. Change any of it = TRACE_FILE_VERSION + 1. */
 
-#define TRACE_FILE_VERSION    1
+#define TRACE_FILE_VERSION    2 // 2: counters and what the GPU did. The rest is the same, so a 1 is read too
+#define TRACE_FILE_OLDEST     1
 #define TRACE_FILE_MAGIC      0x45434152545F594Dull // "MY_TRACE"
 #define TRACE_FILE_EXTENSION  ".trace"
 #define TRACE_FOLDER          "../traces" // relative to bin/

@@ -52,6 +52,38 @@ RenderViewFindByName(char *name, u32 *out_view);
 #define RENDERER_SELECTION_OUTLINE_DEPTH_TOLERANCE_PIXELS 8.0f
 #define RENDERER_SELECTION_OUTLINE_COLOR  DebugColor(255, 140, 0, 255)
 
+/* What the GPU takes, for the telemetry: TRACE_GPU(Meshes) measures what is sent to it from there to the end of the scope.
+ * Render thread only. TRACE (trace.h) in the same place measures the CPU: how long it takes to SEND that work. */
+global_f void
+RendererGPUScopeBegin(u32 name, char *text);
+
+global_f void
+RendererGPUScopeEnd();
+
+struct renderer_gpu_scope_t
+{
+	b32 b_open;
+
+	renderer_gpu_scope_t(u32 name, char *text)
+	{
+		b_open = (g_trace.recording != 0);
+		if(b_open)
+		{
+			RendererGPUScopeBegin(name, text);
+		}
+	}
+
+	~renderer_gpu_scope_t()
+	{
+		if(b_open)
+		{
+			RendererGPUScopeEnd();
+		}
+	}
+};
+
+#define TRACE_GPU(Name) renderer_gpu_scope_t TRACE_JOIN(trace_gpu_scope_, __LINE__)(TRACE_NAME(#Name))
+
 struct engine_shared_data_t;
 struct mesh_t;
 

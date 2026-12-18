@@ -16,6 +16,9 @@ enum
 	TestsName_Recurse,
 	TestsName_Draw,
 	TestsName_Loading,
+	TestsName_Shadows,
+	TestsName_GPUFrame,
+	TestsName_Boxes,
 };
 
 static void
@@ -46,7 +49,7 @@ struct tests_telemetry_t
 		static telemetry_t static_tool;
 		if(!memory.data)
 		{
-			memory = push_arena(&g_memory.permanent, (u32)(sizeof(telemetry_frame_t) * TELEMETRY_MAX_FRAMES) + Kilobyte(1));
+			memory = push_arena(&g_memory.permanent, TELEMETRY_MEMORY_SIZE + Kilobyte(1));
 			file_arena = push_arena(&g_memory.permanent, Megabyte(1));
 			scratch_arena = push_arena(&g_memory.permanent, Megabyte(1));
 		}
@@ -57,7 +60,8 @@ struct tests_telemetry_t
 		TelemetryInit(tool, &memory, &file_memory, &scratch);
 		PlatformCreateDirectory(TESTS_TELEMETRY_FOLDER);
 
-		char *names[] = { 0, (char*)"Frame", (char*)"Update", (char*)"Move", (char*)"Wait", (char*)"Recurse", (char*)"Draw", (char*)"Loading" };
+		char *names[] = { 0, (char*)"Frame", (char*)"Update", (char*)"Move", (char*)"Wait", (char*)"Recurse", (char*)"Draw", (char*)"Loading",
+			(char*)"Shadows", (char*)"Frame", (char*)"Boxes" };
 		for(u32 idx = 1; idx < (ArrayCount(names)); ++idx)
 		{
 			g_trace.names[idx] = names[idx];
@@ -103,6 +107,38 @@ struct tests_telemetry_t
 		REQUIRE_MESSAGE(TelemetryOpen(tool, (char*)TESTS_TELEMETRY_FOLDER, (char*)"a.trace"), tool->error);
 	}
 
+	/** What the GPU took in frame 1 (2 ms) and 2 (30 ms, more than the CPU), and a counter in both. */
+	void AddGPU()
+	{
+		text_format(g_trace.threads[2].name, TRACE_THREAD_NAME_MAX, "%s", TRACE_THREAD_GPU);
+		g_trace.threads[2].session = 1;
+		TestsTelemetryEvent(2, TestsName_Shadows, TraceKind_Work, 1, 11000, 12000);
+		TestsTelemetryEvent(2, TestsName_GPUFrame, TraceKind_Frame, 0, 11000, 13000, 1);
+		TestsTelemetryEvent(2, TestsName_Shadows, TraceKind_Work, 1, 33000, 43000);
+		TestsTelemetryEvent(2, TestsName_GPUFrame, TraceKind_Frame, 0, 33000, 63000, 2);
+		g_trace.end_cpu = 64000;
+
+		trace_thread_t *engine = &g_trace.threads[0];
+		for(u32 idx = 0; idx < engine->event_count; ++idx)
+		{
+			trace_event_t *event = &engine->events[idx];
+			if(event->kind == TraceKind_Frame) // one of them before the frame ends, inside it
+			{
+				for(u32 move = engine->event_count; move > idx; --move)
+				{
+					engine->events[move] = engine->events[move - 1];
+				}
+				event->kind = TraceKind_Counter;
+				event->name = TestsName_Boxes;
+				event->depth = 30; // deeper than any call: it makes no rows
+				event->begin = event->end;
+				event->value = event->value * 100;
+				++engine->event_count;
+				++idx;
+			}
+		}
+	}
+
 	telemetry_stat_t *Stat(u32 name)
 	{
 		for(u32 idx = 0; idx < tool->stat_count; ++idx)
@@ -123,8 +159,8 @@ TEST_CASE("a trace is cut in frames: the engine's, with the render thread's of t
 	REQUIRE_EQ(t.tool->frame_count, 2u);
 	CHECK_EQ(t.tool->frames[0].number, 1u);
 	CHECK_EQ(t.tool->frames[1].number, 2u);
-	CHECK_EQ(TelemetryFrameWork(&t.tool->frames[0]), 6000u);
-	CHECK_EQ(TelemetryFrameWork(&t.tool->frames[1]), 20000u);
+	CHECK_EQ(t.tool->frames[0].work, 6000u);
+	CHECK_EQ(t.tool->frames[1].work, 20000u);
 	CHECK_EQ(t.tool->frames[0].threads[0].wait, 4000u);
 	CHECK_EQ(t.tool->frames[0].threads[0].first_event, 1u); // what was loaded before is not of the frame
 	CHECK_EQ(t.tool->frames[0].threads[1].begin, 11550u);
@@ -184,6 +220,113 @@ TEST_CASE("the files of a folder, the newest first; a broken one says why and sh
 	CHECK(TestsText(t.tool->error) == "b.trace: it is not a trace");
 	TelemetryFindFiles(t.tool, (char*)"engine_tests_no_such_folder");
 	CHECK_EQ(t.tool->file_count, 0u);
+}
+
+TEST_CASE("the GPU is another row: its time is not the CPU's work, and the slowest of the two is the frame's load")
+{
+	tests_telemetry_t t;
+	t.Open();
+	CHECK_EQ(t.tool->gpu_thread, (u32)TRACE_MAX_THREADS); // a trace without it
+	CHECK_EQ(t.tool->gpu_average_ms, 0.0);
+
+	t.AddGPU();
+	t.Open();
+	CHECK_EQ(t.tool->gpu_thread, 2u);
+	CHECK_EQ(t.tool->frames[0].work, 6000u);
+	CHECK_EQ(t.tool->frames[0].gpu, 2000u);
+	CHECK_EQ(t.tool->frames[0].load, 6000u);
+	CHECK_EQ(t.tool->frames[1].work, 20000u);
+	CHECK_EQ(t.tool->frames[1].gpu, 30000u);
+	CHECK_EQ(t.tool->frames[1].load, 30000u);
+	CHECK_EQ(t.tool->frames[1].whole, 20000u);
+	CHECK(F32Abs((f32)t.tool->gpu_average_ms - 16.0f) < 0.001f);
+	CHECK(F32Abs((f32)t.tool->work_average_ms - 13.0f) < 0.001f);
+	CHECK_EQ(t.tool->rows[2], 2u);
+	REQUIRE(t.Stat(TestsName_Shadows));
+	CHECK_EQ(t.Stat(TestsName_Shadows)->total, 10000u);
+}
+
+TEST_CASE("counters: the ones of the frame picked, not among the functions nor in the rows")
+{
+	tests_telemetry_t t;
+	t.AddGPU();
+	t.Open();
+	TelemetryPickFrame(t.tool, 0);
+	REQUIRE_EQ(t.tool->counter_count, 1u);
+	CHECK_EQ(t.tool->counters[0].name, (u32)TestsName_Boxes);
+	CHECK_EQ(t.tool->counters[0].value, 100u);
+	CHECK_EQ(t.Stat(TestsName_Boxes), nullptr);
+	CHECK_EQ(t.tool->rows[0], 3u);
+	CHECK_EQ(t.Stat(TestsName_Update)->own, 2500u); // the same as without them
+	TelemetryPickFrame(t.tool, 1);
+	CHECK_EQ(t.tool->counters[0].value, 200u);
+
+	TelemetryMark(t.tool, TestsName_Boxes, true);
+	CHECK_EQ(t.tool->series[0], 100u);
+	CHECK_EQ(t.tool->series[1], 200u);
+	CHECK_EQ(t.tool->series_worst, 200u);
+	CHECK_EQ(t.tool->series_average, 150.0);
+}
+
+TEST_CASE("a function marked: its time in each frame, recursion counted once")
+{
+	tests_telemetry_t t;
+	t.Open();
+	TelemetryMark(t.tool, TestsName_Move, false);
+	CHECK_EQ(t.tool->series[0], 1500u);
+	CHECK_EQ(t.tool->series[1], 0u);
+	CHECK_EQ(t.tool->series_average, 750.0);
+	TelemetryMark(t.tool, TestsName_Recurse, false);
+	CHECK_EQ(t.tool->series[0], 0u);
+	CHECK_EQ(t.tool->series[1], 10000u);
+	TelemetryMark(t.tool, TestsName_Loading, false); // of no frame
+	CHECK_EQ(t.tool->series_worst, 0u);
+	TelemetryMark(t.tool, 0, false);
+	CHECK_EQ(t.tool->marked_name, 0u);
+}
+
+TEST_CASE("the numbers of the recording: FPS, median, the worst 1%, the late ones and the spikes")
+{
+	tests_telemetry_t t;
+	g_trace.threads[0].event_count = 0;
+	g_trace.threads[1].event_count = 0;
+	g_trace.threads[1].session = 0;
+	// 200 frames, one each 10 ms, that work 1 ms but for three: 1.9 (not a spike), 5 and 18 ms.
+	u64 at = 0;
+	for(u32 frame = 1; frame <= 200; ++frame)
+	{
+		u64 work = (frame == 50) ? 5000 : ((frame == 120) ? 18000 : ((frame == 80) ? 1900 : 1000));
+		u64 length = (work > 10000) ? work : 10000;
+		TestsTelemetryEvent(0, TestsName_Wait, TraceKind_Wait, 1, at + work, at + length);
+		TestsTelemetryEvent(0, TestsName_Frame, TraceKind_Frame, 0, at, at + length, frame);
+		at += length;
+	}
+	g_trace.end_cpu = 1000 + at;
+	t.Open();
+	telemetry_t *tool = t.tool;
+	REQUIRE_EQ(tool->frame_count, 200u);
+	CHECK(F32Abs((f32)tool->fps - 199000.0f / 1998.0f) < 0.001f); // the last one does not count
+	CHECK_EQ(tool->load_median_ms, 1.0);
+	CHECK(F32Abs((f32)tool->load_worst_share_ms - 11.5f) < 0.001f);
+	CHECK_EQ(tool->late_count, 1u);
+	CHECK_EQ(tool->spike_count, 2u);
+	CHECK_EQ(tool->worst_frame, 119u);
+	CHECK_EQ(tool->frame, 119u);
+	CHECK_EQ(TelemetryFindSpike(tool, 1), (u32)TELEMETRY_NO_FRAME);
+	CHECK_EQ(TelemetryFindSpike(tool, -1), 49u);
+	TelemetryPickFrame(tool, 0);
+	CHECK_EQ(TelemetryFindSpike(tool, -1), (u32)TELEMETRY_NO_FRAME);
+	CHECK_EQ(TelemetryFindSpike(tool, 1), 49u);
+}
+
+TEST_CASE("finding a function by a piece of its name, upper or lower case")
+{
+	CHECK(TelemetryNameHas((char*)"RenderMeshes", (char*)""));
+	CHECK(TelemetryNameHas((char*)"RenderMeshes", (char*)"mesh"));
+	CHECK(TelemetryNameHas((char*)"RenderMeshes", (char*)"ES"));
+	CHECK(TelemetryNameHas((char*)"RenderMeshes", (char*)"rendermeshes"));
+	CHECK_FALSE(TelemetryNameHas((char*)"RenderMeshes", (char*)"RenderMeshes2"));
+	CHECK_FALSE(TelemetryNameHas((char*)"RenderMeshes", (char*)"sprite"));
 }
 
 struct tests_telemetry_window_t
@@ -309,6 +452,63 @@ TEST_CASE("the window: a click picks a frame, the arrows too; zoom around the mo
 	window.resources.input.window_height = 90.0f;
 	window.Frame(tool);
 	window.Frame(tool);
+}
+
+TEST_CASE("the window: Shift + drag measures without moving, a marked counter fills the graph, and the mouse on a frame says it")
+{
+	tests_telemetry_t t;
+	tests_telemetry_window_t window;
+	telemetry_t *tool = t.tool;
+	InputReleaseAll();
+	InputBeginFrame();
+	t.AddGPU();
+	t.Open();
+	TelemetryPickFrame(tool, 0);
+	window.Frame(tool);
+	window.Frame(tool);
+
+	f32 bars = TELEMETRY_MARGIN + TELEMETRY_LABEL_WIDTH;
+	f32 width = window.resources.input.window_width - TELEMETRY_MARGIN - bars;
+	f32 y = TELEMETRY_TOP + TELEMETRY_GRAPH_HEIGHT + TELEMETRY_MARGIN + TELEMETRY_RULER_HEIGHT + 5.0f;
+	f64 view_begin = tool->view_begin;
+	f64 length = tool->view_end - tool->view_begin;
+	SetKeyState(InputKey_Shift, true);
+	window.Press(tool, bars + width * 0.25f, y);
+	window.resources.input.mouse_x = bars + width * 0.75f;
+	window.Frame(tool);
+	SetKeyState(InputKey_Shift, false); // let go before the button: it goes on measuring
+	window.Frame(tool);
+	window.Release(tool);
+	CHECK(tool->b_measured);
+	CHECK(F32Abs((f32)(tool->measure_end - tool->measure_begin - length * 0.5)) < 1.0f);
+	CHECK_EQ(tool->view_begin, view_begin);
+	CHECK_EQ(tool->marked_name, 0u);
+	window.Press(tool, bars + width * 0.5f, y); // without Shift it moves the view, and the measure stays
+	window.resources.input.mouse_x -= 30.0f;
+	window.Frame(tool);
+	window.Release(tool);
+	CHECK(tool->b_measured);
+	SetKeyState(InputKey_Shift, true);
+	window.Press(tool, bars + width * 0.5f, y); // Shift + click takes it away
+	window.Release(tool);
+	SetKeyState(InputKey_Shift, false);
+	CHECK_FALSE(tool->b_measured);
+	CHECK_EQ(tool->marked_name, 0u);
+
+	for(u32 marked = 0; marked < 2; ++marked)
+	{
+		TelemetryMark(tool, marked ? (u32)TestsName_Boxes : 0, true);
+		window.resources.input.mouse_x = TELEMETRY_MARGIN + 20.0f; // the second bar
+		window.resources.input.mouse_y = TELEMETRY_TOP + 40.0f;
+		window.Frame(tool);
+		window.Frame(tool);
+		CHECK_EQ(tool->hover_frame, 1u);
+	}
+	window.resources.input.mouse_x = TELEMETRY_MARGIN + 300.0f;
+	window.Frame(tool);
+	CHECK_EQ(tool->hover_frame, (u32)TELEMETRY_NO_FRAME);
+	InputReleaseAll();
+	InputBeginFrame();
 }
 
 TEST_CASE("a full trace still fits in what the window can draw")

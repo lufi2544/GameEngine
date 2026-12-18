@@ -1004,6 +1004,46 @@ EngineUpdateFrame(engine_t *engine, f32 dt_seconds)
 	EngineGameUpdate(engine, dt_seconds);
 }
 
+struct engine_memory_counter_t
+{
+	u32 sandbox; // enum_memory_sandbox
+	u32 name;    // TRACE_NAME
+	char *text;
+};
+
+// Not here: the game's, which is all given to the DLL from the start (what it uses of it is counted apart), and the trace's,
+// whose buffers are always whole.
+static const engine_memory_counter_t k_engine_memory_counters[] =
+{
+	{ enum_memory_sandbox_renderer,     TRACE_NAME("Memory renderer KB")     },
+	{ enum_memory_sandbox_string_table, TRACE_NAME("Memory string table KB") },
+	{ enum_memory_sandbox_geometry,     TRACE_NAME("Memory geometry KB")     },
+	{ enum_memory_sandbox_actors,       TRACE_NAME("Memory actors KB")       },
+	{ enum_memory_sandbox_ai,           TRACE_NAME("Memory ai KB")           },
+	{ enum_memory_sandbox_editor,       TRACE_NAME("Memory editor KB")       },
+	{ enum_memory_sandbox_ui,           TRACE_NAME("Memory ui KB")           },
+};
+static_assert((ArrayCount(k_engine_memory_counters)) == enum_memory_sandbox_num - 2, "Every sandbox but the game's and the trace's is counted");
+
+/** What there is in this frame, for the telemetry (the renderer adds what it draws). */
+internal_f void
+EngineTraceCounters(engine_t *engine)
+{
+	if(!g_trace.recording)
+	{
+		return;
+	}
+	TRACE_COUNTER(Actors, ActorManagerLiveCount(&engine->managers.actor_manager));
+	TRACE_COUNTER(Memory game KB, (engine->game.memory.permanent.used + engine->game.memory.transient.used) / Kilobyte(1));
+	for(u32 idx = 0;
+		idx < (ArrayCount(k_engine_memory_counters));
+		++idx)
+	{
+		engine_memory_counter_t counter = k_engine_memory_counters[idx];
+		TraceCounter(counter.name, counter.text, EngineMemoryTaken((enum_memory_sandbox)counter.sandbox) / Kilobyte(1));
+	}
+}
+
 /** End of an engine frame: command line automation, this frame's state copied for the render thread, and the
  * frame handed over. */
 internal_f void
@@ -1012,6 +1052,7 @@ EngineEndFrame(engine_t *engine)
 	TRACE(EngineEndFrame);
 	EngineUpdateAutoScreenshot(engine);
 	EngineUpdateAutoQuit(engine);
+	EngineTraceCounters(engine);
 
 	EngineCloseFrame(engine);
 }

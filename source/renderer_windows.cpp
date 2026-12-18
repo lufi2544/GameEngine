@@ -78,6 +78,48 @@ enum enum_bloom_mode // BLOOM_* in bloom_ps.hlsl
 	BloomMode_Up,
 };
 
+/* What the GPU takes (TRACE_GPU). A timestamp query is an order like a draw: when the GPU gets to it, it writes down its
+ * own clock. They are read some frames later, without ever waiting for the GPU: each frame takes one of these, and with all
+ * of them still waiting the frame is not measured. The disjoint query goes around the frame and says how fast the GPU's clock
+ * went, and whether it changed on the way: then its times mean nothing. */
+#define RENDERER_GPU_TIMER_FRAMES 8
+#define RENDERER_GPU_TIMER_SCOPES 32 // TRACE_GPUs in a frame
+#define RENDERER_GPU_TIMER_DEPTH  8
+
+struct renderer_gpu_scope_times_t
+{
+	u32 name;
+	char *text;
+	u32 depth;
+	u32 begin; // in renderer_gpu_frame_t::times
+	u32 end;
+};
+
+struct renderer_gpu_frame_t
+{
+	ID3D11Query *disjoint;
+	ID3D11Query *times[(RENDERER_GPU_TIMER_SCOPES + 1) * 2]; // two for each scope, and two for the frame
+	u32 time_count;
+	renderer_gpu_scope_times_t scopes[RENDERER_GPU_TIMER_SCOPES]; // in the order they ended
+	u32 scope_count;
+	u32 frame_number;
+	u32 session;   // trace_t::recording when it was drawn
+	u64 cpu_begin; // when the CPU began to send it
+	b32 b_pending; // the GPU has not answered yet
+};
+
+struct renderer_gpu_timer_t
+{
+	b32 b_ready; // the queries could be made
+	renderer_gpu_frame_t frames[RENDERER_GPU_TIMER_FRAMES];
+	u32 next;                                  // the one the next frame takes = the oldest
+	renderer_gpu_frame_t *current;             // the one being drawn, 0 = it is not measured
+	renderer_gpu_scope_times_t open[RENDERER_GPU_TIMER_DEPTH];
+	u32 open_count;                            // also the ones that did not fit
+	u64 last_end;                              // in CPU ticks: where the last frame was put
+	u32 last_session;
+};
+
 struct renderer_t
 {
 	arena_t *memory;	
@@ -223,6 +265,12 @@ struct renderer_t
 	u32 pick_next_slot;           // the slot the next request uses = the oldest one (requests go round in order)
 	u32 pick_last_frame;          // frame number of the last published answer
 	volatile s64 pick_result;     // (frame_number << 32) | entity_id, 0 = no answer yet. Written by the render thread.
+
+	renderer_gpu_timer_t gpu_timer;
+
+	// Of the frame being drawn, for the telemetry.
+	u32 draw_calls;
+	u32 triangles;
 };
 
 // buffer model - view - projection
@@ -551,6 +599,7 @@ internal_f void
 RendererCaptureScreenshot(renderer_t *renderer)
 {
 	TRACE(RendererCaptureScreenshot);
+	TRACE_GPU(Screenshot);
 	renderer->screenshot_pending = false;
 	
 	// The pixels only live during the callback, so they come from scratch memory of the renderer arena
@@ -1027,6 +1076,247 @@ RendererCreateIdResources(renderer_t *renderer)
 	renderer->pick_result = 0;
 }
 
+/////////////////////
+//// GPU times
+
+/** All the queries at once: making them in the first frame recorded would be seen in it. */
+internal_f void
+RendererGPUTimerInit(renderer_t *renderer)
+{
+	renderer_gpu_timer_t *timer = &renderer->gpu_timer;
+	*timer = {};
+	D3D11_QUERY_DESC disjoint = {};
+	disjoint.Query = D3D11_QUERY_TIMESTAMP_DISJOINT;
+	D3D11_QUERY_DESC timestamp = {};
+	timestamp.Query = D3D11_QUERY_TIMESTAMP;
+	b32 b_ok = true;
+	for(u32 idx = 0;
+		idx < RENDERER_GPU_TIMER_FRAMES;
+		++idx)
+	{
+		renderer_gpu_frame_t *frame = &timer->frames[idx];
+		b_ok = b_ok && SUCCEEDED(renderer->device->CreateQuery(&disjoint, &frame->disjoint));
+		for(u32 time = 0;
+			b_ok && (time < (ArrayCount(frame->times)));
+			++time)
+		{
+			b_ok = SUCCEEDED(renderer->device->CreateQuery(&timestamp, &frame->times[time]));
+		}
+	}
+	timer->b_ready = b_ok;
+	if(!b_ok)
+	{
+		LOG(LogRenderer, Warning, "This GPU cannot measure its times: the telemetry goes without them");
+	}
+}
+
+/** Notes the GPU's clock here. Which of the frame's times it is. */
+internal_f u32
+RendererGPUTimestamp(renderer_t *renderer, renderer_gpu_frame_t *frame)
+{
+	u32 result = frame->time_count++;
+	renderer->context->End(frame->times[result]); // a timestamp has no Begin
+	return result;
+}
+
+global_f void
+RendererGPUScopeBegin(u32 name, char *text)
+{
+	renderer_gpu_timer_t *timer = &g_renderer.gpu_timer;
+	renderer_gpu_frame_t *frame = timer->current;
+	if(!frame)
+	{
+		return;
+	}
+	u32 depth = timer->open_count++;
+	if(depth >= RENDERER_GPU_TIMER_DEPTH)
+	{
+		return;
+	}
+	// Room for its two times and for the ends of the ones that are open, the frame's too.
+	renderer_gpu_scope_times_t *scope = &timer->open[depth];
+	*scope = {};
+	if(frame->time_count + 2 + depth + 1 <= (ArrayCount(frame->times)))
+	{
+		scope->name = name;
+		scope->text = text;
+		scope->depth = depth + 1; // inside the frame
+		scope->begin = RendererGPUTimestamp(&g_renderer, frame);
+	}
+}
+
+global_f void
+RendererGPUScopeEnd()
+{
+	renderer_gpu_timer_t *timer = &g_renderer.gpu_timer;
+	renderer_gpu_frame_t *frame = timer->current;
+	if(!frame || (timer->open_count == 0))
+	{
+		return;
+	}
+	u32 depth = --timer->open_count;
+	if((depth >= RENDERER_GPU_TIMER_DEPTH) || !timer->open[depth].text)
+	{
+		return; // it did not fit
+	}
+	renderer_gpu_scope_times_t *scope = &frame->scopes[frame->scope_count++];
+	*scope = timer->open[depth];
+	scope->end = RendererGPUTimestamp(&g_renderer, frame);
+}
+
+internal_f void
+RendererGPUFrameBegin(renderer_t *renderer, u32 frame_number)
+{
+	renderer_gpu_timer_t *timer = &renderer->gpu_timer;
+	timer->current = 0;
+	timer->open_count = 0;
+	u32 session = g_trace.recording;
+	renderer_gpu_frame_t *frame = &timer->frames[timer->next];
+	if((session == 0) || !timer->b_ready || frame->b_pending)
+	{
+		return;
+	}
+	frame->time_count = 0;
+	frame->scope_count = 0;
+	frame->frame_number = frame_number;
+	frame->session = session;
+	frame->cpu_begin = PlatformCPUTimer();
+	renderer->context->Begin(frame->disjoint);
+	// The GPU waits for the window to give back an image the first time something is drawn in it. Done here, the wait stays
+	// out of the measure: without this it went to the first thing of the frame (7 ms of shadows, seen on 2026-12-18 with the
+	// GPU ahead of the screen). What is cleared does not matter, the copy at the end covers all of it.
+	float black[4] = {};
+	renderer->context->ClearRenderTargetView(renderer->target_view, black);
+	RendererGPUTimestamp(renderer, frame); // times[0]
+	timer->current = frame;
+	timer->next = (timer->next + 1) % RENDERER_GPU_TIMER_FRAMES;
+}
+
+/** Before Present: what goes after is waiting for the screen. */
+internal_f void
+RendererGPUFrameEnd(renderer_t *renderer)
+{
+	renderer_gpu_frame_t *frame = renderer->gpu_timer.current;
+	if(!frame)
+	{
+		return;
+	}
+	RendererGPUTimestamp(renderer, frame); // the last one
+	renderer->context->End(frame->disjoint);
+	frame->b_pending = true;
+	renderer->gpu_timer.current = 0;
+}
+
+/** A frame the GPU has measured goes to the trace, in the clock of the CPU. How long things took is what the GPU says (with
+ * what other programs took from it in between); when they began is not: D3D11 does not say how one clock goes with the other. The frame is put where the CPU began to send it,
+ * or after the one before it if the GPU was still at that. */
+internal_f void
+RendererGPUFrameToTrace(renderer_gpu_timer_t *timer, renderer_gpu_frame_t *frame, u64 *times, u64 gpu_frequency)
+{
+	f64 scale = TraceCPUFrequencySoFar() / (f64)gpu_frequency;
+	if(timer->last_session != frame->session)
+	{
+		timer->last_session = frame->session;
+		timer->last_end = 0;
+	}
+	u64 begin = (frame->cpu_begin > timer->last_end) ? frame->cpu_begin : timer->last_end;
+	u64 first = times[0];
+	for(u32 idx = 0;
+		idx < frame->time_count;
+		++idx)
+	{
+		times[idx] = (times[idx] > first) ? (times[idx] - first) : 0;
+	}
+	for(u32 idx = 0;
+		idx < frame->scope_count;
+		++idx)
+	{
+		renderer_gpu_scope_times_t *scope = &frame->scopes[idx];
+		trace_event_t event = {};
+		event.begin = begin + (u64)((f64)times[scope->begin] * scale);
+		event.end = begin + (u64)((f64)times[scope->end] * scale);
+		event.depth = (u8)scope->depth;
+		event.kind = TraceKind_Work;
+		TraceAddEvent(TRACE_THREAD_GPU_ID, (char*)TRACE_THREAD_GPU, frame->session, scope->name, scope->text, event);
+	}
+	trace_event_t whole = {};
+	whole.begin = begin;
+	whole.end = begin + (u64)((f64)times[frame->time_count - 1] * scale);
+	whole.value = frame->frame_number;
+	whole.kind = TraceKind_Frame;
+	TraceAddEvent(TRACE_THREAD_GPU_ID, (char*)TRACE_THREAD_GPU, frame->session, TRACE_NAME("Frame"), whole);
+	timer->last_end = whole.end;
+}
+
+/** Render thread, every frame: the frames the GPU has finished, the oldest first. Never waits. */
+internal_f void
+RendererGPUTimerRead(renderer_t *renderer)
+{
+	renderer_gpu_timer_t *timer = &renderer->gpu_timer;
+	for(u32 step = 0;
+		step < RENDERER_GPU_TIMER_FRAMES;
+		++step)
+	{
+		renderer_gpu_frame_t *frame = &timer->frames[(timer->next + step) % RENDERER_GPU_TIMER_FRAMES];
+		if(!frame->b_pending)
+		{
+			continue;
+		}
+		if(frame->session != g_trace.recording)
+		{
+			frame->b_pending = false; // of a recording that is over: nobody wants it
+			continue;
+		}
+
+		D3D11_QUERY_DATA_TIMESTAMP_DISJOINT disjoint = {};
+		u64 times[ArrayCount(frame->times)] = {};
+		HRESULT hr = renderer->context->GetData(frame->disjoint, &disjoint, sizeof(disjoint), D3D11_ASYNC_GETDATA_DONOTFLUSH);
+		for(u32 idx = 0;
+			(hr == S_OK) && (idx < frame->time_count);
+			++idx)
+		{
+			hr = renderer->context->GetData(frame->times[idx], &times[idx], sizeof(times[idx]), D3D11_ASYNC_GETDATA_DONOTFLUSH);
+		}
+		if(hr == S_FALSE)
+		{
+			return; // not yet, and the newer ones neither: the GPU works in order
+		}
+		frame->b_pending = false;
+		if((hr == S_OK) && !disjoint.Disjoint && (disjoint.Frequency > 0))
+		{
+			RendererGPUFrameToTrace(timer, frame, times, disjoint.Frequency);
+		}
+	}
+}
+
+internal_f void
+RendererCountDraw(renderer_t *renderer, u32 triangles)
+{
+	++renderer->draw_calls;
+	renderer->triangles += triangles;
+}
+
+/** What this frame had, for the telemetry. */
+internal_f void
+RendererTraceCounters(renderer_t *renderer)
+{
+	if(!g_trace.recording)
+	{
+		return;
+	}
+	u32 lights = 0;
+	for(u32 idx = 0;
+		idx < g_scene->current_light_proxies;
+		++idx)
+	{
+		lights += g_scene->light_proxies[idx].b_in_use ? 1 : 0;
+	}
+	TRACE_COUNTER(Draw calls, renderer->draw_calls);
+	TRACE_COUNTER(Triangles, renderer->triangles);
+	TRACE_COUNTER(Lights, lights);
+	TRACE_COUNTER(Lights with shadows, renderer->shadow_light_count);
+}
+
 global_f void
 RendererSetSprite(sprite_component_t *component, u32 texture, vec3_t feet, u32 entity_id)
 {
@@ -1474,6 +1764,7 @@ bool RenderInitWindows(renderer_t *_renderer, renderer_init_params _params)
 	RendererCreateSpriteResources(_renderer);
 	RendererCreateDebugDrawResources(_renderer);
 	RendererCreateIdResources(_renderer);
+	RendererGPUTimerInit(_renderer);
 	RendererCreateUIResources(_renderer);
 
 	return true;
@@ -1965,6 +2256,7 @@ RenderGPUMesh(renderer_t *renderer, gpu_mesh_t* mesh, gpu_texture_t *texture, tr
 	
     // Draw
 	renderer->context->DrawIndexed(mesh->indexes_count, 0, 0);
+	RendererCountDraw(renderer, mesh->indexes_count / 3);
 }
 
 internal_f void
@@ -2009,6 +2301,7 @@ internal_f void
 BlitSceneToBackBuffer(renderer_t *renderer)
 {
 	TRACE(BlitSceneToBackBuffer);
+	TRACE_GPU(Copy to window);
 	ID3D11DeviceContext *context = renderer->context;
 
 	// With the flip model Present() unbinds the back buffer, so it is bound again every frame.
@@ -2037,6 +2330,7 @@ BlitSceneToBackBuffer(renderer_t *renderer)
 	context->PSSetSamplers(0, 1, &renderer->sampler_point_clamp);
 
 	context->Draw(3, 0);
+	RendererCountDraw(renderer, 1);
 
 	// Unbind the scene image: D3D11 does not allow a texture to be read and written at the same time,
 	// and the resolve of the next frame writes into it.
@@ -2055,6 +2349,7 @@ RenderUI(renderer_t *renderer, ui_draw_list_t *list)
 	{
 		return;
 	}
+	TRACE_GPU(UI);
 
 	ID3D11DeviceContext *context = renderer->context;
 
@@ -2127,6 +2422,7 @@ RenderUI(renderer_t *renderer, ui_draw_list_t *list)
 		context->RSSetScissorRects(1, &scissor);
 
 		context->Draw(batch->vertex_count, batch->first_vertex);
+		RendererCountDraw(renderer, batch->vertex_count / 3);
 	}
 
 	ID3D11ShaderResourceView *null_srv = 0;
@@ -2173,6 +2469,7 @@ RenderBloomPass(renderer_t *renderer, ID3D11PixelShader *shader, u32 mode, ID3D1
 	context->PSSetShaderResources(0, 2, srvs);
 	context->PSSetConstantBuffers(0, 1, &renderer->cb_bloom);
 	context->Draw(3, 0);
+	RendererCountDraw(renderer, 1);
 }
 
 /** Render thread: the HDR scene and its glow -> the finished image (scene_resolved). */
@@ -2180,6 +2477,7 @@ internal_f void
 RenderBloomAndCompose(renderer_t *renderer)
 {
 	TRACE(RenderBloomAndCompose);
+	TRACE_GPU(Bloom);
 	ID3D11DeviceContext *context = renderer->context;
 	float blend_factor[4] = {};
 	context->OMSetBlendState(0, blend_factor, 0xFFFFFFFF);
@@ -2230,7 +2528,10 @@ EndFrame(renderer_t *_renderer, frame_data_t *frame)
 	TRACE(EndFrame);
 	/* Resolve: average the 4 MSAA samples of every pixel into the 1 sample HDR image, the only one shaders can read.
 	 * Then its glow, and all of it into the finished image (0..1). */
-	_renderer->context->ResolveSubresource(_renderer->scene_hdr, 0, _renderer->scene_msaa, 0, RENDERER_HDR_FORMAT);
+	{
+		TRACE_GPU(Resolve MSAA);
+		_renderer->context->ResolveSubresource(_renderer->scene_hdr, 0, _renderer->scene_msaa, 0, RENDERER_HDR_FORMAT);
+	}
 	RenderBloomAndCompose(_renderer);
 
 	// UI after the resolve, straight on the 1-sample image: no MSAA averaging on text, and the screenshot has it.
@@ -2242,6 +2543,8 @@ EndFrame(renderer_t *_renderer, frame_data_t *frame)
 	}
 
 	BlitSceneToBackBuffer(_renderer);
+	RendererGPUFrameEnd(_renderer);
+	RendererTraceCounters(_renderer);
 	{
 		// Until the screen is ready for another image: the GPU still drawing the last ones is in here too.
 		TRACE_WAIT(Present);
@@ -2259,6 +2562,7 @@ RenderGrid(renderer_t *renderer, camera_t *camera, mat4_t *vp)
 		return;
 	}
 
+	TRACE_GPU(Grid);
 	mat4_t inv_vp;
 	Mat4Inverse(&inv_vp, vp);
 
@@ -2288,6 +2592,7 @@ RenderGrid(renderer_t *renderer, camera_t *camera, mat4_t *vp)
 	renderer->context->PSSetConstantBuffers(0, 1, &renderer->cb_grid);
 
 	renderer->context->Draw(4, 0);
+	RendererCountDraw(renderer, 2);
 
 	renderer->context->OMSetBlendState(nullptr, blend_factor, 0xFFFFFFFF);
 }
@@ -2357,6 +2662,7 @@ internal_f void
 RenderShadowMaps(renderer_t *renderer, frame_data_t *frame)
 {
 	TRACE(RenderShadowMaps);
+	TRACE_GPU(Shadow maps);
 	ID3D11DeviceContext *context = renderer->context;
 	renderer->shadow_light_count = 0;
 	if((frame->isolated_entity_id == ENTITY_ID_NONE) && renderer->id_vs)
@@ -2548,6 +2854,7 @@ internal_f void
 RenderMeshes(renderer_t *renderer, camera_t *camera, b32 b_ids, u32 only_entity_id)
 {
 	TRACE(RenderMeshes);
+	TRACE_GPU(Meshes);
 	f32 aspect = (f32)renderer->backbuffer_width / (f32)renderer->backbuffer_height;
 	
 	mat4_t projTview;
@@ -2615,6 +2922,7 @@ RenderSprites(renderer_t *renderer, frame_data_t *frame, b32 b_ids, u32 only_ent
 	{
 		return;
 	}
+	TRACE_GPU(Sprites);
 
 	f32 aspect = (f32)renderer->backbuffer_width / (f32)renderer->backbuffer_height;
 	mat4_t view_projection;
@@ -2677,6 +2985,7 @@ RenderSprites(renderer_t *renderer, frame_data_t *frame, b32 b_ids, u32 only_ent
 		renderer->context->Unmap(renderer->cb_sprite, 0);
 
 		renderer->context->Draw(enum_billboard_corner_num, 0);
+		RendererCountDraw(renderer, enum_billboard_corner_num - 2);
 	}
 }
 
@@ -2693,6 +3002,7 @@ RenderDebugDraw(renderer_t *renderer, frame_data_t *frame, b32 b_ids)
 	{
 		return;
 	}
+	TRACE_GPU(Debug shapes);
 
 	ID3D11DeviceContext *context = renderer->context;
 
@@ -2729,6 +3039,7 @@ RenderDebugDraw(renderer_t *renderer, frame_data_t *frame, b32 b_ids)
 	context->PSSetShader(b_ids ? renderer->debug_id_ps : renderer->debug_ps, 0, 0);
 
 	context->Draw(list->vertex_count, 0);
+	RendererCountDraw(renderer, list->vertex_count / 3);
 
 	context->OMSetBlendState(0, blend_factor, 0xFFFFFFFF);
 	context->OMSetDepthStencilState(0, 0);
@@ -2810,6 +3121,7 @@ internal_f void
 RenderIdScene(renderer_t *renderer, frame_data_t *frame)
 {
 	TRACE(RenderIdScene);
+	TRACE_GPU(Entity ids);
 	ID3D11DeviceContext *context = renderer->context;
 	context->OMSetRenderTargets(1, &renderer->id_rtv, renderer->id_depth_view);
 
@@ -2863,6 +3175,7 @@ internal_f void
 RenderIdShapesAndPick(renderer_t *renderer, frame_data_t *frame)
 {
 	TRACE(RenderIdShapesAndPick);
+	TRACE_GPU(Entity ids of shapes);
 	ID3D11DeviceContext *context = renderer->context;
 	context->OMSetRenderTargets(1, &renderer->id_rtv, renderer->id_depth_view);
 	if(renderer->debug_id_ps)
@@ -2928,6 +3241,7 @@ RenderFullscreenOverScene(renderer_t *renderer, ID3D11PixelShader *pixel_shader,
 	context->PSSetConstantBuffers(0, 1, &constants);
 
 	context->Draw(3, 0);
+	RendererCountDraw(renderer, 1);
 
 	// These images are drawn into again (later this frame or the next): they cannot stay bound for reading.
 	ID3D11ShaderResourceView *null_srvs[2] = {};
@@ -2946,6 +3260,7 @@ RenderSelectionOutline(renderer_t *renderer, frame_data_t *frame)
 	{
 		return;
 	}
+	TRACE_GPU(Selection outline);
 
 	RenderSelectionDepth(renderer, frame);
 
@@ -2988,6 +3303,11 @@ RendererUpdate(engine_shared_data_t *engine_data)
 	// The frame the engine thread handed over: its data stays untouched while we draw it.
 	frame_pipeline_t *pipeline = g_engine->frame_pipeline;
 	frame_data_t *frame = &pipeline->buffers[pipeline->render_index];
+
+	g_renderer.draw_calls = 0;
+	g_renderer.triangles = 0;
+	RendererGPUTimerRead(&g_renderer);
+	RendererGPUFrameBegin(&g_renderer, frame->frame_number);
 
 	RenderShadowMaps(&g_renderer, frame);
 	BeginFrame(&g_renderer);

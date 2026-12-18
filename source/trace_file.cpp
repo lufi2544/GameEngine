@@ -141,7 +141,7 @@ TraceFileParse(buffer_t file, trace_file_t *out)
 	{
 		return (char*)"it is not a trace";
 	}
-	if((header->version != TRACE_FILE_VERSION) || (header->event_size != sizeof(trace_event_t)))
+	if((header->version < TRACE_FILE_OLDEST) || (header->version > TRACE_FILE_VERSION) || (header->event_size != sizeof(trace_event_t)))
 	{
 		return (char*)"it is of another version: record it again";
 	}
