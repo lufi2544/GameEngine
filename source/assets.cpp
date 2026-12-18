@@ -1,11 +1,14 @@
 /* date = December 18th 2026 */
 
+/** The engine's registry (engine_t::assets), set by EngineInit. Engine thread only. */
+global asset_registry_t *g_assets = 0;
+
 static const asset_type_desc_t k_asset_types[] =
 {
-	{ AssetType_None,    "None",     0        },
-	{ AssetType_Mesh,    "Meshes",   ".obj"   },
-	{ AssetType_Texture, "Textures", ".png"   },
-	{ AssetType_Level,   "Levels",   ".level" },
+	{ AssetType_None,    "None",     0,        0,      0,         MetaType_none            },
+	{ AssetType_Mesh,    "Meshes",   0,        ".obj", "Mesh",    MetaType_mesh_asset_t    },
+	{ AssetType_Texture, "Textures", 0,        ".png", "Texture", MetaType_texture_asset_t },
+	{ AssetType_Level,   "Levels",   ".level", 0,      0,         MetaType_none            },
 };
 static_assert((ArrayCount(k_asset_types)) == AssetType_Num, "k_asset_types needs one entry per enum_asset_type");
 
@@ -44,34 +47,39 @@ AssetsLower(char c)
 	return c;
 }
 
-/** The asset type of a file name by its extension (without case), AssetType_None if it is not an asset. */
+/** True if name ends in extension (without case) and is more than just that. */
+internal_f b32
+AssetsHasExtension(char *name, char *extension)
+{
+	u32 name_length = cstr_size(name);
+	u32 extension_length = cstr_size(extension);
+	if(name_length <= extension_length)
+	{
+		return false;
+	}
+	char *end = name + name_length - extension_length;
+	for(u32 idx = 0;
+		idx < extension_length;
+		++idx)
+	{
+		if(AssetsLower(end[idx]) != extension[idx])
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+/** The asset type of a file name by its extension, AssetType_None if it is not an asset. */
 internal_f u32
 AssetsTypeOfName(char *name)
 {
-	u32 name_length = cstr_size(name);
 	for(u32 type = AssetType_None + 1;
 		type < AssetType_Num;
 		++type)
 	{
 		char *extension = k_asset_types[type].extension;
-		u32 extension_length = cstr_size(extension);
-		if(name_length <= extension_length)
-		{
-			continue;
-		}
-		char *end = name + name_length - extension_length;
-		b32 b_match = true;
-		for(u32 idx = 0;
-			idx < extension_length;
-			++idx)
-		{
-			if(AssetsLower(end[idx]) != extension[idx])
-			{
-				b_match = false;
-				break;
-			}
-		}
-		if(b_match)
+		if(extension && AssetsHasExtension(name, extension))
 		{
 			return type;
 		}
@@ -166,7 +174,19 @@ AssetsScanFolder(asset_registry_t *registry, char *folder, u32 depth, string_tab
 			continue;
 		}
 
+		asset_desc_t desc = {};
 		u32 type = AssetsTypeOfName(entry->name);
+		if(AssetsHasExtension(entry->name, ASSET_FILE_EXTENSION))
+		{
+			// Its type is inside. A broken one is left out, the rest goes on.
+			char error[SERIALIZER_ERROR_MAX];
+			if(!AssetFileLoad(scratch_arena, path, strings, &desc, error))
+			{
+				MAYORANA_LOG("Assets: %s left out: %s", path, error);
+				continue;
+			}
+			type = desc.type;
+		}
 		if(type == AssetType_None)
 		{
 			continue;
@@ -181,6 +201,7 @@ AssetsScanFolder(asset_registry_t *registry, char *folder, u32 depth, string_tab
 
 		asset_t *asset = &registry->assets[registry->count++];
 		asset->type = type;
+		asset->desc = desc;
 		asset->path = StringTableRequestString(strings, path);
 		char *text = asset->path->to_cstr();
 		asset->name = text + cstr_size(folder) + 1;
@@ -242,4 +263,196 @@ AssetRegistryFind(asset_registry_t *registry, string_t *path)
 		}
 	}
 	return 0;
+}
+
+/** The type that is imported from this file, by its extension; AssetType_None if none is. */
+internal_f u32
+AssetsTypeOfSource(char *name)
+{
+	for(u32 type = AssetType_None + 1;
+		type < AssetType_Num;
+		++type)
+	{
+		char *extension = k_asset_types[type].source_extension;
+		if(extension && AssetsHasExtension(name, extension))
+		{
+			return type;
+		}
+	}
+	return AssetType_None;
+}
+
+/** dest = source_path without its extension + "_" + suffix (0 = none) + ".asset". False if it does not fit. */
+internal_f b32
+AssetsMakeAssetPath(char *dest, char *source_path, char *source_extension, char *suffix)
+{
+	u32 base_length = cstr_size(source_path) - cstr_size(source_extension);
+	u32 suffix_length = suffix ? cstr_size(suffix) + 1 : 0; // with the '_'
+	u32 extension_length = cstr_size(ASSET_FILE_EXTENSION);
+	if(base_length + suffix_length + extension_length + 1 > PLATFORM_MAX_PATH)
+	{
+		return false;
+	}
+	bytes_copy(dest, source_path, base_length);
+	if(suffix)
+	{
+		dest[base_length] = '_';
+		bytes_copy(dest + base_length + 1, suffix, suffix_length - 1);
+	}
+	bytes_copy(dest + base_length + suffix_length, (void*)ASSET_FILE_EXTENSION, extension_length + 1);
+	return true;
+}
+
+/** One file: writes its .asset if no asset comes from it yet. True if it wrote one. */
+internal_f b32
+AssetsImportFile(asset_registry_t *registry, char *path, u32 type, string_table_t *strings, arena_t *scratch_arena)
+{
+	string_t *source = StringTableRequestString(strings, path);
+	for(u32 idx = 0;
+		idx < registry->count;
+		++idx)
+	{
+		if(AssetFileSource(&registry->assets[idx].desc) == source)
+		{
+			return false; // already imported, whatever its asset is called
+		}
+	}
+
+	asset_type_desc_t *type_desc = AssetTypeDesc(type);
+	char asset_path[PLATFORM_MAX_PATH];
+	if(!AssetsMakeAssetPath(asset_path, path, type_desc->source_extension, 0))
+	{
+		MAYORANA_LOG("Assets: path too long, not imported: %s", path);
+		return false;
+	}
+	if(PlatformFileExists(asset_path))
+	{
+		// Another asset has the name (a mesh and its texture, crate.obj and crate.png): this one says its type. If it is
+		// not in the registry it is a broken file, maybe this one's: it is fixed by hand, not duplicated.
+		b32 b_other_asset = AssetRegistryFind(registry, StringTableRequestString(strings, asset_path)) != 0;
+		if(!b_other_asset ||
+		   !AssetsMakeAssetPath(asset_path, path, type_desc->source_extension, type_desc->file_name) ||
+		   PlatformFileExists(asset_path))
+		{
+			MAYORANA_LOG("Assets: %s not imported, %s is already there", path, asset_path);
+			return false;
+		}
+	}
+
+	asset_desc_t asset = {};
+	asset.type = type;
+	AssetFileSetSource(&asset, source);
+	if(!AssetFileSave(scratch_arena, asset_path, &asset))
+	{
+		MAYORANA_LOG("Assets: could NOT write %s", asset_path);
+		return false;
+	}
+	MAYORANA_LOG("Assets: imported %s as %s", path, asset_path);
+
+	// In the registry from now on (at the end, the scan after the import sorts it): the next file may want its name.
+	if(registry->count < registry->capacity)
+	{
+		asset_t *added = &registry->assets[registry->count++];
+		*added = {};
+		added->type = type;
+		added->path = StringTableRequestString(strings, asset_path);
+		added->name = added->path->to_cstr();
+		added->desc = asset;
+	}
+	return true;
+}
+
+/** One folder and, below it, its folders. Returns how many .asset files it wrote. */
+internal_f u32
+AssetsImportFolder(asset_registry_t *registry, char *folder, u32 depth, string_table_t *strings, arena_t *scratch_arena)
+{
+	u64 used_before = scratch_arena->used;
+	platform_directory_list_t list = {};
+	if(!PlatformListDirectory(scratch_arena, folder, &list))
+	{
+		return 0;
+	}
+
+	u32 imported = 0;
+	for(u32 idx = 0;
+		idx < list.count;
+		++idx)
+	{
+		platform_directory_entry_t *entry = &list.entries[idx];
+		char path[PLATFORM_MAX_PATH];
+		if(!AssetsJoinPath(path, folder, entry->name))
+		{
+			MAYORANA_LOG("Assets: path too long, left out: %s/%s", folder, entry->name);
+			continue;
+		}
+
+		if(entry->b_directory)
+		{
+			if(!AssetsIsSkippedFolder(entry->name, depth))
+			{
+				imported += AssetsImportFolder(registry, path, depth + 1, strings, scratch_arena);
+			}
+			continue;
+		}
+
+		u32 type = AssetsTypeOfSource(entry->name);
+		if(type == AssetType_None)
+		{
+			continue;
+		}
+		if(AssetsImportFile(registry, path, type, strings, scratch_arena))
+		{
+			++imported;
+		}
+	}
+
+	scratch_arena->used = used_before;
+	return imported;
+}
+
+global_f u32
+AssetRegistryImport(asset_registry_t *registry, char *root, string_table_t *strings, arena_t *scratch_arena)
+{
+	// What is already imported has to be known for sure: with a half read registry it would write duplicates.
+	if(!AssetRegistryScan(registry, root, strings, scratch_arena))
+	{
+		MAYORANA_LOG("Assets: nothing imported, the assets could not be read");
+		return 0;
+	}
+	u32 imported = AssetsImportFolder(registry, root, 0, strings, scratch_arena);
+	if(imported > 0)
+	{
+		AssetRegistryScan(registry, root, strings, scratch_arena);
+	}
+	MAYORANA_LOG("Assets: %u imported", imported);
+	return imported;
+}
+
+global_f string_t*
+AssetRegistrySource(asset_registry_t *registry, string_t *path, u32 type)
+{
+	asset_t *asset = AssetRegistryFind(registry, path);
+	if(!asset)
+	{
+		MAYORANA_LOG("Assets: %s is not an asset of the project", path ? path->to_cstr() : "(none)");
+		return 0;
+	}
+	if(asset->type != type)
+	{
+		MAYORANA_LOG("Assets: %s is in %s, it should be in %s", path->to_cstr(), AssetTypeDesc(asset->type)->name,
+		             AssetTypeDesc(type)->name);
+		return 0;
+	}
+	return AssetFileSource(&asset->desc);
+}
+
+global_f string_t*
+AssetSource(string_t *path, u32 type)
+{
+	if(!g_assets)
+	{
+		MAYORANA_LOG("Assets: asked for %s before the assets were scanned", path ? path->to_cstr() : "(none)");
+		return 0;
+	}
+	return AssetRegistrySource(g_assets, path, type);
 }

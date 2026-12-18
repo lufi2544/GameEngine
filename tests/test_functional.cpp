@@ -96,8 +96,8 @@ static std::string
 TestsCrateActorText(vec3_t position, vec3_t rotation)
 {
 	return "actor { transform { " + TestsVec3Text("position", position) + TestsVec3Text("rotation", rotation) +
-		"scale { x 0.45 y 0.45 z 0.45 } } component Mesh { file_name \"../data/cube_simple_uv.obj\" "
-		"texture_name \"../data/crate.png\" } }\n";
+		"scale { x 0.45 y 0.45 z 0.45 } } component Mesh { file_name \"../data/meshes/cube_simple_uv.asset\" "
+		"texture_name \"../data/textures/crate.asset\" } }\n";
 }
 
 TEST_CASE("the default level starts and is still all there when the game quits")
@@ -157,7 +157,7 @@ TEST_CASE("actors start where the level puts them")
 		CHECK(memcmp(&dump->actors[idx].transform.position, &positions[idx], sizeof(vec3_t)) == 0);
 		CHECK(memcmp(&dump->actors[idx].transform.rotation, &rotations[idx], sizeof(vec3_t)) == 0);
 		REQUIRE(dump->actors[idx].component_count == 1);
-		CHECK(strcmp(TestsMesh(&dump->actors[idx], 0)->texture_name->to_cstr(), "../data/crate.png") == 0);
+		CHECK(strcmp(TestsMesh(&dump->actors[idx], 0)->texture_name->to_cstr(), "../data/textures/crate.asset") == 0);
 	}
 	CHECK(dump->camera.target.x == 2.0f);
 	CHECK(dump->camera.target.z == -1.5f);
@@ -186,11 +186,11 @@ TEST_CASE("sprites start on their actors and keep their texture and height")
 		char height[TEXT_NUMBER_MAX_CHARS] = {};
 		TextWriteF32(height, sizeof(height) - 1, sprites[idx].height);
 		level_text += "actor { transform { " + TestsVec3Text("position", sprites[idx].position) +
-			"} component Sprite { texture_name \"../data/sprite_test.png\" height " + height + " } }\n";
+			"} component Sprite { texture_name \"../data/textures/sprite_test.asset\" height " + height + " } }\n";
 	}
 	// And one actor with both a mesh and a sprite.
-	level_text += "actor { transform { position { x 1 y 0 z 1 } } component Mesh { file_name \"../data/cube_simple_uv.obj\" "
-		"texture_name \"../data/crate.png\" } component Sprite { texture_name \"../data/sprite_test.png\" } }\n";
+	level_text += "actor { transform { position { x 1 y 0 z 1 } } component Mesh { file_name \"../data/meshes/cube_simple_uv.asset\" "
+		"texture_name \"../data/textures/crate.asset\" } component Sprite { texture_name \"../data/textures/sprite_test.asset\" } }\n";
 
 	level_desc_t *dump = TestsLevel(0);
 	CHECK(TestsRunLevel(level_text, dump) == EngineExitCode_Ok);
@@ -205,7 +205,7 @@ TEST_CASE("sprites start on their actors and keep their texture and height")
 		REQUIRE(dump->actors[idx].components[0].type == ComponentType_Sprite);
 		sprite_component_t *sprite = (sprite_component_t*)dump->actors[idx].components[0].data;
 		CHECK(sprite->height == sprites[idx].height);
-		CHECK(strcmp(sprite->texture_name->to_cstr(), "../data/sprite_test.png") == 0);
+		CHECK(strcmp(sprite->texture_name->to_cstr(), "../data/textures/sprite_test.asset") == 0);
 	}
 
 	level_actor_desc_t *both = &dump->actors[ArrayCount(sprites)];

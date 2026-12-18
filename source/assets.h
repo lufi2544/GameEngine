@@ -1,19 +1,20 @@
 /* date = December 18th 2026 */
 #pragma once
 
-/* The project's assets: every file under the data folder whose extension is a known asset type, found by scanning
- * the folders (assets.cpp). A list only, nothing is loaded: the editor shows it (Assets panel) and assigns its paths
- * to component properties. Lives in the engine: the game will need to know its assets too.
+/* The project's assets: every .asset file under the data folder (asset_file.h: its type is inside it) and every
+ * level, found by scanning the folders (assets.cpp). What they come from (.png, .obj) is not loaded here: the registry
+ * knows where it is (AssetSource). The components name their assets; the editor shows the list (Assets panel) and
+ * assigns them.
  *
- * An asset's path is a string of the string table, written like the components write theirs ("../data/crate.png"):
- * the string table gives one pointer per text, so "which asset does this sprite use" is comparing two pointers, and
- * assigning an asset is copying one. */
+ * An asset's path is a string of the string table, written like the components write theirs
+ * ("../data/textures/crate.asset"): the string table gives one pointer per text, so "which asset does this sprite use"
+ * is comparing two pointers, and assigning an asset is copying one. */
 
 enum enum_asset_type
 {
 	AssetType_None,
 	AssetType_Mesh,
-	AssetType_Texture, // every .png: textures of meshes and of sprites alike (sprite sheets will have data of their own)
+	AssetType_Texture, // textures of meshes and of sprites alike (sprite sheets will have data of their own)
 	AssetType_Level,
 
 	AssetType_Num
@@ -23,7 +24,10 @@ struct asset_type_desc_t
 {
 	u32 type;        // enum_asset_type
 	char *name;      // the category, as people read it ("Meshes")
-	char *extension; // with the dot, compared without case; 0 = none
+	char *extension; // the files that are this type by themselves (levels), with the dot, without case; 0 = none
+	char *source_extension; // the files its assets are imported from (AssetRegistryImport), same format; 0 = none
+	char *file_name; // in asset files ("asset Texture"); 0 = this type has no .asset
+	u32 meta_type;   // the reflected struct of its .asset block (asset_file.h), MetaType_none if it has none
 };
 
 #define ASSETS_MAX  512
@@ -32,8 +36,9 @@ struct asset_type_desc_t
 struct asset_t
 {
 	u32 type;       // enum_asset_type
-	string_t *path; // "../data/crate.png", interned
+	string_t *path; // "../data/textures/crate.asset", interned
 	char *name;     // just the file name: points inside path's text
+	asset_desc_t desc; // what its .asset says; type AssetType_None if it is not an .asset
 };
 
 struct asset_registry_t
@@ -53,9 +58,24 @@ AssetRegistryInit(asset_registry_t *registry);
 global_f b32
 AssetRegistryScan(asset_registry_t *registry, char *root, string_table_t *strings, arena_t *scratch_arena);
 
+/** Writes the .asset of every file under root that can be one (source_extension) and that no asset comes from yet, next
+ * to it: "crate.png" -> "crate.asset", or "crate_Texture.asset" if another asset has that name (crate.obj's). Never
+ * writes over a file. Scans before and after: the registry ends up with the new ones. Returns how many it wrote. */
+global_f u32
+AssetRegistryImport(asset_registry_t *registry, char *root, string_table_t *strings, arena_t *scratch_arena);
+
 /** The asset with this path (an interned string), or 0. */
 global_f asset_t*
 AssetRegistryFind(asset_registry_t *registry, string_t *path);
 
 global_f asset_type_desc_t*
 AssetTypeDesc(u32 type);
+
+/** The file an asset comes from (the .png of a texture, the .obj of a mesh), which is what the renderer and the mesh
+ * importer load. 0, with a log, if path is not an asset of this type. Engine thread. */
+global_f string_t*
+AssetRegistrySource(asset_registry_t *registry, string_t *path, u32 type);
+
+/** The same in the running engine's assets (g_assets): for the components. */
+global_f string_t*
+AssetSource(string_t *path, u32 type);

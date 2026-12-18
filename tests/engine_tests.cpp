@@ -65,6 +65,7 @@ TestsInitPlatform()
 #include "test_input.cpp"
 #include "test_string_table.cpp"
 #include "test_platform.cpp"
+#include "test_asset_file.cpp"
 #include "test_assets.cpp"
 #include "test_mailbox.cpp"
 #include "test_actors.cpp"

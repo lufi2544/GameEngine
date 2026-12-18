@@ -16,8 +16,8 @@
  *         }
  *         component Mesh
  *         {
- *             file_name "../data/cube_simple_uv.obj"
- *             texture_name "../data/floor_tiles.png"
+ *             file_name "../data/meshes/cube_simple_uv.asset"
+ *             texture_name "../data/textures/floor_tiles.asset"
  *         }
  *     }
  *     actor { ... }

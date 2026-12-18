@@ -684,6 +684,18 @@ SerializerReaderFail(serializer_reader_t *reader, char *message, serializer_toke
 	MAYORANA_LOG("Serializer: %s", reader->error);
 }
 
+global_f void
+SerializerCopyError(char *error, char *message)
+{
+	u32 idx = 0;
+	while(message[idx] && (idx + 1 < SERIALIZER_ERROR_MAX))
+	{
+		error[idx] = message[idx];
+		++idx;
+	}
+	error[idx] = 0;
+}
+
 global_f b32
 SerializerReadKey(serializer_reader_t *reader, serializer_token_t *key)
 {

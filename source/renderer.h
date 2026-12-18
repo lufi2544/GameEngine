@@ -89,7 +89,7 @@ struct sprite_component_t;
  * texture (once per texture: they are cached) and then sets component->proxy. Called again (the component was
  * edited), the same proxy takes the component's texture and height. A texture that does not load draws nothing. */
 global_f void
-RendererSetSprite(sprite_component_t *component, vec3_t feet, u32 entity_id);
+RendererSetSprite(sprite_component_t *component, string_t *texture_file, vec3_t feet, u32 entity_id);
 
 /** Engine thread, while it owns the mailbox: the mesh is not drawn any more; the render thread releases its GPU
  * buffers and texture and frees its proxy slot (component->scene_proxy back to 0). Its actor is being destroyed. */

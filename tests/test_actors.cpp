@@ -12,6 +12,38 @@ TestsComponentAttachedNothing(actor_t *actor, void *component)
 {
 }
 
+/** Assets for the components, without scanning any folder: while it lives, g_assets is this registry. */
+struct tests_assets_scope_t
+{
+	asset_registry_t *previous;
+
+	tests_assets_scope_t()
+	{
+		static asset_registry_t registry; // big: not on the stack
+		AssetRegistryInit(&registry);
+		previous = g_assets;
+		g_assets = &registry;
+	}
+
+	~tests_assets_scope_t()
+	{
+		g_assets = previous;
+	}
+
+	// Returns the asset's path, what a component holds.
+	string_t *Add(u32 type, const char *path, const char *source)
+	{
+		asset_t *asset = &g_assets->assets[g_assets->count++];
+		*asset = {};
+		asset->type = type;
+		asset->path = StringTableRequestString(TestsLevelStrings(), (char*)path);
+		asset->name = asset->path->to_cstr();
+		asset->desc.type = type;
+		asset->desc.texture.source = StringTableRequestString(TestsLevelStrings(), (char*)source);
+		return asset->path;
+	}
+};
+
 struct tests_actor_fixture_t
 {
 	tests_mailbox_fixture_t mailbox_fixture; // own mailbox, g_render_mailbox restored at the end
@@ -323,9 +355,10 @@ TEST_CASE("components the editor edits have on_changed: Sprite, and Mesh (import
 
 TEST_CASE_FIXTURE(tests_actor_fixture_t, "a mesh changed to a file that does not exist: the old one goes, nothing is imported")
 {
+	tests_assets_scope_t assets;
 	mesh_component_t mesh = MeshComponent();
-	mesh.file_name = StringTableRequestString(TestsLevelStrings(), (char*)"../data/engine_tests_no_such_mesh.obj");
-	mesh.texture_name = StringTableRequestString(TestsLevelStrings(), (char*)"../data/crate.png");
+	mesh.file_name = assets.Add(AssetType_Mesh, "tests_mesh.asset", "../data/engine_tests_no_such_mesh.obj");
+	mesh.texture_name = assets.Add(AssetType_Texture, "tests_texture.asset", "../data/textures/crate.png");
 	ActorAttachComponent(&actor, &mesh, sizeof(mesh), ComponentType_Mesh, TestsComponentAttachedNothing);
 	mesh_component_t *attached = (mesh_component_t*)actor.components[0].component;
 
@@ -339,9 +372,18 @@ TEST_CASE_FIXTURE(tests_actor_fixture_t, "a mesh changed to a file that does not
 	RenderMailBoxProcessCommands();
 	CHECK(attached->scene_proxy == nullptr);
 
+	// Something that is not an asset (the .obj itself), neither.
+	attached->file_name = StringTableRequestString(TestsLevelStrings(), (char*)"../data/meshes/cube_simple_uv.obj");
+	REQUIRE(RenderMailBoxAsignReserver(&reserver));
+	ComponentFindType(ComponentType_Mesh)->on_changed(&actor, attached);
+	commands = g_render_mailbox->command_current[reserver.id];
+	RenderMailBoxReturnReserver(&reserver);
+	CHECK_EQ(commands, 1u);
+	RenderMailBoxProcessCommands();
+
 	// Without a texture name, neither.
 	attached->texture_name = 0;
-	attached->file_name = StringTableRequestString(TestsLevelStrings(), (char*)"../data/cube_simple_uv.obj");
+	attached->file_name = StringTableRequestString(TestsLevelStrings(), (char*)"../data/meshes/cube_simple_uv.asset");
 	REQUIRE(RenderMailBoxAsignReserver(&reserver));
 	ComponentFindType(ComponentType_Mesh)->on_changed(&actor, attached);
 	commands = g_render_mailbox->command_current[reserver.id];
@@ -353,7 +395,8 @@ TEST_CASE_FIXTURE(tests_actor_fixture_t, "a mesh changed to a file that does not
 TEST_CASE_FIXTURE(tests_actor_fixture_t, "an edited sprite updates its own proxy (no new one), its texture only when it changes")
 {
 	sprite_component_t sprite = SpriteComponent();
-	sprite.texture_name = StringTableRequestString(TestsLevelStrings(), (char*)"../data/tests_sprite_a.png");
+	tests_assets_scope_t assets;
+	sprite.texture_name = assets.Add(AssetType_Texture, "tests_sprite_a.asset", "tests_sprite_a.png");
 	ActorAttachComponent(&actor, &sprite, sizeof(sprite), ComponentType_Sprite, TestsComponentAttachedNothing);
 	sprite_component_t *attached = (sprite_component_t*)actor.components[0].component;
 
@@ -363,7 +406,7 @@ TEST_CASE_FIXTURE(tests_actor_fixture_t, "an edited sprite updates its own proxy
 	sprite_proxy.texture = 0;
 	attached->proxy = &sprite_proxy;
 	string_t *previous_name = g_renderer.sprite_textures[0].name;
-	g_renderer.sprite_textures[0].name = attached->texture_name;
+	g_renderer.sprite_textures[0].name = AssetSource(attached->texture_name, AssetType_Texture); // the cache goes by file
 	u32 proxies_before = g_scene ? g_scene->current_sprite_proxies : 0;
 
 	attached->height = 3.5f;
@@ -496,7 +539,8 @@ TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "duplicating copies what is sav
 	actor_t *source = Create(2.0f);
 	REQUIRE(source != nullptr);
 	sprite_component_t sprite = SpriteComponent();
-	sprite.texture_name = StringTableRequestString(TestsLevelStrings(), (char*)"../data/tests_dup.png");
+	tests_assets_scope_t assets;
+	sprite.texture_name = assets.Add(AssetType_Texture, "tests_dup.asset", "tests_dup.png");
 	sprite.height = 2.25f;
 	ActorAttachComponent(source, &sprite, sizeof(sprite), ComponentType_Sprite, TestsComponentAttachedNothing);
 	sprite_proxy_t source_proxy = {};

@@ -90,10 +90,14 @@ EngineDebugDraw(engine_t *engine);
 global_f b32
 EngineLoadLevel(engine_t *engine, char *path);
 
-/** Engine thread: finds the project's assets again (ASSETS_ROOT) into engine->assets. Asked by whoever shows them
- * (the editor: at start and with Refresh). */
+/** Engine thread: finds the project's assets again (ASSETS_ROOT) into engine->assets. At start, and when the editor
+ * asks (Refresh). */
 global_f b32
 EngineScanAssets(engine_t *engine);
+
+/** Engine thread: an .asset for every file that has none (AssetRegistryImport), and they are in engine->assets. */
+global_f u32
+EngineImportAssets(engine_t *engine);
 
 /** Engine thread, while it owns the mailbox: the live actors and camera -> engine->level's file. Refused if the level
  * did not load cleanly (LiveLevelSave). Clears b_unsaved_changes when it saves. */

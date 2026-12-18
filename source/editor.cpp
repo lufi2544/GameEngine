@@ -1010,10 +1010,17 @@ EditorBuildAssetsPanel(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, 
 	ui_rect_t rect = { EDITOR_UI_MARGIN, top, EDITOR_UI_MARGIN + EDITOR_UI_LIST_WIDTH, bottom };
 	ui_box_t *contents = UIPanelBegin(ui, "Assets", rect);
 
+	UIRowBegin(ui, "");
 	if(UIButton(ui, "Refresh").b_clicked)
 	{
 		frame->b_refresh_assets = true;
 	}
+	UISpacer(ui, 4.0f);
+	if(UIButton(ui, "Import").b_clicked)
+	{
+		frame->b_import_assets = true;
+	}
+	UIRowEnd(ui);
 	UISeparator(ui);
 
 	asset_registry_t *assets = frame->assets;
@@ -1098,6 +1105,7 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 	frame->b_delete_clicked = false;
 	frame->asset_clicked = 0;
 	frame->b_refresh_assets = false;
+	frame->b_import_assets = false;
 	frame->b_new_clicked = false;
 	frame->remove_component_plus_one = 0;
 	frame->add_component_type = ComponentType_None;
@@ -1921,8 +1929,6 @@ global_f EDITOR_INIT(EditorInit)
 		UIAtlasUpload(&g_editor_ui.atlas);
 		g_editor.b_ui_ready = UIInit(&g_editor.ui, ui_memory);
 	}
-
-	EngineScanAssets(engine);
 }
 
 global_f EDITOR_RUN_FRAME(EditorRunFrame)
@@ -1952,6 +1958,10 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 	{
 		editor->history_saved = (s32)editor->history_position;
 		editor->b_dirty = editor->b_changed;
+	}
+	if(frame.b_import_assets)
+	{
+		EngineImportAssets(engine);
 	}
 	if(frame.b_refresh_assets)
 	{

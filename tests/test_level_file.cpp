@@ -167,15 +167,15 @@ TEST_CASE("the test alley loads with its camera, actors, transforms and meshes")
 	REQUIRE(floor->component_count == 1);
 	mesh_component_t *floor_mesh = TestsMesh(floor, 0);
 	REQUIRE(floor_mesh->file_name);
-	CHECK(strcmp(floor_mesh->file_name->to_cstr(), "../data/cube_simple_uv.obj") == 0);
-	CHECK(strcmp(floor_mesh->texture_name->to_cstr(), "../data/floor_tiles.png") == 0);
+	CHECK(strcmp(floor_mesh->file_name->to_cstr(), "../data/meshes/cube_simple_uv.asset") == 0);
+	CHECK(strcmp(floor_mesh->texture_name->to_cstr(), "../data/textures/floor_tiles.asset") == 0);
 	CHECK(floor_mesh->scene_proxy == nullptr); // runtime data: defaults, not from the file
 	CHECK(floor_mesh->vertex_num == 0);
 
 	// The stacked crate, last in the file.
 	level_actor_desc_t *stacked = &level->actors[7];
 	CHECK_VEC3(stacked->transform.position, -0.5f, 1.35f, 2.5f);
-	CHECK(strcmp(TestsMesh(stacked, 0)->texture_name->to_cstr(), "../data/crate.png") == 0);
+	CHECK(strcmp(TestsMesh(stacked, 0)->texture_name->to_cstr(), "../data/textures/crate.asset") == 0);
 
 	// Every crate uses the same string table entries: the strings are not duplicated.
 	CHECK(TestsMesh(&level->actors[3], 0)->texture_name == TestsMesh(&level->actors[4], 0)->texture_name);
@@ -273,13 +273,13 @@ TEST_CASE("sprite components: read, defaults, and together with a mesh")
 {
 	level_desc_t *level = TestsLevel(0);
 	REQUIRE(TestsReadLevel(
-		"actor { transform { position { x 0.5 y 0 z -1.5 } } component Sprite { texture_name \"../data/sprite_test.png\" height 2.5 } }\n"
-		"actor { component Sprite { texture_name \"../data/sprite_test.png\" } }\n"
+		"actor { transform { position { x 0.5 y 0 z -1.5 } } component Sprite { texture_name \"../data/textures/sprite_test.asset\" height 2.5 } }\n"
+		"actor { component Sprite { texture_name \"../data/textures/sprite_test.asset\" } }\n"
 		"actor { component Mesh { file_name \"a.obj\" } component Sprite { } }\n", level));
 	REQUIRE(level->actor_count == 3);
 
 	sprite_component_t *first = TestsSprite(&level->actors[0], 0);
-	CHECK(strcmp(first->texture_name->to_cstr(), "../data/sprite_test.png") == 0);
+	CHECK(strcmp(first->texture_name->to_cstr(), "../data/textures/sprite_test.asset") == 0);
 	CHECK(first->height == 2.5f);
 	CHECK(first->proxy == nullptr); // runtime data, never from the file
 
@@ -297,10 +297,10 @@ TEST_CASE("sprite components: read, defaults, and together with a mesh")
 TEST_CASE("sprite components: write, read, the same")
 {
 	level_desc_t *original = TestsLevel(0);
-	REQUIRE(TestsReadLevel("actor { component Sprite { texture_name \"../data/sprite_test.png\" height 1.25 } }", original));
+	REQUIRE(TestsReadLevel("actor { component Sprite { texture_name \"../data/textures/sprite_test.asset\" height 1.25 } }", original));
 
 	std::string text = TestsWriteLevel(original);
-	CHECK(text.find("\tcomponent Sprite\n\t{\n\t\ttexture_name \"../data/sprite_test.png\"\n\t\theight 1.25\n\t}\n") != std::string::npos);
+	CHECK(text.find("\tcomponent Sprite\n\t{\n\t\ttexture_name \"../data/textures/sprite_test.asset\"\n\t\theight 1.25\n\t}\n") != std::string::npos);
 
 	level_desc_t *read = TestsLevel(1);
 	REQUIRE(TestsReadLevel(text, read));

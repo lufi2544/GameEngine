@@ -128,7 +128,7 @@ struct renderer_t
 	ID3D11PixelShader        *sprite_ps;
 	ID3D11Buffer             *cb_sprite;
 
-	// Sprite textures, loaded once each: sprites with the same texture_name (the same string_t*, the string table gives
+	// Sprite textures, loaded once each: sprites with the same texture file (the same string_t*, the string table gives
 	// one per text) share it.
 	sprite_texture_t sprite_textures[MAX_SPRITE_TEXTURES];
 	u32 sprite_texture_count;
@@ -864,12 +864,12 @@ RendererFindSpriteTexture(renderer_t *renderer, string_t *name)
 }
 
 global_f void
-RendererSetSprite(sprite_component_t *component, vec3_t feet, u32 entity_id)
+RendererSetSprite(sprite_component_t *component, string_t *texture_file, vec3_t feet, u32 entity_id)
 {
 	struct create_sprite_t
 	{
 		sprite_component_t *component;
-		string_t *texture_name; // string table: stays alive and unchanged, safe to read from the render thread
+		string_t *texture_file; // string table: stays alive and unchanged, safe to read from the render thread
 		f32 height;
 		vec3_t feet;
 		u32 entity_id;
@@ -884,9 +884,9 @@ RendererSetSprite(sprite_component_t *component, vec3_t feet, u32 entity_id)
 		sprite_proxy_t *existing = args->component->proxy;
 		if(existing)
 		{
-			if(g_renderer.sprite_textures[existing->texture].name != args->texture_name)
+			if(g_renderer.sprite_textures[existing->texture].name != args->texture_file)
 			{
-				s32 new_texture = RendererFindSpriteTexture(&g_renderer, args->texture_name);
+				s32 new_texture = RendererFindSpriteTexture(&g_renderer, args->texture_file);
 				if(new_texture >= 0)
 				{
 					existing->texture = (u32)new_texture;
@@ -916,7 +916,7 @@ RendererSetSprite(sprite_component_t *component, vec3_t feet, u32 entity_id)
 			return;
 		}
 
-		s32 texture = RendererFindSpriteTexture(&g_renderer, args->texture_name);
+		s32 texture = RendererFindSpriteTexture(&g_renderer, args->texture_file);
 		if(texture < 0)
 		{
 			return;
@@ -938,7 +938,7 @@ RendererSetSprite(sprite_component_t *component, vec3_t feet, u32 entity_id)
 	if(create_sprite_t *args = (create_sprite_t*)RenderMailBoxRequestArgsMemory(g_engine_reserver, sizeof(create_sprite_t)))
 	{
 		args->component = component;
-		args->texture_name = component->texture_name;
+		args->texture_file = texture_file;
 		args->height = component->height;
 		args->feet = feet;
 		args->entity_id = entity_id;

@@ -14,8 +14,8 @@ actor
 	}
 	component Mesh
 	{
-		file_name "../data/cube_simple_uv.obj"
-		texture_name "../data/floor_tiles.png"
+		file_name "../data/meshes/cube_simple_uv.asset"
+		texture_name "../data/textures/floor_tiles.asset"
 	}
 }
 actor
@@ -28,8 +28,8 @@ actor
 	}
 	component Mesh
 	{
-		file_name "../data/cube_simple_uv.obj"
-		texture_name "../data/wall_bricks.png"
+		file_name "../data/meshes/cube_simple_uv.asset"
+		texture_name "../data/textures/wall_bricks.asset"
 	}
 }
 actor
@@ -42,8 +42,8 @@ actor
 	}
 	component Mesh
 	{
-		file_name "../data/cube_simple_uv.obj"
-		texture_name "../data/wall_bricks.png"
+		file_name "../data/meshes/cube_simple_uv.asset"
+		texture_name "../data/textures/wall_bricks.asset"
 	}
 }
 actor
@@ -56,8 +56,8 @@ actor
 	}
 	component Mesh
 	{
-		file_name "../data/cube_simple_uv.obj"
-		texture_name "../data/crate.png"
+		file_name "../data/meshes/cube_simple_uv.asset"
+		texture_name "../data/textures/crate.asset"
 	}
 }
 actor
@@ -70,8 +70,8 @@ actor
 	}
 	component Mesh
 	{
-		file_name "../data/cube_simple_uv.obj"
-		texture_name "../data/crate.png"
+		file_name "../data/meshes/cube_simple_uv.asset"
+		texture_name "../data/textures/crate.asset"
 	}
 }
 actor
@@ -84,8 +84,8 @@ actor
 	}
 	component Mesh
 	{
-		file_name "../data/cube_simple_uv.obj"
-		texture_name "../data/crate.png"
+		file_name "../data/meshes/cube_simple_uv.asset"
+		texture_name "../data/textures/crate.asset"
 	}
 }
 actor
@@ -98,8 +98,8 @@ actor
 	}
 	component Mesh
 	{
-		file_name "../data/cube_simple_uv.obj"
-		texture_name "../data/crate.png"
+		file_name "../data/meshes/cube_simple_uv.asset"
+		texture_name "../data/textures/crate.asset"
 	}
 }
 actor
@@ -112,8 +112,8 @@ actor
 	}
 	component Mesh
 	{
-		file_name "../data/cube_simple_uv.obj"
-		texture_name "../data/crate.png"
+		file_name "../data/meshes/cube_simple_uv.asset"
+		texture_name "../data/textures/crate.asset"
 	}
 }
 actor
@@ -126,7 +126,7 @@ actor
 	}
 	component Sprite
 	{
-		texture_name "../data/sprite_test.png"
+		texture_name "../data/textures/sprite_test.asset"
 		height 1.8
 	}
 }
@@ -140,7 +140,7 @@ actor
 	}
 	component Sprite
 	{
-		texture_name "../data/sprite_test.png"
+		texture_name "../data/textures/sprite_test.asset"
 		height 1.8
 	}
 }

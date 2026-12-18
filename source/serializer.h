@@ -149,3 +149,8 @@ SerializerTokenEquals(serializer_token_t token, char *text);
 /** Stops the reader with "line N: message 'token'" (for callers that find wrong data, e.g. an unknown component). */
 global_f void
 SerializerReaderFail(serializer_reader_t *reader, char *message, serializer_token_t token);
+
+/** Copies an error message into error (SERIALIZER_ERROR_MAX chars), cut if it does not fit: for the functions that
+ * load a file and give its error to the caller after the reader is gone. */
+global_f void
+SerializerCopyError(char *error, char *message);

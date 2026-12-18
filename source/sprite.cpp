@@ -1,17 +1,28 @@
 /* date = December 17th 2026 */
 
-callback_f void
-sprite_component_t_OnAttached(actor_t *actor, void *component)
+/** Gives the sprite to the renderer, which makes its proxy or updates the one it has. */
+internal_f void
+SpriteComponentSend(actor_t *actor, sprite_component_t *sprite)
 {
-	sprite_component_t *sprite = (sprite_component_t*)component;
 	if(!sprite->texture_name)
 	{
 		MAYORANA_LOG("Sprite on actor %u without texture_name: not drawn", actor->id);
 		return;
 	}
+	string_t *texture_file = AssetSource(sprite->texture_name, AssetType_Texture);
+	if(!texture_file)
+	{
+		return; // AssetSource says why
+	}
 
 	// The actor's position is the sprite's feet.
-	RendererSetSprite(sprite, actor->transform.position, ActorEntityId(actor));
+	RendererSetSprite(sprite, texture_file, actor->transform.position, ActorEntityId(actor));
+}
+
+callback_f void
+sprite_component_t_OnAttached(actor_t *actor, void *component)
+{
+	SpriteComponentSend(actor, (sprite_component_t*)component);
 }
 
 callback_f void
@@ -24,13 +35,7 @@ callback_f void
 sprite_component_t_OnChanged(actor_t *actor, void *component)
 {
 	// Texture and height go to the same proxy (or make it, if the old texture never gave one).
-	sprite_component_t *sprite = (sprite_component_t*)component;
-	if(!sprite->texture_name)
-	{
-		MAYORANA_LOG("Sprite on actor %u without texture_name: not drawn", actor->id);
-		return;
-	}
-	RendererSetSprite(sprite, actor->transform.position, ActorEntityId(actor));
+	SpriteComponentSend(actor, (sprite_component_t*)component);
 }
 
 callback_f void

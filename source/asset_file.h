@@ -1,0 +1,71 @@
+/* date = December 18th 2026 */
+#pragma once
+
+/* Asset files (.asset): the project's own format for everything the game uses, as text (serializer.h):
+ *
+ *     version 1
+ *     asset Texture
+ *     {
+ *         source "../data/textures/crate.png"
+ *     }
+ *
+ * The word after "asset" says what it is (k_asset_types), not the extension: two assets that come from the same kind
+ * of file (a mesh's texture and a sprite sheet, both .png) can be different types. The block is the reflected struct
+ * of that type. Pictures, meshes... stay in their own file, and source points to it.
+ *
+ * AssetFileLoad is the only way in: whoever uses an asset gets an asset_desc_t and does not know how the file is
+ * written, so the format can become binary without touching them. */
+
+struct string_table_t;
+
+#define ASSET_FILE_EXTENSION ".asset"
+#define ASSET_FILE_VERSION   1 // of the format: a file with another version is an error
+
+MY_STRUCT()
+struct texture_asset_t
+{
+	MY_PROPERTY()
+	string_t *source; // the .png
+};
+
+MY_STRUCT()
+struct mesh_asset_t
+{
+	MY_PROPERTY()
+	string_t *source; // the .obj
+};
+
+/** What an asset file says. */
+struct asset_desc_t
+{
+	u32 type;          // enum_asset_type: which member of the union
+	u32 warning_count; // unknown keys skipped while reading: writing this over the file would lose them
+	union
+	{
+		texture_asset_t texture;
+		mesh_asset_t mesh;
+	};
+};
+
+/** The file the asset comes from, 0 if it does not say (or its type has none). */
+global_f string_t*
+AssetFileSource(asset_desc_t *asset);
+
+global_f void
+AssetFileSetSource(asset_desc_t *asset, string_t *source);
+
+/** Text -> asset. Unknown keys are skipped with a warning; any error stops it (reader->error says where). */
+global_f b32
+AssetFileRead(serializer_reader_t *reader, asset_desc_t *asset);
+
+/** Asset -> text, in the same format AssetFileRead reads. A type that has no asset file is a writer error. */
+global_f void
+AssetFileWrite(serializer_writer_t *writer, asset_desc_t *asset);
+
+/** Reads and parses the file. On failure error (SERIALIZER_ERROR_MAX chars) says why. */
+global_f b32
+AssetFileLoad(arena_t *scratch_arena, char *path, string_table_t *strings, asset_desc_t *asset, char *error);
+
+/** Writes the asset as text to the file, all or nothing. */
+global_f b32
+AssetFileSave(arena_t *scratch_arena, char *path, asset_desc_t *asset);

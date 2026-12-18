@@ -183,18 +183,6 @@ LevelFileWrite(serializer_writer_t *writer, level_desc_t *level)
 	}
 }
 
-internal_f void
-LevelFileCopyError(char *error, char *message)
-{
-	u32 idx = 0;
-	while(message[idx] && (idx + 1 < SERIALIZER_ERROR_MAX))
-	{
-		error[idx] = message[idx];
-		++idx;
-	}
-	error[idx] = 0;
-}
-
 global_f b32
 LevelFileLoad(arena_t *scratch_arena, char *path, string_table_t *strings, level_desc_t *level, char *error)
 {
@@ -206,14 +194,14 @@ LevelFileLoad(arena_t *scratch_arena, char *path, string_table_t *strings, level
 	buffer_t file = {};
 	if(!SerializerDiskRead(temp_arena, path, &file))
 	{
-		LevelFileCopyError(error, "could not read the file");
+		SerializerCopyError(error, "could not read the file");
 		return false;
 	}
 
 	serializer_reader_t reader = SerializerReaderBegin(file, strings);
 	if(!LevelFileRead(&reader, level))
 	{
-		LevelFileCopyError(error, reader.error);
+		SerializerCopyError(error, reader.error);
 		return false;
 	}
 
@@ -244,7 +232,6 @@ LevelInstantiate(level_desc_t *level, actor_manager_t *manager, camera_t *camera
 	{
 		level_actor_desc_t *desc = &level->actors[actor_idx];
 
-		// +1: ActorAttachComponent always keeps one slot free.
 		actor_t *actor = ActorManagerCreateActor(manager, &desc->transform);
 		if(!actor)
 		{

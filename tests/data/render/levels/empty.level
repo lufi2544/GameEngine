@@ -9,7 +9,7 @@ actor
 	}
 	component Sprite
 	{
-		texture_name "../data/sprite_test.png"
+		texture_name "../data/textures/sprite_test.asset"
 		height 1.8
 	}
 }
@@ -23,7 +23,7 @@ actor
 	}
 	component Sprite
 	{
-		texture_name "../data/sprite_test.png"
+		texture_name "../data/textures/sprite_test.asset"
 		height 1.8
 	}
 }

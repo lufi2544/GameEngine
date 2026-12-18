@@ -53,6 +53,7 @@ struct tests_editor_fixture_t
 
 	tests_editor_ui_t *editor_ui; // 0: no UI, as before the Inspector
 	asset_registry_t *assets;
+	asset_registry_t *previous_assets; // g_assets before TestsAssets
 	string_table_t *strings;      // frame.strings (0: strings in the Inspector are not editable)
 
 	tests_editor_fixture_t()
@@ -75,6 +76,7 @@ struct tests_editor_fixture_t
 		editor_ui = 0;
 		strings = 0;
 		assets = 0;
+		previous_assets = g_assets;
 
 		InputReleaseAll();
 		InputBeginFrame();
@@ -83,6 +85,7 @@ struct tests_editor_fixture_t
 
 	~tests_editor_fixture_t()
 	{
+		g_assets = previous_assets;
 		InputReleaseAll();
 		InputBeginFrame();
 		*EngineRequestMemory(enum_memory_sandbox_actors) = actors_sandbox_before;
@@ -97,7 +100,8 @@ struct tests_editor_fixture_t
 		return actor;
 	}
 
-	// A registry without disk: these paths (interned), in this order (sorted by type, as a scan leaves them).
+	// A registry without disk: these paths (interned), in this order (sorted by type, as a scan leaves them). Also the
+	// engine's (g_assets): the components find their files in it.
 	asset_registry_t *TestsAssets(std::vector<std::pair<u32, std::string>> list)
 	{
 		static asset_registry_t registry;
@@ -105,11 +109,18 @@ struct tests_editor_fixture_t
 		for(auto &item : list)
 		{
 			asset_t *asset = &registry.assets[registry.count++];
+			*asset = {};
 			asset->type = item.first;
 			asset->path = StringTableRequestString(TestsLevelStrings(), (char*)item.second.c_str());
 			char *text = asset->path->to_cstr();
 			asset->name = text + item.second.rfind('/') + 1;
+			if(AssetTypeDesc(item.first)->file_name)
+			{
+				asset->desc.type = item.first;
+				asset->desc.texture.source = StringTableRequestString(TestsLevelStrings(), (char*)"tests_source");
+			}
 		}
+		g_assets = &registry;
 		return &registry;
 	}
 
@@ -1084,6 +1095,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "a sprite's height is edited in the in
 	actor_t *actor = ActorManagerCreateActor(&actors, &transform);
 	REQUIRE(actor != nullptr);
 	sprite_component_t sprite = SpriteComponent();
+	TestsAssets({ { AssetType_Texture, "../data/tests_old.png" } });
 	sprite.texture_name = StringTableRequestString(strings, (char*)"../data/tests_old.png");
 	ActorAttachComponent(actor, &sprite, sizeof(sprite), ComponentType_Sprite, TestsEditorNoAttach);
 	sprite_component_t *attached = (sprite_component_t*)actor->components[0].component;
@@ -1922,8 +1934,17 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "the Assets panel: folded categories w
 	SetMouseButtonState(MouseButton_Left, false);
 	Update();
 	CHECK(frame.b_refresh_assets);
+	CHECK_FALSE(frame.b_import_assets);
 	Step();
 	CHECK_FALSE(frame.b_refresh_assets);
+
+	ui_box_t *import = TestsEditorFindUIBox(&editor.ui, "Import", true);
+	REQUIRE(import);
+	Click((s32)import->rect.x0 + 5, (s32)import->rect.y0 + 5);
+	CHECK(frame.b_import_assets);
+	CHECK_FALSE(frame.b_refresh_assets);
+	Step();
+	CHECK_FALSE(frame.b_import_assets);
 	CHECK(std::string(editor.selected_asset->to_cstr()) == "../data/sprites/b.png"); // kept
 }
 

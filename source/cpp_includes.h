@@ -8,6 +8,7 @@
 #include "serializer.cpp"
 #include "serializer_disk.cpp"
 #include "assets.cpp"
+#include "asset_file.cpp"
 #include "input.cpp"
 #include "platform.cpp"
 

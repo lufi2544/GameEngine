@@ -96,7 +96,10 @@ EngineInit(engine_t *engine)
 	RenderViewFindByName(CommandLineGet("view"), &engine->view); // the command line only accepts valid names
 
 	engine->level = {};
+	// Before the level: its components name assets, and what they come from is in the registry.
 	AssetRegistryInit(&engine->assets);
+	g_assets = &engine->assets;
+	EngineScanAssets(engine);
 	engine->b_unsaved_changes = false;
 	engine->b_quit_armed = false;
 	engine->b_keyboard_captured = false;
@@ -217,6 +220,13 @@ EngineScanAssets(engine_t *engine)
 {
 	return AssetRegistryScan(&engine->assets, ASSETS_ROOT, &engine->shared_data.string_table,
 	                         &engine->shared_data.memory->transient);
+}
+
+global_f u32
+EngineImportAssets(engine_t *engine)
+{
+	return AssetRegistryImport(&engine->assets, ASSETS_ROOT, &engine->shared_data.string_table,
+	                           &engine->shared_data.memory->transient);
 }
 
 global_f b32

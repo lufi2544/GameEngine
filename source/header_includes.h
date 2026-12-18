@@ -13,6 +13,7 @@
 #include "command_line.h"
 #include "serializer.h"
 #include "serializer_disk.h"
+#include "asset_file.h"
 
 #include "engine.h"
 #include "ui.h"

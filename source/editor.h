@@ -135,6 +135,7 @@ struct editor_frame_t
 
 	// Out.
 	b32 b_refresh_assets;  // the Assets panel's Refresh: scan the assets again (the engine does it)
+	b32 b_import_assets;   // the Assets panel's Import: an .asset for every file that has none (the engine does it)
 	b32 b_run_game;        // Play: the game's update runs this frame (the editor did nothing else)
 	b32 b_save_request;    // Ctrl+S: save the level (the engine does it)
 	b32 b_pick_request;    // ask for the entity under (pick_x, pick_y) this frame
