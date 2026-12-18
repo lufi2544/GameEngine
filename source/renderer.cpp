@@ -68,6 +68,82 @@ RendererSetMeshTransform(mesh_component_t *component, transform_t *transform)
 }
 
 global_f void
+RendererSetMesh(mesh_component_t *component, u32 mesh, u32 texture, transform_t *transform, u32 entity_id)
+{
+	struct set_mesh_t
+	{
+		mesh_component_t *component;
+		u32 mesh;
+		u32 texture;
+		transform_t transform;
+		u32 entity_id;
+	};
+
+	command_t command = [](void *data)
+	{
+		set_mesh_t *args = (set_mesh_t*)data;
+		scene_proxy_t *proxy = args->component->scene_proxy;
+		if(!proxy)
+		{
+			proxy = RendererCreateSceneProxy();
+			if(!proxy)
+			{
+				return; // out of proxies (logged): not drawn
+			}
+			args->component->scene_proxy = proxy;
+		}
+		proxy->mesh = args->mesh;
+		proxy->texture = args->texture;
+		proxy->transform = args->transform;
+		proxy->entity_id = args->entity_id;
+	};
+
+	if(set_mesh_t *args = (set_mesh_t*)RenderMailBoxRequestArgsMemory(g_engine_reserver, sizeof(set_mesh_t)))
+	{
+		args->component = component;
+		args->mesh = mesh;
+		args->texture = texture;
+		args->transform = *transform;
+		args->entity_id = entity_id;
+
+		render_command_t render_command;
+		render_command.command = command;
+		render_command.user_data = args;
+		RenderMailBoxCommitCommand(g_engine_reserver, &render_command);
+	}
+}
+
+global_f void
+RendererDestroyMesh(mesh_component_t *component)
+{
+	struct destroy_mesh_t
+	{
+		mesh_component_t *component;
+	};
+
+	command_t command = [](void *data)
+	{
+		destroy_mesh_t *args = (destroy_mesh_t*)data;
+		scene_proxy_t *proxy = args->component->scene_proxy;
+		if(proxy)
+		{
+			proxy->b_in_use = false;
+			args->component->scene_proxy = 0;
+		}
+	};
+
+	if(destroy_mesh_t *args = (destroy_mesh_t*)RenderMailBoxRequestArgsMemory(g_engine_reserver, sizeof(destroy_mesh_t)))
+	{
+		args->component = component;
+
+		render_command_t render_command;
+		render_command.command = command;
+		render_command.user_data = args;
+		RenderMailBoxCommitCommand(g_engine_reserver, &render_command);
+	}
+}
+
+global_f void
 RendererDestroySprite(sprite_component_t *component)
 {
 	struct destroy_sprite_t

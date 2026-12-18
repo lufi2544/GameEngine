@@ -52,8 +52,9 @@ AssetFileSetSource(asset_desc_t *asset, string_t *source)
 	}
 }
 
-global_f b32
-AssetFileRead(serializer_reader_t *reader, asset_desc_t *asset)
+/** The whole file. actor: where an actor asset's actor goes. */
+internal_f b32
+AssetFileReadAll(serializer_reader_t *reader, asset_desc_t *asset, level_actor_desc_t *actor)
 {
 	*asset = {};
 
@@ -100,11 +101,18 @@ AssetFileRead(serializer_reader_t *reader, asset_desc_t *asset)
 
 	// Every member of the union starts at the same address: it is the block's struct, whatever the type.
 	asset->type = type->type;
-	if(!SerializerReadValue(reader, type->meta_type, &asset->texture))
+	if(type->type == AssetType_Actor)
+	{
+		if(!LevelActorRead(reader, actor))
+		{
+			return false;
+		}
+	}
+	else if(!SerializerReadValue(reader, type->meta_type, &asset->texture))
 	{
 		return false;
 	}
-	if(!AssetFileSource(asset))
+	if(type->source_extension && !AssetFileSource(asset))
 	{
 		SerializerReaderFail(reader, "the asset has no source", name);
 		return false;
@@ -121,26 +129,40 @@ AssetFileRead(serializer_reader_t *reader, asset_desc_t *asset)
 	return true;
 }
 
+global_f b32
+AssetFileRead(serializer_reader_t *reader, asset_desc_t *asset)
+{
+	level_actor_desc_t actor; // read to know the file is right, and dropped
+	return AssetFileReadAll(reader, asset, &actor);
+}
+
+internal_f void
+AssetFileWriteHeader(serializer_writer_t *writer, asset_type_desc_t *type)
+{
+	u32 version = ASSET_FILE_VERSION;
+	SerializerWriteValue(writer, "version", MetaType_u32, &version);
+	SerializerWriteBlockBegin(writer, "asset", type->file_name);
+}
+
 global_f void
 AssetFileWrite(serializer_writer_t *writer, asset_desc_t *asset)
 {
 	asset_type_desc_t *type = AssetTypeDesc(asset->type);
-	if(!type || !type->file_name)
+	if(!type || (type->meta_type == MetaType_none)) // actors: ActorAssetSave
 	{
-		MAYORANA_LOG("Asset file: type %u has no asset file", asset->type);
+		MAYORANA_LOG("Asset file: type %u cannot be written like this", asset->type);
 		writer->b_error = true;
 		return;
 	}
 
-	u32 version = ASSET_FILE_VERSION;
-	SerializerWriteValue(writer, "version", MetaType_u32, &version);
-	SerializerWriteBlockBegin(writer, "asset", type->file_name);
+	AssetFileWriteHeader(writer, type);
 	SerializerWriteMembers(writer, type->meta_type, &asset->texture);
 	SerializerWriteBlockEnd(writer);
 }
 
-global_f b32
-AssetFileLoad(arena_t *scratch_arena, char *path, string_table_t *strings, asset_desc_t *asset, char *error)
+internal_f b32
+AssetFileLoadAll(arena_t *scratch_arena, char *path, string_table_t *strings, asset_desc_t *asset,
+                 level_actor_desc_t *actor, char *error)
 {
 	error[0] = 0;
 
@@ -155,7 +177,7 @@ AssetFileLoad(arena_t *scratch_arena, char *path, string_table_t *strings, asset
 	}
 
 	serializer_reader_t reader = SerializerReaderBegin(file, strings);
-	if(!AssetFileRead(&reader, asset))
+	if(!AssetFileReadAll(&reader, asset, actor))
 	{
 		SerializerCopyError(error, reader.error);
 		return false;
@@ -175,4 +197,124 @@ AssetFileSave(arena_t *scratch_arena, char *path, asset_desc_t *asset)
 		return false;
 	}
 	return SerializerDiskWrite(path, SerializerWriterResult(&writer));
+}
+
+global_f b32
+AssetFileLoad(arena_t *scratch_arena, char *path, string_table_t *strings, asset_desc_t *asset, char *error)
+{
+	level_actor_desc_t actor; // read to know the file is right, and dropped
+	return AssetFileLoadAll(scratch_arena, path, strings, asset, &actor, error);
+}
+
+global_f b32
+ActorAssetLoad(arena_t *scratch_arena, char *path, string_table_t *strings, level_actor_desc_t *actor, char *error)
+{
+	asset_desc_t asset;
+	if(!AssetFileLoadAll(scratch_arena, path, strings, &asset, actor, error))
+	{
+		return false;
+	}
+	if(asset.type != AssetType_Actor)
+	{
+		SerializerCopyError(error, "it is not an actor asset");
+		return false;
+	}
+	return true;
+}
+
+global_f b32
+ActorAssetSave(arena_t *scratch_arena, char *path, level_actor_desc_t *actor)
+{
+	level_actor_desc_t kind = *actor;
+	kind.name = 0;
+	kind.type = 0;
+	kind.transform.position.x = 0.0f;
+	kind.transform.position.z = 0.0f;
+
+	SCRATCH_ARENA(scratch_arena);
+
+	serializer_writer_t writer = SerializerWriterBegin(temp_arena, ASSET_FILE_MAX_SIZE);
+	AssetFileWriteHeader(&writer, AssetTypeDesc(AssetType_Actor));
+	LevelActorWriteMembers(&writer, &kind);
+	SerializerWriteBlockEnd(&writer);
+	if(writer.b_error)
+	{
+		return false;
+	}
+	return SerializerDiskWrite(path, SerializerWriterResult(&writer));
+}
+
+/** Letters, digits, '-', '_', '.', ' ': fine in a file name on every system. */
+internal_f b32
+AssetFileIsNameChar(char c)
+{
+	return ((c >= 'a') && (c <= 'z')) || ((c >= 'A') && (c <= 'Z')) || ((c >= '0') && (c <= '9')) ||
+		(c == '-') || (c == '_') || (c == '.') || (c == ' ');
+}
+
+#define ACTOR_ASSET_MAX_SAME_NAME 999
+
+global_f string_t*
+ActorAssetSaveNew(arena_t *scratch_arena, char *folder, string_table_t *strings, level_actor_desc_t *actor)
+{
+	if(!actor->name || (cstr_size(actor->name->to_cstr()) == 0))
+	{
+		MAYORANA_LOG("Actor asset: the actor has no name to call the file");
+		return 0;
+	}
+
+	char *name = actor->name->to_cstr();
+	u32 folder_length = cstr_size(folder);
+	u32 name_length = cstr_size(name);
+	u32 extension_length = cstr_size(ASSET_FILE_EXTENSION);
+	char path[PLATFORM_MAX_PATH];
+	// '/', '_' and the number, and the 0 at the end.
+	if(folder_length + 1 + name_length + 1 + TEXT_NUMBER_MAX_CHARS + extension_length + 1 > PLATFORM_MAX_PATH)
+	{
+		MAYORANA_LOG("Actor asset: the name is too long for a file: %s", name);
+		return 0;
+	}
+	if(!PlatformCreateDirectory(folder))
+	{
+		MAYORANA_LOG("Actor asset: could not make the folder %s", folder);
+		return 0;
+	}
+
+	bytes_copy(path, folder, folder_length);
+	path[folder_length] = '/';
+	char *base = path + folder_length + 1;
+	for(u32 idx = 0;
+		idx < name_length;
+		++idx)
+	{
+		base[idx] = AssetFileIsNameChar(name[idx]) ? name[idx] : '_';
+	}
+	char *base_end = base + name_length;
+
+	for(u32 number = 1;
+		number <= ACTOR_ASSET_MAX_SAME_NAME;
+		++number)
+	{
+		char *end = base_end;
+		if(number > 1)
+		{
+			*end++ = '_';
+			end += TextWriteU32(end, TEXT_NUMBER_MAX_CHARS, number);
+		}
+		bytes_copy(end, (void*)ASSET_FILE_EXTENSION, extension_length + 1); // with the 0
+		if(PlatformFileExists(path))
+		{
+			continue;
+		}
+
+		if(!ActorAssetSave(scratch_arena, path, actor))
+		{
+			MAYORANA_LOG("Actor asset: could NOT write %s", path);
+			return 0;
+		}
+		MAYORANA_LOG("Actor asset: saved %s", path);
+		return StringTableRequestString(strings, path);
+	}
+	MAYORANA_LOG("Actor asset: %u files are already called %s", ACTOR_ASSET_MAX_SAME_NAME, name);
+	return 0;
 }

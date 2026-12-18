@@ -46,17 +46,11 @@ LevelFileReadComponent(serializer_reader_t *reader, level_actor_desc_t *actor)
 	return true;
 }
 
-internal_f b32
-LevelFileReadActor(serializer_reader_t *reader, level_desc_t *level, serializer_token_t actor_key)
+global_f b32
+LevelActorRead(serializer_reader_t *reader, level_actor_desc_t *actor)
 {
-	if(level->actor_count >= LEVEL_MAX_ACTORS)
-	{
-		SerializerReaderFail(reader, "too many actors (LEVEL_MAX_ACTORS)", actor_key);
-		return false;
-	}
-
-	level_actor_desc_t *actor = &level->actors[level->actor_count];
 	actor->name = 0;
+	actor->type = 0;
 	actor->transform = TransformIdentity();
 	actor->component_count = 0;
 
@@ -71,6 +65,13 @@ LevelFileReadActor(serializer_reader_t *reader, level_desc_t *level, serializer_
 		if(SerializerTokenEquals(key, "name"))
 		{
 			if(!SerializerReadStringValue(reader, &actor->name))
+			{
+				return false;
+			}
+		}
+		else if(SerializerTokenEquals(key, "type"))
+		{
+			if(!SerializerReadStringValue(reader, &actor->type))
 			{
 				return false;
 			}
@@ -95,11 +96,21 @@ LevelFileReadActor(serializer_reader_t *reader, level_desc_t *level, serializer_
 		}
 	}
 
-	if(!SerializerReadBlockEnd(reader))
+	return SerializerReadBlockEnd(reader);
+}
+
+internal_f b32
+LevelFileReadActor(serializer_reader_t *reader, level_desc_t *level, serializer_token_t actor_key)
+{
+	if(level->actor_count >= LEVEL_MAX_ACTORS)
+	{
+		SerializerReaderFail(reader, "too many actors (LEVEL_MAX_ACTORS)", actor_key);
+		return false;
+	}
+	if(!LevelActorRead(reader, &level->actors[level->actor_count]))
 	{
 		return false;
 	}
-
 	level->actor_count += 1;
 	return true;
 }
@@ -152,6 +163,32 @@ LevelFileRead(serializer_reader_t *reader, level_desc_t *level)
 }
 
 global_f void
+LevelActorWriteMembers(serializer_writer_t *writer, level_actor_desc_t *actor)
+{
+	// Only if it has them: actors without a name or a type stay as they were.
+	if(actor->name)
+	{
+		SerializerWriteStringValue(writer, "name", actor->name);
+	}
+	if(actor->type)
+	{
+		SerializerWriteStringValue(writer, "type", actor->type);
+	}
+	SerializerWriteValue(writer, "transform", MetaType_transform_t, &actor->transform);
+
+	for(u32 component_idx = 0;
+		component_idx < actor->component_count;
+		++component_idx)
+	{
+		level_component_desc_t *component = &actor->components[component_idx];
+		component_type_desc_t *type = ComponentFindType(component->type);
+		SerializerWriteBlockBegin(writer, "component", type->name);
+		SerializerWriteMembers(writer, type->meta_type, component->data);
+		SerializerWriteBlockEnd(writer);
+	}
+}
+
+global_f void
 LevelFileWrite(serializer_writer_t *writer, level_desc_t *level)
 {
 	SerializerWriteValue(writer, "camera", MetaType_camera_t, &level->camera);
@@ -160,25 +197,8 @@ LevelFileWrite(serializer_writer_t *writer, level_desc_t *level)
 		actor_idx < level->actor_count;
 		++actor_idx)
 	{
-		level_actor_desc_t *actor = &level->actors[actor_idx];
 		SerializerWriteBlockBegin(writer, "actor", 0);
-		if(actor->name)
-		{
-			SerializerWriteStringValue(writer, "name", actor->name); // only if it has one: unnamed actors stay as they were
-		}
-		SerializerWriteValue(writer, "transform", MetaType_transform_t, &actor->transform);
-
-		for(u32 component_idx = 0;
-			component_idx < actor->component_count;
-			++component_idx)
-		{
-			level_component_desc_t *component = &actor->components[component_idx];
-			component_type_desc_t *type = ComponentFindType(component->type);
-			SerializerWriteBlockBegin(writer, "component", type->name);
-			SerializerWriteMembers(writer, type->meta_type, component->data);
-			SerializerWriteBlockEnd(writer);
-		}
-
+		LevelActorWriteMembers(writer, &level->actors[actor_idx]);
 		SerializerWriteBlockEnd(writer);
 	}
 }
@@ -239,6 +259,7 @@ LevelInstantiate(level_desc_t *level, actor_manager_t *manager, camera_t *camera
 			return false;
 		}
 		actor->name = desc->name;
+		actor->type = desc->type;
 
 		for(u32 component_idx = 0;
 			component_idx < desc->component_count;
@@ -258,6 +279,7 @@ global_f b32
 LevelActorCapture(actor_t *actor, level_actor_desc_t *desc)
 {
 	desc->name = actor->name;
+	desc->type = actor->type;
 	desc->transform = actor->transform;
 	desc->component_count = 0;
 
@@ -312,6 +334,7 @@ global_f void
 LevelActorApply(actor_t *actor, level_actor_desc_t *desc)
 {
 	actor->name = desc->name;
+	actor->type = desc->type;
 	if(!bytes_compare(&actor->transform, &desc->transform, sizeof(transform_t)))
 	{
 		ActorSetTransform(actor, &desc->transform);

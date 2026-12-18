@@ -13,6 +13,7 @@
 #include "platform.cpp"
 
 #include "mesh_importer.cpp"
+#include "asset_manager.cpp"
 #include "camera.cpp"
 #include "debug_draw.cpp"
 #include "ui_draw.cpp"

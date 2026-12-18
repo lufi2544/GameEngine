@@ -121,6 +121,7 @@ struct editor_frame_t
 	f32 dt;
 	b32 b_ui_wants_mouse;  // the UI owns the pointer; no world picking or mouse camera control
 	b32 b_play_stop_clicked; // the Inspector's Play / Stop button, this frame (EditorUpdate toggles, as with P)
+	b32 b_save_type_clicked; // the Inspector's Save as type button, this frame
 	b32 b_isolate_clicked;   // the Inspector's Isolate / Back button, this frame (as with I)
 	b32 b_ui_wants_keyboard; // something of the UI is being typed into: no editor keys (P, Tab, Ctrl+S, camera)
 	string_table_t *strings; // where typed strings (component properties) are interned; 0 = not editable
@@ -136,6 +137,7 @@ struct editor_frame_t
 	// Out.
 	b32 b_refresh_assets;  // the Assets panel's Refresh: scan the assets again (the engine does it)
 	b32 b_import_assets;   // the Assets panel's Import: an .asset for every file that has none (the engine does it)
+	b32 b_save_type_request; // save the selected actor as a new actor asset (the engine does it), then EditorSetType
 	b32 b_run_game;        // Play: the game's update runs this frame (the editor did nothing else)
 	b32 b_save_request;    // Ctrl+S: save the level (the engine does it)
 	b32 b_pick_request;    // ask for the entity under (pick_x, pick_y) this frame
@@ -263,6 +265,11 @@ EditorStateInit(editor_t *editor, level_desc_t *snapshot);
  * moving actors sends render commands. */
 global_f void
 EditorUpdate(editor_t *editor, editor_frame_t *frame);
+
+/** The selected actor is now of this type (the path of its actor asset): an edit like any other, undone with Ctrl+Z
+ * (the asset's file stays). */
+global_f void
+EditorSetType(editor_t *editor, string_t *type);
 
 /** Where the ray passes closest to the line origin + s * axis (axis unit length): returns s. False if the ray runs
  * parallel to the axis (an axis pointing at the camera cannot be dragged along). */

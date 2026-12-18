@@ -40,6 +40,7 @@ struct level_component_desc_t
 struct level_actor_desc_t
 {
 	string_t *name;                // optional ("name "crate_01""), 0 = none
+	string_t *type;                // optional ("type "../data/actors/crate.asset""): the actor asset it was made from
 	transform_t transform;
 	level_component_desc_t components[LEVEL_MAX_COMPONENTS_PER_ACTOR];
 	u32 component_count;
@@ -52,6 +53,15 @@ struct level_desc_t
 	u32 actor_count;
 	u32 warning_count; // unknown keys skipped while reading (LevelFileRead): saving this level would lose them
 };
+
+/** One actor's block: { name, type, transform, components }, after the word "actor" in a level or "asset Actor" in an
+ * actor asset (asset_file.h). Unknown keys are skipped with a warning. */
+global_f b32
+LevelActorRead(serializer_reader_t *reader, level_actor_desc_t *actor);
+
+/** What goes inside that block (not the block itself). */
+global_f void
+LevelActorWriteMembers(serializer_writer_t *writer, level_actor_desc_t *actor);
 
 /** Text -> level data. Unknown keys are skipped with a warning; any error stops it (reader->error says where).
  * string_t* members go to the reader's string table. */

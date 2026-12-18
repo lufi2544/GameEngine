@@ -20,7 +20,8 @@ ActorManagerInit(actor_manager_t *manager)
 		++idx)
 	{
 		manager->actors[idx] = {};
-		manager->free_actors[idx] = idx;
+		// A stack, taken from the top: the lowest ids on top, so they go 0, 1, 2... whatever MAX_ACTORS is.
+		manager->free_actors[idx] = manager->max_actors - 1 - idx;
 	}
 }
 
@@ -110,6 +111,7 @@ ActorManagerDuplicateActor(actor_manager_t *manager, actor_t *source)
 	{
 		return 0;
 	}
+	actor->type = source->type;
 	actor->name = source->name; // the same label: names are not identities (people rename the copy if they want)
 
 	for(u32 idx = 0;

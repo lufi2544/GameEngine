@@ -202,9 +202,24 @@ TEST_CASE("every asset type has a category name; the game's data folder scans wi
 		CAPTURE(path);
 		++files;
 		CHECK_EQ(asset->desc.warning_count, 0u);
-		CHECK(PlatformFileExists(AssetFileSource(&asset->desc)->to_cstr()));
 
 		text_arena.used = 0;
+		if(asset->type == AssetType_Actor)
+		{
+			// Same check through its own functions: loaded and saved, the same file.
+			level_actor_desc_t actor;
+			char error[SERIALIZER_ERROR_MAX];
+			REQUIRE(ActorAssetLoad(&text_arena, asset->path->to_cstr(), TestsLevelStrings(), &actor, error));
+			REQUIRE(ActorAssetSave(&text_arena, (char*)"engine_tests_canonical.tmp", &actor));
+			buffer_t original = {};
+			buffer_t saved = {};
+			REQUIRE(PlatformReadFile(&text_arena, asset->path->to_cstr(), &original));
+			REQUIRE(PlatformReadFile(&text_arena, (char*)"engine_tests_canonical.tmp", &saved));
+			DeleteFileA("engine_tests_canonical.tmp");
+			CHECK(std::string((char*)original.data, (size_t)original.size) == std::string((char*)saved.data, (size_t)saved.size));
+			continue;
+		}
+		CHECK(PlatformFileExists(AssetFileSource(&asset->desc)->to_cstr()));
 		buffer_t file = {};
 		REQUIRE(PlatformReadFile(&text_arena, asset->path->to_cstr(), &file));
 		serializer_writer_t writer = SerializerWriterBegin(&text_arena, Kilobyte(16));

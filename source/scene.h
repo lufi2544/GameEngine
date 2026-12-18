@@ -11,7 +11,7 @@ struct sprite_proxy_t
 {
 	vec3_t feet;      // the actor's position: the bottom centre of the billboard
 	f32 height;       // world units
-	u32 texture;      // index into renderer_t::sprite_textures
+	u32 texture;      // renderer_t::textures (the asset manager's handle), shared
 	u32 entity_id;    // who this sprite belongs to (ActorEntityId), ENTITY_ID_NONE if nobody
 	b32 b_in_use;     // false: a free slot (its sprite was destroyed), skipped and taken by the next sprite
 };
@@ -19,7 +19,8 @@ struct sprite_proxy_t
 struct scene_t
 {
 	// Proxies live in fixed slots: current_* is how many slots were ever used (the loops stop there), a destroyed one
-	// stays as a free slot (b_in_use false) until a new one takes it. Mesh i's GPU data is renderer gpu_meshes[i].
+	// stays as a free slot (b_in_use false) until a new one takes it. What they
+	// draw (mesh, texture) is shared: the proxy only has its handles.
 	scene_proxy_t* scene_proxies;
 	u32 current_scene_proxies;
 	u32 max_scene_proxies;	

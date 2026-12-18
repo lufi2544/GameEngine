@@ -454,7 +454,7 @@ EditorStateInit(editor_t *editor, level_desc_t *snapshot, editor_command_t *hist
 		idx < AssetType_Num;
 		++idx)
 	{
-		editor->asset_category_open[idx] = false;
+		editor->asset_category_open[idx] = (idx == AssetType_Actor); // the ones that are placed; the rest, folded
 	}
 	editor->hot_axis = GizmoAxis_None;
 	editor->pending_click_frame = 0;
@@ -548,6 +548,23 @@ EditorDrawReadOnlyRow(ui_state_t *ui, char *name, char *value)
 	UIBoxSetText(ui, value_box, value, length);
 	value_box->text_color = ui->theme.text_weak;
 	UIRowEnd(ui);
+}
+
+/** "crate.asset" of "../data/actors/crate.asset": points inside path. */
+internal_f char*
+EditorFileName(char *path)
+{
+	char *name = path;
+	for(char *at = path;
+		*at;
+		++at)
+	{
+		if(*at == '/')
+		{
+			name = at + 1;
+		}
+	}
+	return name;
 }
 
 /** Read the reflected, serialized properties of a component. Pointer properties are display-only in this first
@@ -1036,6 +1053,13 @@ EditorBuildAssetsPanel(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, 
 			++end;
 		}
 
+		// Two parts: the kinds of actor, which are placed in the level, and what they are made of.
+		if(type == AssetType_Actor + 1)
+		{
+			UISeparator(ui);
+			UILabel(ui, "Resources");
+		}
+
 		asset_type_desc_t *desc = AssetTypeDesc(type);
 		b32 b_open = editor->asset_category_open[type];
 		char header[64];
@@ -1099,6 +1123,7 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 	frame->b_ui_wants_mouse = false;
 	frame->b_play_stop_clicked = false;
 	frame->b_isolate_clicked = false;
+	frame->b_save_type_clicked = false;
 	frame->b_ui_wants_keyboard = false;
 	frame->list_clicked = 0;
 	frame->b_duplicate_clicked = false;
@@ -1207,6 +1232,16 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 				}
 			}
 			EditorDrawReadOnlyRow(ui, "Id", actor_id);
+
+			// The actor asset it was made from, and a new one made from it (called like the actor: it needs a name).
+			string_t *actor_type = editor->selected->type;
+			EditorDrawReadOnlyRow(ui, "Type", actor_type ? EditorFileName(actor_type->to_cstr()) : (char*)"(none)");
+			ui_signal_t save_type = UIButton(ui, "Save as type");
+			if(!editor->selected->name)
+			{
+				save_type.box->text_color = ui->theme.text_weak;
+			}
+			frame->b_save_type_clicked = save_type.b_clicked && (editor->selected->name != 0);
 
 			UISeparator(ui);
 			UILabel(ui, "Transform");
@@ -1719,11 +1754,22 @@ EditorDuplicateSelected(editor_t *editor, editor_frame_t *frame)
 }
 
 global_f void
+EditorSetType(editor_t *editor, string_t *type)
+{
+	if(editor->selected && (editor->selected->type != type))
+	{
+		editor->selected->type = type;
+		editor->b_changed = true;
+	}
+}
+
+global_f void
 EditorUpdate(editor_t *editor, editor_frame_t *frame)
 {
 	editor->actors = frame->actors;
 	frame->b_run_game = false;
 	frame->b_save_request = false;
+	frame->b_save_type_request = false;
 	frame->b_pick_request = false;
 	frame->pick_x = 0;
 	frame->pick_y = 0;
@@ -1903,6 +1949,7 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 	{
 		EditorIsolate(editor, frame, false);
 	}
+	frame->b_save_type_request = frame->b_save_type_clicked && editor->selected && (editor->drag_axis == GizmoAxis_None);
 	frame->selected_entity_id = editor->selected ? ActorEntityId(editor->selected) : ENTITY_ID_NONE;
 	frame->isolated_entity_id = editor->isolated ? ActorEntityId(editor->isolated) : ENTITY_ID_NONE;
 }
@@ -1958,6 +2005,16 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 	{
 		editor->history_saved = (s32)editor->history_position;
 		editor->b_dirty = editor->b_changed;
+	}
+	if(frame.b_save_type_request)
+	{
+		string_t *type = EngineSaveActorAsset(engine, editor->selected);
+		if(type)
+		{
+			EditorSetType(editor, type);
+			editor->selected_asset = type; // seen at once in the Assets panel
+			editor->b_dirty = true;
+		}
 	}
 	if(frame.b_import_assets)
 	{

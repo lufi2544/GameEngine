@@ -1,0 +1,15 @@
+version 1
+asset Actor
+{
+	transform
+	{
+		position { x 0 y 0.45 z 0 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 0.45 y 0.45 z 0.45 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/cube_simple_uv.asset"
+		texture_name "../data/textures/crate.asset"
+	}
+}

@@ -69,6 +69,7 @@ struct engine_t
 
 	live_level_t level;      // the level on screen: EngineLoadLevel / EngineSaveLevel
 	asset_registry_t assets; // the project's assets (assets.h): EngineScanAssets. Engine thread only
+	asset_manager_t asset_manager; // the meshes and textures loaded, one copy of each. Engine thread only
 	b32 b_unsaved_changes;   // written by whoever edits (the editor): Esc asks twice before quitting
 	b32 b_quit_armed;        // the first Esc with unsaved changes was pressed
 	b32 b_keyboard_captured; // written by whoever types (the editor's UI) at the end of its frame: the next frame the
@@ -98,6 +99,11 @@ EngineScanAssets(engine_t *engine);
 /** Engine thread: an .asset for every file that has none (AssetRegistryImport), and they are in engine->assets. */
 global_f u32
 EngineImportAssets(engine_t *engine);
+
+/** Engine thread: the actor -> a new actor asset named after it (ActorAssetSaveNew, in ASSETS_ACTORS_FOLDER), and it
+ * is in engine->assets. Returns its path, 0 if it could not be saved. The actor does not change. */
+global_f string_t*
+EngineSaveActorAsset(engine_t *engine, actor_t *actor);
 
 /** Engine thread, while it owns the mailbox: the live actors and camera -> engine->level's file. Refused if the level
  * did not load cleanly (LiveLevelSave). Clears b_unsaved_changes when it saves. */

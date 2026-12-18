@@ -16,7 +16,8 @@ SpriteComponentSend(actor_t *actor, sprite_component_t *sprite)
 	}
 
 	// The actor's position is the sprite's feet.
-	RendererSetSprite(sprite, texture_file, actor->transform.position, ActorEntityId(actor));
+	RendererSetSprite(sprite, AssetManagerTexture(g_asset_manager, texture_file), actor->transform.position,
+	                  ActorEntityId(actor));
 }
 
 callback_f void

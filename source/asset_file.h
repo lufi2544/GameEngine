@@ -9,6 +9,8 @@
  *         source "../data/textures/crate.png"
  *     }
  *
+ * Actor assets (kinds of actor) come from no other file: their block is an actor's, as in a level (LevelActorRead).
+ *
  * The word after "asset" says what it is (k_asset_types), not the extension: two assets that come from the same kind
  * of file (a mesh's texture and a sprite sheet, both .png) can be different types. The block is the reflected struct
  * of that type. Pictures, meshes... stay in their own file, and source points to it.
@@ -17,6 +19,7 @@
  * written, so the format can become binary without touching them. */
 
 struct string_table_t;
+struct level_actor_desc_t;
 
 #define ASSET_FILE_EXTENSION ".asset"
 #define ASSET_FILE_VERSION   1 // of the format: a file with another version is an error
@@ -69,3 +72,18 @@ AssetFileLoad(arena_t *scratch_arena, char *path, string_table_t *strings, asset
 /** Writes the asset as text to the file, all or nothing. */
 global_f b32
 AssetFileSave(arena_t *scratch_arena, char *path, asset_desc_t *asset);
+
+/** Actor assets: the file -> the actor it describes, ready to be created. False, with error, if it is not one. */
+global_f b32
+ActorAssetLoad(arena_t *scratch_arena, char *path, string_table_t *strings, level_actor_desc_t *actor, char *error);
+
+/** An actor -> its asset file. What belongs to the one actor and not to its kind is left out: name, type, and where it
+ * is on the floor (x, z). Its height (y), rotation and scale are the kind's. */
+global_f b32
+ActorAssetSave(arena_t *scratch_arena, char *path, level_actor_desc_t *actor);
+
+/** ActorAssetSave to a new file of this folder (made if it is not there), named after the actor: "crate.asset", or
+ * "crate_2.asset", "crate_3.asset"... if it is taken: never over another file. Characters a file name cannot have are
+ * written as '_'. Returns its path (interned), 0 (logged) if the actor has no name or it could not be written. */
+global_f string_t*
+ActorAssetSaveNew(arena_t *scratch_arena, char *folder, string_table_t *strings, level_actor_desc_t *actor);

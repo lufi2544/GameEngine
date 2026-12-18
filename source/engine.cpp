@@ -100,6 +100,8 @@ EngineInit(engine_t *engine)
 	AssetRegistryInit(&engine->assets);
 	g_assets = &engine->assets;
 	EngineScanAssets(engine);
+	AssetManagerInit(&engine->asset_manager, &engine->shared_data);
+	g_asset_manager = &engine->asset_manager;
 	engine->b_unsaved_changes = false;
 	engine->b_quit_armed = false;
 	engine->b_keyboard_captured = false;
@@ -227,6 +229,23 @@ EngineImportAssets(engine_t *engine)
 {
 	return AssetRegistryImport(&engine->assets, ASSETS_ROOT, &engine->shared_data.string_table,
 	                           &engine->shared_data.memory->transient);
+}
+
+global_f string_t*
+EngineSaveActorAsset(engine_t *engine, actor_t *actor)
+{
+	level_actor_desc_t desc;
+	if(!LevelActorCapture(actor, &desc))
+	{
+		return 0; // it says why
+	}
+	string_t *path = ActorAssetSaveNew(&engine->shared_data.memory->transient, (char*)ASSETS_ACTORS_FOLDER,
+	                                   &engine->shared_data.string_table, &desc);
+	if(path)
+	{
+		EngineScanAssets(engine);
+	}
+	return path;
 }
 
 global_f b32

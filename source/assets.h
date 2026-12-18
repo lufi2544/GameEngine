@@ -13,6 +13,7 @@
 enum enum_asset_type
 {
 	AssetType_None,
+	AssetType_Actor,   // a kind of actor (its components and their values): placed in the level as a new actor
 	AssetType_Mesh,
 	AssetType_Texture, // textures of meshes and of sprites alike (sprite sheets will have data of their own)
 	AssetType_Level,
@@ -27,18 +28,20 @@ struct asset_type_desc_t
 	char *extension; // the files that are this type by themselves (levels), with the dot, without case; 0 = none
 	char *source_extension; // the files its assets are imported from (AssetRegistryImport), same format; 0 = none
 	char *file_name; // in asset files ("asset Texture"); 0 = this type has no .asset
-	u32 meta_type;   // the reflected struct of its .asset block (asset_file.h), MetaType_none if it has none
+	u32 meta_type;   // the reflected struct of its .asset block (asset_file.h), MetaType_none if it is not one
 };
 
 #define ASSETS_MAX  512
 #define ASSETS_ROOT "../data" // relative to bin/, like every asset path in the levels
+#define ASSETS_ACTORS_FOLDER ASSETS_ROOT "/actors" // where the editor saves new actor assets
 
 struct asset_t
 {
 	u32 type;       // enum_asset_type
 	string_t *path; // "../data/textures/crate.asset", interned
 	char *name;     // just the file name: points inside path's text
-	asset_desc_t desc; // what its .asset says; type AssetType_None if it is not an .asset
+	asset_desc_t desc; // what its .asset says (of an actor, only the type: ActorAssetLoad reads the rest when it is
+	                   // needed); type AssetType_None if it is not an .asset
 };
 
 struct asset_registry_t

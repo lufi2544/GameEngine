@@ -12,6 +12,8 @@ struct actor_t
 	u32 id;
 	b32 b_alive;            // created and not destroyed (actor_manager.h)
 	string_t *name;         // optional label for people (editor, level file); 0 = none. Not an identity: can repeat
+	string_t *type;         // the actor asset it was made from ("../data/actors/crate.asset", interned), 0 = none. Where it
+	                        // comes from, nothing else: changing that asset does not change this actor
 	transform_t transform;	
 	
 	component_memory_t *components; // in order (what the level file saves), components_num of them
@@ -46,9 +48,6 @@ ActorEntityId(actor_t *actor)
  * the mailbox. */
 global_f void
 ActorSetTransform(actor_t *actor, transform_t *transform);
-
-callback_f void
-ActorOnProxySet(void* actor);
 
 /** Copies the component into a free slot, adds it at the end and calls callback (its on_attached). False (logged) if
  * it is too big or the actor has no free slot (MAX_COMPONENTS_PER_ACTOR, or slots still waiting after a remove). */

@@ -494,7 +494,7 @@ ConvertToFace(mesh_importer_data_t *_mesh, importer_element_t *first_face_elemen
 // I would like to change this to struct of arrays, so we can have id DOD and better for cache locality
 // in this case, maybe allocting everything in the temp memory and then passing it to the permanent memory?..
 global_f mesh_importer_data_t
-CreateMeshFromFile(engine_shared_data_t *engine_data, arena_t *memory, vec3_t _position, vec3_t _rotation, const char *_file_name, const char* _texture_name, scene_proxy_set_t scene_proxy_set_calback)
+CreateMeshFromFile(engine_shared_data_t *engine_data, arena_t *memory, char *_file_name)
 {
 	mesh_importer_data_t result;
 	result.texture = 0;
@@ -502,10 +502,6 @@ CreateMeshFromFile(engine_shared_data_t *engine_data, arena_t *memory, vec3_t _p
 	result.vertex_num = 0;
 	result.uv_coords_num = 0;
 	result.flags = 0;
-	
-	transform_t initial_transform = TransformIdentity();
-	initial_transform.position = _position;
-	initial_transform.rotation = _rotation;
 	
 	if (_file_name == 0)
 	{
@@ -624,24 +620,7 @@ CreateMeshFromFile(engine_shared_data_t *engine_data, arena_t *memory, vec3_t _p
 
 	
 	printf("Mesh with : %i verteces. \n", result.vertex_num);
-	PlatformAtomicIncrement(&engine_data->mesh_import_data.pending_importing_meshes);
 	return result;
-}
-
-
-global_f bool
-MeshAddTexture(engine_shared_data_t *shared_data, mesh_importer_data_t *_mesh, string_t _texture_name)
-{
-	// TODO add the texture manager
-	/*
-	texture *found_texture = texture_manager_get_texture(&shared_data->texture_manager, _texture_name);	
-	if (found_texture != 0)
-	{
-		_mesh->texture = found_texture;
-		return true;
-	}
-	*/
-	return false;
 }
 
 

@@ -1,8 +1,6 @@
-/** The files the mesh is imported from, through its assets. False (logged) if something is missing: then it is not
- * imported. A missing file used to be imported as nothing and still sent to the renderer: the import counter went to -1
- * (geometry memory never freed, --screenshot waiting for imports forever). */
+/** What the component is drawn with, from its assets. False (logged) if something is missing: then it is not drawn. */
 internal_f b32
-MeshComponentFindSources(mesh_component_t *mesh_component, string_t **out_mesh_file, string_t **out_texture_file)
+MeshComponentFind(mesh_component_t *mesh_component, u32 *out_mesh, u32 *out_texture)
 {
 	if(!mesh_component->file_name || !mesh_component->texture_name)
 	{
@@ -12,52 +10,40 @@ MeshComponentFindSources(mesh_component_t *mesh_component, string_t **out_mesh_f
 
 	string_t *mesh_file = AssetSource(mesh_component->file_name, AssetType_Mesh);
 	string_t *texture_file = AssetSource(mesh_component->texture_name, AssetType_Texture);
-	if(!mesh_file || !texture_file)
+	*out_mesh = (mesh_file && texture_file) ? AssetManagerMesh(g_asset_manager, mesh_file) : 0;
+	if(*out_mesh == 0)
 	{
 		MAYORANA_LOG("Mesh: %s with %s is not drawn", mesh_component->file_name->to_cstr(),
 		             mesh_component->texture_name->to_cstr());
 		return false;
 	}
-	if(!PlatformFileExists(mesh_file->to_cstr()))
+	*out_texture = AssetManagerTexture(g_asset_manager, texture_file);
+	return true;
+}
+
+/** Drawn with what its assets say now: its proxy is made, or changed if it has one. Gone if they are not right. */
+internal_f void
+MeshComponentSend(actor_t *actor, mesh_component_t *mesh_component)
+{
+	u32 mesh = 0;
+	u32 texture = 0;
+	if(!MeshComponentFind(mesh_component, &mesh, &texture))
 	{
-		MAYORANA_LOG("Mesh: %s does not exist, it is not drawn", mesh_file->to_cstr());
-		return false;
+		RendererDestroyMesh(mesh_component); // does nothing if it was not drawn
+		return;
 	}
 
-	*out_mesh_file = mesh_file;
-	*out_texture_file = texture_file;
-	return true;
+	loaded_mesh_t *loaded = &g_asset_manager->meshes[mesh];
+	mesh_component->vertex_num = loaded->vertex_num;
+	mesh_component->face_num = loaded->face_num;
+	mesh_component->uv_coords_num = loaded->uv_coords_num;
+	RendererSetMesh(mesh_component, mesh, texture, &actor->transform, ActorEntityId(actor));
 }
 
 callback_f void
 mesh_component_t_OnAttached(actor_t *actor, void* component)
 {
-	mesh_component_t *mesh_component = (mesh_component_t*)component;
-	string_t *mesh_file = 0;
-	string_t *texture_file = 0;
-	if(!MeshComponentFindSources(mesh_component, &mesh_file, &texture_file))
-	{
-		return;
-	}
-	arena_t *geometry_memory = EngineRequestMemory(enum_memory_sandbox_geometry);
-	
-	transform_t transform = actor->transform;
-	mesh_importer_data_t mesh = 
-		CreateMeshFromFile(
-					   &g_engine->shared_data, 
-					   geometry_memory, 
-					   transform.position, 
-					   transform.rotation, 
-					   mesh_file->to_cstr(), 
-					   texture_file->to_cstr(), 
-					   &ActorOnProxySet);
-	
-	mesh_component->vertex_num = mesh.vertex_num;
-	mesh_component->face_num = mesh.face_num;
-	mesh_component->uv_coords_num = mesh.uv_coords_num;
-			
-	RendererComputeImportedMesh(&mesh, mesh_component, &transform, **texture_file, ActorEntityId(actor), &ActorOnProxySet);
-	
+	MeshComponentSend(actor, (mesh_component_t*)component);
 }
 
 callback_f void
@@ -75,8 +61,5 @@ mesh_component_t_OnDestroy(actor_t *actor, void* component)
 callback_f void
 mesh_component_t_OnChanged(actor_t *actor, void* component)
 {
-	// Another .obj or texture: the old GPU mesh goes and the new one is imported. The mailbox runs the destroy before
-	// the import (same order), and the import takes the slot the destroy just freed.
-	RendererDestroyMesh((mesh_component_t*)component);
-	mesh_component_t_OnAttached(actor, component);
+	MeshComponentSend(actor, (mesh_component_t*)component);
 }

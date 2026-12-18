@@ -536,4 +536,40 @@ TEST_CASE_FIXTURE(tests_live_level_fixture_t, "live level: a missing file -> sav
 	CHECK_FALSE(PlatformFileExists((char*)TESTS_LIVE_LEVEL));
 }
 
+TEST_CASE("an actor's type goes through the file, the live actor and back; without one nothing is written")
+{
+	level_desc_t *level = TestsLevel(0);
+	REQUIRE(TestsReadLevel("actor { type \"../data/actors/no_such_kind.asset\" }\nactor { }\n", level));
+	REQUIRE_EQ(level->actor_count, 2u);
+	CHECK_EQ(level->warning_count, 0u); // the kind's file does not have to exist
+	REQUIRE(level->actors[0].type != nullptr);
+	string_t *type = level->actors[0].type;
+	CHECK(strcmp(type->to_cstr(), "../data/actors/no_such_kind.asset") == 0);
+	CHECK(level->actors[1].type == nullptr);
+
+	std::string text = TestsWriteLevel(level);
+	CHECK(text.find("\ttype \"../data/actors/no_such_kind.asset\"\n") != std::string::npos);
+	CHECK(text.find("type", text.find("type") + 1) == std::string::npos); // only the first one's
+
+	arena_t *sandbox = EngineRequestMemory(enum_memory_sandbox_actors);
+	arena_t sandbox_before = *sandbox;
+	static actor_manager_t manager;
+	ActorManagerInit(&manager);
+	camera_t camera = {};
+	REQUIRE(LevelInstantiate(level, &manager, &camera));
+	actor_t *first = ActorManagerLiveActor(&manager, 0);
+	CHECK(first->type == type);
+	CHECK_EQ(first->id, 0u); // ids go from 0 up, whatever MAX_ACTORS is
+	CHECK_EQ(ActorManagerLiveActor(&manager, 1)->id, 1u);
+	CHECK(ActorManagerDuplicateActor(&manager, first)->type == type);
+
+	level_actor_desc_t desc;
+	REQUIRE(LevelActorCapture(first, &desc));
+	CHECK(desc.type == type);
+	desc.type = 0;
+	LevelActorApply(first, &desc); // what undo does
+	CHECK(first->type == nullptr);
+	*sandbox = sandbox_before;
+}
+
 TEST_SUITE_END();

@@ -53,7 +53,7 @@ struct tests_editor_fixture_t
 
 	tests_editor_ui_t *editor_ui; // 0: no UI, as before the Inspector
 	asset_registry_t *assets;
-	asset_registry_t *previous_assets; // g_assets before TestsAssets
+	tests_assets_scope_t assets_scope; // own g_assets and asset manager (test_actors.cpp), put back at the end
 	string_table_t *strings;      // frame.strings (0: strings in the Inspector are not editable)
 
 	tests_editor_fixture_t()
@@ -76,7 +76,6 @@ struct tests_editor_fixture_t
 		editor_ui = 0;
 		strings = 0;
 		assets = 0;
-		previous_assets = g_assets;
 
 		InputReleaseAll();
 		InputBeginFrame();
@@ -85,7 +84,6 @@ struct tests_editor_fixture_t
 
 	~tests_editor_fixture_t()
 	{
-		g_assets = previous_assets;
 		InputReleaseAll();
 		InputBeginFrame();
 		*EngineRequestMemory(enum_memory_sandbox_actors) = actors_sandbox_before;
@@ -1500,6 +1498,61 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Delete and Ctrl+D do nothing while ty
 	PressKey(InputKey_Delete);
 	CHECK_EQ(ActorManagerLiveCount(&actors), 3u);
 	PressKey(InputKey_P);
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "Save as type: only with a name; the actor's type is an edit that can be undone")
+{
+	tests_editor_ui_t ui(&editor);
+	editor_ui = &ui;
+	strings = TestsLevelStrings();
+	SelectFirst();
+	Step();
+	ui_box_t *button = TestsEditorFindUIBox(&editor.ui, "Save as type", true);
+	REQUIRE(button);
+	s32 x = (s32)button->rect.x0 + 5;
+	s32 y = (s32)button->rect.y0 + 5;
+	Click(x, y);
+	CHECK_FALSE(frame.b_save_type_request);
+
+	first->name = StringTableRequestString(strings, (char*)"crate");
+	Click(x, y);
+	CHECK(frame.b_save_type_request);
+	Step();
+	CHECK_FALSE(frame.b_save_type_request);
+
+	// What EditorRunFrame does once the engine has written the file.
+	editor.selected_before.name = first->name; // the name above was not typed: not part of this edit
+	string_t *type = StringTableRequestString(strings, (char*)"../data/actors/crate.asset");
+	EditorSetType(&editor, type);
+	Step();
+	CHECK(first->type == type);
+	CHECK(editor.b_dirty);
+
+	EditorUndo(&editor);
+	CHECK(first->type == nullptr);
+	EditorRedo(&editor);
+	CHECK(first->type == type);
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "the Assets panel has two parts: the actor types, open, and the resources")
+{
+	tests_editor_ui_t ui(&editor);
+	editor_ui = &ui;
+	assets = TestsAssets({ { AssetType_Actor, "../data/actors/crate.asset" },
+	                       { AssetType_Mesh, "../data/meshes/cube.asset" } });
+	Step();
+	Step();
+	ui_box_t *types = TestsEditorFindUIBox(&editor.ui, "v Actor types (1)", true);
+	ui_box_t *crate = TestsEditorFindUIBox(&editor.ui, "  crate.asset", true);
+	ui_box_t *resources = TestsEditorFindUIBox(&editor.ui, "Resources", false);
+	ui_box_t *meshes = TestsEditorFindUIBox(&editor.ui, "> Meshes (1)", true);
+	REQUIRE(types);
+	REQUIRE(crate);
+	REQUIRE(resources);
+	REQUIRE(meshes);
+	CHECK(types->rect.y0 < crate->rect.y0);
+	CHECK(crate->rect.y0 < resources->rect.y0);
+	CHECK(resources->rect.y0 < meshes->rect.y0);
 }
 
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "an actor's name is typed in the inspector, shown in the list and saved")

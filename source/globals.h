@@ -26,5 +26,5 @@ global reserver_t *g_render_reserver;
 
 // COMPONENTS
 #define MAX_COMPONENTS_PER_ACTOR 15
-#define MAX_ACTORS 20
+#define MAX_ACTORS 128
 #define MAX_COMPONENT_SIZE 128

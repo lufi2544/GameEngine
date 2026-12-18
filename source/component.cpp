@@ -2,7 +2,6 @@
 
 static const component_type_desc_t k_component_types[] =
 {
-	// Mesh's on_changed imports again (another .obj or texture) after freeing the old GPU mesh.
 	{ ComponentType_None,   "None",   MetaType_none,               0,                          0,                   0,                             0,                              0,                            0                            },
 	{ ComponentType_Mesh,   "Mesh",   MetaType_mesh_component_t,   sizeof(mesh_component_t),   MeshComponentInit,   mesh_component_t_OnAttached,   mesh_component_t_OnTransform,   mesh_component_t_OnChanged,   mesh_component_t_OnDestroy   },
 	{ ComponentType_Sprite, "Sprite", MetaType_sprite_component_t, sizeof(sprite_component_t), SpriteComponentInit, sprite_component_t_OnAttached, sprite_component_t_OnTransform, sprite_component_t_OnChanged, sprite_component_t_OnDestroy },

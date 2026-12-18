@@ -19,7 +19,8 @@ struct render_command_t
 	void* user_data;
 };
 
-#define MAX_RENDER_COMMANDS_PER_FRAME 256
+// Loading a full level goes in one frame: a command per component (128 actors x 4), its meshes and its textures.
+#define MAX_RENDER_COMMANDS_PER_FRAME 1024
 #define RENDER_COMMAND_BUFFER_NUM 2
 
 /*

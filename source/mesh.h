@@ -86,6 +86,6 @@ mesh_component_t_OnTransform(actor_t *actor, void* data);
 callback_f void
 mesh_component_t_OnDestroy(actor_t *actor, void* component);
 
-/** Its file_name or texture_name changed (the editor): the GPU mesh is made again from them. */
+/** Its file_name or texture_name changed (the editor): it is drawn with them from now on. */
 callback_f void
 mesh_component_t_OnChanged(actor_t *actor, void* component);

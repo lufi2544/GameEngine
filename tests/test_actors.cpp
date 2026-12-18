@@ -12,13 +12,21 @@ TestsComponentAttachedNothing(actor_t *actor, void *component)
 {
 }
 
-/** Assets for the components, without scanning any folder: while it lives, g_assets is this registry. */
+/** Assets for the components, without scanning any folder: while it lives, g_assets and g_asset_manager are its own. */
 struct tests_assets_scope_t
 {
 	asset_registry_t *previous;
+	asset_manager_t *previous_manager;
 
 	tests_assets_scope_t()
 	{
+		static engine_shared_data_t shared_data;
+		static asset_manager_t manager;
+		shared_data.memory = &g_memory;
+		AssetManagerInit(&manager, &shared_data);
+		previous_manager = g_asset_manager;
+		g_asset_manager = &manager;
+
 		static asset_registry_t registry; // big: not on the stack
 		AssetRegistryInit(&registry);
 		previous = g_assets;
@@ -28,6 +36,15 @@ struct tests_assets_scope_t
 	~tests_assets_scope_t()
 	{
 		g_assets = previous;
+		g_asset_manager = previous_manager;
+	}
+
+	// As if it was loaded already: no command for the GPU (there is none in the tests). Returns its handle.
+	u32 AddLoadedTexture(const char *file)
+	{
+		u32 handle = g_asset_manager->texture_count++;
+		g_asset_manager->textures[handle].file = StringTableRequestString(TestsLevelStrings(), (char*)file);
+		return handle;
 	}
 
 	// Returns the asset's path, what a component holds.
@@ -392,7 +409,7 @@ TEST_CASE_FIXTURE(tests_actor_fixture_t, "a mesh changed to a file that does not
 	RenderMailBoxProcessCommands();
 }
 
-TEST_CASE_FIXTURE(tests_actor_fixture_t, "an edited sprite updates its own proxy (no new one), its texture only when it changes")
+TEST_CASE_FIXTURE(tests_actor_fixture_t, "an edited sprite updates its own proxy (no new one)")
 {
 	sprite_component_t sprite = SpriteComponent();
 	tests_assets_scope_t assets;
@@ -400,13 +417,11 @@ TEST_CASE_FIXTURE(tests_actor_fixture_t, "an edited sprite updates its own proxy
 	ActorAttachComponent(&actor, &sprite, sizeof(sprite), ComponentType_Sprite, TestsComponentAttachedNothing);
 	sprite_component_t *attached = (sprite_component_t*)actor.components[0].component;
 
-	// As if the renderer had made it: proxy with texture 0 = this texture (no GPU: the cache entry is faked and put
-	// back after).
+	// As if the renderer had made it, with another texture before.
 	sprite_proxy_t sprite_proxy = {};
-	sprite_proxy.texture = 0;
+	sprite_proxy.texture = assets.AddLoadedTexture("tests_sprite_old.png");
+	u32 texture = assets.AddLoadedTexture("tests_sprite_a.png");
 	attached->proxy = &sprite_proxy;
-	string_t *previous_name = g_renderer.sprite_textures[0].name;
-	g_renderer.sprite_textures[0].name = AssetSource(attached->texture_name, AssetType_Texture); // the cache goes by file
 	u32 proxies_before = g_scene ? g_scene->current_sprite_proxies : 0;
 
 	attached->height = 3.5f;
@@ -416,12 +431,10 @@ TEST_CASE_FIXTURE(tests_actor_fixture_t, "an edited sprite updates its own proxy
 	RenderMailBoxProcessCommands();
 
 	CHECK_EQ(sprite_proxy.height, 3.5f);
-	CHECK_EQ(sprite_proxy.texture, 0u);
+	CHECK_EQ(sprite_proxy.texture, texture);
 	CHECK_EQ(sprite_proxy.entity_id, ActorEntityId(&actor));
 	CHECK(attached->proxy == &sprite_proxy);
 	CHECK_EQ(g_scene ? g_scene->current_sprite_proxies : 0, proxies_before);
-
-	g_renderer.sprite_textures[0].name = previous_name;
 }
 
 TEST_CASE("every component type that is drawn lets go of it when its actor is destroyed")
@@ -459,24 +472,24 @@ TEST_CASE_FIXTURE(tests_actor_fixture_t, "a destroyed sprite frees its proxy slo
 	CHECK(attached->proxy == nullptr);
 }
 
-TEST_CASE_FIXTURE(tests_actor_fixture_t, "a destroyed mesh frees its GPU slot and proxy, and the next mesh takes them")
+TEST_CASE_FIXTURE(tests_actor_fixture_t, "a destroyed mesh frees its proxy and the next one takes it; the GPU mesh stays for the others")
 {
-	// A scene of its own (no GPU: the mesh's buffers are 0, releasing skips them).
+	// A scene of its own, no GPU.
 	scene_t *previous_scene = g_scene;
 	scene_t scene = {};
 	scene_proxy_t proxies[4] = {};
 	scene.scene_proxies = proxies;
 	scene.max_scene_proxies = ArrayCount(proxies);
 	g_scene = &scene;
-	gpu_mesh_t previous_meshes[2] = { g_renderer.gpu_meshes[0], g_renderer.gpu_meshes[1] };
+	gpu_mesh_t previous_mesh = g_renderer.meshes[1];
 
 	scene_proxy_t *first = RendererCreateSceneProxy();
 	scene_proxy_t *second = RendererCreateSceneProxy();
 	REQUIRE(first == &proxies[0]);
 	REQUIRE(second == &proxies[1]);
-	g_renderer.gpu_meshes[1] = {};
-	g_renderer.gpu_meshes[1].scene_proxy = second;
-	g_renderer.gpu_meshes[1].indexes_count = 36;
+	g_renderer.meshes[1].indexes_count = 36;
+	first->mesh = 1;
+	second->mesh = 1;
 
 	mesh_component_t mesh = MeshComponent();
 	ActorAttachComponent(&actor, &mesh, sizeof(mesh), ComponentType_Mesh, TestsComponentAttachedNothing);
@@ -491,16 +504,69 @@ TEST_CASE_FIXTURE(tests_actor_fixture_t, "a destroyed mesh frees its GPU slot an
 	CHECK_FALSE(second->b_in_use);
 	CHECK(first->b_in_use);
 	CHECK(attached->scene_proxy == nullptr);
-	CHECK(g_renderer.gpu_meshes[1].scene_proxy == nullptr);
-	CHECK_EQ(g_renderer.gpu_meshes[1].indexes_count, 0u);
+	CHECK_EQ(g_renderer.meshes[1].indexes_count, 36u); // first draws it
 
 	// The free slot is taken before a new one: nothing grows.
 	CHECK(RendererCreateSceneProxy() == second);
 	CHECK_EQ(scene.current_scene_proxies, 2u);
 
-	g_renderer.gpu_meshes[0] = previous_meshes[0];
-	g_renderer.gpu_meshes[1] = previous_meshes[1];
+	g_renderer.meshes[1] = previous_mesh;
 	g_scene = previous_scene;
+}
+
+TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "a full level of crates imports one mesh and loads one texture")
+{
+	tests_mailbox_fixture_t mailbox_fixture;
+	reserver_t *previous_reserver = g_engine_reserver;
+	reserver_t reserver = {};
+	reserver.id = -1;
+	g_engine_reserver = &reserver;
+	arena_t *geometry = EngineRequestMemory(enum_memory_sandbox_geometry);
+	u64 geometry_used = geometry->used;
+
+	tests_assets_scope_t assets;
+	mesh_component_t mesh = MeshComponent();
+	mesh.file_name = assets.Add(AssetType_Mesh, "tests_crate_mesh.asset", "../data/meshes/cube_simple_uv.obj");
+	mesh.texture_name = assets.Add(AssetType_Texture, "tests_crate.asset", "../data/textures/crate.png");
+	component_type_desc_t *type = ComponentFindType(ComponentType_Mesh);
+
+	REQUIRE(RenderMailBoxAsignReserver(&reserver));
+	u64 geometry_after_first = 0;
+	for(u32 idx = 0;
+		idx < MAX_ACTORS;
+		++idx)
+	{
+		actor_t *actor = Create((f32)idx);
+		REQUIRE(actor != nullptr);
+		ActorAttachComponent(actor, &mesh, type->size, type->type, type->on_attached);
+		CHECK_EQ(((mesh_component_t*)actor->components[0].component)->face_num, 12u);
+		if(idx == 0)
+		{
+			geometry_after_first = geometry->used;
+		}
+	}
+	u32 commands = g_render_mailbox->command_current[reserver.id]; // not run: they need the GPU
+
+	CHECK_EQ(commands, MAX_ACTORS + 2u); // each one's proxy + one mesh + one texture
+	CHECK_EQ(g_asset_manager->mesh_count, 2u); // entry 0 is "none"
+	CHECK_EQ(g_asset_manager->texture_count, 2u);
+	CHECK_EQ((s32)g_asset_manager->shared_data->mesh_import_data.pending_importing_meshes, 1);
+	CHECK(geometry_after_first > geometry_used);
+	CHECK_EQ(geometry->used, geometry_after_first);
+
+	g_asset_manager->shared_data->mesh_import_data.pending_importing_meshes = 0;
+	geometry->used = geometry_used;
+	g_engine_reserver = previous_reserver;
+}
+
+TEST_CASE("the asset manager says no when it is full, and 0 is never a handle")
+{
+	tests_assets_scope_t assets;
+	g_asset_manager->mesh_count = ASSET_MANAGER_MAX_MESHES;
+	g_asset_manager->texture_count = ASSET_MANAGER_MAX_TEXTURES;
+	string_t *file = StringTableRequestString(TestsLevelStrings(), (char*)"../data/meshes/cube_simple_uv.obj");
+	CHECK_EQ(AssetManagerMesh(g_asset_manager, file), 0u);
+	CHECK_EQ(AssetManagerTexture(g_asset_manager, file), 0u);
 }
 
 TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "destroying an actor destroys what its components made")
@@ -541,6 +607,7 @@ TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "duplicating copies what is sav
 	sprite_component_t sprite = SpriteComponent();
 	tests_assets_scope_t assets;
 	sprite.texture_name = assets.Add(AssetType_Texture, "tests_dup.asset", "tests_dup.png");
+	assets.AddLoadedTexture("tests_dup.png");
 	sprite.height = 2.25f;
 	ActorAttachComponent(source, &sprite, sizeof(sprite), ComponentType_Sprite, TestsComponentAttachedNothing);
 	sprite_proxy_t source_proxy = {};

@@ -17,12 +17,6 @@ ActorSetTransform(actor_t *actor, transform_t *transform)
 	}
 }
 
-callback_f void
-ActorOnProxySet(void* mesh)
-{
-	
-}
-
 global_f b32
 ActorAttachComponent(actor_t *actor, void* to_add_component, u32 size, u8 type, component_attached_callback_t callback)
 {
