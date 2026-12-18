@@ -31,6 +31,7 @@
 #include "actor_manager.cpp"
 #include "component.cpp"
 #include "sprite.cpp"
+#include "light.cpp"
 #include "level_file.cpp"
 #include "game_loader.cpp"
 #include "editor.cpp"

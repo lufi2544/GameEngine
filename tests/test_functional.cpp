@@ -405,7 +405,7 @@ struct tests_save_cycle_fixture_t : tests_editor_fixture_t
 		ActorManagerInit(&actors);
 		live = {};
 		REQUIRE(LiveLevelLoad(&live, (char*)TESTS_SAVE_CYCLE_LEVEL, TestsLevelArena(), TestsLevelStrings(), &actors,
-							  &camera));
+							  &camera, &lighting));
 		REQUIRE_EQ(ActorManagerLiveCount(&actors), 2);
 		first = ActorManagerLiveActor(&actors, 0);
 		second = ActorManagerLiveActor(&actors, 1);
@@ -422,7 +422,7 @@ struct tests_save_cycle_fixture_t : tests_editor_fixture_t
 	{
 		if(frame.b_save_request)
 		{
-			REQUIRE(LiveLevelSave(&live, TestsLevelArena(), &actors, &camera));
+			REQUIRE(LiveLevelSave(&live, TestsLevelArena(), &actors, &camera, &lighting));
 		}
 	}
 
@@ -437,7 +437,7 @@ struct tests_save_cycle_fixture_t : tests_editor_fixture_t
 TEST_CASE_FIXTURE(tests_save_cycle_fixture_t, "save cycle: move with the gizmo, Ctrl+S, the editor and the game start with it")
 {
 	// A first save writes the canonical text (what any later save diffs against).
-	REQUIRE(LiveLevelSave(&live, TestsLevelArena(), &actors, &camera));
+	REQUIRE(LiveLevelSave(&live, TestsLevelArena(), &actors, &camera, &lighting));
 	string_t before = SavedText();
 
 	// Tab selects the crate; drag its X arrow with Ctrl (snap 0.5) from 1.5 to about 3.4: x = 1 + 1.9 -> 3.0.
@@ -601,7 +601,7 @@ TEST_CASE_FIXTURE(tests_save_cycle_fixture_t, "actor types: make one, place it, 
 	EditorMarkSaved(&editor);
 	PressKey(InputKey_Escape);
 	REQUIRE(editor.type_path == nullptr);
-	REQUIRE(LiveLevelSave(&live, TestsLevelArena(), &actors, &camera));
+	REQUIRE(LiveLevelSave(&live, TestsLevelArena(), &actors, &camera, &lighting));
 	CHECK(SavedText() == saved_text);
 
 	char error[SERIALIZER_ERROR_MAX];

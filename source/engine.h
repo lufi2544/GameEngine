@@ -109,6 +109,7 @@ struct engine_t
 	u32 isolated_entity_id; // only this entity is drawn and picked (the editor's isolated view), with the grid;
 	                        // ENTITY_ID_NONE = everything. Written by the editor, copied every frame
 
+	lighting_t lighting;     // the ambient light of the level on screen. Engine thread only, copied every frame
 	live_level_t level;      // the level on screen: EngineLoadLevel / EngineSaveLevel
 	level_change_t level_change;
 	asset_registry_t assets; // the project's assets (assets.h): EngineScanAssets. Engine thread only

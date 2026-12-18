@@ -385,4 +385,9 @@ TEST_CASE("compare: an image survives our PNG writer and reader exactly")
 	CHECK(bytes_compare(read.pixels, image.pixels, image.width * image.height * 4));
 }
 
+TEST_CASE("golden: city (ambient light, lights on the world and on characters, neons and their glow)")
+{
+	TestsRenderLevel("city");
+}
+
 TEST_SUITE_END();

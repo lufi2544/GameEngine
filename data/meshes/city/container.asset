@@ -1,0 +1,5 @@
+version 1
+asset Mesh
+{
+	source "../data/meshes/city/container.obj"
+}

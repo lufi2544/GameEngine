@@ -68,13 +68,14 @@ RendererSetMeshTransform(mesh_component_t *component, transform_t *transform)
 }
 
 global_f void
-RendererSetMesh(mesh_component_t *component, u32 mesh, u32 texture, transform_t *transform, u32 entity_id)
+RendererSetMesh(mesh_component_t *component, u32 mesh, u32 texture, f32 emissive, transform_t *transform, u32 entity_id)
 {
 	struct set_mesh_t
 	{
 		mesh_component_t *component;
 		u32 mesh;
 		u32 texture;
+		f32 emissive;
 		transform_t transform;
 		u32 entity_id;
 	};
@@ -94,6 +95,7 @@ RendererSetMesh(mesh_component_t *component, u32 mesh, u32 texture, transform_t 
 		}
 		proxy->mesh = args->mesh;
 		proxy->texture = args->texture;
+		proxy->emissive = args->emissive;
 		proxy->transform = args->transform;
 		proxy->entity_id = args->entity_id;
 	};
@@ -103,6 +105,7 @@ RendererSetMesh(mesh_component_t *component, u32 mesh, u32 texture, transform_t 
 		args->component = component;
 		args->mesh = mesh;
 		args->texture = texture;
+		args->emissive = emissive;
 		args->transform = *transform;
 		args->entity_id = entity_id;
 
@@ -196,6 +199,124 @@ RendererSetSpriteFeet(sprite_component_t *component, vec3_t feet)
 	{
 		args->component = component;
 		args->feet = feet;
+
+		render_command_t render_command;
+		render_command.command = command;
+		render_command.user_data = args;
+		RenderMailBoxCommitCommand(g_engine_reserver, &render_command);
+	}
+}
+
+global_f void
+RendererSetLight(light_component_t *component, vec3_t position, u32 entity_id)
+{
+	struct set_light_t
+	{
+		light_component_t *component;
+		light_t light;
+		vec3_t position;
+		u32 entity_id;
+	};
+
+	command_t command = [](void *data)
+	{
+		set_light_t *args = (set_light_t*)data;
+		light_proxy_t *proxy = args->component->proxy;
+
+		// Its first time: the first free slot (a destroyed light's), else a new one.
+		for(u32 idx = 0;
+			!proxy && (idx < g_scene->current_light_proxies);
+			++idx)
+		{
+			if(!g_scene->light_proxies[idx].b_in_use)
+			{
+				proxy = &g_scene->light_proxies[idx];
+			}
+		}
+		if(!proxy)
+		{
+			if(g_scene->current_light_proxies >= g_scene->max_light_proxies)
+			{
+				LOG(LogRenderer, Warning, "Too many lights (%u at most): one of them lights nothing", g_scene->max_light_proxies);
+				return;
+			}
+			proxy = &g_scene->light_proxies[g_scene->current_light_proxies++];
+		}
+
+		proxy->b_in_use = true;
+		proxy->light = args->light;
+		proxy->position = args->position;
+		proxy->entity_id = args->entity_id;
+		args->component->proxy = proxy;
+	};
+
+	if(set_light_t *args = (set_light_t*)RenderMailBoxRequestArgsMemory(g_engine_reserver, sizeof(set_light_t)))
+	{
+		args->component = component;
+		args->light = component->light;
+		args->position = position;
+		args->entity_id = entity_id;
+
+		render_command_t render_command;
+		render_command.command = command;
+		render_command.user_data = args;
+		RenderMailBoxCommitCommand(g_engine_reserver, &render_command);
+	}
+}
+
+global_f void
+RendererSetLightPosition(light_component_t *component, vec3_t position)
+{
+	struct set_light_position_t
+	{
+		light_component_t *component;
+		vec3_t position;
+	};
+
+	command_t command = [](void *data)
+	{
+		set_light_position_t *args = (set_light_position_t*)data;
+		light_proxy_t *proxy = args->component->proxy;
+		if(proxy)
+		{
+			proxy->position = args->position;
+		}
+	};
+
+	if(set_light_position_t *args = (set_light_position_t*)RenderMailBoxRequestArgsMemory(g_engine_reserver, sizeof(set_light_position_t)))
+	{
+		args->component = component;
+		args->position = position;
+
+		render_command_t render_command;
+		render_command.command = command;
+		render_command.user_data = args;
+		RenderMailBoxCommitCommand(g_engine_reserver, &render_command);
+	}
+}
+
+global_f void
+RendererDestroyLight(light_component_t *component)
+{
+	struct destroy_light_t
+	{
+		light_component_t *component;
+	};
+
+	command_t command = [](void *data)
+	{
+		destroy_light_t *args = (destroy_light_t*)data;
+		light_proxy_t *proxy = args->component->proxy;
+		if(proxy)
+		{
+			proxy->b_in_use = false;
+			args->component->proxy = 0;
+		}
+	};
+
+	if(destroy_light_t *args = (destroy_light_t*)RenderMailBoxRequestArgsMemory(g_engine_reserver, sizeof(destroy_light_t)))
+	{
+		args->component = component;
 
 		render_command_t render_command;
 		render_command.command = command;

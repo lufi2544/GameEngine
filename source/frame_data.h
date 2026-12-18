@@ -23,6 +23,8 @@ struct frame_data_t
 	
 	camera_t camera; // copy of the engine camera at the end of this frame's update
 	
+	lighting_t lighting; // the ambient light of the level, copied too
+
 	b32 b_debug_grid; // draw the analytic grid overlay (toggled with G)
 
 	debug_draw_list_t debug_draw; // shapes on top of the scene (gizmos), emptied at the start of every engine frame

@@ -7,6 +7,10 @@
  *         target { x 0 y 0 z 0 }
  *         view_height 14
  *     }
+ *     lighting
+ *     {
+ *         ambient { r 0.2 g 0.2 b 0.3 }   # optional, 1 1 1 without it: everything as it is painted
+ *     }
  *     actor
  *     {
  *         transform
@@ -49,6 +53,7 @@ struct level_actor_desc_t
 struct level_desc_t
 {
 	camera_t camera; // isometric defaults + the values in the file, ready to use (CameraUpdate done)
+	lighting_t lighting; // light.h: full ambient if the file says nothing
 	level_actor_desc_t actors[LEVEL_MAX_ACTORS];
 	u32 actor_count;
 	u32 warning_count; // unknown keys skipped while reading (LevelFileRead): saving this level would lose them
@@ -80,11 +85,11 @@ LevelFileLoad(arena_t *scratch_arena, char *path, string_table_t *strings, level
 global_f b32
 LevelFileSave(arena_t *scratch_arena, char *path, level_desc_t *level);
 
-/** Live actors (transform + components with a level file name) and camera -> level data: the inverse of
+/** Live actors (transform + components with a level file name), camera and ambient light -> level data: the inverse of
  * LevelInstantiate, for saving the current state (--dump, save games, the editor). Returns false if an actor has more
  * components than LEVEL_MAX_COMPONENTS_PER_ACTOR (the level is then incomplete). */
 global_f b32
-LevelCapture(actor_manager_t *manager, camera_t *camera, level_desc_t *level);
+LevelCapture(actor_manager_t *manager, camera_t *camera, lighting_t *lighting, level_desc_t *level);
 
 /** One actor -> its level data (what LevelCapture does for each): name, transform, the components that can live in a
  * file, only their saved members. False if it has more than LEVEL_MAX_COMPONENTS_PER_ACTOR of them. */
@@ -98,10 +103,10 @@ LevelActorCapture(actor_t *actor, level_actor_desc_t *desc);
 global_f void
 LevelActorApply(actor_t *actor, level_actor_desc_t *desc);
 
-/** Level data -> actors in the actor manager, and the level camera into camera. Returns false if the actor manager
+/** Level data -> actors in the actor manager, and the level's camera and ambient light into camera and lighting. Returns false if the actor manager
  * runs out of actors (the actors created until then stay). */
 global_f b32
-LevelInstantiate(level_desc_t *level, actor_manager_t *manager, camera_t *camera);
+LevelInstantiate(level_desc_t *level, actor_manager_t *manager, camera_t *camera, lighting_t *lighting);
 
 /////////////
 /// The level being played or edited: the engine loads and saves it (EngineLoadLevel / EngineSaveLevel).
@@ -121,19 +126,21 @@ struct live_level_t
 	u32 state; // enum_live_level_state
 };
 
-/** The level file -> actors (into an empty actor manager) and camera (isometric default if the file has none, or if
- * it fails). Returns false if it failed: then nothing, or only part of it, was created. */
+/** The level file -> actors (into an empty actor manager), camera and ambient light (the defaults if the file has none,
+ * or if it fails). Returns false if it failed: then nothing, or only part of it, was created. */
 global_f b32
 LiveLevelLoad(live_level_t *live, char *path, arena_t *scratch_arena, string_table_t *strings,
-			  actor_manager_t *actors, camera_t *camera);
+			  actor_manager_t *actors, camera_t *camera, lighting_t *lighting);
 
 /** The second half of LiveLevelLoad: level (already read from path) -> actors, into an empty actor manager, and the
  * camera. False if they do not all fit. */
 global_f b32
-LiveLevelMake(live_level_t *live, char *path, level_desc_t *level, actor_manager_t *actors, camera_t *camera);
+LiveLevelMake(live_level_t *live, char *path, level_desc_t *level, actor_manager_t *actors, camera_t *camera,
+              lighting_t *lighting);
 
-/** Live actors and camera -> the level file, all or nothing (PlatformWriteFile). Refused (false, with a log) unless
+/** Live actors, camera and ambient light -> the level file, all or nothing (PlatformWriteFile). Refused (false, with a log) unless
  * the level loaded cleanly: saving over a file that failed would wipe it, and over one with warnings would drop the
  * keys we do not know. Those files are fixed by hand. reason (optional): if it fails, why, to show it. */
 global_f b32
-LiveLevelSave(live_level_t *live, arena_t *scratch_arena, actor_manager_t *actors, camera_t *camera, char **reason = 0);
+LiveLevelSave(live_level_t *live, arena_t *scratch_arena, actor_manager_t *actors, camera_t *camera, lighting_t *lighting,
+              char **reason = 0);

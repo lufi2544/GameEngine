@@ -119,6 +119,7 @@ global_f b32
 LevelFileRead(serializer_reader_t *reader, level_desc_t *level)
 {
 	CameraIsometricInit(&level->camera, { 0.0f, 0.0f, 0.0f });
+	level->lighting = LightingDefault();
 	level->actor_count = 0;
 
 	serializer_token_t key;
@@ -130,6 +131,14 @@ LevelFileRead(serializer_reader_t *reader, level_desc_t *level)
 			{
 				return false;
 			}
+		}
+		else if(SerializerTokenEquals(key, "lighting"))
+		{
+			if(!SerializerReadValue(reader, MetaType_lighting_t, &level->lighting))
+			{
+				return false;
+			}
+			LightingClamp(&level->lighting);
 		}
 		else if(SerializerTokenEquals(key, "actor"))
 		{
@@ -192,6 +201,11 @@ global_f void
 LevelFileWrite(serializer_writer_t *writer, level_desc_t *level)
 {
 	SerializerWriteValue(writer, "camera", MetaType_camera_t, &level->camera);
+	// Only if it has one: levels without it stay as they were.
+	if(!LightingIsDefault(&level->lighting))
+	{
+		SerializerWriteValue(writer, "lighting", MetaType_lighting_t, &level->lighting);
+	}
 
 	for(u32 actor_idx = 0;
 		actor_idx < level->actor_count;
@@ -244,7 +258,7 @@ LevelFileSave(arena_t *scratch_arena, char *path, level_desc_t *level)
 }
 
 global_f b32
-LevelInstantiate(level_desc_t *level, actor_manager_t *manager, camera_t *camera)
+LevelInstantiate(level_desc_t *level, actor_manager_t *manager, camera_t *camera, lighting_t *lighting)
 {
 	for(u32 actor_idx = 0;
 		actor_idx < level->actor_count;
@@ -272,6 +286,7 @@ LevelInstantiate(level_desc_t *level, actor_manager_t *manager, camera_t *camera
 	}
 
 	*camera = level->camera;
+	*lighting = level->lighting;
 	return true;
 }
 
@@ -311,9 +326,10 @@ LevelActorCapture(actor_t *actor, level_actor_desc_t *desc)
 }
 
 global_f b32
-LevelCapture(actor_manager_t *manager, camera_t *camera, level_desc_t *level)
+LevelCapture(actor_manager_t *manager, camera_t *camera, lighting_t *lighting, level_desc_t *level)
 {
 	level->camera = *camera;
+	level->lighting = *lighting;
 	level->actor_count = 0;
 
 	u32 live_count = ActorManagerLiveCount(manager);
@@ -386,11 +402,12 @@ LevelActorApply(actor_t *actor, level_actor_desc_t *desc)
 
 global_f b32
 LiveLevelLoad(live_level_t *live, char *path, arena_t *scratch_arena, string_table_t *strings,
-			  actor_manager_t *actors, camera_t *camera)
+			  actor_manager_t *actors, camera_t *camera, lighting_t *lighting)
 {
 	live->path = path;
 	live->state = LiveLevel_Failed;
 	CameraIsometricInit(camera, { 0.0f, 0.0f, 0.0f });
+	*lighting = LightingDefault();
 
 	// level_desc_t holds every actor slot: too big for the stack, and only needed until the actors exist.
 	SCRATCH_ARENA(scratch_arena);
@@ -404,15 +421,16 @@ LiveLevelLoad(live_level_t *live, char *path, arena_t *scratch_arena, string_tab
 		return false;
 	}
 
-	return LiveLevelMake(live, path, level, actors, camera);
+	return LiveLevelMake(live, path, level, actors, camera, lighting);
 }
 
 global_f b32
-LiveLevelMake(live_level_t *live, char *path, level_desc_t *level, actor_manager_t *actors, camera_t *camera)
+LiveLevelMake(live_level_t *live, char *path, level_desc_t *level, actor_manager_t *actors, camera_t *camera,
+              lighting_t *lighting)
 {
 	live->path = path;
 	live->state = LiveLevel_Failed;
-	if(!LevelInstantiate(level, actors, camera))
+	if(!LevelInstantiate(level, actors, camera, lighting))
 	{
 		LOG(LogLevel, Error, "%s has more actors than fit, some are missing", path ? path : "The new level");
 		return false;
@@ -436,7 +454,8 @@ LiveLevelMake(live_level_t *live, char *path, level_desc_t *level, actor_manager
 }
 
 global_f b32
-LiveLevelSave(live_level_t *live, arena_t *scratch_arena, actor_manager_t *actors, camera_t *camera, char **reason)
+LiveLevelSave(live_level_t *live, arena_t *scratch_arena, actor_manager_t *actors, camera_t *camera, lighting_t *lighting,
+              char **reason)
 {
 	char *unused_reason;
 	reason = reason ? reason : &unused_reason;
@@ -458,7 +477,7 @@ LiveLevelSave(live_level_t *live, arena_t *scratch_arena, actor_manager_t *actor
 
 	SCRATCH_ARENA(scratch_arena);
 	level_desc_t *level = push_struct(temp_arena, level_desc_t);
-	if(!LevelCapture(actors, camera, level) || !LevelFileSave(temp_arena, live->path, level))
+	if(!LevelCapture(actors, camera, lighting, level) || !LevelFileSave(temp_arena, live->path, level))
 	{
 		*reason = "the file could not be written";
 		LOG(LogLevel, Error, "Could NOT save %s", live->path);

@@ -170,6 +170,7 @@ TEST_CASE("string_t* members go through the string table, other members are not 
 		  "{\n"
 		  "\tfile_name \"../data/cube_simple_uv.obj\"\n"
 		  "\ttexture_name \"../data/a \\\"quoted\\\" \\\\ name.png\"\n"
+		  "\temissive 0\n"
 		  "}\n");
 
 	mesh_component_t read = MeshComponent();
@@ -186,7 +187,7 @@ TEST_CASE("an empty string reads back as no string")
 {
 	mesh_component_t mesh = MeshComponent();
 	string_t text = TestsWriteValue("mesh", MetaType_mesh_component_t, &mesh);
-	CHECK(text == "mesh\n{\n\tfile_name \"\"\n\ttexture_name \"\"\n}\n");
+	CHECK(text == "mesh\n{\n\tfile_name \"\"\n\ttexture_name \"\"\n\temissive 0\n}\n");
 
 	mesh_component_t read = MeshComponent();
 	serializer_reader_t reader = TestsReader(text.to_cstr()); // no string table needed: nothing to create

@@ -25,6 +25,11 @@ MeshComponentFind(mesh_component_t *mesh_component, u32 *out_mesh, u32 *out_text
 internal_f void
 MeshComponentSend(actor_t *actor, mesh_component_t *mesh_component)
 {
+	if(!(mesh_component->emissive > 0.0f)) // light cannot be negative
+	{
+		mesh_component->emissive = 0.0f;
+	}
+
 	u32 mesh = 0;
 	u32 texture = 0;
 	if(!MeshComponentFind(mesh_component, &mesh, &texture))
@@ -37,7 +42,7 @@ MeshComponentSend(actor_t *actor, mesh_component_t *mesh_component)
 	mesh_component->vertex_num = loaded->vertex_num;
 	mesh_component->face_num = loaded->face_num;
 	mesh_component->uv_coords_num = loaded->uv_coords_num;
-	RendererSetMesh(mesh_component, mesh, texture, &actor->transform, ActorEntityId(actor));
+	RendererSetMesh(mesh_component, mesh, texture, mesh_component->emissive, &actor->transform, ActorEntityId(actor));
 }
 
 callback_f void

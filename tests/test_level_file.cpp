@@ -396,6 +396,7 @@ TEST_CASE("every level the game ships loads without errors or warnings")
 	{
 		"../data/levels/test_alley.level",
 		"../data/levels/Dungeon1.level",
+		"../data/levels/city.level",
 	};
 
 	for(u32 idx = 0;
@@ -430,6 +431,7 @@ struct tests_live_level_fixture_t
 	arena_t actors_sandbox_before; // given back at the end (the memory test checks every sandbox is whole)
 	actor_manager_t actors;
 	camera_t camera;
+	lighting_t lighting;
 	char *reason = 0; // of the last Save
 	live_level_t live;
 
@@ -461,12 +463,12 @@ struct tests_live_level_fixture_t
 
 	b32 Load()
 	{
-		return LiveLevelLoad(&live, (char*)TESTS_LIVE_LEVEL, TestsLevelArena(), TestsLevelStrings(), &actors, &camera);
+		return LiveLevelLoad(&live, (char*)TESTS_LIVE_LEVEL, TestsLevelArena(), TestsLevelStrings(), &actors, &camera, &lighting);
 	}
 
 	b32 Save()
 	{
-		return LiveLevelSave(&live, TestsLevelArena(), &actors, &camera, &reason);
+		return LiveLevelSave(&live, TestsLevelArena(), &actors, &camera, &lighting, &reason);
 	}
 };
 
@@ -474,6 +476,43 @@ struct tests_live_level_fixture_t
 	"camera { target { x 1 y 0 z 2 } view_height 20 }\n" \
 	"actor { transform { position { x 1 y 0 z 0 } } }\n" \
 	"actor { transform { position { x 0 y 0 z 5 } } }\n"
+
+TEST_CASE("the light of a level: white if the file says nothing, and then it is not written")
+{
+	level_desc_t *level = TestsLevel(0);
+	REQUIRE(TestsReadLevel("actor { }", level));
+	CHECK(LightingIsDefault(&level->lighting));
+	CHECK_FALSE(TestsContains(TestsWriteLevel(level).to_cstr(), "lighting"));
+
+	REQUIRE(TestsReadLevel("lighting { ambient { r 0.1 g 0.25 b 7 } }", level));
+	CHECK_EQ(level->lighting.ambient.r, 0.1f);
+	CHECK_EQ(level->lighting.ambient.g, 0.25f);
+	CHECK_EQ(level->lighting.ambient.b, 1.0f); // there is no more than all of it
+	CHECK_EQ(level->warning_count, 0u);
+
+	string_t text = TestsWriteLevel(level);
+	level_desc_t *again = TestsLevel(1);
+	REQUIRE(TestsReadLevel(text.to_cstr(), again));
+	CHECK(SerializerMembersEqual(MetaType_lighting_t, &level->lighting, &again->lighting));
+}
+
+TEST_CASE("a light component goes to the file and back")
+{
+	level_desc_t *level = TestsLevel(0);
+	REQUIRE(TestsReadLevel("actor { component Light { light { color { g 0.5 } radius 8 offset { y 2 } } } }", level));
+	REQUIRE_EQ(level->actors[0].component_count, 1u);
+	light_t *light = &((light_component_t*)level->actors[0].components[0].data)->light;
+	CHECK_EQ(light->color.r, 1.0f); // what is missing keeps its default
+	CHECK_EQ(light->color.g, 0.5f);
+	CHECK_EQ(light->intensity, LIGHT_DEFAULT_INTENSITY);
+	CHECK_EQ(light->radius, 8.0f);
+
+	string_t text = TestsWriteLevel(level);
+	level_desc_t *again = TestsLevel(1);
+	REQUIRE(TestsReadLevel(text.to_cstr(), again));
+	CHECK(SerializerMembersEqual(MetaType_light_component_t, level->actors[0].components[0].data,
+	                             again->actors[0].components[0].data));
+}
 
 TEST_CASE_FIXTURE(tests_live_level_fixture_t, "live level: load, move, save, load again: the change is there")
 {
@@ -556,7 +595,8 @@ TEST_CASE("an actor's type goes through the file, the live actor and back; witho
 	static actor_manager_t manager;
 	ActorManagerInit(&manager);
 	camera_t camera = {};
-	REQUIRE(LevelInstantiate(level, &manager, &camera));
+	lighting_t lighting = {};
+	REQUIRE(LevelInstantiate(level, &manager, &camera, &lighting));
 	actor_t *first = ActorManagerLiveActor(&manager, 0);
 	CHECK(first->type == type);
 	CHECK_EQ(first->id, 0u); // ids go from 0 up, whatever MAX_ACTORS is

@@ -16,6 +16,15 @@ struct sprite_proxy_t
 	b32 b_in_use;     // false: a free slot (its sprite was destroyed), skipped and taken by the next sprite
 };
 
+/* The renderer's copy of the light of a light_component_t (light.h), and where it is in the world. */
+struct light_proxy_t
+{
+	light_t light;
+	vec3_t position;
+	u32 entity_id;    // who this light belongs to (ActorEntityId)
+	b32 b_in_use;     // false: a free slot, as in sprite_proxy_t
+};
+
 struct scene_t
 {
 	// Proxies live in fixed slots: current_* is how many slots were ever used (the loops stop there), a destroyed one
@@ -28,4 +37,8 @@ struct scene_t
 	sprite_proxy_t *sprite_proxies; // drawn in this order, after the meshes
 	u32 current_sprite_proxies;
 	u32 max_sprite_proxies;
+
+	light_proxy_t *light_proxies; // MAX_LIGHTS at most: each pixel adds up all of them
+	u32 current_light_proxies;
+	u32 max_light_proxies;
 };

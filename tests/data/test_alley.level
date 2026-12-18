@@ -16,6 +16,7 @@ actor
 	{
 		file_name "../data/meshes/cube_simple_uv.asset"
 		texture_name "../data/textures/floor_tiles.asset"
+		emissive 0
 	}
 }
 actor
@@ -30,6 +31,7 @@ actor
 	{
 		file_name "../data/meshes/cube_simple_uv.asset"
 		texture_name "../data/textures/wall_bricks.asset"
+		emissive 0
 	}
 }
 actor
@@ -44,6 +46,7 @@ actor
 	{
 		file_name "../data/meshes/cube_simple_uv.asset"
 		texture_name "../data/textures/wall_bricks.asset"
+		emissive 0
 	}
 }
 actor
@@ -58,6 +61,7 @@ actor
 	{
 		file_name "../data/meshes/cube_simple_uv.asset"
 		texture_name "../data/textures/crate.asset"
+		emissive 0
 	}
 }
 actor
@@ -72,6 +76,7 @@ actor
 	{
 		file_name "../data/meshes/cube_simple_uv.asset"
 		texture_name "../data/textures/crate.asset"
+		emissive 0
 	}
 }
 actor
@@ -86,6 +91,7 @@ actor
 	{
 		file_name "../data/meshes/cube_simple_uv.asset"
 		texture_name "../data/textures/crate.asset"
+		emissive 0
 	}
 }
 actor
@@ -100,6 +106,7 @@ actor
 	{
 		file_name "../data/meshes/cube_simple_uv.asset"
 		texture_name "../data/textures/crate.asset"
+		emissive 0
 	}
 }
 actor
@@ -114,5 +121,6 @@ actor
 	{
 		file_name "../data/meshes/cube_simple_uv.asset"
 		texture_name "../data/textures/crate.asset"
+		emissive 0
 	}
 }

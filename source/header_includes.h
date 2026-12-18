@@ -17,6 +17,7 @@
 #include "asset_file.h"
 #include "input.h" // input_t: before engine.h, game_api.h passes it to GameUpdate
 
+#include "light.h"  // lighting_t goes in the frame and in the level, light_t in the renderer's scene
 #include "engine.h"
 #include "ui.h"
 #include "ui_widgets.h"

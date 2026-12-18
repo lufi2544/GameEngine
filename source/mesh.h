@@ -49,6 +49,11 @@ struct mesh_component_t
 	
 	MY_PROPERTY()
 	string_t *texture_name;
+
+	// The light it gives off by itself, times its texture: 0 = a normal surface, 1 = its colours even in the dark, more =
+	// brighter than white, and it glows (a neon). Only where the texture's alpha says so: its frame does not shine.
+	MY_PROPERTY()
+	f32 emissive;
 };
 
 
@@ -66,6 +71,7 @@ MeshComponent()
 	
 	result.file_name = 0;
 	result.texture_name = 0;
+	result.emissive = 0.0f;
 	
 	return result;
 }

@@ -154,9 +154,10 @@ TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "destroying an actor keeps the 
 
 	// What is saved: the two that are alive, in order.
 	camera_t camera = {};
+	lighting_t lighting = LightingDefault();
 	CameraIsometricInit(&camera, { 0.0f, 0.0f, 0.0f });
 	static level_desc_t captured;
-	REQUIRE(LevelCapture(&manager, &camera, &captured));
+	REQUIRE(LevelCapture(&manager, &camera, &lighting, &captured));
 	REQUIRE_EQ(captured.actor_count, 2u);
 	CHECK_EQ(captured.actors[0].transform.position.x, 1.0f);
 	CHECK_EQ(captured.actors[1].transform.position.x, 3.0f);
@@ -668,9 +669,10 @@ TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "duplicating copies what is sav
 
 	// The level snapshot neither: a capture never carries the live proxies.
 	camera_t camera = {};
+	lighting_t lighting = LightingDefault();
 	CameraIsometricInit(&camera, { 0.0f, 0.0f, 0.0f });
 	static level_desc_t captured;
-	REQUIRE(LevelCapture(&manager, &camera, &captured));
+	REQUIRE(LevelCapture(&manager, &camera, &lighting, &captured));
 	CHECK(((sprite_component_t*)captured.actors[0].components[0].data)->proxy == nullptr);
 	CHECK_EQ(((sprite_component_t*)captured.actors[0].components[0].data)->height, 2.25f);
 

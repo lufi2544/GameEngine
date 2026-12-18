@@ -1,0 +1,26 @@
+version 1
+asset Actor
+{
+	transform
+	{
+		position { x 0 y 0 z 0 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/city/terminal.asset"
+		texture_name "../data/textures/city/terminal.asset"
+		emissive 1.6
+	}
+	component Light
+	{
+		light
+		{
+			color { r 0.235 g 0.882 b 1 }
+			intensity 1.3
+			radius 3
+			offset { x 0.9 y 0.9 z 0 }
+		}
+	}
+}

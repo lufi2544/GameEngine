@@ -43,6 +43,7 @@ struct tests_editor_fixture_t
 {
 	arena_t actors_sandbox_before; // ActorManagerInit takes memory from the actors sandbox: given back at the end
 	actor_manager_t actors;
+	lighting_t lighting;
 	camera_t camera;
 	editor_t editor;
 	editor_frame_t frame;
@@ -73,6 +74,7 @@ struct tests_editor_fixture_t
 		second = TestsEditorActor(3.0f, 0.0f, 1.0f);
 		third = TestsEditorActor(-2.0f, 1.0f, 4.0f);
 
+		lighting = LightingDefault();
 		CameraIsometricInit(&camera, { 0.0f, 0.0f, 0.0f });
 		static level_desc_t snapshot; // big: not on the stack
 		static editor_command_t history[EDITOR_UNDO_MAX];
@@ -166,6 +168,7 @@ struct tests_editor_fixture_t
 		frame = {};
 		frame.actors = &actors;
 		frame.camera = &camera;
+		frame.lighting = &lighting;
 		frame.window_width = TESTS_EDITOR_WIDTH;
 		frame.window_height = TESTS_EDITOR_HEIGHT;
 		frame.frame_number = ++frame_number;
@@ -907,6 +910,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "minimized window (0 x 0): no picking,
 	DebugDrawClear(&debug_draw);
 	frame.actors = &actors;
 	frame.camera = &camera;
+	frame.lighting = &lighting;
 	frame.window_width = 0;
 	frame.window_height = 0;
 	frame.frame_number = ++frame_number;
@@ -947,7 +951,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "the inspector edits reflected transfo
 	CHECK(first->transform.position.x > 0.9f);
 	CHECK(frame.b_ui_wants_mouse);
 	static level_desc_t captured;
-	CHECK(LevelCapture(&actors, &camera, &captured));
+	CHECK(LevelCapture(&actors, &camera, &lighting, &captured));
 	CHECK(captured.actors[0].transform.position.x > 0.9f);
 	CHECK_EQ(editor.history.count, 0u); // still dragging: the command is not finished
 
@@ -1160,7 +1164,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "a sprite's height is edited in the in
 
 	// Saved as edited.
 	static level_desc_t captured;
-	REQUIRE(LevelCapture(&actors, &camera, &captured));
+	REQUIRE(LevelCapture(&actors, &camera, &lighting, &captured));
 	REQUIRE_EQ(captured.actor_count, 4u);
 	REQUIRE_EQ(captured.actors[3].component_count, 1u);
 	sprite_component_t *saved = (sprite_component_t*)captured.actors[3].components[0].data;
@@ -2119,7 +2123,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "an actor's name is typed in the inspe
 	CHECK(TestsText(row->text, row->text_length) == "crate_01");
 
 	static level_desc_t captured;
-	REQUIRE(LevelCapture(&actors, &camera, &captured));
+	REQUIRE(LevelCapture(&actors, &camera, &lighting, &captured));
 	CHECK(captured.actors[0].name == first->name);
 
 	// A duplicate keeps the label; an empty name removes it.
@@ -2205,7 +2209,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "New makes an empty actor where the ca
 
 	// It is saved as it is.
 	static level_desc_t captured;
-	REQUIRE(LevelCapture(&actors, &camera, &captured));
+	REQUIRE(LevelCapture(&actors, &camera, &lighting, &captured));
 	REQUIRE_EQ(captured.actors[3].component_count, 1u);
 
 	// x removes it.
@@ -2236,7 +2240,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Add component stops at what a level f
 	u64 actor_key = UIKeyFromString(inspector_key, (char*)actor_key_text.to_cstr());
 	CHECK(TestsEditorFindUIKey(&editor.ui, UIKeyFromString(actor_key, "add_component")) == nullptr);
 	static level_desc_t captured;
-	CHECK(LevelCapture(&actors, &camera, &captured));
+	CHECK(LevelCapture(&actors, &camera, &lighting, &captured));
 }
 
 /////////////
@@ -2834,6 +2838,89 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Stop: actors and camera back to how t
 	CHECK(editor.selected == first);
 	CHECK_EQ(frame.selected_entity_id, ActorEntityId(first));
 	CHECK(frame.debug_draw->vertex_count > 0);
+}
+
+/** The Inspector's field of the level's ambient light (nothing selected). */
+static ui_box_t*
+TestsEditorAmbientField(ui_state_t *ui, char *channel)
+{
+	u64 key = UIKeyFromString(TestsEditorPanelKey("Inspector"), "level_lighting");
+	return TestsEditorFindUIKey(ui, UIKeyFromString(UIKeyFromString(key, "ambient"), channel));
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "the level's ambient light: edited with nothing selected, undone, saved in the level")
+{
+	tests_editor_ui_t ui(&editor);
+	editor_ui = &ui;
+	Step();
+	Step();
+	TypeInto(TestsEditorAmbientField(&editor.ui, "r"), "0.25");
+	CHECK_EQ(lighting.ambient.r, 0.25f);
+	CHECK(editor.b_dirty);
+	CHECK_EQ(editor.history.count, 1u);
+	TypeInto(TestsEditorAmbientField(&editor.ui, "b"), "9");
+	CHECK_EQ(lighting.ambient.b, 1.0f);      // 1 at most
+	CHECK_EQ(editor.history.count, 1u);      // so nothing changed
+
+	static level_desc_t captured;
+	REQUIRE(LevelCapture(&actors, &camera, &lighting, &captured));
+	CHECK_EQ(captured.lighting.ambient.r, 0.25f);
+
+	// With an actor selected it is still the level's.
+	EditorSelect(&editor, first);
+	PressCtrlKey(InputKey_Z);
+	CHECK_EQ(lighting.ambient.r, 1.0f);
+	CHECK(editor.selected == first);
+	CHECK_FALSE(editor.b_dirty);
+	PressCtrlKey(InputKey_Y);
+	CHECK_EQ(lighting.ambient.r, 0.25f);
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "Stop puts the level's ambient light back")
+{
+	lighting.ambient = { 0.1f, 0.2f, 0.3f };
+	PressKey(InputKey_P);
+	REQUIRE(editor.b_playing);
+	lighting.ambient = { 1.0f, 0.0f, 0.0f };
+	PressKey(InputKey_P);
+	CHECK_EQ(lighting.ambient.r, 0.1f);
+	CHECK_EQ(lighting.ambient.g, 0.2f);
+	CHECK_EQ(lighting.ambient.b, 0.3f);
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "a light has a mark that selects its actor, and the selected one shows its reach; not in Play")
+{
+	light_component_t light = LightComponent();
+	ActorAttachComponent(second, &light, sizeof(light), ComponentType_Light, TestsEditorNoAttach);
+	Step();
+	u32 marker_vertices = frame.debug_draw->vertex_count;
+	REQUIRE_GT(marker_vertices, 0u); // nothing is selected: no gizmo, only the mark
+	for(u32 idx = 0;
+		idx < marker_vertices;
+		++idx)
+	{
+		CHECK_EQ(frame.debug_draw->vertices[idx].pick_id, ActorEntityId(second));
+	}
+
+	// Another one selected: the mark and the gizmo. The light's actor: its reach too.
+	EditorSelect(&editor, first);
+	Step();
+	u32 with_gizmo = frame.debug_draw->vertex_count;
+	EditorSelect(&editor, second);
+	Step();
+	CHECK_GT(frame.debug_draw->vertex_count, with_gizmo);
+	CHECK_FALSE(frame.debug_draw->b_full);
+
+	// The first isolated: the other's mark is not there.
+	EditorSelect(&editor, first);
+	PressKey(InputKey_I);
+	Step();
+	CHECK_EQ(frame.debug_draw->vertex_count, with_gizmo - marker_vertices);
+	PressKey(InputKey_I);
+
+	PressKey(InputKey_P);
+	Step();
+	CHECK_EQ(frame.debug_draw->vertex_count, 0u);
 }
 
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "new game code while playing is a Stop; while editing it changes nothing")

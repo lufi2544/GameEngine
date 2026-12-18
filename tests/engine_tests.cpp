@@ -72,6 +72,7 @@ TestsInitPlatform()
 #include "test_assets.cpp"
 #include "test_mailbox.cpp"
 #include "test_actors.cpp"
+#include "test_light.cpp"
 #include "test_image_writer.cpp"
 #include "test_image_reader.cpp"
 #include "test_camera.cpp"

@@ -1,0 +1,26 @@
+version 1
+asset Actor
+{
+	transform
+	{
+		position { x 0 y 0 z 0 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/city/sign_mirai.asset"
+		texture_name "../data/textures/city/sign_mirai.asset"
+		emissive 2.2
+	}
+	component Light
+	{
+		light
+		{
+			color { r 0.235 g 0.882 b 1 }
+			intensity 2.4
+			radius 7
+			offset { x 1.1 y -0.5 z 0 }
+		}
+	}
+}

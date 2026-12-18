@@ -53,6 +53,25 @@ struct renderer_pick_slot_t
 	b32 b_pending;             // copied, not read yet
 };
 
+struct renderer_bloom_level_t
+{
+	ID3D11Texture2D          *texture;
+	ID3D11RenderTargetView   *rtv;
+	ID3D11ShaderResourceView *srv;
+	u32 width;
+	u32 height;
+};
+
+#define RENDERER_BLOOM_LEVELS   6    // the smallest is 1/64 of the window: how far the glow goes
+#define RENDERER_BLOOM_STRENGTH 0.35f
+
+enum enum_bloom_mode // BLOOM_* in bloom_ps.hlsl
+{
+	BloomMode_Bright,
+	BloomMode_Down,
+	BloomMode_Up,
+};
+
 struct renderer_t
 {
 	arena_t *memory;	
@@ -72,7 +91,7 @@ struct renderer_t
 	ID3D11BlendState*   bs_alpha;
 	
 	/* The 3D scene is not drawn straight into the window: it goes into our own image (same size as the window),
-	 * which is then copied to the back buffer. That copy is where post processing (bloom, tonemapping) will go.
+	 * which is finished (glow, UI) and then copied to the back buffer.
 	 *
 	 * MSAA (anti aliasing): the scene image stores 4 samples per pixel, so the edges of the geometry get
 	 * smoothed instead of showing stair steps. A multisampled image cannot be read like a normal texture,
@@ -82,9 +101,22 @@ struct renderer_t
 	ID3D11RenderTargetView   *scene_msaa_rtv;
 	ID3D11Texture2D          *depth_buffer;      // multisampled too, it has to match the scene image
 	ID3D11DepthStencilView   *depth_view;
-	ID3D11Texture2D          *scene_resolved;    // 1 sample per pixel, read by the blit and the screenshot
+	ID3D11Texture2D          *scene_hdr;         // 1 sample per pixel: the resolve writes it, bloom and compose read it
+	ID3D11ShaderResourceView *scene_hdr_srv;
+	ID3D11Texture2D          *scene_resolved;    // the finished image, 0..1: compose and the UI write it, the blit and the
+	                                             // screenshot read it
 	ID3D11ShaderResourceView *scene_resolved_srv;
 	ID3D11RenderTargetView   *scene_resolved_rtv; // the UI is drawn here, after the resolve (no MSAA: sharp text)
+
+	/* Bloom (bloom_ps.hlsl): the glow of what is over white. Images of 1/2, 1/4, 1/8... of the window. */
+	renderer_bloom_level_t bloom[RENDERER_BLOOM_LEVELS];
+	ID3D11PixelShader  *bloom_ps;
+	ID3D11PixelShader  *compose_ps;
+	ID3D11Buffer       *cb_bloom;
+	ID3D11BlendState   *bs_add;
+	ID3D11SamplerState *sampler_linear_clamp;
+
+	ID3D11Buffer       *cb_lighting; // ambient and lights of the frame, for the meshes (triangle_ps.hlsl)
 	
 	ID3D11VertexShader *blit_vs;
 	ID3D11PixelShader  *blit_ps;
@@ -180,20 +212,47 @@ struct renderer_t
 // buffer model - view - projection
 struct constant_buffer_mvp
 {
-	float mvp[16];
+	float mvp[16]; // first: id_vs.hlsl only reads this one
+	float world[16];
 };
 
 struct constant_buffer_debug
 {
 	f32 debugColor[4];
 	int useDebugColor;
-	f32 padding[3]; // 16-byte alingment TODO:WHY
+	f32 emissive;   // scene_proxy_t::emissive
+	f32 padding[2]; // constant buffers are made of 16 byte registers
 };
 
 struct constant_buffer_sprite
 {
 	float view_projection[16];
 	float corners[enum_billboard_corner_num][4]; // xyz + padding, a float4 per corner in HLSL
+	float light[4]; // rgb, linear
+};
+
+struct constant_buffer_light // light_t in triangle_ps.hlsl
+{
+	float position[3];
+	float radius;
+	float color[3]; // linear, times the intensity
+	float padding;
+};
+
+struct constant_buffer_lighting
+{
+	float ambient[3];
+	u32 light_count;
+	float camera_forward[3];
+	float padding;
+	constant_buffer_light lights[MAX_LIGHTS];
+};
+
+struct constant_buffer_bloom
+{
+	float texel[2];
+	s32 mode; // enum_bloom_mode
+	float strength;
 };
 
 struct constant_buffer_debug_draw
@@ -242,7 +301,11 @@ struct renderer_init_params
 
 #define RENDERER_MSAA_SAMPLES 4
 
-// Every texture that follows the window size uses this colour format.
+// The scene while it is drawn: 16 bit floats, linear. A light or a neon can be brighter than white, and how much brighter is
+// what makes the glow: in the 0..1 of a normal image it would be lost.
+#define RENDERER_HDR_FORMAT DXGI_FORMAT_R16G16B16A16_FLOAT
+
+// The finished image and the window.
 // sRGB: writing linear colour stores it sRGB encoded (8 bits are spent where the eye notices), reading gives linear back.
 #define RENDERER_SCENE_FORMAT DXGI_FORMAT_R8G8B8A8_UNORM_SRGB
 
@@ -270,6 +333,16 @@ RendererReleaseSizeDependentResources(renderer_t *renderer)
 	RendererReleaseResource((IUnknown**)&renderer->scene_msaa);
 	RendererReleaseResource((IUnknown**)&renderer->depth_view);
 	RendererReleaseResource((IUnknown**)&renderer->depth_buffer);
+	RendererReleaseResource((IUnknown**)&renderer->scene_hdr_srv);
+	RendererReleaseResource((IUnknown**)&renderer->scene_hdr);
+	for(u32 idx = 0;
+		idx < RENDERER_BLOOM_LEVELS;
+		++idx)
+	{
+		RendererReleaseResource((IUnknown**)&renderer->bloom[idx].rtv);
+		RendererReleaseResource((IUnknown**)&renderer->bloom[idx].srv);
+		RendererReleaseResource((IUnknown**)&renderer->bloom[idx].texture);
+	}
 	RendererReleaseResource((IUnknown**)&renderer->scene_resolved_srv);
 	RendererReleaseResource((IUnknown**)&renderer->scene_resolved_rtv);
 	RendererReleaseResource((IUnknown**)&renderer->scene_resolved);
@@ -321,7 +394,7 @@ RendererCreateSizeDependentResources(renderer_t *renderer, u32 width, u32 height
 	desc.Height = height;
 	desc.MipLevels = 1;
 	desc.ArraySize = 1;
-	desc.Format = RENDERER_SCENE_FORMAT;
+	desc.Format = RENDERER_HDR_FORMAT;
 	desc.SampleDesc.Count = renderer->msaa_samples;
 	desc.BindFlags = D3D11_BIND_RENDER_TARGET;
 	if(FAILED(device->CreateTexture2D(&desc, 0, &renderer->scene_msaa)) ||
@@ -339,9 +412,36 @@ RendererCreateSizeDependentResources(renderer_t *renderer, u32 width, u32 height
 		return false;
 	}
 	
-	// 3. Resolved scene image: 1 sample per pixel, readable by shaders (blit), copyable to staging (screenshot) and
-	//    drawable (the UI goes on top of it after the resolve).
+	// 3. The scene resolved (1 sample per pixel), still HDR, and the images of its glow: each half the one before.
+	D3D11_TEXTURE2D_DESC hdr_desc = desc;
+	hdr_desc.SampleDesc.Count = 1;
+	hdr_desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
+	if(FAILED(device->CreateTexture2D(&hdr_desc, 0, &renderer->scene_hdr)) ||
+	   FAILED(device->CreateShaderResourceView(renderer->scene_hdr, 0, &renderer->scene_hdr_srv)))
+	{
+		return false;
+	}
+	for(u32 idx = 0;
+		idx < RENDERER_BLOOM_LEVELS;
+		++idx)
+	{
+		hdr_desc.Width = (hdr_desc.Width > 1) ? (hdr_desc.Width / 2) : 1;
+		hdr_desc.Height = (hdr_desc.Height > 1) ? (hdr_desc.Height / 2) : 1;
+		renderer_bloom_level_t *level = &renderer->bloom[idx];
+		level->width = hdr_desc.Width;
+		level->height = hdr_desc.Height;
+		if(FAILED(device->CreateTexture2D(&hdr_desc, 0, &level->texture)) ||
+		   FAILED(device->CreateRenderTargetView(level->texture, 0, &level->rtv)) ||
+		   FAILED(device->CreateShaderResourceView(level->texture, 0, &level->srv)))
+		{
+			return false;
+		}
+	}
+
+	//    The finished image: readable by shaders (blit), copyable to staging (screenshot) and drawable (compose, and the
+	//    UI on top).
 	D3D11_TEXTURE2D_DESC resolved_desc = desc;
+	resolved_desc.Format = RENDERER_SCENE_FORMAT;
 	resolved_desc.SampleDesc.Count = 1;
 	resolved_desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
 	if(FAILED(device->CreateTexture2D(&resolved_desc, 0, &renderer->scene_resolved)) ||
@@ -411,7 +511,7 @@ internal_f u32
 RendererChooseMSAASamples(ID3D11Device *device)
 {
 	UINT quality_levels = 0;
-	HRESULT hr = device->CheckMultisampleQualityLevels(RENDERER_SCENE_FORMAT, RENDERER_MSAA_SAMPLES, &quality_levels);
+	HRESULT hr = device->CheckMultisampleQualityLevels(RENDERER_HDR_FORMAT, RENDERER_MSAA_SAMPLES, &quality_levels);
 	if(SUCCEEDED(hr) && quality_levels > 0)
 	{
 		hr = device->CheckMultisampleQualityLevels(DXGI_FORMAT_D24_UNORM_S8_UINT, RENDERER_MSAA_SAMPLES, &quality_levels);
@@ -595,6 +695,61 @@ RendererCreateBlitResources(renderer_t *renderer)
 	samp.MaxLOD = D3D11_FLOAT32_MAX;
 
 	return SUCCEEDED(renderer->device->CreateSamplerState(&samp, &renderer->sampler_point_clamp));
+}
+
+/** Shaders, buffer and states of the glow and of the pass that makes the finished image. */
+internal_f bool
+RendererCreateBloomResources(renderer_t *renderer)
+{
+	ID3DBlob *bloom_blob = RendererCompileShader(L"../data/bloom_ps.hlsl", "ps_5_0");
+	ID3DBlob *compose_blob = RendererCompileShader(L"../data/compose_ps.hlsl", "ps_5_0");
+	bool b_ok = bloom_blob && compose_blob;
+	if(b_ok)
+	{
+		b_ok = SUCCEEDED(renderer->device->CreatePixelShader(bloom_blob->GetBufferPointer(), bloom_blob->GetBufferSize(), 0, &renderer->bloom_ps)) &&
+			SUCCEEDED(renderer->device->CreatePixelShader(compose_blob->GetBufferPointer(), compose_blob->GetBufferSize(), 0, &renderer->compose_ps));
+	}
+	if(bloom_blob)
+	{
+		bloom_blob->Release();
+	}
+	if(compose_blob)
+	{
+		compose_blob->Release();
+	}
+	if(!b_ok)
+	{
+		return false;
+	}
+
+	D3D11_BUFFER_DESC cb = {};
+	cb.Usage          = D3D11_USAGE_DYNAMIC;
+	cb.ByteWidth      = sizeof(constant_buffer_bloom);
+	cb.BindFlags      = D3D11_BIND_CONSTANT_BUFFER;
+	cb.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+
+	// What is drawn is added to what is there.
+	D3D11_BLEND_DESC blend = {};
+	blend.RenderTarget[0].BlendEnable           = TRUE;
+	blend.RenderTarget[0].SrcBlend              = D3D11_BLEND_ONE;
+	blend.RenderTarget[0].DestBlend             = D3D11_BLEND_ONE;
+	blend.RenderTarget[0].BlendOp               = D3D11_BLEND_OP_ADD;
+	blend.RenderTarget[0].SrcBlendAlpha         = D3D11_BLEND_ONE;
+	blend.RenderTarget[0].DestBlendAlpha        = D3D11_BLEND_ZERO;
+	blend.RenderTarget[0].BlendOpAlpha          = D3D11_BLEND_OP_ADD;
+	blend.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
+
+	D3D11_SAMPLER_DESC samp = {};
+	samp.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+	samp.AddressU = D3D11_TEXTURE_ADDRESS_CLAMP;
+	samp.AddressV = D3D11_TEXTURE_ADDRESS_CLAMP;
+	samp.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+	samp.ComparisonFunc = D3D11_COMPARISON_NEVER;
+	samp.MaxLOD = D3D11_FLOAT32_MAX;
+
+	return SUCCEEDED(renderer->device->CreateBuffer(&cb, 0, &renderer->cb_bloom)) &&
+		SUCCEEDED(renderer->device->CreateBlendState(&blend, &renderer->bs_add)) &&
+		SUCCEEDED(renderer->device->CreateSamplerState(&samp, &renderer->sampler_linear_clamp));
 }
 
 #define SPRITE_DEPTH_BIAS 0.05f // world units towards the camera, so the feet win against the floor
@@ -1088,6 +1243,12 @@ bool RenderInitWindows(renderer_t *_renderer, renderer_init_params _params)
 		LOG(LogRenderer, Error, "RenderInitWindows: could not create the blit resources");
 		return false;
 	}
+
+	if(!RendererCreateBloomResources(_renderer))
+	{
+		LOG(LogRenderer, Error, "RenderInitWindows: could not create the bloom resources");
+		return false;
+	}
 	
 	// Model-View-Projection
 	D3D11_BUFFER_DESC constant_buffer_desc = {};
@@ -1107,15 +1268,18 @@ bool RenderInitWindows(renderer_t *_renderer, renderer_init_params _params)
 	debug_desc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
     
 	_renderer->device->CreateBuffer(&debug_desc, 0, &_renderer->cb_debug);
+
+	debug_desc.ByteWidth = sizeof(constant_buffer_lighting);
+	_renderer->device->CreateBuffer(&debug_desc, 0, &_renderer->cb_lighting);
 	
 	
 	
-	ID3DBlob *vs_blob = 0;
-	ID3DBlob *ps_blob = 0;
-	
-	D3DCompileFromFile(L"../data/triangle_vs.hlsl", 0, 0, "main", "vs_5_0", 0, 0, &vs_blob, 0);
-	D3DCompileFromFile(L"../data/triangle_ps.hlsl", 0, 0, "main", "ps_5_0", 0, 0, &ps_blob, 0);
-    
+	ID3DBlob *vs_blob = RendererCompileShader(L"../data/triangle_vs.hlsl", "vs_5_0");
+	ID3DBlob *ps_blob = RendererCompileShader(L"../data/triangle_ps.hlsl", "ps_5_0");
+	if(!vs_blob || !ps_blob)
+	{
+		return false; // it says why; without them there is no world to draw
+	}
 	
 	_renderer->device->CreateVertexShader(vs_blob->GetBufferPointer(), vs_blob->GetBufferSize(), 0, &_renderer->vertex_shader);	
 	_renderer->device->CreatePixelShader(ps_blob->GetBufferPointer(), ps_blob->GetBufferSize(), 0, &_renderer->pixel_shader);
@@ -1648,7 +1812,7 @@ RendererCreateTexture(u32 texture, string_t *file)
 }
 
 internal_f void
-SetDebugColor(renderer_t* renderer, f32 r, f32 g, f32 b, f32 a, int use)
+SetDebugColor(renderer_t* renderer, f32 r, f32 g, f32 b, f32 a, int use, f32 emissive)
 {
     D3D11_MAPPED_SUBRESOURCE mapped = {};
     renderer->context->Map(renderer->cb_debug, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped);
@@ -1659,6 +1823,7 @@ SetDebugColor(renderer_t* renderer, f32 r, f32 g, f32 b, f32 a, int use)
     cb->debugColor[2] = b;
     cb->debugColor[3] = a;
     cb->useDebugColor = use;
+    cb->emissive = emissive;
 	
     renderer->context->Unmap(renderer->cb_debug, 0);
 }
@@ -1694,6 +1859,7 @@ RenderGPUMesh(renderer_t *renderer, gpu_mesh_t* mesh, gpu_texture_t *texture, tr
 	
     constant_buffer_mvp* cb = (constant_buffer_mvp*)mapped.pData;
     bytes_copy(cb->mvp, mvp.d, sizeof(mvp.d));
+    bytes_copy(cb->world, world_matrix.d, sizeof(world_matrix.d));
 	
     renderer->context->Unmap(renderer->cb_mvp, 0);
 	
@@ -1743,8 +1909,7 @@ BeginFrame(renderer_t *_renderer)
 
 
 
-/** Copies the resolved scene image to the back buffer. Same size, so it is a 1:1 copy for now; this pass is
- * where post processing (bloom, tonemapping, colour grading) will be added. */
+/** Copies the finished image to the back buffer. Same size: a 1:1 copy. */
 internal_f void
 BlitSceneToBackBuffer(renderer_t *renderer)
 {
@@ -1876,12 +2041,98 @@ RenderUI(renderer_t *renderer, ui_draw_list_t *list)
 	context->RSSetState(0);
 }
 
+/** Render thread: a fullscreen triangle into `target` (width x height) with a shader of the glow (bloom_ps.hlsl,
+ * compose_ps.hlsl), reading `source` (its size in source_width x source_height) and, if there is one, `bloom`. */
+internal_f void
+RenderBloomPass(renderer_t *renderer, ID3D11PixelShader *shader, u32 mode, ID3D11RenderTargetView *target, u32 width,
+                u32 height, ID3D11ShaderResourceView *source, u32 source_width, u32 source_height,
+                ID3D11ShaderResourceView *bloom)
+{
+	ID3D11DeviceContext *context = renderer->context;
+	D3D11_MAPPED_SUBRESOURCE mapped = {};
+	if(SUCCEEDED(context->Map(renderer->cb_bloom, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)))
+	{
+		constant_buffer_bloom *cb = (constant_buffer_bloom*)mapped.pData;
+		cb->texel[0] = 1.0f / (f32)source_width;
+		cb->texel[1] = 1.0f / (f32)source_height;
+		cb->mode = (s32)mode;
+		cb->strength = RENDERER_BLOOM_STRENGTH;
+		context->Unmap(renderer->cb_bloom, 0);
+	}
+
+	// What was read by the pass before is written by this one: an image cannot be both at once.
+	ID3D11ShaderResourceView *null_srvs[2] = {};
+	context->PSSetShaderResources(0, 2, null_srvs);
+	context->OMSetRenderTargets(1, &target, 0);
+
+	D3D11_VIEWPORT viewport = {};
+	viewport.Width = (FLOAT)width;
+	viewport.Height = (FLOAT)height;
+	viewport.MaxDepth = 1.0f;
+	context->RSSetViewports(1, &viewport);
+
+	ID3D11ShaderResourceView *srvs[2] = { source, bloom };
+	context->PSSetShader(shader, 0, 0);
+	context->PSSetShaderResources(0, 2, srvs);
+	context->PSSetConstantBuffers(0, 1, &renderer->cb_bloom);
+	context->Draw(3, 0);
+}
+
+/** Render thread: the HDR scene and its glow -> the finished image (scene_resolved). */
+internal_f void
+RenderBloomAndCompose(renderer_t *renderer)
+{
+	ID3D11DeviceContext *context = renderer->context;
+	float blend_factor[4] = {};
+	context->OMSetBlendState(0, blend_factor, 0xFFFFFFFF);
+	context->OMSetDepthStencilState(renderer->ds_no_depth, 0);
+	context->RSSetState(renderer->rs_solid);
+	context->IASetInputLayout(0);
+	context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+	context->VSSetShader(renderer->blit_vs, 0, 0);
+	context->PSSetSamplers(0, 1, &renderer->sampler_linear_clamp);
+
+	// Down: each level from the one before, the first from the scene.
+	renderer_bloom_level_t *levels = renderer->bloom;
+	RenderBloomPass(renderer, renderer->bloom_ps, BloomMode_Bright, levels[0].rtv, levels[0].width, levels[0].height,
+	                renderer->scene_hdr_srv, renderer->backbuffer_width, renderer->backbuffer_height, 0);
+	for(u32 idx = 1;
+		idx < RENDERER_BLOOM_LEVELS;
+		++idx)
+	{
+		RenderBloomPass(renderer, renderer->bloom_ps, BloomMode_Down, levels[idx].rtv, levels[idx].width, levels[idx].height,
+		                levels[idx - 1].srv, levels[idx - 1].width, levels[idx - 1].height, 0);
+	}
+
+	// Up: each level added to the bigger one.
+	context->OMSetBlendState(renderer->bs_add, blend_factor, 0xFFFFFFFF);
+	for(u32 idx = RENDERER_BLOOM_LEVELS - 1;
+		idx > 0;
+		--idx)
+	{
+		RenderBloomPass(renderer, renderer->bloom_ps, BloomMode_Up, levels[idx - 1].rtv, levels[idx - 1].width,
+		                levels[idx - 1].height, levels[idx].srv, levels[idx].width, levels[idx].height, 0);
+	}
+	context->OMSetBlendState(0, blend_factor, 0xFFFFFFFF);
+
+	RenderBloomPass(renderer, renderer->compose_ps, 0, renderer->scene_resolved_rtv, renderer->backbuffer_width,
+	                renderer->backbuffer_height, renderer->scene_hdr_srv, renderer->backbuffer_width,
+	                renderer->backbuffer_height, levels[0].srv);
+
+	ID3D11ShaderResourceView *null_srvs[2] = {};
+	context->PSSetShaderResources(0, 2, null_srvs);
+	ID3D11RenderTargetView *null_rtv = 0;
+	context->OMSetRenderTargets(1, &null_rtv, 0);
+	context->OMSetDepthStencilState(0, 0);
+}
+
 internal_f void
 EndFrame(renderer_t *_renderer, frame_data_t *frame)
 {
-	/* Resolve: average the 4 MSAA samples of every pixel into the normal (1 sample) scene image,
-	 * the only one the blit and the screenshot can read. */
-	_renderer->context->ResolveSubresource(_renderer->scene_resolved, 0, _renderer->scene_msaa, 0, RENDERER_SCENE_FORMAT);
+	/* Resolve: average the 4 MSAA samples of every pixel into the 1 sample HDR image, the only one shaders can read.
+	 * Then its glow, and all of it into the finished image (0..1). */
+	_renderer->context->ResolveSubresource(_renderer->scene_hdr, 0, _renderer->scene_msaa, 0, RENDERER_HDR_FORMAT);
+	RenderBloomAndCompose(_renderer);
 
 	// UI after the resolve, straight on the 1-sample image: no MSAA averaging on text, and the screenshot has it.
 	RenderUI(_renderer, &frame->ui_draw);
@@ -1951,6 +2202,77 @@ RendererSetDrawEntityId(renderer_t *renderer, u32 entity_id)
 	renderer->context->PSSetConstantBuffers(2, 1, &renderer->cb_id);
 }
 
+/** Render thread: the light of this frame, for the meshes (register b3). The isolated view (editor) is at full light:
+ * it is for looking at the thing, and the lights are not there. */
+internal_f void
+RendererSetLighting(renderer_t *renderer, frame_data_t *frame)
+{
+	D3D11_MAPPED_SUBRESOURCE mapped = {};
+	if(FAILED(renderer->context->Map(renderer->cb_lighting, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)))
+	{
+		return;
+	}
+	constant_buffer_lighting *cb = (constant_buffer_lighting*)mapped.pData;
+	b32 b_isolated = (frame->isolated_entity_id != ENTITY_ID_NONE);
+	lighting_t lighting = b_isolated ? LightingDefault() : frame->lighting;
+	vec3_t ambient = LightColorLinear(lighting.ambient);
+	cb->ambient[0] = ambient.x;
+	cb->ambient[1] = ambient.y;
+	cb->ambient[2] = ambient.z;
+	vec3_t forward = CameraViewDirection(&frame->camera);
+	cb->camera_forward[0] = forward.x;
+	cb->camera_forward[1] = forward.y;
+	cb->camera_forward[2] = forward.z;
+
+	u32 count = 0;
+	for(u32 idx = 0;
+		!b_isolated && (idx < g_scene->current_light_proxies);
+		++idx)
+	{
+		light_proxy_t *proxy = &g_scene->light_proxies[idx];
+		if(!proxy->b_in_use)
+		{
+			continue;
+		}
+		constant_buffer_light *light = &cb->lights[count++];
+		vec3_t color = LightColorLinear(proxy->light.color);
+		light->position[0] = proxy->position.x;
+		light->position[1] = proxy->position.y;
+		light->position[2] = proxy->position.z;
+		light->radius = proxy->light.radius;
+		light->color[0] = color.x * proxy->light.intensity;
+		light->color[1] = color.y * proxy->light.intensity;
+		light->color[2] = color.z * proxy->light.intensity;
+	}
+	cb->light_count = count;
+	renderer->context->Unmap(renderer->cb_lighting, 0);
+	renderer->context->PSSetConstantBuffers(3, 1, &renderer->cb_lighting);
+}
+
+/** All the light a sprite gets (linear): one value, taken at the middle of its height. */
+internal_f vec3_t
+RendererSpriteLight(frame_data_t *frame, sprite_proxy_t *sprite)
+{
+	if(frame->isolated_entity_id != ENTITY_ID_NONE)
+	{
+		return { 1.0f, 1.0f, 1.0f };
+	}
+	vec3_t middle = sprite->feet;
+	middle.y += sprite->height * 0.5f;
+	vec3_t result = LightColorLinear(frame->lighting.ambient);
+	for(u32 idx = 0;
+		idx < g_scene->current_light_proxies;
+		++idx)
+	{
+		light_proxy_t *proxy = &g_scene->light_proxies[idx];
+		if(proxy->b_in_use)
+		{
+			Vec3Add(result, LightOnSprite(&proxy->light, proxy->position, middle), &result);
+		}
+	}
+	return result;
+}
+
 /** Draws the scene seen from camera (the copy of this frame, never the live engine camera).
  * b_ids: ID buffer pass, the caller has set the id shaders: every mesh writes its entity id instead of its colour,
  * and the wireframe overlay (a look, not a shape) is skipped. Same geometry and matrices in both passes.
@@ -1995,7 +2317,7 @@ RenderMeshes(renderer_t *renderer, camera_t *camera, b32 b_ids, u32 only_entity_
 		// SOLID PASS
 		renderer->context->RSSetState(renderer->rs_solid);
 		renderer->context->OMSetDepthStencilState(nullptr, 0);
-		SetDebugColor(renderer, 0, 0, 0, 0, 0); // use vertex color
+		SetDebugColor(renderer, 0, 0, 0, 0, 0, proxy->emissive); // its texture, lit
 		RenderGPUMesh(renderer, mesh, texture, &transform, &projTview);
 
 		// WIREFRAME PASS
@@ -2003,7 +2325,7 @@ RenderMeshes(renderer_t *renderer, camera_t *camera, b32 b_ids, u32 only_entity_
 		{
 			renderer->context->RSSetState(renderer->rs_wireframe);
 			renderer->context->OMSetDepthStencilState(renderer->ds_wireframe_overlay, 0);
-			SetDebugColor(renderer, 0, 0, 0, 1, 1); // white
+			SetDebugColor(renderer, 0, 0, 0, 1, 1, 0); // white
 			RenderGPUMesh(renderer, mesh, texture, &transform, &projTview);
 		}
 
@@ -2017,8 +2339,9 @@ RenderMeshes(renderer_t *renderer, camera_t *camera, b32 b_ids, u32 only_entity_
  * b_ids: ID buffer pass, each sprite writes its entity id (same quad, same alpha cut).
  * only_entity_id: as in RenderMeshes. */
 internal_f void
-RenderSprites(renderer_t *renderer, camera_t *camera, b32 b_ids, u32 only_entity_id)
+RenderSprites(renderer_t *renderer, frame_data_t *frame, b32 b_ids, u32 only_entity_id)
 {
+	camera_t *camera = &frame->camera;
 	if(!renderer->sprite_vs || !renderer->sprite_ps || !renderer->cb_sprite || (g_scene->current_sprite_proxies == 0))
 	{
 		return;
@@ -2077,6 +2400,11 @@ RenderSprites(renderer_t *renderer, camera_t *camera, b32 b_ids, u32 only_entity
 			cb->corners[corner][2] = quad.corners[corner].z;
 			cb->corners[corner][3] = 1.0f;
 		}
+		vec3_t light = RendererSpriteLight(frame, sprite);
+		cb->light[0] = light.x;
+		cb->light[1] = light.y;
+		cb->light[2] = light.z;
+		cb->light[3] = 1.0f;
 		renderer->context->Unmap(renderer->cb_sprite, 0);
 
 		renderer->context->Draw(enum_billboard_corner_num, 0);
@@ -2230,7 +2558,7 @@ RenderIdScene(renderer_t *renderer, frame_data_t *frame)
 
 	if(renderer->sprite_id_ps)
 	{
-		RenderSprites(renderer, &frame->camera, true, frame->isolated_entity_id);
+		RenderSprites(renderer, frame, true, frame->isolated_entity_id);
 	}
 	context->OMSetDepthStencilState(0, 0);
 }
@@ -2252,7 +2580,7 @@ RenderSelectionDepth(renderer_t *renderer, frame_data_t *frame)
 
 	if(renderer->sprite_id_ps)
 	{
-		RenderSprites(renderer, &frame->camera, true, frame->selected_entity_id);
+		RenderSprites(renderer, frame, true, frame->selected_entity_id);
 	}
 	context->OMSetDepthStencilState(0, 0);
 }
@@ -2388,10 +2716,11 @@ RendererUpdate(engine_shared_data_t *engine_data)
 	frame_data_t *frame = &pipeline->buffers[pipeline->render_index];
 
 	BeginFrame(&g_renderer);
+	RendererSetLighting(&g_renderer, frame);
 
 	// The isolated view (editor): only that entity, and the grid to see it against.
 	RenderMeshes(&g_renderer, &frame->camera, false, frame->isolated_entity_id);
-	RenderSprites(&g_renderer, &frame->camera, false, frame->isolated_entity_id);
+	RenderSprites(&g_renderer, frame, false, frame->isolated_entity_id);
 	
 	// Debug overlay, drawn on top of everything (no depth test).
 	if(frame->b_debug_grid || (frame->isolated_entity_id != ENTITY_ID_NONE))

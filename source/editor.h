@@ -105,6 +105,8 @@ struct gizmo_axis_desc_t
 #define EDITOR_DEGREES_PER_PIXEL      0.5f  // dragging a rotation in the inspector
 #define EDITOR_DEGREES_PER_RADIAN     57.29577951f
 #define EDITOR_SCALE_MIN              0.01f // 0 cannot be inverted, negative turns the faces inside out (culling)
+#define EDITOR_LIGHT_MARKER_PIXELS    11.0f // centre to corner of the diamond that shows where a light is
+#define EDITOR_LIGHT_RING_PIXELS      1.5f  // thickness of the selected light's radius
 #define EDITOR_UI_PANEL_WIDTH         320.0f
 #define EDITOR_UI_LIST_MAX_SHARE 0.4f // the Actors panel: at most this much of the window's height (then it scrolls)
 #define EDITOR_UI_LIST_WIDTH          240.0f // the Actors panel, on the left
@@ -122,6 +124,7 @@ struct editor_frame_t
 	// In.
 	actor_manager_t *actors;
 	camera_t *camera;
+	lighting_t *lighting;  // the ambient light of the level, edited with nothing selected
 	u32 window_width;      // drawing area in pixels; 0 x 0 when minimized (the mouse is then ignored)
 	u32 window_height;
 	u32 frame_number;      // frame_data_t::frame_number of the frame being built
@@ -208,6 +211,7 @@ enum enum_editor_command
 	EditorCommand_ActorModify,  // an actor changed (gizmo, Inspector, name, assets, components): before and after
 	EditorCommand_ActorCreate,  // New, Duplicate, placing a type
 	EditorCommand_ActorDestroy, // Delete
+	EditorCommand_Lighting,     // the ambient light of the level
 
 	EditorCommand_Num
 };
@@ -237,6 +241,12 @@ struct editor_command_actor_t   // ActorCreate (actor = what was made) and Actor
 {
 	u32 live_index;
 	level_actor_desc_t actor;
+};
+
+struct editor_command_lighting_t
+{
+	lighting_t before;
+	lighting_t after;
 };
 
 #define EDITOR_COMMAND_PAYLOAD_MAX sizeof(editor_command_actor_modify_t) // the biggest payload
@@ -301,6 +311,9 @@ struct editor_t
 	b32 b_changed;             // the selected actor was edited and the command is not recorded yet (it is when
 	                           // nothing is in progress: no gizmo drag, no value being dragged)
 	actor_manager_t *actors;   // the frame's, for the commands
+	lighting_t *lighting;      // the frame's, for the commands
+	b32 b_lighting_changed;    // as b_changed, for the level's light: edited and not recorded yet
+	lighting_t lighting_before; // ... how it was before that edit
 
 	editor_history_t history;  // of what is being edited: the level, or the actor type
 	level_actor_desc_t selected_before; // the selected actor as it was after its last command (the next one's before)

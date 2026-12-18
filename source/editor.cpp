@@ -285,11 +285,23 @@ EditorActorDescEqual(level_actor_desc_t *a, level_actor_desc_t *b)
 	return true;
 }
 
-/** The edit of the selected actor in progress becomes an ActorModify command (before = how it was after its last
- * command). */
+/** The edit in progress becomes a command: the level's light, and the selected actor (ActorModify, before = how it was
+ * after its last command). */
 internal_f void
 EditorHistoryFlush(editor_t *editor)
 {
+	if(editor->b_lighting_changed)
+	{
+		editor->b_lighting_changed = false;
+		editor_command_lighting_t lighting = {};
+		lighting.before = editor->lighting_before;
+		lighting.after = *editor->lighting;
+		if(!SerializerMembersEqual(MetaType_lighting_t, &lighting.before, &lighting.after))
+		{
+			EditorHistoryPush(editor, EditorCommand_Lighting, &lighting, sizeof(lighting));
+		}
+	}
+
 	if(!editor->b_changed)
 	{
 		return;
@@ -387,6 +399,18 @@ EditorCommandActorUnmake(editor_t *editor, void *payload)
 	EditorDestroyActorAt(editor, command->live_index);
 }
 
+callback_f void
+EditorCommandLightingUndo(editor_t *editor, void *payload)
+{
+	*editor->lighting = ((editor_command_lighting_t*)payload)->before;
+}
+
+callback_f void
+EditorCommandLightingRedo(editor_t *editor, void *payload)
+{
+	*editor->lighting = ((editor_command_lighting_t*)payload)->after;
+}
+
 static const editor_command_desc_t k_editor_command_types[] =
 {
 	{ EditorCommand_ActorModify,  "Edit",   sizeof(editor_command_actor_modify_t),
@@ -395,6 +419,8 @@ static const editor_command_desc_t k_editor_command_types[] =
 	  EditorCommandActorUnmake,     EditorCommandActorMake       },
 	{ EditorCommand_ActorDestroy, "Delete", sizeof(editor_command_actor_t),
 	  EditorCommandActorMake,       EditorCommandActorUnmake     },
+	{ EditorCommand_Lighting,     "Ambient light", sizeof(editor_command_lighting_t),
+	  EditorCommandLightingUndo,    EditorCommandLightingRedo    },
 };
 static_assert((ArrayCount(k_editor_command_types)) == EditorCommand_Num, "One entry per editor command, in enum order");
 static_assert(sizeof(editor_command_actor_t) <= EDITOR_COMMAND_PAYLOAD_MAX, "Every payload fits in a command");
@@ -450,6 +476,11 @@ EditorCommandDescribe(editor_command_t *command, char *dest, u32 capacity)
 {
 	char *verb = k_editor_command_types[command->type].name;
 	string_t *name = 0;
+	if(command->type == EditorCommand_Lighting)
+	{
+		text_format(dest, capacity, "%s", verb); // it is not about an actor
+		return;
+	}
 	if(command->type == EditorCommand_ActorModify)
 	{
 		editor_command_actor_modify_t *modify = (editor_command_actor_modify_t*)command->payload;
@@ -656,6 +687,9 @@ EditorStateInit(editor_t *editor, level_desc_t *snapshot, editor_command_t *hist
 {
 	editor->b_changed = false;
 	editor->actors = 0;
+	editor->lighting = 0;
+	editor->b_lighting_changed = false;
+	editor->lighting_before = LightingDefault();
 	editor->history = {};
 	editor->history.entries = history;
 	editor->level_history = {};
@@ -736,7 +770,7 @@ EditorTogglePlay(editor_t *editor, editor_frame_t *frame)
 	{
 		EditorIsolate(editor, frame, false); // the game sees the whole level
 		EditorHistoryFlush(editor); // an edit in progress is recorded before the game runs
-		if(!LevelCapture(frame->actors, frame->camera, editor->snapshot))
+		if(!LevelCapture(frame->actors, frame->camera, frame->lighting, editor->snapshot))
 		{
 			LOG(LogEditor, Error, "Could not save the level for Play, still editing");
 			EditorNotify(editor, LogVerbosity_Error, "Cannot play: the level could not be kept to restore it (see the log)");
@@ -769,6 +803,7 @@ EditorTogglePlay(editor_t *editor, editor_frame_t *frame)
 		LevelActorApply(ActorManagerLiveActor(frame->actors, idx), &editor->snapshot->actors[idx]);
 	}
 	*frame->camera = editor->snapshot->camera;
+	*frame->lighting = editor->snapshot->lighting;
 	if(editor->selected)
 	{
 		LevelActorCapture(editor->selected, &editor->selected_before);
@@ -985,6 +1020,23 @@ EditorDrawAssetDropdown(ui_state_t *ui, char *member_name, u32 asset_type, edito
 	return b_changed;
 }
 
+/** A box of this colour: the numbers alone do not say which one it is. */
+internal_f void
+EditorDrawColorSwatch(ui_state_t *ui, light_color_t *color)
+{
+	u32 r = (u32)(color->r * 255.0f + 0.5f);
+	u32 g = (u32)(color->g * 255.0f + 0.5f);
+	u32 b = (u32)(color->b * 255.0f + 0.5f);
+	UIPushBackgroundColor(ui, UI_COLOR(r, g, b, 255));
+	UIRowBegin(ui, "");
+	UISpacer(ui, 4.0f); // in line with the labels
+	ui_box_t *box = UIBuildBox(ui, UIBoxFlag_DrawBackground | UIBoxFlag_DrawBorder, "");
+	box->pref_size[0] = UIPixels(48.0f, 1.0f);
+	box->pref_size[1] = UIPixels(14.0f, 1.0f);
+	UIRowEnd(ui);
+	UIPopBackgroundColor(ui);
+}
+
 /** Edits the reflected properties of a struct in place: f32 with UIDragNumber (drag or type), string_t* with
  * UITextField (typed; the accepted text goes through the string table, empty is refused: every string property
  * today is a file) and, if the property is an asset, a "<" button that assigns the selected asset; nested structs
@@ -1071,6 +1123,10 @@ EditorDrawEditableProperties(ui_state_t *ui, u32 meta_type, void *data, font_t *
 			{
 				UIColumnBegin(ui, member->name);
 				EditorDrawText(ui, member->name, cstr_size(member->name));
+				if(member->meta_type == MetaType_light_color_t)
+				{
+					EditorDrawColorSwatch(ui, (light_color_t*)value);
+				}
 				if(EditorDrawEditableProperties(ui, member->meta_type, value, mono_font, context))
 				{
 					b_changed = true;
@@ -1278,6 +1334,7 @@ EditorForgetLevel(editor_t *editor)
 	editor->place_state = EditorPlace_None;
 	editor->place_actor = 0;
 	editor->b_changed = false;
+	editor->b_lighting_changed = false;
 
 	if(editor->b_playing)
 	{
@@ -1700,7 +1757,7 @@ EditorBuildLogPanel(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, f32
  * Only decides: what was clicked goes into the frame and EditorUpdate applies it. */
 /** With nothing selected the Inspector shows the level: its file, New level, and a name to save it as another one. */
 internal_f void
-EditorBuildLevelInspector(editor_t *editor, editor_frame_t *frame, ui_state_t *ui)
+EditorBuildLevelInspector(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, font_t *mono_font)
 {
 	char *path = frame->level ? frame->level->path : 0;
 	EditorDrawReadOnlyRow(ui, "Level", path ? EditorFileName(path) : (char*)"new, without a file");
@@ -1726,6 +1783,27 @@ EditorBuildLevelInspector(editor_t *editor, editor_frame_t *frame, ui_state_t *u
 	UISpacer(ui, 4.0f);
 	frame->b_new_level_clicked = UIButton(ui, "New level###level_new").b_clicked;
 	UIRowEnd(ui);
+
+	if(frame->b_level_changing)
+	{
+		return; // the light of the next level is not here yet
+	}
+	// The light of the level that comes from nowhere: at 1 1 1 everything is seen as it is painted.
+	UISeparator(ui);
+	UILabel(ui, "Lighting");
+	lighting_t before = *frame->lighting;
+	editor_property_context_t context = {};
+	UIColumnBegin(ui, "level_lighting");
+	if(EditorDrawEditableProperties(ui, MetaType_lighting_t, frame->lighting, mono_font, &context))
+	{
+		LightingClamp(frame->lighting);
+		if(!editor->b_lighting_changed)
+		{
+			editor->lighting_before = before;
+			editor->b_lighting_changed = true;
+		}
+	}
+	UIColumnEnd(ui);
 }
 
 global_f void
@@ -2007,7 +2085,7 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 		{
 			UILabel(ui, "Select an actor to inspect it.");
 			UISeparator(ui);
-			EditorBuildLevelInspector(editor, frame, ui);
+			EditorBuildLevelInspector(editor, frame, ui, mono_font);
 		}
 	}
 
@@ -2294,6 +2372,101 @@ EditorDrawSolidCube(debug_draw_list_t *list, vec3_t centre, f32 size, debug_colo
 	}
 }
 
+/** A circle of this radius in the plane of u and v (both unit length, perpendicular). */
+internal_f void
+EditorDrawRing(editor_frame_t *frame, vec3_t centre, vec3_t u, vec3_t v, f32 radius, f32 thickness, debug_color_t color,
+               u32 pick_id)
+{
+	vec3_t previous = {};
+	for(u32 segment = 0;
+		segment <= EDITOR_GIZMO_RING_SEGMENTS;
+		++segment)
+	{
+		f32 angle = (f32)segment * (2.0f * 3.14159265f / (f32)EDITOR_GIZMO_RING_SEGMENTS);
+		vec3_t a = u;
+		vec3_t b = v;
+		Vec3MultiplyF32(&a, F32Cos(angle) * radius);
+		Vec3MultiplyF32(&b, F32Sin(angle) * radius);
+		vec3_t point = {};
+		Vec3Add(a, b, &point);
+		Vec3Add(centre, point, &point);
+		if(segment > 0)
+		{
+			DebugDrawLine(frame->debug_draw, frame->camera, previous, point, thickness, color, pick_id);
+		}
+		previous = point;
+	}
+}
+
+/** A diamond that faces the camera. */
+internal_f void
+EditorDrawDiamond(editor_frame_t *frame, vec3_t centre, vec3_t right, vec3_t up, f32 size, debug_color_t color, u32 pick_id)
+{
+	vec3_t corners[4];
+	for(u32 idx = 0;
+		idx < 4;
+		++idx)
+	{
+		vec3_t to_corner = (idx & 1) ? right : up;
+		Vec3MultiplyF32(&to_corner, (idx & 2) ? -size : size);
+		Vec3Add(centre, to_corner, &corners[idx]);
+	}
+	DebugDrawTriangle(frame->debug_draw, corners[0], corners[1], corners[2], color, pick_id);
+	DebugDrawTriangle(frame->debug_draw, corners[0], corners[2], corners[3], color, pick_id);
+}
+
+/** Where each light is: a light cannot be seen, only what it lights. A diamond of its colour that selects its actor, and
+ * for the selected one how far it reaches: its sphere seen from the camera, and its cut at the height of the light. In the
+ * isolated view, only that actor's. */
+internal_f void
+EditorDrawLights(editor_t *editor, editor_frame_t *frame)
+{
+	if((frame->window_width == 0) || (frame->window_height == 0))
+	{
+		return;
+	}
+	f32 pixel = CameraWorldUnitsPerPixel(frame->camera, frame->window_height);
+	vec3_t forward = CameraViewDirection(frame->camera);
+	vec3_t right = Vec3Normalize(Vec3Cross(frame->camera->up, forward));
+	vec3_t up = Vec3Cross(forward, right);
+
+	for(u32 idx = 0;
+		idx < ActorManagerLiveCount(frame->actors);
+		++idx)
+	{
+		actor_t *actor = ActorManagerLiveActor(frame->actors, idx);
+		if(editor->isolated && (actor != editor->isolated))
+		{
+			continue;
+		}
+		b32 b_selected = (actor == editor->selected) || (actor == editor->place_actor);
+		for(u32 component = 0;
+			component < actor->components_num;
+			++component)
+		{
+			if(actor->components[component].type != ComponentType_Light)
+			{
+				continue;
+			}
+			light_t *light = &((light_component_t*)actor->components[component].component)->light;
+			vec3_t position = LightWorldPosition(light, &actor->transform);
+			debug_color_t color = DebugColor((u8)(light->color.r * 255.0f + 0.5f), (u8)(light->color.g * 255.0f + 0.5f),
+			                                 (u8)(light->color.b * 255.0f + 0.5f), 255);
+			debug_color_t border = b_selected ? DebugColor(255, 255, 255, 255) : DebugColor(0, 0, 0, 255);
+			if(b_selected)
+			{
+				f32 thickness = pixel * EDITOR_LIGHT_RING_PIXELS;
+				EditorDrawRing(frame, position, right, up, light->radius, thickness, color, ENTITY_ID_NONE);
+				EditorDrawRing(frame, position, { 1.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 1.0f }, light->radius, thickness, color,
+				               ENTITY_ID_NONE);
+			}
+			f32 size = pixel * EDITOR_LIGHT_MARKER_PIXELS;
+			EditorDrawDiamond(frame, position, right, up, size, border, ActorEntityId(actor));
+			EditorDrawDiamond(frame, position, right, up, size * 0.7f, color, ActorEntityId(actor));
+		}
+	}
+}
+
 internal_f void
 EditorDrawGizmo(editor_t *editor, editor_frame_t *frame)
 {
@@ -2322,26 +2495,7 @@ EditorDrawGizmo(editor_t *editor, editor_frame_t *frame)
 			vec3_t u = {};
 			vec3_t v = {};
 			EditorRingBasis(axis->axis, &u, &v);
-			f32 radius = length * EDITOR_GIZMO_RING_RADIUS;
-			vec3_t previous = {};
-			for(u32 segment = 0;
-				segment <= EDITOR_GIZMO_RING_SEGMENTS;
-				++segment)
-			{
-				f32 angle = (f32)segment * (2.0f * 3.14159265f / (f32)EDITOR_GIZMO_RING_SEGMENTS);
-				vec3_t a = u;
-				vec3_t b = v;
-				Vec3MultiplyF32(&a, F32Cos(angle) * radius);
-				Vec3MultiplyF32(&b, F32Sin(angle) * radius);
-				vec3_t point = {};
-				Vec3Add(a, b, &point);
-				Vec3Add(origin, point, &point);
-				if(segment > 0)
-				{
-					DebugDrawLine(frame->debug_draw, frame->camera, previous, point, thickness, color, pick_id);
-				}
-				previous = point;
-			}
+			EditorDrawRing(frame, origin, u, v, length * EDITOR_GIZMO_RING_RADIUS, thickness, color, pick_id);
 		}
 		else if(axis->axis == GizmoAxis_All)
 		{
@@ -2459,7 +2613,7 @@ EditorSetType(editor_t *editor, string_t *type)
 internal_f void
 EditorUpdateDirty(editor_t *editor)
 {
-	editor->b_dirty = editor->b_changed || (editor->history.saved != (s32)editor->history.position) ||
+	editor->b_dirty = editor->b_changed || editor->b_lighting_changed || (editor->history.saved != (s32)editor->history.position) ||
 		(editor->type_path && (editor->level_history.saved != (s32)editor->level_history.position));
 }
 
@@ -2713,6 +2867,7 @@ global_f void
 EditorUpdate(editor_t *editor, editor_frame_t *frame)
 {
 	editor->actors = frame->actors;
+	editor->lighting = frame->lighting;
 	frame->b_run_game = false;
 	frame->b_build_game_request = false;
 	frame->b_save_request = false;
@@ -2749,6 +2904,7 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 		if(EditorUpdatePlacing(editor, frame))
 		{
 			EditorUpdateCamera(frame);
+			EditorDrawLights(editor, frame);
 			EditorUpdateOutput(editor, frame);
 			return;
 		}
@@ -2954,6 +3110,7 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 		EditorHistoryFlush(editor);
 	}
 
+	EditorDrawLights(editor, frame); // before the gizmo, which goes on top
 	if(editor->selected && b_has_window)
 	{
 		EditorDrawGizmo(editor, frame);
@@ -3008,6 +3165,7 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 	editor_frame_t frame = {};
 	frame.actors = &engine->managers.actor_manager;
 	frame.camera = g_engine_camera;
+	frame.lighting = &engine->lighting;
 	WindowGetClientSize(&engine->main_window, &frame.window_width, &frame.window_height);
 	frame.frame_number = EngineFrameNumber(engine);
 	frame.b_pick_answer = RendererGetPickResult(&frame.picked_id, &frame.picked_frame);

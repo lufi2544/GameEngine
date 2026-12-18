@@ -96,6 +96,7 @@ EngineInit(engine_t *engine)
 	engine->view = RenderView_Normal;
 	RenderViewFindByName(CommandLineGet("view"), &engine->view); // the command line only accepts valid names
 
+	engine->lighting = LightingDefault();
 	engine->level = {};
 	engine->level_change = {};
 	engine->level_change.level = push_struct(&g_memory.permanent, level_desc_t);
@@ -157,6 +158,9 @@ RenderThreadLoop(void* data)
 	g_scene->sprite_proxies = (sprite_proxy_t*)push_size(renderer_memory, sizeof(sprite_proxy_t) * MAX_ACTORS);
 	g_scene->current_sprite_proxies = 0;
 	g_scene->max_sprite_proxies = MAX_ACTORS;
+	g_scene->light_proxies = (light_proxy_t*)push_size(renderer_memory, sizeof(light_proxy_t) * MAX_LIGHTS);
+	g_scene->current_light_proxies = 0;
+	g_scene->max_light_proxies = MAX_LIGHTS;
 	
 	
 	/* One render frame per engine frame. The render thread sleeps on render_event until the engine
@@ -226,7 +230,7 @@ global_f b32
 EngineLoadLevel(engine_t *engine, char *path)
 {
 	return LiveLevelLoad(&engine->level, path, &engine->shared_data.memory->transient, &engine->shared_data.string_table,
-						 &engine->managers.actor_manager, g_engine_camera);
+						 &engine->managers.actor_manager, g_engine_camera, &engine->lighting);
 }
 
 /** A change to this level starts (or replaces the one under way). */
@@ -271,6 +275,7 @@ EngineNewLevel(engine_t *engine)
 	level->actor_count = 0;
 	level->warning_count = 0;
 	CameraIsometricInit(&level->camera, { 0.0f, 0.0f, 0.0f });
+	level->lighting = LightingDefault();
 	EngineStartLevelChange(engine, level, {});
 }
 
@@ -316,7 +321,8 @@ EngineUpdateLevelChange(engine_t *engine)
 	{
 		return;
 	}
-	b32 b_made = LiveLevelMake(&engine->level, change->live.path, change->level, actors, g_engine_camera);
+	b32 b_made = LiveLevelMake(&engine->level, change->live.path, change->level, actors, g_engine_camera,
+	                           &engine->lighting);
 	if(b_made && (change->live.state != LiveLevel_None))
 	{
 		engine->level.state = change->live.state;
@@ -370,7 +376,7 @@ EngineSaveLevelAs(engine_t *engine, char *name, char **reason)
 	live.path = StringTableRequestString(&engine->shared_data.string_table, path)->to_cstr();
 	live.state = LiveLevel_Loaded;
 	if(!LiveLevelSave(&live, &engine->shared_data.memory->transient, &engine->managers.actor_manager, g_engine_camera,
-	                  reason))
+	                  &engine->lighting, reason))
 	{
 		return false;
 	}
@@ -434,7 +440,7 @@ global_f b32
 EngineSaveLevel(engine_t *engine, char **reason)
 {
 	if(!LiveLevelSave(&engine->level, &engine->shared_data.memory->transient, &engine->managers.actor_manager,
-					  g_engine_camera, reason))
+					  g_engine_camera, &engine->lighting, reason))
 	{
 		return false;
 	}
@@ -573,7 +579,7 @@ EngineDumpLevel(engine_t *engine)
 
 	SCRATCH_ARENA(&engine->shared_data.memory->transient);
 	level_desc_t *level = push_struct(temp_arena, level_desc_t);
-	b32 b_ok = LevelCapture(&engine->managers.actor_manager, g_engine_camera, level) &&
+	b32 b_ok = LevelCapture(&engine->managers.actor_manager, g_engine_camera, &engine->lighting, level) &&
 		LevelFileSave(temp_arena, path, level);
 	if(!b_ok)
 	{
@@ -863,6 +869,7 @@ EngineEndFrame(engine_t *engine)
 	// copy of the camera, so a camera moved during the next update never shows up half way in this frame.
 	frame_data_t *write = &engine->frame_pipeline->buffers[engine->frame_pipeline->game_index];
 	write->camera = *g_engine_camera;
+	write->lighting = engine->lighting;
 	write->b_debug_grid = engine->b_debug_grid;
 	write->view = engine->view;
 	write->selected_entity_id = engine->selected_entity_id;

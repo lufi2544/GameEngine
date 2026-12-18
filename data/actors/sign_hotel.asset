@@ -1,0 +1,26 @@
+version 1
+asset Actor
+{
+	transform
+	{
+		position { x 0 y 0 z 0 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/city/sign_hotel.asset"
+		texture_name "../data/textures/city/sign_hotel.asset"
+		emissive 2.6
+	}
+	component Light
+	{
+		light
+		{
+			color { r 1 g 0.235 b 0.588 }
+			intensity 3.2
+			radius 7.5
+			offset { x 0 y -0.4 z 1.1 }
+		}
+	}
+}

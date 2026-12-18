@@ -1,0 +1,26 @@
+version 1
+asset Actor
+{
+	transform
+	{
+		position { x 0 y 0 z 0 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/city/sign_08.asset"
+		texture_name "../data/textures/city/sign_08.asset"
+		emissive 1.8
+	}
+	component Light
+	{
+		light
+		{
+			color { r 0.235 g 0.882 b 1 }
+			intensity 1.2
+			radius 3.5
+			offset { x 0.8 y -0.2 z 0 }
+		}
+	}
+}
