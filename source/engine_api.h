@@ -2,8 +2,7 @@
 
 /* What the engine lends the game (game.dll): the engine functions it may call. The engine fills it (GameLoaderInit)
  * and passes it on every call (game_api.h). Only what needs the engine's own state is a function (the log); what is
- * plain data goes as data (the input, in GameUpdate). The game decides actions; the engine shows them (camera,
- * rendering).
+ * plain data goes as data (the input, in GameUpdate). The camera is not the game's: the engine moves it.
  *
  * A new member = filled in GameLoaderInit, and GAME_API_VERSION + 1 (game_api.h): a DLL built against another version
  * is refused.

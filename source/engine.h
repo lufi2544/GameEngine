@@ -158,8 +158,9 @@ EngineUpdateActorAsset(engine_t *engine, string_t *path, actor_t *actor);
 global_f b32
 EngineSaveLevel(engine_t *engine, char **reason = 0);
 
-/** Engine thread: the engine frame of the game: the game acts on this frame's input (GameUpdate), then the engine
- * shows it (the camera follows the input). The game build every frame, the editor in Play. */
+/** Engine thread: a frame of play: the game's update (GameUpdate, with this frame's input) and the engine's own
+ * logic that runs while playing (the camera moves with the input: engine logic, the game has nothing to do with it).
+ * The engine build every frame, the editor in Play. */
 global_f void
 EngineGameUpdate(engine_t *engine, f32 dt);
 
