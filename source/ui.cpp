@@ -411,6 +411,12 @@ UIBeginFrame(ui_state_t *ui, ui_input_t *input, ui_draw_list_t *draw)
 		ui->active_key = 0;
 	}
 
+	// The box being typed into is gone (another actor selected, the panel closed): what was typed is dropped.
+	if(ui->focus_key && !UIFindBox(ui, ui->focus_key))
+	{
+		UIClearFocus(ui);
+	}
+
 	UI_STACK_RESET(ui, child_layout_axis, UIAxis_X);
 	UI_STACK_RESET(ui, pref_width, UITextContent(1.0f));
 	UI_STACK_RESET(ui, pref_height, UITextContent(1.0f));
@@ -434,6 +440,38 @@ global_f b32
 UIWantsMouse(ui_state_t *ui)
 {
 	return ui->b_mouse_over_ui || (ui->active_key != 0);
+}
+
+global_f b32
+UIWantsKeyboard(ui_state_t *ui)
+{
+	return ui->focus_key != 0;
+}
+
+global_f void
+UISetFocus(ui_state_t *ui, ui_box_t *box, char *text, u32 length)
+{
+	if(!box || !box->key)
+	{
+		UIClearFocus(ui);
+		return;
+	}
+
+	if(length > UI_EDIT_MAX)
+	{
+		length = UI_EDIT_MAX;
+	}
+	ui->focus_key = box->key;
+	bytes_copy(ui->edit_text, text, length);
+	ui->edit_length = length;
+	ui->b_edit_select_all = true;
+}
+
+global_f void
+UIClearFocus(ui_state_t *ui)
+{
+	ui->focus_key = 0;
+	ui->b_edit_select_all = false;
 }
 
 /////////////////////
@@ -579,6 +617,7 @@ UISignalFromBox(ui_state_t *ui, ui_box_t *box)
 			ui->active_key = key;
 			ui->press_x = input->mouse_x;
 			ui->press_y = input->mouse_y;
+			ui->b_drag_started = false;
 		}
 	}
 
@@ -586,6 +625,13 @@ UISignalFromBox(ui_state_t *ui, ui_box_t *box)
 	{
 		signal.drag_delta_x = input->mouse_x - ui->press_x;
 		signal.drag_delta_y = input->mouse_y - ui->press_y;
+		b32 b_past_threshold = (signal.drag_delta_x * signal.drag_delta_x + signal.drag_delta_y * signal.drag_delta_y) >=
+			(UI_DRAG_THRESHOLD * UI_DRAG_THRESHOLD);
+		if(b_past_threshold)
+		{
+			ui->b_drag_started = true;
+		}
+		signal.b_drag_started = ui->b_drag_started;
 		if(input->b_left_released)
 		{
 			// active_key is cleared at UIEndFrame: every signal of this box this frame says the same.

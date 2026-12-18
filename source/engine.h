@@ -67,6 +67,8 @@ struct engine_t
 	live_level_t level;      // the level on screen: EngineLoadLevel / EngineSaveLevel
 	b32 b_unsaved_changes;   // written by whoever edits (the editor): Esc asks twice before quitting
 	b32 b_quit_armed;        // the first Esc with unsaved changes was pressed
+	b32 b_keyboard_captured; // written by whoever types (the editor's UI) at the end of its frame: the next frame the
+	                         // engine keys that are text or editing (Esc, G) are not the engine's
 };
 
 /** Engine thread, during input / update: the UI drawing list of the frame being built (ui_draw.h), in pixels.

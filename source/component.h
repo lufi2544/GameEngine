@@ -17,6 +17,7 @@ struct component_memory_t
 typedef void (*component_attached_callback_t)(actor_t*, void*);
 typedef void (*component_init_t)(void *component);
 typedef void (*component_transform_callback_t)(actor_t*, void*); // the actor moved (ActorSetTransform)
+typedef void (*component_changed_callback_t)(actor_t*, void*);   // its saved properties were edited (the editor)
 
 /* Everything needed to create a component from data (level files) without knowing its type: one entry per
  * enum_game_components in k_component_types (component.cpp). */
@@ -29,6 +30,8 @@ struct component_type_desc_t
 	component_init_t init;                     // writes the default values
 	component_attached_callback_t on_attached;
 	component_transform_callback_t on_transform; // 0 if the component does not care where the actor is
+	component_changed_callback_t on_changed;     // makes an edit show (the renderer's copy); 0 = cannot be edited yet:
+	                                             // the editor shows its properties read only
 };
 
 global_f component_type_desc_t*

@@ -86,9 +86,10 @@ RendererCreateSceneProxy();
 struct sprite_component_t;
 
 /** Engine thread, while it owns the mailbox (init/update): the renderer creates the sprite's proxy at feet, loads its
- * texture (once per texture: they are cached) and then sets component->proxy. */
+ * texture (once per texture: they are cached) and then sets component->proxy. Called again (the component was
+ * edited), the same proxy takes the component's texture and height. A texture that does not load draws nothing. */
 global_f void
-RendererCreateSprite(sprite_component_t *component, vec3_t feet, u32 entity_id);
+RendererSetSprite(sprite_component_t *component, vec3_t feet, u32 entity_id);
 
 /** Engine thread, while it owns the mailbox: the sprite's proxy moves to feet. Same rules as RendererSetMeshTransform
  * (component->proxy is read on the render thread; 0 = never got a proxy, nothing to move). */

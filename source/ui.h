@@ -30,6 +30,9 @@
 #define UI_BOX_TABLE_SIZE  1024 // hash buckets of the keyed boxes
 #define UI_STACK_MAX       32   // depth of every style stack
 #define UI_FRAME_MEMORY    Megabyte(1) // text and keyless boxes of one frame
+#define UI_DRAG_THRESHOLD  3.0f // pixels the mouse must move from the press before it is a drag (a click wobbles)
+#define UI_EDIT_MAX        256  // characters of the text being typed into a box (focus)
+#define UI_TEXT_BACKSPACE  8    // in ui_input_t::text: delete the last character
 
 enum enum_ui_axis
 {
@@ -113,6 +116,9 @@ struct ui_signal_t
 	b32 b_released;  // left button went up this frame while it was active (anywhere)
 	b32 b_clicked;   // released over it, having been pressed on it
 	b32 b_dragging;  // active and the button still down
+	b32 b_drag_started; // active, and the mouse moved UI_DRAG_THRESHOLD from the press (stays until the release):
+	                    // what moves a value; a click that wobbles a pixel does not
+	b32 b_committed; // text widgets: what was typed was accepted this frame (Enter or a click elsewhere)
 	f32 drag_delta_x; // mouse now - mouse when pressed, pixels
 	f32 drag_delta_y;
 };
@@ -126,6 +132,10 @@ struct ui_input_t
 	b32 b_left_pressed;   // went down this frame
 	b32 b_left_released;  // went up this frame
 	b32 b_ctrl;           // Ctrl held (snapping in widgets)
+	u8 *text;             // typed this frame, in order: printable ASCII and UI_TEXT_BACKSPACE (input.h's text)
+	u32 text_count;
+	b32 b_enter_pressed;  // went down this frame
+	b32 b_escape_pressed;
 	f32 window_width;
 	f32 window_height;
 };
@@ -189,7 +199,15 @@ struct ui_state_t
 	b32 b_mouse_over_ui;                        // the mouse is over something of the UI
 	f32 press_x;                                // mouse when active_key was pressed
 	f32 press_y;
+	b32 b_drag_started;                         // active_key moved UI_DRAG_THRESHOLD from the press
 	f32 drag_start_value;                       // for widgets that drag a value: what it was at the press
+
+	// Keyboard: one box at a time gets the typed text (a field being typed into). The text being typed lives here,
+	// not in the box: there is only one. Widgets decide when to take and leave the focus (ui_widgets.cpp).
+	u64 focus_key;                              // 0 = nobody: the keyboard is not the UI's
+	char edit_text[UI_EDIT_MAX];
+	u32 edit_length;
+	b32 b_edit_select_all;                      // all of edit_text is selected: the first character replaces it
 
 	ui_theme_t theme;
 
@@ -213,6 +231,20 @@ UIEndFrame(ui_state_t *ui);
  * not take this mouse. Valid from UIBeginFrame on. */
 global_f b32
 UIWantsMouse(ui_state_t *ui);
+
+/** True if a box has the keyboard focus (someone is typing into the UI): the rest of the program must not take the
+ * keys. Valid from UIBeginFrame on. */
+global_f b32
+UIWantsKeyboard(ui_state_t *ui);
+
+/** Keyboard focus for widgets: the box gets the typed text, starting with `text` all selected. 0 or a keyless box
+ * clears it. The focus also goes when its box is not declared in a frame (as the active box does). */
+global_f void
+UISetFocus(ui_state_t *ui, ui_box_t *box, char *text, u32 length);
+
+/** The focus goes; edit_text stays as it was until the next UISetFocus (a widget reads it the frame it commits). */
+global_f void
+UIClearFocus(ui_state_t *ui);
 
 /** A box, child of the current parent, with the current styles. Same key as last frame = same box. */
 global_f ui_box_t*

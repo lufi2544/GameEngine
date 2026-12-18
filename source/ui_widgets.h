@@ -13,6 +13,7 @@
 
 #define UI_DRAG_NUMBER_WIDTH    90.0f // pixels of the value box of UIDragNumber
 #define UI_DRAG_NUMBER_DECIMALS 3     // shown (the value keeps all its precision)
+#define UI_TEXT_FIELD_WIDTH     200.0f // pixels of the text box of UITextField
 #define UI_PANEL_MARGIN         4.0f  // pixels above and below the contents of a panel
 
 /** Text, not clickable. */
@@ -59,9 +60,22 @@ UICheckbox(ui_state_t *ui, char *string, b32 *value);
 
 /** "label [value]": dragging the value left / right changes *value by per_pixel for every pixel, from what it was
  * when pressed; with Ctrl it lands on multiples of snap (0 = no snap). The label is the display part of string.
- * The returned signal is the value box's: b_dragging while it changes, b_released when the drag ends. */
+ * A click without dragging (less than UI_DRAG_THRESHOLD) types into it instead: the value all selected, digits,
+ * '.', '-', '+', 'e', backspace; Enter or a click elsewhere accepts it (if it is a number, else the value stays), Esc
+ * leaves it as it was. The returned signal is the value box's: b_dragging while it changes, b_released when the drag
+ * ends, b_committed when a typed value was accepted. */
 global_f ui_signal_t
 UIDragNumber(ui_state_t *ui, char *string, f32 *value, f32 per_pixel, f32 snap);
+
+/** "label [text]": shows text (length characters, not 0 terminated). A click types into it (all of it selected
+ * first, printable ASCII, backspace); Enter or a click elsewhere gives b_committed and the typed text is UIEditText
+ * that frame; Esc leaves it as it was. The widget changes nothing: whoever calls stores the text if it wants it. */
+global_f ui_signal_t
+UITextField(ui_state_t *ui, char *string, char *text, u32 length);
+
+/** The text a widget just committed (valid the frame its signal says b_committed). Not 0 terminated. */
+global_f char*
+UIEditText(ui_state_t *ui, u32 *length);
 
 /** value with at most decimals decimals and no trailing zeros ("1.5", "-0.25", "3"); huge or special values as
  * TextWriteF32 writes them. Returns the characters written, 0 if it does not fit (nothing written then). */

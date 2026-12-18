@@ -864,7 +864,7 @@ RendererFindSpriteTexture(renderer_t *renderer, string_t *name)
 }
 
 global_f void
-RendererCreateSprite(sprite_component_t *component, vec3_t feet, u32 entity_id)
+RendererSetSprite(sprite_component_t *component, vec3_t feet, u32 entity_id)
 {
 	struct create_sprite_t
 	{
@@ -879,9 +879,28 @@ RendererCreateSprite(sprite_component_t *component, vec3_t feet, u32 entity_id)
 	{
 		create_sprite_t *args = (create_sprite_t*)data;
 
+		// Already has a proxy (the component was edited): the same proxy, with what the component says now. The
+		// texture is only looked up when it is another one. component->proxy is written and read here only.
+		sprite_proxy_t *existing = args->component->proxy;
+		if(existing)
+		{
+			if(g_renderer.sprite_textures[existing->texture].name != args->texture_name)
+			{
+				s32 new_texture = RendererFindSpriteTexture(&g_renderer, args->texture_name);
+				if(new_texture >= 0)
+				{
+					existing->texture = (u32)new_texture;
+				}
+			}
+			existing->feet = args->feet;
+			existing->height = args->height;
+			existing->entity_id = args->entity_id;
+			return;
+		}
+
 		if(g_scene->current_sprite_proxies >= g_scene->max_sprite_proxies)
 		{
-			MAYORANA_LOG("RendererCreateSprite: out of sprite proxies (%u), a sprite will not be drawn", g_scene->max_sprite_proxies);
+			MAYORANA_LOG("RendererSetSprite: out of sprite proxies (%u), a sprite will not be drawn", g_scene->max_sprite_proxies);
 			return;
 		}
 

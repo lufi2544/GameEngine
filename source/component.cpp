@@ -2,9 +2,11 @@
 
 static const component_type_desc_t k_component_types[] =
 {
-	{ ComponentType_None,   "None",   MetaType_none,               0,                          0,                   0,                             0                              },
-	{ ComponentType_Mesh,   "Mesh",   MetaType_mesh_component_t,   sizeof(mesh_component_t),   MeshComponentInit,   mesh_component_t_OnAttached,   mesh_component_t_OnTransform   },
-	{ ComponentType_Sprite, "Sprite", MetaType_sprite_component_t, sizeof(sprite_component_t), SpriteComponentInit, sprite_component_t_OnAttached, sprite_component_t_OnTransform },
+	// Mesh has no on_changed: another .obj or texture means importing again and freeing the old GPU mesh, which the
+	// renderer cannot do yet (decided: read only until then).
+	{ ComponentType_None,   "None",   MetaType_none,               0,                          0,                   0,                             0,                              0                            },
+	{ ComponentType_Mesh,   "Mesh",   MetaType_mesh_component_t,   sizeof(mesh_component_t),   MeshComponentInit,   mesh_component_t_OnAttached,   mesh_component_t_OnTransform,   0                            },
+	{ ComponentType_Sprite, "Sprite", MetaType_sprite_component_t, sizeof(sprite_component_t), SpriteComponentInit, sprite_component_t_OnAttached, sprite_component_t_OnTransform, sprite_component_t_OnChanged },
 };
 static_assert(ArrayCount(k_component_types) == ComponentType_Num, "One entry per component type, in enum order");
 static_assert(sizeof(mesh_component_t) <= MAX_COMPONENT_SIZE, "mesh_component_t does not fit in a component slot");

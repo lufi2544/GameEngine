@@ -12,6 +12,7 @@ struct tests_ui_t
 	font_t font;
 	ui_state_t ui;
 	ui_input_t input;
+	u8 text[64]; // what input.text points to
 
 	tests_ui_t()
 	{
@@ -43,9 +44,27 @@ struct tests_ui_t
 	void End()
 	{
 		UIEndFrame(&ui);
-		// Mouse events last one frame, like InputBeginFrame does.
+		// Mouse events, text and key presses last one frame, like InputBeginFrame does.
 		input.b_left_pressed = false;
 		input.b_left_released = false;
+		input.text = 0;
+		input.text_count = 0;
+		input.b_enter_pressed = false;
+		input.b_escape_pressed = false;
+	}
+
+	// Text typed this frame; '\b' is a backspace.
+	void Type(char *typed)
+	{
+		u32 count = 0;
+		for(char *at = typed;
+			*at && (count < sizeof(text));
+			++at)
+		{
+			text[count++] = (*at == '\b') ? (u8)UI_TEXT_BACKSPACE : (u8)*at;
+		}
+		input.text = text;
+		input.text_count = count;
 	}
 
 	void MoveMouse(f32 x, f32 y)
@@ -442,6 +461,71 @@ TEST_SUITE("ui")
 		CHECK(s.b_hovering);
 	}
 
+	TEST_CASE("signals: a drag starts only after UI_DRAG_THRESHOLD pixels, and stays started until the release")
+	{
+		tests_ui_t t;
+		t.Begin();
+		TestsUIFixedBox(&t.ui, UIBoxFlag_Clickable, "field", 100, 30);
+		t.End();
+
+		auto signal = [&]()
+		{
+			t.Begin();
+			ui_signal_t s = UISignalFromBox(&t.ui, TestsUIFixedBox(&t.ui, UIBoxFlag_Clickable, "field", 100, 30));
+			t.End();
+			return s;
+		};
+
+		t.MoveMouse(50, 15);
+		t.Press();
+		CHECK_FALSE(signal().b_drag_started);
+		t.MoveMouse(52, 16); // a wobble
+		ui_signal_t s = signal();
+		CHECK(s.b_dragging);
+		CHECK_FALSE(s.b_drag_started);
+		t.MoveMouse(54, 15); // 4 pixels
+		CHECK(signal().b_drag_started);
+		t.MoveMouse(50, 15); // back where it was pressed: still a drag
+		CHECK(signal().b_drag_started);
+		t.Release();
+		CHECK(signal().b_drag_started); // the release frame says it was a drag
+
+		t.Press(); // a new press starts over
+		CHECK_FALSE(signal().b_drag_started);
+	}
+
+	TEST_CASE("focus: the keyboard is the UI's while a box has the focus; it goes with the box")
+	{
+		tests_ui_t t;
+		t.Begin();
+		ui_box_t *field = TestsUIFixedBox(&t.ui, UIBoxFlag_Clickable, "field", 100, 30);
+		CHECK_FALSE(UIWantsKeyboard(&t.ui));
+		UISetFocus(&t.ui, field, (char*)"1.5", 3);
+		CHECK(UIWantsKeyboard(&t.ui));
+		CHECK_EQ(t.ui.edit_length, 3u);
+		CHECK(t.ui.b_edit_select_all);
+		t.End();
+
+		// Declared again: it keeps the focus.
+		t.Begin();
+		TestsUIFixedBox(&t.ui, UIBoxFlag_Clickable, "field", 100, 30);
+		CHECK(UIWantsKeyboard(&t.ui));
+		t.End();
+
+		// A frame without it: the focus goes with it.
+		t.Begin();
+		t.End();
+		t.Begin();
+		CHECK_FALSE(UIWantsKeyboard(&t.ui));
+		t.End();
+
+		// A keyless box cannot have the focus.
+		t.Begin();
+		UISetFocus(&t.ui, TestsUIFixedBox(&t.ui, 0, "", 10, 10), (char*)"a", 1);
+		CHECK_FALSE(UIWantsKeyboard(&t.ui));
+		t.End();
+	}
+
 	TEST_CASE("draw: background, border, text and the hot colour")
 	{
 		tests_ui_t t;
@@ -651,6 +735,154 @@ TEST_SUITE("ui")
 		t.MoveMouse(field.x0, field.y0);
 		build();
 		CHECK(value == doctest::Approx(40.0f));
+	}
+
+	TEST_CASE("widgets: a click on a number types into it; Enter accepts, Esc cancels, a click elsewhere accepts")
+	{
+		tests_ui_t t;
+		f32 value = 1.0f;
+		ui_signal_t signal = {};
+		auto build = [&]()
+		{
+			t.Begin();
+			signal = UIDragNumber(&t.ui, "x###position_x", &value, 0.1f, 0.5f);
+			t.End();
+		};
+		auto shown = [&]()
+		{
+			return std::string(signal.box->text, signal.box->text_length);
+		};
+		build();
+		ui_rect_t field = signal.box->rect;
+		f32 x = field.x0 + 10;
+		f32 y = field.y0 + 5;
+
+		// A click that wobbles 2 pixels: not a drag, the value does not move; it types.
+		t.MoveMouse(x, y);
+		t.Press();
+		build();
+		t.MoveMouse(x + 2, y);
+		build();
+		t.Release();
+		build();
+		CHECK(value == 1.0f);
+		CHECK(UIWantsKeyboard(&t.ui));
+		CHECK(t.ui.b_edit_select_all);
+		CHECK(shown() == "1|");
+
+		// The first key replaces the selected value; letters are not part of a number; backspace deletes.
+		t.Type((char*)"25a\b.75");
+		build();
+		CHECK(shown() == "2.75|");
+		CHECK(value == 1.0f); // nothing until accepted
+		t.input.b_enter_pressed = true;
+		build();
+		CHECK(signal.b_committed);
+		CHECK(value == doctest::Approx(2.75f));
+		CHECK_FALSE(UIWantsKeyboard(&t.ui));
+		CHECK(shown() == "2.75");
+
+		// Typing and Enter in the same frame keeps what was typed.
+		t.MoveMouse(x, y);
+		t.Press();
+		build();
+		t.Release();
+		build();
+		t.Type((char*)"-3");
+		t.input.b_enter_pressed = true;
+		build();
+		CHECK(value == doctest::Approx(-3.0f));
+
+		// Esc: as it was.
+		t.Press();
+		build();
+		t.Release();
+		build();
+		t.Type((char*)"9");
+		build();
+		t.input.b_escape_pressed = true;
+		build();
+		CHECK_FALSE(signal.b_committed);
+		CHECK(value == doctest::Approx(-3.0f));
+		CHECK_FALSE(UIWantsKeyboard(&t.ui));
+
+		// Not a number: the value stays.
+		t.Press();
+		build();
+		t.Release();
+		build();
+		t.Type((char*)"1-");
+		t.input.b_enter_pressed = true;
+		build();
+		CHECK_FALSE(signal.b_committed);
+		CHECK(value == doctest::Approx(-3.0f));
+
+		// A press somewhere else accepts it.
+		t.Press();
+		build();
+		t.Release();
+		build();
+		t.Type((char*)"4");
+		build();
+		t.MoveMouse(700, 500);
+		t.Press();
+		build();
+		CHECK(signal.b_committed);
+		CHECK(value == doctest::Approx(4.0f));
+		CHECK_FALSE(UIWantsKeyboard(&t.ui));
+		t.Release();
+		build();
+	}
+
+	TEST_CASE("widgets: a text field types on a click and gives the text when accepted")
+	{
+		tests_ui_t t;
+		std::string stored = "../data/a.png";
+		ui_signal_t signal = {};
+		auto build = [&]()
+		{
+			t.Begin();
+			signal = UITextField(&t.ui, "texture###texture", (char*)stored.c_str(), (u32)stored.size());
+			if(signal.b_committed)
+			{
+				u32 length = 0;
+				char *text = UIEditText(&t.ui, &length);
+				stored = std::string(text, length);
+			}
+			t.End();
+		};
+		build();
+		CHECK(std::string(signal.box->text, signal.box->text_length) == "../data/a.png");
+		ui_rect_t field = signal.box->rect;
+		CHECK(field.x1 - field.x0 == doctest::Approx(UI_TEXT_FIELD_WIDTH));
+
+		t.MoveMouse(field.x0 + 10, field.y0 + 5);
+		t.Press();
+		build();
+		t.Release();
+		build();
+		CHECK(UIWantsKeyboard(&t.ui));
+
+		t.Type((char*)"../data/b.pnx\bg");
+		build();
+		CHECK(std::string(signal.box->text, signal.box->text_length) == "../data/b.png|");
+		CHECK(stored == "../data/a.png");
+		t.input.b_enter_pressed = true;
+		build();
+		CHECK(signal.b_committed);
+		CHECK(stored == "../data/b.png");
+		CHECK(std::string(signal.box->text, signal.box->text_length) == "../data/b.png");
+
+		// Esc keeps the old text.
+		t.Press();
+		build();
+		t.Release();
+		build();
+		t.Type((char*)"zzz");
+		build();
+		t.input.b_escape_pressed = true;
+		build();
+		CHECK(stored == "../data/b.png");
 	}
 
 	TEST_CASE("widgets: a panel floats at its rect, as tall as its contents, and takes the mouse")

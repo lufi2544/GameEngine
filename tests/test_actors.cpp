@@ -4,6 +4,8 @@
 
 TEST_SUITE_BEGIN("actors");
 
+static string_table_t* TestsLevelStrings(); // test_level_file.cpp: the strings every test shares
+
 // on_attached that does nothing: the test sets the proxies itself.
 static void
 TestsComponentAttachedNothing(actor_t *actor, void *component)
@@ -135,6 +137,43 @@ TEST_CASE("every component type that is drawn somewhere follows its actor")
 	// A new drawn component without on_transform would stay behind when its actor moves.
 	CHECK_NE(ComponentFindType(ComponentType_Mesh)->on_transform, nullptr);
 	CHECK_NE(ComponentFindType(ComponentType_Sprite)->on_transform, nullptr);
+}
+
+TEST_CASE("components the editor can edit have on_changed; Mesh is read only until meshes can be imported again")
+{
+	CHECK_NE(ComponentFindType(ComponentType_Sprite)->on_changed, nullptr);
+	CHECK_EQ(ComponentFindType(ComponentType_Mesh)->on_changed, nullptr);
+}
+
+TEST_CASE_FIXTURE(tests_actor_fixture_t, "an edited sprite updates its own proxy (no new one), its texture only when it changes")
+{
+	sprite_component_t sprite = SpriteComponent();
+	sprite.texture_name = StringTableRequestString(TestsLevelStrings(), (char*)"../data/tests_sprite_a.png");
+	ActorAttachComponent(&actor, &sprite, sizeof(sprite), ComponentType_Sprite, TestsComponentAttachedNothing);
+	sprite_component_t *attached = (sprite_component_t*)actor.components[0].component;
+
+	// As if the renderer had made it: proxy with texture 0 = this texture (no GPU: the cache entry is faked and put
+	// back after).
+	sprite_proxy_t sprite_proxy = {};
+	sprite_proxy.texture = 0;
+	attached->proxy = &sprite_proxy;
+	string_t *previous_name = g_renderer.sprite_textures[0].name;
+	g_renderer.sprite_textures[0].name = attached->texture_name;
+	u32 proxies_before = g_scene ? g_scene->current_sprite_proxies : 0;
+
+	attached->height = 3.5f;
+	REQUIRE(RenderMailBoxAsignReserver(&reserver));
+	ComponentFindType(ComponentType_Sprite)->on_changed(&actor, attached);
+	RenderMailBoxReturnReserver(&reserver);
+	RenderMailBoxProcessCommands();
+
+	CHECK_EQ(sprite_proxy.height, 3.5f);
+	CHECK_EQ(sprite_proxy.texture, 0u);
+	CHECK_EQ(sprite_proxy.entity_id, ActorEntityId(&actor));
+	CHECK(attached->proxy == &sprite_proxy);
+	CHECK_EQ(g_scene ? g_scene->current_sprite_proxies : 0, proxies_before);
+
+	g_renderer.sprite_textures[0].name = previous_name;
 }
 
 TEST_SUITE_END();

@@ -260,8 +260,95 @@ UICheckbox(ui_state_t *ui, char *string, b32 *value)
 	return signal;
 }
 
-global_f ui_signal_t
-UIDragNumber(ui_state_t *ui, char *string, f32 *value, f32 per_pixel, f32 snap)
+enum enum_ui_edit_result
+{
+	UIEdit_Typing,   // still being typed into
+	UIEdit_Commit,   // accepted: the text is in ui->edit_text
+	UIEdit_Cancel,   // Esc: nothing changes
+};
+
+internal_f b32
+UIEditAccepts(u8 c, b32 b_numeric)
+{
+	if(!b_numeric)
+	{
+		return (c >= 32) && (c <= 126);
+	}
+	return ((c >= '0') && (c <= '9')) || (c == '.') || (c == '-') || (c == '+') || (c == 'e') || (c == 'E');
+}
+
+/** The focused text widget's frame: this frame's typing first (typing "5" and Enter in one frame keeps the 5), then
+ * Esc, Enter, or a press anywhere but on the box itself. Only for the box that has the focus. */
+internal_f u32
+UIEditUpdate(ui_state_t *ui, ui_signal_t *signal, b32 b_numeric)
+{
+	ui_input_t *input = &ui->input;
+	for(u32 idx = 0;
+		idx < input->text_count;
+		++idx)
+	{
+		u8 c = input->text[idx];
+		if(c == UI_TEXT_BACKSPACE)
+		{
+			if(ui->b_edit_select_all)
+			{
+				ui->edit_length = 0;
+			}
+			else if(ui->edit_length > 0)
+			{
+				--ui->edit_length;
+			}
+			ui->b_edit_select_all = false;
+		}
+		else if(UIEditAccepts(c, b_numeric))
+		{
+			if(ui->b_edit_select_all)
+			{
+				ui->edit_length = 0;
+				ui->b_edit_select_all = false;
+			}
+			if(ui->edit_length < UI_EDIT_MAX)
+			{
+				ui->edit_text[ui->edit_length++] = (char)c;
+			}
+		}
+	}
+
+	if(input->b_escape_pressed)
+	{
+		UIClearFocus(ui);
+		return UIEdit_Cancel;
+	}
+	if(input->b_enter_pressed || (input->b_left_pressed && !signal->b_pressed))
+	{
+		UIClearFocus(ui);
+		return UIEdit_Commit;
+	}
+	return UIEdit_Typing;
+}
+
+/** What a focused box shows: the typed text and a caret. All selected: in the accent colour (the first key replaces
+ * it). */
+internal_f void
+UIEditShow(ui_state_t *ui, ui_box_t *box)
+{
+	char text[UI_EDIT_MAX + 1];
+	bytes_copy(text, ui->edit_text, ui->edit_length);
+	text[ui->edit_length] = '|';
+	UIBoxSetText(ui, box, text, ui->edit_length + 1);
+	box->text_color = ui->b_edit_select_all ? ui->theme.accent : ui->theme.text;
+	box->border_color = ui->theme.accent;
+}
+
+global_f char*
+UIEditText(ui_state_t *ui, u32 *length)
+{
+	*length = ui->edit_length;
+	return ui->edit_text;
+}
+
+internal_f ui_box_t*
+UIFieldRowBegin(ui_state_t *ui, char *string, f32 width)
 {
 	UIRowBegin(ui, "");
 
@@ -272,34 +359,108 @@ UIDragNumber(ui_state_t *ui, char *string, f32 *value, f32 per_pixel, f32 snap)
 	u32 flags = UIBoxFlag_Clickable | UIBoxFlag_DrawBackground | UIBoxFlag_DrawBorder | UIBoxFlag_DrawText |
 	            UIBoxFlag_DrawHotEffects | UIBoxFlag_Clip;
 	ui_box_t *field = UIBuildBox(ui, flags, string);
-	field->pref_size[UIAxis_X] = UIPixels(UI_DRAG_NUMBER_WIDTH, 1.0f);
+	field->pref_size[UIAxis_X] = UIPixels(width, 1.0f);
 	field->background_color = ui->theme.field_background;
 	field->border_color = ui->theme.border;
 	field->text_color = ui->theme.text;
+	return field;
+}
 
+global_f ui_signal_t
+UIDragNumber(ui_state_t *ui, char *string, f32 *value, f32 per_pixel, f32 snap)
+{
+	ui_box_t *field = UIFieldRowBegin(ui, string, UI_DRAG_NUMBER_WIDTH);
 	ui_signal_t signal = UISignalFromBox(ui, field);
-	if(signal.b_pressed)
+
+	char text[32];
+	u32 length = 0;
+	if(field->key && (ui->focus_key == field->key))
 	{
-		ui->drag_start_value = *value;
-	}
-	if(signal.b_dragging || signal.b_released)
-	{
-		f32 dragged = ui->drag_start_value + signal.drag_delta_x * per_pixel;
-		if(ui->input.b_ctrl && (snap > 0.0f))
+		// Being typed into: the mouse does not drag it.
+		u32 result = UIEditUpdate(ui, &signal, true);
+		if(result == UIEdit_Commit)
 		{
-			dragged = UIRound(dragged / snap) * snap;
+			f32 typed = 0.0f;
+			if(TextParseF32(ui->edit_text, ui->edit_length, &typed))
+			{
+				*value = typed;
+				signal.b_committed = true;
+			}
 		}
-		*value = dragged;
 	}
-	if(signal.b_dragging)
+	else
 	{
-		field->text_color = ui->theme.accent;
+		if(signal.b_pressed)
+		{
+			ui->drag_start_value = *value;
+		}
+		if((signal.b_dragging || signal.b_released) && signal.b_drag_started)
+		{
+			f32 dragged = ui->drag_start_value + signal.drag_delta_x * per_pixel;
+			if(ui->input.b_ctrl && (snap > 0.0f))
+			{
+				dragged = UIRound(dragged / snap) * snap;
+			}
+			*value = dragged;
+		}
+		if(signal.b_clicked && !signal.b_drag_started)
+		{
+			// A click, not a drag: type the value.
+			length = UIFormatF32(text, sizeof(text), *value, UI_DRAG_NUMBER_DECIMALS);
+			UISetFocus(ui, field, text, length);
+		}
 	}
 
-	// The text after the drag: the new value shows this same frame.
-	char text[32];
-	u32 length = UIFormatF32(text, sizeof(text), *value, UI_DRAG_NUMBER_DECIMALS);
-	UIBoxSetText(ui, field, text, length);
+	// The text after this frame's changes: a new value shows this same frame.
+	if(field->key && (ui->focus_key == field->key))
+	{
+		UIEditShow(ui, field);
+	}
+	else
+	{
+		if(signal.b_dragging && signal.b_drag_started)
+		{
+			field->text_color = ui->theme.accent;
+		}
+		length = UIFormatF32(text, sizeof(text), *value, UI_DRAG_NUMBER_DECIMALS);
+		UIBoxSetText(ui, field, text, length);
+	}
+
+	UIRowEnd(ui);
+	return signal;
+}
+
+global_f ui_signal_t
+UITextField(ui_state_t *ui, char *string, char *text, u32 length)
+{
+	ui_box_t *field = UIFieldRowBegin(ui, string, UI_TEXT_FIELD_WIDTH);
+	ui_signal_t signal = UISignalFromBox(ui, field);
+
+	if(field->key && (ui->focus_key == field->key))
+	{
+		if(UIEditUpdate(ui, &signal, false) == UIEdit_Commit)
+		{
+			signal.b_committed = true;
+		}
+	}
+	else if(signal.b_clicked)
+	{
+		UISetFocus(ui, field, text, length);
+	}
+
+	if(field->key && (ui->focus_key == field->key))
+	{
+		UIEditShow(ui, field);
+	}
+	else if(signal.b_committed)
+	{
+		// The caller stores it after this call: show the accepted text already, not the old one for a frame.
+		UIBoxSetText(ui, field, ui->edit_text, ui->edit_length);
+	}
+	else
+	{
+		UIBoxSetText(ui, field, text, length);
+	}
 
 	UIRowEnd(ui);
 	return signal;

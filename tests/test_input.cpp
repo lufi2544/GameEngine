@@ -116,6 +116,53 @@ TEST_CASE("mouse: wheel adds up during a frame and resets every frame")
 	CHECK_EQ(InputMouseWheel(), -1.0f);
 }
 
+TEST_CASE("text: typed characters in order, backspace included, reset every frame")
+{
+	TestsInputReset();
+
+	InputBeginFrame();
+	InputAddTextChar('a');
+	InputAddTextChar('B');
+	InputAddTextChar(INPUT_TEXT_BACKSPACE);
+	InputAddTextChar('1');
+	u32 count = 0;
+	u8 *text = InputText(&count);
+	REQUIRE_EQ(count, 4u);
+	CHECK_EQ(text[0], 'a');
+	CHECK_EQ(text[1], 'B');
+	CHECK_EQ(text[2], INPUT_TEXT_BACKSPACE);
+	CHECK_EQ(text[3], '1');
+
+	InputBeginFrame();
+	InputText(&count);
+	CHECK_EQ(count, 0u);
+}
+
+TEST_CASE("text: control characters, Enter, Esc, Tab and non ASCII are not text; a full frame drops the rest")
+{
+	TestsInputReset();
+
+	InputBeginFrame();
+	InputAddTextChar(19);   // Ctrl+S
+	InputAddTextChar('\r');
+	InputAddTextChar(27);   // Esc
+	InputAddTextChar('\t');
+	InputAddTextChar(0xE9); // e acute: the fonts are ASCII only
+	InputAddTextChar(127);
+	u32 count = 0;
+	InputText(&count);
+	CHECK_EQ(count, 0u);
+
+	for(u32 idx = 0;
+		idx < INPUT_TEXT_MAX + 5;
+		++idx)
+	{
+		InputAddTextChar('x');
+	}
+	InputText(&count);
+	CHECK_EQ(count, (u32)INPUT_TEXT_MAX);
+}
+
 TEST_CASE("release all: everything held goes up, as a release event")
 {
 	TestsInputReset();
@@ -181,6 +228,43 @@ TEST_CASE("Esc quits; with unsaved changes it asks twice, and saving disarms it"
 	engine.b_unsaved_changes = true;
 	TestsPressEscape(&engine);
 	CHECK(engine.is_running);
+	InputReleaseAll();
+	InputBeginFrame();
+}
+
+TEST_CASE("while the keyboard is captured (typing into the UI), Esc and G are not the engine's; F2 still is")
+{
+	InputReleaseAll();
+	static engine_t engine; // big: not on the stack
+	engine.is_running = true;
+	engine.b_unsaved_changes = false;
+	engine.b_quit_armed = false;
+	engine.b_debug_grid = false;
+	engine.view = 0;
+	engine.b_keyboard_captured = true;
+
+	TestsPressEscape(&engine);
+	CHECK(engine.is_running);
+
+	InputBeginFrame();
+	SetKeyState(InputKey_G, true);
+	SetKeyState(InputKey_F2, true);
+	EngineHotkeys(&engine);
+	CHECK_FALSE(engine.b_debug_grid);
+	CHECK_EQ(engine.view, 1u);
+	InputBeginFrame();
+	SetKeyState(InputKey_G, false);
+	SetKeyState(InputKey_F2, false);
+	EngineHotkeys(&engine);
+
+	// Free again: G and Esc work.
+	engine.b_keyboard_captured = false;
+	InputBeginFrame();
+	SetKeyState(InputKey_G, true);
+	EngineHotkeys(&engine);
+	CHECK(engine.b_debug_grid);
+	TestsPressEscape(&engine);
+	CHECK_FALSE(engine.is_running);
 	InputReleaseAll();
 	InputBeginFrame();
 }

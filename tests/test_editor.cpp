@@ -49,6 +49,7 @@ struct tests_editor_fixture_t
 	u32 answer_frame;
 
 	tests_editor_ui_t *editor_ui; // 0: no UI, as before the Inspector
+	string_table_t *strings;      // frame.strings (0: strings in the Inspector are not editable)
 
 	tests_editor_fixture_t()
 	{
@@ -67,6 +68,7 @@ struct tests_editor_fixture_t
 		answer_id = 0;
 		answer_frame = 0;
 		editor_ui = 0;
+		strings = 0;
 
 		InputReleaseAll();
 		InputBeginFrame();
@@ -119,6 +121,7 @@ struct tests_editor_fixture_t
 		frame.picked_frame = answer_frame;
 		frame.debug_draw = &debug_draw;
 		frame.dt = 1.0f / 120.0f;
+		frame.strings = strings;
 		if(editor_ui)
 		{
 			editor_ui->Build(&editor, &frame);
@@ -201,6 +204,8 @@ TestsEditorFindUIKey(ui_state_t *ui, u64 key)
 	return 0;
 }
 
+
+static string_table_t* TestsLevelStrings(); // test_level_file.cpp: the strings every test shares
 
 // The Inspector's drag field of a transform member of this actor (Inspector / actor_<id> / vector / field).
 static ui_box_t*
@@ -693,6 +698,179 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "components are shown without keys: tw
 	TestsEditorCountTreeText(editor.ui.root, "Sprite", &sprite_names, &keyed_names);
 	CHECK_EQ(sprite_names, 2u);
 	CHECK_EQ(keyed_names, 0u);
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "typing into an inspector value: the letters are not editor keys, Enter applies")
+{
+	SelectFirst();
+	tests_editor_ui_t ui(&editor);
+	editor_ui = &ui;
+	Step();
+	ui_box_t *x_field = TestsEditorTransformField(&editor.ui, first, "position", "x");
+	REQUIRE(x_field);
+
+	// A click (no drag) on the field: typing.
+	Click((s32)(x_field->rect.x0 + 20), (s32)(x_field->rect.y0 + 5));
+	REQUIRE(frame.b_ui_wants_keyboard);
+	CHECK_FALSE(editor.b_dirty);
+
+	// P, Tab, W and Ctrl+S while typing: nothing of the editor happens.
+	vec3_t camera_target = camera.target;
+	BeginFrame();
+	InputAddTextChar('p');
+	SetKeyState(InputKey_P, true);
+	SetKeyState(InputKey_Tab, true);
+	SetKeyState(InputKey_W, true);
+	SetKeyState(InputKey_Ctrl, true);
+	SetKeyState(InputKey_S, true);
+	Update();
+	CHECK_FALSE(editor.b_playing);
+	CHECK(editor.selected == first);
+	CHECK_FALSE(frame.b_save_request);
+	CHECK_VEC3(camera.target, camera_target.x, camera_target.y, camera_target.z);
+	BeginFrame();
+	SetKeyState(InputKey_P, false);
+	SetKeyState(InputKey_Tab, false);
+	SetKeyState(InputKey_W, false);
+	SetKeyState(InputKey_Ctrl, false);
+	SetKeyState(InputKey_S, false);
+	Update();
+	CHECK(frame.b_ui_wants_keyboard);
+
+	// The typed text replaced the value ('p' is not part of a number): type it, Enter applies.
+	BeginFrame();
+	InputAddTextChar('2');
+	InputAddTextChar('.');
+	InputAddTextChar('5');
+	SetKeyState(InputKey_Enter, true);
+	Update();
+	CHECK_FALSE(frame.b_ui_wants_keyboard);
+	CHECK(first->transform.position.x == doctest::Approx(2.5f));
+	CHECK(editor.b_dirty);
+	BeginFrame();
+	SetKeyState(InputKey_Enter, false);
+	Update();
+
+	// Free again: Tab is the editor's.
+	PressKey(InputKey_Tab);
+	CHECK(editor.selected == second);
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "a sprite's height and texture are edited in the inspector and sent to the renderer")
+{
+	tests_mailbox_fixture_t mailbox_fixture; // own mailbox: the edit sends a renderer command
+	reserver_t *previous_reserver = g_engine_reserver;
+	reserver_t reserver = {};
+	reserver.id = -1;
+	g_engine_reserver = &reserver;
+	strings = TestsLevelStrings();
+
+	transform_t transform = TransformIdentity();
+	actor_t *actor = ActorManagerCreateActor(&actors, &transform, 2);
+	REQUIRE(actor != nullptr);
+	sprite_component_t sprite = SpriteComponent();
+	sprite.texture_name = StringTableRequestString(strings, (char*)"../data/tests_old.png");
+	ActorAttachComponent(actor, &sprite, sizeof(sprite), ComponentType_Sprite, TestsEditorNoAttach);
+	sprite_component_t *attached = (sprite_component_t*)actor->components[0].component;
+
+	tests_editor_ui_t ui(&editor);
+	editor_ui = &ui;
+	PressKey(InputKey_Tab);
+	PressKey(InputKey_Tab);
+	PressKey(InputKey_Tab);
+	PressKey(InputKey_Tab);
+	REQUIRE(editor.selected == actor);
+	Step();
+
+	u64 root_key = UIKeyFromString(0, "###ui_root");
+	u64 inspector_key = UIKeyFromString(root_key, "Inspector");
+	std::string actor_key_text = "###actor_" + std::to_string(actor->id);
+	u64 actor_key = UIKeyFromString(inspector_key, (char*)actor_key_text.c_str());
+	u64 component_key = UIKeyFromString(actor_key, "###component_0");
+	ui_box_t *height_field = TestsEditorFindUIKey(&editor.ui, UIKeyFromString(component_key, "height"));
+	ui_box_t *texture_field = TestsEditorFindUIKey(&editor.ui, UIKeyFromString(component_key, "texture_name"));
+	REQUIRE(height_field);
+	REQUIRE(texture_field);
+
+	// Height: typed. The renderer gets a command (not run here: it would load the PNG).
+	REQUIRE(RenderMailBoxAsignReserver(&reserver));
+	Click((s32)(height_field->rect.x0 + 20), (s32)(height_field->rect.y0 + 5));
+	BeginFrame();
+	InputAddTextChar('2');
+	InputAddTextChar('.');
+	InputAddTextChar('5');
+	SetKeyState(InputKey_Enter, true);
+	Update();
+	CHECK_EQ(attached->height, 2.5f);
+	CHECK(editor.b_dirty);
+	CHECK(g_render_mailbox->command_current[reserver.id] > 0);
+	BeginFrame();
+	SetKeyState(InputKey_Enter, false);
+	Update();
+
+	// Texture: typed path, interned; empty is refused.
+	Click((s32)(texture_field->rect.x0 + 20), (s32)(texture_field->rect.y0 + 5));
+	BeginFrame();
+	for(char *at = (char*)"../data/tests_new.png";
+		*at;
+		++at)
+	{
+		InputAddTextChar((u8)*at);
+	}
+	SetKeyState(InputKey_Enter, true);
+	Update();
+	CHECK(attached->texture_name == StringTableRequestString(strings, (char*)"../data/tests_new.png"));
+	BeginFrame();
+	SetKeyState(InputKey_Enter, false);
+	Update();
+
+	Click((s32)(texture_field->rect.x0 + 20), (s32)(texture_field->rect.y0 + 5));
+	BeginFrame();
+	InputAddTextChar(INPUT_TEXT_BACKSPACE); // all selected: clears it
+	SetKeyState(InputKey_Enter, true);
+	Update();
+	CHECK(attached->texture_name == StringTableRequestString(strings, (char*)"../data/tests_new.png"));
+	BeginFrame();
+	SetKeyState(InputKey_Enter, false);
+	Update();
+	RenderMailBoxReturnReserver(&reserver);
+
+	// Saved as edited.
+	static level_desc_t captured;
+	REQUIRE(LevelCapture(&actors, &camera, &captured));
+	REQUIRE_EQ(captured.actor_count, 4u);
+	REQUIRE_EQ(captured.actors[3].component_count, 1u);
+	sprite_component_t *saved = (sprite_component_t*)captured.actors[3].components[0].data;
+	CHECK_EQ(saved->height, 2.5f);
+	CHECK(saved->texture_name == attached->texture_name);
+
+	g_engine_reserver = previous_reserver;
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "a component without on_changed (Mesh) is shown read only")
+{
+	transform_t transform = TransformIdentity();
+	actor_t *actor = ActorManagerCreateActor(&actors, &transform, 2);
+	REQUIRE(actor != nullptr);
+	mesh_component_t mesh = MeshComponent();
+	ActorAttachComponent(actor, &mesh, sizeof(mesh), ComponentType_Mesh, TestsEditorNoAttach);
+	strings = TestsLevelStrings();
+
+	tests_editor_ui_t ui(&editor);
+	editor_ui = &ui;
+	PressKey(InputKey_Tab);
+	PressKey(InputKey_Tab);
+	PressKey(InputKey_Tab);
+	PressKey(InputKey_Tab);
+	REQUIRE(editor.selected == actor);
+	Step();
+
+	// No clickable box for its properties: they are text.
+	u32 count = 0;
+	u32 keyed = 0;
+	TestsEditorCountTreeText(editor.ui.root, "file_name", &count, &keyed);
+	CHECK_EQ(count, 1u);
+	CHECK_EQ(keyed, 0u);
 }
 
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "the UI Play and Stop buttons use the level snapshot")

@@ -87,6 +87,8 @@ struct editor_frame_t
 	f32 dt;
 	b32 b_ui_wants_mouse;  // the UI owns the pointer; no world picking or mouse camera control
 	b32 b_play_stop_clicked; // the Inspector's Play / Stop button, this frame (EditorUpdate toggles, as with P)
+	b32 b_ui_wants_keyboard; // something of the UI is being typed into: no editor keys (P, Tab, Ctrl+S, camera)
+	string_table_t *strings; // where typed strings (component properties) are interned; 0 = not editable
 
 	// Out.
 	b32 b_run_game;        // Play: the game's update runs this frame (the editor did nothing else)

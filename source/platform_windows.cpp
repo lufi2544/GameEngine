@@ -37,6 +37,13 @@ until we have no more messages in the message queue.
 				ProcessWindowsInputKey(wParam, false);
 				break;
 			}
+
+			// Made by TranslateMessage from the key messages: the text, with the keyboard layout and repeats.
+			case WM_CHAR:
+			{
+				InputAddTextChar((u32)msg.wParam);
+				break;
+			}
 			default:
 			{
 				ProcessWindowsMouse(&msg);

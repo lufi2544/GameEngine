@@ -125,6 +125,20 @@ struct input_mouse_t
 
 global input_mouse_t g_input_mouse;
 
+/* Text typed this frame, in order: what the OS makes of the keys (layout, Shift, repeats while a key is held), not the
+ * keys themselves. Printable ASCII (32..126, what the fonts have) and INPUT_TEXT_BACKSPACE, which repeats too and must
+ * stay in order with the letters ("ab<-c" is "ac"). Enter, Esc and Tab are not text: use IsKeyJustPressed. */
+#define INPUT_TEXT_MAX       32 // per frame; more is dropped (nobody types 32 characters in 1/60 s)
+#define INPUT_TEXT_BACKSPACE 8
+
+struct input_text_t
+{
+	u8 chars[INPUT_TEXT_MAX];
+	u32 count;
+};
+
+global input_text_t g_input_text;
+
 /** Engine thread, at the start of every frame before the platform messages: forgets the per frame events. */
 global_f void
 InputBeginFrame()
@@ -146,6 +160,7 @@ InputBeginFrame()
 	}
 
 	g_input_mouse.wheel = 0.0f;
+	g_input_text.count = 0;
 }
 
 global_f bool
@@ -282,6 +297,31 @@ global_f f32
 InputMouseWheel()
 {
 	return g_input_mouse.wheel;
+}
+
+/** A character the OS typed (platform layer, tests). Anything that is not printable ASCII or a backspace is ignored:
+ * control characters (Ctrl+S gives 19), Enter, Esc, Tab, and letters the fonts do not have. */
+global_f void
+InputAddTextChar(u32 c)
+{
+	b32 b_printable = (c >= 32) && (c <= 126);
+	if(!b_printable && (c != INPUT_TEXT_BACKSPACE))
+	{
+		return;
+	}
+	if(g_input_text.count >= INPUT_TEXT_MAX)
+	{
+		return;
+	}
+	g_input_text.chars[g_input_text.count++] = (u8)c;
+}
+
+/** This frame's text, in order (see input_text_t). */
+global_f u8*
+InputText(u32 *count)
+{
+	*count = g_input_text.count;
+	return g_input_text.chars;
 }
 
 /** Everything up, as if the user let go of every key and button. For when the window loses the focus: the key up

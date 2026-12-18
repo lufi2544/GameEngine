@@ -11,7 +11,20 @@ sprite_component_t_OnAttached(actor_t *actor, void *component)
 	}
 
 	// The actor's position is the sprite's feet.
-	RendererCreateSprite(sprite, actor->transform.position, ActorEntityId(actor));
+	RendererSetSprite(sprite, actor->transform.position, ActorEntityId(actor));
+}
+
+callback_f void
+sprite_component_t_OnChanged(actor_t *actor, void *component)
+{
+	// Texture and height go to the same proxy (or make it, if the old texture never gave one).
+	sprite_component_t *sprite = (sprite_component_t*)component;
+	if(!sprite->texture_name)
+	{
+		MAYORANA_LOG("Sprite on actor %u without texture_name: not drawn", actor->id);
+		return;
+	}
+	RendererSetSprite(sprite, actor->transform.position, ActorEntityId(actor));
 }
 
 callback_f void

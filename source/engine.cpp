@@ -97,6 +97,7 @@ EngineInit(engine_t *engine)
 	engine->level = {};
 	engine->b_unsaved_changes = false;
 	engine->b_quit_armed = false;
+	engine->b_keyboard_captured = false;
 
 	// Init owns the mailbox like a frame: the editor (UI atlas) and the level (meshes, sprites) send render commands.
 	RenderMailBoxAsignReserver(g_engine_reserver);
@@ -417,8 +418,13 @@ EngineBeginFrame(engine_t *engine)
 internal_f void
 EngineHotkeys(engine_t *engine)
 {
+	// While something is being typed into, Esc cancels the typing and G is a letter: not the engine's. The flag is
+	// from the last frame, which is enough: typing starts with a click, a frame before the first key. F2 and F12 are
+	// not text and keep working.
+	b32 b_keyboard_free = !engine->b_keyboard_captured;
+
 	// Esc quits. With unsaved changes, the first Esc only warns: a second one quits without saving.
-	if(IsKeyJustPressed(InputKey_Escape))
+	if(b_keyboard_free && IsKeyJustPressed(InputKey_Escape))
 	{
 		if(engine->b_unsaved_changes && !engine->b_quit_armed)
 		{
@@ -447,7 +453,7 @@ EngineHotkeys(engine_t *engine)
 	}
 	
 	// G: debug grid overlay on / off.
-	if(IsKeyJustPressed(InputKey_G))
+	if(b_keyboard_free && IsKeyJustPressed(InputKey_G))
 	{
 		engine->b_debug_grid = !engine->b_debug_grid;
 	}

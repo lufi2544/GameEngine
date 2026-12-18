@@ -270,10 +270,34 @@ EditorDrawReadOnlyProperties(ui_state_t *ui, u32 meta_type, void *data)
 	}
 }
 
-/** Recursively exposes reflected f32 fields through UIDragNumber. Other fields remain visible in the read-only
- * component section below. */
+/** "###<prefix><number>": the key of a box that stands for one numbered thing (an actor, a component). */
+internal_f void
+EditorNumberedKey(char *dest, u32 capacity, char *prefix, u32 number)
+{
+	u32 length = 0;
+	char *keyed = "###";
+	for(char *at = keyed;
+		*at && (length + 1 < capacity);
+		++at)
+	{
+		dest[length++] = *at;
+	}
+	for(char *at = prefix;
+		*at && (length + 1 < capacity);
+		++at)
+	{
+		dest[length++] = *at;
+	}
+	length += TextWriteU32(dest + length, capacity - length - 1, number);
+	dest[length] = 0;
+}
+
+/** Edits the reflected properties of a struct in place: f32 with UIDragNumber (drag or type), string_t* with
+ * UITextField (typed; the accepted text goes through the string table, empty is refused: every string property
+ * today is a file), nested structs recursively. Returns true if something changed this frame. strings = 0: strings
+ * are not shown. */
 internal_f b32
-EditorDrawEditableProperties(ui_state_t *ui, u32 meta_type, void *data, font_t *mono_font)
+EditorDrawEditableProperties(ui_state_t *ui, u32 meta_type, void *data, font_t *mono_font, string_table_t *strings)
 {
 	type_definition *type = SerializerFindType(meta_type);
 	if(!type || !(type->flags & TypeFlag_IsStruct))
@@ -287,12 +311,35 @@ EditorDrawEditableProperties(ui_state_t *ui, u32 meta_type, void *data, font_t *
 		++idx)
 	{
 		member_definition *member = SerializerMember(type, idx);
+		void *value = (u8*)data + member->offset;
 		if(member->flags & MemberFlag_IsPointer)
 		{
+			if((member->meta_type == MetaType_string_t) && strings)
+			{
+				string_t **slot = (string_t**)value;
+				char *text = (*slot && (*slot)->buffer.data) ? (*slot)->to_cstr() : "";
+				ui_signal_t signal = UITextField(ui, member->name, text, cstr_size(text));
+				if(signal.b_committed)
+				{
+					u32 typed_length = 0;
+					char *typed = UIEditText(ui, &typed_length);
+					if(typed_length > 0)
+					{
+						char typed_cstr[UI_EDIT_MAX + 1];
+						bytes_copy(typed_cstr, typed, typed_length);
+						typed_cstr[typed_length] = 0;
+						string_t *interned = StringTableRequestString(strings, typed_cstr);
+						if(interned != *slot)
+						{
+							*slot = interned;
+							b_changed = true;
+						}
+					}
+				}
+			}
 			continue;
 		}
 
-		void *value = (u8*)data + member->offset;
 		if(member->meta_type == MetaType_f32)
 		{
 			f32 before = *(f32*)value;
@@ -311,7 +358,7 @@ EditorDrawEditableProperties(ui_state_t *ui, u32 meta_type, void *data, font_t *
 			{
 				UIColumnBegin(ui, member->name);
 				EditorDrawText(ui, member->name, cstr_size(member->name));
-				if(EditorDrawEditableProperties(ui, member->meta_type, value, mono_font))
+				if(EditorDrawEditableProperties(ui, member->meta_type, value, mono_font, strings))
 				{
 					b_changed = true;
 				}
@@ -329,6 +376,7 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 {
 	frame->b_ui_wants_mouse = false;
 	frame->b_play_stop_clicked = false;
+	frame->b_ui_wants_keyboard = false;
 	if(!editor->b_ui_ready || !draw || !font || !mono_font || (frame->window_width == 0) ||
 		(frame->window_height == 0))
 	{
@@ -345,6 +393,9 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 	input.b_left_pressed = IsMouseButtonJustPressed(MouseButton_Left);
 	input.b_left_released = IsMouseButtonJustReleased(MouseButton_Left);
 	input.b_ctrl = IsKeyPressed(InputKey_Ctrl);
+	input.text = InputText(&input.text_count);
+	input.b_enter_pressed = IsKeyJustPressed(InputKey_Enter);
+	input.b_escape_pressed = IsKeyJustPressed(InputKey_Escape);
 	input.window_width = (f32)frame->window_width;
 	input.window_height = (f32)frame->window_height;
 
@@ -385,12 +436,9 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 			actor_id[actor_id_length] = 0;
 
 			// Everything of the actor hangs from a key with its id: another selection is other boxes, so a value
-			// being dragged is let go instead of being written into the newly selected actor (Tab while dragging).
-			char actor_key[32] = "###actor_";
-			u32 actor_key_prefix = cstr_size(actor_key);
-			u32 actor_key_length = TextWriteU32(actor_key + actor_key_prefix,
-			                                    sizeof(actor_key) - actor_key_prefix - 1, editor->selected->id);
-			actor_key[actor_key_prefix + actor_key_length] = 0;
+			// being dragged or typed is let go instead of being written into the newly selected actor.
+			char actor_key[32];
+			EditorNumberedKey(actor_key, sizeof(actor_key), "actor_", editor->selected->id);
 			UIColumnBegin(ui, actor_key);
 
 			EditorDrawReadOnlyRow(ui, "Actor", actor_id);
@@ -398,7 +446,7 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 			UISeparator(ui);
 			UILabel(ui, "Transform");
 			transform_t edited_transform = editor->selected->transform;
-			if(EditorDrawEditableProperties(ui, MetaType_transform_t, &edited_transform, mono_font))
+			if(EditorDrawEditableProperties(ui, MetaType_transform_t, &edited_transform, mono_font, 0))
 			{
 				ActorSetTransform(editor->selected, &edited_transform);
 				editor->b_dirty = true;
@@ -419,8 +467,26 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 				}
 
 				b_has_component = true;
+				char component_key[32];
+				EditorNumberedKey(component_key, sizeof(component_key), "component_", idx);
+				UIColumnBegin(ui, component_key);
 				EditorDrawText(ui, component_type->name, cstr_size(component_type->name));
-				EditorDrawReadOnlyProperties(ui, component_type->meta_type, component->component);
+				if(component_type->on_changed)
+				{
+					// Edited in place; on_changed makes it show (the renderer's copy). Saved as it is (LevelCapture).
+					if(EditorDrawEditableProperties(ui, component_type->meta_type, component->component, mono_font,
+					                                frame->strings))
+					{
+						component_type->on_changed(editor->selected, component->component);
+						editor->b_dirty = true;
+					}
+				}
+				else
+				{
+					// An edit would not show (Mesh: needs importing again): read only.
+					EditorDrawReadOnlyProperties(ui, component_type->meta_type, component->component);
+				}
+				UIColumnEnd(ui);
 			}
 			if(!b_has_component)
 			{
@@ -444,13 +510,15 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 	b32 b_over_current_panel = (input.mouse_x >= panel->rect.x0) && (input.mouse_x < panel->rect.x1) &&
 		(input.mouse_y >= panel->rect.y0) && (input.mouse_y < panel->rect.y1);
 	frame->b_ui_wants_mouse = UIWantsMouse(ui) || b_over_current_panel;
+	frame->b_ui_wants_keyboard = UIWantsKeyboard(ui);
 }
 
-/** Camera: the same controls as the game. Not while Ctrl is held: Ctrl+S must not pan down. */
+/** Camera: the same controls as the game. Not while Ctrl is held (Ctrl+S must not pan down) nor while typing into the
+ * UI (WASD are letters then). */
 internal_f void
 EditorUpdateCamera(editor_frame_t *frame)
 {
-	if(IsKeyPressed(InputKey_Ctrl))
+	if(IsKeyPressed(InputKey_Ctrl) || frame->b_ui_wants_keyboard)
 	{
 		return;
 	}
@@ -527,7 +595,8 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 	frame->selected_entity_id = ENTITY_ID_NONE;
 
 	// The key and the button do the same; both in one frame toggle once.
-	if(IsKeyJustPressed(InputKey_P) || frame->b_play_stop_clicked)
+	b32 b_keys = !frame->b_ui_wants_keyboard; // typing into the UI: the letters are text, not editor keys
+	if((b_keys && IsKeyJustPressed(InputKey_P)) || frame->b_play_stop_clicked)
 	{
 		EditorTogglePlay(editor, frame);
 	}
@@ -599,12 +668,12 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 		}
 	}
 
-	if(IsKeyJustPressed(InputKey_Tab) && (editor->drag_axis == GizmoAxis_None))
+	if(b_keys && IsKeyJustPressed(InputKey_Tab) && (editor->drag_axis == GizmoAxis_None))
 	{
 		EditorSelectNext(editor, frame->actors, IsKeyPressed(InputKey_Shift));
 	}
 
-	if(IsKeyPressed(InputKey_Ctrl) && IsKeyJustPressed(InputKey_S)) // only while editing: Play returned above
+	if(b_keys && IsKeyPressed(InputKey_Ctrl) && IsKeyJustPressed(InputKey_S)) // only while editing: Play returned above
 	{
 		frame->b_save_request = true;
 	}
@@ -651,6 +720,7 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 	frame.b_pick_answer = RendererGetPickResult(&frame.picked_id, &frame.picked_frame);
 	frame.debug_draw = EngineDebugDraw(engine);
 	frame.dt = dt;
+	frame.strings = &engine->shared_data.string_table;
 
 	EditorBuildUI(editor, &frame, EngineUIDraw(engine), &g_editor_ui.fonts[EditorFont_UI],
 	              &g_editor_ui.fonts[EditorFont_Mono]);
@@ -665,6 +735,7 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 		editor->b_dirty = false;
 	}
 	engine->b_unsaved_changes = editor->b_dirty;
+	engine->b_keyboard_captured = frame.b_ui_wants_keyboard;
 
 	if(frame.b_pick_request)
 	{
