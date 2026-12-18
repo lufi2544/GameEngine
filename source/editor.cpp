@@ -98,25 +98,25 @@ EditorFindActorByEntityId(actor_manager_t *actors, u32 entity_id)
 internal_f editor_command_t*
 EditorHistoryEntry(editor_t *editor, u32 position)
 {
-	return &editor->history[(editor->history_first + position) % EDITOR_UNDO_MAX];
+	return &editor->history.entries[(editor->history.first + position) % EDITOR_UNDO_MAX];
 }
 
 internal_f void
 EditorHistoryGroupBegin(editor_t *editor)
 {
-	if(editor->history_group_depth == 0)
+	if(editor->history.group_depth == 0)
 	{
-		editor->history_group = ++editor->history_next_group;
+		editor->history.group = ++editor->history.next_group;
 	}
-	++editor->history_group_depth;
+	++editor->history.group_depth;
 }
 
 internal_f void
 EditorHistoryGroupEnd(editor_t *editor)
 {
-	if(editor->history_group_depth > 0)
+	if(editor->history.group_depth > 0)
 	{
-		--editor->history_group_depth;
+		--editor->history.group_depth;
 	}
 }
 
@@ -124,36 +124,60 @@ EditorHistoryGroupEnd(editor_t *editor)
 internal_f void
 EditorHistoryPush(editor_t *editor, u32 type, void *payload, u32 size)
 {
-	if(!editor->history || (size > EDITOR_COMMAND_PAYLOAD_MAX))
+	if(!editor->history.entries || (size > EDITOR_COMMAND_PAYLOAD_MAX))
 	{
 		return;
 	}
 
-	if(editor->history_saved > (s32)editor->history_position)
+	editor->b_type_discard_armed = false; // there is something new to lose
+	if(editor->history.saved > (s32)editor->history.position)
 	{
-		editor->history_saved = -1;
+		editor->history.saved = -1;
 	}
-	editor->history_count = editor->history_position;
+	editor->history.count = editor->history.position;
 
-	if(editor->history_count == EDITOR_UNDO_MAX)
+	if(editor->history.count == EDITOR_UNDO_MAX)
 	{
 		u32 oldest = EditorHistoryEntry(editor, 0)->group;
-		while((editor->history_count > 0) && (EditorHistoryEntry(editor, 0)->group == oldest))
+		while((editor->history.count > 0) && (EditorHistoryEntry(editor, 0)->group == oldest))
 		{
-			editor->history_first = (editor->history_first + 1) % EDITOR_UNDO_MAX;
-			--editor->history_count;
-			--editor->history_position;
+			editor->history.first = (editor->history.first + 1) % EDITOR_UNDO_MAX;
+			--editor->history.count;
+			--editor->history.position;
 			// The state before the dropped command cannot be reached any more.
-			editor->history_saved = (editor->history_saved > 0) ? (editor->history_saved - 1) : -1;
+			editor->history.saved = (editor->history.saved > 0) ? (editor->history.saved - 1) : -1;
 		}
 	}
 
-	editor_command_t *command = EditorHistoryEntry(editor, editor->history_count);
+	editor_command_t *command = EditorHistoryEntry(editor, editor->history.count);
 	command->type = type;
-	command->group = (editor->history_group_depth > 0) ? editor->history_group : ++editor->history_next_group;
+	command->group = (editor->history.group_depth > 0) ? editor->history.group : ++editor->history.next_group;
 	bytes_copy(command->payload, payload, size);
-	++editor->history_count;
-	++editor->history_position;
+	++editor->history.count;
+	++editor->history.position;
+}
+
+/** The same in everything a file keeps. */
+internal_f b32
+EditorActorDescEqual(level_actor_desc_t *a, level_actor_desc_t *b)
+{
+	if((a->name != b->name) || (a->type != b->type) || (a->component_count != b->component_count) ||
+	   !SerializerMembersEqual(MetaType_transform_t, &a->transform, &b->transform))
+	{
+		return false;
+	}
+	for(u32 idx = 0;
+		idx < a->component_count;
+		++idx)
+	{
+		if((a->components[idx].type != b->components[idx].type) ||
+		   !SerializerMembersEqual(ComponentFindType(a->components[idx].type)->meta_type, a->components[idx].data,
+		                           b->components[idx].data))
+		{
+			return false;
+		}
+	}
+	return true;
 }
 
 /** The edit of the selected actor in progress becomes an ActorModify command (before = how it was after its last
@@ -178,6 +202,10 @@ EditorHistoryFlush(editor_t *editor)
 	if(!LevelActorCapture(actor, &payload.after))
 	{
 		return;
+	}
+	if(EditorActorDescEqual(&payload.before, &payload.after))
+	{
+		return; // dragged and back where it was: nothing to undo
 	}
 	editor->selected_before = payload.after;
 	EditorHistoryPush(editor, EditorCommand_ActorModify, &payload, sizeof(payload));
@@ -270,6 +298,7 @@ static_assert(sizeof(editor_command_actor_t) <= EDITOR_COMMAND_PAYLOAD_MAX, "Eve
 internal_f void
 EditorHistoryAfterApply(editor_t *editor)
 {
+	editor->b_type_discard_armed = false;
 	editor->drag_axis = GizmoAxis_None;
 	editor->pending_click_frame = 0;
 	if(editor->selected && !editor->selected->b_alive)
@@ -287,16 +316,16 @@ internal_f void
 EditorUndo(editor_t *editor)
 {
 	EditorHistoryFlush(editor);
-	if(editor->history_position == 0)
+	if(editor->history.position == 0)
 	{
 		MAYORANA_LOG("Editor: nothing to undo");
 		return;
 	}
-	u32 group = EditorHistoryEntry(editor, editor->history_position - 1)->group;
-	while((editor->history_position > 0) && (EditorHistoryEntry(editor, editor->history_position - 1)->group == group))
+	u32 group = EditorHistoryEntry(editor, editor->history.position - 1)->group;
+	while((editor->history.position > 0) && (EditorHistoryEntry(editor, editor->history.position - 1)->group == group))
 	{
-		--editor->history_position;
-		editor_command_t *command = EditorHistoryEntry(editor, editor->history_position);
+		--editor->history.position;
+		editor_command_t *command = EditorHistoryEntry(editor, editor->history.position);
 		editor_command_desc_t *desc = (editor_command_desc_t*)&k_editor_command_types[command->type]; // k_ table
 		MAYORANA_LOG("Editor: undo %s", desc->name);
 		desc->undo(editor, command->payload);
@@ -309,20 +338,20 @@ internal_f void
 EditorRedo(editor_t *editor)
 {
 	EditorHistoryFlush(editor);
-	if(editor->history_position == editor->history_count)
+	if(editor->history.position == editor->history.count)
 	{
 		MAYORANA_LOG("Editor: nothing to redo");
 		return;
 	}
-	u32 group = EditorHistoryEntry(editor, editor->history_position)->group;
-	while((editor->history_position < editor->history_count) &&
-	      (EditorHistoryEntry(editor, editor->history_position)->group == group))
+	u32 group = EditorHistoryEntry(editor, editor->history.position)->group;
+	while((editor->history.position < editor->history.count) &&
+	      (EditorHistoryEntry(editor, editor->history.position)->group == group))
 	{
-		editor_command_t *command = EditorHistoryEntry(editor, editor->history_position);
+		editor_command_t *command = EditorHistoryEntry(editor, editor->history.position);
 		editor_command_desc_t *desc = (editor_command_desc_t*)&k_editor_command_types[command->type]; // k_ table
 		MAYORANA_LOG("Editor: redo %s", desc->name);
 		desc->redo(editor, command->payload);
-		++editor->history_position;
+		++editor->history.position;
 	}
 	EditorHistoryAfterApply(editor);
 }
@@ -430,18 +459,18 @@ EditorVec3Component(vec3_t *v, u32 axis)
 }
 
 global_f void
-EditorStateInit(editor_t *editor, level_desc_t *snapshot, editor_command_t *history)
+EditorStateInit(editor_t *editor, level_desc_t *snapshot, editor_command_t *history, editor_command_t *type_history)
 {
 	editor->b_changed = false;
 	editor->actors = 0;
-	editor->history = history;
-	editor->history_first = 0;
-	editor->history_count = 0;
-	editor->history_position = 0;
-	editor->history_saved = 0;
-	editor->history_next_group = 0;
-	editor->history_group = 0;
-	editor->history_group_depth = 0;
+	editor->history = {};
+	editor->history.entries = history;
+	editor->level_history = {};
+	editor->type_commands = type_history;
+	editor->type_path = 0;
+	editor->type_actor = 0;
+	editor->type_previous_selected = 0;
+	editor->b_type_discard_armed = false;
 	editor->b_dirty = false;
 	editor->ui = {};
 	editor->b_ui_ready = false;
@@ -465,6 +494,8 @@ EditorStateInit(editor_t *editor, level_desc_t *snapshot, editor_command_t *hist
 	editor->drag_last_vector = { 0.0f, 0.0f, 0.0f };
 	editor->drag_angle = 0.0f;
 	editor->drag_start_mouse_y = 0;
+	editor->place_state = EditorPlace_None;
+	editor->place_actor = 0;
 }
 
 /** The isolated view: only the selected actor, on the grid, the camera on it; leaving puts the camera back. */
@@ -1037,6 +1068,15 @@ EditorBuildAssetsPanel(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, 
 	{
 		frame->b_import_assets = true;
 	}
+	UISpacer(ui, 4.0f);
+	asset_t *selected_asset = editor->selected_asset ? AssetRegistryFind(frame->assets, editor->selected_asset) : 0;
+	b32 b_can_edit = selected_asset && (selected_asset->type == AssetType_Actor) && !editor->type_path;
+	ui_signal_t edit = UIButton(ui, "Edit");
+	if(!b_can_edit)
+	{
+		edit.box->text_color = ui->theme.text_weak;
+	}
+	frame->b_edit_type_clicked = edit.b_clicked && b_can_edit;
 	UIRowEnd(ui);
 	UISeparator(ui);
 
@@ -1102,9 +1142,14 @@ EditorBuildAssetsPanel(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, 
 				b32 b_selected = (asset->path == editor->selected_asset);
 				row->background_color = b_selected ? ui->theme.title_background : ui->theme.panel_background;
 				row->text_color = b_selected ? ui->theme.accent : ui->theme.text;
-				if(UISignalFromBox(ui, row).b_clicked)
+				ui_signal_t signal = UISignalFromBox(ui, row);
+				if(signal.b_clicked)
 				{
 					frame->asset_clicked = asset->path;
+				}
+				if(signal.b_drag_started && (type == AssetType_Actor))
+				{
+					frame->asset_dragged = asset->path;
 				}
 			}
 		}
@@ -1129,6 +1174,12 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 	frame->b_duplicate_clicked = false;
 	frame->b_delete_clicked = false;
 	frame->asset_clicked = 0;
+	frame->asset_dragged = 0;
+	frame->b_edit_type_clicked = false;
+	frame->b_save_edited_type_clicked = false;
+	frame->b_leave_type_clicked = false;
+	frame->b_ui_had_keyboard = false;
+	frame->b_mouse_over_panels = false;
 	frame->b_refresh_assets = false;
 	frame->b_import_assets = false;
 	frame->b_new_clicked = false;
@@ -1158,6 +1209,7 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 	input.wheel = InputMouseWheel();
 
 	ui_state_t *ui = &editor->ui;
+	frame->b_ui_had_keyboard = UIWantsKeyboard(ui);
 	UIBeginFrame(ui, &input, draw);
 	UIPushFont(ui, font);
 	UIPushTextPadding(ui, 4.0f);
@@ -1186,7 +1238,12 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 	}
 	else
 	{
-		frame->b_play_stop_clicked = UIButton(ui, "Play###play_stop").b_clicked;
+		ui_signal_t play = UIButton(ui, "Play###play_stop");
+		if(editor->type_path)
+		{
+			play.box->text_color = ui->theme.text_weak;
+		}
+		frame->b_play_stop_clicked = play.b_clicked && !editor->type_path;
 	}
 
 	if(!editor->b_playing)
@@ -1203,11 +1260,31 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 			char actor_key[32];
 			EditorNumberedKey(actor_key, sizeof(actor_key), "actor_", editor->selected->id);
 			UIColumnBegin(ui, actor_key);
-			char *isolate_text = editor->isolated ? "Back to level (I)###isolate" : "Isolate (I)###isolate";
-			frame->b_isolate_clicked = UIButton(ui, isolate_text).b_clicked;
+			if(editor->type_path)
+			{
+				// A type has no name or id: it is its file.
+				EditorDrawReadOnlyRow(ui, "Editing type", EditorFileName(editor->type_path->to_cstr()));
+				UIRowBegin(ui, "");
+				frame->b_save_edited_type_clicked = UIButton(ui, "Save (Ctrl+S)###type_save").b_clicked;
+				UISpacer(ui, 4.0f);
+				char *leave_text = editor->b_type_discard_armed ? "Discard changes (Esc)###type_leave" :
+					"Back to level (Esc)###type_leave";
+				ui_signal_t leave = UIButton(ui, leave_text);
+				if(editor->b_type_discard_armed)
+				{
+					leave.box->text_color = ui->theme.accent;
+				}
+				frame->b_leave_type_clicked = leave.b_clicked;
+				UIRowEnd(ui);
+			}
+			else
+			{
+				char *isolate_text = editor->isolated ? "Back to level (I)###isolate" : "Isolate (I)###isolate";
+				frame->b_isolate_clicked = UIButton(ui, isolate_text).b_clicked;
+			}
 
 			// The name: typed, empty = no name.
-			if(frame->strings)
+			if(frame->strings && !editor->type_path)
 			{
 				actor_t *selected = editor->selected;
 				char *name = (selected->name && selected->name->buffer.data) ? selected->name->to_cstr() : "";
@@ -1231,17 +1308,20 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 					}
 				}
 			}
-			EditorDrawReadOnlyRow(ui, "Id", actor_id);
-
-			// The actor asset it was made from, and a new one made from it (called like the actor: it needs a name).
-			string_t *actor_type = editor->selected->type;
-			EditorDrawReadOnlyRow(ui, "Type", actor_type ? EditorFileName(actor_type->to_cstr()) : (char*)"(none)");
-			ui_signal_t save_type = UIButton(ui, "Save as type");
-			if(!editor->selected->name)
+			if(!editor->type_path)
 			{
-				save_type.box->text_color = ui->theme.text_weak;
+				EditorDrawReadOnlyRow(ui, "Id", actor_id);
+
+				// The actor asset it was made from, and a new one made from it (called like the actor: it needs a name).
+				string_t *actor_type = editor->selected->type;
+				EditorDrawReadOnlyRow(ui, "Type", actor_type ? EditorFileName(actor_type->to_cstr()) : (char*)"(none)");
+				ui_signal_t save_type = UIButton(ui, "Save as type");
+				if(!editor->selected->name)
+				{
+					save_type.box->text_color = ui->theme.text_weak;
+				}
+				frame->b_save_type_clicked = save_type.b_clicked && (editor->selected->name != 0);
 			}
-			frame->b_save_type_clicked = save_type.b_clicked && (editor->selected->name != 0);
 
 			UISeparator(ui);
 			UILabel(ui, "Transform");
@@ -1347,14 +1427,17 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 	ui_box_t *assets_panel = 0;
 	if(!editor->b_playing)
 	{
-		list_panel = EditorBuildActorList(editor, frame, ui);
+		if(!editor->type_path) // editing a type, the level's actors are out of reach
+		{
+			list_panel = EditorBuildActorList(editor, frame, ui);
+		}
 		if(frame->assets)
 		{
 			// Below the Actors panel as it was laid out last frame (its height changes with the actors).
-			f32 top = list_panel->rect.y1 + EDITOR_UI_MARGIN;
-			if(list_panel->rect.y1 <= list_panel->rect.y0)
+			f32 top = EDITOR_UI_MARGIN;
+			if(list_panel && (list_panel->rect.y1 > list_panel->rect.y0)) // first frame: no layout yet
 			{
-				top = EDITOR_UI_MARGIN; // first frame: no layout yet
+				top = list_panel->rect.y1 + EDITOR_UI_MARGIN;
 			}
 			assets_panel = EditorBuildAssetsPanel(editor, frame, ui, top);
 		}
@@ -1377,6 +1460,7 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 			b_over_current_panel = true;
 		}
 	}
+	frame->b_mouse_over_panels = b_over_current_panel;
 	frame->b_ui_wants_mouse = UIWantsMouse(ui) || b_over_current_panel;
 	frame->b_ui_wants_keyboard = UIWantsKeyboard(ui);
 }
@@ -1763,6 +1847,228 @@ EditorSetType(editor_t *editor, string_t *type)
 	}
 }
 
+/** Something to save: an edit in progress, or a history that is not where it was saved. The level too, while a type is
+ * being edited: quitting would lose it just the same. */
+internal_f void
+EditorUpdateDirty(editor_t *editor)
+{
+	editor->b_dirty = editor->b_changed || (editor->history.saved != (s32)editor->history.position) ||
+		(editor->type_path && (editor->level_history.saved != (s32)editor->level_history.position));
+}
+
+/** What the actor type's asset says. False (logged) if it cannot be read. */
+internal_f b32
+EditorLoadType(editor_frame_t *frame, string_t *path, level_actor_desc_t *desc)
+{
+	char error[SERIALIZER_ERROR_MAX];
+	if(!frame->strings)
+	{
+		return false;
+	}
+	if(!ActorAssetLoad(&g_memory.transient, path->to_cstr(), frame->strings, desc, error))
+	{
+		MAYORANA_LOG("Editor: could not read %s: %s", path->to_cstr(), error);
+		return false;
+	}
+	return true;
+}
+
+/** Edit: the selected actor type is opened (see editor.h). The level stays as it is, its history aside. */
+internal_f void
+EditorTypeBegin(editor_t *editor, editor_frame_t *frame)
+{
+	static level_actor_desc_t desc; // big for the stack; engine thread only
+	if(!EditorLoadType(frame, editor->selected_asset, &desc))
+	{
+		return;
+	}
+	actor_t *actor = ActorManagerCreateActor(frame->actors, &desc.transform);
+	if(!actor)
+	{
+		MAYORANA_LOG("Editor: no free actor to edit a type with (MAX_ACTORS %u)", MAX_ACTORS);
+		return;
+	}
+	LevelActorApply(actor, &desc);
+
+	EditorHistoryFlush(editor); // the edit in progress is the level's
+	EditorIsolate(editor, frame, false);
+	editor->type_previous_selected = editor->selected;
+	editor->level_history = editor->history;
+	editor->history = {};
+	editor->history.entries = editor->type_commands;
+	editor->type_path = editor->selected_asset;
+	editor->type_actor = actor;
+	editor->b_type_discard_armed = false;
+	editor->pending_click_frame = 0;
+	editor->hot_axis = GizmoAxis_None;
+	EditorSelect(editor, actor);
+	EditorIsolate(editor, frame, true);
+	MAYORANA_LOG("Editor: editing the type %s", editor->type_path->to_cstr());
+}
+
+/** Back to the level. With changes not saved, the first time only warns. */
+internal_f void
+EditorTypeLeave(editor_t *editor, editor_frame_t *frame)
+{
+	EditorHistoryFlush(editor);
+	if((editor->history.saved != (s32)editor->history.position) && !editor->b_type_discard_armed)
+	{
+		editor->b_type_discard_armed = true;
+		MAYORANA_LOG("Editor: the type has unsaved changes: again leaves WITHOUT saving them (Ctrl+S saves)");
+		return;
+	}
+
+	MAYORANA_LOG("Editor: done with the type %s", editor->type_path->to_cstr());
+	EditorIsolate(editor, frame, false);
+	EditorSelect(editor, 0);
+	ActorManagerDestroyActor(frame->actors, editor->type_actor);
+	editor->history = editor->level_history;
+	editor->type_path = 0;
+	editor->type_actor = 0;
+	editor->b_type_discard_armed = false;
+	editor->pending_click_frame = 0;
+	editor->hot_axis = GizmoAxis_None;
+	EditorSelect(editor, editor->type_previous_selected); // nothing could delete it meanwhile
+	editor->type_previous_selected = 0;
+}
+
+global_f void
+EditorMarkSaved(editor_t *editor)
+{
+	editor->history.saved = (s32)editor->history.position;
+	editor->b_type_discard_armed = false;
+	EditorUpdateDirty(editor);
+}
+
+/** The row of an actor type started being dragged: its asset is read. */
+internal_f void
+EditorPlaceBegin(editor_t *editor, editor_frame_t *frame)
+{
+	string_t *type = frame->asset_dragged;
+	EditorHistoryFlush(editor); // the selected one's edit in progress comes first
+	editor->selected_asset = type;
+	editor->pending_click_frame = 0;
+	editor->hot_axis = GizmoAxis_None;
+	editor->place_actor = 0;
+	editor->place_state = EditorPlace_Cancelled;
+
+	if(!EditorLoadType(frame, type, &editor->place_desc))
+	{
+		return;
+	}
+	editor->place_desc.type = type;
+	editor->place_state = EditorPlace_Dragging;
+}
+
+internal_f void
+EditorPlaceCancel(editor_t *editor, editor_frame_t *frame)
+{
+	if(editor->place_actor)
+	{
+		ActorManagerDestroyActor(frame->actors, editor->place_actor);
+		editor->place_actor = 0;
+		MAYORANA_LOG("Editor: placing cancelled");
+	}
+	editor->place_state = EditorPlace_Cancelled;
+}
+
+/** The actor being placed goes to the floor (y = 0) under the mouse; its height is the one of its type. Made the first
+ * time. */
+internal_f void
+EditorPlaceMove(editor_t *editor, editor_frame_t *frame)
+{
+	if(!editor->place_actor)
+	{
+		EditorIsolate(editor, frame, false); // it would not be drawn there. Before the ray: it moves the camera
+	}
+
+	s32 mouse_x = 0;
+	s32 mouse_y = 0;
+	InputMousePosition(&mouse_x, &mouse_y);
+	ray_t ray = CameraScreenRay(frame->camera, mouse_x, mouse_y, frame->window_width, frame->window_height);
+	vec3_t floor_point = {};
+	if(!EditorRayPlane(ray, { 0.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f }, &floor_point))
+	{
+		return;
+	}
+	if(IsKeyPressed(InputKey_Ctrl))
+	{
+		floor_point.x = EditorSnap(floor_point.x);
+		floor_point.z = EditorSnap(floor_point.z);
+	}
+	transform_t *transform = &editor->place_desc.transform;
+	transform->position.x = floor_point.x;
+	transform->position.z = floor_point.z;
+
+	if(editor->place_actor)
+	{
+		ActorSetTransform(editor->place_actor, transform);
+		return;
+	}
+	editor->place_actor = ActorManagerCreateActor(frame->actors, transform);
+	if(!editor->place_actor)
+	{
+		MAYORANA_LOG("Editor: no free actor to place (MAX_ACTORS %u)", MAX_ACTORS);
+		editor->place_state = EditorPlace_Cancelled;
+		return;
+	}
+	LevelActorApply(editor->place_actor, &editor->place_desc);
+}
+
+/** One frame of placing. False if nothing is being placed: the frame is the rest of the editor's. */
+internal_f b32
+EditorUpdatePlacing(editor_t *editor, editor_frame_t *frame)
+{
+	b32 b_left_down = IsMouseButtonPressed(MouseButton_Left);
+	if(editor->place_state == EditorPlace_None)
+	{
+		if(!frame->asset_dragged || !b_left_down)
+		{
+			return false;
+		}
+		EditorPlaceBegin(editor, frame);
+	}
+
+	if(editor->place_state == EditorPlace_Dragging)
+	{
+		b32 b_has_window = (frame->window_width > 0) && (frame->window_height > 0);
+		if(IsKeyJustPressed(InputKey_Escape) || !b_has_window || (!b_left_down && frame->b_mouse_over_panels))
+		{
+			EditorPlaceCancel(editor, frame);
+		}
+		else if(editor->place_actor || !frame->b_mouse_over_panels)
+		{
+			EditorPlaceMove(editor, frame); // over a panel it goes on behind it
+		}
+	}
+
+	if(!b_left_down)
+	{
+		actor_t *actor = editor->place_actor;
+		if(actor)
+		{
+			vec3_t p = actor->transform.position;
+			MAYORANA_LOG("Editor: %s placed as actor %u at (%.3f, %.3f, %.3f)", actor->type->to_cstr(), actor->id,
+			             p.x, p.y, p.z);
+			EditorHistoryPushActor(editor, EditorCommand_ActorCreate, actor);
+			EditorSelect(editor, actor);
+		}
+		editor->place_actor = 0;
+		editor->place_state = EditorPlace_None;
+	}
+	return true;
+}
+
+/** What the engine draws marked: the selected actor, or the one being placed. And if there is something to save. */
+internal_f void
+EditorUpdateOutput(editor_t *editor, editor_frame_t *frame)
+{
+	actor_t *marked = editor->place_actor ? editor->place_actor : editor->selected;
+	EditorUpdateDirty(editor);
+	frame->selected_entity_id = marked ? ActorEntityId(marked) : ENTITY_ID_NONE;
+	frame->isolated_entity_id = editor->isolated ? ActorEntityId(editor->isolated) : ENTITY_ID_NONE;
+}
+
 global_f void
 EditorUpdate(editor_t *editor, editor_frame_t *frame)
 {
@@ -1770,15 +2076,27 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 	frame->b_run_game = false;
 	frame->b_save_request = false;
 	frame->b_save_type_request = false;
+	frame->b_save_edited_type_request = false;
 	frame->b_pick_request = false;
 	frame->pick_x = 0;
 	frame->pick_y = 0;
 	frame->selected_entity_id = ENTITY_ID_NONE;
 	frame->isolated_entity_id = ENTITY_ID_NONE;
 
+	b32 b_editing_type = (editor->type_path != 0);
+	if(!editor->b_playing && !b_editing_type && ((editor->place_state != EditorPlace_None) || frame->asset_dragged))
+	{
+		if(EditorUpdatePlacing(editor, frame))
+		{
+			EditorUpdateCamera(frame);
+			EditorUpdateOutput(editor, frame);
+			return;
+		}
+	}
+
 	// The key and the button do the same; both in one frame toggle once.
 	b32 b_keys = !frame->b_ui_wants_keyboard; // typing into the UI: the letters are text, not editor keys
-	if((b_keys && IsKeyJustPressed(InputKey_P)) || frame->b_play_stop_clicked)
+	if(!b_editing_type && ((b_keys && IsKeyJustPressed(InputKey_P)) || frame->b_play_stop_clicked))
 	{
 		EditorTogglePlay(editor, frame);
 	}
@@ -1797,13 +2115,13 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 	}
 
 	// The Actors panel and its keys. Not in the middle of a gizmo drag (the dragged actor must stay the selected one).
-	if(frame->list_clicked)
+	if(frame->list_clicked && !b_editing_type)
 	{
 		EditorSelect(editor, frame->list_clicked);
 	}
 	if(editor->drag_axis == GizmoAxis_None)
 	{
-		if(frame->b_new_clicked)
+		if(frame->b_new_clicked && !b_editing_type)
 		{
 			EditorNewActor(editor, frame);
 		}
@@ -1818,14 +2136,27 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 		{
 			EditorAddComponent(editor, frame->add_component_type);
 		}
-		if(frame->b_delete_clicked || (b_keys && IsKeyJustPressed(InputKey_Delete)))
+		if(!b_editing_type && (frame->b_delete_clicked || (b_keys && IsKeyJustPressed(InputKey_Delete))))
 		{
 			EditorDeleteSelected(editor, frame);
 		}
-		if(frame->b_duplicate_clicked || (b_keys && IsKeyPressed(InputKey_Ctrl) && IsKeyJustPressed(InputKey_D)))
+		if(!b_editing_type &&
+		   (frame->b_duplicate_clicked || (b_keys && IsKeyPressed(InputKey_Ctrl) && IsKeyJustPressed(InputKey_D))))
 		{
 			EditorDuplicateSelected(editor, frame);
 		}
+
+		// Into an actor type, and back (the Esc that cancels typing or closes a list is not for leaving).
+		b32 b_escape = IsKeyJustPressed(InputKey_Escape) && b_keys && !frame->b_ui_had_keyboard;
+		if(!b_editing_type && frame->b_edit_type_clicked)
+		{
+			EditorTypeBegin(editor, frame);
+		}
+		else if(b_editing_type && (frame->b_leave_type_clicked || b_escape))
+		{
+			EditorTypeLeave(editor, frame);
+		}
+		b_editing_type = (editor->type_path != 0);
 	}
 
 	b32 b_has_window = (frame->window_width > 0) && (frame->window_height > 0);
@@ -1856,7 +2187,7 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 		if(editor->pending_click_frame && (frame->picked_frame >= editor->pending_click_frame))
 		{
 			editor->pending_click_frame = 0;
-			if(!EditorIsGizmoPickId(frame->picked_id))
+			if(!EditorIsGizmoPickId(frame->picked_id) && !b_editing_type)
 			{
 				EditorSelect(editor, EditorFindActorByEntityId(frame->actors, frame->picked_id));
 			}
@@ -1895,18 +2226,23 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 		editor->hot_axis = GizmoAxis_None; // the lit handle was of the other mode
 	}
 
-	if(b_keys && IsKeyJustPressed(InputKey_Tab) && (editor->drag_axis == GizmoAxis_None))
+	if(!b_editing_type && b_keys && IsKeyJustPressed(InputKey_Tab) && (editor->drag_axis == GizmoAxis_None))
 	{
 		EditorSelectNext(editor, frame->actors, IsKeyPressed(InputKey_Shift));
 	}
 
-	if(b_keys && IsKeyPressed(InputKey_Ctrl) && IsKeyJustPressed(InputKey_S)) // only while editing: Play returned above
+	b32 b_save = b_keys && IsKeyPressed(InputKey_Ctrl) && IsKeyJustPressed(InputKey_S); // not in Play: returned above
+	if(b_editing_type)
 	{
-		frame->b_save_request = true;
+		frame->b_save_edited_type_request = b_save || frame->b_save_edited_type_clicked;
+	}
+	else
+	{
+		frame->b_save_request = b_save;
 	}
 
 	// I or the Inspector's button: in or out of the isolated view.
-	if(((b_keys && IsKeyJustPressed(InputKey_I)) || frame->b_isolate_clicked) && (editor->drag_axis == GizmoAxis_None))
+	if(!b_editing_type && ((b_keys && IsKeyJustPressed(InputKey_I)) || frame->b_isolate_clicked) && (editor->drag_axis == GizmoAxis_None))
 	{
 		EditorIsolate(editor, frame, !editor->isolated);
 	}
@@ -1932,13 +2268,22 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 		}
 	}
 
+	// Where it is on the floor is not of the type (ActorAssetSave leaves it out): it stays in the middle.
+	if(b_editing_type && ((editor->type_actor->transform.position.x != 0.0f) ||
+	                      (editor->type_actor->transform.position.z != 0.0f)))
+	{
+		transform_t transform = editor->type_actor->transform;
+		transform.position.x = 0.0f;
+		transform.position.z = 0.0f;
+		ActorSetTransform(editor->type_actor, &transform);
+	}
+
 	// An edit that is over becomes a command.
 	b_idle = (editor->drag_axis == GizmoAxis_None) && (editor->ui.active_key == 0);
 	if(b_idle)
 	{
 		EditorHistoryFlush(editor);
 	}
-	editor->b_dirty = editor->b_changed || (editor->history_saved != (s32)editor->history_position);
 
 	if(editor->selected && b_has_window)
 	{
@@ -1950,8 +2295,7 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 		EditorIsolate(editor, frame, false);
 	}
 	frame->b_save_type_request = frame->b_save_type_clicked && editor->selected && (editor->drag_axis == GizmoAxis_None);
-	frame->selected_entity_id = editor->selected ? ActorEntityId(editor->selected) : ENTITY_ID_NONE;
-	frame->isolated_entity_id = editor->isolated ? ActorEntityId(editor->isolated) : ENTITY_ID_NONE;
+	EditorUpdateOutput(editor, frame);
 }
 
 global_f EDITOR_INIT(EditorInit)
@@ -1959,7 +2303,8 @@ global_f EDITOR_INIT(EditorInit)
 	arena_t *memory = EngineRequestMemory(enum_memory_sandbox_editor);
 	level_desc_t *snapshot = push_struct(memory, level_desc_t);
 	editor_command_t *history = push_array(memory, EDITOR_UNDO_MAX, editor_command_t);
-	EditorStateInit(&g_editor, snapshot, history);
+	editor_command_t *type_history = push_array(memory, EDITOR_UNDO_MAX, editor_command_t);
+	EditorStateInit(&g_editor, snapshot, history, type_history);
 
 	// The UI: atlas, fonts into it, then one upload. A font that fails falls back to the built in one (logged).
 	arena_t *ui_memory = EngineRequestMemory(enum_memory_sandbox_ui);
@@ -2003,8 +2348,11 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 	}
 	if(frame.b_save_request && EngineSaveLevel(engine))
 	{
-		editor->history_saved = (s32)editor->history_position;
-		editor->b_dirty = editor->b_changed;
+		EditorMarkSaved(editor);
+	}
+	if(frame.b_save_edited_type_request && EngineUpdateActorAsset(engine, editor->type_path, editor->type_actor))
+	{
+		EditorMarkSaved(editor);
 	}
 	if(frame.b_save_type_request)
 	{
@@ -2025,7 +2373,8 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 		EngineScanAssets(engine);
 	}
 	engine->b_unsaved_changes = editor->b_dirty;
-	engine->b_keyboard_captured = frame.b_ui_wants_keyboard;
+	engine->b_keyboard_captured = frame.b_ui_wants_keyboard ||
+		(editor->place_state != EditorPlace_None) || (editor->type_path != 0); // Esc cancels, or leaves the type
 
 	if(frame.b_pick_request)
 	{

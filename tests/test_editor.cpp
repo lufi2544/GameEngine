@@ -68,7 +68,8 @@ struct tests_editor_fixture_t
 		CameraIsometricInit(&camera, { 0.0f, 0.0f, 0.0f });
 		static level_desc_t snapshot; // big: not on the stack
 		static editor_command_t history[EDITOR_UNDO_MAX];
-		EditorStateInit(&editor, &snapshot, history);
+		static editor_command_t type_history[EDITOR_UNDO_MAX];
+		EditorStateInit(&editor, &snapshot, history, type_history);
 		frame_number = 0;
 		b_answer = false;
 		answer_id = 0;
@@ -925,7 +926,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "the inspector edits reflected transfo
 	static level_desc_t captured;
 	CHECK(LevelCapture(&actors, &camera, &captured));
 	CHECK(captured.actors[0].transform.position.x > 0.9f);
-	CHECK_EQ(editor.history_count, 0u); // still dragging: the command is not finished
+	CHECK_EQ(editor.history.count, 0u); // still dragging: the command is not finished
 
 	// More drag, then let go: the whole drag is one command, undone at once.
 	BeginFrame();
@@ -934,7 +935,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "the inspector edits reflected transfo
 	BeginFrame();
 	SetMouseButtonState(MouseButton_Left, false);
 	Update();
-	CHECK_EQ(editor.history_count, 1u);
+	CHECK_EQ(editor.history.count, 1u);
 	f32 dragged_x = first->transform.position.x;
 	PressCtrlKey(InputKey_Z);
 	CHECK_EQ(first->transform.position.x, 0.0f);
@@ -1534,6 +1535,353 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Save as type: only with a name; the a
 	CHECK(first->type == type);
 }
 
+// An actor type on disk (no components: no render commands) and its row in the Assets panel.
+struct tests_editor_place_fixture_t : tests_editor_fixture_t
+{
+	char *path = (char*)"engine_tests_place.asset";
+	tests_editor_ui_t ui;
+	s32 row_x;
+	s32 row_y;
+
+	tests_editor_place_fixture_t() : ui(&editor)
+	{
+		level_actor_desc_t desc = {};
+		desc.transform = TransformIdentity();
+		desc.transform.position.y = 0.45f;
+		desc.transform.scale = { 2.0f, 3.0f, 4.0f };
+		REQUIRE(ActorAssetSave(&g_memory.transient, path, &desc));
+		editor_ui = &ui;
+		strings = TestsLevelStrings();
+		assets = TestsAssets({ { AssetType_Actor, path }, { AssetType_Mesh, "../data/meshes/cube.asset" } });
+		Step();
+		Step();
+		ui_box_t *row = TestsEditorFindUIBox(&editor.ui, (char*)"  engine_tests_place.asset", true);
+		REQUIRE(row);
+		row_x = (s32)row->rect.x0 + 20;
+		row_y = (s32)row->rect.y0 + 5;
+	}
+
+	~tests_editor_place_fixture_t()
+	{
+		DeleteFileA(path);
+	}
+
+	void MoveTo(s32 x, s32 y)
+	{
+		BeginFrame();
+		SetMousePosition(x, y);
+		Update();
+	}
+
+	void MoveToFloor(f32 x, f32 z)
+	{
+		s32 pixel_x = 0;
+		s32 pixel_y = 0;
+		TestsEditorPixelOf(&camera, { x, 0.0f, z }, &pixel_x, &pixel_y);
+		MoveTo(pixel_x, pixel_y);
+	}
+
+	// The row pressed and moved past the drag threshold, still on the panel.
+	void Grab()
+	{
+		BeginFrame();
+		SetMousePosition(row_x, row_y);
+		SetMouseButtonState(MouseButton_Left, true);
+		Update();
+		MoveTo(row_x + 10, row_y);
+	}
+
+	void Release()
+	{
+		BeginFrame();
+		SetMouseButtonState(MouseButton_Left, false);
+		Update();
+	}
+};
+
+TEST_CASE_FIXTURE(tests_editor_place_fixture_t, "an actor type dragged to the level follows the mouse on the floor; dropping it is one command")
+{
+	Grab();
+	CHECK_EQ(ActorManagerLiveCount(&actors), 3u); // still on the panel
+	MoveToFloor(1.2f, 2.1f);
+	REQUIRE_EQ(ActorManagerLiveCount(&actors), 4u);
+	actor_t *placed = ActorManagerLiveActor(&actors, 3);
+	CHECK(placed->transform.position.x == doctest::Approx(1.2f).epsilon(0.03));
+	CHECK(placed->transform.position.z == doctest::Approx(2.1f).epsilon(0.03));
+	CHECK_EQ(placed->transform.position.y, 0.45f); // its type's height
+	CHECK_VEC3(placed->transform.scale, 2.0f, 3.0f, 4.0f);
+	CHECK_EQ(frame.selected_entity_id, ActorEntityId(placed)); // outlined
+	CHECK(editor.selected == nullptr);
+	CHECK_EQ(editor.history.count, 0u);
+	CHECK_FALSE(editor.b_dirty);
+
+	BeginFrame();
+	SetKeyState(InputKey_Ctrl, true);
+	Update();
+	CHECK_VEC3(placed->transform.position, 1.0f, 0.45f, 2.0f);
+
+	Release();
+	BeginFrame();
+	SetKeyState(InputKey_Ctrl, false);
+	Update();
+	CHECK(editor.selected == placed);
+	CHECK(std::string(placed->type->to_cstr()) == path);
+	CHECK(placed->name == nullptr);
+	CHECK_EQ(editor.history.count, 1u);
+	CHECK(editor.b_dirty);
+	CHECK_EQ(editor.place_state, (u32)EditorPlace_None);
+
+	EditorUndo(&editor);
+	CHECK_EQ(ActorManagerLiveCount(&actors), 3u);
+	EditorRedo(&editor);
+	REQUIRE_EQ(ActorManagerLiveCount(&actors), 4u);
+	CHECK_VEC3(ActorManagerLiveActor(&actors, 3)->transform.position, 1.0f, 0.45f, 2.0f);
+	CHECK(std::string(ActorManagerLiveActor(&actors, 3)->type->to_cstr()) == path);
+}
+
+TEST_CASE_FIXTURE(tests_editor_place_fixture_t, "placing: Esc or dropping on a panel leaves everything as it was")
+{
+	Grab();
+	MoveToFloor(1.0f, 1.0f);
+	REQUIRE_EQ(ActorManagerLiveCount(&actors), 4u);
+	PressKey(InputKey_Escape);
+	CHECK_EQ(ActorManagerLiveCount(&actors), 3u);
+	MoveToFloor(2.0f, 1.0f); // the button is still down: it does not start again
+	CHECK_EQ(ActorManagerLiveCount(&actors), 3u);
+	Release();
+	CHECK_EQ(ActorManagerLiveCount(&actors), 3u);
+	CHECK_EQ(editor.place_state, (u32)EditorPlace_None);
+
+	Grab();
+	MoveToFloor(1.0f, 1.0f);
+	REQUIRE_EQ(ActorManagerLiveCount(&actors), 4u);
+	MoveTo(row_x, row_y);
+	Release();
+	CHECK_EQ(ActorManagerLiveCount(&actors), 3u);
+
+	Grab(); // never left the panel
+	Release();
+	CHECK_EQ(ActorManagerLiveCount(&actors), 3u);
+
+	CHECK(editor.selected == nullptr);
+	CHECK_EQ(editor.history.count, 0u);
+	CHECK_FALSE(editor.b_dirty);
+}
+
+TEST_CASE_FIXTURE(tests_editor_place_fixture_t, "placing: no Play, saving, undo, delete nor isolated view meanwhile")
+{
+	SelectFirst();
+	PressKey(InputKey_I);
+	REQUIRE(editor.isolated == first);
+	Grab();
+	MoveToFloor(1.0f, 1.0f);
+	REQUIRE_EQ(ActorManagerLiveCount(&actors), 4u);
+	CHECK(editor.isolated == nullptr); // the placed one has to be seen
+	CHECK_EQ(frame.isolated_entity_id, (u32)ENTITY_ID_NONE);
+
+	PressKey(InputKey_P);
+	CHECK_FALSE(editor.b_playing);
+	PressKey(InputKey_Delete);
+	PressCtrlKey(InputKey_D);
+	PressCtrlKey(InputKey_Z);
+	CHECK_EQ(ActorManagerLiveCount(&actors), 4u);
+	CHECK(first->b_alive);
+	BeginFrame();
+	SetKeyState(InputKey_Ctrl, true);
+	SetKeyState(InputKey_S, true);
+	Update();
+	CHECK_FALSE(frame.b_save_request);
+	CHECK_FALSE(frame.b_pick_request);
+	BeginFrame();
+	SetKeyState(InputKey_S, false);
+	SetKeyState(InputKey_Ctrl, false);
+	Update();
+	Release();
+	CHECK_EQ(editor.history.count, 1u);
+}
+
+TEST_CASE_FIXTURE(tests_editor_place_fixture_t, "placing: a type whose file is gone, or a full level, places nothing")
+{
+	DeleteFileA(path);
+	Grab();
+	MoveToFloor(1.0f, 1.0f);
+	Release();
+	CHECK_EQ(ActorManagerLiveCount(&actors), 3u);
+
+	level_actor_desc_t desc = {};
+	desc.transform = TransformIdentity();
+	REQUIRE(ActorAssetSave(&g_memory.transient, path, &desc));
+	while(ActorManagerLiveCount(&actors) < MAX_ACTORS)
+	{
+		TestsEditorActor(0.0f, 0.0f, 0.0f);
+	}
+	Grab();
+	MoveToFloor(1.0f, 1.0f);
+	Release();
+	CHECK_EQ(ActorManagerLiveCount(&actors), MAX_ACTORS);
+	CHECK_EQ(editor.history.count, 0u);
+	CHECK(editor.selected == nullptr);
+	CHECK_EQ(editor.place_state, (u32)EditorPlace_None);
+}
+
+struct tests_editor_type_fixture_t : tests_editor_place_fixture_t
+{
+	// The type's row and then the Edit button.
+	void Edit()
+	{
+		Click(row_x, row_y);
+		Step();
+		ClickButton("Edit");
+		Step();
+	}
+
+	void ClickButton(const char *text)
+	{
+		ui_box_t *button = TestsEditorFindUIBox(&editor.ui, (char*)text, true);
+		REQUIRE(button);
+		Click((s32)button->rect.x0 + 5, (s32)button->rect.y0 + 5);
+	}
+
+	// An edit of the selected one, as the Inspector leaves it.
+	void SetHeight(f32 y)
+	{
+		transform_t transform = editor.selected->transform;
+		transform.position.y = y;
+		ActorSetTransform(editor.selected, &transform);
+		editor.b_changed = true;
+		Step();
+	}
+};
+
+TEST_CASE_FIXTURE(tests_editor_type_fixture_t, "editing a type: a temporary actor with its own history; the level is as it was after")
+{
+	SelectFirst();
+	SetHeight(5.0f); // a change of the level, not saved
+	REQUIRE_EQ(editor.history.count, 1u);
+	camera_t camera_before = camera;
+
+	Edit();
+	REQUIRE(editor.type_path != nullptr);
+	actor_t *temporary = editor.type_actor;
+	CHECK(editor.selected == temporary);
+	CHECK(editor.isolated == temporary);
+	CHECK_EQ(frame.isolated_entity_id, ActorEntityId(temporary));
+	CHECK_VEC3(temporary->transform.position, 0.0f, 0.45f, 0.0f);
+	CHECK_VEC3(temporary->transform.scale, 2.0f, 3.0f, 4.0f);
+	CHECK_EQ(editor.history.count, 0u);
+	CHECK(editor.b_dirty); // the level still is
+
+	// Undo stops at the type as it was opened: it never gets to the level.
+	SetHeight(1.0f);
+	CHECK_EQ(editor.history.count, 1u);
+	PressCtrlKey(InputKey_Z);
+	PressCtrlKey(InputKey_Z);
+	CHECK_EQ(temporary->transform.position.y, 0.45f);
+	CHECK_EQ(first->transform.position.y, 5.0f);
+	PressCtrlKey(InputKey_Y);
+	CHECK_EQ(temporary->transform.position.y, 1.0f);
+
+	// Ctrl+S is the type's.
+	BeginFrame();
+	SetKeyState(InputKey_Ctrl, true);
+	SetKeyState(InputKey_S, true);
+	Update();
+	CHECK(frame.b_save_edited_type_request);
+	CHECK_FALSE(frame.b_save_request);
+	EditorMarkSaved(&editor); // what EditorRunFrame does when it is written
+	BeginFrame();
+	SetKeyState(InputKey_S, false);
+	SetKeyState(InputKey_Ctrl, false);
+	Update();
+
+	PressKey(InputKey_Escape); // saved: once is enough
+	CHECK(editor.type_path == nullptr);
+	CHECK_FALSE(temporary->b_alive);
+	CHECK_EQ(ActorManagerLiveCount(&actors), 3u);
+	CHECK(editor.selected == first);
+	CHECK(editor.isolated == nullptr);
+	CHECK_VEC3(camera.target, camera_before.target.x, camera_before.target.y, camera_before.target.z);
+	CHECK_EQ(editor.history.count, 1u);
+	CHECK(editor.b_dirty);
+	PressCtrlKey(InputKey_Z); // the level's history goes on where it was
+	CHECK_EQ(first->transform.position.y, 0.0f);
+	CHECK_FALSE(editor.b_dirty);
+}
+
+TEST_CASE_FIXTURE(tests_editor_type_fixture_t, "editing a type: leaving with changes asks twice, and a new change asks again")
+{
+	Edit();
+	REQUIRE(editor.type_path != nullptr);
+	SetHeight(1.0f);
+	ClickButton("Back to level (Esc)");
+	REQUIRE(editor.type_path != nullptr);
+	CHECK(editor.b_type_discard_armed);
+	SetHeight(2.0f);
+	CHECK_FALSE(editor.b_type_discard_armed);
+	PressKey(InputKey_Escape);
+	REQUIRE(editor.type_path != nullptr);
+	ClickButton("Discard changes (Esc)");
+	CHECK(editor.type_path == nullptr);
+	CHECK_EQ(ActorManagerLiveCount(&actors), 3u);
+	CHECK_FALSE(editor.b_dirty);
+
+	// The file was never touched: opened again, as it was.
+	Edit();
+	REQUIRE(editor.type_path != nullptr);
+	CHECK_EQ(editor.type_actor->transform.position.y, 0.45f);
+
+	// The Esc that cancels typing does not leave.
+	ui_box_t *scale_x = TestsEditorTransformField(&editor.ui, editor.type_actor, (char*)"scale", (char*)"x");
+	REQUIRE(scale_x);
+	Click((s32)scale_x->rect.x0 + 20, (s32)scale_x->rect.y0 + 5);
+	REQUIRE(frame.b_ui_wants_keyboard);
+	PressKey(InputKey_Escape);
+	CHECK_FALSE(frame.b_ui_wants_keyboard);
+	CHECK(editor.type_path != nullptr);
+	PressKey(InputKey_Escape);
+	CHECK(editor.type_path == nullptr);
+}
+
+TEST_CASE_FIXTURE(tests_editor_type_fixture_t, "editing a type: nothing of the level can be touched, and x and z stay at 0")
+{
+	Edit();
+	REQUIRE(editor.type_path != nullptr);
+	actor_t *temporary = editor.type_actor;
+	PressKey(InputKey_P);
+	CHECK_FALSE(editor.b_playing);
+	PressKey(InputKey_Tab);
+	PressKey(InputKey_Delete);
+	PressKey(InputKey_I);
+	PressCtrlKey(InputKey_D);
+	Answer(ActorEntityId(second), frame_number + 1);
+	Click(640, 600);
+	Step();
+	Answer(ENTITY_ID_NONE, frame_number);
+	CHECK(editor.selected == temporary);
+	CHECK(editor.isolated == temporary);
+	CHECK_EQ(ActorManagerLiveCount(&actors), 4u);
+
+	// Dragging its row places nothing.
+	ui_box_t *row = TestsEditorFindUIBox(&editor.ui, (char*)"  engine_tests_place.asset", true);
+	REQUIRE(row);
+	row_x = (s32)row->rect.x0 + 20;
+	row_y = (s32)row->rect.y0 + 5;
+	Grab();
+	MoveToFloor(1.0f, 1.0f);
+	Release();
+	CHECK_EQ(ActorManagerLiveCount(&actors), 4u);
+
+	transform_t moved = temporary->transform;
+	moved.position.x = 3.0f;
+	moved.position.z = -2.0f;
+	ActorSetTransform(temporary, &moved);
+	editor.b_changed = true;
+	Step();
+	CHECK_VEC3(temporary->transform.position, 0.0f, 0.45f, 0.0f);
+	CHECK_EQ(editor.history.count, 0u); // and it is not a change
+	CHECK_FALSE(editor.b_dirty);
+}
+
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "the Assets panel has two parts: the actor types, open, and the resources")
 {
 	tests_editor_ui_t ui(&editor);
@@ -1720,12 +2068,12 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "undo / redo: a whole gizmo drag is on
 	DragSelectedX(0.5f, 2.0f);
 	f32 moved_x = first->transform.position.x;
 	REQUIRE(moved_x > 1.0f);
-	CHECK_EQ(editor.history_count, 1u); // one command for every frame of the drag
+	CHECK_EQ(editor.history.count, 1u); // one command for every frame of the drag
 	CHECK(editor.b_dirty);
 
 	PressCtrlKey(InputKey_Z);
 	CHECK_EQ(first->transform.position.x, 0.0f);
-	CHECK_EQ(editor.history_position, 0u);
+	CHECK_EQ(editor.history.position, 0u);
 	CHECK_FALSE(editor.b_dirty); // as it is in the file again
 
 	PressCtrlKey(InputKey_Y);
@@ -1737,10 +2085,10 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "undo / redo: a whole gizmo drag is on
 
 	// Nothing more to redo / undo: nothing happens.
 	PressCtrlKey(InputKey_Y);
-	CHECK_EQ(editor.history_position, 1u);
+	CHECK_EQ(editor.history.position, 1u);
 	PressCtrlKey(InputKey_Z);
 	PressCtrlKey(InputKey_Z);
-	CHECK_EQ(editor.history_position, 0u);
+	CHECK_EQ(editor.history.position, 0u);
 	CHECK_EQ(first->transform.position.x, 0.0f);
 }
 
@@ -1749,8 +2097,8 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "undo / redo: a new command drops what
 	SelectFirst();
 	DragSelectedX(0.5f, 2.0f);
 	DragSelectedX(0.5f, 1.5f);
-	REQUIRE_EQ(editor.history_count, 2u);
-	editor.history_saved = (s32)editor.history_position; // what EditorRunFrame does after a save
+	REQUIRE_EQ(editor.history.count, 2u);
+	editor.history.saved = (s32)editor.history.position; // what EditorRunFrame does after a save
 	PressCtrlKey(InputKey_Z);
 	CHECK(editor.b_dirty);
 	PressCtrlKey(InputKey_Y);
@@ -1759,10 +2107,10 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "undo / redo: a new command drops what
 	PressCtrlKey(InputKey_Z);
 	PressCtrlKey(InputKey_Z);
 	DragSelectedX(0.5f, 3.0f); // a new edit after two undos: the two old ones cannot be redone
-	CHECK_EQ(editor.history_count, 1u);
-	CHECK_EQ(editor.history_saved, -1); // the saved state is not in the record any more
+	CHECK_EQ(editor.history.count, 1u);
+	CHECK_EQ(editor.history.saved, -1); // the saved state is not in the record any more
 	PressCtrlKey(InputKey_Y);
-	CHECK_EQ(editor.history_position, 1u);
+	CHECK_EQ(editor.history.position, 1u);
 	CHECK(editor.b_dirty);
 }
 
@@ -1832,7 +2180,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "undo / redo: adding a component and e
 	sprite->height = 3.0f; // as the Inspector does: the value, then "changed"
 	editor.b_changed = true;
 	Step();
-	REQUIRE_EQ(editor.history_count, 2u);
+	REQUIRE_EQ(editor.history.count, 2u);
 
 	PressCtrlKey(InputKey_Z);
 	REQUIRE_EQ(first->components_num, 1u);
@@ -1857,13 +2205,13 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "undo / redo: a group is undone and re
 	EditorDeleteSelected(&editor, &frame);
 	EditorHistoryGroupEnd(&editor);
 	REQUIRE_EQ(ActorManagerLiveCount(&actors), 1u);
-	REQUIRE_EQ(editor.history_count, 2u);
+	REQUIRE_EQ(editor.history.count, 2u);
 
 	PressCtrlKey(InputKey_Z);
 	REQUIRE_EQ(ActorManagerLiveCount(&actors), 3u);
 	CHECK_VEC3(ActorManagerLiveActor(&actors, 0)->transform.position, 0.0f, 0.0f, 0.0f);
 	CHECK_VEC3(ActorManagerLiveActor(&actors, 2)->transform.position, -2.0f, 1.0f, 4.0f);
-	CHECK_EQ(editor.history_position, 0u);
+	CHECK_EQ(editor.history.position, 0u);
 	PressCtrlKey(InputKey_Y);
 	CHECK_EQ(ActorManagerLiveCount(&actors), 1u);
 }
@@ -1879,13 +2227,13 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "undo / redo: the record keeps the las
 		editor.b_changed = true;
 		Step();
 	}
-	CHECK_EQ(editor.history_count, (u32)EDITOR_UNDO_MAX);
-	CHECK_EQ(editor.history_saved, -1);
+	CHECK_EQ(editor.history.count, (u32)EDITOR_UNDO_MAX);
+	CHECK_EQ(editor.history.saved, -1);
 	for(u32 idx = 0; idx < EDITOR_UNDO_MAX + 3; ++idx)
 	{
 		PressCtrlKey(InputKey_Z);
 	}
-	CHECK_EQ(editor.history_position, 0u);
+	CHECK_EQ(editor.history.position, 0u);
 	CHECK_EQ(first->transform.position.x, 6.0f); // the first 6 edits fell off the record
 	CHECK(editor.b_dirty);                      // and the file's state with them
 }

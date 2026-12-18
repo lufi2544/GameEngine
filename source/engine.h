@@ -105,6 +105,10 @@ EngineImportAssets(engine_t *engine);
 global_f string_t*
 EngineSaveActorAsset(engine_t *engine, actor_t *actor);
 
+/** Engine thread: the actor -> this actor asset, written over. The actors made from it do not change. */
+global_f b32
+EngineUpdateActorAsset(engine_t *engine, string_t *path, actor_t *actor);
+
 /** Engine thread, while it owns the mailbox: the live actors and camera -> engine->level's file. Refused if the level
  * did not load cleanly (LiveLevelSave). Clears b_unsaved_changes when it saves. */
 global_f b32

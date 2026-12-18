@@ -445,6 +445,129 @@ TEST_CASE_FIXTURE(tests_save_cycle_fixture_t, "save cycle: move with the gizmo, 
 	}
 }
 
+#define TESTS_PREFAB_FOLDER "engine_tests_prefabs.tmp"
+
+TEST_CASE_FIXTURE(tests_save_cycle_fixture_t, "actor types: make one, place it, save, edit the type; the game starts with what was placed")
+{
+	// The sprite sends render commands: a mailbox nobody reads (no GPU here).
+	tests_mailbox_fixture_t mailbox_fixture;
+	reserver_t *previous_reserver = g_engine_reserver;
+	reserver_t reserver = {};
+	reserver.id = -1;
+	g_engine_reserver = &reserver;
+	REQUIRE(RenderMailBoxAsignReserver(&reserver));
+	tests_editor_ui_t ui(&editor);
+	editor_ui = &ui;
+	strings = TestsLevelStrings();
+	std::string texture = "../data/textures/sprite_test.asset";
+	assets = TestsAssets({ { AssetType_Texture, texture } });
+
+	// The first actor: a guard, 2.5 tall.
+	sprite_component_t sprite = SpriteComponent();
+	sprite.texture_name = StringTableRequestString(strings, (char*)texture.c_str());
+	sprite.height = 2.5f;
+	component_type_desc_t *sprite_type = ComponentFindType(ComponentType_Sprite);
+	REQUIRE(ActorAttachComponent(first, &sprite, sprite_type->size, sprite_type->type, sprite_type->on_attached));
+	first->name = StringTableRequestString(strings, (char*)"guard");
+
+	// Save as type, with the button. The file is what EngineSaveActorAsset writes, in a folder of the test.
+	SelectFirst();
+	Step();
+	ui_box_t *button = TestsEditorFindUIBox(&editor.ui, (char*)"Save as type", true);
+	REQUIRE(button);
+	Click((s32)button->rect.x0 + 5, (s32)button->rect.y0 + 5);
+	REQUIRE(frame.b_save_type_request);
+	static level_actor_desc_t desc;
+	REQUIRE(LevelActorCapture(editor.selected, &desc));
+	string_t *type = ActorAssetSaveNew(TestsLevelArena(), (char*)TESTS_PREFAB_FOLDER, strings, &desc);
+	REQUIRE(type != nullptr);
+	EditorSetType(&editor, type);
+	assets = TestsAssets({ { AssetType_Actor, type->to_cstr() }, { AssetType_Texture, texture } });
+	Step();
+	Step();
+
+	// Dragged from the panel to the floor, with Ctrl (snap).
+	ui_box_t *row = TestsEditorFindUIBox(&editor.ui, (char*)"  guard.asset", true);
+	REQUIRE(row);
+	s32 x = (s32)row->rect.x0 + 20;
+	s32 y = (s32)row->rect.y0 + 5;
+	BeginFrame();
+	SetMousePosition(x, y);
+	SetMouseButtonState(MouseButton_Left, true);
+	Update();
+	BeginFrame();
+	SetMousePosition(x + 10, y);
+	Update();
+	TestsEditorPixelOf(&camera, { 2.1f, 0.0f, 1.4f }, &x, &y);
+	BeginFrame();
+	SetKeyState(InputKey_Ctrl, true);
+	SetMousePosition(x, y);
+	Update();
+	BeginFrame();
+	SetMouseButtonState(MouseButton_Left, false);
+	Update();
+	REQUIRE_EQ(ActorManagerLiveCount(&actors), 3u);
+
+	// Ctrl+S (Ctrl still held).
+	BeginFrame();
+	SetKeyState(InputKey_S, true);
+	Update();
+	REQUIRE(frame.b_save_request);
+	SaveIfAsked();
+	BeginFrame();
+	SetKeyState(InputKey_S, false);
+	SetKeyState(InputKey_Ctrl, false);
+	Update();
+	std::vector<std::string> saved_lines = SavedLines();
+
+	// The type is edited after: taller. What is placed, and the level, do not notice.
+	button = TestsEditorFindUIBox(&editor.ui, (char*)"Edit", true);
+	REQUIRE(button);
+	REQUIRE(editor.selected_asset == type);
+	Click((s32)button->rect.x0 + 5, (s32)button->rect.y0 + 5);
+	REQUIRE(editor.type_path == type);
+	((sprite_component_t*)editor.type_actor->components[0].component)->height = 4.0f;
+	editor.b_changed = true;
+	Step();
+	REQUIRE(LevelActorCapture(editor.type_actor, &desc));
+	REQUIRE(ActorAssetSave(TestsLevelArena(), type->to_cstr(), &desc)); // what EngineUpdateActorAsset does
+	EditorMarkSaved(&editor);
+	PressKey(InputKey_Escape);
+	REQUIRE(editor.type_path == nullptr);
+	REQUIRE(LiveLevelSave(&live, TestsLevelArena(), &actors, &camera));
+	CHECK(SavedLines() == saved_lines);
+
+	char error[SERIALIZER_ERROR_MAX];
+	b32 b_type_read = ActorAssetLoad(TestsLevelArena(), type->to_cstr(), strings, &desc, error);
+	std::string type_path = type->to_cstr();
+	DeleteFileA(type_path.c_str());
+	RemoveDirectoryA(TESTS_PREFAB_FOLDER);
+	g_engine_reserver = previous_reserver;
+	REQUIRE(b_type_read);
+	CHECK_EQ(((sprite_component_t*)desc.components[0].data)->height, 4.0f);
+
+	// The real executables, without the type's file any more: the level has everything the actors need.
+	buffer_t file = {};
+	REQUIRE(PlatformReadFile(TestsLevelArena(), (char*)TESTS_SAVE_CYCLE_LEVEL, &file));
+	std::string saved((char*)file.data, (size_t)file.size);
+	const char *executables[] = { "editor.exe", "game.exe" };
+	for(const char *executable : executables)
+	{
+		CAPTURE(std::string(executable));
+		level_desc_t *dump = TestsLevel(1);
+		REQUIRE_EQ(TestsRunLevel(saved, dump, executable), EngineExitCode_Ok);
+		REQUIRE_EQ(dump->actor_count, 3u);
+		level_actor_desc_t *placed = &dump->actors[2];
+		CHECK_VEC3(placed->transform.position, 2.0f, 0.0f, 1.5f);
+		REQUIRE(placed->type != nullptr);
+		CHECK(std::string(placed->type->to_cstr()) == type_path);
+		CHECK(placed->name == nullptr);
+		REQUIRE_EQ(placed->component_count, 1u);
+		CHECK_EQ(placed->components[0].type, (u8)ComponentType_Sprite);
+		CHECK_EQ(((sprite_component_t*)placed->components[0].data)->height, 2.5f);
+	}
+}
+
 #endif // WITH_EDITOR
 
 TEST_SUITE_END();

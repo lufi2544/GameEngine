@@ -133,11 +133,18 @@ struct editor_frame_t
 	u32 add_component_type;      // the Inspector's Add component (enum_game_components), ComponentType_None = none
 	asset_registry_t *assets; // the project's assets (the Assets panel); 0 = no panel
 	string_t *asset_clicked;  // the Assets panel: this asset's row was clicked (select it)
+	string_t *asset_dragged;  // the Assets panel: this actor type's row is being dragged (place one in the level)
+	b32 b_edit_type_clicked;  // the Assets panel's Edit: open the selected actor type
+	b32 b_save_edited_type_clicked;  // the Inspector's buttons while editing a type
+	b32 b_leave_type_clicked;
+	b32 b_ui_had_keyboard;    // something was being typed into (or a list open) when the frame began: its Esc is the UI's
+	b32 b_mouse_over_panels;  // the mouse is on a panel, whoever owns it (b_ui_wants_mouse is true for a whole drag)
 
 	// Out.
 	b32 b_refresh_assets;  // the Assets panel's Refresh: scan the assets again (the engine does it)
 	b32 b_import_assets;   // the Assets panel's Import: an .asset for every file that has none (the engine does it)
 	b32 b_save_type_request; // save the selected actor as a new actor asset (the engine does it), then EditorSetType
+	b32 b_save_edited_type_request; // Ctrl+S while editing a type: write type_actor to type_path (the engine does it)
 	b32 b_run_game;        // Play: the game's update runs this frame (the editor did nothing else)
 	b32 b_save_request;    // Ctrl+S: save the level (the engine does it)
 	b32 b_pick_request;    // ask for the entity under (pick_x, pick_y) this frame
@@ -171,7 +178,7 @@ struct editor_ui_resources_t
 enum enum_editor_command
 {
 	EditorCommand_ActorModify,  // an actor changed (gizmo, Inspector, name, assets, components): before and after
-	EditorCommand_ActorCreate,  // New, Duplicate
+	EditorCommand_ActorCreate,  // New, Duplicate, placing a type
 	EditorCommand_ActorDestroy, // Delete
 
 	EditorCommand_Num
@@ -213,6 +220,38 @@ struct editor_command_t
 	u8 payload[EDITOR_COMMAND_PAYLOAD_MAX];
 };
 
+/** A record of commands: `position` of them are applied, the ones after it can be redone. */
+struct editor_history_t
+{
+	editor_command_t *entries; // EDITOR_UNDO_MAX, a ring from first
+	u32 first;
+	u32 count;
+	u32 position;
+	s32 saved;                 // position when saved, -1 = that state is not in the history any more
+	u32 next_group;
+	u32 group;                 // the open group, while group_depth > 0
+	u32 group_depth;
+};
+
+/* Editing an actor type (Edit in the Assets panel): its asset becomes a temporary actor, alone in the isolated view,
+ * and the Inspector, the gizmo and undo work on it as always. Ctrl+S writes its asset, not the level. The level waits
+ * untouched, with its own history; leaving destroys the temporary actor, so it can never get into a .level. Until then
+ * it is the only one that can be selected, and there is no Play, New, Delete, Duplicate nor placing. The actors
+ * already placed do not change: they only know which type they came from. */
+
+/* Placing: an actor type dragged from the Assets panel into the level. The actor is a real one from the moment the
+ * mouse leaves the panels (it looks as it will), but it is not in the history until it is dropped: letting go on a
+ * panel or Esc destroys it and nothing has happened. Meanwhile nothing else of the editor runs except the camera keys:
+ * no Play, no saving and no undo with a half placed actor in the level. */
+enum enum_editor_place
+{
+	EditorPlace_None,
+	EditorPlace_Dragging,
+	EditorPlace_Cancelled, // until the button goes up: the row is still being dragged and must not start it again
+
+	EditorPlace_Num
+};
+
 struct editor_t
 {
 	b32 b_dirty;               // changes since the last save (the history is not where it was saved, or an edit is
@@ -221,15 +260,7 @@ struct editor_t
 	                           // nothing is in progress: no gizmo drag, no value being dragged)
 	actor_manager_t *actors;   // the frame's, for the commands
 
-	// History (EditorHistory*): history_position commands are applied, the ones after it can be redone.
-	editor_command_t *history; // EDITOR_UNDO_MAX, a ring from history_first
-	u32 history_first;
-	u32 history_count;
-	u32 history_position;
-	s32 history_saved;         // history_position when saved, -1 = that state is not in the history any more
-	u32 history_next_group;
-	u32 history_group;         // the open group, while history_group_depth > 0
-	u32 history_group_depth;
+	editor_history_t history;  // of what is being edited: the level, or the actor type
 	level_actor_desc_t selected_before; // the selected actor as it was after its last command (the next one's before)
 	ui_state_t ui;
 	b32 b_ui_ready;
@@ -254,12 +285,29 @@ struct editor_t
 	vec3_t drag_last_vector;   // rotate: centre -> where the mouse ray met the ring's plane, last frame
 	f32 drag_angle;            // rotate: radians turned since the drag started
 	s32 drag_start_mouse_y;    // scale with the middle cube: the mouse when the drag started
+
+	// Editing an actor type.
+	string_t *type_path;       // its asset, 0 = editing the level
+	actor_t *type_actor;       // the temporary actor
+	actor_t *type_previous_selected; // the level's selection, back when leaving
+	b32 b_type_discard_armed;  // leaving was asked with changes not saved: asked again, they are lost
+	editor_history_t level_history; // the level's, waiting
+	editor_command_t *type_commands; // the memory of the type's history
+
+	// Placing an actor type.
+	u32 place_state;           // enum_editor_place
+	actor_t *place_actor;      // the one following the mouse, 0 = the mouse has not left the panels yet
+	level_actor_desc_t place_desc; // what its asset says, read once when the drag starts
 };
 
 /** A fresh editor: nothing selected, nothing being dragged, not playing, no changes. snapshot: memory for the Play
- * copy. */
+ * copy. history, type_history: EDITOR_UNDO_MAX commands each, for the level and for the actor type being edited. */
 global_f void
-EditorStateInit(editor_t *editor, level_desc_t *snapshot);
+EditorStateInit(editor_t *editor, level_desc_t *snapshot, editor_command_t *history, editor_command_t *type_history);
+
+/** What is being edited (the level or the type) was just saved as it is now. */
+global_f void
+EditorMarkSaved(editor_t *editor);
 
 /** One frame of editor logic (input from g_input / g_input_mouse). Engine thread, while it owns the mailbox:
  * moving actors sends render commands. */

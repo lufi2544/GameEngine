@@ -559,6 +559,28 @@ TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "a full level of crates imports
 	g_engine_reserver = previous_reserver;
 }
 
+TEST_CASE("the geometry arena starts again as soon as no import is in flight, however short it was")
+{
+	TestsInitEngineMemory();
+	arena_t *geometry = EngineRequestMemory(enum_memory_sandbox_geometry);
+	engine_shared_data_t shared_data = {};
+	shared_data.memory = &g_memory;
+	push_size(geometry, 64);
+
+	shared_data.mesh_import_data.pending_importing_meshes = 1;
+	MeshImporterTryFreeGeometryMemory(&shared_data);
+	CHECK(geometry->used >= 64); // the render thread still reads it
+
+	shared_data.mesh_import_data.pending_importing_meshes = 0;
+	MeshImporterTryFreeGeometryMemory(&shared_data);
+	CHECK_EQ(geometry->used, 0u);
+
+	// Started and finished between two frames: never seen in flight, reset all the same.
+	push_size(geometry, 64);
+	MeshImporterTryFreeGeometryMemory(&shared_data);
+	CHECK_EQ(geometry->used, 0u);
+}
+
 TEST_CASE("the asset manager says no when it is full, and 0 is never a handle")
 {
 	tests_assets_scope_t assets;

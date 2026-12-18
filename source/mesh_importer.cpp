@@ -624,16 +624,16 @@ CreateMeshFromFile(engine_shared_data_t *engine_data, arena_t *memory, char *_fi
 }
 
 
+/** Once per frame, engine thread, before anything is imported: when the render thread has copied every mesh to the GPU,
+ * the geometry arena starts again from 0. */
 internal_f void
 MeshImporterTryFreeGeometryMemory(engine_shared_data_t *engine_data)
 {
+	arena_t *geometry_memory = EngineRequestMemory(enum_memory_sandbox_geometry);
 	s32 pending = PlatformAtomicLoad(&engine_data->mesh_import_data.pending_importing_meshes);
-	if((pending <= 0) && (engine_data->mesh_import_data.last_frame_importing_meshes > 0))
+	if((pending == 0) && (geometry_memory->used > 0))
 	{
-		arena_t *geometry_memory = EngineRequestMemory(enum_memory_sandbox_geometry);
-		reset_arena(geometry_memory);		
+		reset_arena(geometry_memory);
 	}
-	
-	engine_data->mesh_import_data.last_frame_importing_meshes = pending;
 }
 

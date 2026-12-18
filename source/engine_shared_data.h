@@ -7,7 +7,6 @@ struct mesh_t;
 struct mesh_import_data_t
 {
 	volatile s32 pending_importing_meshes; // ++ engine thread, -- render thread: atomics only
-	s32 last_frame_importing_meshes;      // engine thread only
 };
 
 struct engine_shared_data_t

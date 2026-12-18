@@ -44,7 +44,6 @@ internal_f void
 EngineInitSharedData(engine_t *engine)
 {
 	engine->shared_data.mesh_import_data.pending_importing_meshes = 0;
-	engine->shared_data.mesh_import_data.last_frame_importing_meshes = 0;
 	engine->shared_data.memory = &g_memory;	
 }
 
@@ -246,6 +245,20 @@ EngineSaveActorAsset(engine_t *engine, actor_t *actor)
 		EngineScanAssets(engine);
 	}
 	return path;
+}
+
+global_f b32
+EngineUpdateActorAsset(engine_t *engine, string_t *path, actor_t *actor)
+{
+	level_actor_desc_t desc;
+	if(!LevelActorCapture(actor, &desc) ||
+	   !ActorAssetSave(&engine->shared_data.memory->transient, path->to_cstr(), &desc))
+	{
+		MAYORANA_LOG("Actor asset: could NOT save %s", path->to_cstr());
+		return false;
+	}
+	MAYORANA_LOG("Actor asset: saved %s", path->to_cstr());
+	return true;
 }
 
 global_f b32
