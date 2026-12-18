@@ -84,6 +84,8 @@ ActorAssetSave(arena_t *scratch_arena, char *path, level_actor_desc_t *actor);
 
 /** ActorAssetSave to a new file of this folder (made if it is not there), named after the actor: "crate.asset", or
  * "crate_2.asset", "crate_3.asset"... if it is taken: never over another file. Characters a file name cannot have are
- * written as '_'. Returns its path (interned), 0 (logged) if the actor has no name or it could not be written. */
+ * written as '_'. Returns its path (interned), 0 (logged) if the actor has no name or it could not be written: then reason
+ * (optional) says why, to show it. */
 global_f string_t*
-ActorAssetSaveNew(arena_t *scratch_arena, char *folder, string_table_t *strings, level_actor_desc_t *actor);
+ActorAssetSaveNew(arena_t *scratch_arena, char *folder, string_table_t *strings, level_actor_desc_t *actor,
+                  char **reason = 0);

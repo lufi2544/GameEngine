@@ -255,10 +255,15 @@ AssetFileIsNameChar(char c)
 #define ACTOR_ASSET_MAX_SAME_NAME 999
 
 global_f string_t*
-ActorAssetSaveNew(arena_t *scratch_arena, char *folder, string_table_t *strings, level_actor_desc_t *actor)
+ActorAssetSaveNew(arena_t *scratch_arena, char *folder, string_table_t *strings, level_actor_desc_t *actor,
+                  char **reason)
 {
+	char *unused_reason;
+	reason = reason ? reason : &unused_reason;
+	*reason = 0;
 	if(!actor->name || (cstr_size(actor->name->to_cstr()) == 0))
 	{
+		*reason = "the actor needs a name, the file is called like it";
 		LOG(LogAssetFile, Warning, "The actor has no name to call the file");
 		return 0;
 	}
@@ -271,11 +276,13 @@ ActorAssetSaveNew(arena_t *scratch_arena, char *folder, string_table_t *strings,
 	// '/', '_' and the number, and the 0 at the end.
 	if(folder_length + 1 + name_length + 1 + TEXT_NUMBER_MAX_CHARS + extension_length + 1 > PLATFORM_MAX_PATH)
 	{
+		*reason = "the name is too long for a file";
 		LOG(LogAssetFile, Warning, "The name is too long for a file: %s", name);
 		return 0;
 	}
 	if(!PlatformCreateDirectory(folder))
 	{
+		*reason = "the folder could not be made";
 		LOG(LogAssetFile, Error, "Could not make the folder %s", folder);
 		return 0;
 	}
@@ -309,12 +316,14 @@ ActorAssetSaveNew(arena_t *scratch_arena, char *folder, string_table_t *strings,
 
 		if(!ActorAssetSave(scratch_arena, path, actor))
 		{
+			*reason = "the file could not be written";
 			LOG(LogAssetFile, Error, "Could NOT write %s", path);
 			return 0;
 		}
 		LOG(LogAssetFile, Log, "Saved %s", path);
 		return StringTableRequestString(strings, path);
 	}
+	*reason = "there are too many files with that name";
 	LOG(LogAssetFile, Warning, "%u files are already called %s", ACTOR_ASSET_MAX_SAME_NAME, name);
 	return 0;
 }

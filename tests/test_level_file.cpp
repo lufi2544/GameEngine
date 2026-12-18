@@ -429,6 +429,7 @@ struct tests_live_level_fixture_t
 	arena_t actors_sandbox_before; // given back at the end (the memory test checks every sandbox is whole)
 	actor_manager_t actors;
 	camera_t camera;
+	char *reason = 0; // of the last Save
 	live_level_t live;
 
 	tests_live_level_fixture_t()
@@ -464,7 +465,7 @@ struct tests_live_level_fixture_t
 
 	b32 Save()
 	{
-		return LiveLevelSave(&live, TestsLevelArena(), &actors, &camera);
+		return LiveLevelSave(&live, TestsLevelArena(), &actors, &camera, &reason);
 	}
 };
 
@@ -486,6 +487,7 @@ TEST_CASE_FIXTURE(tests_live_level_fixture_t, "live level: load, move, save, loa
 	moved.position = { -3.5f, 0.25f, 5.0f };
 	ActorSetTransform(second, &moved);
 	REQUIRE(Save());
+	CHECK(reason == nullptr);
 	CHECK_FALSE(PlatformFileExists((char*)TESTS_LIVE_LEVEL ".tmp"));
 
 	// "Restart": a fresh world from the saved file.
@@ -508,6 +510,7 @@ TEST_CASE_FIXTURE(tests_live_level_fixture_t, "live level: unknown keys -> loads
 	CHECK_EQ(ActorManagerLiveCount(&actors), 2);
 
 	CHECK_FALSE(Save());
+	CHECK(TestsContains(reason, "unknown keys")); // what the editor shows
 	CHECK_EQ(ReadFile(), text);
 }
 

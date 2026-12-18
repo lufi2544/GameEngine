@@ -101,18 +101,18 @@ global_f u32
 EngineImportAssets(engine_t *engine);
 
 /** Engine thread: the actor -> a new actor asset named after it (ActorAssetSaveNew, in ASSETS_ACTORS_FOLDER), and it
- * is in engine->assets. Returns its path, 0 if it could not be saved. The actor does not change. */
+ * is in engine->assets. Returns its path, 0 if it could not be saved (reason, optional: why). The actor does not change. */
 global_f string_t*
-EngineSaveActorAsset(engine_t *engine, actor_t *actor);
+EngineSaveActorAsset(engine_t *engine, actor_t *actor, char **reason = 0);
 
 /** Engine thread: the actor -> this actor asset, written over. The actors made from it do not change. */
 global_f b32
 EngineUpdateActorAsset(engine_t *engine, string_t *path, actor_t *actor);
 
 /** Engine thread, while it owns the mailbox: the live actors and camera -> engine->level's file. Refused if the level
- * did not load cleanly (LiveLevelSave). Clears b_unsaved_changes when it saves. */
+ * did not load cleanly (LiveLevelSave; reason, optional: why). Clears b_unsaved_changes when it saves. */
 global_f b32
-EngineSaveLevel(engine_t *engine);
+EngineSaveLevel(engine_t *engine, char **reason = 0);
 
 /** Engine thread: frame_data_t::frame_number of the frame being built (1 for the first one). */
 global_f u32

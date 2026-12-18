@@ -256,6 +256,18 @@ enum enum_editor_place
 	EditorPlace_Num
 };
 
+/* A notice: what just happened (saved, undone, refused...), for a moment at the bottom of the window. One at a time, the
+ * newest. It is drawn over everything but is not part of the UI: it never takes the mouse. */
+#define EDITOR_NOTICE_MAX          192
+#define EDITOR_NOTICE_FADE_SECONDS 0.4f
+
+struct editor_notice_t
+{
+	char text[EDITOR_NOTICE_MAX];
+	u32 verbosity;             // enum_log_verbosity: its colour and how long it stays
+	f32 seconds_left;          // 0 = nothing to show
+};
+
 struct editor_t
 {
 	b32 b_dirty;               // changes since the last save (the history is not where it was saved, or an edit is
@@ -299,6 +311,9 @@ struct editor_t
 	u32 log_category;          // only this one, LogCategory_EngineNum = all
 	u32 log_verbosity;         // enum_log_verbosity: this one and the more serious ones
 
+	editor_notice_t notice;
+	b32 b_quit_warned;         // the engine's "Esc again quits" is already on screen
+
 	// Editing an actor type.
 	string_t *type_path;       // its asset, 0 = editing the level
 	actor_t *type_actor;       // the temporary actor
@@ -326,6 +341,10 @@ EditorMarkSaved(editor_t *editor);
  * moving actors sends render commands. */
 global_f void
 EditorUpdate(editor_t *editor, editor_frame_t *frame);
+
+/** Shows a notice, in place of the one there is. It does not write to the log: who does the thing already does. */
+global_f void
+EditorNotify(editor_t *editor, u32 verbosity, char *format, ...);
 
 /** The selected actor is now of this type (the path of its actor asset): an edit like any other, undone with Ctrl+Z
  * (the asset's file stays). */

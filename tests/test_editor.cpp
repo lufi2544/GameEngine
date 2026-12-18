@@ -2697,6 +2697,110 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Play while dragging: the drag is drop
 	CHECK_EQ(first->transform.position.x, dragged_x);
 }
 
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "notices: undo and redo say what they did")
+{
+	SelectFirst();
+	PressCtrlKey(InputKey_Z);
+	CHECK(TestsText(editor.notice.text) == "Nothing to undo");
+	CHECK_EQ(editor.notice.verbosity, (u32)LogVerbosity_Log);
+	PressCtrlKey(InputKey_Y);
+	CHECK(TestsText(editor.notice.text) == "Nothing to redo");
+
+	// One edit of each kind, as the Inspector or the gizmo leave it.
+	first->name = StringTableRequestString(TestsLevelStrings(), (char*)"crate");
+	editor.b_changed = true;
+	Step();
+	PressCtrlKey(InputKey_Z);
+	CHECK(TestsText(editor.notice.text) == "Undo: Rename crate");
+	PressCtrlKey(InputKey_Y);
+	CHECK(TestsText(editor.notice.text) == "Redo: Rename crate");
+
+	transform_t transform = first->transform;
+	transform.position.x += 1.0f;
+	ActorSetTransform(first, &transform);
+	editor.b_changed = true;
+	Step();
+	PressCtrlKey(InputKey_Z);
+	CHECK(TestsText(editor.notice.text) == "Undo: Move crate");
+
+	transform = first->transform;
+	transform.rotation.y += 1.0f;
+	ActorSetTransform(first, &transform);
+	editor.b_changed = true;
+	Step();
+	PressCtrlKey(InputKey_Z);
+	CHECK(TestsText(editor.notice.text) == "Undo: Rotate crate");
+
+	transform = first->transform;
+	transform.scale.y = 3.0f;
+	transform.position.z = 3.0f;
+	ActorSetTransform(first, &transform);
+	editor.b_changed = true;
+	Step();
+	PressCtrlKey(InputKey_Z);
+	CHECK(TestsText(editor.notice.text) == "Undo: Edit crate"); // more than one thing
+
+	PressKey(InputKey_Delete);
+	PressCtrlKey(InputKey_Z);
+	CHECK(TestsText(editor.notice.text) == "Undo: Delete crate");
+
+	// A group: one notice, with how many more.
+	EditorSelect(&editor, second);
+	EditorHistoryGroupBegin(&editor);
+	EditorHistoryPushActor(&editor, EditorCommand_ActorCreate, third);
+	EditorHistoryPushActor(&editor, EditorCommand_ActorCreate, second);
+	EditorHistoryGroupEnd(&editor);
+	PressCtrlKey(InputKey_Z);
+	CHECK(TestsText(editor.notice.text) == "Undo: Create actor (+1)");
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "notices: drawn for a while, errors longer, and never take the mouse")
+{
+	tests_editor_ui_t ui(&editor);
+	editor_ui = &ui;
+	Step();
+	Step();
+	u32 without = ui.draw.vertex_count;
+
+	EditorNotify(&editor, LogVerbosity_Log, "Saved %s", "a.level");
+	Step();
+	CHECK(ui.draw.vertex_count > without);
+
+	// On it (the bottom, in the middle of what the panels leave): the click is the world's.
+	BeginFrame();
+	f32 left = EDITOR_UI_MARGIN + EDITOR_UI_LIST_WIDTH;
+	f32 right = TESTS_EDITOR_WIDTH - EDITOR_UI_PANEL_WIDTH - EDITOR_UI_MARGIN;
+	SetMousePosition((s32)((left + right) * 0.5f), TESTS_EDITOR_HEIGHT - (s32)EDITOR_UI_MARGIN - 6);
+	Update();
+	CHECK_FALSE(frame.b_ui_wants_mouse);
+	CHECK(frame.b_pick_request);
+
+	// 120 frames per second.
+	for(u32 idx = 0;
+		idx < 3 * 120;
+		++idx)
+	{
+		Step();
+	}
+	CHECK(editor.notice.seconds_left <= 0.0f);
+	CHECK_EQ(ui.draw.vertex_count, without);
+
+	EditorNotify(&editor, LogVerbosity_Error, "NOT saved: the file could not be written");
+	for(u32 idx = 0;
+		idx < 3 * 120;
+		++idx)
+	{
+		Step();
+	}
+	CHECK(ui.draw.vertex_count > without);
+
+	// Longer than the window: still drawn, from its start.
+	EditorNotify(&editor, LogVerbosity_Warning, "%s", TestsRepeat('w', 400).to_cstr());
+	CHECK_EQ(cstr_size(editor.notice.text), (u32)(EDITOR_NOTICE_MAX - 1));
+	Step();
+	CHECK(ui.draw.vertex_count > without);
+}
+
 TEST_SUITE_END();
 
 #endif // WITH_EDITOR

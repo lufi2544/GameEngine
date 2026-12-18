@@ -231,15 +231,19 @@ EngineImportAssets(engine_t *engine)
 }
 
 global_f string_t*
-EngineSaveActorAsset(engine_t *engine, actor_t *actor)
+EngineSaveActorAsset(engine_t *engine, actor_t *actor, char **reason)
 {
 	level_actor_desc_t desc;
 	if(!LevelActorCapture(actor, &desc))
 	{
+		if(reason)
+		{
+			*reason = "it cannot be put in a file (see the log)";
+		}
 		return 0; // it says why
 	}
 	string_t *path = ActorAssetSaveNew(&engine->shared_data.memory->transient, (char*)ASSETS_ACTORS_FOLDER,
-	                                   &engine->shared_data.string_table, &desc);
+	                                   &engine->shared_data.string_table, &desc, reason);
 	if(path)
 	{
 		EngineScanAssets(engine);
@@ -262,10 +266,10 @@ EngineUpdateActorAsset(engine_t *engine, string_t *path, actor_t *actor)
 }
 
 global_f b32
-EngineSaveLevel(engine_t *engine)
+EngineSaveLevel(engine_t *engine, char **reason)
 {
 	if(!LiveLevelSave(&engine->level, &engine->shared_data.memory->transient, &engine->managers.actor_manager,
-					  g_engine_camera))
+					  g_engine_camera, reason))
 	{
 		return false;
 	}

@@ -111,7 +111,10 @@ TEST_CASE("a new actor asset is called like its actor and never goes over anothe
 	char *folder = (char*)"engine_tests_actors.tmp"; // made by the first save
 	level_actor_desc_t actor = {};
 	actor.transform = TransformIdentity();
-	CHECK(ActorAssetSaveNew(&g_memory.transient, folder, TestsLevelStrings(), &actor) == nullptr); // no name
+	char *reason = 0;
+	CHECK(ActorAssetSaveNew(&g_memory.transient, folder, TestsLevelStrings(), &actor, &reason) == nullptr); // no name
+	REQUIRE(reason != nullptr);
+	CHECK(TestsContains(reason, "needs a name"));
 
 	actor.name = StringTableRequestString(TestsLevelStrings(), (char*)"crate a/b:c");
 	const char *expected[] =

@@ -128,6 +128,6 @@ LiveLevelLoad(live_level_t *live, char *path, arena_t *scratch_arena, string_tab
 
 /** Live actors and camera -> the level file, all or nothing (PlatformWriteFile). Refused (false, with a log) unless
  * the level loaded cleanly: saving over a file that failed would wipe it, and over one with warnings would drop the
- * keys we do not know. Those files are fixed by hand. */
+ * keys we do not know. Those files are fixed by hand. reason (optional): if it fails, why, to show it. */
 global_f b32
-LiveLevelSave(live_level_t *live, arena_t *scratch_arena, actor_manager_t *actors, camera_t *camera);
+LiveLevelSave(live_level_t *live, arena_t *scratch_arena, actor_manager_t *actors, camera_t *camera, char **reason = 0);

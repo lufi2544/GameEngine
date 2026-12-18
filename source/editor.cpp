@@ -93,6 +93,84 @@ EditorFindActorByEntityId(actor_manager_t *actors, u32 entity_id)
 }
 
 /////////////////////
+//// Notices
+
+struct editor_notice_desc_t
+{
+	u32 verbosity;
+	f32 seconds;        // the more serious, the longer: there is more to read and it matters more
+	ui_color_t color;   // its border
+};
+
+static const editor_notice_desc_t k_editor_notices[] =
+{
+	{ LogVerbosity_Error,   7.0f, UI_COLOR(255, 95, 95, 255)   },
+	{ LogVerbosity_Warning, 5.0f, UI_COLOR(255, 210, 90, 255)  },
+	{ LogVerbosity_Log,     2.0f, UI_COLOR(110, 200, 120, 255) },
+	{ LogVerbosity_Verbose, 2.0f, UI_COLOR(150, 150, 160, 255) },
+};
+static_assert((ArrayCount(k_editor_notices)) == LogVerbosity_Num, "One entry per verbosity, in enum order");
+
+global_f void
+EditorNotify(editor_t *editor, u32 verbosity, char *format, ...)
+{
+	va_list args;
+	va_start(args, format);
+	text_format_args(editor->notice.text, sizeof(editor->notice.text), format, args);
+	va_end(args);
+	editor->notice.verbosity = verbosity;
+	editor->notice.seconds_left = k_editor_notices[verbosity].seconds;
+}
+
+/** The colour with its alpha multiplied by 0..1. */
+internal_f ui_color_t
+EditorFadeColor(ui_color_t color, f32 fade)
+{
+	u32 alpha = (u32)((f32)(color >> 24) * fade + 0.5f);
+	return (color & 0x00FFFFFF) | (alpha << 24);
+}
+
+/** The notice, centred between left and right (or in the window if it does not fit there), its bottom edge at bottom.
+ * After UIEndFrame: over everything. */
+internal_f void
+EditorDrawNotice(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, font_t *font, f32 left, f32 right,
+                 f32 bottom)
+{
+	editor_notice_t *notice = &editor->notice;
+	if(notice->seconds_left <= 0.0f)
+	{
+		return;
+	}
+
+	f32 fade = notice->seconds_left / EDITOR_NOTICE_FADE_SECONDS;
+	fade = (fade < 1.0f) ? fade : 1.0f;
+	// A slow frame (saving, loading) does not take the notice's time with it.
+	notice->seconds_left -= (frame->dt < 0.1f) ? frame->dt : 0.1f;
+
+	u32 length = cstr_size(notice->text);
+	f32 padding = 10.0f;
+	f32 width = FontTextWidth(font, notice->text, length) + 2.0f * padding;
+	f32 height = FontLineHeight(font) + padding;
+	if(right - left < width)
+	{
+		left = 0.0f;
+		right = (f32)frame->window_width;
+	}
+	f32 x = F32Floor((left + right - width) * 0.5f);
+	x = (x > 0.0f) ? x : 0.0f; // wider than the window: the end is what is cut
+	f32 y = F32Floor(bottom - height);
+
+	ui_theme_t *theme = &editor->ui.theme;
+	ui_rect_t window = { 0.0f, 0.0f, (f32)frame->window_width, (f32)frame->window_height };
+	ui_rect_t border = { x, y, x + width, y + height };
+	ui_rect_t inside = { border.x0 + 1.0f, border.y0 + 1.0f, border.x1 - 1.0f, border.y1 - 1.0f };
+	UIDrawSetClip(draw, window);
+	UIDrawRect(draw, border, EditorFadeColor(k_editor_notices[notice->verbosity].color, fade));
+	UIDrawRect(draw, inside, EditorFadeColor(theme->title_background | 0xFF000000, fade));
+	FontEmit(draw, font, x + padding, y + padding * 0.5f, notice->text, length, EditorFadeColor(theme->text, fade));
+}
+
+/////////////////////
 //// Undo / redo: the record of commands
 
 internal_f editor_command_t*
@@ -284,15 +362,91 @@ EditorCommandActorUnmake(editor_t *editor, void *payload)
 
 static const editor_command_desc_t k_editor_command_types[] =
 {
-	{ EditorCommand_ActorModify,  "Modify actor", sizeof(editor_command_actor_modify_t),
+	{ EditorCommand_ActorModify,  "Edit",   sizeof(editor_command_actor_modify_t),
 	  EditorCommandActorModifyUndo, EditorCommandActorModifyRedo },
-	{ EditorCommand_ActorCreate,  "Create actor", sizeof(editor_command_actor_t),
+	{ EditorCommand_ActorCreate,  "Create", sizeof(editor_command_actor_t),
 	  EditorCommandActorUnmake,     EditorCommandActorMake       },
-	{ EditorCommand_ActorDestroy, "Delete actor", sizeof(editor_command_actor_t),
+	{ EditorCommand_ActorDestroy, "Delete", sizeof(editor_command_actor_t),
 	  EditorCommandActorMake,       EditorCommandActorUnmake     },
 };
 static_assert((ArrayCount(k_editor_command_types)) == EditorCommand_Num, "One entry per editor command, in enum order");
 static_assert(sizeof(editor_command_actor_t) <= EDITOR_COMMAND_PAYLOAD_MAX, "Every payload fits in a command");
+
+/** What an ActorModify did, from what is different: "Move", "Rename"... More than one thing: "Edit". */
+internal_f char*
+EditorModifyVerb(editor_command_actor_modify_t *command)
+{
+	level_actor_desc_t *before = &command->before;
+	level_actor_desc_t *after = &command->after;
+	if(after->component_count != before->component_count)
+	{
+		return (after->component_count > before->component_count) ? (char*)"Add component to" : (char*)"Remove component from";
+	}
+
+	struct { b32 b_different; char *verb; } changes[] =
+	{
+		{ !bytes_compare(&before->transform.position, &after->transform.position, sizeof(vec3_t)), "Move"     },
+		{ !bytes_compare(&before->transform.rotation, &after->transform.rotation, sizeof(vec3_t)), "Rotate"   },
+		{ !bytes_compare(&before->transform.scale, &after->transform.scale, sizeof(vec3_t)),       "Scale"    },
+		{ before->name != after->name,                                                             "Rename"   },
+		{ before->type != after->type,                                                             "Set type of" },
+	};
+	char *verb = 0;
+	for(u32 idx = 0;
+		idx < ArrayCount(changes);
+		++idx)
+	{
+		if(changes[idx].b_different)
+		{
+			if(verb)
+			{
+				return "Edit";
+			}
+			verb = changes[idx].verb;
+		}
+	}
+	if(!verb)
+	{
+		return "Edit"; // the values of its components
+	}
+
+	level_actor_desc_t rest = *after; // only that? (components)
+	rest.transform = before->transform;
+	rest.name = before->name;
+	rest.type = before->type;
+	return EditorActorDescEqual(&rest, before) ? verb : (char*)"Edit";
+}
+
+/** "Move crate_01": for the log and the notice. */
+internal_f void
+EditorCommandDescribe(editor_command_t *command, char *dest, u32 capacity)
+{
+	char *verb = k_editor_command_types[command->type].name;
+	string_t *name = 0;
+	if(command->type == EditorCommand_ActorModify)
+	{
+		editor_command_actor_modify_t *modify = (editor_command_actor_modify_t*)command->payload;
+		verb = EditorModifyVerb(modify);
+		name = modify->after.name ? modify->after.name : modify->before.name;
+	}
+	else
+	{
+		name = ((editor_command_actor_t*)command->payload)->actor.name;
+	}
+	text_format(dest, capacity, "%s %s", verb, name ? name->to_cstr() : (char*)"actor");
+}
+
+/** What was undone or redone: the first command of the group and how many more went with it. */
+internal_f void
+EditorNotifyHistory(editor_t *editor, char *action, char *description, u32 count)
+{
+	if(count > 1)
+	{
+		EditorNotify(editor, LogVerbosity_Log, "%s: %s (+%u)", action, description, count - 1);
+		return;
+	}
+	EditorNotify(editor, LogVerbosity_Log, "%s: %s", action, description);
+}
 
 /** After undo / redo: what was selected may be gone; the next command starts from how things are now. */
 internal_f void
@@ -319,17 +473,23 @@ EditorUndo(editor_t *editor)
 	if(editor->history.position == 0)
 	{
 		LOG(LogEditor, Log, "Nothing to undo");
+		EditorNotify(editor, LogVerbosity_Log, "Nothing to undo");
 		return;
 	}
+	char description[EDITOR_NOTICE_MAX];
+	u32 count = 0;
 	u32 group = EditorHistoryEntry(editor, editor->history.position - 1)->group;
 	while((editor->history.position > 0) && (EditorHistoryEntry(editor, editor->history.position - 1)->group == group))
 	{
 		--editor->history.position;
 		editor_command_t *command = EditorHistoryEntry(editor, editor->history.position);
 		editor_command_desc_t *desc = (editor_command_desc_t*)&k_editor_command_types[command->type]; // k_ table
-		LOG(LogEditor, Log, "Undo %s", desc->name);
+		EditorCommandDescribe(command, description, sizeof(description));
+		LOG(LogEditor, Log, "Undo: %s", description);
 		desc->undo(editor, command->payload);
+		++count;
 	}
+	EditorNotifyHistory(editor, "Undo", description, count);
 	EditorHistoryAfterApply(editor);
 }
 
@@ -341,18 +501,24 @@ EditorRedo(editor_t *editor)
 	if(editor->history.position == editor->history.count)
 	{
 		LOG(LogEditor, Log, "Nothing to redo");
+		EditorNotify(editor, LogVerbosity_Log, "Nothing to redo");
 		return;
 	}
+	char description[EDITOR_NOTICE_MAX];
+	u32 count = 0;
 	u32 group = EditorHistoryEntry(editor, editor->history.position)->group;
 	while((editor->history.position < editor->history.count) &&
 	      (EditorHistoryEntry(editor, editor->history.position)->group == group))
 	{
 		editor_command_t *command = EditorHistoryEntry(editor, editor->history.position);
 		editor_command_desc_t *desc = (editor_command_desc_t*)&k_editor_command_types[command->type]; // k_ table
-		LOG(LogEditor, Log, "Redo %s", desc->name);
+		EditorCommandDescribe(command, description, sizeof(description));
+		LOG(LogEditor, Log, "Redo: %s", description);
 		desc->redo(editor, command->payload);
 		++editor->history.position;
+		++count;
 	}
+	EditorNotifyHistory(editor, "Redo", description, count);
 	EditorHistoryAfterApply(editor);
 }
 
@@ -470,6 +636,8 @@ EditorStateInit(editor_t *editor, level_desc_t *snapshot, editor_command_t *hist
 	editor->type_path = 0;
 	editor->type_actor = 0;
 	editor->type_previous_selected = 0;
+	editor->notice = {};
+	editor->b_quit_warned = false;
 	editor->b_log_open = false;
 	editor->b_log_follow = true;
 	editor->log_last_line = 0;
@@ -536,6 +704,7 @@ EditorTogglePlay(editor_t *editor, editor_frame_t *frame)
 		if(!LevelCapture(frame->actors, frame->camera, editor->snapshot))
 		{
 			LOG(LogEditor, Error, "Could not save the level for Play, still editing");
+			EditorNotify(editor, LogVerbosity_Error, "Cannot play: the level could not be kept to restore it (see the log)");
 			return;
 		}
 		editor->b_playing = true;
@@ -1648,6 +1817,13 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 	UIPopFont(ui);
 	UIEndFrame(ui);
 
+	f32 notice_bottom = panel_bottom;
+	if(log_panel)
+	{
+		notice_bottom = log_panel->rect.y0 - EDITOR_UI_MARGIN;
+	}
+	EditorDrawNotice(editor, frame, draw, font, EDITOR_UI_MARGIN + EDITOR_UI_LIST_WIDTH, panel_x, notice_bottom);
+
 	// UIWantsMouse uses the previous layout for hit testing. The panels are stationary, so include their new rects
 	// too; on the first frame this prevents a click through a panel while its first layout is being built.
 	ui_box_t *panels[4] = { panel, list_panel, assets_panel, log_panel };
@@ -1986,6 +2162,7 @@ EditorNewActor(editor_t *editor, editor_frame_t *frame)
 	if(!actor)
 	{
 		LOG(LogEditor, Warning, "No free actor for a new one (MAX_ACTORS %u)", MAX_ACTORS);
+		EditorNotify(editor, LogVerbosity_Warning, "The level is full: %u actors at most", MAX_ACTORS);
 		return;
 	}
 	LOG(LogEditor, Log, "New actor %u", actor->id);
@@ -2031,6 +2208,7 @@ EditorDuplicateSelected(editor_t *editor, editor_frame_t *frame)
 	if(!copy)
 	{
 		LOG(LogEditor, Warning, "No free actor to duplicate into (MAX_ACTORS %u)", MAX_ACTORS);
+		EditorNotify(editor, LogVerbosity_Warning, "The level is full: %u actors at most", MAX_ACTORS);
 		return;
 	}
 	LOG(LogEditor, Log, "Actor %u duplicated as %u", editor->selected->id, copy->id);
@@ -2059,7 +2237,7 @@ EditorUpdateDirty(editor_t *editor)
 
 /** What the actor type's asset says. False (logged) if it cannot be read. */
 internal_f b32
-EditorLoadType(editor_frame_t *frame, string_t *path, level_actor_desc_t *desc)
+EditorLoadType(editor_t *editor, editor_frame_t *frame, string_t *path, level_actor_desc_t *desc)
 {
 	char error[SERIALIZER_ERROR_MAX];
 	if(!frame->strings)
@@ -2069,6 +2247,7 @@ EditorLoadType(editor_frame_t *frame, string_t *path, level_actor_desc_t *desc)
 	if(!ActorAssetLoad(&g_memory.transient, path->to_cstr(), frame->strings, desc, error))
 	{
 		LOG(LogEditor, Error, "Could not read %s: %s", path->to_cstr(), error);
+		EditorNotify(editor, LogVerbosity_Error, "Could not read %s: %s", EditorFileName(path->to_cstr()), error);
 		return false;
 	}
 	return true;
@@ -2079,7 +2258,7 @@ internal_f void
 EditorTypeBegin(editor_t *editor, editor_frame_t *frame)
 {
 	static level_actor_desc_t desc; // big for the stack; engine thread only
-	if(!EditorLoadType(frame, editor->selected_asset, &desc))
+	if(!EditorLoadType(editor, frame, editor->selected_asset, &desc))
 	{
 		return;
 	}
@@ -2087,6 +2266,7 @@ EditorTypeBegin(editor_t *editor, editor_frame_t *frame)
 	if(!actor)
 	{
 		LOG(LogEditor, Warning, "No free actor to edit a type with (MAX_ACTORS %u)", MAX_ACTORS);
+		EditorNotify(editor, LogVerbosity_Warning, "The level is full: %u actors at most", MAX_ACTORS);
 		return;
 	}
 	LevelActorApply(actor, &desc);
@@ -2116,6 +2296,7 @@ EditorTypeLeave(editor_t *editor, editor_frame_t *frame)
 	{
 		editor->b_type_discard_armed = true;
 		LOG(LogEditor, Warning, "The type has unsaved changes: again leaves WITHOUT saving them (Ctrl+S saves)");
+		EditorNotify(editor, LogVerbosity_Warning, "Unsaved changes: again leaves WITHOUT saving them (Ctrl+S saves)");
 		return;
 	}
 
@@ -2153,7 +2334,7 @@ EditorPlaceBegin(editor_t *editor, editor_frame_t *frame)
 	editor->place_actor = 0;
 	editor->place_state = EditorPlace_Cancelled;
 
-	if(!EditorLoadType(frame, type, &editor->place_desc))
+	if(!EditorLoadType(editor, frame, type, &editor->place_desc))
 	{
 		return;
 	}
@@ -2553,32 +2734,69 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 	{
 		ApplicationUpdate(&engine->shared_data, dt);
 	}
-	if(frame.b_save_request && EngineSaveLevel(engine))
+	char *reason = 0;
+	if(frame.b_save_request)
 	{
-		EditorMarkSaved(editor);
+		if(EngineSaveLevel(engine, &reason))
+		{
+			EditorMarkSaved(editor);
+			EditorNotify(editor, LogVerbosity_Log, "Saved %s", EditorFileName(engine->level.path));
+		}
+		else
+		{
+			EditorNotify(editor, LogVerbosity_Error, "NOT saved: %s", reason);
+		}
 	}
-	if(frame.b_save_edited_type_request && EngineUpdateActorAsset(engine, editor->type_path, editor->type_actor))
+	if(frame.b_save_edited_type_request)
 	{
-		EditorMarkSaved(editor);
+		char *name = EditorFileName(editor->type_path->to_cstr());
+		if(EngineUpdateActorAsset(engine, editor->type_path, editor->type_actor))
+		{
+			EditorMarkSaved(editor);
+			EditorNotify(editor, LogVerbosity_Log, "Saved %s", name);
+		}
+		else
+		{
+			EditorNotify(editor, LogVerbosity_Error, "NOT saved: %s could not be written (see the log)", name);
+		}
 	}
 	if(frame.b_save_type_request)
 	{
-		string_t *type = EngineSaveActorAsset(engine, editor->selected);
+		string_t *type = EngineSaveActorAsset(engine, editor->selected, &reason);
 		if(type)
 		{
 			EditorSetType(editor, type);
 			editor->selected_asset = type; // seen at once in the Assets panel
 			editor->b_dirty = true;
+			EditorNotify(editor, LogVerbosity_Log, "Saved as the type %s", EditorFileName(type->to_cstr()));
+		}
+		else
+		{
+			EditorNotify(editor, LogVerbosity_Error, "NOT saved as a type: %s", reason);
 		}
 	}
 	if(frame.b_import_assets)
 	{
-		EngineImportAssets(engine);
+		u32 imported = EngineImportAssets(engine);
+		if(imported > 0)
+		{
+			EditorNotify(editor, LogVerbosity_Log, "Imported assets: %u", imported);
+		}
+		else
+		{
+			EditorNotify(editor, LogVerbosity_Log, "Nothing new to import");
+		}
 	}
 	if(frame.b_refresh_assets)
 	{
 		EngineScanAssets(engine);
 	}
+	// The first Esc with unsaved changes: the engine only writes it to the log (EngineHotkeys).
+	if(engine->b_quit_armed && !editor->b_quit_warned)
+	{
+		EditorNotify(editor, LogVerbosity_Warning, "Unsaved changes: Esc again quits WITHOUT saving (Ctrl+S saves)");
+	}
+	editor->b_quit_warned = engine->b_quit_armed;
 	engine->b_unsaved_changes = editor->b_dirty;
 	engine->b_keyboard_captured = frame.b_ui_wants_keyboard ||
 		(editor->place_state != EditorPlace_None) || (editor->type_path != 0); // Esc cancels, or leaves the type

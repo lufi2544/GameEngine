@@ -424,14 +424,17 @@ LiveLevelLoad(live_level_t *live, char *path, arena_t *scratch_arena, string_tab
 }
 
 global_f b32
-LiveLevelSave(live_level_t *live, arena_t *scratch_arena, actor_manager_t *actors, camera_t *camera)
+LiveLevelSave(live_level_t *live, arena_t *scratch_arena, actor_manager_t *actors, camera_t *camera, char **reason)
 {
+	char *unused_reason;
+	reason = reason ? reason : &unused_reason;
+	*reason = 0;
 	if(live->state != LiveLevel_Loaded)
 	{
-		char *reason = (live->state == LiveLevel_LoadedWithWarnings) ?
+		*reason = (live->state == LiveLevel_LoadedWithWarnings) ?
 			"it has unknown keys that would be lost: fix the file by hand" :
 			"it did not load: saving would replace the file with what is on screen";
-		LOG(LogLevel, Error, "NOT saved, %s (%s)", reason, live->path ? live->path : "no file");
+		LOG(LogLevel, Error, "NOT saved, %s (%s)", *reason, live->path ? live->path : "no file");
 		return false;
 	}
 
@@ -439,6 +442,7 @@ LiveLevelSave(live_level_t *live, arena_t *scratch_arena, actor_manager_t *actor
 	level_desc_t *level = push_struct(temp_arena, level_desc_t);
 	if(!LevelCapture(actors, camera, level) || !LevelFileSave(temp_arena, live->path, level))
 	{
+		*reason = "the file could not be written";
 		LOG(LogLevel, Error, "Could NOT save %s", live->path);
 		return false;
 	}
