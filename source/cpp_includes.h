@@ -21,8 +21,9 @@
 #include "font.cpp"
 #include "ui.cpp"
 #include "ui_widgets.cpp"
-#include "renderer.cpp"
 #include "image_writer.cpp"
+#include "image_reader.cpp"
+#include "renderer.cpp"
 #include "window.cpp"
 #include "engine.cpp"
 

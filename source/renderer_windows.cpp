@@ -1318,30 +1318,15 @@ RendererCreateSceneProxy()
 internal_f ID3D11ShaderResourceView*
 RendererCreateTextureFromPNG(renderer_t *r, arena_t *scratch, char *path, u32 *out_width, u32 *out_height)
 {
-	upng_t *png = upng_new_from_file(scratch, path);
-	if(!png)
+	image_t image = {};
+	char *error = ImageReadPNG(scratch, path, &image);
+	if(error)
 	{
-		LOG(LogRenderer, Error, "Texture %s: file not found", path);
+		LOG(LogRenderer, Error, "Texture %s: %s", path, error);
 		return 0;
 	}
-
-	upng_decode(scratch, png);
-	if(upng_get_error(png) != UPNG_EOK)
-	{
-		LOG(LogRenderer, Error, "Texture %s: PNG decode error %d", path, (s32)upng_get_error(png));
-		return 0;
-	}
-
-	// The GPU texture is RGBA, 8 bits per channel. Other PNG layouts (RGB, grey...) would be read as garbage.
-	if(upng_get_format(png) != UPNG_RGBA8)
-	{
-		LOG(LogRenderer, Error, "Texture %s: only RGBA 8 bit PNGs are supported (format %d)", path, (s32)upng_get_format(png));
-		return 0;
-	}
-
-	u32 width = upng_get_width(png);
-	u32 height = upng_get_height(png);
-	const u8 *pixels = upng_get_buffer(png);
+	u32 width = image.width;
+	u32 height = image.height;
 	*out_width = width;
 	*out_height = height;
 
@@ -1366,7 +1351,7 @@ RendererCreateTextureFromPNG(renderer_t *r, arena_t *scratch, char *path, u32 *o
 		LOG(LogRenderer, Error, "Texture %s: could not create the GPU texture", path);
 		return 0;
 	}
-	r->context->UpdateSubresource(texture, 0, 0, pixels, width * 4, 0); // RGBA8 = 4 bytes per pixel
+	r->context->UpdateSubresource(texture, 0, 0, image.pixels, width * 4, 0); // RGBA8 = 4 bytes per pixel
 
 	ID3D11ShaderResourceView *srv = 0;
 	HRESULT hr = r->device->CreateShaderResourceView(texture, 0, &srv);

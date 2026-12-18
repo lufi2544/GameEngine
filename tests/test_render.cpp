@@ -94,15 +94,13 @@ TestsLoadPNG(char *path, tests_image_t *image)
 		return false;
 	}
 
-	upng_t *png = upng_new_from_bytes(arena, file.data, (unsigned long)file.size);
-	if(!png || (upng_decode(arena, png) != UPNG_EOK) || (upng_get_format(png) != UPNG_RGBA8))
+	image_t read = {};
+	if(ImageDecodePNG(arena, file.data, file.size, &read))
 	{
 		return false;
 	}
-
-	*image = TestsMakeImage(upng_get_width(png), upng_get_height(png));
-	const u8 *pixels = upng_get_buffer(png);
-	bytes_copy(image->pixels, (void*)pixels, image->width * image->height * 4);
+	*image = TestsMakeImage(read.width, read.height);
+	bytes_copy(image->pixels, read.pixels, read.width * read.height * 4);
 	return true;
 }
 
@@ -368,7 +366,7 @@ TEST_CASE("compare: a different size never matches")
 	CHECK_FALSE(TestsImagesMatch(&compare));
 }
 
-TEST_CASE("compare: an image survives our PNG writer and upng exactly")
+TEST_CASE("compare: an image survives our PNG writer and reader exactly")
 {
 	tests_image_t image = TestsSolidImage(37, 23, 0);
 	for(u32 idx = 0;

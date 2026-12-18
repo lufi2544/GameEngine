@@ -13,6 +13,14 @@
 
 #define PNG_STORED_BLOCK_MAX 65535
 
+// What 4 bits do to a CRC32 (reflected polynomial 0xEDB88320): two steps per byte instead of eight.
+static const u32 k_image_crc32_nibbles[] =
+{
+	0x00000000, 0x1DB71064, 0x3B6E20C8, 0x26D930AC, 0x76DC4190, 0x6B6B51F4, 0x4DB26158, 0x5005713C,
+	0xEDB88320, 0xF00F9344, 0xD6D6A3E8, 0xCB61B38C, 0x9B64C2B0, 0x86D3D2D4, 0xA00AE278, 0xBDBDF21C,
+};
+static_assert((ArrayCount(k_image_crc32_nibbles)) == 16, "One entry per value of 4 bits");
+
 /** Standard CRC32 (the one PNG and zip use). Pass 0 as crc the first time, the result of the previous call to continue. */
 global_f u32
 ImageCRC32(u32 crc, u8 *data, u64 size)
@@ -23,13 +31,8 @@ ImageCRC32(u32 crc, u8 *data, u64 size)
 		++idx)
 	{
 		crc ^= data[idx];
-		for(u32 bit = 0;
-			bit < 8;
-			++bit)
-		{
-			// Reflected polynomial 0xEDB88320. (0 - (crc & 1)) is all ones when the low bit is set, a branchless if.
-			crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1u)));
-		}
+		crc = (crc >> 4) ^ k_image_crc32_nibbles[crc & 15];
+		crc = (crc >> 4) ^ k_image_crc32_nibbles[crc & 15];
 	}
 
 	return ~crc;
@@ -45,13 +48,26 @@ struct image_adler32_t
 internal_f void
 ImageAdler32Update(image_adler32_t *adler, u8 *data, u64 size)
 {
-	for(u64 idx = 0;
-		idx < size;
-		++idx)
+	u32 a = adler->a;
+	u32 b = adler->b;
+	while(size > 0)
 	{
-		adler->a = (adler->a + data[idx]) % 65521;
-		adler->b = (adler->b + adler->a) % 65521;
+		// The most bytes that can be added before b does not fit in 32 bits: the slow % is only done once for all of them.
+		u64 count = (size < 5552) ? size : 5552;
+		for(u64 idx = 0;
+			idx < count;
+			++idx)
+		{
+			a += data[idx];
+			b += a;
+		}
+		a %= 65521;
+		b %= 65521;
+		data += count;
+		size -= count;
 	}
+	adler->a = a;
+	adler->b = b;
 }
 
 /** Adler32 checksum, the one at the end of every zlib stream. */

@@ -1,4 +1,4 @@
-/* image_writer.cpp: PNG encoding of image_t, checked by decoding it again with upng. */
+/* image_writer.cpp: PNG encoding of image_t, checked by reading it again (image_reader.cpp). */
 
 TEST_SUITE_BEGIN("image_writer");
 
@@ -10,7 +10,7 @@ TestsImageArena()
 	static bool b_initialized = false;
 	if(!b_initialized)
 	{
-		arena = push_arena(&g_memory.permanent, Megabyte(64)); // a 1080p round trip needs ~50 MB (image, PNG, upng buffers)
+		arena = push_arena(&g_memory.permanent, Megabyte(64)); // a 1080p round trip needs ~50 MB (image, PNG, reader buffers)
 		b_initialized = true;
 	}
 
@@ -55,15 +55,11 @@ TestsEncodeDecodeAndCompare(u32 width, u32 height)
 	REQUIRE_NE(png, nullptr);
 	REQUIRE_GT(png_size, 0u);
 
-	upng_t *decoded = upng_new_from_bytes(arena, png, (unsigned long)png_size);
-	REQUIRE_NE(decoded, nullptr);
-	upng_decode(arena, decoded);
-
-	REQUIRE_EQ(upng_get_error(decoded), UPNG_EOK);
-	CHECK_EQ(upng_get_width(decoded), width);
-	CHECK_EQ(upng_get_height(decoded), height);
-	CHECK_EQ(upng_get_format(decoded), UPNG_RGBA8);
-	CHECK(bytes_compare((void*)upng_get_buffer(decoded), image.pixels, width * height * 4));
+	image_t decoded = {};
+	REQUIRE_EQ(ImageDecodePNG(arena, png, png_size, &decoded), nullptr);
+	CHECK_EQ(decoded.width, width);
+	CHECK_EQ(decoded.height, height);
+	CHECK(bytes_compare(decoded.pixels, image.pixels, width * height * 4));
 }
 
 TEST_CASE("CRC32 matches the standard check value")

@@ -76,7 +76,7 @@ TestsRepeat(char letter, u32 count)
 	return result;
 }
 
-/** How many times `what` is in text (string_contains, the framework's, says true too often to check anything with it). */
+/** How many times `what` is in text. */
 static u32
 TestsCount(char *text, char *what)
 {

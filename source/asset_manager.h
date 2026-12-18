@@ -1,8 +1,6 @@
 /* date = December 18th 2026 */
 #pragma once
 
-#include "upng.h"
-
 /* One copy of every mesh and texture, whoever uses it. The components ask for the file their asset comes from
  * (AssetSource) and get a handle; the first time it is loaded and sent to the GPU, after that it is the same handle:
  * 100 crates are one mesh and one texture, drawn in 100 places.
