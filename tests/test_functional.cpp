@@ -126,7 +126,9 @@ TEST_CASE("--trace records the whole run: the frames of both threads and of the 
 {
 	char *path = (char*)"engine_tests_functional.trace";
 	DeleteFileA(path);
-	REQUIRE_EQ(TestsRunEngine("--frames 20 --game test_game_a.dll --trace engine_tests_functional.trace"), EngineExitCode_Ok);
+	// The level of the tests, not the one of the game: water painted there would draw the meshes twice (its reflection).
+	REQUIRE_EQ(TestsRunEngine("--level ../tests/data/test_alley.level --frames 20 --game test_game_a.dll"
+	                          " --trace engine_tests_functional.trace"), EngineExitCode_Ok);
 	static trace_file_t file;
 	char *reason = 0;
 	b32 b_read = TraceFileRead(TestsTraceArena(), path, &file, &reason);

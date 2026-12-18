@@ -1,7 +1,7 @@
 camera
 {
-	target { x 0 y 0 z 0 }
-	view_height 14
+	target { x 1.5361074 y 0 z 0.17174019 }
+	view_height 11.5956745
 }
 actor
 {
@@ -15,6 +15,20 @@ actor
 	{
 		file_name "../data/meshes/cube_simple_uv.asset"
 		texture_name "../data/textures/floor_tiles.asset"
+		emissive 0
+		wetness 0
+	}
+	component Addon
+	{
+		shape "../data/addons/Water_4.asset"
+		effect AddonEffect_Water
+		strength 1
+	}
+	component Addon
+	{
+		shape "../data/addons/Blood.asset"
+		effect AddonEffect_Blood
+		strength 1
 	}
 }
 actor
@@ -29,6 +43,8 @@ actor
 	{
 		file_name "../data/meshes/cube_simple_uv.asset"
 		texture_name "../data/textures/wall_bricks.asset"
+		emissive 0
+		wetness 0
 	}
 }
 actor
@@ -43,6 +59,8 @@ actor
 	{
 		file_name "../data/meshes/cube_simple_uv.asset"
 		texture_name "../data/textures/wall_bricks.asset"
+		emissive 0
+		wetness 0
 	}
 }
 actor
@@ -57,6 +75,8 @@ actor
 	{
 		file_name "../data/meshes/cube_simple_uv.asset"
 		texture_name "../data/textures/crate.asset"
+		emissive 0
+		wetness 0
 	}
 }
 actor
@@ -71,6 +91,8 @@ actor
 	{
 		file_name "../data/meshes/cube_simple_uv.asset"
 		texture_name "../data/textures/crate.asset"
+		emissive 0
+		wetness 0
 	}
 }
 actor
@@ -85,6 +107,8 @@ actor
 	{
 		file_name "../data/meshes/cube_simple_uv.asset"
 		texture_name "../data/textures/crate.asset"
+		emissive 0
+		wetness 0
 	}
 }
 actor
@@ -99,6 +123,8 @@ actor
 	{
 		file_name "../data/meshes/cube_simple_uv.asset"
 		texture_name "../data/textures/crate.asset"
+		emissive 0
+		wetness 0
 	}
 }
 actor
@@ -113,6 +139,8 @@ actor
 	{
 		file_name "../data/meshes/cube_simple_uv.asset"
 		texture_name "../data/textures/crate.asset"
+		emissive 0
+		wetness 0
 	}
 }
 actor
@@ -141,5 +169,22 @@ actor
 	{
 		texture_name "../data/textures/kira.asset"
 		height 1.8
+	}
+}
+actor
+{
+	type "../data/actors/crate.asset"
+	transform
+	{
+		position { x 2.7910671 y 0.45 z -2.1063786 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 0.45 y 0.45 z 0.45 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/cube_simple_uv.asset"
+		texture_name "../data/textures/crate.asset"
+		emissive 0
+		wetness 0
 	}
 }

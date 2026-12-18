@@ -1,0 +1,33 @@
+version 1
+asset AddonShape
+{
+	stroke
+	{
+		brush { radius 0.735075 hardness 0.5 strength 1 b_erase false }
+		point { x -2.516 z -1.352 }
+		point { x -2.43 z -1.534 }
+		point { x -2.233 z -1.51 }
+		point { x -2.146 z -1.344 }
+		point { x -1.989 z -1.187 }
+	}
+	stroke
+	{
+		brush { radius 0.735075 hardness 0.5 strength 1 b_erase false }
+		point { x 1.595 z 1.782 }
+		point { x 1.761 z 1.68 }
+		point { x 1.957 z 1.704 }
+		point { x 2.147 z 1.641 }
+	}
+	stroke
+	{
+		brush { radius 0.735075 hardness 0.5 strength 1 b_erase false }
+		point { x 2.903 z -1.289 }
+		point { x 2.918 z -1.085 }
+		point { x 2.942 z -0.888 }
+	}
+	stroke
+	{
+		brush { radius 0.735075 hardness 0.5 strength 1 b_erase false }
+		point { x 0.674 z 3.649 }
+	}
+}
