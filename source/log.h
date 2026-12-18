@@ -12,6 +12,9 @@
  * thread can write and any thread can read, without locks. It needs no initialisation and no arena: it has to work from
  * the first line of main, before there is memory.
  *
+ * And to a file (LogOpenFile, at the start of main): each line as it is written, with its time, so after a crash the last
+ * ones are there.
+ *
  * MAYORANA_LOG is MayoranaFramework's own (only to the console). Engine code uses LOG. */
 
 enum enum_log_verbosity
@@ -36,6 +39,7 @@ struct log_category_desc_t
 #define LOG_LINES_MAX 1024
 #define LOG_LINE_MAX  256  // chars of one line in the ring, with the 0. Longer ones end in "..."
 #define LOG_TEXT_MAX  2048 // of one LOG, which can be several lines (shader errors)
+#define LOG_PREFIX_MAX 64  // "[LogAssetRegistry] Warning: "
 
 struct log_line_t
 {
@@ -50,6 +54,7 @@ struct log_t
 {
 	log_line_t lines[LOG_LINES_MAX]; // line number n is in n % LOG_LINES_MAX
 	volatile s32 written;            // lines so far, the ones already gone included
+	platform_append_file_t file;     // set once, before there are other threads
 };
 
 #define LOG(category, verbosity, format, ...)                                        \
@@ -74,6 +79,19 @@ LogIsEnabled(u32 category, u32 verbosity);
 /** What LOG calls. Any thread. A text with line ends is several lines. */
 global_f void
 LogWrite(u32 category, u32 verbosity, char *format, ...);
+
+/** From now on every line goes to this file too, and first the ones there already are. What the file had (the last run) is
+ * kept as "<name>_prev.<extension>"; its folder is made if it is not there. False (logged) if it cannot be opened, for
+ * example because another editor is writing it: the log goes on without a file. */
+global_f b32
+LogOpenFile(char *path);
+
+global_f void
+LogCloseFile();
+
+/** A line as the console, the file and the clipboard have it: "[LogEditor] Warning: text", without line end. */
+global_f u32
+LogFormatLine(u32 category, u32 verbosity, char *text, char *dest, u32 capacity);
 
 /** How many lines have been written since the start. The ones still in the ring: the last LOG_LINES_MAX. */
 global_f u32

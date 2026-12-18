@@ -668,6 +668,9 @@ EditorStateInit(editor_t *editor, level_desc_t *snapshot, editor_command_t *hist
 	editor->b_log_follow = true;
 	editor->log_last_line = 0;
 	editor->log_first_line = 0;
+	editor->b_log_selected = false;
+	editor->log_select_from = 0;
+	editor->log_select_to = 0;
 	editor->log_category = LogCategory_EngineNum;
 	editor->log_verbosity = LogVerbosity_Verbose;
 	editor->b_type_discard_armed = false;
@@ -1377,15 +1380,42 @@ static const editor_log_verbosity_desc_t k_editor_log_verbosities[] =
 };
 static_assert((ArrayCount(k_editor_log_verbosities)) == LogVerbosity_Num, "Every verbosity has its colour");
 
-/** Clear, the filters and, after scrolling up, the way back to the newest lines. */
-internal_f void
+enum enum_editor_log_copy
+{
+	EditorLogCopy_None,
+	EditorLogCopy_Selected,
+	EditorLogCopy_All, // the ones that pass the filters, not only the ones on screen
+};
+
+/** Clear, copy, the filters and, after scrolling up, the way back to the newest lines. Returns what to copy
+ * (enum_editor_log_copy). */
+internal_f u32
 EditorBuildLogToolbar(editor_t *editor, ui_state_t *ui)
 {
+	u32 copy = EditorLogCopy_None;
 	UIRowBegin(ui, "");
 	if(UIButton(ui, "Clear").b_clicked)
 	{
 		editor->log_first_line = LogLinesWritten();
 		editor->b_log_follow = true;
+		editor->b_log_selected = false;
+	}
+	UISpacer(ui, 4.0f);
+	ui_signal_t copy_selected = UIButton(ui, "Copy (Ctrl+C)###log_copy");
+	if(!editor->b_log_selected)
+	{
+		copy_selected.box->text_color = ui->theme.text_weak;
+	}
+	// Ctrl+C while typing somewhere is not for the log.
+	b32 b_copy_keys = IsKeyPressed(InputKey_Ctrl) && IsKeyJustPressed(InputKey_C) && !UIWantsKeyboard(ui);
+	if(editor->b_log_selected && (copy_selected.b_clicked || b_copy_keys))
+	{
+		copy = EditorLogCopy_Selected;
+	}
+	UISpacer(ui, 4.0f);
+	if(UIButton(ui, "Copy all###log_copy_all").b_clicked)
+	{
+		copy = EditorLogCopy_All;
 	}
 	UISpacer(ui, 8.0f);
 
@@ -1434,6 +1464,7 @@ EditorBuildLogToolbar(editor_t *editor, ui_state_t *ui)
 		}
 	}
 	UIRowEnd(ui);
+	return copy;
 }
 
 /** The numbers of the lines in the log that pass the filters, oldest first. Returns how many. */
@@ -1461,10 +1492,57 @@ EditorCollectLogLines(editor_t *editor, u32 *numbers)
 	return count;
 }
 
+internal_f b32
+EditorLogIsSelected(editor_t *editor, u32 number)
+{
+	u32 first = editor->log_select_from;
+	u32 last = editor->log_select_to;
+	if(first > last)
+	{
+		first = editor->log_select_to;
+		last = editor->log_select_from;
+	}
+	return editor->b_log_selected && (number >= first) && (number <= last);
+}
+
+/** The lines as text, one per row, into the frame (EditorRunFrame gives it to the clipboard). */
+internal_f void
+EditorCopyLog(editor_t *editor, editor_frame_t *frame, u32 *numbers, u32 count, u32 what)
+{
+	static char text[LOG_LINES_MAX * (LOG_LINE_MAX + LOG_PREFIX_MAX)]; // all of them fit; engine thread only
+	u32 length = 0;
+	u32 lines = 0;
+	for(u32 idx = 0;
+		idx < count;
+		++idx)
+	{
+		log_line_t line;
+		if(((what == EditorLogCopy_Selected) && !EditorLogIsSelected(editor, numbers[idx])) ||
+		   !LogReadLine(numbers[idx], &line))
+		{
+			continue;
+		}
+		if(lines > 0)
+		{
+			text[length++] = '\r'; // Windows' line end: Notepad and the like need both
+			text[length++] = '\n';
+		}
+		length += LogFormatLine(line.category, line.verbosity, line.text, text + length, LOG_LINE_MAX + LOG_PREFIX_MAX - 2);
+		++lines;
+	}
+	if(lines > 0)
+	{
+		frame->log_copy = text;
+		frame->log_copy_length = length;
+		frame->log_copy_lines = lines;
+	}
+}
+
 /** The Log panel, from left to right and with its bottom edge at bottom. The wheel scrolls it: up stops on those lines
- * (new ones do not move them), down to the end follows the newest again. Returns the panel box, 0 if it does not fit. */
+ * (new ones do not move them), down to the end follows the newest again. A click selects a line, dragging or Shift+click
+ * several. Returns the panel box, 0 if it does not fit. */
 internal_f ui_box_t*
-EditorBuildLogPanel(editor_t *editor, ui_state_t *ui, f32 left, f32 right, f32 bottom)
+EditorBuildLogPanel(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, f32 left, f32 right, f32 bottom)
 {
 	if(right - left < EDITOR_LOG_MIN_WIDTH)
 	{
@@ -1480,11 +1558,15 @@ EditorBuildLogPanel(editor_t *editor, ui_state_t *ui, f32 left, f32 right, f32 b
 	}
 	panel->fixed_position[UIAxis_Y] = bottom - height;
 
-	EditorBuildLogToolbar(editor, ui);
+	u32 copy = EditorBuildLogToolbar(editor, ui);
 	UISeparator(ui);
 
 	static u32 numbers[LOG_LINES_MAX]; // big for the stack; engine thread only
 	u32 count = EditorCollectLogLines(editor, numbers);
+	if(copy != EditorLogCopy_None)
+	{
+		EditorCopyLog(editor, frame, numbers, count, copy);
+	}
 
 	// end: one past the line at the bottom. The first rows are always full if there are lines enough.
 	u32 end = count;
@@ -1525,14 +1607,38 @@ EditorBuildLogPanel(editor_t *editor, ui_state_t *ui, f32 left, f32 right, f32 b
 	{
 		char key[32];
 		EditorNumberedKey(key, sizeof(key), "log_row_", row);
-		ui_box_t *box = UIBuildBox(ui, UIBoxFlag_DrawText, key);
+		ui_box_t *box = UIBuildBox(ui, UIBoxFlag_DrawText | UIBoxFlag_Clickable, key);
 		box->pref_size[UIAxis_X] = UIParentPct(1.0f, 0.0f);
 
 		char text[LOG_LINE_MAX + 64];
 		u32 length = 0;
 		log_line_t line;
-		if((first + row < end) && LogReadLine(numbers[first + row], &line))
+		b32 b_line = (first + row < end) && LogReadLine(numbers[first + row], &line);
+		ui_signal_t signal = UISignalFromBox(ui, box);
+		if(signal.b_pressed)
 		{
+			if(b_line && !(IsKeyPressed(InputKey_Shift) && editor->b_log_selected))
+			{
+				editor->log_select_from = numbers[first + row];
+			}
+			editor->b_log_selected = b_line; // on an empty row: nothing selected
+		}
+		// Pressed on this row, and the mouse may be over another one by now (or past the first / last): up to that one.
+		if(signal.b_dragging && editor->b_log_selected && (end > first) && (box->rect.y1 > box->rect.y0))
+		{
+			f32 rows_down = F32Floor((ui->input.mouse_y - box->rect.y0) / (box->rect.y1 - box->rect.y0));
+			s32 over = (s32)(first + row) + (s32)rows_down;
+			over = (over < (s32)first) ? (s32)first : over;
+			over = (over > (s32)end - 1) ? (s32)end - 1 : over;
+			editor->log_select_to = numbers[over];
+		}
+		if(b_line)
+		{
+			if(EditorLogIsSelected(editor, numbers[first + row]))
+			{
+				box->flags |= UIBoxFlag_DrawBackground;
+				box->background_color = EDITOR_LOG_SELECTED_COLOR;
+			}
 			length = text_format(text, sizeof(text), "[%s] %s", LogCategoryDesc(line.category)->name, line.text);
 			u32 color = k_editor_log_verbosities[line.verbosity].color;
 			box->text_color = color ? color : ui->theme.text;
@@ -1559,6 +1665,9 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 	frame->asset_clicked = 0;
 	frame->asset_dragged = 0;
 	frame->b_log_clicked = false;
+	frame->log_copy = 0;
+	frame->log_copy_length = 0;
+	frame->log_copy_lines = 0;
 	frame->b_edit_type_clicked = false;
 	frame->b_save_edited_type_clicked = false;
 	frame->b_leave_type_clicked = false;
@@ -1836,7 +1945,7 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 	if(editor->b_log_open)
 	{
 		f32 log_left = EDITOR_UI_MARGIN + EDITOR_UI_LIST_WIDTH + EDITOR_UI_MARGIN;
-		log_panel = EditorBuildLogPanel(editor, ui, log_left, panel_x - EDITOR_UI_MARGIN, panel_bottom);
+		log_panel = EditorBuildLogPanel(editor, frame, ui, log_left, panel_x - EDITOR_UI_MARGIN, panel_bottom);
 	}
 
 	UIPopTextPadding(ui);
@@ -2799,6 +2908,17 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 		else
 		{
 			EditorNotify(editor, LogVerbosity_Error, "NOT saved as a type: %s", reason);
+		}
+	}
+	if(frame.log_copy)
+	{
+		if(PlatformSetClipboardText(frame.log_copy, frame.log_copy_length))
+		{
+			EditorNotify(editor, LogVerbosity_Log, "Log lines copied: %u", frame.log_copy_lines);
+		}
+		else
+		{
+			EditorNotify(editor, LogVerbosity_Error, "NOT copied: another program is using the clipboard, try again");
 		}
 	}
 	if(frame.b_import_assets)

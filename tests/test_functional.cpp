@@ -10,6 +10,7 @@ TEST_SUITE_BEGIN("functional");
 #define TESTS_FUNCTIONAL_LEVEL  "engine_tests_functional_level.tmp"
 #define TESTS_FUNCTIONAL_DUMP   "engine_tests_functional_dump.tmp"
 #define TESTS_FUNCTIONAL_FRAMES "10"
+#define TESTS_FUNCTIONAL_LOG    "engine_tests_functional.log"
 
 /** Runs bin/<executable> (game.exe by default, or editor.exe) with these arguments and waits. Returns its exit code. */
 static s32
@@ -17,7 +18,8 @@ TestsRunEngine(char *arguments, const char *executable = TESTS_ENGINE_EXE)
 {
 	REQUIRE_MESSAGE(PlatformFileExists((char*)executable), "bin/" << executable << " does not exist: build it with build.bat");
 
-	string_t command_line = TestsFormat("%s %s", executable, arguments); // CreateProcess writes in it
+	// Its own log file: the last session's of whoever is working stays.
+	string_t command_line = TestsFormat("%s --log " TESTS_FUNCTIONAL_LOG " %s", executable, arguments); // CreateProcess writes in it
 
 	STARTUPINFOA startup = {};
 	startup.cb = sizeof(startup);
@@ -96,6 +98,15 @@ TestsCrateActorText(vec3_t position, vec3_t rotation)
 	return TestsFormat("actor { transform { %s%sscale { x 0.45 y 0.45 z 0.45 } } component Mesh { file_name \"../data/meshes/cube_simple_uv.asset\" "
 		"texture_name \"../data/textures/crate.asset\" } }\n", TestsVec3Text("position", position).to_cstr(),
 		TestsVec3Text("rotation", rotation).to_cstr());
+}
+
+TEST_CASE("the log goes to its file, from the first lines to the last")
+{
+	REQUIRE(TestsRunEngine("--frames 3") == EngineExitCode_Ok);
+	buffer_t file = {};
+	REQUIRE(PlatformReadFile(TestsLevelArena(), (char*)TESTS_FUNCTIONAL_LOG, &file));
+	CHECK(TestsContains((char*)file.data, "[LogEngine] Renderer initialised\r\n"));
+	CHECK(TestsContains((char*)file.data, "[LogMesh] Importing"));
 }
 
 TEST_CASE("the default level starts and is still all there when the game quits")

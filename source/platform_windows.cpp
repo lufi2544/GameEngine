@@ -254,6 +254,79 @@ PlatformFileExists(const char *path)
 }
 
 global_f b32
+PlatformRenameFile(char *from, char *to)
+{
+	return MoveFileExA(from, to, MOVEFILE_REPLACE_EXISTING) != 0;
+}
+
+global_f b32
+PlatformAppendFileOpen(char *path, platform_append_file_t *out)
+{
+	// Only FILE_APPEND_DATA (no FILE_WRITE_DATA): Windows itself puts every write at the end, also with two threads.
+	HANDLE file = CreateFileA(path, FILE_APPEND_DATA | SYNCHRONIZE, FILE_SHARE_READ, 0, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
+	out->handle = (file == INVALID_HANDLE_VALUE) ? 0 : file;
+	return out->handle != 0;
+}
+
+global_f void
+PlatformAppendFileWrite(platform_append_file_t *file, void *data, u32 size)
+{
+	if(file->handle)
+	{
+		DWORD written = 0;
+		WriteFile(file->handle, data, size, &written, 0);
+	}
+}
+
+global_f void
+PlatformAppendFileClose(platform_append_file_t *file)
+{
+	if(file->handle)
+	{
+		CloseHandle(file->handle);
+		file->handle = 0;
+	}
+}
+
+global_f platform_clock_t
+PlatformClock()
+{
+	SYSTEMTIME time;
+	GetLocalTime(&time);
+	platform_clock_t result = { time.wHour, time.wMinute, time.wSecond, time.wMilliseconds };
+	return result;
+}
+
+global_f b32
+PlatformSetClipboardText(char *text, u32 length)
+{
+	// The memory of the clipboard has to be GlobalAlloc's: it becomes Windows', for other programs to read after this one
+	// quits. The only memory that does not come from our arenas.
+	HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, (u64)length + 1);
+	if(!memory)
+	{
+		return false;
+	}
+	u8 *dest = (u8*)GlobalLock(memory);
+	bytes_copy(dest, text, length);
+	dest[length] = 0;
+	GlobalUnlock(memory);
+
+	b32 b_ok = false;
+	if(OpenClipboard(0)) // fails if another program has it open right now
+	{
+		EmptyClipboard();
+		b_ok = SetClipboardData(CF_TEXT, memory) != 0;
+		CloseClipboard();
+	}
+	if(!b_ok)
+	{
+		GlobalFree(memory); // still ours
+	}
+	return b_ok;
+}
+
+global_f b32
 PlatformCreateDirectory(const char *path)
 {
 	if(CreateDirectoryA(path, 0))

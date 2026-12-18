@@ -146,4 +146,58 @@ TEST_CASE("stress: two threads write and one reads, every line read is whole")
 	CHECK_FALSE(LogReadLine(before, &line)); // long gone
 }
 
+#define TESTS_LOG_FOLDER "engine_tests_log.tmp"
+#define TESTS_LOG_FILE   TESTS_LOG_FOLDER "/run.one.log"
+#define TESTS_LOG_PREV   TESTS_LOG_FOLDER "/run.one_prev.log"
+
+TEST_CASE("the log file: what was before, every line with its time, and the last run kept")
+{
+	LOG(LogActor, Warning, "before the file");
+	REQUIRE(LogOpenFile((char*)TESTS_LOG_FILE)); // makes the folder
+	LOG(LogActor, Error, "first\nsecond");
+	LOG(LogActor, Log, "%s", TestsRepeat('x', 600).to_cstr());
+
+	// It is all there without closing it, as after a crash.
+	// Opened as a text editor does, letting the log go on writing (PlatformReadFile does not).
+	static char bytes[256 * 1024];
+	HANDLE open_file = CreateFileA(TESTS_LOG_FILE, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, 0, OPEN_EXISTING, 0, 0);
+	REQUIRE(open_file != INVALID_HANDLE_VALUE);
+	DWORD size = 0;
+	ReadFile(open_file, bytes, sizeof(bytes), &size, 0);
+	CloseHandle(open_file);
+	REQUIRE(size < sizeof(bytes));
+	string_t text = TestsText(bytes, size);
+	buffer_t file = {};
+	CHECK(TestsContains(text.to_cstr(), " [LogActor] Warning: before the file\r\n"));
+	CHECK(TestsContains(text.to_cstr(), " [LogActor] Error: first\r\n"));
+	CHECK(TestsContains(text.to_cstr(), " [LogActor] Error: second\r\n"));
+	CHECK(TestsContains(text.to_cstr(), TestsRepeat('x', 600).to_cstr())); // whole, not cut as in the ring
+	string_t line;
+	u32 at = 0;
+	REQUIRE(TestsNextLine(&text, &at, &line));
+	REQUIRE(line.size > 13);
+	char *start = line.to_cstr();
+	CHECK(((start[2] == ':') && (start[5] == ':') && (start[8] == '.') && (start[12] == ' '))); // 12:03:04.512
+
+	// Another one running cannot take it.
+	platform_append_file_t other = {};
+	CHECK_FALSE(PlatformAppendFileOpen((char*)TESTS_LOG_FILE, &other));
+	LogCloseFile();
+
+	REQUIRE(LogOpenFile((char*)TESTS_LOG_FILE));
+	LOG(LogActor, Log, "of the new run");
+	LogCloseFile();
+	LOG(LogActor, Log, "without a file");
+	REQUIRE(PlatformReadFile(TestsTextArena(), (char*)TESTS_LOG_PREV, &file));
+	CHECK(TestsText(file) == text);
+	REQUIRE(PlatformReadFile(TestsTextArena(), (char*)TESTS_LOG_FILE, &file));
+	CHECK(TestsContains((char*)file.data, "of the new run"));
+	CHECK_FALSE(TestsContains((char*)file.data, "without a file"));
+
+	DeleteFileA(TESTS_LOG_FILE);
+	DeleteFileA(TESTS_LOG_PREV);
+	RemoveDirectoryA(TESTS_LOG_FOLDER);
+	CHECK_FALSE(LogOpenFile((char*)""));
+}
+
 TEST_SUITE_END();

@@ -107,6 +107,7 @@ struct gizmo_axis_desc_t
 #define EDITOR_LOG_ROWS               10    // lines the Log panel shows at once
 #define EDITOR_LOG_MIN_WIDTH          200.0f // between the side panels; with less room it is not shown
 #define EDITOR_LOG_LINES_PER_NOTCH    3
+#define EDITOR_LOG_SELECTED_COLOR     UI_COLOR(55, 75, 115, 255)
 
 /* One editor frame: what it reads (in) and what it decides (out). */
 struct editor_frame_t
@@ -138,6 +139,9 @@ struct editor_frame_t
 	string_t *asset_clicked;  // the Assets panel: this asset's row was clicked (select it)
 	string_t *asset_dragged;  // the Assets panel: this actor type's row is being dragged (place one in the level)
 	b32 b_log_clicked;        // the Log button, as F1
+	char *log_copy;           // the Log panel: lines to put in the clipboard (EditorRunFrame does it), 0 = none
+	u32 log_copy_length;
+	u32 log_copy_lines;
 	b32 b_edit_type_clicked;  // the Assets panel's Edit: open the selected actor type
 	b32 b_save_edited_type_clicked;  // the Inspector's buttons while editing a type
 	b32 b_leave_type_clicked;
@@ -311,6 +315,11 @@ struct editor_t
 	u32 log_first_line;        // Clear: the ones before are not shown
 	u32 log_category;          // only this one, LogCategory_EngineNum = all
 	u32 log_verbosity;         // enum_log_verbosity: this one and the more serious ones
+	// The selected lines, whole, by number: new lines do not move them. From where it started (click) to where it goes
+	// (drag, Shift+click), in any order.
+	b32 b_log_selected;
+	u32 log_select_from;
+	u32 log_select_to;
 
 	editor_notice_t notice;
 	b32 b_quit_warned;         // the engine waits for the second Esc and the notice saying so was shown

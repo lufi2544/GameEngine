@@ -2830,6 +2830,102 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "quitting without saving: the second E
 	CHECK(TestsContains(editor.notice.text, "Esc again quits"));
 }
 
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "Log panel: select lines and copy them")
+{
+	tests_editor_ui_t ui(&editor);
+	editor_ui = &ui;
+	editor.log_first_line = LogLinesWritten(); // the other tests' lines
+	PressKey(InputKey_F1);
+	u32 first_number = LogLinesWritten();
+	for(u32 idx = 0; idx < 5; ++idx)
+	{
+		LogWrite(LogActor, (idx == 2) ? LogVerbosity_Error : LogVerbosity_Log, "line %u", idx);
+	}
+	Step();
+	Step();
+	s32 x = 0;
+	s32 y[EDITOR_LOG_ROWS] = {};
+	for(u32 row = 0; row < EDITOR_LOG_ROWS; ++row)
+	{
+		char key[32];
+		text_format(key, sizeof(key), "###log_row_%u", row);
+		ui_box_t *box = TestsEditorFindUIKey(&editor.ui, UIKeyFromString(TestsEditorPanelKey((char*)"Log"), key));
+		REQUIRE(box);
+		x = (s32)box->rect.x0 + 20;
+		y[row] = (s32)((box->rect.y0 + box->rect.y1) * 0.5f);
+	}
+
+	// Ctrl+C with nothing selected: nothing.
+	auto copy = [&]()
+	{
+		BeginFrame();
+		SetKeyState(InputKey_Ctrl, true);
+		SetKeyState(InputKey_C, true);
+		Update();
+		string_t text = TestsText(frame.log_copy, frame.log_copy_length);
+		BeginFrame();
+		SetKeyState(InputKey_C, false);
+		SetKeyState(InputKey_Ctrl, false);
+		Update();
+		return text;
+	};
+	CHECK(copy() == "");
+
+	Click(x, y[1]);
+	CHECK(copy() == "[LogActor] line 1");
+
+	// Shift+click: up to there. Upwards too.
+	SetKeyState(InputKey_Shift, true);
+	Click(x, y[3]);
+	SetKeyState(InputKey_Shift, false);
+	CHECK(copy() == "[LogActor] line 1\r\n[LogActor] Error: line 2\r\n[LogActor] line 3");
+	SetKeyState(InputKey_Shift, true);
+	Click(x, y[0]);
+	SetKeyState(InputKey_Shift, false);
+	CHECK(copy() == "[LogActor] line 0\r\n[LogActor] line 1");
+
+	// Dragging, past the last line: up to the last one. A new line does not change it, nor is the world touched.
+	BeginFrame();
+	SetMousePosition(x, y[3]);
+	SetMouseButtonState(MouseButton_Left, true);
+	Update();
+	BeginFrame();
+	SetMousePosition(x, TESTS_EDITOR_HEIGHT - 1);
+	Update();
+	CHECK_FALSE(frame.b_pick_request);
+	BeginFrame();
+	SetMouseButtonState(MouseButton_Left, false);
+	Update();
+	LOG(LogActor, Log, "later");
+	Step();
+	CHECK_EQ(editor.log_select_from, first_number + 3);
+	CHECK_EQ(editor.log_select_to, first_number + 4);
+	CHECK(copy() == "[LogActor] line 3\r\n[LogActor] line 4");
+
+	// Copy all: what passes the filters.
+	editor.log_verbosity = LogVerbosity_Error;
+	Step();
+	ui_box_t *all = TestsEditorFindUIBox(&editor.ui, (char*)"Copy all", true);
+	REQUIRE(all);
+	s32 all_x = (s32)all->rect.x0 + 5;
+	s32 all_y = (s32)all->rect.y0 + 5;
+	BeginFrame();
+	SetMousePosition(all_x, all_y);
+	SetMouseButtonState(MouseButton_Left, true);
+	Update();
+	BeginFrame();
+	SetMouseButtonState(MouseButton_Left, false);
+	Update();
+	REQUIRE_EQ(frame.log_copy_lines, 1u);
+	CHECK(TestsText(frame.log_copy, frame.log_copy_length) == "[LogActor] Error: line 2");
+	editor.log_verbosity = LogVerbosity_Verbose;
+
+	// An empty row: nothing selected.
+	Step();
+	Click(x, y[EDITOR_LOG_ROWS - 1]);
+	CHECK_FALSE(editor.b_log_selected);
+}
+
 TEST_SUITE_END();
 
 #endif // WITH_EDITOR

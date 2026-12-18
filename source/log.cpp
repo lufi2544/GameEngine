@@ -62,6 +62,97 @@ LogStoreLine(u32 category, u32 verbosity, char *text, u32 length)
 	PlatformAtomicExchange(&line->sequence, (s32)(number + 1));
 }
 
+global_f u32
+LogFormatLine(u32 category, u32 verbosity, char *text, char *dest, u32 capacity)
+{
+	char *verbosity_name = (verbosity == LogVerbosity_Log) ? (char*)"" : LogVerbosityName(verbosity);
+	char *separator = verbosity_name[0] ? (char*)": " : (char*)"";
+	return text_format(dest, capacity, "[%s] %s%s%s", LogCategoryDesc(category)->name, verbosity_name, separator, text);
+}
+
+/** "12:03:04.512 [LogEditor] Warning: text", in one write: the lines of two threads do not mix. */
+internal_f void
+LogFileLine(u32 category, u32 verbosity, char *text)
+{
+	char line[LOG_TEXT_MAX + LOG_PREFIX_MAX + 32];
+	platform_clock_t clock = PlatformClock();
+	u32 length = text_format(line, sizeof(line), "%02u:%02u:%02u.%03u ", clock.hour, clock.minute, clock.second,
+	                         clock.millisecond);
+	length += LogFormatLine(category, verbosity, text, line + length, sizeof(line) - length - 2);
+	line[length++] = '\r';
+	line[length++] = '\n';
+	PlatformAppendFileWrite(&g_log.file, line, length);
+}
+
+global_f b32
+LogOpenFile(char *path)
+{
+	char folder[PLATFORM_MAX_PATH];
+	char previous[PLATFORM_MAX_PATH];
+	u32 length = cstr_size(path);
+	if((length == 0) || (length + sizeof("_prev") > PLATFORM_MAX_PATH))
+	{
+		LOG(LogEngine, Warning, "The log has no file: its path is empty or too long");
+		return false;
+	}
+
+	// Where the folder ends and the extension starts.
+	u32 folder_length = 0;
+	u32 name_length = length;
+	for(u32 idx = 0;
+		idx < length;
+		++idx)
+	{
+		if((path[idx] == '/') || (path[idx] == '\\'))
+		{
+			folder_length = idx;
+			name_length = length;
+		}
+		else if(path[idx] == '.')
+		{
+			name_length = idx;
+		}
+	}
+	if(folder_length > 0)
+	{
+		bytes_copy(folder, path, folder_length);
+		folder[folder_length] = 0;
+		PlatformCreateDirectory(folder);
+	}
+	text_format(previous, sizeof(previous), "%.*s_prev%s", (s32)name_length, path, path + name_length);
+	PlatformRenameFile(path, previous); // there may not be one
+
+	platform_append_file_t file;
+	if(!PlatformAppendFileOpen(path, &file))
+	{
+		LOG(LogEngine, Warning, "The log has no file: %s cannot be opened (another one running?)", path);
+		return false;
+	}
+
+	// What was logged before: with the time of now, which is milliseconds later.
+	LogCloseFile();
+	g_log.file = file;
+	u32 end = LogLinesWritten();
+	u32 begin = (end > LOG_LINES_MAX) ? (end - LOG_LINES_MAX) : 0;
+	for(u32 number = begin;
+		number < end;
+		++number)
+	{
+		log_line_t line;
+		if(LogReadLine(number, &line))
+		{
+			LogFileLine(line.category, line.verbosity, line.text);
+		}
+	}
+	return true;
+}
+
+global_f void
+LogCloseFile()
+{
+	PlatformAppendFileClose(&g_log.file);
+}
+
 global_f void
 LogWrite(u32 category, u32 verbosity, char *format, ...)
 {
@@ -88,16 +179,21 @@ LogWrite(u32 category, u32 verbosity, char *format, ...)
 		if(end > start)
 		{
 			LogStoreLine(category, verbosity, &text[start], end - start);
+			if(g_log.file.handle)
+			{
+				char letter = text[end];
+				text[end] = 0;
+				LogFileLine(category, verbosity, &text[start]);
+				text[end] = letter;
+			}
 		}
 		start = at + 1;
 	}
 
 	// The console, in one write so the lines of two threads do not mix: "[LogEditor] Warning: text".
-	char console[LOG_TEXT_MAX + 64];
-	char *verbosity_name = (verbosity == LogVerbosity_Log) ? (char*)"" : LogVerbosityName(verbosity);
-	char *separator = verbosity_name[0] ? (char*)": " : (char*)"";
-	u32 console_length = text_format(console, sizeof(console), "[%s] %s%s%s\n", LogCategoryDesc(category)->name,
-	                                verbosity_name, separator, text);
+	char console[LOG_TEXT_MAX + LOG_PREFIX_MAX + 1];
+	u32 console_length = LogFormatLine(category, verbosity, text, console, sizeof(console) - 1);
+	console[console_length++] = '\n';
 	console_write(console, console_length);
 }
 

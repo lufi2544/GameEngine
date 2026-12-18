@@ -26,6 +26,7 @@ int main(int arg_num, char** args)
 	{
 		return EngineExitCode_BadCommandLine;
 	}
+	LogOpenFile(CommandLineGet("log"));
 	u32 run_error = EngineRun(g_engine);
 	
 	return run_error;

@@ -48,6 +48,43 @@ PlatformReadFile(arena_t *arena, char *path, buffer_t *out);
 global_f b32
 PlatformFileExists(const char *path);
 
+/** from becomes to, in place of the file that had that name. False if from does not exist or somebody is using either. */
+global_f b32
+PlatformRenameFile(char *from, char *to);
+
+/* A file that is written a piece at a time, always at its end (the log). Each append is one call to the OS: whole even
+ * with several threads, and safe there if the program crashes right after. Others can read it meanwhile, not write it. */
+struct platform_append_file_t
+{
+	void *handle; // 0 = not open
+};
+
+/** A new empty file, over the one there was. False (without a log: this is what the log uses) if it cannot. */
+global_f b32
+PlatformAppendFileOpen(char *path, platform_append_file_t *out);
+
+global_f void
+PlatformAppendFileWrite(platform_append_file_t *file, void *data, u32 size);
+
+global_f void
+PlatformAppendFileClose(platform_append_file_t *file);
+
+/** The time of the user's clock. */
+struct platform_clock_t
+{
+	u32 hour;
+	u32 minute;
+	u32 second;
+	u32 millisecond;
+};
+
+global_f platform_clock_t
+PlatformClock();
+
+/** The text to the clipboard, in place of what it had: Ctrl+V pastes it in any program. */
+global_f b32
+PlatformSetClipboardText(char *text, u32 length);
+
 /** Creates one directory (not the whole chain). Returns true if it exists afterwards. */
 global_f b32
 PlatformCreateDirectory(const char *path);
