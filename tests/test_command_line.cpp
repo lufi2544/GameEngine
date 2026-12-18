@@ -3,22 +3,32 @@
 TEST_SUITE_BEGIN("command_line");
 
 /** CommandLineInit on a list of arguments (without the program name, which is added). */
+template<size_t count>
 static b32
-TestsCommandLine(std::vector<const char*> arguments)
+TestsCommandLine(const char* const (&arguments)[count])
 {
-	std::vector<char*> args;
-	args.push_back((char*)"engine.exe");
-	for(const char *argument : arguments)
+	char *args[1 + count];
+	args[0] = (char*)"engine.exe";
+	for(size_t idx = 0;
+		idx < count;
+		++idx)
 	{
-		args.push_back((char*)argument);
+		args[1 + idx] = (char*)arguments[idx];
 	}
-	return CommandLineInit((s32)args.size(), args.data());
+	return CommandLineInit((s32)(1 + count), args);
+}
+
+static b32
+TestsCommandLine()
+{
+	char *args[] = { (char*)"engine.exe" };
+	return CommandLineInit(1, args);
 }
 
 TEST_CASE("no arguments: every option gives its default")
 {
-	REQUIRE(TestsCommandLine({}));
-	CHECK(std::string(CommandLineGet((char*)"level")) == "../data/levels/test_alley.level");
+	REQUIRE(TestsCommandLine());
+	CHECK(TestsText(CommandLineGet((char*)"level")) == "../data/levels/test_alley.level");
 	CHECK(CommandLineGet((char*)"dump") == nullptr);
 	CHECK_FALSE(CommandLineHas((char*)"level"));
 
@@ -30,8 +40,8 @@ TEST_CASE("no arguments: every option gives its default")
 TEST_CASE("given options are returned by name, in any order")
 {
 	REQUIRE(TestsCommandLine({ "--dump", "out.level", "--frames", "30", "--level", "a b.level" }));
-	CHECK(std::string(CommandLineGet((char*)"level")) == "a b.level");
-	CHECK(std::string(CommandLineGet((char*)"dump")) == "out.level");
+	CHECK(TestsText(CommandLineGet((char*)"level")) == "a b.level");
+	CHECK(TestsText(CommandLineGet((char*)"dump")) == "out.level");
 	CHECK(CommandLineHas((char*)"level"));
 	CHECK_FALSE(CommandLineHas((char*)"screenshot"));
 
@@ -52,11 +62,11 @@ TEST_CASE("invalid command lines are rejected")
 
 TEST_CASE("options with a list of choices accept only those")
 {
-	REQUIRE(TestsCommandLine({}));
-	CHECK(std::string(CommandLineGet((char*)"device")) == "hardware");
+	REQUIRE(TestsCommandLine());
+	CHECK(TestsText(CommandLineGet((char*)"device")) == "hardware");
 
 	REQUIRE(TestsCommandLine({ "--device", "warp" }));
-	CHECK(std::string(CommandLineGet((char*)"device")) == "warp");
+	CHECK(TestsText(CommandLineGet((char*)"device")) == "warp");
 	REQUIRE(TestsCommandLine({ "--device", "hardware" }));
 
 	CHECK_FALSE(TestsCommandLine({ "--device", "war" }));
@@ -67,7 +77,7 @@ TEST_CASE("options with a list of choices accept only those")
 
 TEST_CASE("--view: every render view by its name, nothing else")
 {
-	REQUIRE(TestsCommandLine({}));
+	REQUIRE(TestsCommandLine());
 	u32 view = RenderView_Num;
 	REQUIRE(RenderViewFindByName(CommandLineGet((char*)"view"), &view));
 	CHECK_EQ(view, (u32)RenderView_Normal);
@@ -78,7 +88,7 @@ TEST_CASE("--view: every render view by its name, nothing else")
 		++idx)
 	{
 		char *name = k_render_views[idx].name;
-		CAPTURE(std::string(name));
+		CAPTURE(TestsText(name));
 		REQUIRE(TestsCommandLine({ "--view", name }));
 		REQUIRE(RenderViewFindByName(CommandLineGet((char*)"view"), &view));
 		CHECK_EQ(view, k_render_views[idx].view);
@@ -91,7 +101,7 @@ TEST_CASE("--view: every render view by its name, nothing else")
 
 TEST_CASE("asking for an option that is not declared gives nothing")
 {
-	REQUIRE(TestsCommandLine({}));
+	REQUIRE(TestsCommandLine());
 	CHECK(CommandLineGet((char*)"no_such_option") == nullptr);
 }
 

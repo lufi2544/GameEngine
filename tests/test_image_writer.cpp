@@ -63,7 +63,7 @@ TestsEncodeDecodeAndCompare(u32 width, u32 height)
 	CHECK_EQ(upng_get_width(decoded), width);
 	CHECK_EQ(upng_get_height(decoded), height);
 	CHECK_EQ(upng_get_format(decoded), UPNG_RGBA8);
-	CHECK_EQ(memcmp(upng_get_buffer(decoded), image.pixels, (size_t)width * height * 4), 0);
+	CHECK(bytes_compare((void*)upng_get_buffer(decoded), image.pixels, width * height * 4));
 }
 
 TEST_CASE("CRC32 matches the standard check value")

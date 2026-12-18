@@ -68,7 +68,7 @@ LogWrite(u32 category, u32 verbosity, char *format, ...)
 	char text[LOG_TEXT_MAX];
 	va_list args;
 	va_start(args, format);
-	u32 length = TextFormatArgs(text, sizeof(text), format, args);
+	u32 length = text_format_args(text, sizeof(text), format, args);
 	va_end(args);
 
 	u32 start = 0;
@@ -96,9 +96,9 @@ LogWrite(u32 category, u32 verbosity, char *format, ...)
 	char console[LOG_TEXT_MAX + 64];
 	char *verbosity_name = (verbosity == LogVerbosity_Log) ? (char*)"" : LogVerbosityName(verbosity);
 	char *separator = verbosity_name[0] ? (char*)": " : (char*)"";
-	u32 console_length = TextFormat(console, sizeof(console), "[%s] %s%s%s\n", LogCategoryDesc(category)->name,
+	u32 console_length = text_format(console, sizeof(console), "[%s] %s%s%s\n", LogCategoryDesc(category)->name,
 	                                verbosity_name, separator, text);
-	PlatformConsoleWrite(console, console_length);
+	console_write(console, console_length);
 }
 
 global_f u32

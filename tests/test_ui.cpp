@@ -123,9 +123,9 @@ TEST_SUITE("ui")
 		ui_box_t *b = UIBuildBox(&t.ui, UIBoxFlag_DrawText, "x 1.5###position_x");
 		ui_box_t *c = UIBuildBox(&t.ui, UIBoxFlag_DrawText, "Play");
 		t.End();
-		CHECK(std::string(a->text, a->text_length) == "Save");
-		CHECK(std::string(b->text, b->text_length) == "x 1.5");
-		CHECK(std::string(c->text, c->text_length) == "Play");
+		CHECK(TestsText(a->text, a->text_length) == "Save");
+		CHECK(TestsText(b->text, b->text_length) == "x 1.5");
+		CHECK(TestsText(c->text, c->text_length) == "Play");
 	}
 
 	TEST_CASE("layout: a row of pixels, text content and parent percent")
@@ -618,12 +618,12 @@ TEST_SUITE("ui")
 // Widgets (ui_widgets.h).
 TEST_SUITE("ui")
 {
-	static std::string
+	static string_t
 	TestsUIFormat(f32 value, u32 decimals)
 	{
 		char text[64];
 		u32 length = UIFormatF32(text, sizeof(text), value, decimals);
-		return std::string(text, length);
+		return TestsText(text, length);
 	}
 
 	TEST_CASE("widgets: numbers are shown with few decimals")
@@ -716,7 +716,7 @@ TEST_SUITE("ui")
 		build();
 		CHECK(signal.b_dragging);
 		CHECK(value == doctest::Approx(2.3f));
-		CHECK(std::string(signal.box->text, signal.box->text_length) == "2.3"); // shown the same frame
+		CHECK(TestsText(signal.box->text, signal.box->text_length) == "2.3"); // shown the same frame
 
 		t.input.b_ctrl = true;
 		build();
@@ -751,7 +751,7 @@ TEST_SUITE("ui")
 		};
 		auto shown = [&]()
 		{
-			return std::string(signal.box->text, signal.box->text_length);
+			return TestsText(signal.box->text, signal.box->text_length);
 		};
 		build();
 		ui_rect_t field = signal.box->rect;
@@ -838,22 +838,22 @@ TEST_SUITE("ui")
 	TEST_CASE("widgets: a text field types on a click and gives the text when accepted")
 	{
 		tests_ui_t t;
-		std::string stored = "../data/a.png";
+		string_t stored = TestsText("../data/a.png");
 		ui_signal_t signal = {};
 		auto build = [&]()
 		{
 			t.Begin();
-			signal = UITextField(&t.ui, "texture###texture", (char*)stored.c_str(), (u32)stored.size());
+			signal = UITextField(&t.ui, "texture###texture", stored.to_cstr(), stored.size);
 			if(signal.b_committed)
 			{
 				u32 length = 0;
 				char *text = UIEditText(&t.ui, &length);
-				stored = std::string(text, length);
+				stored = TestsText(text, length);
 			}
 			t.End();
 		};
 		build();
-		CHECK(std::string(signal.box->text, signal.box->text_length) == "../data/a.png");
+		CHECK(TestsText(signal.box->text, signal.box->text_length) == "../data/a.png");
 		ui_rect_t field = signal.box->rect;
 		CHECK(field.x1 - field.x0 == doctest::Approx(UI_TEXT_FIELD_WIDTH));
 
@@ -866,13 +866,13 @@ TEST_SUITE("ui")
 
 		t.Type((char*)"../data/b.pnx\bg");
 		build();
-		CHECK(std::string(signal.box->text, signal.box->text_length) == "../data/b.png|");
+		CHECK(TestsText(signal.box->text, signal.box->text_length) == "../data/b.png|");
 		CHECK(stored == "../data/a.png");
 		t.input.b_enter_pressed = true;
 		build();
 		CHECK(signal.b_committed);
 		CHECK(stored == "../data/b.png");
-		CHECK(std::string(signal.box->text, signal.box->text_length) == "../data/b.png");
+		CHECK(TestsText(signal.box->text, signal.box->text_length) == "../data/b.png");
 
 		// Esc keeps the old text.
 		t.Press();
@@ -889,8 +889,8 @@ TEST_SUITE("ui")
 	TEST_CASE("widgets: a dropdown opens a list over everything; an item picks and closes; outside, Esc or not declaring closes")
 	{
 		tests_ui_t t;
-		std::string current = "a.png";
-		std::string picked;
+		string_t current = TestsText("a.png");
+		string_t picked = TestsText("");
 		bool b_open = false;
 		bool b_declare = true;
 		bool b_behind_clicked = false;
@@ -899,11 +899,11 @@ TEST_SUITE("ui")
 		auto build = [&]()
 		{
 			t.Begin();
-			picked.clear();
+			picked = TestsText("");
 			UIPanelBegin(&t.ui, "Panel", { 10.0f, 10.0f, 330.0f, 10.0f }); // clips its children
 			if(b_declare)
 			{
-				b_open = UIDropdownBegin(&t.ui, "texture###tex", (char*)current.c_str(), (u32)current.size());
+				b_open = UIDropdownBegin(&t.ui, "texture###tex", current.to_cstr(), current.size);
 				field = UIFindBox(&t.ui, UIKeyFromString(UIKeyFromString(UIKeyFromString(UIKeyFromString(0, "###ui_root"), "Panel"), "###ui_panel_contents"), "###tex"));
 				if(b_open)
 				{
@@ -912,7 +912,7 @@ TEST_SUITE("ui")
 					{
 						if(UIDropdownItem(&t.ui, (char*)items[idx], current == items[idx]))
 						{
-							picked = items[idx];
+							picked = TestsText((char*)items[idx]);
 						}
 					}
 					UIDropdownEnd(&t.ui);
@@ -940,7 +940,7 @@ TEST_SUITE("ui")
 		build();
 		REQUIRE(field != nullptr);
 		ui_rect_t field_rect = field->rect;
-		CHECK(std::string(field->text, field->text_length) == "a.png");
+		CHECK(TestsText(field->text, field->text_length) == "a.png");
 		behind_top = field_rect.y1 + 2.0f;
 		build();
 		CHECK_FALSE(b_open);
@@ -977,7 +977,7 @@ TEST_SUITE("ui")
 		t.Release();
 		build();
 		CHECK_FALSE(b_behind_clicked);
-		CHECK(picked.empty());
+		CHECK(picked.is_empty());
 
 		// Clicking the field again while open closes it (the press outside the list), it does not reopen.
 		click(field_rect.x0 + 10, field_rect.y0 + 5);
@@ -1021,7 +1021,7 @@ TEST_SUITE("ui")
 
 		ui_box_t *panel = contents->parent;
 		ui_box_t *bar = panel->first;
-		CHECK(std::string(bar->text, bar->text_length) == "Inspector");
+		CHECK(TestsText(bar->text, bar->text_length) == "Inspector");
 		CHECK_UI_RECT(bar->rect, 100, 50, 300, 64);                   // title: whole width, one text line
 		f32 contents_height = UI_PANEL_MARGIN + 14 + UI_PANEL_MARGIN; // margin, button, margin
 		CHECK_UI_RECT(panel->rect, 100, 50, 300, 64 + contents_height);
@@ -1068,8 +1068,8 @@ TEST_SUITE("ui")
 			contents = UIPanelBegin(&t.ui, "List", ui_rect_t{ 10, 10, 210, 210 });
 			for(int idx = 0; idx < 30; ++idx)
 			{
-				std::string key = "row" + std::to_string(idx);
-				rows[idx] = TestsUIFixedBox(&t.ui, UIBoxFlag_Clickable, (char*)key.c_str(), 100, 20);
+				string_t key = TestsFormat("row%u", idx);
+				rows[idx] = TestsUIFixedBox(&t.ui, UIBoxFlag_Clickable, (char*)key.to_cstr(), 100, 20);
 			}
 			UIPanelEnd(&t.ui);
 			t.End();
@@ -1152,8 +1152,8 @@ TEST_SUITE("ui")
 				popup = t.ui.popup_box;
 				for(int idx = 0; idx < 50; ++idx)
 				{
-					std::string item = "item" + std::to_string(idx);
-					TestsUIFixedBox(&t.ui, UIBoxFlag_Clickable, (char*)item.c_str(), 100, 20);
+					string_t item = TestsFormat("item%u", idx);
+					TestsUIFixedBox(&t.ui, UIBoxFlag_Clickable, (char*)item.to_cstr(), 100, 20);
 				}
 				UIPopupEnd(&t.ui);
 			}

@@ -1,7 +1,7 @@
 /* Engine tests: the ONLY translation unit of bin/engine_tests.exe.
  *
- * The game never includes anything from tests/. STL/CRT are allowed here (doctest needs them),
- * never in source/. The engine is included exactly as the game does, through includes.h,
+ * The game never includes anything from tests/. Only doctest uses std::, inside: the tests use the
+ * engine's own (tests_text.h). The engine is included exactly as the game does, through includes.h,
  * and tests only use its public API.
  */
 
@@ -19,13 +19,7 @@
 #include "includes.h"
 
 // 4. Shared test helpers (test code only, the engine knows nothing about them).
-#include <cstring>
-#include <cmath>
-#include <algorithm>
-#include <vector>
-#include <map>
-#include <string>
-#include <random>
+#include "tests_text.h"
 
 // The engine memory sandboxes, initialised once for every test that needs them (string table...).
 // They are carved from their own arena so tests can check the result.

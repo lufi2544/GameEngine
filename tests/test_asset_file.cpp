@@ -5,16 +5,16 @@ static string_table_t* TestsLevelStrings(); // test_level_file.cpp: the strings 
 TEST_SUITE_BEGIN("asset_file");
 
 static b32
-TestsAssetRead(std::string text, asset_desc_t *asset, std::string *error = 0)
+TestsAssetRead(char *text, asset_desc_t *asset, string_t *error = 0)
 {
 	buffer_t buffer = {};
-	buffer.data = (u8*)text.data();
-	buffer.size = text.size();
+	buffer.data = (u8*)text;
+	buffer.size = cstr_size(text);
 	serializer_reader_t reader = SerializerReaderBegin(buffer, TestsLevelStrings());
 	b32 b_ok = AssetFileRead(&reader, asset);
 	if(error)
 	{
-		*error = reader.error;
+		*error = TestsText(reader.error);
 	}
 	return b_ok;
 }
@@ -98,11 +98,11 @@ TEST_CASE("an actor asset keeps what is of the kind and leaves out what is of th
 	REQUIRE(b_asset);
 	CHECK_EQ(asset.type, (u32)AssetType_Actor);
 	CHECK_FALSE(ActorAssetLoad(&g_memory.transient, (char*)"../data/textures/crate.asset", TestsLevelStrings(), &loaded, error));
-	CHECK(std::string(error) == "it is not an actor asset");
+	CHECK(TestsText(error) == "it is not an actor asset");
 
-	std::string why;
+	string_t why;
 	CHECK_FALSE(TestsAssetRead("version 1 asset Actor { component Laser { } }", &asset, &why));
-	CHECK(why.find("unknown component") != std::string::npos);
+	CHECK(TestsContains(why.to_cstr(), "unknown component"));
 }
 
 TEST_CASE("a new actor asset is called like its actor and never goes over another")
@@ -125,14 +125,14 @@ TEST_CASE("a new actor asset is called like its actor and never goes over anothe
 		actor.transform.scale.x += 1.0f;
 		string_t *saved = ActorAssetSaveNew(&g_memory.transient, folder, TestsLevelStrings(), &actor);
 		REQUIRE(saved != nullptr);
-		CHECK(std::string(saved->to_cstr()) == path);
+		CHECK(TestsText(saved->to_cstr()) == path);
 	}
 	level_actor_desc_t first;
 	char error[SERIALIZER_ERROR_MAX];
 	CHECK(ActorAssetLoad(&g_memory.transient, (char*)expected[0], TestsLevelStrings(), &first, error));
 	CHECK_EQ(first.transform.scale.x, 2.0f); // still the first one
 
-	actor.name = StringTableRequestString(TestsLevelStrings(), (char*)std::string(400, 'x').c_str());
+	actor.name = StringTableRequestString(TestsLevelStrings(), TestsRepeat('x', 400).to_cstr());
 	CHECK(ActorAssetSaveNew(&g_memory.transient, folder, TestsLevelStrings(), &actor) == nullptr);
 
 	for(const char *path : expected)
@@ -159,19 +159,18 @@ TEST_CASE("wrong asset files fail and say why")
 	};
 	for(auto &item : cases)
 	{
-		std::string text = item.text;
-		CAPTURE(text);
+		CAPTURE(item.text);
 		asset_desc_t asset = {};
-		std::string error;
-		CHECK_FALSE(TestsAssetRead(text, &asset, &error));
+		string_t error;
+		CHECK_FALSE(TestsAssetRead((char*)item.text, &asset, &error));
 		CAPTURE(error);
-		CHECK(error.find(item.error) != std::string::npos);
+		CHECK(TestsContains(error.to_cstr(), (char*)item.error));
 	}
 
 	asset_desc_t asset = {};
 	char error[SERIALIZER_ERROR_MAX];
 	CHECK_FALSE(AssetFileLoad(&g_memory.transient, (char*)"engine_tests_no_such.asset", TestsLevelStrings(), &asset, error));
-	CHECK(std::string(error) == "could not read the file");
+	CHECK(TestsText(error) == "could not read the file");
 }
 
 TEST_CASE("an unknown property is a warning; a type without asset file cannot be written")

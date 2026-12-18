@@ -57,7 +57,7 @@ struct tests_assets_fixture_t
 			++idx)
 		{
 			const tests_asset_file_t *file = &k_tests_asset_files[idx];
-			REQUIRE(PlatformWriteFile((char*)file->path, (void*)file->text, strlen(file->text)));
+			REQUIRE(PlatformWriteFile((char*)file->path, (void*)file->text, cstr_size(file->text)));
 		}
 		static asset_registry_t static_registry; // big: not on the stack
 		registry = &static_registry;
@@ -85,9 +85,9 @@ struct tests_assets_fixture_t
 		}
 	}
 
-	std::string Path(u32 idx)
+	string_t Path(u32 idx)
 	{
-		return registry->assets[idx].path->to_cstr();
+		return TestsText(registry->assets[idx].path->to_cstr());
 	}
 };
 
@@ -103,7 +103,7 @@ TEST_CASE_FIXTURE(tests_assets_fixture_t, "a scan finds the assets in every fold
 	CHECK_EQ(registry->assets[0].type, (u32)AssetType_Mesh);
 	CHECK_EQ(registry->assets[1].type, (u32)AssetType_Texture);
 	CHECK_EQ(registry->assets[4].type, (u32)AssetType_Level);
-	CHECK(std::string(registry->assets[4].name) == "old.level");
+	CHECK(TestsText(registry->assets[4].name) == "old.level");
 	CHECK_FALSE(registry->b_full);
 	CHECK_EQ(scratch.used, 0u); // the listings only live during the scan
 }
@@ -112,8 +112,8 @@ TEST_CASE_FIXTURE(tests_assets_fixture_t, "an .asset's type is the one inside it
 {
 	const char *texture_path = TESTS_ASSETS_ROOT "/thing.asset";
 	const char *broken_path = TESTS_ASSETS_ROOT "/broken.asset";
-	std::string text = "version 1 asset Texture { source \"../data/crate.png\" }";
-	REQUIRE(PlatformWriteFile((char*)texture_path, (void*)text.c_str(), text.size()));
+	char *text = (char*)"version 1 asset Texture { source \"../data/crate.png\" }";
+	REQUIRE(PlatformWriteFile((char*)texture_path, (void*)text, cstr_size(text)));
 	REQUIRE(PlatformWriteFile((char*)broken_path, (void*)"nope", 4));
 
 	b32 b_ok = AssetRegistryScan(registry, TESTS_ASSETS_ROOT, TestsLevelStrings(), &scratch);
@@ -198,7 +198,7 @@ TEST_CASE("every asset type has a category name; the game's data folder scans wi
 		{
 			continue; // a level
 		}
-		std::string path = asset->path->to_cstr();
+		string_t path = TestsText(asset->path->to_cstr());
 		CAPTURE(path);
 		++files;
 		CHECK_EQ(asset->desc.warning_count, 0u);
@@ -216,7 +216,7 @@ TEST_CASE("every asset type has a category name; the game's data folder scans wi
 			REQUIRE(PlatformReadFile(&text_arena, asset->path->to_cstr(), &original));
 			REQUIRE(PlatformReadFile(&text_arena, (char*)"engine_tests_canonical.tmp", &saved));
 			DeleteFileA("engine_tests_canonical.tmp");
-			CHECK(std::string((char*)original.data, (size_t)original.size) == std::string((char*)saved.data, (size_t)saved.size));
+			CHECK(TestsText(original) == TestsText(saved));
 			continue;
 		}
 		CHECK(PlatformFileExists(AssetFileSource(&asset->desc)->to_cstr()));
@@ -225,7 +225,7 @@ TEST_CASE("every asset type has a category name; the game's data folder scans wi
 		serializer_writer_t writer = SerializerWriterBegin(&text_arena, Kilobyte(16));
 		AssetFileWrite(&writer, &asset->desc);
 		buffer_t written = SerializerWriterResult(&writer);
-		CHECK(std::string((char*)file.data, (size_t)file.size) == std::string((char*)written.data, (size_t)written.size));
+		CHECK(TestsText(file) == TestsText(written));
 	}
 	CHECK(files > 0);
 }
@@ -263,15 +263,15 @@ TEST_CASE_FIXTURE(tests_assets_fixture_t, "import writes an .asset for each file
 	u32 count = registry->count;
 	u32 second = AssetRegistryImport(registry, (char*)TESTS_ASSETS_ROOT, TestsLevelStrings(), &scratch);
 
-	std::string existing;
+	string_t existing = TestsText("");
 	for(const char *path : written)
 	{
-		existing += PlatformFileExists(path) ? "1" : "0";
+		TestsAppend(&existing, (char*)(PlatformFileExists(path) ? "1" : "0"));
 	}
 	asset_t *pair = AssetRegistryFind(registry, StringTableRequestString(TestsLevelStrings(), (char*)TESTS_ASSETS_ROOT "/pair_Texture.asset"));
 	asset_t *crate = AssetRegistryFind(registry, StringTableRequestString(TestsLevelStrings(), (char*)TESTS_ASSETS_ROOT "/crate.asset"));
-	std::string crate_source = crate ? AssetFileSource(&crate->desc)->to_cstr() : "";
-	std::string pair_source = pair ? AssetFileSource(&pair->desc)->to_cstr() : "";
+	string_t crate_source = TestsText(crate ? AssetFileSource(&crate->desc)->to_cstr() : (char*)"");
+	string_t pair_source = TestsText(pair ? AssetFileSource(&pair->desc)->to_cstr() : (char*)"");
 	u64 used = scratch.used;
 	for(const char *path : new_files)
 	{
@@ -299,7 +299,7 @@ TEST_CASE_FIXTURE(tests_assets_fixture_t, "the source of an asset: only for an a
 
 	string_t *source = AssetRegistrySource(registry, texture, AssetType_Texture);
 	REQUIRE(source != nullptr);
-	CHECK(std::string(source->to_cstr()) == "../data/a.png");
+	CHECK(TestsText(source->to_cstr()) == "../data/a.png");
 	CHECK(AssetRegistrySource(registry, texture, AssetType_Mesh) == nullptr);
 	CHECK(AssetRegistrySource(registry, raw, AssetType_Texture) == nullptr);
 	CHECK(AssetRegistrySource(registry, 0, AssetType_Texture) == nullptr);

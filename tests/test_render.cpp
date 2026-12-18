@@ -26,7 +26,7 @@ struct tests_image_t
 {
 	u32 width;
 	u32 height;
-	std::vector<u8> pixels; // RGBA 8 bit
+	u8 *pixels; // RGBA 8 bit, in TestsImagesArena
 };
 
 struct tests_image_compare_t
@@ -52,12 +52,44 @@ TestsRenderArena()
 	return &arena;
 }
 
+/** The pixels of the images: reset by each test that makes some. */
+static arena_t*
+TestsImagesArena()
+{
+	static arena_t arena;
+	static bool b_initialized = false;
+	if(!b_initialized)
+	{
+		arena = push_arena(&g_memory.permanent, Megabyte(32)); // 720p: 3.5 MB each
+		b_initialized = true;
+	}
+	return &arena;
+}
+
+static tests_image_t
+TestsMakeImage(u32 width, u32 height)
+{
+	tests_image_t image;
+	image.width = width;
+	image.height = height;
+	image.pixels = push_array(TestsImagesArena(), (u64)width * height * 4, u8);
+	return image;
+}
+
+static tests_image_t
+TestsCopyImage(tests_image_t *image)
+{
+	tests_image_t copy = TestsMakeImage(image->width, image->height);
+	bytes_copy(copy.pixels, image->pixels, image->width * image->height * 4);
+	return copy;
+}
+
 static b32
-TestsLoadPNG(const std::string &path, tests_image_t *image)
+TestsLoadPNG(char *path, tests_image_t *image)
 {
 	arena_t *arena = TestsRenderArena();
 	buffer_t file = {};
-	if(!PlatformReadFile(arena, (char*)path.c_str(), &file))
+	if(!PlatformReadFile(arena, path, &file))
 	{
 		return false;
 	}
@@ -68,21 +100,20 @@ TestsLoadPNG(const std::string &path, tests_image_t *image)
 		return false;
 	}
 
-	image->width = upng_get_width(png);
-	image->height = upng_get_height(png);
+	*image = TestsMakeImage(upng_get_width(png), upng_get_height(png));
 	const u8 *pixels = upng_get_buffer(png);
-	image->pixels.assign(pixels, pixels + (size_t)image->width * image->height * 4);
+	bytes_copy(image->pixels, (void*)pixels, image->width * image->height * 4);
 	return true;
 }
 
 static b32
-TestsSavePNG(const std::string &path, tests_image_t *image)
+TestsSavePNG(char *path, tests_image_t *image)
 {
 	image_t out;
 	out.width = image->width;
 	out.height = image->height;
-	out.pixels = image->pixels.data();
-	return ImageWritePNG(TestsRenderArena(), &out, (char*)path.c_str());
+	out.pixels = image->pixels;
+	return ImageWritePNG(TestsRenderArena(), &out, path);
 }
 
 static tests_image_compare_t
@@ -130,7 +161,7 @@ TestsImagesMatch(tests_image_compare_t *compare)
 static tests_image_t
 TestsDiffImage(tests_image_t *golden, tests_image_t *actual)
 {
-	tests_image_t diff = *golden;
+	tests_image_t diff = TestsCopyImage(golden);
 	u32 pixel_count = golden->width * golden->height;
 	for(u32 pixel = 0;
 		pixel < pixel_count;
@@ -166,21 +197,23 @@ TestsDiffImage(tests_image_t *golden, tests_image_t *actual)
 /** Renders tests/data/render/levels/<level_name>.level with the game, with extra_arguments added to the command line,
  * and checks it against the golden <name>.png. */
 static void
-TestsRenderLevelWith(const std::string &name, const std::string &level_name, const std::string &extra_arguments)
+TestsRenderLevelWith(char *name, char *level_name, char *extra_arguments)
 {
-	std::string level = TESTS_RENDER_DATA "levels/" + level_name + ".level";
-	std::string golden_path = TESTS_RENDER_DATA TESTS_RENDER_PLATFORM "/" + name + ".png";
-	std::string candidate_path = TESTS_RENDER_DATA TESTS_RENDER_PLATFORM "/" + name + ".candidate.png";
-	std::string actual_path = std::string(TESTS_RENDER_FAILURES "/") + name + "_actual.png";
-	std::string diff_path = std::string(TESTS_RENDER_FAILURES "/") + name + "_diff.png";
+	reset_arena(TestsImagesArena());
+	string_t level = TestsFormat(TESTS_RENDER_DATA "levels/%s.level", level_name);
+	string_t golden_path = TestsFormat(TESTS_RENDER_DATA TESTS_RENDER_PLATFORM "/%s.png", name);
+	string_t candidate_path = TestsFormat(TESTS_RENDER_DATA TESTS_RENDER_PLATFORM "/%s.candidate.png", name);
+	string_t actual_path = TestsFormat(TESTS_RENDER_FAILURES "/%s_actual.png", name);
+	string_t diff_path = TestsFormat(TESTS_RENDER_FAILURES "/%s_diff.png", name);
 	CAPTURE(name);
 
-	REQUIRE_MESSAGE(PlatformFileExists(level.c_str()), "missing level " << level);
-	DeleteFileA(actual_path.c_str());
-	DeleteFileA(diff_path.c_str());
+	REQUIRE_MESSAGE(PlatformFileExists(level.to_cstr()), "missing level " << level);
+	DeleteFileA(actual_path.to_cstr());
+	DeleteFileA(diff_path.to_cstr());
 	DeleteFileA(TESTS_RENDER_SCREENSHOT);
 
-	s32 exit_code = TestsRunEngine("--level " + level + " " TESTS_RENDER_ARGUMENTS " --screenshot " TESTS_RENDER_SCREENSHOT " " + extra_arguments);
+	s32 exit_code = TestsRunEngine(TestsFormat("--level %s " TESTS_RENDER_ARGUMENTS " --screenshot " TESTS_RENDER_SCREENSHOT
+		" %s", level.to_cstr(), extra_arguments).to_cstr());
 	REQUIRE(exit_code == EngineExitCode_Ok);
 
 	tests_image_t actual;
@@ -188,24 +221,24 @@ TestsRenderLevelWith(const std::string &name, const std::string &level_name, con
 	DeleteFileA(TESTS_RENDER_SCREENSHOT);
 	REQUIRE_MESSAGE(b_actual_loaded, "the game did not write a readable screenshot");
 
-	if(!PlatformFileExists(golden_path.c_str()))
+	if(!PlatformFileExists(golden_path.to_cstr()))
 	{
-		REQUIRE(TestsSavePNG(candidate_path, &actual));
+		REQUIRE(TestsSavePNG(candidate_path.to_cstr(), &actual));
 		FAIL("no golden yet: review " << candidate_path << " and, if it is right, rename it to " << name << ".png");
 	}
 
 	tests_image_t golden;
-	REQUIRE_MESSAGE(TestsLoadPNG(golden_path, &golden), "could not read the golden " << golden_path);
+	REQUIRE_MESSAGE(TestsLoadPNG(golden_path.to_cstr(), &golden), "could not read the golden " << golden_path);
 
 	tests_image_compare_t compare = TestsCompareImages(&golden, &actual);
 	if(!TestsImagesMatch(&compare))
 	{
 		PlatformCreateDirectory(TESTS_RENDER_FAILURES);
-		TestsSavePNG(actual_path, &actual);
+		TestsSavePNG(actual_path.to_cstr(), &actual);
 		if(compare.b_same_size)
 		{
 			tests_image_t diff = TestsDiffImage(&golden, &actual);
-			TestsSavePNG(diff_path, &diff);
+			TestsSavePNG(diff_path.to_cstr(), &diff);
 		}
 	}
 
@@ -216,7 +249,7 @@ TestsRenderLevelWith(const std::string &name, const std::string &level_name, con
 
 /** Renders tests/data/render/levels/<name>.level and checks it against the golden <name>.png. */
 static void
-TestsRenderLevel(const std::string &name)
+TestsRenderLevel(char *name)
 {
 	TestsRenderLevelWith(name, name, "");
 }
@@ -265,17 +298,15 @@ TEST_CASE("render: an empty level")
 static tests_image_t
 TestsSolidImage(u32 width, u32 height, u8 value)
 {
-	tests_image_t image;
-	image.width = width;
-	image.height = height;
-	image.pixels.assign((size_t)width * height * 4, value);
+	tests_image_t image = TestsMakeImage(width, height);
+	bytes_set(image.pixels, value, width * height * 4);
 	return image;
 }
 
 TEST_CASE("compare: identical images match")
 {
 	tests_image_t a = TestsSolidImage(100, 100, 80);
-	tests_image_t b = a;
+	tests_image_t b = TestsCopyImage(&a);
 	tests_image_compare_t compare = TestsCompareImages(&a, &b);
 	CHECK(compare.b_same_size);
 	CHECK(compare.different_pixels == 0);
@@ -295,7 +326,7 @@ TEST_CASE("compare: tiny differences in every pixel are within tolerance")
 TEST_CASE("compare: a few different pixels pass, a visible change fails")
 {
 	tests_image_t golden = TestsSolidImage(100, 100, 80); // 10000 pixels: the limit is 5
-	tests_image_t actual = golden;
+	tests_image_t actual = TestsCopyImage(&golden);
 	for(u32 pixel = 0;
 		pixel < 5;
 		++pixel)
@@ -340,8 +371,8 @@ TEST_CASE("compare: a different size never matches")
 TEST_CASE("compare: an image survives our PNG writer and upng exactly")
 {
 	tests_image_t image = TestsSolidImage(37, 23, 0);
-	for(size_t idx = 0;
-		idx < image.pixels.size();
+	for(u32 idx = 0;
+		idx < image.width * image.height * 4;
 		++idx)
 	{
 		image.pixels[idx] = (u8)(idx * 7 + 3);
@@ -353,7 +384,7 @@ TEST_CASE("compare: an image survives our PNG writer and upng exactly")
 	REQUIRE(b_loaded);
 	CHECK(read.width == 37);
 	CHECK(read.height == 23);
-	CHECK(read.pixels == image.pixels);
+	CHECK(bytes_compare(read.pixels, image.pixels, image.width * image.height * 4));
 }
 
 TEST_SUITE_END();

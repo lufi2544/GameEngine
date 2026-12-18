@@ -11,7 +11,7 @@ TestsFindMember(const type_definition *type, const char *name)
 		idx < type->member_count;
 		++idx)
 	{
-		if(strcmp(type->members[idx].name, name) == 0)
+		if(cstr_compare((char*)type->members[idx].name, (char*)name))
 		{
 			return &type->members[idx];
 		}
@@ -22,7 +22,7 @@ TestsFindMember(const type_definition *type, const char *name)
 TEST_CASE("vec3_t: name, size and the three f32 members at their real offsets")
 {
 	const type_definition *type = &definition_of_vec3_t;
-	CHECK(strcmp(type->name, "vec3_t") == 0);
+	CHECK(cstr_compare((char*)type->name, "vec3_t"));
 	CHECK(type->size == sizeof(vec3_t));
 	CHECK((type->flags & TypeFlag_IsStruct) != 0);
 	REQUIRE(type->member_count == 3);
@@ -34,7 +34,7 @@ TEST_CASE("vec3_t: name, size and the three f32 members at their real offsets")
 		++idx)
 	{
 		// Declaration order is kept: the tool reverses its list back before generating.
-		CHECK(strcmp(type->members[idx].name, names[idx]) == 0);
+		CHECK(cstr_compare((char*)type->members[idx].name, (char*)names[idx]));
 		CHECK(type->members[idx].meta_type == MetaType_f32);
 		CHECK(type->members[idx].offset == offsets[idx]);
 		CHECK(type->members[idx].flags == 0);
@@ -102,12 +102,19 @@ TEST_CASE("every reflected struct: members are known types and fit inside the st
 
 /* Walks a value through the reflection tables only (no knowledge of the type), collecting every f32 it reaches.
  * This is the same walk the serializer will do. */
+struct tests_f32_list_t
+{
+	f32 values[16];
+	u32 count;
+};
+
 static void
-TestsCollectF32(const type_definition *type, u8 *data, std::vector<f32> *out)
+TestsCollectF32(const type_definition *type, u8 *data, tests_f32_list_t *out)
 {
 	if(type == &definition_of_f32)
 	{
-		out->push_back(*(f32*)data);
+		REQUIRE(out->count < (ArrayCount(out->values)));
+		out->values[out->count++] = *(f32*)data;
 		return;
 	}
 
@@ -127,15 +134,15 @@ TEST_CASE("walking a transform_t through reflection reads its real values")
 	transform.rotation = { 4.0f, 5.0f, 6.0f };
 	transform.scale = { 7.0f, 8.0f, 9.0f };
 
-	std::vector<f32> values;
-	TestsCollectF32(&definition_of_transform_t, (u8*)&transform, &values);
+	tests_f32_list_t list = {};
+	TestsCollectF32(&definition_of_transform_t, (u8*)&transform, &list);
 
-	REQUIRE(values.size() == 9);
+	REQUIRE(list.count == 9);
 	for(u32 idx = 0;
 		idx < 9;
 		++idx)
 	{
-		CHECK(values[idx] == (f32)(idx + 1));
+		CHECK(list.values[idx] == (f32)(idx + 1));
 	}
 }
 
@@ -158,8 +165,8 @@ TEST_CASE("enum values by name")
 {
 	CHECK((definition_of_InputKey.flags & TypeFlag_IsEnum) != 0);
 	CHECK(definition_of_InputKey.member_count == InputKey_Num + 1); // InputKey_Num itself is listed too
-	CHECK(strcmp(get_enum_value_string(InputKey_G, &definition_of_InputKey), "InputKey_G") == 0);
-	CHECK(strcmp(get_enum_value_string(InputKey_None, &definition_of_InputKey), "InputKey_None") == 0);
+	CHECK(cstr_compare((char*)get_enum_value_string(InputKey_G, &definition_of_InputKey), "InputKey_G"));
+	CHECK(cstr_compare((char*)get_enum_value_string(InputKey_None, &definition_of_InputKey), "InputKey_None"));
 }
 
 TEST_SUITE_END();

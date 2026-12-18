@@ -20,8 +20,9 @@ set OUT_FILE=%OUT_DIR%\reflection_generated.h
 if not exist "%BIN_DIR%" mkdir "%BIN_DIR%"
 if not exist "%OUT_DIR%" mkdir "%OUT_DIR%"
 
-:: The tool is offline code (not the game): CRT allowed. Own .obj / .pdb names so it never mixes with the engine ones.
-cl /nologo /std:c++17 /Zi /EHsc /wd4996 -I"%MAYORANA_DIR%" -I"%TOOL_DIR%" "%TOOL_DIR%\mayorana-reflection.cpp" -DMAYORANA /Fe:"%TOOL_EXE%" /Fo:"%BIN_DIR%\mayorana-reflection.obj" /Fd:"%BIN_DIR%\mayorana-reflection-vc.pdb" /link /SUBSYSTEM:CONSOLE > "%BIN_DIR%\mayorana-reflection-build.log"
+:: The tool is offline code (not the game) and still uses the CRT, which mayorana.h no longer brings: /FI includes it.
+:: Own .obj / .pdb names so it never mixes with the engine ones.
+cl /nologo /std:c++17 /Zi /EHsc /wd4996 /FIstdio.h /FIstdlib.h /FIstring.h /FIassert.h -I"%MAYORANA_DIR%" -I"%TOOL_DIR%" "%TOOL_DIR%\mayorana-reflection.cpp" -DMAYORANA /Fe:"%TOOL_EXE%" /Fo:"%BIN_DIR%\mayorana-reflection.obj" /Fd:"%BIN_DIR%\mayorana-reflection-vc.pdb" /link /SUBSYSTEM:CONSOLE > "%BIN_DIR%\mayorana-reflection-build.log"
 if errorlevel 1 (
 	type "%BIN_DIR%\mayorana-reflection-build.log"
 	echo Reflection: building the tool FAILED

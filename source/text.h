@@ -11,8 +11,6 @@
  * f32: written with the fewest digits that read back as exactly the same float, so 0.1f is written "0.1" and
  * reading the text back always gives the same bits. Saving and loading a value never changes it. */
 
-#include <stdarg.h> // va_list: the compiler's, no C runtime behind it
-
 #define TEXT_NUMBER_MAX_CHARS 32
 
 global_f u32
@@ -35,12 +33,3 @@ TextParseS32(char *text, u32 length, s32 *out);
 /** Accepts [+-]digits[.digits][e[+-]digits], ".5", "5.", "inf", "nan". A value too big for a f32 is an error. */
 global_f b32
 TextParseF32(char *text, u32 length, f32 *out);
-
-/** printf's format into dest, always 0 terminated and cut if it does not fit. Returns the chars written (without the 0).
- * Knows %s %.*s %ls (ASCII) %c %d %i %u %x %X %f %g %% with width, '0', '-', precision and the sizes l, ll and z. A spec it
- * does not know is written as it is, with all that follows: its argument cannot be skipped without knowing its size. */
-global_f u32
-TextFormat(char *dest, u32 capacity, char *format, ...);
-
-global_f u32
-TextFormatArgs(char *dest, u32 capacity, char *format, va_list args);

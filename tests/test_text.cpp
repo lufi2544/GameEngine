@@ -1,22 +1,22 @@
 /* text.h: numbers <-> text without the CRT. The important property is that saving a f32 as text and reading it back
- * gives exactly the same bits, so a level saved and loaded never drifts. strtof (CRT, allowed in tests) is used as the
- * reference parser. */
+ * gives exactly the same bits, so a level saved and loaded never drifts. strtof is the reference parser: the
+ * only CRT function in the tests, because checking our numbers needs somebody else's. */
 
 TEST_SUITE_BEGIN("text");
 
-static std::string
+static string_t
 TestsWriteF32(f32 value)
 {
 	char text[TEXT_NUMBER_MAX_CHARS];
 	u32 length = TextWriteF32(text, sizeof(text), value);
-	return std::string(text, length);
+	return TestsText(text, length);
 }
 
 static u32
 TestsF32Bits(f32 value)
 {
 	u32 bits;
-	memcpy(&bits, &value, sizeof(bits));
+	bytes_copy(&bits, &value, sizeof(bits));
 	return bits;
 }
 
@@ -24,7 +24,7 @@ static f32
 TestsF32FromBits(u32 bits)
 {
 	f32 value;
-	memcpy(&value, &bits, sizeof(value));
+	bytes_copy(&value, &bits, sizeof(value));
 	return value;
 }
 
@@ -32,15 +32,15 @@ TestsF32FromBits(u32 bits)
 static void
 TestsCheckF32RoundTrip(f32 value)
 {
-	std::string text = TestsWriteF32(value);
+	string_t text = TestsWriteF32(value);
 	CAPTURE(text);
 
 	f32 read_back = 0.0f;
-	REQUIRE(TextParseF32((char*)text.c_str(), (u32)text.size(), &read_back));
+	REQUIRE(TextParseF32(text.to_cstr(), text.size, &read_back));
 	CHECK(TestsF32Bits(read_back) == TestsF32Bits(value));
 
 	// Our text is a correct decimal for this float: the CRT reads the same value from it.
-	CHECK(TestsF32Bits(strtof(text.c_str(), 0)) == TestsF32Bits(value));
+	CHECK(TestsF32Bits(strtof(text.to_cstr(), 0)) == TestsF32Bits(value));
 }
 
 TEST_CASE("f32 is written short and readable")
@@ -99,22 +99,28 @@ TEST_CASE("f32 round trip: edge values")
 TEST_CASE("f32 round trip: millions of random floats (slow)")
 {
 	// Random bit patterns cover every exponent, denormals included. Fixed seed: same floats on every run.
-	std::mt19937 random(1234);
+	u32 random = 1234;
 	u32 checked = 0;
 	u32 failures = 0;
 	while(checked < 2000000)
 	{
-		u32 bits = (u32)random();
+		// xorshift32: goes through every u32 but 0.
+		random ^= random << 13;
+		random ^= random >> 17;
+		random ^= random << 5;
+		u32 bits = random;
 		if(((bits >> 23) & 0xFF) == 0xFF)
 		{
 			continue; // inf / nan, covered above
 		}
 
 		f32 value = TestsF32FromBits(bits);
-		std::string text = TestsWriteF32(value);
+		char text[TEXT_NUMBER_MAX_CHARS + 1]; // not a TestsText: millions of them
+		u32 length = TextWriteF32(text, TEXT_NUMBER_MAX_CHARS, value);
+		text[length] = 0;
 		f32 read_back = 0.0f;
-		b32 b_ok = TextParseF32((char*)text.c_str(), (u32)text.size(), &read_back);
-		if(!b_ok || (TestsF32Bits(read_back) != bits) || (TestsF32Bits(strtof(text.c_str(), 0)) != bits))
+		b32 b_ok = TextParseF32(text, length, &read_back);
+		if(!b_ok || (TestsF32Bits(read_back) != bits) || (TestsF32Bits(strtof(text, 0)) != bits))
 		{
 			if(failures < 10)
 			{
@@ -136,9 +142,11 @@ TEST_CASE("f32 round trip: every float between 0.001 and 1000 in steps (slow)")
 		bits += 97)
 	{
 		f32 value = TestsF32FromBits(bits);
-		std::string text = TestsWriteF32(value);
+		char text[TEXT_NUMBER_MAX_CHARS + 1]; // not a TestsText: millions of them
+		u32 length = TextWriteF32(text, TEXT_NUMBER_MAX_CHARS, value);
+		text[length] = 0;
 		f32 read_back = 0.0f;
-		if(!TextParseF32((char*)text.c_str(), (u32)text.size(), &read_back) || (TestsF32Bits(read_back) != bits))
+		if(!TextParseF32(text, length, &read_back) || (TestsF32Bits(read_back) != bits))
 		{
 			++failures;
 		}
@@ -161,7 +169,7 @@ TEST_CASE("f32 parsing agrees with strtof on hand written texts")
 	{
 		CAPTURE(texts[idx]);
 		f32 value = 0.0f;
-		REQUIRE(TextParseF32((char*)texts[idx], (u32)strlen(texts[idx]), &value));
+		REQUIRE(TextParseF32((char*)texts[idx], (u32)cstr_size(texts[idx]), &value));
 		CHECK(TestsF32Bits(value) == TestsF32Bits(strtof(texts[idx], 0)));
 	}
 }
@@ -176,7 +184,7 @@ TEST_CASE("f32 parsing rejects what is not a number")
 	{
 		CAPTURE(texts[idx]);
 		f32 value = 7.0f;
-		CHECK_FALSE(TextParseF32((char*)texts[idx], (u32)strlen(texts[idx]), &value));
+		CHECK_FALSE(TextParseF32((char*)texts[idx], (u32)cstr_size(texts[idx]), &value));
 		CHECK(value == 7.0f); // untouched on failure
 	}
 }
@@ -186,11 +194,11 @@ TEST_CASE("u32 and s32 write and parse")
 	char text[TEXT_NUMBER_MAX_CHARS];
 
 	u32 length = TextWriteU32(text, sizeof(text), 4294967295u);
-	CHECK(std::string(text, length) == "4294967295");
+	CHECK(TestsText(text, length) == "4294967295");
 	length = TextWriteS32(text, sizeof(text), -2147483647 - 1);
-	CHECK(std::string(text, length) == "-2147483648");
+	CHECK(TestsText(text, length) == "-2147483648");
 	length = TextWriteS32(text, sizeof(text), 0);
-	CHECK(std::string(text, length) == "0");
+	CHECK(TestsText(text, length) == "0");
 
 	u32 u = 0;
 	CHECK(TextParseU32("4294967295", 10, &u));

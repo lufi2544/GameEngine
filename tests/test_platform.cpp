@@ -33,7 +33,18 @@ TEST_CASE("PlatformWaitUntil wakes up on time")
 		CHECK(overshoot[i] >= 0.0);
 	}
 	
-	std::sort(overshoot, overshoot + waits);
+	// Insertion sort.
+	for(int i = 1; i < waits; ++i)
+	{
+		f64 value = overshoot[i];
+		int at = i;
+		while((at > 0) && (overshoot[at - 1] > value))
+		{
+			overshoot[at] = overshoot[at - 1];
+			--at;
+		}
+		overshoot[at] = value;
+	}
 	f64 median = overshoot[waits / 2];
 	f64 p95 = overshoot[(waits * 95) / 100];
 	f64 worst = overshoot[waits - 1];
@@ -123,22 +134,22 @@ TEST_CASE("PlatformReadFile reads back exactly what PlatformWriteFile wrote, plu
 	buffer_t file = {};
 	REQUIRE(PlatformReadFile(arena, TESTS_FILE_PATH, &file));
 	CHECK(file.size == sizeof(bytes));
-	CHECK(memcmp(file.data, bytes, sizeof(bytes)) == 0);
+	CHECK(bytes_compare(file.data, bytes, sizeof(bytes)));
 	CHECK(file.data[file.size] == 0);
 	CHECK(arena->used == sizeof(bytes) + 1);
 
 	DeleteFileA(TESTS_FILE_PATH);
 }
 
-static std::string
+static string_t
 TestsReadWholeFile(const char *path)
 {
 	buffer_t file = {};
 	if(!PlatformReadFile(TestsFileArena(), (char*)path, &file))
 	{
-		return "<missing>";
+		return TestsText("<missing>");
 	}
-	return std::string((char*)file.data, (size_t)file.size);
+	return TestsText(file);
 }
 
 TEST_CASE("PlatformWriteFile replaces the whole file and leaves no .tmp behind")
@@ -196,19 +207,28 @@ TEST_CASE("PlatformListDirectory: files and directories, without . and .., not w
 	arena_t *arena = TestsFileArena();
 	platform_directory_list_t list = {};
 	REQUIRE(PlatformListDirectory(arena, TESTS_DIRECTORY_PATH, &list));
-	std::map<std::string, bool> found;
-	for(u32 idx = 0;
-		idx < list.count;
-		++idx)
+	CHECK_EQ(list.count, 3u);
+	struct { char *name; b32 b_directory; u32 found; } expected[] =
 	{
-		found[list.entries[idx].name] = list.entries[idx].b_directory != 0;
+		{ (char*)"a.png", false, 0 },
+		{ (char*)"b.obj", false, 0 },
+		{ (char*)"inner", true,  0 },
+	};
+	for(auto &item : expected)
+	{
+		for(u32 idx = 0;
+			idx < list.count;
+			++idx)
+		{
+			if(cstr_compare(list.entries[idx].name, item.name))
+			{
+				++item.found;
+				CHECK_EQ(list.entries[idx].b_directory != 0, item.b_directory != 0);
+			}
+		}
+		CAPTURE(item.name);
+		CHECK_EQ(item.found, 1u);
 	}
-	CHECK_EQ(found.size(), 3u);
-	CHECK(found.count("a.png") == 1);
-	CHECK(found.count("b.obj") == 1);
-	CHECK(found.count("inner") == 1);
-	CHECK(found["inner"]);
-	CHECK_FALSE(found["a.png"]);
 
 	// Not enough memory: false and nothing pushed.
 	static u8 tiny_memory[sizeof(platform_directory_entry_t) * 3 + 4]; // the entries fit, the names do not

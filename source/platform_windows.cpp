@@ -81,16 +81,6 @@ PlatformInit()
 	g_platform_wait_timer = CreateWaitableTimerExW(0, 0, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
 }
 
-global_f void
-PlatformConsoleWrite(char *text, u32 length)
-{
-	HANDLE console = GetStdHandle(STD_OUTPUT_HANDLE);
-	if(console && (console != INVALID_HANDLE_VALUE))
-	{
-		DWORD written = 0;
-		WriteFile(console, text, length, &written, 0);
-	}
-}
 
 global_f f64
 PlatformNow()

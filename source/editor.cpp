@@ -1338,7 +1338,7 @@ EditorBuildLogPanel(editor_t *editor, ui_state_t *ui, f32 left, f32 right, f32 b
 		log_line_t line;
 		if((first + row < end) && LogReadLine(numbers[first + row], &line))
 		{
-			length = TextFormat(text, sizeof(text), "[%s] %s", LogCategoryDesc(line.category)->name, line.text);
+			length = text_format(text, sizeof(text), "[%s] %s", LogCategoryDesc(line.category)->name, line.text);
 			u32 color = k_editor_log_verbosities[line.verbosity].color;
 			box->text_color = color ? color : ui->theme.text;
 		}

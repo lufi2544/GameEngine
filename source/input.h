@@ -167,7 +167,7 @@ InputBeginFrame()
 global_f bool
 IsKeyPressed(u8 key)
 {
-	assert(key < ArrayCount(g_input));
+	MAYORANA_ASSERT(key < ArrayCount(g_input));
 
 	return g_input[key];
 }
@@ -176,7 +176,7 @@ IsKeyPressed(u8 key)
 global_f bool
 IsKeyJustPressed(u8 key)
 {
-	assert(key < ArrayCount(g_input));
+	MAYORANA_ASSERT(key < ArrayCount(g_input));
 
 	return g_input_pressed_this_frame[key];
 }
@@ -185,7 +185,7 @@ IsKeyJustPressed(u8 key)
 global_f bool
 IsKeyJustReleased(u8 key)
 {
-	assert(key < ArrayCount(g_input));
+	MAYORANA_ASSERT(key < ArrayCount(g_input));
 
 	return g_input_released_this_frame[key];
 }
@@ -193,7 +193,7 @@ IsKeyJustReleased(u8 key)
 global_f void
 SetKeyState(u8 key, bool b_is_pressed)
 {
-	assert(key < ArrayCount(g_input));
+	MAYORANA_ASSERT(key < ArrayCount(g_input));
 
 	// Windows repeats key down while a key is held: only real changes count as a press.
 	if(g_input[key] == b_is_pressed)
@@ -227,7 +227,7 @@ SetKeyState(u8 key, bool b_is_pressed)
 global_f bool
 IsMouseButtonPressed(u8 button)
 {
-	assert(button < MouseButton_Num);
+	MAYORANA_ASSERT(button < MouseButton_Num);
 
 	return g_input_mouse.buttons[button];
 }
@@ -236,7 +236,7 @@ IsMouseButtonPressed(u8 button)
 global_f bool
 IsMouseButtonJustPressed(u8 button)
 {
-	assert(button < MouseButton_Num);
+	MAYORANA_ASSERT(button < MouseButton_Num);
 
 	return g_input_mouse.buttons_pressed_this_frame[button];
 }
@@ -245,7 +245,7 @@ IsMouseButtonJustPressed(u8 button)
 global_f bool
 IsMouseButtonJustReleased(u8 button)
 {
-	assert(button < MouseButton_Num);
+	MAYORANA_ASSERT(button < MouseButton_Num);
 
 	return g_input_mouse.buttons_released_this_frame[button];
 }
@@ -253,7 +253,7 @@ IsMouseButtonJustReleased(u8 button)
 global_f void
 SetMouseButtonState(u8 button, bool b_is_pressed)
 {
-	assert(button < MouseButton_Num);
+	MAYORANA_ASSERT(button < MouseButton_Num);
 
 	if(g_input_mouse.buttons[button] == b_is_pressed)
 	{

@@ -16,10 +16,6 @@ global_f void
 PlatformUpdate();
 
 
-/** Text to the console (stdout), if there is one. One call = one write: the texts of two threads do not mix. */
-global_f void
-PlatformConsoleWrite(char *text, u32 length);
-
 /** High resolution time in milliseconds since an arbitrary point. Only differences are meaningful. */
 global_f f64
 PlatformNow();

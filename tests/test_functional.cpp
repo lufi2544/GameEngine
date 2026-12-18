@@ -13,13 +13,11 @@ TEST_SUITE_BEGIN("functional");
 
 /** Runs bin/<executable> (game.exe by default, or editor.exe) with these arguments and waits. Returns its exit code. */
 static s32
-TestsRunEngine(const std::string &arguments, const char *executable = TESTS_ENGINE_EXE)
+TestsRunEngine(char *arguments, const char *executable = TESTS_ENGINE_EXE)
 {
 	REQUIRE_MESSAGE(PlatformFileExists((char*)executable), "bin/" << executable << " does not exist: build it with build.bat");
 
-	std::string command_line = std::string(executable) + " " + arguments;
-	std::vector<char> command_line_buffer(command_line.begin(), command_line.end());
-	command_line_buffer.push_back(0);
+	string_t command_line = TestsFormat("%s %s", executable, arguments); // CreateProcess writes in it
 
 	STARTUPINFOA startup = {};
 	startup.cb = sizeof(startup);
@@ -32,7 +30,7 @@ TestsRunEngine(const std::string &arguments, const char *executable = TESTS_ENGI
 	startup.hStdOutput = 0;
 	startup.hStdError = 0;
 
-	BOOL b_created = CreateProcessA(0, command_line_buffer.data(), 0, 0, FALSE, 0, 0, 0, &startup, &process);
+	BOOL b_created = CreateProcessA(0, command_line.to_cstr(), 0, 0, FALSE, 0, 0, 0, &startup, &process);
 	REQUIRE_MESSAGE(b_created, "could not launch " << command_line);
 
 	s32 result = TESTS_ENGINE_KILLED;
@@ -54,22 +52,22 @@ TestsRunEngine(const std::string &arguments, const char *executable = TESTS_ENGI
 }
 
 static void
-TestsWriteTextFile(const char *path, const std::string &text)
+TestsWriteTextFile(const char *path, char *text)
 {
 	buffer_t buffer;
-	buffer.data = (u8*)text.data();
-	buffer.size = text.size();
+	buffer.data = (u8*)text;
+	buffer.size = cstr_size(text);
 	REQUIRE(SerializerDiskWrite((char*)path, buffer));
 }
 
 /** Runs the game on level_text for a few frames with --dump. Returns the exit code; dump gets what it saved. */
 static s32
-TestsRunLevel(const std::string &level_text, level_desc_t *dump, const char *executable = TESTS_ENGINE_EXE)
+TestsRunLevel(char *level_text, level_desc_t *dump, const char *executable = TESTS_ENGINE_EXE)
 {
 	TestsWriteTextFile(TESTS_FUNCTIONAL_LEVEL, level_text);
 	DeleteFileA(TESTS_FUNCTIONAL_DUMP);
 
-	s32 exit_code = TestsRunEngine(std::string("--level ") + TESTS_FUNCTIONAL_LEVEL + " --frames " TESTS_FUNCTIONAL_FRAMES
+	s32 exit_code = TestsRunEngine("--level " TESTS_FUNCTIONAL_LEVEL " --frames " TESTS_FUNCTIONAL_FRAMES
 		" --dump " TESTS_FUNCTIONAL_DUMP, executable);
 
 	char error[SERIALIZER_ERROR_MAX];
@@ -80,7 +78,7 @@ TestsRunLevel(const std::string &level_text, level_desc_t *dump, const char *exe
 	return exit_code;
 }
 
-static std::string
+static string_t
 TestsVec3Text(const char *name, vec3_t v)
 {
 	char x[TEXT_NUMBER_MAX_CHARS] = {};
@@ -89,15 +87,15 @@ TestsVec3Text(const char *name, vec3_t v)
 	TextWriteF32(x, sizeof(x) - 1, v.x);
 	TextWriteF32(y, sizeof(y) - 1, v.y);
 	TextWriteF32(z, sizeof(z) - 1, v.z);
-	return std::string(name) + " { x " + x + " y " + y + " z " + z + " } ";
+	return TestsFormat("%s { x %s y %s z %s } ", name, x, y, z);
 }
 
-static std::string
+static string_t
 TestsCrateActorText(vec3_t position, vec3_t rotation)
 {
-	return "actor { transform { " + TestsVec3Text("position", position) + TestsVec3Text("rotation", rotation) +
-		"scale { x 0.45 y 0.45 z 0.45 } } component Mesh { file_name \"../data/meshes/cube_simple_uv.asset\" "
-		"texture_name \"../data/textures/crate.asset\" } }\n";
+	return TestsFormat("actor { transform { %s%sscale { x 0.45 y 0.45 z 0.45 } } component Mesh { file_name \"../data/meshes/cube_simple_uv.asset\" "
+		"texture_name \"../data/textures/crate.asset\" } }\n", TestsVec3Text("position", position).to_cstr(),
+		TestsVec3Text("rotation", rotation).to_cstr());
 }
 
 TEST_CASE("the default level starts and is still all there when the game quits")
@@ -137,16 +135,16 @@ TEST_CASE("actors start where the level puts them")
 		{ 0.0f, 0.0f,  0.0f },
 	};
 
-	std::string level_text = "camera { target { x 2 y 0 z -1.5 } view_height 9.5 }\n";
+	string_t level_text = TestsText("camera { target { x 2 y 0 z -1.5 } view_height 9.5 }\n");
 	for(u32 idx = 0;
 		idx < ArrayCount(positions);
 		++idx)
 	{
-		level_text += TestsCrateActorText(positions[idx], rotations[idx]);
+		TestsAppend(&level_text, TestsCrateActorText(positions[idx], rotations[idx]).to_cstr());
 	}
 
 	level_desc_t *dump = TestsLevel(0);
-	CHECK(TestsRunLevel(level_text, dump) == EngineExitCode_Ok);
+	CHECK(TestsRunLevel(level_text.to_cstr(), dump) == EngineExitCode_Ok);
 
 	REQUIRE(dump->actor_count == ArrayCount(positions));
 	for(u32 idx = 0;
@@ -154,10 +152,10 @@ TEST_CASE("actors start where the level puts them")
 		++idx)
 	{
 		CAPTURE(idx);
-		CHECK(memcmp(&dump->actors[idx].transform.position, &positions[idx], sizeof(vec3_t)) == 0);
-		CHECK(memcmp(&dump->actors[idx].transform.rotation, &rotations[idx], sizeof(vec3_t)) == 0);
+		CHECK(bytes_compare(&dump->actors[idx].transform.position, &positions[idx], sizeof(vec3_t)));
+		CHECK(bytes_compare(&dump->actors[idx].transform.rotation, &rotations[idx], sizeof(vec3_t)));
 		REQUIRE(dump->actors[idx].component_count == 1);
-		CHECK(strcmp(TestsMesh(&dump->actors[idx], 0)->texture_name->to_cstr(), "../data/textures/crate.asset") == 0);
+		CHECK(cstr_compare((char*)TestsMesh(&dump->actors[idx], 0)->texture_name->to_cstr(), "../data/textures/crate.asset"));
 	}
 	CHECK(dump->camera.target.x == 2.0f);
 	CHECK(dump->camera.target.z == -1.5f);
@@ -178,34 +176,35 @@ TEST_CASE("sprites start on their actors and keep their texture and height")
 		{ {  2.25f, 1.0f, 0.75f }, 3.0f },
 	};
 
-	std::string level_text;
+	string_t level_text = TestsText("");
 	for(u32 idx = 0;
 		idx < ArrayCount(sprites);
 		++idx)
 	{
 		char height[TEXT_NUMBER_MAX_CHARS] = {};
 		TextWriteF32(height, sizeof(height) - 1, sprites[idx].height);
-		level_text += "actor { transform { " + TestsVec3Text("position", sprites[idx].position) +
-			"} component Sprite { texture_name \"../data/textures/sprite_test.asset\" height " + height + " } }\n";
+		TestsAppend(&level_text, TestsFormat("actor { transform { %s} component Sprite { texture_name "
+			"\"../data/textures/sprite_test.asset\" height %s } }\n", TestsVec3Text("position", sprites[idx].position).to_cstr(),
+			height).to_cstr());
 	}
 	// And one actor with both a mesh and a sprite.
-	level_text += "actor { transform { position { x 1 y 0 z 1 } } component Mesh { file_name \"../data/meshes/cube_simple_uv.asset\" "
-		"texture_name \"../data/textures/crate.asset\" } component Sprite { texture_name \"../data/textures/sprite_test.asset\" } }\n";
+	TestsAppend(&level_text, "actor { transform { position { x 1 y 0 z 1 } } component Mesh { file_name \"../data/meshes/cube_simple_uv.asset\" "
+		"texture_name \"../data/textures/crate.asset\" } component Sprite { texture_name \"../data/textures/sprite_test.asset\" } }\n");
 
 	level_desc_t *dump = TestsLevel(0);
-	CHECK(TestsRunLevel(level_text, dump) == EngineExitCode_Ok);
+	CHECK(TestsRunLevel(level_text.to_cstr(), dump) == EngineExitCode_Ok);
 	REQUIRE(dump->actor_count == ArrayCount(sprites) + 1);
 	for(u32 idx = 0;
 		idx < ArrayCount(sprites);
 		++idx)
 	{
 		CAPTURE(idx);
-		CHECK(memcmp(&dump->actors[idx].transform.position, &sprites[idx].position, sizeof(vec3_t)) == 0);
+		CHECK(bytes_compare(&dump->actors[idx].transform.position, &sprites[idx].position, sizeof(vec3_t)));
 		REQUIRE(dump->actors[idx].component_count == 1);
 		REQUIRE(dump->actors[idx].components[0].type == ComponentType_Sprite);
 		sprite_component_t *sprite = (sprite_component_t*)dump->actors[idx].components[0].data;
 		CHECK(sprite->height == sprites[idx].height);
-		CHECK(strcmp(sprite->texture_name->to_cstr(), "../data/textures/sprite_test.asset") == 0);
+		CHECK(cstr_compare(sprite->texture_name->to_cstr(), "../data/textures/sprite_test.asset"));
 	}
 
 	level_actor_desc_t *both = &dump->actors[ArrayCount(sprites)];
@@ -216,16 +215,16 @@ TEST_CASE("sprites start on their actors and keep their texture and height")
 
 TEST_CASE("the level can fill every actor slot")
 {
-	std::string level_text;
+	string_t level_text = TestsText("");
 	for(u32 idx = 0;
 		idx < MAX_ACTORS;
 		++idx)
 	{
-		level_text += TestsCrateActorText({ (f32)(idx % 5), 0.45f, (f32)(idx / 5) }, { 0.0f, 0.0f, 0.0f });
+		TestsAppend(&level_text, TestsCrateActorText({ (f32)(idx % 5), 0.45f, (f32)(idx / 5) }, { 0.0f, 0.0f, 0.0f }).to_cstr());
 	}
 
 	level_desc_t *dump = TestsLevel(0);
-	CHECK(TestsRunLevel(level_text, dump) == EngineExitCode_Ok);
+	CHECK(TestsRunLevel(level_text.to_cstr(), dump) == EngineExitCode_Ok);
 	REQUIRE(dump->actor_count == MAX_ACTORS);
 	CHECK(dump->actors[MAX_ACTORS - 1].transform.position.x == (f32)((MAX_ACTORS - 1) % 5));
 }
@@ -244,8 +243,9 @@ TEST_CASE("an empty level runs with no actors and the default camera")
 TEST_CASE("a broken level: the game reports it in the exit code and runs empty, without crashing")
 {
 	level_desc_t *dump = TestsLevel(0);
-	std::string broken = TestsCrateActorText({ 1.0f, 0.0f, 1.0f }, { 0.0f, 0.0f, 0.0f }) + "actor { component Laser { } }\n";
-	CHECK(TestsRunLevel(broken, dump) == EngineExitCode_LevelLoadFailed);
+	string_t broken = TestsCrateActorText({ 1.0f, 0.0f, 1.0f }, { 0.0f, 0.0f, 0.0f });
+	TestsAppend(&broken, "actor { component Laser { } }\n");
+	CHECK(TestsRunLevel(broken.to_cstr(), dump) == EngineExitCode_LevelLoadFailed);
 	CHECK(dump->actor_count == 0); // loading is all or nothing
 }
 
@@ -269,7 +269,7 @@ TEST_CASE("--device warp with --width/--height renders exactly that size, and th
 		++idx)
 	{
 		DeleteFileA(paths[idx]);
-		CHECK(TestsRunEngine(std::string("--device warp --width 1280 --height 720 --frames 5 --screenshot ") + paths[idx]) ==
+		CHECK(TestsRunEngine(TestsFormat("--device warp --width 1280 --height 720 --frames 5 --screenshot %s", paths[idx]).to_cstr()) ==
 			EngineExitCode_Ok);
 	}
 
@@ -286,7 +286,7 @@ TEST_CASE("--device warp with --width/--height renders exactly that size, and th
 	REQUIRE(PlatformReadFile(arena, (char*)paths[0], &a));
 	REQUIRE(PlatformReadFile(arena, (char*)paths[1], &b));
 	CHECK(a.size == b.size);
-	CHECK(memcmp(a.data, b.data, (size_t)a.size) == 0);
+	CHECK(bytes_compare(a.data, b.data, (u32)a.size));
 
 	DeleteFileA(paths[0]);
 	DeleteFileA(paths[1]);
@@ -345,28 +345,11 @@ struct tests_save_cycle_fixture_t : tests_editor_fixture_t
 		}
 	}
 
-	std::vector<std::string> SavedLines()
+	string_t SavedText()
 	{
 		buffer_t file = {};
 		REQUIRE(PlatformReadFile(TestsLevelArena(), (char*)TESTS_SAVE_CYCLE_LEVEL, &file));
-		std::vector<std::string> lines;
-		std::string line;
-		for(u64 idx = 0;
-			idx < file.size;
-			++idx)
-		{
-			if(file.data[idx] == '\n')
-			{
-				lines.push_back(line);
-				line.clear();
-			}
-			else
-			{
-				line += (char)file.data[idx];
-			}
-		}
-		lines.push_back(line);
-		return lines;
+		return TestsText(file);
 	}
 };
 
@@ -374,7 +357,7 @@ TEST_CASE_FIXTURE(tests_save_cycle_fixture_t, "save cycle: move with the gizmo, 
 {
 	// A first save writes the canonical text (what any later save diffs against).
 	REQUIRE(LiveLevelSave(&live, TestsLevelArena(), &actors, &camera));
-	std::vector<std::string> before = SavedLines();
+	string_t before = SavedText();
 
 	// Tab selects the crate; drag its X arrow with Ctrl (snap 0.5) from 1.5 to about 3.4: x = 1 + 1.9 -> 3.0.
 	PressKey(InputKey_Tab);
@@ -412,33 +395,36 @@ TEST_CASE_FIXTURE(tests_save_cycle_fixture_t, "save cycle: move with the gizmo, 
 	Update();
 
 	// Only the crate's position line changed: a small diff in git, the rest of the file as it was.
-	std::vector<std::string> after = SavedLines();
-	REQUIRE_EQ(after.size(), before.size());
-	std::vector<std::string> changed;
-	for(size_t idx = 0;
-		idx < after.size();
-		++idx)
+	string_t after = SavedText();
+	u32 before_at = 0;
+	u32 after_at = 0;
+	u32 changed = 0;
+	string_t old_line;
+	string_t new_line;
+	while(TestsNextLine(&before, &before_at, &old_line))
 	{
-		if(after[idx] != before[idx])
+		REQUIRE(TestsNextLine(&after, &after_at, &new_line));
+		if(new_line != old_line)
 		{
-			changed.push_back(after[idx]);
+			++changed;
+			CHECK(TestsContains(new_line.to_cstr(), "position { x 3 y 0 z 0 }"));
 		}
 	}
-	REQUIRE_EQ(changed.size(), 1);
-	CHECK(changed[0].find("position { x 3 y 0 z 0 }") != std::string::npos);
+	CHECK_FALSE(TestsNextLine(&after, &after_at, &new_line)); // as many lines as before
+	REQUIRE_EQ(changed, 1u);
 
 	// "Restart": the real executables open the saved file.
 	buffer_t file = {};
 	REQUIRE(PlatformReadFile(TestsLevelArena(), (char*)TESTS_SAVE_CYCLE_LEVEL, &file));
-	std::string saved((char*)file.data, (size_t)file.size);
+	string_t saved = TestsText(file);
 	const char *executables[] = { "editor.exe", "game.exe" };
 	for(u32 idx = 0;
 		idx < 2;
 		++idx)
 	{
-		CAPTURE(std::string(executables[idx]));
+		CAPTURE(TestsText((char*)executables[idx]));
 		level_desc_t *dump = TestsLevel(1);
-		REQUIRE_EQ(TestsRunLevel(saved, dump, executables[idx]), EngineExitCode_Ok);
+		REQUIRE_EQ(TestsRunLevel(saved.to_cstr(), dump, executables[idx]), EngineExitCode_Ok);
 		REQUIRE_EQ(dump->actor_count, 2);
 		CHECK_VEC3(dump->actors[0].transform.position, 3.0f, 0.0f, 0.0f);
 		CHECK_VEC3(dump->actors[1].transform.position, -2.0f, 0.0f, 3.0f);
@@ -459,12 +445,12 @@ TEST_CASE_FIXTURE(tests_save_cycle_fixture_t, "actor types: make one, place it, 
 	tests_editor_ui_t ui(&editor);
 	editor_ui = &ui;
 	strings = TestsLevelStrings();
-	std::string texture = "../data/textures/sprite_test.asset";
+	char *texture = (char*)"../data/textures/sprite_test.asset";
 	assets = TestsAssets({ { AssetType_Texture, texture } });
 
 	// The first actor: a guard, 2.5 tall.
 	sprite_component_t sprite = SpriteComponent();
-	sprite.texture_name = StringTableRequestString(strings, (char*)texture.c_str());
+	sprite.texture_name = StringTableRequestString(strings, texture);
 	sprite.height = 2.5f;
 	component_type_desc_t *sprite_type = ComponentFindType(ComponentType_Sprite);
 	REQUIRE(ActorAttachComponent(first, &sprite, sprite_type->size, sprite_type->type, sprite_type->on_attached));
@@ -518,7 +504,7 @@ TEST_CASE_FIXTURE(tests_save_cycle_fixture_t, "actor types: make one, place it, 
 	SetKeyState(InputKey_S, false);
 	SetKeyState(InputKey_Ctrl, false);
 	Update();
-	std::vector<std::string> saved_lines = SavedLines();
+	string_t saved_text = SavedText();
 
 	// The type is edited after: taller. What is placed, and the level, do not notice.
 	button = TestsEditorFindUIBox(&editor.ui, (char*)"Edit", true);
@@ -535,12 +521,12 @@ TEST_CASE_FIXTURE(tests_save_cycle_fixture_t, "actor types: make one, place it, 
 	PressKey(InputKey_Escape);
 	REQUIRE(editor.type_path == nullptr);
 	REQUIRE(LiveLevelSave(&live, TestsLevelArena(), &actors, &camera));
-	CHECK(SavedLines() == saved_lines);
+	CHECK(SavedText() == saved_text);
 
 	char error[SERIALIZER_ERROR_MAX];
 	b32 b_type_read = ActorAssetLoad(TestsLevelArena(), type->to_cstr(), strings, &desc, error);
-	std::string type_path = type->to_cstr();
-	DeleteFileA(type_path.c_str());
+	string_t type_path = TestsText(type->to_cstr());
+	DeleteFileA(type_path.to_cstr());
 	RemoveDirectoryA(TESTS_PREFAB_FOLDER);
 	g_engine_reserver = previous_reserver;
 	REQUIRE(b_type_read);
@@ -549,18 +535,18 @@ TEST_CASE_FIXTURE(tests_save_cycle_fixture_t, "actor types: make one, place it, 
 	// The real executables, without the type's file any more: the level has everything the actors need.
 	buffer_t file = {};
 	REQUIRE(PlatformReadFile(TestsLevelArena(), (char*)TESTS_SAVE_CYCLE_LEVEL, &file));
-	std::string saved((char*)file.data, (size_t)file.size);
+	string_t saved = TestsText(file);
 	const char *executables[] = { "editor.exe", "game.exe" };
 	for(const char *executable : executables)
 	{
-		CAPTURE(std::string(executable));
+		CAPTURE(TestsText((char*)executable));
 		level_desc_t *dump = TestsLevel(1);
-		REQUIRE_EQ(TestsRunLevel(saved, dump, executable), EngineExitCode_Ok);
+		REQUIRE_EQ(TestsRunLevel(saved.to_cstr(), dump, executable), EngineExitCode_Ok);
 		REQUIRE_EQ(dump->actor_count, 3u);
 		level_actor_desc_t *placed = &dump->actors[2];
 		CHECK_VEC3(placed->transform.position, 2.0f, 0.0f, 1.5f);
 		REQUIRE(placed->type != nullptr);
-		CHECK(std::string(placed->type->to_cstr()) == type_path);
+		CHECK(TestsText(placed->type->to_cstr()) == type_path);
 		CHECK(placed->name == nullptr);
 		REQUIRE_EQ(placed->component_count, 1u);
 		CHECK_EQ(placed->components[0].type, (u8)ComponentType_Sprite);

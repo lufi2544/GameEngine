@@ -33,6 +33,12 @@ struct tests_editor_ui_t
 static void
 TestsEditorPixelOf(camera_t *camera, vec3_t point, s32 *x, s32 *y); // further down, with the gizmo tests
 
+struct tests_asset_t
+{
+	u32 type; // enum_asset_type
+	const char *path;
+};
+
 struct tests_editor_fixture_t
 {
 	arena_t actors_sandbox_before; // ActorManagerInit takes memory from the actors sandbox: given back at the end
@@ -101,21 +107,32 @@ struct tests_editor_fixture_t
 
 	// A registry without disk: these paths (interned), in this order (sorted by type, as a scan leaves them). Also the
 	// engine's (g_assets): the components find their files in it.
-	asset_registry_t *TestsAssets(std::vector<std::pair<u32, std::string>> list)
+	template<size_t count>
+	asset_registry_t *TestsAssets(const tests_asset_t (&list)[count])
 	{
 		static asset_registry_t registry;
 		AssetRegistryInit(&registry);
-		for(auto &item : list)
+		for(size_t idx = 0;
+			idx < count;
+			++idx)
 		{
 			asset_t *asset = &registry.assets[registry.count++];
 			*asset = {};
-			asset->type = item.first;
-			asset->path = StringTableRequestString(TestsLevelStrings(), (char*)item.second.c_str());
-			char *text = asset->path->to_cstr();
-			asset->name = text + item.second.rfind('/') + 1;
-			if(AssetTypeDesc(item.first)->file_name)
+			asset->type = list[idx].type;
+			asset->path = StringTableRequestString(TestsLevelStrings(), (char*)list[idx].path);
+			asset->name = asset->path->to_cstr();
+			for(char *at = asset->name;
+				*at;
+				++at)
 			{
-				asset->desc.type = item.first;
+				if(*at == '/')
+				{
+					asset->name = at + 1;
+				}
+			}
+			if(AssetTypeDesc(asset->type)->file_name)
+			{
+				asset->desc.type = asset->type;
 				asset->desc.texture.source = StringTableRequestString(TestsLevelStrings(), (char*)"tests_source");
 			}
 		}
@@ -278,7 +295,7 @@ TestsEditorFindUIBox(ui_state_t *ui, char *text, b32 b_clickable)
 		{
 			continue;
 		}
-		if(std::string(box->text, box->text_length) == text)
+		if(TestsText(box->text, box->text_length) == text)
 		{
 			return box;
 		}
@@ -316,8 +333,8 @@ static ui_box_t*
 TestsEditorTransformField(ui_state_t *ui, actor_t *actor, char *vector, char *field)
 {
 	u64 inspector_key = TestsEditorPanelKey("Inspector");
-	std::string actor_key_text = "###actor_" + std::to_string(actor->id);
-	u64 actor_key = UIKeyFromString(inspector_key, (char*)actor_key_text.c_str());
+	string_t actor_key_text = TestsFormat("###actor_%u", actor->id);
+	u64 actor_key = UIKeyFromString(inspector_key, (char*)actor_key_text.to_cstr());
 	u64 vector_key = UIKeyFromString(actor_key, vector);
 	return TestsEditorFindUIKey(ui, UIKeyFromString(vector_key, field));
 }
@@ -330,7 +347,7 @@ TestsEditorCountTreeText(ui_box_t *box, char *text, u32 *count, u32 *keyed)
 		child;
 		child = child->next)
 	{
-		if(std::string(child->text, child->text_length) == text)
+		if(TestsText(child->text, child->text_length) == text)
 		{
 			++*count;
 			if(child->key != 0)
@@ -347,8 +364,8 @@ static ui_box_t*
 TestsEditorListRow(ui_state_t *ui, actor_t *actor)
 {
 	u64 panel_key = TestsEditorPanelKey("Actors");
-	std::string row_key = "###list_actor_" + std::to_string(actor->id);
-	return TestsEditorFindUIKey(ui, UIKeyFromString(panel_key, (char*)row_key.c_str()));
+	string_t row_key = TestsFormat("###list_actor_%u", actor->id);
+	return TestsEditorFindUIKey(ui, UIKeyFromString(panel_key, (char*)row_key.to_cstr()));
 }
 
 static void
@@ -514,24 +531,43 @@ TestsEditorPixelOf(camera_t *camera, vec3_t point, s32 *x, s32 *y)
 	*y = (s32)((1.0f - ndc.y) * 0.5f * TESTS_EDITOR_HEIGHT);
 }
 
+// The gizmo draws exactly these pick ids this frame (each one, and no other).
+template<size_t count>
+static b32
+TestsEditorGizmoIdsAre(debug_draw_list_t *list, const u32 (&expected)[count])
+{
+	b32 b_drawn[count] = {};
+	for(u32 idx = 0;
+		idx < list->vertex_count;
+		++idx)
+	{
+		size_t at = 0;
+		while((at < count) && (expected[at] != list->vertices[idx].pick_id))
+		{
+			++at;
+		}
+		if(at == count)
+		{
+			return false;
+		}
+		b_drawn[at] = true;
+	}
+	for(size_t idx = 0;
+		idx < count;
+		++idx)
+	{
+		if(!b_drawn[idx])
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "the gizmo is drawn with the pick ids of its arrows")
 {
 	SelectFirst();
-	std::vector<u32> ids;
-	for(u32 idx = 0;
-		idx < frame.debug_draw->vertex_count;
-		++idx)
-	{
-		u32 id = frame.debug_draw->vertices[idx].pick_id;
-		if(std::find(ids.begin(), ids.end(), id) == ids.end())
-		{
-			ids.push_back(id);
-		}
-	}
-	CHECK_EQ(ids.size(), 3);
-	CHECK(std::find(ids.begin(), ids.end(), EDITOR_PICK_ID_GIZMO_X) != ids.end());
-	CHECK(std::find(ids.begin(), ids.end(), EDITOR_PICK_ID_GIZMO_Y) != ids.end());
-	CHECK(std::find(ids.begin(), ids.end(), EDITOR_PICK_ID_GIZMO_Z) != ids.end());
+	CHECK(TestsEditorGizmoIdsAre(frame.debug_draw, { EDITOR_PICK_ID_GIZMO_X, EDITOR_PICK_ID_GIZMO_Y, EDITOR_PICK_ID_GIZMO_Z }));
 }
 
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "dragging an arrow moves the actor along that axis only")
@@ -609,31 +645,12 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "dragging the vertical arrow, with Ctr
 	CHECK_EQ(first->transform.position.z, 0.0f);
 }
 
-// The pick ids the gizmo draws this frame.
-static std::vector<u32>
-TestsEditorGizmoIds(debug_draw_list_t *list)
-{
-	std::vector<u32> ids;
-	for(u32 idx = 0;
-		idx < list->vertex_count;
-		++idx)
-	{
-		u32 id = list->vertices[idx].pick_id;
-		if(std::find(ids.begin(), ids.end(), id) == ids.end())
-		{
-			ids.push_back(id);
-		}
-	}
-	std::sort(ids.begin(), ids.end());
-	return ids;
-}
-
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "Space goes round the gizmo modes, each with its own handles and pick ids")
 {
 	SelectFirst();
 	CHECK_EQ(editor.gizmo_mode, (u32)GizmoMode_Move);
-	CHECK(TestsEditorGizmoIds(frame.debug_draw) == std::vector<u32>{ EDITOR_PICK_ID_GIZMO_X, EDITOR_PICK_ID_GIZMO_Y,
-	                                                                EDITOR_PICK_ID_GIZMO_Z });
+	CHECK(TestsEditorGizmoIdsAre(frame.debug_draw, { EDITOR_PICK_ID_GIZMO_X, EDITOR_PICK_ID_GIZMO_Y,
+	                             EDITOR_PICK_ID_GIZMO_Z }));
 
 	// A lit move arrow goes off with the mode change: the ids of the other modes are not that arrow.
 	Answer(EDITOR_PICK_ID_GIZMO_X, frame_number);
@@ -642,15 +659,15 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Space goes round the gizmo modes, eac
 	PressKey(InputKey_Space);
 	CHECK_EQ(editor.gizmo_mode, (u32)GizmoMode_Rotate);
 	CHECK_EQ(editor.hot_axis, (u32)GizmoAxis_None); // the old answer (a move arrow) is not a ring
-	CHECK(TestsEditorGizmoIds(frame.debug_draw) == std::vector<u32>{ EDITOR_PICK_ID_GIZMO_ROTATE_BASE + 1,
-	                                                                EDITOR_PICK_ID_GIZMO_ROTATE_BASE + 2,
-	                                                                EDITOR_PICK_ID_GIZMO_ROTATE_BASE + 3 });
+	CHECK(TestsEditorGizmoIdsAre(frame.debug_draw, { EDITOR_PICK_ID_GIZMO_ROTATE_BASE + 1,
+	                             EDITOR_PICK_ID_GIZMO_ROTATE_BASE + 2,
+	                             EDITOR_PICK_ID_GIZMO_ROTATE_BASE + 3 }));
 	PressKey(InputKey_Space);
 	CHECK_EQ(editor.gizmo_mode, (u32)GizmoMode_Scale);
-	CHECK(TestsEditorGizmoIds(frame.debug_draw) == std::vector<u32>{ EDITOR_PICK_ID_GIZMO_SCALE_BASE + 1,
-	                                                                EDITOR_PICK_ID_GIZMO_SCALE_BASE + 2,
-	                                                                EDITOR_PICK_ID_GIZMO_SCALE_BASE + 3,
-	                                                                EDITOR_PICK_ID_GIZMO_SCALE_BASE + 4 });
+	CHECK(TestsEditorGizmoIdsAre(frame.debug_draw, { EDITOR_PICK_ID_GIZMO_SCALE_BASE + 1,
+	                             EDITOR_PICK_ID_GIZMO_SCALE_BASE + 2,
+	                             EDITOR_PICK_ID_GIZMO_SCALE_BASE + 3,
+	                             EDITOR_PICK_ID_GIZMO_SCALE_BASE + 4 }));
 	PressKey(InputKey_Space);
 	CHECK_EQ(editor.gizmo_mode, (u32)GizmoMode_Move);
 
@@ -1109,8 +1126,8 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "a sprite's height is edited in the in
 	Step();
 
 	u64 inspector_key = TestsEditorPanelKey("Inspector");
-	std::string actor_key_text = "###actor_" + std::to_string(actor->id);
-	u64 actor_key = UIKeyFromString(inspector_key, (char*)actor_key_text.c_str());
+	string_t actor_key_text = TestsFormat("###actor_%u", actor->id);
+	u64 actor_key = UIKeyFromString(inspector_key, (char*)actor_key_text.to_cstr());
 	u64 component_key = UIKeyFromString(actor_key, "###component_0");
 	ui_box_t *height_field = TestsEditorFindUIKey(&editor.ui, UIKeyFromString(component_key, "height"));
 	ui_box_t *texture_field = TestsEditorFindUIKey(&editor.ui, UIKeyFromString(component_key, "texture_name"));
@@ -1153,7 +1170,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "rotation is shown and typed in degree
 	transform.rotation = { 0.1234567f, 1.5707964f, 0.0f }; // y = pi / 2
 	ActorSetTransform(first, &transform);
 	u32 x_bits_before;
-	memcpy(&x_bits_before, &first->transform.rotation.x, sizeof(u32));
+	bytes_copy(&x_bits_before, &first->transform.rotation.x, sizeof(u32));
 
 	SelectFirst();
 	tests_editor_ui_t ui(&editor);
@@ -1162,17 +1179,17 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "rotation is shown and typed in degree
 	Step();
 	ui_box_t *rotation_y = TestsEditorTransformField(&editor.ui, first, "rotation", "y");
 	REQUIRE(rotation_y);
-	CHECK(std::string(rotation_y->text, rotation_y->text_length) == "90");
+	CHECK(TestsText(rotation_y->text, rotation_y->text_length) == "90");
 
 	u32 x_bits_after;
-	memcpy(&x_bits_after, &first->transform.rotation.x, sizeof(u32));
+	bytes_copy(&x_bits_after, &first->transform.rotation.x, sizeof(u32));
 	CHECK_EQ(x_bits_after, x_bits_before);
 	CHECK_FALSE(editor.b_dirty);
 
 	TypeInto(rotation_y, "45");
 	CHECK(first->transform.rotation.y == doctest::Approx(0.7853982f));
 	CHECK(editor.b_dirty);
-	memcpy(&x_bits_after, &first->transform.rotation.x, sizeof(u32));
+	bytes_copy(&x_bits_after, &first->transform.rotation.x, sizeof(u32));
 	CHECK_EQ(x_bits_after, x_bits_before);
 }
 
@@ -1284,12 +1301,12 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "asset properties are dropdowns of the
 	Step();
 
 	u64 inspector_key = TestsEditorPanelKey("Inspector");
-	std::string actor_key_text = "###actor_" + std::to_string(actor->id);
-	u64 actor_key = UIKeyFromString(inspector_key, (char*)actor_key_text.c_str());
+	string_t actor_key_text = TestsFormat("###actor_%u", actor->id);
+	u64 actor_key = UIKeyFromString(inspector_key, (char*)actor_key_text.to_cstr());
 	u64 component_key = UIKeyFromString(actor_key, "###component_0");
 	ui_box_t *field = TestsEditorFindUIKey(&editor.ui, UIKeyFromString(component_key, "texture_name"));
 	REQUIRE(field);
-	CHECK(std::string(field->text, field->text_length) == "tests_pick_a.png"); // by file name
+	CHECK(TestsText(field->text, field->text_length) == "tests_pick_a.png"); // by file name
 	s32 field_x = (s32)field->rect.x0 + 10;
 	s32 field_y = (s32)field->rect.y0 + 5;
 
@@ -1299,7 +1316,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "asset properties are dropdowns of the
 	u64 popup_root_key = UIKeyFromString(UIKeyFromString(0, "###ui_popup_root"), "###ui_popup_box");
 	ui_box_t *b_item = TestsEditorFindUIKey(&editor.ui, UIKeyFromString(popup_root_key, "###../data/sprites/tests_pick_b.png"));
 	REQUIRE(b_item);
-	CHECK(std::string(b_item->text, b_item->text_length) == "tests_pick_b.png");
+	CHECK(TestsText(b_item->text, b_item->text_length) == "tests_pick_b.png");
 	CHECK(TestsEditorFindUIKey(&editor.ui, UIKeyFromString(popup_root_key, "###../data/tests_pick.obj")) == nullptr);
 	CHECK(frame.b_ui_wants_keyboard); // the list takes Esc: the engine must not quit
 
@@ -1362,8 +1379,8 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "a mesh's file and texture are dropdow
 	Step();
 
 	u64 inspector_key = TestsEditorPanelKey("Inspector");
-	std::string actor_key_text = "###actor_" + std::to_string(actor->id);
-	u64 actor_key = UIKeyFromString(inspector_key, (char*)actor_key_text.c_str());
+	string_t actor_key_text = TestsFormat("###actor_%u", actor->id);
+	u64 actor_key = UIKeyFromString(inspector_key, (char*)actor_key_text.to_cstr());
 	u64 component_key = UIKeyFromString(actor_key, "###component_0");
 	ui_box_t *file_field = TestsEditorFindUIKey(&editor.ui, UIKeyFromString(component_key, "file_name"));
 	REQUIRE(file_field);
@@ -1387,8 +1404,8 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "the Actors panel lists every actor in
 	REQUIRE(rows[2]);
 	CHECK(rows[0]->rect.y0 < rows[1]->rect.y0);
 	CHECK(rows[1]->rect.y0 < rows[2]->rect.y0);
-	std::string label = "Actor " + std::to_string(second->id);
-	CHECK(std::string(rows[1]->text, rows[1]->text_length) == label);
+	string_t label = TestsFormat("Actor %u", second->id);
+	CHECK(TestsText(rows[1]->text, rows[1]->text_length) == label);
 
 	Click((s32)(rows[1]->rect.x0 + 10), (s32)(rows[1]->rect.y0 + 5));
 	CHECK(editor.selected == second);
@@ -1471,8 +1488,8 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Delete and Ctrl+D do nothing while ty
 	SelectFirst();
 	Step();
 	u64 inspector_key = TestsEditorPanelKey("Inspector");
-	std::string actor_key_text = "###actor_" + std::to_string(first->id);
-	u64 actor_key = UIKeyFromString(inspector_key, (char*)actor_key_text.c_str());
+	string_t actor_key_text = TestsFormat("###actor_%u", first->id);
+	u64 actor_key = UIKeyFromString(inspector_key, (char*)actor_key_text.to_cstr());
 	ui_box_t *name_field = TestsEditorFindUIKey(&editor.ui, UIKeyFromString(actor_key, "actor_name"));
 	REQUIRE(name_field);
 
@@ -1625,7 +1642,7 @@ TEST_CASE_FIXTURE(tests_editor_place_fixture_t, "an actor type dragged to the le
 	SetKeyState(InputKey_Ctrl, false);
 	Update();
 	CHECK(editor.selected == placed);
-	CHECK(std::string(placed->type->to_cstr()) == path);
+	CHECK(TestsText(placed->type->to_cstr()) == path);
 	CHECK(placed->name == nullptr);
 	CHECK_EQ(editor.history.count, 1u);
 	CHECK(editor.b_dirty);
@@ -1636,7 +1653,7 @@ TEST_CASE_FIXTURE(tests_editor_place_fixture_t, "an actor type dragged to the le
 	EditorRedo(&editor);
 	REQUIRE_EQ(ActorManagerLiveCount(&actors), 4u);
 	CHECK_VEC3(ActorManagerLiveActor(&actors, 3)->transform.position, 1.0f, 0.45f, 2.0f);
-	CHECK(std::string(ActorManagerLiveActor(&actors, 3)->type->to_cstr()) == path);
+	CHECK(TestsText(ActorManagerLiveActor(&actors, 3)->type->to_cstr()) == path);
 }
 
 TEST_CASE_FIXTURE(tests_editor_place_fixture_t, "placing: Esc or dropping on a panel leaves everything as it was")
@@ -1729,10 +1746,10 @@ static bool
 TestsEditorLogRowIs(editor_t *editor, u32 row, char *expected)
 {
 	char key[32];
-	TextFormat(key, sizeof(key), "###log_row_%u", row);
+	text_format(key, sizeof(key), "###log_row_%u", row);
 	ui_box_t *box = TestsEditorFindUIKey(&editor->ui, UIKeyFromString(TestsEditorPanelKey((char*)"Log"), key));
 	u32 length = box ? box->text_length : 0;
-	return (length == cstr_size(expected)) && (memcmp(box ? box->text : "", expected, length) == 0);
+	return (length == cstr_size(expected)) && (bytes_compare(box ? box->text : "", expected, length));
 }
 
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "Log panel: F1, the newest lines, scrolling up stays there, Clear and the filters")
@@ -2018,8 +2035,8 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "an actor's name is typed in the inspe
 	SelectFirst();
 	Step();
 	u64 inspector_key = TestsEditorPanelKey("Inspector");
-	std::string actor_key_text = "###actor_" + std::to_string(first->id);
-	u64 actor_key = UIKeyFromString(inspector_key, (char*)actor_key_text.c_str());
+	string_t actor_key_text = TestsFormat("###actor_%u", first->id);
+	u64 actor_key = UIKeyFromString(inspector_key, (char*)actor_key_text.to_cstr());
 	ui_box_t *name_field = TestsEditorFindUIKey(&editor.ui, UIKeyFromString(actor_key, "actor_name"));
 	REQUIRE(name_field);
 
@@ -2038,11 +2055,11 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "an actor's name is typed in the inspe
 	Update();
 
 	REQUIRE(first->name != nullptr);
-	CHECK(std::string(first->name->to_cstr()) == "crate_01");
+	CHECK(TestsText(first->name->to_cstr()) == "crate_01");
 	CHECK(editor.b_dirty);
 	ui_box_t *row = TestsEditorListRow(&editor.ui, first);
 	REQUIRE(row);
-	CHECK(std::string(row->text, row->text_length) == "crate_01");
+	CHECK(TestsText(row->text, row->text_length) == "crate_01");
 
 	static level_desc_t captured;
 	REQUIRE(LevelCapture(&actors, &camera, &captured));
@@ -2108,8 +2125,8 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "New makes an empty actor where the ca
 
 	// Add component -> Sprite: a sprite with its defaults, no texture yet (not drawn: nothing sent to the renderer).
 	u64 inspector_key = TestsEditorPanelKey("Inspector");
-	std::string actor_key_text = "###actor_" + std::to_string(actor->id);
-	u64 actor_key = UIKeyFromString(inspector_key, (char*)actor_key_text.c_str());
+	string_t actor_key_text = TestsFormat("###actor_%u", actor->id);
+	u64 actor_key = UIKeyFromString(inspector_key, (char*)actor_key_text.to_cstr());
 	ui_box_t *add = TestsEditorFindUIKey(&editor.ui, UIKeyFromString(actor_key, "add_component"));
 	REQUIRE(add);
 	Click((s32)add->rect.x0 + 10, (s32)add->rect.y0 + 5);
@@ -2127,7 +2144,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "New makes an empty actor where the ca
 	u64 component_key = UIKeyFromString(actor_key, "###component_0");
 	ui_box_t *texture = TestsEditorFindUIKey(&editor.ui, UIKeyFromString(component_key, "texture_name"));
 	REQUIRE(texture);
-	CHECK(std::string(texture->text, texture->text_length) == "(none)");
+	CHECK(TestsText(texture->text, texture->text_length) == "(none)");
 
 	// It is saved as it is.
 	static level_desc_t captured;
@@ -2158,8 +2175,8 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Add component stops at what a level f
 	editor_ui = &ui;
 	Step();
 	u64 inspector_key = TestsEditorPanelKey("Inspector");
-	std::string actor_key_text = "###actor_" + std::to_string(first->id);
-	u64 actor_key = UIKeyFromString(inspector_key, (char*)actor_key_text.c_str());
+	string_t actor_key_text = TestsFormat("###actor_%u", first->id);
+	u64 actor_key = UIKeyFromString(inspector_key, (char*)actor_key_text.to_cstr());
 	CHECK(TestsEditorFindUIKey(&editor.ui, UIKeyFromString(actor_key, "add_component")) == nullptr);
 	static level_desc_t captured;
 	CHECK(LevelCapture(&actors, &camera, &captured));
@@ -2429,7 +2446,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "the Assets panel: folded categories w
 
 	Click((s32)b_row->rect.x0 + 10, (s32)b_row->rect.y0 + 5);
 	REQUIRE(editor.selected_asset != nullptr);
-	CHECK(std::string(editor.selected_asset->to_cstr()) == "../data/sprites/b.png");
+	CHECK(TestsText(editor.selected_asset->to_cstr()) == "../data/sprites/b.png");
 	CHECK(editor.selected == nullptr); // selecting an asset is not selecting an actor
 
 	ui_box_t *refresh = TestsEditorFindUIBox(&editor.ui, "Refresh", true);
@@ -2453,7 +2470,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "the Assets panel: folded categories w
 	CHECK_FALSE(frame.b_refresh_assets);
 	Step();
 	CHECK_FALSE(frame.b_import_assets);
-	CHECK(std::string(editor.selected_asset->to_cstr()) == "../data/sprites/b.png"); // kept
+	CHECK(TestsText(editor.selected_asset->to_cstr()) == "../data/sprites/b.png"); // kept
 }
 
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "the < button of an asset property assigns the selected asset, only if it is of its type")
@@ -2486,8 +2503,8 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "the < button of an asset property ass
 	Step();
 
 	u64 inspector_key = TestsEditorPanelKey("Inspector");
-	std::string actor_key_text = "###actor_" + std::to_string(actor->id);
-	u64 actor_key = UIKeyFromString(inspector_key, (char*)actor_key_text.c_str());
+	string_t actor_key_text = TestsFormat("###actor_%u", actor->id);
+	u64 actor_key = UIKeyFromString(inspector_key, (char*)actor_key_text.to_cstr());
 	u64 component_key = UIKeyFromString(actor_key, "###component_0");
 	ui_box_t *use = TestsEditorFindUIKey(&editor.ui, UIKeyFromString(component_key, "use_texture_name"));
 	REQUIRE(use);

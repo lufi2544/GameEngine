@@ -6,7 +6,7 @@
  *   verbosity: what goes past it is not even formatted.
  * - Verbosity, from less to more detail: Error (something did not work), Warning (it goes on, but somebody should look),
  *   Log (what is going on), Verbose (detail for debugging that system, hidden unless its category asks for it).
- * - Format: TextFormat's (text.h), the usual %s %u %d %.3f... of printf without the C runtime.
+ * - Format: text_format's (mayorana.h), the usual %s %u %d %.3f... of printf without the C runtime.
  *
  * Every line goes to the console and to g_log, a ring with the last LOG_LINES_MAX lines, which the editor shows. Any
  * thread can write and any thread can read, without locks. It needs no initialisation and no arena: it has to work from

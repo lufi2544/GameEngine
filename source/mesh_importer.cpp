@@ -512,8 +512,11 @@ CreateMeshFromFile(engine_shared_data_t *engine_data, arena_t *memory, char *_fi
 	
 	SCRATCH_ARENA(&engine_data->memory->transient);
 	
-	buffer_t buffer = read_file(temp_arena, _file_name);
-    if (buffer.size == 0){ return result; }
+	buffer_t buffer = {};
+	if (!PlatformReadFile(temp_arena, _file_name, &buffer))
+	{
+		return result;
+	}
 	if (buffer.size > 0)
 	{
 		LOG(LogMesh, Log, "Importing %s", _file_name);
@@ -608,9 +611,9 @@ CreateMeshFromFile(engine_shared_data_t *engine_data, arena_t *memory, char *_fi
 		
 		//printf("parsed: %i result %i \n", current_face, result.face_num );
 		
-		assert(current_face == result.face_num);
-		assert(current_vertex == result.vertex_num);	
-		assert(current_uv == result.uv_coords_num);
+		MAYORANA_ASSERT(current_face == result.face_num);
+		MAYORANA_ASSERT(current_vertex == result.vertex_num);	
+		MAYORANA_ASSERT(current_uv == result.uv_coords_num);
 	}
     	
 	// Renderer "callback"

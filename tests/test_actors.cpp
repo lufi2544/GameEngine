@@ -445,7 +445,7 @@ TEST_CASE("every component type that is drawn lets go of it when its actor is de
 		++type)
 	{
 		component_type_desc_t *desc = ComponentFindType((u8)type);
-		CAPTURE(std::string(desc->name));
+		CAPTURE(TestsText(desc->name));
 		if(desc->on_transform)
 		{
 			CHECK_NE(desc->on_destroy, nullptr);
