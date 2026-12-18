@@ -2325,11 +2325,11 @@ RenderIdScene(renderer_t *renderer, frame_data_t *frame)
 	context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 	context->VSSetShader(renderer->id_vs, 0, 0);
 	context->PSSetShader(renderer->id_ps, 0, 0);
-	RenderMeshes(renderer, &frame->camera, true, ENTITY_ID_NONE);
+	RenderMeshes(renderer, &frame->camera, true, frame->isolated_entity_id);
 
 	if(renderer->sprite_id_ps)
 	{
-		RenderSprites(renderer, &frame->camera, true, ENTITY_ID_NONE);
+		RenderSprites(renderer, &frame->camera, true, frame->isolated_entity_id);
 	}
 	context->OMSetDepthStencilState(0, 0);
 }
@@ -2488,11 +2488,12 @@ RendererUpdate(engine_shared_data_t *engine_data)
 
 	BeginFrame(&g_renderer);
 
-	RenderMeshes(&g_renderer, &frame->camera, false, ENTITY_ID_NONE);
-	RenderSprites(&g_renderer, &frame->camera, false, ENTITY_ID_NONE);
+	// The isolated view (editor): only that entity, and the grid to see it against.
+	RenderMeshes(&g_renderer, &frame->camera, false, frame->isolated_entity_id);
+	RenderSprites(&g_renderer, &frame->camera, false, frame->isolated_entity_id);
 	
 	// Debug overlay, drawn on top of everything (no depth test).
-	if(frame->b_debug_grid)
+	if(frame->b_debug_grid || (frame->isolated_entity_id != ENTITY_ID_NONE))
 	{
 		f32 aspect = (f32)g_renderer.backbuffer_width / (f32)g_renderer.backbuffer_height;
 		mat4_t view_projection;

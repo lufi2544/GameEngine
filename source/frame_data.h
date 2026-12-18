@@ -32,6 +32,7 @@ struct frame_data_t
 
 	u32 view;               // enum_render_view
 	u32 selected_entity_id; // outlined (editor selection); ENTITY_ID_NONE = nothing selected
+	u32 isolated_entity_id; // only this entity is drawn and picked, on the grid (editor); ENTITY_ID_NONE = all
 	
 	scene_proxy_t *scene_proxies;
 	u32 scene_proxies_num;

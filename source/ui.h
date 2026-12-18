@@ -31,6 +31,10 @@
 #define UI_STACK_MAX       32   // depth of every style stack
 #define UI_FRAME_MEMORY    Megabyte(1) // text and keyless boxes of one frame
 #define UI_DRAG_THRESHOLD  3.0f // pixels the mouse must move from the press before it is a drag (a click wobbles)
+#define UI_SCROLL_PIXELS_PER_NOTCH 48.0f // a wheel notch over a ScrollY box
+#define UI_SCROLLBAR_WIDTH 4.0f
+#define UI_POPUP_MAX_HEIGHT 300.0f      // a longer popup (dropdown list) scrolls
+#define UI_MAX_SCROLL_BOXES 32          // ScrollY boxes on screen at once (more: the wheel does not reach them)
 #define UI_EDIT_MAX        256  // characters of the text being typed into a box (focus)
 #define UI_TEXT_BACKSPACE  8    // in ui_input_t::text: delete the last character
 
@@ -71,6 +75,9 @@ enum enum_ui_box_flags
 	UIBoxFlag_FloatingX       = (1 << 6), // x from fixed_position (relative to the parent), not from the layout
 	UIBoxFlag_FloatingY       = (1 << 7),
 	UIBoxFlag_TextCenterX     = (1 << 8), // text centred instead of left aligned (with the padding)
+	UIBoxFlag_ScrollY         = (1 << 9), // children laid out from -scroll_y, and not shrunk to fit in y (they may be
+	                                      // taller: that is what scrolls); the wheel over it scrolls; a bar shows
+	                                      // where. Needs a key (scroll_y is kept) and usually Clip
 };
 
 struct ui_box_t
@@ -100,6 +107,11 @@ struct ui_box_t
 	ui_color_t background_color;
 	ui_color_t text_color;
 	ui_color_t border_color;
+	f32 max_height;             // > 0: a ChildrenSum height stops there (a panel as tall as its contents, up to it)
+
+	// Scroll (ScrollY, keyed boxes keep it): how far down its children are seen, and how tall they are together.
+	f32 scroll_y;
+	f32 content_height;
 
 	// Layout result (kept: the next frame's signals use it).
 	f32 size[UIAxis_Num];
@@ -138,6 +150,7 @@ struct ui_input_t
 	b32 b_escape_pressed;
 	f32 window_width;
 	f32 window_height;
+	f32 wheel;            // notches this frame, > 0 away from the user (scrolls up)
 };
 
 /** A rect that takes the mouse, from the last layout, in drawing order (the last one containing the mouse is on top). */
@@ -196,6 +209,8 @@ struct ui_state_t
 	// Mouse.
 	ui_hit_t *hits;                             // UI_MAX_BOXES, from the last layout
 	u32 hit_count;
+	ui_hit_t scroll_hits[UI_MAX_SCROLL_BOXES];  // ScrollY boxes of the last layout, in drawing order (the wheel goes
+	u32 scroll_hit_count;                       // to the last one under the mouse: the innermost)
 	u64 hot_key;                                // clickable box under the mouse (0 = none)
 	u64 active_key;                             // box the left button was pressed on, until released (0 = none)
 	b32 b_mouse_over_ui;                        // the mouse is over something of the UI

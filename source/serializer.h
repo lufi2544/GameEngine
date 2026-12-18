@@ -69,6 +69,10 @@ SerializerWriteStringValue(serializer_writer_t *writer, char *name, string_t *st
 global_f void
 SerializerCopyMembers(u32 meta_type, void *dest, void *src);
 
+/** True if the reflected members of a and b (what levels save) are the same bytes; the other bytes do not count. */
+global_f b32
+SerializerMembersEqual(u32 meta_type, void *a, void *b);
+
 /** Opens a block that is not a reflected type, e.g. "actor {" or "component Mesh {" (argument can be 0). */
 global_f void
 SerializerWriteBlockBegin(serializer_writer_t *writer, char *keyword, char *argument);

@@ -18,8 +18,7 @@ struct tests_actor_fixture_t
 	reserver_t *previous_reserver;
 	reserver_t reserver;
 
-	arena_t arena;
-	component_memory_t slots[4];
+	component_memory_t slots[MAX_COMPONENTS_PER_ACTOR];
 	actor_t actor;
 
 	tests_actor_fixture_t()
@@ -29,14 +28,13 @@ struct tests_actor_fixture_t
 		reserver.id = -1;
 		g_engine_reserver = &reserver;
 
-		arena = push_arena(&g_memory.permanent, Kilobyte(4));
+		static u8 component_data[MAX_COMPONENTS_PER_ACTOR * MAX_COMPONENT_SIZE];
 		actor = {};
 		actor.id = 6;
 		actor.transform = TransformIdentity();
 		actor.components = slots;
 		actor.components_num = 0;
-		actor.components_max = ArrayCount(slots);
-		actor.components_memory = arena;
+		actor.component_slots = component_data;
 	}
 
 	~tests_actor_fixture_t()
@@ -85,7 +83,7 @@ struct tests_actor_manager_fixture_t
 	{
 		transform_t transform = TransformIdentity();
 		transform.position = { x, 0.0f, 0.0f };
-		return ActorManagerCreateActor(&manager, &transform, 3);
+		return ActorManagerCreateActor(&manager, &transform);
 	}
 };
 
@@ -245,6 +243,69 @@ TEST_CASE_FIXTURE(tests_actor_fixture_t, "several moves in one frame: the last o
 
 	RenderMailBoxProcessCommands();
 	CHECK_EQ(sprite_proxy.feet.x, 5.0f);
+}
+
+TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "removing a component: the rest keep their order and data; its slot waits before it is used again")
+{
+	actor_t *actor = Create(0.0f);
+	REQUIRE(actor != nullptr);
+	u32 values[3] = { 11, 22, 33 };
+	for(u32 idx = 0; idx < 3; ++idx)
+	{
+		REQUIRE(ActorAttachComponent(actor, &values[idx], sizeof(u32), ComponentType_None, 0));
+	}
+	void *second_data = actor->components[1].component;
+	void *third_data = actor->components[2].component;
+
+	ActorRemoveComponent(actor, 0);
+	REQUIRE_EQ(actor->components_num, 2u);
+	CHECK(actor->components[0].component == second_data); // the data did not move
+	CHECK(actor->components[1].component == third_data);
+	CHECK_EQ(*(u32*)actor->components[0].component, 22u);
+	CHECK_EQ(*(u32*)actor->components[1].component, 33u);
+
+	// A new one right away does not take the removed slot (the render thread may still read it)...
+	u32 value = 44;
+	REQUIRE(ActorAttachComponent(actor, &value, sizeof(u32), ComponentType_None, 0));
+	u8 *removed_slot = actor->component_slots; // slot 0 was the first component's
+	CHECK((u8*)actor->components[2].component != removed_slot);
+
+	// ... after ACTOR_REUSE_DELAY_FRAMES it is free again.
+	for(u32 frame = 0; frame < ACTOR_REUSE_DELAY_FRAMES; ++frame)
+	{
+		ActorManagerBeginFrame(&manager);
+	}
+	CHECK_EQ(actor->component_slot_state[0], (u8)ACTOR_COMPONENT_SLOT_FREE);
+	REQUIRE(ActorAttachComponent(actor, &value, sizeof(u32), ComponentType_None, 0));
+	CHECK((u8*)actor->components[3].component == removed_slot);
+}
+
+TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "adding and removing components over and over never runs out; a full actor says no")
+{
+	actor_t *actor = Create(0.0f);
+	REQUIRE(actor != nullptr);
+	u32 value = 7;
+	for(u32 round = 0; round < 1000; ++round)
+	{
+		REQUIRE(ActorAttachComponent(actor, &value, sizeof(u32), ComponentType_None, 0));
+		ActorRemoveComponent(actor, 0);
+		ActorManagerBeginFrame(&manager);
+	}
+	CHECK_EQ(actor->components_num, 0u);
+
+	for(u32 frame = 0; frame < ACTOR_REUSE_DELAY_FRAMES; ++frame)
+	{
+		ActorManagerBeginFrame(&manager);
+	}
+	for(u32 idx = 0; idx < MAX_COMPONENTS_PER_ACTOR; ++idx)
+	{
+		REQUIRE(ActorAttachComponent(actor, &value, sizeof(u32), ComponentType_None, 0));
+	}
+	CHECK_FALSE(ActorAttachComponent(actor, &value, sizeof(u32), ComponentType_None, 0));
+	CHECK_EQ(actor->components_num, (u32)MAX_COMPONENTS_PER_ACTOR);
+	u8 big[MAX_COMPONENT_SIZE + 1] = {};
+	ActorRemoveComponent(actor, 0);
+	CHECK_FALSE(ActorAttachComponent(actor, big, sizeof(big), ComponentType_None, 0)); // too big
 }
 
 TEST_CASE("every component type that is drawn somewhere follows its actor")

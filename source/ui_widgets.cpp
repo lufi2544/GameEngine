@@ -178,7 +178,7 @@ UIPanelBegin(ui_state_t *ui, char *title, ui_rect_t rect)
 	panel->fixed_position[UIAxis_X] = rect.x0;
 	panel->fixed_position[UIAxis_Y] = rect.y0;
 	panel->pref_size[UIAxis_X] = UIPixels(rect.x1 - rect.x0, 1.0f);
-	panel->pref_size[UIAxis_Y] = (rect.y1 > rect.y0) ? UIPixels(rect.y1 - rect.y0, 1.0f) : UIChildrenSum(1.0f);
+	panel->pref_size[UIAxis_Y] = UIChildrenSum(1.0f);
 	panel->child_layout_axis = UIAxis_Y;
 	panel->background_color = ui->theme.panel_background;
 	panel->border_color = ui->theme.border;
@@ -191,10 +191,16 @@ UIPanelBegin(ui_state_t *ui, char *title, ui_rect_t rect)
 	bar->background_color = ui->theme.title_background;
 	bar->text_color = ui->theme.text;
 
-	ui_box_t *contents = UIBuildBox(ui, 0, "");
+	// The contents scroll when the panel has a maximum height and they do not fit (keyed: the panel's key seeds it).
+	ui_box_t *contents = UIBuildBox(ui, UIBoxFlag_ScrollY | UIBoxFlag_Clip, "###ui_panel_contents");
 	contents->pref_size[UIAxis_X] = UIParentPct(1.0f, 0.0f);
 	contents->pref_size[UIAxis_Y] = UIChildrenSum(1.0f);
 	contents->child_layout_axis = UIAxis_Y;
+	if(rect.y1 > rect.y0)
+	{
+		f32 room = (rect.y1 - rect.y0) - UITextBoxHeight(ui); // minus the title bar
+		contents->max_height = (room > 1.0f) ? room : 1.0f;
+	}
 	UIPushParent(ui, contents);
 	UISpacer(ui, UI_PANEL_MARGIN);
 	return contents;

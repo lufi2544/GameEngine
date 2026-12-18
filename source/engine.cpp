@@ -91,6 +91,7 @@ EngineInit(engine_t *engine)
 	engine->screenshot.b_in_flight = 0;
 	engine->screenshot.b_auto_requested = false;
 	engine->selected_entity_id = ENTITY_ID_NONE;
+	engine->isolated_entity_id = ENTITY_ID_NONE;
 	engine->view = RenderView_Normal;
 	RenderViewFindByName(CommandLineGet("view"), &engine->view); // the command line only accepts valid names
 
@@ -496,6 +497,7 @@ EngineEndFrame(engine_t *engine)
 	write->b_debug_grid = engine->b_debug_grid;
 	write->view = engine->view;
 	write->selected_entity_id = engine->selected_entity_id;
+	write->isolated_entity_id = engine->isolated_entity_id;
 
 	RenderMailBoxReturnReserver(g_engine_reserver);
 	SyncWithRenderThread(engine->frame_pipeline);

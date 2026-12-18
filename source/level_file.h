@@ -76,6 +76,18 @@ LevelFileSave(arena_t *scratch_arena, char *path, level_desc_t *level);
 global_f b32
 LevelCapture(actor_manager_t *manager, camera_t *camera, level_desc_t *level);
 
+/** One actor -> its level data (what LevelCapture does for each): name, transform, the components that can live in a
+ * file, only their saved members. False if it has more than LEVEL_MAX_COMPONENTS_PER_ACTOR of them. */
+global_f b32
+LevelActorCapture(actor_t *actor, level_actor_desc_t *desc);
+
+/** Makes a live actor what desc says, touching only what differs (the editor's undo / redo): name; transform (with
+ * ActorSetTransform); components of the same type in the same place stay and get the saved values that changed
+ * (with their on_changed); from the first that differs on, the actor's go and desc's are attached. Engine thread,
+ * with the mailbox. */
+global_f void
+LevelActorApply(actor_t *actor, level_actor_desc_t *desc);
+
 /** Level data -> actors in the actor manager, and the level camera into camera. Returns false if the actor manager
  * runs out of actors (the actors created until then stay). */
 global_f b32

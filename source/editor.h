@@ -3,8 +3,9 @@
 /* Editor: only in the editor build (WITH_EDITOR 1, bin/editor.exe). It opens the --level file and
  *   - left click on something: selects its actor (orange outline); click on nothing: deselects. Tab / Shift+Tab: next /
  *     previous actor. Nothing is selected until then;
- *   - the gizmo of the selected actor: 3 arrows (X red, Y green, Z blue). Dragging one moves the actor along that axis
- *     only; with Ctrl held the position snaps to EDITOR_SNAP;
+ *   - the gizmo of the selected actor, in 3 modes (Space goes to the next): Move (arrows: along one axis), Rotate
+ *     (rings: around one axis) and Scale (arrows with a cube: along one axis; the cube in the middle: all three).
+ *     X red, Y green, Z blue. With Ctrl held it snaps (EDITOR_SNAP, EDITOR_ROTATION_SNAP, EDITOR_SCALE_SNAP);
  *   - Ctrl+S: the engine saves the level to its file (EngineSaveLevel: refused if it did not load cleanly). Moving
  *     something marks unsaved changes: Esc then asks twice before quitting;
  *   - The Inspector panel edits the selected actor's reflected transform, shows component properties read-only, and
@@ -46,14 +47,35 @@ enum enum_gizmo_axis
 	GizmoAxis_X,
 	GizmoAxis_Y,
 	GizmoAxis_Z,
+	GizmoAxis_All, // the scale gizmo's cube in the middle: the three at once
 
 	GizmoAxis_Num
 };
 
-// Pick ids of the gizmo arrows in the ID buffer: far above any entity id (actor id + 1).
-#define EDITOR_PICK_ID_GIZMO_X 0xFFFFFF01u
-#define EDITOR_PICK_ID_GIZMO_Y 0xFFFFFF02u
-#define EDITOR_PICK_ID_GIZMO_Z 0xFFFFFF03u
+enum enum_gizmo_mode
+{
+	GizmoMode_Move,
+	GizmoMode_Rotate,
+	GizmoMode_Scale,
+
+	GizmoMode_Num
+};
+
+struct gizmo_mode_desc_t
+{
+	u32 mode;          // enum_gizmo_mode
+	char *name;        // shown in the Inspector
+	u32 pick_id_base;  // the pick id of a handle = base + its enum_gizmo_axis
+	u32 last_axis;     // the handles it has: GizmoAxis_X .. last_axis
+};
+
+// Pick ids of the gizmo handles in the ID buffer: far above any entity id (actor id + 1). One range per mode.
+#define EDITOR_PICK_ID_GIZMO_MOVE_BASE   0xFFFFFF00u
+#define EDITOR_PICK_ID_GIZMO_ROTATE_BASE 0xFFFFFF10u
+#define EDITOR_PICK_ID_GIZMO_SCALE_BASE  0xFFFFFF20u
+#define EDITOR_PICK_ID_GIZMO_X           (EDITOR_PICK_ID_GIZMO_MOVE_BASE + GizmoAxis_X) // the move arrows
+#define EDITOR_PICK_ID_GIZMO_Y           (EDITOR_PICK_ID_GIZMO_MOVE_BASE + GizmoAxis_Y)
+#define EDITOR_PICK_ID_GIZMO_Z           (EDITOR_PICK_ID_GIZMO_MOVE_BASE + GizmoAxis_Z)
 
 struct gizmo_axis_desc_t
 {
@@ -67,11 +89,18 @@ struct gizmo_axis_desc_t
 #define EDITOR_GIZMO_LENGTH           0.12f // fraction of the screen height: the gizmo looks the same at every zoom
 #define EDITOR_GIZMO_THICKNESS_PIXELS 4.0f
 #define EDITOR_SNAP                   0.5f  // world units, with Ctrl while dragging
-#define EDITOR_ROTATION_SNAP          15.0f // degrees, with Ctrl while dragging a rotation in the inspector
+#define EDITOR_ROTATION_SNAP          15.0f // degrees, with Ctrl while dragging a rotation (inspector and gizmo)
+#define EDITOR_SCALE_SNAP             0.1f  // with Ctrl while scaling with the gizmo
+#define EDITOR_UNDO_MAX               64    // commands kept for undo (a ring: the oldest group goes)
+#define EDITOR_GIZMO_RING_RADIUS      0.8f  // of the gizmo length
+#define EDITOR_GIZMO_RING_SEGMENTS    48
+#define EDITOR_GIZMO_CUBE_PIXELS      10.0f // side of the scale handles' cubes (the middle one twice as big)
+#define EDITOR_GIZMO_SCALE_PER_PIXEL  0.01f // the middle cube: mouse up 100 pixels = twice as big
 #define EDITOR_DEGREES_PER_PIXEL      0.5f  // dragging a rotation in the inspector
 #define EDITOR_DEGREES_PER_RADIAN     57.29577951f
 #define EDITOR_SCALE_MIN              0.01f // 0 cannot be inverted, negative turns the faces inside out (culling)
 #define EDITOR_UI_PANEL_WIDTH         320.0f
+#define EDITOR_UI_LIST_MAX_SHARE 0.4f // the Actors panel: at most this much of the window's height (then it scrolls)
 #define EDITOR_UI_LIST_WIDTH          240.0f // the Actors panel, on the left
 #define EDITOR_UI_MARGIN              8.0f
 #define EDITOR_UI_VALUE_PER_PIXEL     0.01f
@@ -92,11 +121,15 @@ struct editor_frame_t
 	f32 dt;
 	b32 b_ui_wants_mouse;  // the UI owns the pointer; no world picking or mouse camera control
 	b32 b_play_stop_clicked; // the Inspector's Play / Stop button, this frame (EditorUpdate toggles, as with P)
+	b32 b_isolate_clicked;   // the Inspector's Isolate / Back button, this frame (as with I)
 	b32 b_ui_wants_keyboard; // something of the UI is being typed into: no editor keys (P, Tab, Ctrl+S, camera)
 	string_table_t *strings; // where typed strings (component properties) are interned; 0 = not editable
 	actor_t *list_clicked;   // the Actors panel: this row was clicked (select it)
 	b32 b_duplicate_clicked; // the Actors panel's Duplicate / Delete buttons (EditorUpdate applies them, as the keys)
 	b32 b_delete_clicked;
+	b32 b_new_clicked;           // the Actors panel's New: an empty actor
+	u32 remove_component_plus_one; // the Inspector's x of the selected actor's component (index + 1), 0 = none
+	u32 add_component_type;      // the Inspector's Add component (enum_game_components), ComponentType_None = none
 	asset_registry_t *assets; // the project's assets (the Assets panel); 0 = no panel
 	string_t *asset_clicked;  // the Assets panel: this asset's row was clicked (select it)
 
@@ -108,6 +141,7 @@ struct editor_frame_t
 	s32 pick_x;
 	s32 pick_y;
 	u32 selected_entity_id; // to outline, ENTITY_ID_NONE if nothing
+	u32 isolated_entity_id; // the isolated view: only this one drawn, ENTITY_ID_NONE = all
 };
 
 /* The editor's fonts, like RAD Debugger: a proportional one for the UI and a monospaced one for numbers. Both free
@@ -128,9 +162,72 @@ struct editor_ui_resources_t
 	font_t fonts[EditorFont_Num];
 };
 
+/* Undo / redo: a record of commands. Each command has a type, and each type its own payload and its undo / redo
+ * (k_editor_command_types). The commands of one group (EditorHistoryGroupBegin / End) are undone and redone together:
+ * one action that touches several things is several simple commands in a group. */
+enum enum_editor_command
+{
+	EditorCommand_ActorModify,  // an actor changed (gizmo, Inspector, name, assets, components): before and after
+	EditorCommand_ActorCreate,  // New, Duplicate
+	EditorCommand_ActorDestroy, // Delete
+
+	EditorCommand_Num
+};
+
+struct editor_t;
+typedef void (*editor_command_fn_t)(editor_t *editor, void *payload);
+
+struct editor_command_desc_t
+{
+	u32 type;
+	char *name;                 // for the log
+	u32 payload_size;
+	editor_command_fn_t undo;
+	editor_command_fn_t redo;
+};
+
+/** The actor is known by its place in the creation order: its id changes when undo makes it again, its place does
+ * not (commands are undone strictly last first). */
+struct editor_command_actor_modify_t
+{
+	u32 live_index;
+	level_actor_desc_t before;
+	level_actor_desc_t after;
+};
+
+struct editor_command_actor_t   // ActorCreate (actor = what was made) and ActorDestroy (actor = what was deleted)
+{
+	u32 live_index;
+	level_actor_desc_t actor;
+};
+
+#define EDITOR_COMMAND_PAYLOAD_MAX sizeof(editor_command_actor_modify_t) // the biggest payload
+
+struct editor_command_t
+{
+	u32 type;                   // enum_editor_command
+	u32 group;
+	u8 payload[EDITOR_COMMAND_PAYLOAD_MAX];
+};
+
 struct editor_t
 {
-	b32 b_dirty;               // something moved since the last save
+	b32 b_dirty;               // changes since the last save (the history is not where it was saved, or an edit is
+	                           // in progress)
+	b32 b_changed;             // the selected actor was edited and the command is not recorded yet (it is when
+	                           // nothing is in progress: no gizmo drag, no value being dragged)
+	actor_manager_t *actors;   // the frame's, for the commands
+
+	// History (EditorHistory*): history_position commands are applied, the ones after it can be redone.
+	editor_command_t *history; // EDITOR_UNDO_MAX, a ring from history_first
+	u32 history_first;
+	u32 history_count;
+	u32 history_position;
+	s32 history_saved;         // history_position when saved, -1 = that state is not in the history any more
+	u32 history_next_group;
+	u32 history_group;         // the open group, while history_group_depth > 0
+	u32 history_group_depth;
+	level_actor_desc_t selected_before; // the selected actor as it was after its last command (the next one's before)
 	ui_state_t ui;
 	b32 b_ui_ready;
 
@@ -139,6 +236,8 @@ struct editor_t
 	level_desc_t *snapshot;    // the level when Play was pressed (LevelCapture), restored by Stop
 
 	actor_t *selected;         // 0 = nothing
+	actor_t *isolated;         // the isolated view (I): only this actor, on the grid; 0 = the whole level
+	camera_t isolate_camera;   // the camera before isolating, back when leaving
 	string_t *selected_asset;  // the Assets panel's selection (its path: kept across a Refresh), 0 = nothing
 	b32 asset_category_open[AssetType_Num]; // the Assets panel's categories that show their assets
 	u32 hot_axis;              // gizmo arrow under the mouse (latest pick answer), enum_gizmo_axis
@@ -146,8 +245,12 @@ struct editor_t
 
 	// Dragging a gizmo arrow.
 	u32 drag_axis;             // GizmoAxis_None when not dragging
-	vec3_t drag_start_position;
-	f32 drag_start_parameter;  // where the mouse ray met the axis when the drag started
+	u32 gizmo_mode;            // enum_gizmo_mode (Space: the next one)
+	transform_t drag_start_transform; // the actor's transform when the drag started
+	f32 drag_start_parameter;  // move / scale: where the mouse ray met the axis when the drag started
+	vec3_t drag_last_vector;   // rotate: centre -> where the mouse ray met the ring's plane, last frame
+	f32 drag_angle;            // rotate: radians turned since the drag started
+	s32 drag_start_mouse_y;    // scale with the middle cube: the mouse when the drag started
 };
 
 /** A fresh editor: nothing selected, nothing being dragged, not playing, no changes. snapshot: memory for the Play

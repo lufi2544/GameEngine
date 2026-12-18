@@ -30,6 +30,9 @@ struct tests_editor_ui_t
 	}
 };
 
+static void
+TestsEditorPixelOf(camera_t *camera, vec3_t point, s32 *x, s32 *y); // further down, with the gizmo tests
+
 struct tests_editor_fixture_t
 {
 	arena_t actors_sandbox_before; // ActorManagerInit takes memory from the actors sandbox: given back at the end
@@ -63,7 +66,8 @@ struct tests_editor_fixture_t
 
 		CameraIsometricInit(&camera, { 0.0f, 0.0f, 0.0f });
 		static level_desc_t snapshot; // big: not on the stack
-		EditorStateInit(&editor, &snapshot);
+		static editor_command_t history[EDITOR_UNDO_MAX];
+		EditorStateInit(&editor, &snapshot, history);
 		frame_number = 0;
 		b_answer = false;
 		answer_id = 0;
@@ -88,7 +92,7 @@ struct tests_editor_fixture_t
 	{
 		transform_t transform = TransformIdentity();
 		transform.position = { x, y, z };
-		actor_t *actor = ActorManagerCreateActor(&actors, &transform, 1);
+		actor_t *actor = ActorManagerCreateActor(&actors, &transform);
 		REQUIRE(actor != nullptr);
 		return actor;
 	}
@@ -183,6 +187,51 @@ struct tests_editor_fixture_t
 		Update();
 	}
 
+	// Ctrl+key (Ctrl+Shift+key with b_shift): undo, redo...
+	void PressCtrlKey(u8 key, bool b_shift = false)
+	{
+		BeginFrame();
+		SetKeyState(InputKey_Ctrl, true);
+		SetKeyState(InputKey_Shift, b_shift);
+		SetKeyState(key, true);
+		Update();
+		BeginFrame();
+		SetKeyState(key, false);
+		SetKeyState(InputKey_Shift, false);
+		SetKeyState(InputKey_Ctrl, false);
+		Update();
+	}
+
+	// The selected actor dragged along the gizmo's X arrow, from the point `from` of the axis to `to`, and let go.
+	void DragSelectedX(f32 from, f32 to)
+	{
+		vec3_t origin = editor.selected->transform.position;
+		s32 x = 0;
+		s32 y = 0;
+		TestsEditorPixelOf(&camera, { origin.x + from, origin.y, origin.z }, &x, &y);
+		Answer(EDITOR_PICK_ID_GIZMO_X, frame_number);
+		BeginFrame();
+		SetMousePosition(x, y);
+		Update();
+		REQUIRE_EQ(editor.hot_axis, (u32)GizmoAxis_X);
+		BeginFrame();
+		SetMouseButtonState(MouseButton_Left, true);
+		Update();
+		REQUIRE_EQ(editor.drag_axis, (u32)GizmoAxis_X);
+		for(int step = 1; step <= 3; ++step)
+		{
+			f32 at = from + (to - from) * (f32)step / 3.0f;
+			TestsEditorPixelOf(&camera, { origin.x + at, origin.y, origin.z }, &x, &y);
+			BeginFrame();
+			SetMousePosition(x, y);
+			Update();
+		}
+		BeginFrame();
+		SetMouseButtonState(MouseButton_Left, false);
+		Update();
+		Answer(ENTITY_ID_NONE, frame_number);
+	}
+
 	// Click on a field (no drag: typing), type `text` and press Enter.
 	void TypeInto(ui_box_t *field, const char *text)
 	{
@@ -246,11 +295,17 @@ TestsEditorFindUIKey(ui_state_t *ui, u64 key)
 static string_table_t* TestsLevelStrings(); // test_level_file.cpp: the strings every test shares
 
 // The Inspector's drag field of a transform member of this actor (Inspector / actor_<id> / vector / field).
+// The key the boxes of an editor panel hang from: its contents box (it scrolls, so it is keyed).
+static u64
+TestsEditorPanelKey(char *title)
+{
+	return UIKeyFromString(UIKeyFromString(UIKeyFromString(0, "###ui_root"), title), "###ui_panel_contents");
+}
+
 static ui_box_t*
 TestsEditorTransformField(ui_state_t *ui, actor_t *actor, char *vector, char *field)
 {
-	u64 root_key = UIKeyFromString(0, "###ui_root");
-	u64 inspector_key = UIKeyFromString(root_key, "Inspector");
+	u64 inspector_key = TestsEditorPanelKey("Inspector");
 	std::string actor_key_text = "###actor_" + std::to_string(actor->id);
 	u64 actor_key = UIKeyFromString(inspector_key, (char*)actor_key_text.c_str());
 	u64 vector_key = UIKeyFromString(actor_key, vector);
@@ -281,7 +336,7 @@ TestsEditorCountTreeText(ui_box_t *box, char *text, u32 *count, u32 *keyed)
 static ui_box_t*
 TestsEditorListRow(ui_state_t *ui, actor_t *actor)
 {
-	u64 panel_key = UIKeyFromString(UIKeyFromString(0, "###ui_root"), "Actors");
+	u64 panel_key = TestsEditorPanelKey("Actors");
 	std::string row_key = "###list_actor_" + std::to_string(actor->id);
 	return TestsEditorFindUIKey(ui, UIKeyFromString(panel_key, (char*)row_key.c_str()));
 }
@@ -544,6 +599,204 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "dragging the vertical arrow, with Ctr
 	CHECK_EQ(first->transform.position.z, 0.0f);
 }
 
+// The pick ids the gizmo draws this frame.
+static std::vector<u32>
+TestsEditorGizmoIds(debug_draw_list_t *list)
+{
+	std::vector<u32> ids;
+	for(u32 idx = 0;
+		idx < list->vertex_count;
+		++idx)
+	{
+		u32 id = list->vertices[idx].pick_id;
+		if(std::find(ids.begin(), ids.end(), id) == ids.end())
+		{
+			ids.push_back(id);
+		}
+	}
+	std::sort(ids.begin(), ids.end());
+	return ids;
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "Space goes round the gizmo modes, each with its own handles and pick ids")
+{
+	SelectFirst();
+	CHECK_EQ(editor.gizmo_mode, (u32)GizmoMode_Move);
+	CHECK(TestsEditorGizmoIds(frame.debug_draw) == std::vector<u32>{ EDITOR_PICK_ID_GIZMO_X, EDITOR_PICK_ID_GIZMO_Y,
+	                                                                EDITOR_PICK_ID_GIZMO_Z });
+
+	// A lit move arrow goes off with the mode change: the ids of the other modes are not that arrow.
+	Answer(EDITOR_PICK_ID_GIZMO_X, frame_number);
+	Step();
+	REQUIRE_EQ(editor.hot_axis, (u32)GizmoAxis_X);
+	PressKey(InputKey_Space);
+	CHECK_EQ(editor.gizmo_mode, (u32)GizmoMode_Rotate);
+	CHECK_EQ(editor.hot_axis, (u32)GizmoAxis_None); // the old answer (a move arrow) is not a ring
+	CHECK(TestsEditorGizmoIds(frame.debug_draw) == std::vector<u32>{ EDITOR_PICK_ID_GIZMO_ROTATE_BASE + 1,
+	                                                                EDITOR_PICK_ID_GIZMO_ROTATE_BASE + 2,
+	                                                                EDITOR_PICK_ID_GIZMO_ROTATE_BASE + 3 });
+	PressKey(InputKey_Space);
+	CHECK_EQ(editor.gizmo_mode, (u32)GizmoMode_Scale);
+	CHECK(TestsEditorGizmoIds(frame.debug_draw) == std::vector<u32>{ EDITOR_PICK_ID_GIZMO_SCALE_BASE + 1,
+	                                                                EDITOR_PICK_ID_GIZMO_SCALE_BASE + 2,
+	                                                                EDITOR_PICK_ID_GIZMO_SCALE_BASE + 3,
+	                                                                EDITOR_PICK_ID_GIZMO_SCALE_BASE + 4 });
+	PressKey(InputKey_Space);
+	CHECK_EQ(editor.gizmo_mode, (u32)GizmoMode_Move);
+
+	// A click whose answer is a handle of any mode is not an actor: the selection stays.
+	Answer(ActorEntityId(second), frame_number);
+	Step();
+	Click(400, 400);
+	Answer(EDITOR_PICK_ID_GIZMO_SCALE_BASE + GizmoAxis_All, frame_number - 1);
+	Step();
+	CHECK(editor.selected == first);
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "rotate: dragging along the Y ring turns the actor so the point under the mouse follows it")
+{
+	SelectFirst();
+	PressKey(InputKey_Space);
+	REQUIRE_EQ(editor.gizmo_mode, (u32)GizmoMode_Rotate);
+	f32 radius = camera.view_height * EDITOR_GIZMO_LENGTH * EDITOR_GIZMO_RING_RADIUS;
+
+	// On the ring at +X (the ring of Y lies on the floor plane through the actor).
+	s32 x = 0;
+	s32 y = 0;
+	TestsEditorPixelOf(&camera, { radius, 0.0f, 0.0f }, &x, &y);
+	Answer(EDITOR_PICK_ID_GIZMO_ROTATE_BASE + GizmoAxis_Y, frame_number);
+	BeginFrame();
+	SetMousePosition(x, y);
+	Update();
+	REQUIRE_EQ(editor.hot_axis, (u32)GizmoAxis_Y);
+	BeginFrame();
+	SetMouseButtonState(MouseButton_Left, true);
+	Update();
+	REQUIRE_EQ(editor.drag_axis, (u32)GizmoAxis_Y);
+
+	// A quarter turn on the ring, in two steps: from +X to -Z. With these matrices +90 degrees around Y takes +X to -Z,
+	// so the point that was under the mouse is under it again.
+	f32 diagonal = radius * 0.70710678f;
+	TestsEditorPixelOf(&camera, { diagonal, 0.0f, -diagonal }, &x, &y);
+	BeginFrame();
+	SetMousePosition(x, y);
+	Update();
+	TestsEditorPixelOf(&camera, { 0.0f, 0.0f, -radius }, &x, &y);
+	BeginFrame();
+	SetMousePosition(x, y);
+	Update();
+	CHECK(first->transform.rotation.y == doctest::Approx(1.5707964f).epsilon(0.02f));
+	CHECK_EQ(first->transform.rotation.x, 0.0f);
+	CHECK_EQ(first->transform.rotation.z, 0.0f);
+	CHECK(editor.b_dirty);
+
+	mat4_t rotation = {};
+	Mat4Identity(&rotation);
+	Mat4RotationY(&rotation, first->transform.rotation.y);
+	// Column major: the image of +X is the first column.
+	CHECK(rotation.d[0] == doctest::Approx(0.0f).epsilon(0.02f));
+	CHECK(rotation.d[2] == doctest::Approx(-1.0f).epsilon(0.02f));
+
+	// Ctrl: on the 15 degree grid. Back a little (to ~-50 degrees from the start) -> 45.
+	f32 c = cosf(50.0f / EDITOR_DEGREES_PER_RADIAN);
+	f32 s = sinf(50.0f / EDITOR_DEGREES_PER_RADIAN);
+	TestsEditorPixelOf(&camera, { radius * c, 0.0f, -radius * s }, &x, &y);
+	BeginFrame();
+	SetKeyState(InputKey_Ctrl, true);
+	SetMousePosition(x, y);
+	Update();
+	CHECK(first->transform.rotation.y * EDITOR_DEGREES_PER_RADIAN == doctest::Approx(45.0f));
+
+	BeginFrame();
+	SetMouseButtonState(MouseButton_Left, false);
+	SetKeyState(InputKey_Ctrl, false);
+	Update();
+	CHECK_EQ(editor.drag_axis, (u32)GizmoAxis_None);
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "scale: an axis handle scales that axis by how far the mouse goes; never below the minimum")
+{
+	SelectFirst();
+	PressKey(InputKey_Space);
+	PressKey(InputKey_Space);
+	REQUIRE_EQ(editor.gizmo_mode, (u32)GizmoMode_Scale);
+	f32 length = camera.view_height * EDITOR_GIZMO_LENGTH;
+
+	s32 x = 0;
+	s32 y = 0;
+	TestsEditorPixelOf(&camera, { length, 0.0f, 0.0f }, &x, &y);
+	Answer(EDITOR_PICK_ID_GIZMO_SCALE_BASE + GizmoAxis_X, frame_number);
+	BeginFrame();
+	SetMousePosition(x, y);
+	Update();
+	BeginFrame();
+	SetMouseButtonState(MouseButton_Left, true);
+	Update();
+	REQUIRE_EQ(editor.drag_axis, (u32)GizmoAxis_X);
+
+	TestsEditorPixelOf(&camera, { length * 2.0f, 0.0f, 0.0f }, &x, &y);
+	BeginFrame();
+	SetMousePosition(x, y);
+	Update();
+	CHECK(first->transform.scale.x == doctest::Approx(2.0f).epsilon(0.02f));
+	CHECK_EQ(first->transform.scale.y, 1.0f);
+	CHECK_EQ(first->transform.scale.z, 1.0f);
+	CHECK_EQ(first->transform.position.x, 0.0f); // scaling does not move it
+
+	// Ctrl: on the 0.1 grid.
+	TestsEditorPixelOf(&camera, { length * 1.53f, 0.0f, 0.0f }, &x, &y);
+	BeginFrame();
+	SetKeyState(InputKey_Ctrl, true);
+	SetMousePosition(x, y);
+	Update();
+	CHECK(first->transform.scale.x == doctest::Approx(1.5f));
+	SetKeyState(InputKey_Ctrl, false);
+
+	// Past the centre: the minimum, never 0 or negative.
+	TestsEditorPixelOf(&camera, { -length, 0.0f, 0.0f }, &x, &y);
+	BeginFrame();
+	SetMousePosition(x, y);
+	Update();
+	CHECK_EQ(first->transform.scale.x, EDITOR_SCALE_MIN);
+
+	BeginFrame();
+	SetMouseButtonState(MouseButton_Left, false);
+	Update();
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "scale: the middle cube scales the three axes, mouse up = bigger")
+{
+	SelectFirst();
+	PressKey(InputKey_Space);
+	PressKey(InputKey_Space);
+	Answer(EDITOR_PICK_ID_GIZMO_SCALE_BASE + GizmoAxis_All, frame_number);
+	BeginFrame();
+	SetMousePosition(640, 360);
+	Update();
+	REQUIRE_EQ(editor.hot_axis, (u32)GizmoAxis_All);
+	BeginFrame();
+	SetMouseButtonState(MouseButton_Left, true);
+	Update();
+	REQUIRE_EQ(editor.drag_axis, (u32)GizmoAxis_All);
+
+	BeginFrame();
+	SetMousePosition(700, 310); // 50 up (sideways does not count)
+	Update();
+	CHECK(first->transform.scale.x == doctest::Approx(1.5f));
+	CHECK(first->transform.scale.y == doctest::Approx(1.5f));
+	CHECK(first->transform.scale.z == doctest::Approx(1.5f));
+
+	BeginFrame();
+	SetMousePosition(700, 2000); // far down: the minimum
+	Update();
+	CHECK_EQ(first->transform.scale.y, EDITOR_SCALE_MIN);
+
+	BeginFrame();
+	SetMouseButtonState(MouseButton_Left, false);
+	Update();
+	CHECK_EQ(editor.drag_axis, (u32)GizmoAxis_None);
+}
+
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "a click on an arrow does not change the selection")
 {
 	SelectFirst();
@@ -663,6 +916,21 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "the inspector edits reflected transfo
 	static level_desc_t captured;
 	CHECK(LevelCapture(&actors, &camera, &captured));
 	CHECK(captured.actors[0].transform.position.x > 0.9f);
+	CHECK_EQ(editor.history_count, 0u); // still dragging: the command is not finished
+
+	// More drag, then let go: the whole drag is one command, undone at once.
+	BeginFrame();
+	SetMousePosition(field_x + 160, field_y);
+	Update();
+	BeginFrame();
+	SetMouseButtonState(MouseButton_Left, false);
+	Update();
+	CHECK_EQ(editor.history_count, 1u);
+	f32 dragged_x = first->transform.position.x;
+	PressCtrlKey(InputKey_Z);
+	CHECK_EQ(first->transform.position.x, 0.0f);
+	PressCtrlKey(InputKey_Y);
+	CHECK_EQ(first->transform.position.x, dragged_x);
 
 	// The wheel over the panel is the UI's: no zoom.
 	BeginFrame();
@@ -719,7 +987,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Tab while dragging an inspector value
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "components are shown without keys: two of the same type do not collide")
 {
 	transform_t transform = TransformIdentity();
-	actor_t *actor = ActorManagerCreateActor(&actors, &transform, 3);
+	actor_t *actor = ActorManagerCreateActor(&actors, &transform);
 	REQUIRE(actor != nullptr);
 	for(u32 idx = 0;
 		idx < 2;
@@ -813,7 +1081,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "a sprite's height is edited in the in
 	strings = TestsLevelStrings();
 
 	transform_t transform = TransformIdentity();
-	actor_t *actor = ActorManagerCreateActor(&actors, &transform, 2);
+	actor_t *actor = ActorManagerCreateActor(&actors, &transform);
 	REQUIRE(actor != nullptr);
 	sprite_component_t sprite = SpriteComponent();
 	sprite.texture_name = StringTableRequestString(strings, (char*)"../data/tests_old.png");
@@ -829,8 +1097,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "a sprite's height is edited in the in
 	REQUIRE(editor.selected == actor);
 	Step();
 
-	u64 root_key = UIKeyFromString(0, "###ui_root");
-	u64 inspector_key = UIKeyFromString(root_key, "Inspector");
+	u64 inspector_key = TestsEditorPanelKey("Inspector");
 	std::string actor_key_text = "###actor_" + std::to_string(actor->id);
 	u64 actor_key = UIKeyFromString(inspector_key, (char*)actor_key_text.c_str());
 	u64 component_key = UIKeyFromString(actor_key, "###component_0");
@@ -989,7 +1256,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "asset properties are dropdowns of the
 	                       { AssetType_Texture, "../data/sprites/tests_pick_b.png" } });
 
 	transform_t transform = TransformIdentity();
-	actor_t *actor = ActorManagerCreateActor(&actors, &transform, 2);
+	actor_t *actor = ActorManagerCreateActor(&actors, &transform);
 	REQUIRE(actor != nullptr);
 	sprite_component_t sprite = SpriteComponent();
 	sprite.texture_name = assets->assets[1].path;
@@ -1005,7 +1272,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "asset properties are dropdowns of the
 	REQUIRE(editor.selected == actor);
 	Step();
 
-	u64 inspector_key = UIKeyFromString(UIKeyFromString(0, "###ui_root"), "Inspector");
+	u64 inspector_key = TestsEditorPanelKey("Inspector");
 	std::string actor_key_text = "###actor_" + std::to_string(actor->id);
 	u64 actor_key = UIKeyFromString(inspector_key, (char*)actor_key_text.c_str());
 	u64 component_key = UIKeyFromString(actor_key, "###component_0");
@@ -1018,7 +1285,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "asset properties are dropdowns of the
 	// Open: only textures, by file name, keyed by path.
 	Click(field_x, field_y);
 	Step();
-	u64 popup_root_key = UIKeyFromString(0, "###ui_popup_root");
+	u64 popup_root_key = UIKeyFromString(UIKeyFromString(0, "###ui_popup_root"), "###ui_popup_box");
 	ui_box_t *b_item = TestsEditorFindUIKey(&editor.ui, UIKeyFromString(popup_root_key, "###../data/sprites/tests_pick_b.png"));
 	REQUIRE(b_item);
 	CHECK(std::string(b_item->text, b_item->text_length) == "tests_pick_b.png");
@@ -1067,7 +1334,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "asset properties are dropdowns of the
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "a mesh's file and texture are dropdowns too (Mesh is editable)")
 {
 	transform_t transform = TransformIdentity();
-	actor_t *actor = ActorManagerCreateActor(&actors, &transform, 2);
+	actor_t *actor = ActorManagerCreateActor(&actors, &transform);
 	REQUIRE(actor != nullptr);
 	mesh_component_t mesh = MeshComponent();
 	ActorAttachComponent(actor, &mesh, sizeof(mesh), ComponentType_Mesh, TestsEditorNoAttach);
@@ -1083,7 +1350,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "a mesh's file and texture are dropdow
 	REQUIRE(editor.selected == actor);
 	Step();
 
-	u64 inspector_key = UIKeyFromString(UIKeyFromString(0, "###ui_root"), "Inspector");
+	u64 inspector_key = TestsEditorPanelKey("Inspector");
 	std::string actor_key_text = "###actor_" + std::to_string(actor->id);
 	u64 actor_key = UIKeyFromString(inspector_key, (char*)actor_key_text.c_str());
 	u64 component_key = UIKeyFromString(actor_key, "###component_0");
@@ -1192,7 +1459,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Delete and Ctrl+D do nothing while ty
 	strings = TestsLevelStrings();
 	SelectFirst();
 	Step();
-	u64 inspector_key = UIKeyFromString(UIKeyFromString(0, "###ui_root"), "Inspector");
+	u64 inspector_key = TestsEditorPanelKey("Inspector");
 	std::string actor_key_text = "###actor_" + std::to_string(first->id);
 	u64 actor_key = UIKeyFromString(inspector_key, (char*)actor_key_text.c_str());
 	ui_box_t *name_field = TestsEditorFindUIKey(&editor.ui, UIKeyFromString(actor_key, "actor_name"));
@@ -1230,7 +1497,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "an actor's name is typed in the inspe
 	strings = TestsLevelStrings();
 	SelectFirst();
 	Step();
-	u64 inspector_key = UIKeyFromString(UIKeyFromString(0, "###ui_root"), "Inspector");
+	u64 inspector_key = TestsEditorPanelKey("Inspector");
 	std::string actor_key_text = "###actor_" + std::to_string(first->id);
 	u64 actor_key = UIKeyFromString(inspector_key, (char*)actor_key_text.c_str());
 	ui_box_t *name_field = TestsEditorFindUIKey(&editor.ui, UIKeyFromString(actor_key, "actor_name"));
@@ -1290,6 +1557,324 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "an actor's name is typed in the inspe
 	SetKeyState(InputKey_Enter, false);
 	Update();
 	CHECK(first->name == nullptr);
+}
+
+/////////////
+/// New actor, add and remove components
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "New makes an empty actor where the camera looks, selected; components are added and removed in the inspector")
+{
+	tests_mailbox_fixture_t mailbox_fixture; // own mailbox: removing the component sends its destroy
+	reserver_t *previous_reserver = g_engine_reserver;
+	reserver_t reserver = {};
+	reserver.id = -1;
+	g_engine_reserver = &reserver;
+	tests_editor_ui_t ui(&editor);
+	editor_ui = &ui;
+	strings = TestsLevelStrings();
+	camera.target = { 2.0f, 0.0f, -1.0f };
+	Step();
+	ui_box_t *new_button = TestsEditorFindUIBox(&editor.ui, "New", true);
+	REQUIRE(new_button);
+	Click((s32)new_button->rect.x0 + 5, (s32)new_button->rect.y0 + 5);
+	REQUIRE_EQ(ActorManagerLiveCount(&actors), 4u);
+	actor_t *actor = ActorManagerLiveActor(&actors, 3);
+	CHECK(editor.selected == actor);
+	CHECK_EQ(actor->components_num, 0u);
+	CHECK_VEC3(actor->transform.position, 2.0f, 0.0f, -1.0f);
+	CHECK(editor.b_dirty);
+	Step();
+	REQUIRE(TestsEditorFindUIBox(&editor.ui, "No components", false));
+
+	// Add component -> Sprite: a sprite with its defaults, no texture yet (not drawn: nothing sent to the renderer).
+	u64 inspector_key = TestsEditorPanelKey("Inspector");
+	std::string actor_key_text = "###actor_" + std::to_string(actor->id);
+	u64 actor_key = UIKeyFromString(inspector_key, (char*)actor_key_text.c_str());
+	ui_box_t *add = TestsEditorFindUIKey(&editor.ui, UIKeyFromString(actor_key, "add_component"));
+	REQUIRE(add);
+	Click((s32)add->rect.x0 + 10, (s32)add->rect.y0 + 5);
+	Step();
+	ui_box_t *sprite_item = TestsEditorFindUIKey(&editor.ui, UIKeyFromString(UIKeyFromString(UIKeyFromString(0, "###ui_popup_root"), "###ui_popup_box"), "Sprite"));
+	REQUIRE(sprite_item);
+	REQUIRE(TestsEditorFindUIKey(&editor.ui, UIKeyFromString(UIKeyFromString(UIKeyFromString(0, "###ui_popup_root"), "###ui_popup_box"), "Mesh")));
+	Click((s32)sprite_item->rect.x0 + 5, (s32)sprite_item->rect.y0 + 3);
+	REQUIRE_EQ(actor->components_num, 1u);
+	CHECK_EQ(actor->components[0].type, (u8)ComponentType_Sprite);
+	sprite_component_t *sprite = (sprite_component_t*)actor->components[0].component;
+	CHECK(sprite->texture_name == nullptr);
+	CHECK_EQ(sprite->height, SPRITE_DEFAULT_HEIGHT);
+	Step();
+	u64 component_key = UIKeyFromString(actor_key, "###component_0");
+	ui_box_t *texture = TestsEditorFindUIKey(&editor.ui, UIKeyFromString(component_key, "texture_name"));
+	REQUIRE(texture);
+	CHECK(std::string(texture->text, texture->text_length) == "(none)");
+
+	// It is saved as it is.
+	static level_desc_t captured;
+	REQUIRE(LevelCapture(&actors, &camera, &captured));
+	REQUIRE_EQ(captured.actors[3].component_count, 1u);
+
+	// x removes it.
+	ui_box_t *remove = TestsEditorFindUIKey(&editor.ui, UIKeyFromString(component_key, "remove"));
+	REQUIRE(remove);
+	REQUIRE(RenderMailBoxAsignReserver(&reserver));
+	Click((s32)remove->rect.x0 + 3, (s32)remove->rect.y0 + 3);
+	u32 commands = g_render_mailbox->command_current[reserver.id];
+	RenderMailBoxReturnReserver(&reserver);
+	CHECK_EQ(actor->components_num, 0u);
+	CHECK_EQ(commands, 1u); // the sprite's destroy
+	g_engine_reserver = previous_reserver;
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "Add component stops at what a level file holds")
+{
+	SelectFirst();
+	for(u32 idx = 0; idx < LEVEL_MAX_COMPONENTS_PER_ACTOR; ++idx)
+	{
+		sprite_component_t sprite = SpriteComponent();
+		REQUIRE(ActorAttachComponent(first, &sprite, sizeof(sprite), ComponentType_Sprite, TestsEditorNoAttach));
+	}
+	tests_editor_ui_t ui(&editor);
+	editor_ui = &ui;
+	Step();
+	u64 inspector_key = TestsEditorPanelKey("Inspector");
+	std::string actor_key_text = "###actor_" + std::to_string(first->id);
+	u64 actor_key = UIKeyFromString(inspector_key, (char*)actor_key_text.c_str());
+	CHECK(TestsEditorFindUIKey(&editor.ui, UIKeyFromString(actor_key, "add_component")) == nullptr);
+	static level_desc_t captured;
+	CHECK(LevelCapture(&actors, &camera, &captured));
+}
+
+/////////////
+/// Undo / redo (the record of commands)
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "undo / redo: a whole gizmo drag is one command; undo goes back to how it was saved")
+{
+	SelectFirst();
+	CHECK_FALSE(editor.b_dirty);
+	DragSelectedX(0.5f, 2.0f);
+	f32 moved_x = first->transform.position.x;
+	REQUIRE(moved_x > 1.0f);
+	CHECK_EQ(editor.history_count, 1u); // one command for every frame of the drag
+	CHECK(editor.b_dirty);
+
+	PressCtrlKey(InputKey_Z);
+	CHECK_EQ(first->transform.position.x, 0.0f);
+	CHECK_EQ(editor.history_position, 0u);
+	CHECK_FALSE(editor.b_dirty); // as it is in the file again
+
+	PressCtrlKey(InputKey_Y);
+	CHECK_EQ(first->transform.position.x, moved_x);
+	CHECK(editor.b_dirty);
+	PressCtrlKey(InputKey_Z);
+	PressCtrlKey(InputKey_Z, true); // Ctrl+Shift+Z redoes too
+	CHECK_EQ(first->transform.position.x, moved_x);
+
+	// Nothing more to redo / undo: nothing happens.
+	PressCtrlKey(InputKey_Y);
+	CHECK_EQ(editor.history_position, 1u);
+	PressCtrlKey(InputKey_Z);
+	PressCtrlKey(InputKey_Z);
+	CHECK_EQ(editor.history_position, 0u);
+	CHECK_EQ(first->transform.position.x, 0.0f);
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "undo / redo: a new command drops what could be redone; saving moves where 'not dirty' is")
+{
+	SelectFirst();
+	DragSelectedX(0.5f, 2.0f);
+	DragSelectedX(0.5f, 1.5f);
+	REQUIRE_EQ(editor.history_count, 2u);
+	editor.history_saved = (s32)editor.history_position; // what EditorRunFrame does after a save
+	PressCtrlKey(InputKey_Z);
+	CHECK(editor.b_dirty);
+	PressCtrlKey(InputKey_Y);
+	CHECK_FALSE(editor.b_dirty);
+
+	PressCtrlKey(InputKey_Z);
+	PressCtrlKey(InputKey_Z);
+	DragSelectedX(0.5f, 3.0f); // a new edit after two undos: the two old ones cannot be redone
+	CHECK_EQ(editor.history_count, 1u);
+	CHECK_EQ(editor.history_saved, -1); // the saved state is not in the record any more
+	PressCtrlKey(InputKey_Y);
+	CHECK_EQ(editor.history_position, 1u);
+	CHECK(editor.b_dirty);
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "undo / redo: a deleted actor comes back in its place in the creation order")
+{
+	PressKey(InputKey_Tab);
+	PressKey(InputKey_Tab);
+	REQUIRE(editor.selected == second);
+	PressKey(InputKey_Delete);
+	REQUIRE_EQ(ActorManagerLiveCount(&actors), 2u);
+
+	PressCtrlKey(InputKey_Z);
+	REQUIRE_EQ(ActorManagerLiveCount(&actors), 3u);
+	actor_t *back = ActorManagerLiveActor(&actors, 1);
+	CHECK(ActorManagerLiveActor(&actors, 0) == first);
+	CHECK(ActorManagerLiveActor(&actors, 2) == third);
+	CHECK_VEC3(back->transform.position, 3.0f, 0.0f, 1.0f);
+	CHECK_FALSE(editor.b_dirty);
+
+	PressCtrlKey(InputKey_Y);
+	REQUIRE_EQ(ActorManagerLiveCount(&actors), 2u);
+	CHECK(ActorManagerLiveActor(&actors, 1) == third);
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "undo / redo: duplicate and New are undone; the selection goes if its actor does")
+{
+	SelectFirst();
+	first->name = (string_t*)0; // no strings in this fixture
+	BeginFrame();
+	SetKeyState(InputKey_Ctrl, true);
+	SetKeyState(InputKey_D, true);
+	Update();
+	BeginFrame();
+	SetKeyState(InputKey_D, false);
+	SetKeyState(InputKey_Ctrl, false);
+	Update();
+	REQUIRE_EQ(ActorManagerLiveCount(&actors), 4u);
+	actor_t *copy = editor.selected;
+	DragSelectedX(0.5f, 2.0f); // the copy moves: a second command
+
+	PressCtrlKey(InputKey_Z);
+	CHECK(copy->transform.position.x == doctest::Approx(0.0f));
+	PressCtrlKey(InputKey_Z);
+	CHECK_EQ(ActorManagerLiveCount(&actors), 3u);
+	CHECK(editor.selected == nullptr);
+
+	PressCtrlKey(InputKey_Y);
+	PressCtrlKey(InputKey_Y);
+	REQUIRE_EQ(ActorManagerLiveCount(&actors), 4u);
+	CHECK(ActorManagerLiveActor(&actors, 3)->transform.position.x > 1.0f); // made again, and moved again
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "undo / redo: adding a component and editing it, then removing it, step by step")
+{
+	tests_mailbox_fixture_t mailbox_fixture; // removing a sprite sends its destroy
+	reserver_t *previous_reserver = g_engine_reserver;
+	reserver_t reserver = {};
+	reserver.id = -1;
+	g_engine_reserver = &reserver;
+	REQUIRE(RenderMailBoxAsignReserver(&reserver));
+
+	SelectFirst();
+	EditorAddComponent(&editor, ComponentType_Sprite);
+	Step();
+	REQUIRE_EQ(first->components_num, 1u);
+	sprite_component_t *sprite = (sprite_component_t*)first->components[0].component;
+	sprite->height = 3.0f; // as the Inspector does: the value, then "changed"
+	editor.b_changed = true;
+	Step();
+	REQUIRE_EQ(editor.history_count, 2u);
+
+	PressCtrlKey(InputKey_Z);
+	REQUIRE_EQ(first->components_num, 1u);
+	CHECK_EQ(((sprite_component_t*)first->components[0].component)->height, SPRITE_DEFAULT_HEIGHT);
+	PressCtrlKey(InputKey_Z);
+	CHECK_EQ(first->components_num, 0u);
+	PressCtrlKey(InputKey_Y);
+	PressCtrlKey(InputKey_Y);
+	REQUIRE_EQ(first->components_num, 1u);
+	CHECK_EQ(((sprite_component_t*)first->components[0].component)->height, 3.0f);
+
+	RenderMailBoxReturnReserver(&reserver);
+	g_engine_reserver = previous_reserver;
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "undo / redo: a group is undone and redone as one")
+{
+	PressKey(InputKey_Tab);
+	EditorHistoryGroupBegin(&editor);
+	EditorDeleteSelected(&editor, &frame);
+	EditorSelect(&editor, third);
+	EditorDeleteSelected(&editor, &frame);
+	EditorHistoryGroupEnd(&editor);
+	REQUIRE_EQ(ActorManagerLiveCount(&actors), 1u);
+	REQUIRE_EQ(editor.history_count, 2u);
+
+	PressCtrlKey(InputKey_Z);
+	REQUIRE_EQ(ActorManagerLiveCount(&actors), 3u);
+	CHECK_VEC3(ActorManagerLiveActor(&actors, 0)->transform.position, 0.0f, 0.0f, 0.0f);
+	CHECK_VEC3(ActorManagerLiveActor(&actors, 2)->transform.position, -2.0f, 1.0f, 4.0f);
+	CHECK_EQ(editor.history_position, 0u);
+	PressCtrlKey(InputKey_Y);
+	CHECK_EQ(ActorManagerLiveCount(&actors), 1u);
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "undo / redo: the record keeps the last EDITOR_UNDO_MAX commands")
+{
+	SelectFirst();
+	for(u32 idx = 1; idx <= EDITOR_UNDO_MAX + 6; ++idx)
+	{
+		transform_t transform = first->transform;
+		transform.position.x = (f32)idx;
+		ActorSetTransform(first, &transform);
+		editor.b_changed = true;
+		Step();
+	}
+	CHECK_EQ(editor.history_count, (u32)EDITOR_UNDO_MAX);
+	CHECK_EQ(editor.history_saved, -1);
+	for(u32 idx = 0; idx < EDITOR_UNDO_MAX + 3; ++idx)
+	{
+		PressCtrlKey(InputKey_Z);
+	}
+	CHECK_EQ(editor.history_position, 0u);
+	CHECK_EQ(first->transform.position.x, 6.0f); // the first 6 edits fell off the record
+	CHECK(editor.b_dirty);                      // and the file's state with them
+}
+
+/////////////
+/// Isolated view
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "I isolates the selected actor: only it is drawn, the camera on it; I again puts the camera back")
+{
+	camera.target = { 1.0f, 0.0f, 1.0f };
+	camera.view_height = 20.0f;
+	PressKey(InputKey_I); // nothing selected: nothing to isolate
+	CHECK(editor.isolated == nullptr);
+	CHECK_EQ(frame.isolated_entity_id, (u32)ENTITY_ID_NONE);
+
+	PressKey(InputKey_Tab);
+	PressKey(InputKey_Tab);
+	REQUIRE(editor.selected == second);
+	PressKey(InputKey_I);
+	CHECK(editor.isolated == second);
+	CHECK_EQ(frame.isolated_entity_id, ActorEntityId(second));
+	CHECK_VEC3(camera.target, 3.0f, 0.0f, 1.0f);
+
+	PressKey(InputKey_I);
+	CHECK(editor.isolated == nullptr);
+	CHECK_EQ(frame.isolated_entity_id, (u32)ENTITY_ID_NONE);
+	CHECK_VEC3(camera.target, 1.0f, 0.0f, 1.0f);
+	CHECK_EQ(camera.view_height, 20.0f);
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "the isolated view ends when another actor is selected, the actor goes, or Play")
+{
+	camera.target = { 1.0f, 0.0f, 1.0f };
+	SelectFirst();
+	PressKey(InputKey_I);
+	REQUIRE(editor.isolated == first);
+	PressKey(InputKey_Tab);
+	CHECK(editor.isolated == nullptr);
+	CHECK_VEC3(camera.target, 1.0f, 0.0f, 1.0f);
+
+	PressKey(InputKey_I);
+	REQUIRE(editor.isolated == second);
+	PressKey(InputKey_Delete);
+	CHECK(editor.isolated == nullptr);
+	CHECK_EQ(frame.isolated_entity_id, (u32)ENTITY_ID_NONE);
+	CHECK_VEC3(camera.target, 1.0f, 0.0f, 1.0f);
+
+	SelectFirst();
+	PressKey(InputKey_I);
+	REQUIRE(editor.isolated == first);
+	PressKey(InputKey_P);
+	CHECK(editor.isolated == nullptr);
+	CHECK_VEC3(camera.target, 1.0f, 0.0f, 1.0f);
+	PressKey(InputKey_P);
 }
 
 /////////////
@@ -1354,7 +1939,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "the < button of an asset property ass
 	                       { AssetType_Texture, "../data/tests_use.png" } });
 
 	transform_t transform = TransformIdentity();
-	actor_t *actor = ActorManagerCreateActor(&actors, &transform, 2);
+	actor_t *actor = ActorManagerCreateActor(&actors, &transform);
 	REQUIRE(actor != nullptr);
 	sprite_component_t sprite = SpriteComponent();
 	sprite.texture_name = StringTableRequestString(strings, (char*)"../data/tests_old.png");
@@ -1371,8 +1956,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "the < button of an asset property ass
 	REQUIRE(editor.selected == actor);
 	Step();
 
-	u64 root_key = UIKeyFromString(0, "###ui_root");
-	u64 inspector_key = UIKeyFromString(root_key, "Inspector");
+	u64 inspector_key = TestsEditorPanelKey("Inspector");
 	std::string actor_key_text = "###actor_" + std::to_string(actor->id);
 	u64 actor_key = UIKeyFromString(inspector_key, (char*)actor_key_text.c_str());
 	u64 component_key = UIKeyFromString(actor_key, "###component_0");

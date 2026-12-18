@@ -25,21 +25,13 @@ ActorManagerInit(actor_manager_t *manager)
 }
 
 global_f actor_t*
-ActorManagerCreateActor(actor_manager_t *manager, transform_t *transform, u32 components_max)
+ActorManagerCreateActor(actor_manager_t *manager, transform_t *transform)
 {
 	if(manager->current_free_actors == 0)
 	{
 		MAYORANA_LOG("ActorManagerCreateActor: no free actor (%u alive, %u waiting to be reused)", manager->live_count,
 		             manager->quarantine_count);
 		return 0;
-	}
-
-	if(components_max > MAX_COMPONENTS_PER_ACTOR)
-	{
-		MAYORANA_LOG("ActorManagerCreateActor: %u components asked, MAX_COMPONENTS_PER_ACTOR is %u", components_max,
-		             MAX_COMPONENTS_PER_ACTOR);
-		assert(false);
-		components_max = MAX_COMPONENTS_PER_ACTOR;
 	}
 
 	// free_actors is a stack of unused ids: take the one on top.
@@ -50,14 +42,11 @@ ActorManagerCreateActor(actor_manager_t *manager, transform_t *transform, u32 co
 	actor->b_alive = true;
 	actor->transform = *transform;
 	actor->components_num = 0;
-	actor->components_max = components_max;
 
-	// The id's own block: the same memory every time this id is created.
+	// The id's own block: the same memory every time this id is created. Every slot is free (*actor = {}): the id
+	// itself waited ACTOR_REUSE_DELAY_FRAMES after being destroyed.
 	actor->components = manager->components + actor_id * MAX_COMPONENTS_PER_ACTOR;
-	actor->components_memory.data = manager->components_memory + actor_id * MAX_COMPONENTS_PER_ACTOR * MAX_COMPONENT_SIZE;
-	actor->components_memory.used = 0;
-	actor->components_memory.size = MAX_COMPONENTS_PER_ACTOR * MAX_COMPONENT_SIZE;
-	actor->components_memory.temp_count = 0;
+	actor->component_slots = manager->components_memory + actor_id * MAX_COMPONENTS_PER_ACTOR * MAX_COMPONENT_SIZE;
 
 	manager->live_ids[manager->live_count++] = actor_id;
 	return actor;
@@ -116,7 +105,7 @@ ActorManagerDuplicateActor(actor_manager_t *manager, actor_t *source)
 		return 0;
 	}
 
-	actor_t *actor = ActorManagerCreateActor(manager, &source->transform, source->components_max);
+	actor_t *actor = ActorManagerCreateActor(manager, &source->transform);
 	if(!actor)
 	{
 		return 0;
@@ -144,6 +133,13 @@ ActorManagerDuplicateActor(actor_manager_t *manager, actor_t *source)
 global_f void
 ActorManagerBeginFrame(actor_manager_t *manager)
 {
+	for(u32 live = 0;
+		live < manager->live_count;
+		++live)
+	{
+		ActorComponentSlotsBeginFrame(&manager->actors[manager->live_ids[live]]);
+	}
+
 	u32 idx = 0;
 	while(idx < manager->quarantine_count)
 	{
@@ -168,6 +164,42 @@ global_f u32
 ActorManagerLiveCount(actor_manager_t *manager)
 {
 	return manager->live_count;
+}
+
+global_f u32
+ActorManagerLiveIndex(actor_manager_t *manager, actor_t *actor)
+{
+	for(u32 idx = 0;
+		idx < manager->live_count;
+		++idx)
+	{
+		if(actor && (manager->live_ids[idx] == actor->id) && actor->b_alive)
+		{
+			return idx;
+		}
+	}
+	return manager->live_count;
+}
+
+global_f void
+ActorManagerMoveLive(actor_manager_t *manager, actor_t *actor, u32 index)
+{
+	u32 from = ActorManagerLiveIndex(manager, actor);
+	if((from >= manager->live_count) || (index >= manager->live_count))
+	{
+		return;
+	}
+	while(from > index)
+	{
+		manager->live_ids[from] = manager->live_ids[from - 1];
+		--from;
+	}
+	while(from < index)
+	{
+		manager->live_ids[from] = manager->live_ids[from + 1];
+		++from;
+	}
+	manager->live_ids[index] = actor->id;
 }
 
 global_f actor_t*

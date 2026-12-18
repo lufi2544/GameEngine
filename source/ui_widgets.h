@@ -46,8 +46,8 @@ UISpacer(ui_state_t *ui, f32 pixels);
 global_f void
 UISeparator(ui_state_t *ui);
 
-/** A floating panel at rect (pixels; rect.y1 <= rect.y0: as tall as its contents) with a title bar, background,
- * border, its contents clipped to it. Becomes the parent (a column) until UIPanelEnd. The title is also its key. */
+/** A floating panel at rect (pixels) with a title bar, background, border, its contents clipped to it. As tall as its
+ * contents; with rect.y1 > rect.y0, at most that tall, and the contents scroll (wheel) when they do not fit. Becomes the parent (a column) until UIPanelEnd. The title is also its key. */
 global_f ui_box_t*
 UIPanelBegin(ui_state_t *ui, char *title, ui_rect_t rect);
 

@@ -245,7 +245,7 @@ LevelInstantiate(level_desc_t *level, actor_manager_t *manager, camera_t *camera
 		level_actor_desc_t *desc = &level->actors[actor_idx];
 
 		// +1: ActorAttachComponent always keeps one slot free.
-		actor_t *actor = ActorManagerCreateActor(manager, &desc->transform, LEVEL_MAX_COMPONENTS_PER_ACTOR + 1);
+		actor_t *actor = ActorManagerCreateActor(manager, &desc->transform);
 		if(!actor)
 		{
 			MAYORANA_LOG("LevelInstantiate: out of actors at actor %u", actor_idx);
@@ -268,6 +268,40 @@ LevelInstantiate(level_desc_t *level, actor_manager_t *manager, camera_t *camera
 }
 
 global_f b32
+LevelActorCapture(actor_t *actor, level_actor_desc_t *desc)
+{
+	desc->name = actor->name;
+	desc->transform = actor->transform;
+	desc->component_count = 0;
+
+	for(u32 component_idx = 0;
+		component_idx < actor->components_num;
+		++component_idx)
+	{
+		component_memory_t *component = &actor->components[component_idx];
+		component_type_desc_t *type = ComponentFindType(component->type);
+		if(!type || (type->meta_type == MetaType_none))
+		{
+			// Not a component that can live in a file.
+			continue;
+		}
+
+		if(desc->component_count >= LEVEL_MAX_COMPONENTS_PER_ACTOR)
+		{
+			MAYORANA_LOG("LevelCapture: actor %u has more than LEVEL_MAX_COMPONENTS_PER_ACTOR components", actor->id);
+			return false;
+		}
+
+		// Only what is saved: the runtime fields (proxies) stay at their defaults, so instantiating this again
+		// (Play / Stop snapshot, undo) never points at the live actor's proxies.
+		level_component_desc_t *out = &desc->components[desc->component_count++];
+		out->type = type->type;
+		ComponentCopySaved(type, out->data, component->component);
+	}
+	return true;
+}
+
+global_f b32
 LevelCapture(actor_manager_t *manager, camera_t *camera, level_desc_t *level)
 {
 	level->camera = *camera;
@@ -279,37 +313,65 @@ LevelCapture(actor_manager_t *manager, camera_t *camera, level_desc_t *level)
 		++actor_idx)
 	{
 		actor_t *actor = ActorManagerLiveActor(manager, actor_idx);
-		level_actor_desc_t *desc = &level->actors[level->actor_count++];
-		desc->name = actor->name;
-		desc->transform = actor->transform;
-		desc->component_count = 0;
-
-		for(u32 component_idx = 0;
-			component_idx < actor->components_num;
-			++component_idx)
+		if(!LevelActorCapture(actor, &level->actors[level->actor_count++]))
 		{
-			component_memory_t *component = &actor->components[component_idx];
-			component_type_desc_t *type = ComponentFindType(component->type);
-			if(!type || (type->meta_type == MetaType_none))
-			{
-				// Not a component that can live in a file.
-				continue;
-			}
-
-			if(desc->component_count >= LEVEL_MAX_COMPONENTS_PER_ACTOR)
-			{
-				MAYORANA_LOG("LevelCapture: actor %u has more than LEVEL_MAX_COMPONENTS_PER_ACTOR components", actor->id);
-				return false;
-			}
-
-			// Only what is saved: the runtime fields (proxies) stay at their defaults, so instantiating this again
-			// (Play / Stop snapshot) never points at the live actor's proxies.
-			level_component_desc_t *out = &desc->components[desc->component_count++];
-			out->type = type->type;
-			ComponentCopySaved(type, out->data, component->component);
+			return false;
 		}
 	}
 	return true;
+}
+
+global_f void
+LevelActorApply(actor_t *actor, level_actor_desc_t *desc)
+{
+	actor->name = desc->name;
+	if(!bytes_compare(&actor->transform, &desc->transform, sizeof(transform_t)))
+	{
+		ActorSetTransform(actor, &desc->transform);
+	}
+
+	// The components that are still the same type in the same place.
+	u32 keep = 0;
+	while((keep < actor->components_num) && (keep < desc->component_count) &&
+	      (actor->components[keep].type == desc->components[keep].type))
+	{
+		++keep;
+	}
+
+	while(actor->components_num > keep)
+	{
+		ActorRemoveComponent(actor, actor->components_num - 1);
+	}
+
+	for(u32 idx = 0;
+		idx < keep;
+		++idx)
+	{
+		component_type_desc_t *type = ComponentFindType(desc->components[idx].type);
+		void *live = actor->components[idx].component;
+		if(!type || (type->meta_type == MetaType_none) ||
+		   SerializerMembersEqual(type->meta_type, live, desc->components[idx].data))
+		{
+			continue;
+		}
+		SerializerCopyMembers(type->meta_type, live, desc->components[idx].data);
+		if(type->on_changed)
+		{
+			type->on_changed(actor, live);
+		}
+	}
+
+	for(u32 idx = keep;
+		idx < desc->component_count;
+		++idx)
+	{
+		level_component_desc_t *component = &desc->components[idx];
+		component_type_desc_t *type = ComponentFindType(component->type);
+		if(type)
+		{
+			ActorAttachComponent(actor, component->data, type->size, type->type, type->on_attached);
+		}
+	}
 }
 
 global_f b32

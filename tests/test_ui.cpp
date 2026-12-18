@@ -51,6 +51,7 @@ struct tests_ui_t
 		input.text_count = 0;
 		input.b_enter_pressed = false;
 		input.b_escape_pressed = false;
+		input.wheel = 0.0f;
 	}
 
 	// Text typed this frame; '\b' is a backspace.
@@ -903,7 +904,7 @@ TEST_SUITE("ui")
 			if(b_declare)
 			{
 				b_open = UIDropdownBegin(&t.ui, "texture###tex", (char*)current.c_str(), (u32)current.size());
-				field = UIFindBox(&t.ui, UIKeyFromString(UIKeyFromString(UIKeyFromString(0, "###ui_root"), "Panel"), "###tex"));
+				field = UIFindBox(&t.ui, UIKeyFromString(UIKeyFromString(UIKeyFromString(UIKeyFromString(0, "###ui_root"), "Panel"), "###ui_panel_contents"), "###tex"));
 				if(b_open)
 				{
 					const char *items[3] = { "a.png", "b.png", "c.png" };
@@ -949,7 +950,7 @@ TEST_SUITE("ui")
 		REQUIRE(b_open);
 		CHECK(UIWantsKeyboard(&t.ui)); // Esc is the list's
 		build();
-		ui_box_t *b_item = UIFindBox(&t.ui, UIKeyFromString(UIKeyFromString(0, "###ui_popup_root"), "b.png"));
+		ui_box_t *b_item = UIFindBox(&t.ui, UIKeyFromString(UIKeyFromString(UIKeyFromString(0, "###ui_popup_root"), "###ui_popup_box"), "b.png"));
 		REQUIRE(b_item != nullptr);
 		CHECK(b_item->rect.y0 >= field_rect.y1 - 0.5f);
 		CHECK(b_item->rect.x0 == doctest::Approx(field_rect.x0));
@@ -1055,5 +1056,115 @@ TEST_SUITE("ui")
 		CHECK_UI_RECT(c->rect, 0, 21, 16, 35);              // below the 7 pixels of the separator
 		ui_box_t *separator = row->next;
 		CHECK_UI_RECT(separator->first->rect, 0, 17, 50, 18); // the line: as wide as the column, in the middle
+	}
+	TEST_CASE("scroll: a panel with a maximum height stops there and the wheel scrolls its contents, kept in range")
+	{
+		tests_ui_t t;
+		ui_box_t *contents = 0;
+		ui_box_t *rows[30] = {};
+		auto build = [&]()
+		{
+			t.Begin();
+			contents = UIPanelBegin(&t.ui, "List", ui_rect_t{ 10, 10, 210, 210 });
+			for(int idx = 0; idx < 30; ++idx)
+			{
+				std::string key = "row" + std::to_string(idx);
+				rows[idx] = TestsUIFixedBox(&t.ui, UIBoxFlag_Clickable, (char*)key.c_str(), 100, 20);
+			}
+			UIPanelEnd(&t.ui);
+			t.End();
+		};
+		build();
+		ui_box_t *panel = contents->parent;
+		CHECK(panel->rect.y1 - panel->rect.y0 == doctest::Approx(200.0f)); // not 600 and more: the maximum
+		CHECK(contents->content_height == doctest::Approx(2 * UI_PANEL_MARGIN + 600.0f));
+		CHECK_EQ(contents->scroll_y, 0.0f);
+		f32 first_top = rows[0]->rect.y0;
+		CHECK(first_top == doctest::Approx(contents->rect.y0 + UI_PANEL_MARGIN));
+
+		// A row below the panel's bottom cannot be hot: it is cut away.
+		t.MoveMouse(50, rows[20]->rect.y0 + 5);
+		build();
+		CHECK(t.ui.hot_key != rows[20]->key);
+
+		// One notch towards the user, over the panel: everything goes up UI_SCROLL_PIXELS_PER_NOTCH.
+		t.MoveMouse(50, 100);
+		t.input.wheel = -1.0f;
+		build();
+		CHECK_EQ(contents->scroll_y, UI_SCROLL_PIXELS_PER_NOTCH);
+		CHECK(rows[0]->rect.y0 == doctest::Approx(first_top - UI_SCROLL_PIXELS_PER_NOTCH));
+
+		// Far down: stops at the end of the contents. Far up: at the top.
+		t.input.wheel = -100.0f;
+		build();
+		f32 most = contents->content_height - contents->size[UIAxis_Y];
+		CHECK(contents->scroll_y == doctest::Approx(most));
+		CHECK(rows[29]->rect.y1 + UI_PANEL_MARGIN == doctest::Approx(contents->rect.y1));
+		t.input.wheel = 100.0f;
+		build();
+		CHECK_EQ(contents->scroll_y, 0.0f);
+
+		// The wheel somewhere else does not scroll it.
+		t.MoveMouse(500, 100);
+		t.input.wheel = -1.0f;
+		build();
+		CHECK_EQ(contents->scroll_y, 0.0f);
+	}
+
+	TEST_CASE("scroll: a panel that fits, or one without a maximum, does not scroll")
+	{
+		tests_ui_t t;
+		ui_box_t *contents = 0;
+		auto build = [&](ui_rect_t rect)
+		{
+			t.Begin();
+			contents = UIPanelBegin(&t.ui, "Small", rect);
+			TestsUIFixedBox(&t.ui, 0, "", 100, 20);
+			UIPanelEnd(&t.ui);
+			t.End();
+		};
+		build(ui_rect_t{ 10, 10, 210, 300 });
+		ui_box_t *panel = contents->parent;
+		CHECK(panel->rect.y1 < 300.0f); // as tall as its contents, below the maximum
+		t.MoveMouse(50, 30);
+		t.input.wheel = -3.0f;
+		build(ui_rect_t{ 10, 10, 210, 300 });
+		CHECK_EQ(contents->scroll_y, 0.0f);
+		t.input.wheel = -3.0f;
+		build(ui_rect_t{ 10, 10, 210, 10 });
+		CHECK_EQ(contents->scroll_y, 0.0f);
+	}
+
+	TEST_CASE("scroll: a long popup list stops at UI_POPUP_MAX_HEIGHT and scrolls")
+	{
+		tests_ui_t t;
+		u64 key = UIKeyFromString(0, "opener");
+		ui_box_t *popup = 0;
+		auto build = [&]()
+		{
+			t.Begin();
+			if(!UIPopupIsOpen(&t.ui, key))
+			{
+				UIPopupOpen(&t.ui, key);
+			}
+			if(UIPopupBegin(&t.ui, key, ui_rect_t{ 20, 20, 220, 40 }))
+			{
+				popup = t.ui.popup_box;
+				for(int idx = 0; idx < 50; ++idx)
+				{
+					std::string item = "item" + std::to_string(idx);
+					TestsUIFixedBox(&t.ui, UIBoxFlag_Clickable, (char*)item.c_str(), 100, 20);
+				}
+				UIPopupEnd(&t.ui);
+			}
+			t.End();
+		};
+		build();
+		REQUIRE(popup != nullptr);
+		CHECK(popup->rect.y1 - popup->rect.y0 == doctest::Approx(UI_POPUP_MAX_HEIGHT));
+		t.MoveMouse(100, 100);
+		t.input.wheel = -2.0f;
+		build();
+		CHECK_EQ(popup->scroll_y, 2.0f * UI_SCROLL_PIXELS_PER_NOTCH);
 	}
 }

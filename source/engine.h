@@ -64,6 +64,8 @@ struct engine_t
 	b32 b_debug_grid; // engine thread only, copied into every frame_data_t
 	u32 view;               // enum_render_view (F2, --view), engine thread only, copied into every frame_data_t
 	u32 selected_entity_id; // outlined on screen; written by the editor. Engine thread only, copied every frame
+	u32 isolated_entity_id; // only this entity is drawn and picked (the editor's isolated view), with the grid;
+	                        // ENTITY_ID_NONE = everything. Written by the editor, copied every frame
 
 	live_level_t level;      // the level on screen: EngineLoadLevel / EngineSaveLevel
 	asset_registry_t assets; // the project's assets (assets.h): EngineScanAssets. Engine thread only

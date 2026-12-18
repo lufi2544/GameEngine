@@ -405,6 +405,26 @@ UIBeginFrame(ui_state_t *ui, ui_input_t *input, ui_draw_list_t *draw)
 		}
 	}
 
+	// The wheel scrolls the innermost ScrollY box under the mouse (the layout clamps it to its contents).
+	if(input->wheel != 0.0f)
+	{
+		u64 scroll_key = 0;
+		for(u32 idx = 0;
+			idx < ui->scroll_hit_count;
+			++idx)
+		{
+			if(UIRectContains(ui->scroll_hits[idx].rect, input->mouse_x, input->mouse_y))
+			{
+				scroll_key = ui->scroll_hits[idx].key;
+			}
+		}
+		ui_box_t *scroll_box = scroll_key ? UIFindBox(ui, scroll_key) : 0;
+		if(scroll_box)
+		{
+			scroll_box->scroll_y -= input->wheel * UI_SCROLL_PIXELS_PER_NOTCH;
+		}
+	}
+
 	// The active box is gone, or the release was missed (focus lost): nothing is active any more.
 	if(ui->active_key && (!UIFindBox(ui, ui->active_key) || (!input->b_left_down && !input->b_left_released)))
 	{
@@ -496,11 +516,14 @@ UIPopupBegin(ui_state_t *ui, u64 key, ui_rect_t anchor)
 	UIPushParent(ui, ui->popup_root);
 	u32 flags = UIBoxFlag_DrawBackground | UIBoxFlag_DrawBorder | UIBoxFlag_Clip | UIBoxFlag_FloatingX |
 	            UIBoxFlag_FloatingY;
-	ui_box_t *box = UIBuildBox(ui, flags, "");
+	// Keyed: it scrolls (a long list). One popup at a time, so one key; closed it is not declared and the next one
+	// starts at the top.
+	ui_box_t *box = UIBuildBox(ui, flags | UIBoxFlag_ScrollY, "###ui_popup_box");
 	box->fixed_position[UIAxis_X] = anchor.x0;
 	box->fixed_position[UIAxis_Y] = anchor.y1;
 	box->pref_size[UIAxis_X] = UIPixels(anchor.x1 - anchor.x0, 1.0f);
 	box->pref_size[UIAxis_Y] = UIChildrenSum(1.0f);
+	box->max_height = UI_POPUP_MAX_HEIGHT;
 	box->child_layout_axis = UIAxis_Y;
 	box->background_color = ui->theme.panel_background;
 	box->border_color = ui->theme.border;
@@ -653,6 +676,7 @@ UIBuildBox(ui_state_t *ui, u32 flags, char *string)
 	box->background_color = UI_STACK_TOP(ui, background_color);
 	box->text_color = UI_STACK_TOP(ui, text_color);
 	box->border_color = UI_STACK_TOP(ui, border_color);
+	box->max_height = 0.0f;
 	return box;
 }
 
@@ -814,6 +838,10 @@ UILayoutDownwards(ui_box_t *box, u32 axis)
 			}
 		}
 		box->size[axis] = total;
+		if((axis == UIAxis_Y) && (box->max_height > 0.0f) && (total > box->max_height))
+		{
+			box->size[axis] = box->max_height;
+		}
 
 		// Now that this size is known, the children that are a share of it (a separator across a column sized by
 		// its contents) get theirs, and so does everything below them.
@@ -830,7 +858,9 @@ UILayoutDownwards(ui_box_t *box, u32 axis)
 internal_f void
 UILayoutSolveViolations(ui_box_t *box, u32 axis)
 {
-	f32 available = box->size[axis];
+	// What scrolls lets its children be as tall as they want.
+	b32 b_scrolls = (axis == UIAxis_Y) && (box->flags & UIBoxFlag_ScrollY);
+	f32 available = b_scrolls ? 1e30f : box->size[axis];
 	if(axis == box->child_layout_axis)
 	{
 		// Along the layout axis: the children together.
@@ -889,7 +919,42 @@ UILayoutSolveViolations(ui_box_t *box, u32 axis)
 internal_f void
 UILayoutPosition(ui_box_t *box, u32 axis)
 {
-	f32 cursor = 0.0f;
+	// Scrolling: everything goes up by scroll_y, kept between the top and the end of the contents.
+	f32 offset = 0.0f;
+	if((axis == UIAxis_Y) && (box->flags & UIBoxFlag_ScrollY))
+	{
+		f32 content = 0.0f;
+		for(ui_box_t *child = box->first;
+			child;
+			child = child->next)
+		{
+			if(UIBoxIsFloating(child, axis))
+			{
+				continue;
+			}
+			if(axis == box->child_layout_axis)
+			{
+				content += child->size[axis];
+			}
+			else if(child->size[axis] > content)
+			{
+				content = child->size[axis];
+			}
+		}
+		box->content_height = content;
+		f32 most = content - box->size[axis];
+		if(box->scroll_y > most)
+		{
+			box->scroll_y = most;
+		}
+		if(box->scroll_y < 0.0f)
+		{
+			box->scroll_y = 0.0f;
+		}
+		offset = -box->scroll_y;
+	}
+
+	f32 cursor = offset;
 	for(ui_box_t *child = box->first;
 		child;
 		child = child->next)
@@ -905,7 +970,7 @@ UILayoutPosition(ui_box_t *box, u32 axis)
 		}
 		else
 		{
-			child->rel_position[axis] = 0.0f;
+			child->rel_position[axis] = offset;
 		}
 		UILayoutPosition(child, axis);
 	}
@@ -991,12 +1056,32 @@ UIDrawBox(ui_state_t *ui, ui_box_t *box, ui_rect_t clip, b32 b_inside_clickable)
 		hit->b_clickable = b_clickable;
 	}
 
+	b32 b_scrolls = (box->flags & UIBoxFlag_ScrollY) && box->key && !UIRectIsEmpty(box->visible_rect);
+	if(b_scrolls && (ui->scroll_hit_count < UI_MAX_SCROLL_BOXES))
+	{
+		ui_hit_t *hit = &ui->scroll_hits[ui->scroll_hit_count++];
+		hit->rect = box->visible_rect;
+		hit->key = box->key;
+		hit->b_clickable = false;
+	}
+
 	ui_rect_t children_clip = (box->flags & UIBoxFlag_Clip) ? box->visible_rect : clip;
 	for(ui_box_t *child = box->first;
 		child;
 		child = child->next)
 	{
 		UIDrawBox(ui, child, children_clip, b_inside_clickable || b_clickable);
+	}
+
+	// The scroll bar, on top of the children: how much of the contents is seen, and where. Only to look at.
+	f32 height = box->size[UIAxis_Y];
+	if(b_scrolls && (box->content_height > height) && (height > 0.0f))
+	{
+		UIDrawSetClip(draw, box->visible_rect);
+		f32 bar_height = height * height / box->content_height;
+		f32 bar_y = rect.y0 + height * box->scroll_y / box->content_height;
+		UIDrawRect(draw, ui_rect_t{ rect.x1 - UI_SCROLLBAR_WIDTH - 1.0f, bar_y, rect.x1 - 1.0f, bar_y + bar_height },
+		           ui->theme.text_weak);
 	}
 }
 
@@ -1025,6 +1110,7 @@ UIEndFrame(ui_state_t *ui)
 	UILayoutRects(root, window);
 
 	ui->hit_count = 0;
+	ui->scroll_hit_count = 0;
 	UIDrawBox(ui, root, window, false);
 
 	// The popups after everything: drawn on top, and later in the hits (on top for the mouse too).

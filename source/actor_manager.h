@@ -34,10 +34,10 @@ struct actor_manager_t
 global_f void
 ActorManagerInit(actor_manager_t *manager);
 
-/** A new actor at transform, with room for components_max components (<= MAX_COMPONENTS_PER_ACTOR; one is always
- * kept free, see ActorAttachComponent). 0 if every id is alive or waiting to be reused. */
+/** A new actor at transform, without components, with all its component slots (MAX_COMPONENTS_PER_ACTOR). 0 if
+ * every id is alive or waiting to be reused. */
 global_f actor_t*
-ActorManagerCreateActor(actor_manager_t *manager, transform_t *transform, u32 components_max);
+ActorManagerCreateActor(actor_manager_t *manager, transform_t *transform);
 
 /** Engine thread, while it owns the mailbox: each component lets go of what it made (on_destroy: proxies, GPU
  * meshes), the actor stops being alive and its id waits ACTOR_REUSE_DELAY_FRAMES to be reused. The actor_t stays
@@ -58,6 +58,15 @@ ActorManagerBeginFrame(actor_manager_t *manager);
 /** Number of actors alive. */
 global_f u32
 ActorManagerLiveCount(actor_manager_t *manager);
+
+/** Moves a live actor to position index of the creation order (the others keep their order): the editor's undo puts
+ * a deleted actor back where it was. */
+global_f void
+ActorManagerMoveLive(actor_manager_t *manager, actor_t *actor, u32 index);
+
+/** The position of a live actor in the creation order, or the live count if it is not alive. */
+global_f u32
+ActorManagerLiveIndex(actor_manager_t *manager, actor_t *actor);
 
 /** The idx-th alive actor in creation order (0 = the oldest), idx < ActorManagerLiveCount. */
 global_f actor_t*

@@ -14,14 +14,19 @@ struct actor_t
 	string_t *name;         // optional label for people (editor, level file); 0 = none. Not an identity: can repeat
 	transform_t transform;	
 	
-	component_memory_t *components;
+	component_memory_t *components; // in order (what the level file saves), components_num of them
 	u32 components_num;
-	u32 components_max;
-	arena_t components_memory; // used to allocate any components related memory has 		
-	
-	// TODO As we remove components from the actor, we will need to add logic for making space for components, maybe deactivating/activating them? or just a set of components and then we just activate/deactivate as needed. 
-	
+
+	/* The components' data: MAX_COMPONENTS_PER_ACTOR fixed slots of MAX_COMPONENT_SIZE bytes (the id's block, see
+	 * actor_manager.h). A component's data never moves while it exists: the render thread keeps pointers to it (the
+	 * commands carry the component). A removed component's slot waits ACTOR_REUSE_DELAY_FRAMES before it is used
+	 * again, for the same reason as destroyed actors. */
+	u8 *component_slots;
+	u8 component_slot_state[MAX_COMPONENTS_PER_ACTOR]; // ACTOR_COMPONENT_SLOT_FREE, _USED, or frames left to wait
 };
+
+#define ACTOR_COMPONENT_SLOT_FREE 0
+#define ACTOR_COMPONENT_SLOT_USED 0xFF
 
 transform_t GetActorTransform(actor_t *actor)
 {
@@ -45,7 +50,18 @@ ActorSetTransform(actor_t *actor, transform_t *transform);
 callback_f void
 ActorOnProxySet(void* actor);
 
-internal_f void
+/** Copies the component into a free slot, adds it at the end and calls callback (its on_attached). False (logged) if
+ * it is too big or the actor has no free slot (MAX_COMPONENTS_PER_ACTOR, or slots still waiting after a remove). */
+global_f b32
 ActorAttachComponent(actor_t *actor, void* to_add_component, u32 size, u8 type, component_attached_callback_t callback);
+
+/** Engine thread, while it owns the mailbox: the component at idx lets go of what it made (on_destroy) and leaves the
+ * actor; the ones after it move up one (their data does not move). Its slot waits ACTOR_REUSE_DELAY_FRAMES. */
+global_f void
+ActorRemoveComponent(actor_t *actor, u32 idx);
+
+/** Engine thread, once per frame (ActorManagerBeginFrame): removed components' slots count down to free. */
+global_f void
+ActorComponentSlotsBeginFrame(actor_t *actor);
 
 

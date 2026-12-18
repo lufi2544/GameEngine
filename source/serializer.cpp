@@ -415,6 +415,38 @@ SerializerCopyMembers(u32 meta_type, void *dest, void *src)
 	}
 }
 
+global_f b32
+SerializerMembersEqual(u32 meta_type, void *a, void *b)
+{
+	type_definition *type = SerializerFindType(meta_type);
+	if(!type || !(type->flags & TypeFlag_IsStruct))
+	{
+		return false;
+	}
+
+	for(u32 idx = 0;
+		idx < type->member_count;
+		++idx)
+	{
+		member_definition *member = SerializerMember(type, idx);
+		u32 size = sizeof(void*);
+		if(!(member->flags & MemberFlag_IsPointer))
+		{
+			type_definition *member_type = SerializerFindType(member->meta_type);
+			if(!member_type)
+			{
+				continue;
+			}
+			size = member_type->size;
+		}
+		if(!bytes_compare((u8*)a + member->offset, (u8*)b + member->offset, size))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
 global_f void
 SerializerWriteMembers(serializer_writer_t *writer, u32 meta_type, void *data)
 {
