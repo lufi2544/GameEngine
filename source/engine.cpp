@@ -137,6 +137,9 @@ EngineShutDown(engine_t *engine)
 {
 	GameLoaderGameShutdown(&engine->game);
 	GameLoaderUnload(&engine->game);
+	// A build still running goes on and finishes: game.dll is there for the next start.
+	PlatformProcessClose(engine->game_build.process);
+	engine->game_build.process = 0;
 }
 
 volatile u32 engine_frame = 0;
@@ -607,6 +610,130 @@ CreateRenderThread(engine_shared_data_t *shared_data, mythread_t *render_thread,
 	start_thread(render_thread, &engine->shared_data.memory->threads, render_thread_name, RenderThreadLoop, 0);
 }
 
+#if !defined(BUILD_RELEASE)
+#error "BUILD_RELEASE must be 0 or 1: build.bat defines it (debug / release)"
+#endif
+
+#if BUILD_RELEASE
+#define GAME_BUILD_MODE "release"
+#else
+#define GAME_BUILD_MODE "debug"
+#endif
+
+global_f b32
+EngineBuildGame(engine_t *engine)
+{
+	game_build_t *build = &engine->game_build;
+	if(build->process)
+	{
+		LOG(LogBuild, Warning, "game.dll is already being built");
+		return false;
+	}
+
+	PlatformCreateDirectory(GAME_BUILD_LOGS_FOLDER);
+	// The variable emptied: if whoever started the engine has it set, cmd does not run what is in the current folder.
+	char *command = (char*)"cmd /c \"set NoDefaultCurrentDirectoryInExePath=&& .\\build.bat dll " GAME_BUILD_MODE "\"";
+	build->process = PlatformProcessStart(command, (char*)GAME_BUILD_FOLDER, (char*)GAME_BUILD_OUTPUT_PATH);
+	if(!build->process)
+	{
+		build->result = GameBuild_Failed;
+		++build->finished_count;
+		return false;
+	}
+	LOG(LogBuild, Log, "Building game.dll (" GAME_BUILD_MODE ")...");
+	return true;
+}
+
+/** True if text (length chars, not ended by 0) has what (ended by 0) somewhere. */
+internal_f b32
+EngineTextContains(char *text, u32 length, char *what)
+{
+	u32 what_length = cstr_size(what);
+	for(u32 start = 0;
+		start + what_length <= length;
+		++start)
+	{
+		if(bytes_compare(text + start, what, what_length))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+/** Every line of the build's output to the log: the compiler's errors as errors, its warnings as warnings. */
+internal_f void
+EngineLogGameBuildOutput()
+{
+	SCRATCH_ARENA(&g_memory.transient);
+	buffer_t output = {};
+	if(!PlatformReadFile(temp_arena, (char*)GAME_BUILD_OUTPUT_PATH, &output))
+	{
+		LOG(LogBuild, Warning, "could not read %s", GAME_BUILD_OUTPUT_PATH);
+		return;
+	}
+
+	char *text = (char*)output.data;
+	u32 line_start = 0;
+	for(u32 at = 0;
+		at <= output.size;
+		++at)
+	{
+		if(at < output.size && text[at] != '\n')
+		{
+			continue;
+		}
+		u32 length = at - line_start;
+		if(length > 0 && text[line_start + length - 1] == '\r')
+		{
+			--length;
+		}
+		if(length > 0)
+		{
+			char *line = text + line_start;
+			// MSVC writes "file(line): error C2065: ...", "LINK : fatal error LNK1168: ...", "...: warning C4244: ...".
+			u32 verbosity = LogVerbosity_Log;
+			if(EngineTextContains(line, length, (char*)": error") || EngineTextContains(line, length, (char*)": fatal error"))
+			{
+				verbosity = LogVerbosity_Error;
+			}
+			else if(EngineTextContains(line, length, (char*)": warning"))
+			{
+				verbosity = LogVerbosity_Warning;
+			}
+			LogWrite(LogBuild, verbosity, (char*)"%.*s", (s32)length, line);
+		}
+		line_start = at + 1;
+	}
+}
+
+/** Engine thread, every frame: has the build running finished? Its output to the log; the hot reload, right after,
+ * takes the new game.dll. */
+internal_f void
+EngineUpdateGameBuild(engine_t *engine)
+{
+	game_build_t *build = &engine->game_build;
+	u32 exit_code = 0;
+	if(!PlatformProcessPoll(build->process, &exit_code))
+	{
+		return;
+	}
+	PlatformProcessClose(build->process);
+	build->process = 0;
+
+	EngineLogGameBuildOutput();
+	build->result = (exit_code == 0) ? GameBuild_Succeeded : GameBuild_Failed;
+	++build->finished_count;
+	if(build->result == GameBuild_Succeeded)
+	{
+		LOG(LogBuild, Log, "game.dll built");
+	}
+	else
+	{
+		LOG(LogBuild, Error, "game.dll did not build (exit code %u): the game keeps running the last one", exit_code);
+	}
+}
+
 /** Start of an engine frame: the frame data the render thread is done with is prepared, and this frame's input read.
  * From here until EngineEndFrame the engine thread owns the mailbox (it can send render commands). */
 internal_f void
@@ -621,6 +748,7 @@ EngineBeginFrame(engine_t *engine)
 	
 	RenderMailBoxAsignReserver(g_engine_reserver);
 	EngineUpdateLevelChange(engine);
+	EngineUpdateGameBuild(engine);
 	// With the mailbox: a reload whose state changed size runs GameInit, which may touch actors.
 	GameLoaderHotReload(&engine->game);
 	

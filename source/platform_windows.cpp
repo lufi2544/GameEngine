@@ -38,6 +38,19 @@ until we have no more messages in the message queue.
 				break;
 			}
 
+			// F10 comes as a "system" key (it opens the window menu). It is a normal key here: not dispatched, so
+			// DefWindowProc does not enter the menu mode (which would eat the next key). Alt+F4 and the rest go on.
+			case WM_SYSKEYDOWN:
+			case WM_SYSKEYUP:
+			{
+				if(msg.wParam == VK_F10)
+				{
+					ProcessWindowsInputKey(msg.wParam, msg.message == WM_SYSKEYDOWN);
+					continue;
+				}
+				break;
+			}
+
 			// Made by TranslateMessage from the key messages: the text, with the keyboard layout and repeats.
 			case WM_CHAR:
 			{
@@ -312,6 +325,81 @@ global_f u32
 PlatformProcessId()
 {
 	return (u32)GetCurrentProcessId();
+}
+
+#define PLATFORM_PROCESS_COMMAND_MAX 1024
+
+global_f platform_process_t*
+PlatformProcessStart(char *command_line, char *working_dir, char *output_path)
+{
+	// CreateProcessA may write into the command line: a copy of our own.
+	char command[PLATFORM_PROCESS_COMMAND_MAX];
+	u32 command_size = cstr_size(command_line);
+	if(command_size + 1 > sizeof(command))
+	{
+		LOG(LogPlatform, Error, "PlatformProcessStart: command too long (%u chars)", command_size);
+		return 0;
+	}
+	bytes_copy(command, command_line, command_size + 1);
+
+	// Inheritable, so the new process writes in it; FILE_SHARE_READ so it can be read while it is still being written.
+	SECURITY_ATTRIBUTES security = {};
+	security.nLength = sizeof(security);
+	security.bInheritHandle = TRUE;
+	HANDLE output = CreateFileA(output_path, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &security,
+	                            CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
+	if(output == INVALID_HANDLE_VALUE)
+	{
+		LOG(LogPlatform, Error, "PlatformProcessStart: could not open %s (error %lu)", output_path, GetLastError());
+		return 0;
+	}
+
+	STARTUPINFOA startup = {};
+	startup.cb = sizeof(startup);
+	startup.dwFlags = STARTF_USESTDHANDLES;
+	startup.hStdInput = 0;
+	startup.hStdOutput = output;
+	startup.hStdError = output;
+
+	PROCESS_INFORMATION process = {};
+	BOOL b_created = CreateProcessA(0, command, 0, 0, TRUE, CREATE_NO_WINDOW, 0, working_dir, &startup, &process);
+	DWORD error = GetLastError();
+
+	// The new process has its own copy of the file handle: ours is no longer needed.
+	CloseHandle(output);
+	if(!b_created)
+	{
+		LOG(LogPlatform, Error, "PlatformProcessStart: could not run '%s' (error %lu)", command_line, error);
+		return 0;
+	}
+	CloseHandle(process.hThread);
+	return (platform_process_t*)process.hProcess;
+}
+
+global_f b32
+PlatformProcessPoll(platform_process_t *process, u32 *out_exit_code)
+{
+	if(!process)
+	{
+		return false;
+	}
+	if(WaitForSingleObject((HANDLE)process, 0) != WAIT_OBJECT_0)
+	{
+		return false;
+	}
+	DWORD exit_code = 0;
+	GetExitCodeProcess((HANDLE)process, &exit_code);
+	*out_exit_code = (u32)exit_code;
+	return true;
+}
+
+global_f void
+PlatformProcessClose(platform_process_t *process)
+{
+	if(process)
+	{
+		CloseHandle((HANDLE)process);
+	}
 }
 
 global_f b32

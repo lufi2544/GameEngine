@@ -1742,6 +1742,7 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 	frame->asset_clicked = 0;
 	frame->asset_dragged = 0;
 	frame->b_log_clicked = false;
+	frame->b_build_game_clicked = false;
 	frame->log_copy = 0;
 	frame->log_copy_length = 0;
 	frame->log_copy_lines = 0;
@@ -1821,6 +1822,16 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 	}
 	UISpacer(ui, 4.0f);
 	frame->b_log_clicked = UIButton(ui, "Log (F1)###log_toggle").b_clicked;
+	UISpacer(ui, 4.0f);
+	if(frame->b_game_building)
+	{
+		ui_signal_t building = UIButton(ui, "Building...###build_game");
+		building.box->text_color = ui->theme.text_weak;
+	}
+	else
+	{
+		frame->b_build_game_clicked = UIButton(ui, "Build game (F10)###build_game").b_clicked;
+	}
 	UIRowEnd(ui);
 
 	if(!editor->b_playing)
@@ -2703,6 +2714,7 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 {
 	editor->actors = frame->actors;
 	frame->b_run_game = false;
+	frame->b_build_game_request = false;
 	frame->b_save_request = false;
 	frame->b_save_level_as_request = false;
 	frame->open_level_request = 0;
@@ -2721,6 +2733,9 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 	{
 		editor->b_log_open = !editor->b_log_open;
 	}
+	// F10 neither. Also in Play: the game takes the new code when it is built (hot reload).
+	frame->b_build_game_request = (IsKeyJustPressed(InputKey_F10) || frame->b_build_game_clicked) &&
+		!frame->b_game_building;
 
 	if(frame->b_level_changing)
 	{
@@ -2997,6 +3012,7 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 	frame.assets = &engine->assets;
 	frame.level = &engine->level;
 	frame.b_level_changing = engine->level_change.b_emptied;
+	frame.b_game_building = (engine->game_build.process != 0);
 
 	EditorBuildUI(editor, &frame, EngineUIDraw(engine), &g_editor_ui.fonts[EditorFont_UI],
 	              &g_editor_ui.fonts[EditorFont_Mono]);
@@ -3111,6 +3127,23 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 	if(frame.b_refresh_assets)
 	{
 		EngineScanAssets(engine);
+	}
+	if(frame.b_build_game_request && EngineBuildGame(engine))
+	{
+		EditorNotify(editor, LogVerbosity_Log, "Building game.dll...");
+	}
+	// One finished (EngineBeginFrame looks every frame): its output is in the log.
+	if(editor->game_builds_seen != engine->game_build.finished_count)
+	{
+		editor->game_builds_seen = engine->game_build.finished_count;
+		if(engine->game_build.result == GameBuild_Succeeded)
+		{
+			EditorNotify(editor, LogVerbosity_Log, "Game built");
+		}
+		else
+		{
+			EditorNotify(editor, LogVerbosity_Error, "Game build failed: see Log (F1)");
+		}
 	}
 	engine->b_quit_armed = EditorUpdateQuitWarning(editor, engine->b_quit_armed);
 	engine->b_unsaved_changes = editor->b_dirty;

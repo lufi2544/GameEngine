@@ -145,6 +145,8 @@ struct editor_frame_t
 	string_t *asset_clicked;  // the Assets panel: this asset's row was clicked (select it)
 	string_t *asset_dragged;  // the Assets panel: this actor type's row is being dragged (place one in the level)
 	b32 b_log_clicked;        // the Log button, as F1
+	b32 b_game_building;      // game.dll is being built (EngineBuildGame): the Build button waits
+	b32 b_build_game_clicked; // the Build game button, as F10
 	char *log_copy;           // the Log panel: lines to put in the clipboard (EditorRunFrame does it), 0 = none
 	u32 log_copy_length;
 	u32 log_copy_lines;
@@ -165,6 +167,7 @@ struct editor_frame_t
 	b32 b_save_type_request; // save the selected actor as a new actor asset (the engine does it), then EditorSetType
 	b32 b_save_edited_type_request; // Ctrl+S while editing a type: write type_actor to type_path (the engine does it)
 	b32 b_run_game;        // Play: the game's update runs this frame (the editor did nothing else)
+	b32 b_build_game_request; // F10 or the Build game button: build game.dll (the engine does it, the reload follows)
 	b32 b_save_request;    // Ctrl+S: save the level (the engine does it)
 	b32 b_save_level_as_request; // ... to a new file called level_name
 	string_t *open_level_request; // this level in place of the one on screen, 0 = no
@@ -343,6 +346,7 @@ struct editor_t
 	u32 log_select_to;
 
 	editor_notice_t notice;
+	u32 game_builds_seen;      // game_build_t::finished_count already told on screen
 	b32 b_quit_warned;         // the engine waits for the second Esc and the notice saying so was shown
 
 	// Editing an actor type.

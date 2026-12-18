@@ -307,4 +307,58 @@ TEST_CASE("PlatformLibraryLoad: a library and its functions; missing files and f
 	PlatformDeleteFile(TESTS_FILE_PATH ".dll");
 }
 
+/** Waits for a process started by a test (10 s at most) and gives its exit code. */
+static u32
+TestsWaitProcess(platform_process_t *process)
+{
+	u32 exit_code = 0xFFFFFFFF;
+	for(u32 tries = 0;
+		tries < 1000;
+		++tries)
+	{
+		if(PlatformProcessPoll(process, &exit_code))
+		{
+			break;
+		}
+		Sleep(10);
+	}
+	return exit_code;
+}
+
+TEST_CASE("PlatformProcessStart: runs a command in a folder, its output goes to the file, its exit code comes back")
+{
+	platform_process_t *process = PlatformProcessStart((char*)"cmd /c echo hello from %CD%& echo to stderr 1>&2& exit 3",
+	                                                   (char*)"..", TESTS_FILE_PATH);
+	REQUIRE(process != nullptr);
+	CHECK_EQ(TestsWaitProcess(process), 3u);
+	PlatformProcessClose(process);
+
+	string_t output = TestsReadWholeFile(TESTS_FILE_PATH);
+	CAPTURE(output);
+	CHECK(TestsContains(output.to_cstr(), (char*)"hello from "));
+	CHECK(TestsContains(output.to_cstr(), (char*)"to stderr"));
+	CHECK_FALSE(TestsContains(output.to_cstr(), (char*)"\\bin")); // it ran in "..", not here
+	PlatformDeleteFile(TESTS_FILE_PATH);
+
+	CHECK(PlatformProcessStart((char*)"engine_tests_no_such_program.exe", (char*)".", TESTS_FILE_PATH) == nullptr);
+	CHECK(PlatformProcessStart((char*)"cmd /c exit 0", (char*)"engine_tests_no_such_folder", TESTS_FILE_PATH) == nullptr);
+	PlatformDeleteFile(TESTS_FILE_PATH);
+	u32 untouched = 7;
+	CHECK_FALSE(PlatformProcessPoll(0, &untouched));
+	CHECK_EQ(untouched, 7u);
+}
+
+TEST_CASE("PlatformProcessPoll does not wait: a process still running is not finished (slow)")
+{
+	// ping waits one second between its two pings.
+	platform_process_t *process = PlatformProcessStart((char*)"ping -n 2 127.0.0.1", (char*)".", TESTS_FILE_PATH);
+	REQUIRE(process != nullptr);
+	u32 exit_code = 7;
+	CHECK_FALSE(PlatformProcessPoll(process, &exit_code));
+	CHECK_EQ(exit_code, 7u);
+	CHECK_EQ(TestsWaitProcess(process), 0u);
+	PlatformProcessClose(process);
+	PlatformDeleteFile(TESTS_FILE_PATH);
+}
+
 TEST_SUITE_END();

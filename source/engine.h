@@ -70,6 +70,26 @@ struct level_change_t
 	char error[SERIALIZER_ERROR_MAX]; // why the last request was refused
 };
 
+/* Building game.dll while the engine runs (EngineBuildGame): build.bat dll in the mode of this executable, without
+ * waiting for it. When it ends its output goes to the log (LogBuild) and the hot reload takes the new DLL. */
+#define GAME_BUILD_FOLDER      ".."                      // engine/, where build.bat is (relative to bin/)
+#define GAME_BUILD_LOGS_FOLDER "../logs"
+#define GAME_BUILD_OUTPUT_PATH "../logs/build_game.log"  // what the last build wrote, whole
+
+enum enum_game_build_result
+{
+	GameBuild_None = 0,  // none has finished yet
+	GameBuild_Succeeded,
+	GameBuild_Failed,    // it did not compile, or could not start
+};
+
+struct game_build_t
+{
+	platform_process_t *process; // the build running, 0 = none
+	u32 result;                  // enum_game_build_result, of the last one that finished
+	u32 finished_count;          // builds that finished: whoever waits for one sees this change
+};
+
 struct engine_t
 {
 	window_t main_window;
@@ -94,6 +114,7 @@ struct engine_t
 	asset_registry_t assets; // the project's assets (assets.h): EngineScanAssets. Engine thread only
 	asset_manager_t asset_manager; // the meshes and textures loaded, one copy of each. Engine thread only
 	game_loader_t game;      // game.dll, its memory and what it may call (game_api.h). Engine thread only
+	game_build_t game_build; // building game.dll from the editor (EngineBuildGame). Engine thread only
 	b32 b_unsaved_changes;   // written by whoever edits (the editor): Esc asks twice before quitting
 	b32 b_quit_armed;        // the first Esc with unsaved changes was pressed
 	b32 b_keyboard_captured; // written by whoever types (the editor's UI) at the end of its frame: the next frame the
@@ -163,6 +184,12 @@ EngineSaveLevel(engine_t *engine, char **reason = 0);
  * The engine build every frame, the editor in Play. */
 global_f void
 EngineGameUpdate(engine_t *engine, f32 dt);
+
+/** Engine thread: starts building game.dll (build.bat dll, debug or release like this executable), in the background.
+ * False if one is already running or it could not start (then it counts as finished and failed). Its output:
+ * GAME_BUILD_OUTPUT_PATH and, when it ends, the log. */
+global_f b32
+EngineBuildGame(engine_t *engine);
 
 /** Engine thread: frame_data_t::frame_number of the frame being built (1 for the first one). */
 global_f u32

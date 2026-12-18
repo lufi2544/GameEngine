@@ -28,6 +28,7 @@ enum enum_log_category_engine
 	LogEditor,
 	LogGameLoader,
 	LogGame, // what game.dll writes (GAME_LOG)
+	LogBuild, // the output of building game.dll from the editor (EngineBuildGame)
 
 	LogCategory_EngineNum
 };
@@ -54,5 +55,6 @@ static const log_category_desc_t k_log_categories_engine[] =
 	{ LogEditor,         "LogEditor",         LogVerbosity_Log },
 	{ LogGameLoader,     "LogGameLoader",     LogVerbosity_Log },
 	{ LogGame,           "LogGame",           LogVerbosity_Log },
+	{ LogBuild,          "LogBuild",          LogVerbosity_Log },
 };
 static_assert((ArrayCount(k_log_categories_engine)) == LogCategory_EngineNum, "Every log category has its row");

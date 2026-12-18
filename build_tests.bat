@@ -27,9 +27,9 @@ set CFLAGS=%CFLAGS% /wd4100 /wd4189 /wd4201 /wd4505 /wd4996
 set CFLAGS=%CFLAGS% /EHsc
 
 if "%MODE%"=="release" (
-	set CFLAGS=%CFLAGS% /O2
+	set CFLAGS=%CFLAGS% /O2 /DBUILD_RELEASE=1
 ) else (
-	set CFLAGS=%CFLAGS% /Od
+	set CFLAGS=%CFLAGS% /Od /DBUILD_RELEASE=0
 )
 
 if not exist %BIN_DIR% mkdir %BIN_DIR%

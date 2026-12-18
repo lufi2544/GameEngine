@@ -61,6 +61,7 @@ struct tests_editor_fixture_t
 	asset_registry_t *assets;
 	tests_assets_scope_t assets_scope; // own g_assets and asset manager (test_actors.cpp), put back at the end
 	string_table_t *strings;      // frame.strings (0: strings in the Inspector are not editable)
+	b32 b_game_building;          // frame.b_game_building: what the engine says
 
 	tests_editor_fixture_t()
 	{
@@ -83,6 +84,7 @@ struct tests_editor_fixture_t
 		editor_ui = 0;
 		strings = 0;
 		assets = 0;
+		b_game_building = false;
 
 		InputReleaseAll();
 		InputBeginFrame();
@@ -172,6 +174,7 @@ struct tests_editor_fixture_t
 		frame.dt = 1.0f / 120.0f;
 		frame.strings = strings;
 		frame.assets = assets;
+		frame.b_game_building = b_game_building;
 		if(editor_ui)
 		{
 			editor_ui->Build(&editor, &frame);
@@ -1826,6 +1829,55 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Log panel: F1, the newest lines, scro
 	PressKey(InputKey_P);
 	PressKey(InputKey_F1);
 	CHECK_FALSE(editor.b_log_open);
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "Build game: F10 and the button ask for it, also in Play; not while one is running")
+{
+	tests_editor_ui_t ui(&editor);
+	editor_ui = &ui;
+	Step();
+
+	BeginFrame();
+	SetKeyState(InputKey_F10, true);
+	Update();
+	CHECK(frame.b_build_game_request);
+	BeginFrame();
+	SetKeyState(InputKey_F10, false);
+	Update();
+	CHECK_FALSE(frame.b_build_game_request); // once per press
+
+	ui_box_t *button = TestsEditorFindUIBox(&editor.ui, (char*)"Build game (F10)", true);
+	REQUIRE(button);
+	Click((s32)button->rect.x0 + 5, (s32)button->rect.y0 + 5);
+	CHECK(frame.b_build_game_request);
+	CHECK(editor.selected == nullptr); // the click was the button's, not the world's
+
+	PressKey(InputKey_P);
+	REQUIRE(editor.b_playing);
+	BeginFrame();
+	SetKeyState(InputKey_F10, true);
+	Update();
+	CHECK(frame.b_build_game_request);
+	BeginFrame();
+	SetKeyState(InputKey_F10, false);
+	Update();
+	PressKey(InputKey_P);
+
+	// Running: the button waits and asks for nothing.
+	b_game_building = true;
+	Step();
+	CHECK(TestsEditorFindUIBox(&editor.ui, (char*)"Build game (F10)", true) == nullptr);
+	ui_box_t *building = TestsEditorFindUIBox(&editor.ui, (char*)"Building...", true);
+	REQUIRE(building);
+	Click((s32)building->rect.x0 + 5, (s32)building->rect.y0 + 5);
+	CHECK_FALSE(frame.b_build_game_request);
+	BeginFrame();
+	SetKeyState(InputKey_F10, true);
+	Update();
+	CHECK_FALSE(frame.b_build_game_request);
+	BeginFrame();
+	SetKeyState(InputKey_F10, false);
+	Update();
 }
 
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "Log panel: the category list opens upwards and picks")

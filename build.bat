@@ -60,12 +60,12 @@ if "%MODE%"=="release" (
 	REM Release does not link the C library (source/win32_crt.cpp has what the compiler needs from it):
 	REM   /IGNORE:4210 global constructors: win32_crt.cpp runs them.
 	REM   /GS- no check of local buffers, /Gs + /STACK the whole stack ready from the start instead of growing page by page.
-	set CFLAGS=%CFLAGS% /O2 /DWITH_CRT=0 /GS- /Gs1048576
+	set CFLAGS=%CFLAGS% /O2 /DWITH_CRT=0 /DBUILD_RELEASE=1 /GS- /Gs1048576
 	set LINK_FLAGS=/NODEFAULTLIB kernel32.lib /STACK:1048576,1048576 /IGNORE:4210
 	REM The DLL has no entry point either: it has nothing to do when it is loaded.
 	set DLL_LINK_FLAGS=/NODEFAULTLIB kernel32.lib /NOENTRY
 ) else (
-	set CFLAGS=%CFLAGS% /Od /DWITH_CRT=1
+	set CFLAGS=%CFLAGS% /Od /DWITH_CRT=1 /DBUILD_RELEASE=0
 	set LINK_FLAGS=
 	set DLL_LINK_FLAGS=
 )

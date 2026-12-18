@@ -142,6 +142,24 @@ global_f u32
 PlatformProcessId();
 
 ///////
+/// Processes: run another program without waiting for it (the editor builds game.dll with build.bat).
+
+struct platform_process_t; // what the OS gives, never looked into
+
+/** Runs command_line (program and arguments, as typed in a console) in working_dir, without a window. What it
+ * writes (output and errors) goes to output_path, overwritten. 0 if it could not start; the reason is in the log. */
+global_f platform_process_t*
+PlatformProcessStart(char *command_line, char *working_dir, char *output_path);
+
+/** Never waits. True once it has finished, with its exit code. */
+global_f b32
+PlatformProcessPoll(platform_process_t *process, u32 *out_exit_code);
+
+/** Forgets it (it keeps running if it has not finished). */
+global_f void
+PlatformProcessClose(platform_process_t *process);
+
+///////
 /// Fonts: the operating system turns the letters of a font file (TTF/OTF) into small grey images. Only that: where
 /// they go and how text is drawn is common code (font.h). Windows: GDI. macOS (later): CoreText.
 
