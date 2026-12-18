@@ -10,7 +10,8 @@
  *     something marks unsaved changes: Esc then asks twice before quitting;
  *   - The Inspector panel edits the selected actor's reflected transform, shows component properties read-only, and
  *     has Play / Stop buttons. P does the same: Play runs the level with no gizmo or outline; Stop restores actor
- *     transforms and camera to how they were when Play was pressed, keeping the selection;
+ *     transforms and camera to how they were when Play was pressed, keeping the selection. The game starts from zero
+ *     at every Play. New game code (hot reload) while playing is a Stop too;
  *   - camera: WASD / arrows pan, Q / E and the mouse wheel zoom.
  *
  * What is under the mouse comes from the renderer's ID buffer (picking, see renderer.md): the editor asks for the
@@ -145,6 +146,7 @@ struct editor_frame_t
 	string_t *asset_clicked;  // the Assets panel: this asset's row was clicked (select it)
 	string_t *asset_dragged;  // the Assets panel: this actor type's row is being dragged (place one in the level)
 	b32 b_log_clicked;        // the Log button, as F1
+	b32 b_game_reloaded;      // the game has new code (it is stopped): Play ends here, and the level goes back
 	b32 b_game_building;      // game.dll is being built (EngineBuildGame): the Build button waits
 	b32 b_build_game_clicked; // the Build game button, as F10
 	char *log_copy;           // the Log panel: lines to put in the clipboard (EditorRunFrame does it), 0 = none
@@ -347,6 +349,7 @@ struct editor_t
 
 	editor_notice_t notice;
 	u32 game_builds_seen;      // game_build_t::finished_count already told on screen
+	u32 game_failed_seen;      // game_loader_t::failed_count, the same
 	b32 b_quit_warned;         // the engine waits for the second Esc and the notice saying so was shown
 
 	// Editing an actor type.

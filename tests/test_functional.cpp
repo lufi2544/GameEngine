@@ -12,9 +12,9 @@ TEST_SUITE_BEGIN("functional");
 #define TESTS_FUNCTIONAL_FRAMES "10"
 #define TESTS_FUNCTIONAL_LOG    "engine_tests_functional.log"
 
-/** Runs bin/<executable> (engine.exe by default, or editor.exe) with these arguments and waits. Returns its exit code. */
-static s32
-TestsRunEngine(char *arguments, const char *executable = TESTS_ENGINE_EXE)
+/** Launches bin/<executable> with these arguments and does not wait: TestsWaitEngine does. */
+static PROCESS_INFORMATION
+TestsStartEngine(char *arguments, const char *executable = TESTS_ENGINE_EXE)
 {
 	REQUIRE_MESSAGE(PlatformFileExists((char*)executable), "bin/" << executable << " does not exist: build it with build.bat");
 
@@ -34,7 +34,13 @@ TestsRunEngine(char *arguments, const char *executable = TESTS_ENGINE_EXE)
 
 	BOOL b_created = CreateProcessA(0, command_line.to_cstr(), 0, 0, FALSE, 0, 0, 0, &startup, &process);
 	REQUIRE_MESSAGE(b_created, "could not launch " << command_line);
+	return process;
+}
 
+/** Until it quits (killed after TESTS_ENGINE_TIMEOUT_MS). Returns its exit code. */
+static s32
+TestsWaitEngine(PROCESS_INFORMATION process)
+{
 	s32 result = TESTS_ENGINE_KILLED;
 	if(WaitForSingleObject(process.hProcess, TESTS_ENGINE_TIMEOUT_MS) == WAIT_OBJECT_0)
 	{
@@ -51,6 +57,13 @@ TestsRunEngine(char *arguments, const char *executable = TESTS_ENGINE_EXE)
 	CloseHandle(process.hThread);
 	CloseHandle(process.hProcess);
 	return result;
+}
+
+/** Runs bin/<executable> (engine.exe by default, or editor.exe) with these arguments and waits. Returns its exit code. */
+static s32
+TestsRunEngine(char *arguments, const char *executable = TESTS_ENGINE_EXE)
+{
+	return TestsWaitEngine(TestsStartEngine(arguments, executable));
 }
 
 static void
@@ -127,6 +140,63 @@ TEST_CASE("the default level starts and is still all there when the game quits")
 
 	// Same text means same level: the dump of an untouched level is the level.
 	CHECK(TestsWriteLevel(dump) == TestsWriteLevel(expected));
+}
+
+/** Runs a level of one crate at (1, 0, 1) with test_game_move.dll and gives where the crate ended. */
+static vec3_t
+TestsRunMoveGame(const char *executable)
+{
+	level_desc_t *dump = TestsLevel(1);
+	TestsWriteTextFile(TESTS_FUNCTIONAL_LEVEL, TestsCrateActorText({ 1.0f, 0.0f, 1.0f }, { 0.0f, 0.0f, 0.0f }).to_cstr());
+	DeleteFileA(TESTS_FUNCTIONAL_DUMP);
+	CHECK_EQ(TestsRunEngine("--game test_game_move.dll --level " TESTS_FUNCTIONAL_LEVEL " --frames " TESTS_FUNCTIONAL_FRAMES
+		" --dump " TESTS_FUNCTIONAL_DUMP, executable), EngineExitCode_Ok);
+	char error[SERIALIZER_ERROR_MAX];
+	b32 b_loaded = LevelFileLoad(TestsLevelArena(), (char*)TESTS_FUNCTIONAL_DUMP, TestsLevelStrings(), dump, error);
+	DeleteFileA(TESTS_FUNCTIONAL_LEVEL);
+	DeleteFileA(TESTS_FUNCTIONAL_DUMP);
+	REQUIRE(b_loaded);
+	REQUIRE_EQ(dump->actor_count, 1u);
+	return dump->actors[0].transform.position;
+}
+
+TEST_CASE("the game moves the level's actors in engine.exe, and never in the editor before Play")
+{
+	vec3_t played = TestsRunMoveGame("engine.exe");
+	CHECK_VEC3(played, TEST_GAME_MOVE_X, TEST_GAME_MOVE_Y, TEST_GAME_MOVE_Z);
+	vec3_t edited = TestsRunMoveGame("editor.exe");
+	CHECK_VEC3(edited, 1.0f, 0.0f, 1.0f);
+}
+
+TEST_CASE("without a game that loads the engine says so and quits")
+{
+	CHECK_EQ(TestsRunEngine("--game engine_tests_no_such_game.dll --frames 10"), EngineExitCode_GameLoadFailed);
+	CHECK_EQ(TestsRunEngine("--game test_game_old.dll --frames 10"), EngineExitCode_GameLoadFailed);
+}
+
+TEST_CASE("hot reload in engine.exe: the level goes back to its file and the new game starts (slow)")
+{
+	level_desc_t *dump = TestsLevel(1);
+	TestsWriteTextFile(TESTS_FUNCTIONAL_LEVEL, TestsCrateActorText({ 1.0f, 0.0f, 1.0f }, { 0.0f, 0.0f, 0.0f }).to_cstr());
+	DeleteFileA(TESTS_FUNCTIONAL_DUMP);
+	REQUIRE(PlatformCopyFile((char*)"test_game_move.dll", (char*)"engine_tests_game.dll"));
+	PROCESS_INFORMATION engine = TestsStartEngine("--game engine_tests_game.dll --level " TESTS_FUNCTIONAL_LEVEL
+		" --frames 480 --dump " TESTS_FUNCTIONAL_DUMP);
+	Sleep(1500); // started, and the crate moved. 480 frames are 4 seconds
+	REQUIRE(PlatformCopyFile((char*)"test_game_a.dll", (char*)"engine_tests_game.dll")); // does not move it
+	CHECK_EQ(TestsWaitEngine(engine), EngineExitCode_Ok);
+
+	char error[SERIALIZER_ERROR_MAX];
+	b32 b_loaded = LevelFileLoad(TestsLevelArena(), (char*)TESTS_FUNCTIONAL_DUMP, TestsLevelStrings(), dump, error);
+	DeleteFileA(TESTS_FUNCTIONAL_LEVEL);
+	DeleteFileA(TESTS_FUNCTIONAL_DUMP);
+	DeleteFileA("engine_tests_game.dll");
+	buffer_t log = {};
+	REQUIRE(PlatformReadFile(TestsLevelArena(), (char*)TESTS_FUNCTIONAL_LOG, &log));
+	CHECK(TestsContains((char*)log.data, "engine_tests_game.dll reloaded"));
+	REQUIRE(b_loaded);
+	REQUIRE_EQ(dump->actor_count, 1u);
+	CHECK_VEC3(dump->actors[0].transform.position, 1.0f, 0.0f, 1.0f);
 }
 
 TEST_CASE("actors start where the level puts them")

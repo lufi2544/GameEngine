@@ -8,6 +8,10 @@ internal_f GAME_UPDATE(GameUpdateStub)
 {
 }
 
+internal_f GAME_LEVEL_LOADED(GameLevelLoadedStub)
+{
+}
+
 internal_f GAME_SHUTDOWN(GameShutdownStub)
 {
 }
@@ -21,28 +25,205 @@ struct game_function_desc_t
 
 static const game_function_desc_t k_game_functions[] =
 {
-	{ GameFunction_Init,     "GameInit",     (void*)GameInitStub     },
-	{ GameFunction_Update,   "GameUpdate",   (void*)GameUpdateStub   },
-	{ GameFunction_Shutdown, "GameShutdown", (void*)GameShutdownStub },
+	{ GameFunction_Init,        "GameInit",        (void*)GameInitStub        },
+	{ GameFunction_Update,      "GameUpdate",      (void*)GameUpdateStub      },
+	{ GameFunction_LevelLoaded, "GameLevelLoaded", (void*)GameLevelLoadedStub },
+	{ GameFunction_Shutdown,    "GameShutdown",    (void*)GameShutdownStub    },
 };
 static_assert((ArrayCount(k_game_functions)) == GameFunction_Num, "Every game function has its row");
 
+/////////////
+/// engine_api_t: the actors
+
+// The actors the game may touch: only while it runs, 0 otherwise. A global because the game calls these functions
+// without saying who it is (there is one game).
+global actor_manager_t *g_game_actors;
+
+/** The live actor with this id, 0 (logged) if there is none or the game is not running. */
+internal_f actor_t*
+GameApiFindActor(u32 actor)
+{
+	if(!g_game_actors)
+	{
+		LOG(LogGameLoader, Warning, "The game asked for actor %u while stopping: the actors are no longer its own", actor);
+		return 0;
+	}
+	if((actor >= g_game_actors->max_actors) || !g_game_actors->actors[actor].b_alive)
+	{
+		LOG(LogGameLoader, Warning, "The game asked for actor %u: there is none", actor);
+		return 0;
+	}
+	return &g_game_actors->actors[actor];
+}
+
+internal_f u32
+GameApiActorCount()
+{
+	return g_game_actors ? ActorManagerLiveCount(g_game_actors) : 0;
+}
+
+internal_f b32
+GameApiActorAt(u32 index, u32 *out_actor)
+{
+	if(index >= GameApiActorCount())
+	{
+		return false;
+	}
+	*out_actor = ActorManagerLiveActor(g_game_actors, index)->id;
+	return true;
+}
+
+internal_f b32
+GameApiActorTransform(u32 actor, transform_t *out)
+{
+	actor_t *found = GameApiFindActor(actor);
+	if(!found)
+	{
+		return false;
+	}
+	*out = found->transform;
+	return true;
+}
+
+internal_f b32
+GameApiActorSetTransform(u32 actor, transform_t *transform)
+{
+	actor_t *found = GameApiFindActor(actor);
+	if(!found)
+	{
+		return false;
+	}
+	ActorSetTransform(found, transform);
+	return true;
+}
+
+/////////////
+/// The code: copies of the DLL
+
 internal_f void
-GameLoaderUseStubs(game_loader_t *loader)
+GameCodeUseStubs(game_code_t *code)
 {
 	for(u32 idx = 0;
 		idx < ArrayCount(k_game_functions);
 		++idx)
 	{
-		loader->functions[k_game_functions[idx].function] = k_game_functions[idx].stub;
+		code->functions[k_game_functions[idx].function] = k_game_functions[idx].stub;
 	}
 }
 
+internal_f void
+GameCodeUnload(game_code_t *code)
+{
+	if(code->library)
+	{
+		PlatformLibraryUnload(code->library);
+		code->library = 0;
+		// Only once unloaded: Windows does not let a DLL in use be deleted.
+		PlatformDeleteFile(code->path);
+	}
+	GameCodeUseStubs(code);
+}
+
+/** The copy at code->path, already made: loaded and checked. `path` is the DLL it comes from, for the log. False
+ * (logged): the copy is deleted. */
+internal_f b32
+GameCodeLoad(game_code_t *code, char *path)
+{
+	code->library = PlatformLibraryLoad(code->path);
+	if(!code->library)
+	{
+		LOG(LogGameLoader, Error, "%s could not be loaded as a library (error %u)", path, PlatformLastError());
+		PlatformDeleteFile(code->path);
+		return false;
+	}
+
+	b32 b_ok = true;
+	game_api_info_function_t *api_info =
+		(game_api_info_function_t*)PlatformLibraryFunction(code->library, (char*)"GameApiInfo");
+	if(!api_info)
+	{
+		LOG(LogGameLoader, Error, "%s exports no GameApiInfo: it is not a game, or a very old one", path);
+		b_ok = false;
+	}
+	else
+	{
+		game_api_info_t theirs = {};
+		game_api_info_t ours = GameApiInfoOfThisBuild();
+		api_info(&theirs);
+		if(theirs.version != ours.version)
+		{
+			LOG(LogGameLoader, Error, "%s was built for game API %u and the engine has %u: build both again", path,
+			    theirs.version, ours.version);
+			b_ok = false;
+		}
+		else if((theirs.memory_size != ours.memory_size) || (theirs.api_size != ours.api_size) ||
+		        (theirs.input_size != ours.input_size) || (theirs.transform_size != ours.transform_size))
+		{
+			LOG(LogGameLoader, Error, "%s was built with other structs than the engine (game_api.h, engine_api.h, "
+			    "input_keys.h): build both again", path);
+			b_ok = false;
+		}
+	}
+
+	// All or nothing: a DLL without one of them stays out.
+	for(u32 idx = 0;
+		b_ok && idx < ArrayCount(k_game_functions);
+		++idx)
+	{
+		void *function = PlatformLibraryFunction(code->library, k_game_functions[idx].name);
+		if(!function)
+		{
+			LOG(LogGameLoader, Error, "%s exports no %s", path, k_game_functions[idx].name);
+			b_ok = false;
+		}
+		code->functions[k_game_functions[idx].function] = function;
+	}
+
+	if(!b_ok)
+	{
+		GameCodeUnload(code);
+	}
+	return b_ok;
+}
+
+/* Copies of other engines: the ones of an engine that is running are loaded, Windows does not let them go, and they
+ * stay; the ones of an engine that crashed are deleted. Only files called like a copy. */
+internal_f void
+GameLoaderDeleteOldCopies()
+{
+	SCRATCH_ARENA(&g_memory.transient);
+
+	platform_directory_list_t list = {};
+	if(!PlatformListDirectory(temp_arena, (char*)GAME_LOADED_FOLDER, &list))
+	{
+		return;
+	}
+	for(u32 idx = 0;
+		idx < list.count;
+		++idx)
+	{
+		char *name = list.entries[idx].name;
+		u32 length = cstr_size(name);
+		if(list.entries[idx].b_directory || (length < 9) || !bytes_compare(name, (char*)"game_", 5) ||
+		   !bytes_compare(name + length - 4, (char*)".dll", 4))
+		{
+			continue;
+		}
+		char path[GAME_PATH_MAX];
+		text_format(path, sizeof(path), (char*)"%s/%s", GAME_LOADED_FOLDER, name);
+		PlatformDeleteFile(path);
+	}
+}
+
+/////////////
+/// The loader
+
 global_f void
-GameLoaderInit(game_loader_t *loader, arena_t *memory)
+GameLoaderInit(game_loader_t *loader, arena_t *memory, actor_manager_t *actors)
 {
 	*loader = {};
-	GameLoaderUseStubs(loader);
+	loader->actors = actors;
+	GameCodeUseStubs(&loader->code);
 
 	u64 available = memory->size - memory->used;
 	if(available > GAME_TRANSIENT_SIZE)
@@ -60,131 +241,32 @@ GameLoaderInit(game_loader_t *loader, arena_t *memory)
 	}
 
 	engine_api_t *api = &loader->api;
-	api->version = GAME_API_VERSION;
 	api->LogIsEnabled = LogIsEnabled;
 	api->LogWrite = LogWrite;
-}
-
-global_f void
-GameLoaderUnload(game_loader_t *loader)
-{
-	if(loader->library)
-	{
-		PlatformLibraryUnload(loader->library);
-		loader->library = 0;
-		// Only once unloaded: Windows does not let a DLL in use be deleted.
-		PlatformDeleteFile(loader->loaded_path);
-	}
-	GameLoaderUseStubs(loader);
+	api->ActorCount = GameApiActorCount;
+	api->ActorAt = GameApiActorAt;
+	api->ActorTransform = GameApiActorTransform;
+	api->ActorSetTransform = GameApiActorSetTransform;
 }
 
 global_f b32
 GameLoaderIsLoaded(game_loader_t *loader)
 {
-	return loader->library != 0;
+	return loader->code.library != 0;
 }
 
-/* Copies of other engines: game_<pid>.dll of one that is running is loaded, Windows does not let it go, and it stays;
- * the ones of an engine that crashed are deleted. */
+global_f void
+GameLoaderUnload(game_loader_t *loader)
+{
+	GameLoaderStop(loader);
+	GameCodeUnload(&loader->code);
+}
+
+/** Where the copy with this index goes (0 or 1: the new one is loaded while the old one still is). */
 internal_f void
-GameLoaderDeleteOldCopies()
+GameLoaderCopyPath(char *out_path, u32 copy_index)
 {
-	SCRATCH_ARENA(&g_memory.transient);
-
-	platform_directory_list_t list = {};
-	if(!PlatformListDirectory(temp_arena, (char*)GAME_LOADED_FOLDER, &list))
-	{
-		return;
-	}
-	for(u32 idx = 0;
-		idx < list.count;
-		++idx)
-	{
-		if(list.entries[idx].b_directory)
-		{
-			continue;
-		}
-		char path[GAME_PATH_MAX];
-		text_format(path, sizeof(path), (char*)"%s/%s", GAME_LOADED_FOLDER, list.entries[idx].name);
-		PlatformDeleteFile(path);
-	}
-}
-
-/* The DLL at loader->path, through its copy at loader->loaded_path, in place of the one there is. Its GameStateSize in
- * `out_state_size`. False (logged): the stubs. */
-internal_f b32
-GameLoaderLoadCopy(game_loader_t *loader, u32 *out_state_size)
-{
-	GameLoaderUnload(loader);
-	char *path = loader->path;
-
-	if(!loader->memory.permanent.data)
-	{
-		LOG(LogGameLoader, Error, "%s is not loaded: the game has no memory (GameLoaderInit)", path);
-		return false;
-	}
-
-	if(!PlatformCopyFile(path, loader->loaded_path))
-	{
-		LOG(LogGameLoader, Error, "%s could not be copied to %s: it is not there (build.bat dll)", path,
-		    loader->loaded_path);
-		return false;
-	}
-
-	platform_library_t *library = PlatformLibraryLoad(loader->loaded_path);
-	if(!library)
-	{
-		LOG(LogGameLoader, Error, "%s could not be loaded: it is not a DLL", path);
-		PlatformDeleteFile(loader->loaded_path);
-		return false;
-	}
-
-	game_api_version_t *api_version = (game_api_version_t*)PlatformLibraryFunction(library, (char*)"GameApiVersion");
-	game_state_size_t *state_size = (game_state_size_t*)PlatformLibraryFunction(library, (char*)"GameStateSize");
-	b32 b_ok = true;
-	if(!api_version)
-	{
-		LOG(LogGameLoader, Error, "%s exports no GameApiVersion: it is not a game", path);
-		b_ok = false;
-	}
-	else if(api_version() != GAME_API_VERSION)
-	{
-		LOG(LogGameLoader, Error, "%s was built for game API %u and the engine has %u: build both again", path,
-		    api_version(), (u32)GAME_API_VERSION);
-		b_ok = false;
-	}
-	else if(!state_size)
-	{
-		LOG(LogGameLoader, Error, "%s exports no GameStateSize", path);
-		b_ok = false;
-	}
-
-	// All or nothing: a DLL without one of them stays out.
-	void *functions[GameFunction_Num];
-	for(u32 idx = 0;
-		b_ok && idx < ArrayCount(k_game_functions);
-		++idx)
-	{
-		void *function = PlatformLibraryFunction(library, k_game_functions[idx].name);
-		if(!function)
-		{
-			LOG(LogGameLoader, Error, "%s exports no %s", path, k_game_functions[idx].name);
-			b_ok = false;
-		}
-		functions[k_game_functions[idx].function] = function;
-	}
-
-	if(!b_ok)
-	{
-		PlatformLibraryUnload(library);
-		PlatformDeleteFile(loader->loaded_path);
-		return false;
-	}
-
-	loader->library = library;
-	bytes_copy(loader->functions, functions, sizeof(functions));
-	*out_state_size = state_size();
-	return true;
+	text_format(out_path, GAME_PATH_MAX, (char*)"%s/game_%u_%u.dll", GAME_LOADED_FOLDER, PlatformProcessId(), copy_index);
 }
 
 global_f b32
@@ -194,6 +276,11 @@ GameLoaderLoad(game_loader_t *loader, char *path)
 	loader->path[0] = 0;
 	loader->write_time = 0;
 
+	if(!loader->memory.permanent.data)
+	{
+		LOG(LogGameLoader, Error, "%s is not loaded: the game has no memory (GameLoaderInit)", path);
+		return false;
+	}
 	u32 length = cstr_size(path);
 	if(length >= GAME_PATH_MAX - 5) // ".lock"
 	{
@@ -202,15 +289,21 @@ GameLoaderLoad(game_loader_t *loader, char *path)
 	}
 	bytes_copy(loader->path, path, length + 1);
 	text_format(loader->lock_path, sizeof(loader->lock_path), (char*)"%s.lock", path);
-	text_format(loader->loaded_path, sizeof(loader->loaded_path), (char*)"%s/game_%u.dll", GAME_LOADED_FOLDER,
-	            PlatformProcessId());
 
 	PlatformCreateDirectory(GAME_LOADED_FOLDER);
 	GameLoaderDeleteOldCopies();
 
 	// The date before the copy: a build that ends in between is seen as new, and loaded again next frame.
 	PlatformFileWriteTime(path, &loader->write_time);
-	if(!GameLoaderLoadCopy(loader, &loader->state_size))
+	loader->copy_index = 0;
+	GameLoaderCopyPath(loader->code.path, loader->copy_index);
+	if(!PlatformCopyFile(path, loader->code.path))
+	{
+		LOG(LogGameLoader, Error, "%s could not be copied to %s (error %u): is it built? (build.bat dll)", path,
+		    loader->code.path, PlatformLastError());
+		return false;
+	}
+	if(!GameCodeLoad(&loader->code, path))
 	{
 		return false;
 	}
@@ -218,62 +311,113 @@ GameLoaderLoad(game_loader_t *loader, char *path)
 	return true;
 }
 
-global_f void
+global_f b32
 GameLoaderHotReload(game_loader_t *loader)
 {
-	if(!loader->path[0])
+	u64 write_time = 0;
+	if(!loader->path[0] ||
+	   !PlatformFileWriteTime(loader->path, &write_time) ||
+	   (write_time == loader->write_time))
 	{
-		return;
+		return false;
 	}
 
-	u64 write_time = 0;
-	if(!PlatformFileWriteTime(loader->path, &write_time) ||
-	   write_time == loader->write_time ||
-	   PlatformFileExists(loader->lock_path))
+	if(PlatformFileExists(loader->lock_path))
 	{
-		return;
+		f64 now = PlatformNow();
+		if(loader->lock_seen_ms == 0.0)
+		{
+			loader->lock_seen_ms = now;
+		}
+		else if(!loader->b_lock_warned && (now - loader->lock_seen_ms > GAME_LOCK_WARNING_MS))
+		{
+			LOG(LogGameLoader, Warning, "%s is new but %s is still there: if no build is running, build again",
+			    loader->path, loader->lock_path);
+			loader->b_lock_warned = true;
+		}
+		return false;
 	}
+	loader->lock_seen_ms = 0.0;
+	loader->b_lock_warned = false;
+
+	game_code_t code = {};
+	u32 copy_index = 1 - loader->copy_index;
+	GameLoaderCopyPath(code.path, copy_index);
+	if(!PlatformCopyFile(loader->path, code.path))
+	{
+		// Somebody has it open (an antivirus looks at every new file): write_time stays, so the next frame tries again.
+		if(!loader->b_copy_warned)
+		{
+			LOG(LogGameLoader, Warning, "%s is new and can not be copied yet (error %u): trying until it can",
+			    loader->path, PlatformLastError());
+			loader->b_copy_warned = true;
+		}
+		return false;
+	}
+	loader->b_copy_warned = false;
 	loader->write_time = write_time;
 
-	u32 state_size = 0;
-	if(!GameLoaderLoadCopy(loader, &state_size))
+	if(!GameCodeLoad(&code, loader->path))
 	{
-		LOG(LogGameLoader, Error, "%s was built again and did not load: the game does nothing until the next build",
+		LOG(LogGameLoader, Error, "%s was built again and did not load: the game goes on with the code it had",
 		    loader->path);
+		++loader->failed_count;
+		return false;
+	}
+
+	GameLoaderStop(loader); // with its old code
+	GameCodeUnload(&loader->code);
+	loader->code = code;
+	loader->copy_index = copy_index;
+	LOG(LogGameLoader, Log, "%s reloaded", loader->path);
+	return true;
+}
+
+/////////////
+/// The game
+
+internal_f void
+GameLoaderStart(game_loader_t *loader)
+{
+	// What the last game left. Only what it used: the rest was never written.
+	game_memory_t *memory = &loader->memory;
+	bytes_set(memory->permanent.data, 0, (u32)memory->permanent.used);
+	reset_arena(&memory->permanent);
+	reset_arena(&memory->transient);
+
+	loader->b_running = true;
+	g_game_actors = loader->actors;
+	((game_init_t*)loader->code.functions[GameFunction_Init])(memory, &loader->api);
+}
+
+global_f void
+GameLoaderUpdate(game_loader_t *loader, input_t *input, f32 dt)
+{
+	if(!loader->b_running)
+	{
+		GameLoaderStart(loader);
+	}
+	((game_update_t*)loader->code.functions[GameFunction_Update])(&loader->memory, &loader->api, input, dt);
+}
+
+global_f void
+GameLoaderLevelLoaded(game_loader_t *loader)
+{
+	if(!loader->b_running)
+	{
 		return;
 	}
-	LOG(LogGameLoader, Log, "%s reloaded", loader->path);
+	((game_level_loaded_t*)loader->code.functions[GameFunction_LevelLoaded])(&loader->memory, &loader->api);
+}
 
-	if(state_size != loader->state_size)
+global_f void
+GameLoaderStop(game_loader_t *loader)
+{
+	if(!loader->b_running)
 	{
-		// The old bytes are another struct now: the game starts again rather than read them as the new one.
-		LOG(LogGameLoader, Warning, "The game's state went from %u to %u bytes: its memory is reset and GameInit runs again",
-		    loader->state_size, state_size);
-		loader->state_size = state_size;
-
-		game_memory_t *memory = &loader->memory;
-		bytes_set(memory->permanent.data, 0, (u32)memory->permanent.size);
-		reset_arena(&memory->permanent);
-		bytes_set(memory->transient.data, 0, (u32)memory->transient.size);
-		reset_arena(&memory->transient);
-		GameLoaderGameInit(loader);
+		return;
 	}
-}
-
-global_f void
-GameLoaderGameInit(game_loader_t *loader)
-{
-	((game_init_t*)loader->functions[GameFunction_Init])(&loader->memory, &loader->api);
-}
-
-global_f void
-GameLoaderGameUpdate(game_loader_t *loader, input_t *input, f32 dt)
-{
-	((game_update_t*)loader->functions[GameFunction_Update])(&loader->memory, &loader->api, input, dt);
-}
-
-global_f void
-GameLoaderGameShutdown(game_loader_t *loader)
-{
-	((game_shutdown_t*)loader->functions[GameFunction_Shutdown])(&loader->memory, &loader->api);
+	loader->b_running = false;
+	g_game_actors = 0; // the level may already be the editor's again
+	((game_shutdown_t*)loader->code.functions[GameFunction_Shutdown])(&loader->memory, &loader->api);
 }

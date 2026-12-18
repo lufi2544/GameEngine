@@ -81,7 +81,7 @@ CameraZoom(camera_t *camera, f32 factor);
 #define CAMERA_WHEEL_ZOOM 0.1f // relative zoom change per notch of the mouse wheel
 
 /** The camera controls, the same in the game and the editor: WASD / arrows move over the map, Q / E and the mouse
- * wheel zoom out / in, from this frame's input. Only the camera and the input: game.dll uses it too. */
+ * wheel zoom out / in, from this frame's input. */
 global_f void
 CameraControlUpdate(camera_t *camera, input_t *input, f32 dt);
 

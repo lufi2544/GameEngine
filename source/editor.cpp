@@ -2733,7 +2733,7 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 	{
 		editor->b_log_open = !editor->b_log_open;
 	}
-	// F10 neither. Also in Play: the game takes the new code when it is built (hot reload).
+	// F10 neither. Also in Play: when it is built, the new code stops the game (b_game_reloaded).
 	frame->b_build_game_request = (IsKeyJustPressed(InputKey_F10) || frame->b_build_game_clicked) &&
 		!frame->b_game_building;
 
@@ -2756,7 +2756,12 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 
 	// The key and the button do the same; both in one frame toggle once.
 	b32 b_keys = !frame->b_ui_wants_keyboard; // typing into the UI: the letters are text, not editor keys
-	if(!b_editing_type && ((b_keys && IsKeyJustPressed(InputKey_P)) || frame->b_play_stop_clicked))
+	b32 b_toggle_play = !b_editing_type && ((b_keys && IsKeyJustPressed(InputKey_P)) || frame->b_play_stop_clicked);
+	if(editor->b_playing && frame->b_game_reloaded)
+	{
+		b_toggle_play = true;
+	}
+	if(b_toggle_play)
 	{
 		EditorTogglePlay(editor, frame);
 	}
@@ -3012,15 +3017,31 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 	frame.assets = &engine->assets;
 	frame.level = &engine->level;
 	frame.b_level_changing = engine->level_change.b_emptied;
+	frame.b_game_reloaded = engine->b_game_reloaded;
 	frame.b_game_building = (engine->game_build.process != 0);
 
 	EditorBuildUI(editor, &frame, EngineUIDraw(engine), &g_editor_ui.fonts[EditorFont_UI],
 	              &g_editor_ui.fonts[EditorFont_Mono]);
+	b32 b_was_playing = editor->b_playing;
 	EditorUpdate(editor, &frame);
 
 	if(frame.b_run_game)
 	{
 		EngineGameUpdate(engine, dt);
+	}
+	if(!editor->b_playing)
+	{
+		EngineGameStop(engine);
+	}
+	if(frame.b_game_reloaded && !frame.b_level_changing) // between two levels EditorUpdate did not look at it: next frame
+	{
+		engine->b_game_reloaded = false;
+		EditorNotify(editor, LogVerbosity_Log, b_was_playing ? "Game reloaded: press Play" : "Game reloaded");
+	}
+	if(editor->game_failed_seen != engine->game.failed_count)
+	{
+		editor->game_failed_seen = engine->game.failed_count;
+		EditorNotify(editor, LogVerbosity_Error, "New game code NOT loaded: see Log (F1)");
 	}
 	char *reason = 0;
 	if(frame.b_save_request)
@@ -3132,15 +3153,12 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 	{
 		EditorNotify(editor, LogVerbosity_Log, "Building game.dll...");
 	}
-	// One finished (EngineBeginFrame looks every frame): its output is in the log.
+	// One finished (EngineBeginFrame looks every frame): its output is in the log. If it went well the reload says so,
+	// when the new code is really in.
 	if(editor->game_builds_seen != engine->game_build.finished_count)
 	{
 		editor->game_builds_seen = engine->game_build.finished_count;
-		if(engine->game_build.result == GameBuild_Succeeded)
-		{
-			EditorNotify(editor, LogVerbosity_Log, "Game built");
-		}
-		else
+		if(engine->game_build.result != GameBuild_Succeeded)
 		{
 			EditorNotify(editor, LogVerbosity_Error, "Game build failed: see Log (F1)");
 		}

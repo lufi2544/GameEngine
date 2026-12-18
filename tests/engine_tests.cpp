@@ -85,6 +85,7 @@ TestsInitPlatform()
 #include "test_serializer.cpp"
 #include "test_level_file.cpp"
 #include "test_level_change.cpp"
+#include "test_game_loader.cpp"
 #include "test_functional.cpp"
 #include "test_render.cpp"
 

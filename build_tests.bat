@@ -2,7 +2,8 @@
 @echo off
 
 :: Usage: build_tests.bat [debug|release]   (default: debug)
-:: Builds bin/engine_tests.exe from tests/engine_tests.cpp (its only translation unit).
+:: Builds bin/engine_tests.exe from tests/engine_tests.cpp (its only translation unit), and the test games
+:: (bin/test_game_*.dll, all from tests/game/test_game.cpp) that the tests load in place of game.dll.
 :: Same compiler flags and libs as build.bat, so the tests compile the engine exactly like the game.
 :: With the editor (WITH_EDITOR=1), so its logic can be tested too.
 
@@ -41,6 +42,26 @@ call %BUILD_DIR%/setup_cl_x64.bat
 call "%THIS_DIR%generate_reflection.bat"
 if errorlevel 1 exit /b 1
 
+echo Building the test games...
+call :test_game a "/DTEST_GAME_CODE=1"
+if errorlevel 1 exit /b 1
+call :test_game b "/DTEST_GAME_CODE=2"
+if errorlevel 1 exit /b 1
+call :test_game move "/DTEST_GAME_MOVE"
+if errorlevel 1 exit /b 1
+call :test_game old "/DTEST_GAME_VERSION=1"
+if errorlevel 1 exit /b 1
+call :test_game other_structs "/DTEST_GAME_OTHER_STRUCTS"
+if errorlevel 1 exit /b 1
+call :test_game incomplete "/DTEST_GAME_INCOMPLETE"
+if errorlevel 1 exit /b 1
+
 echo Building tests %MODE%...
 
 cl /Fe:%BINARY_NAME% %CFLAGS% -I%SRC_DIR% -I%TESTS_DIR% -I%MAYORANA_DIR% -I%MAYORANA_REF% %MAIN_FILE% -D%FLAGS% -DWITH_EDITOR=1 /link user32.lib gdi32.lib D3D11.lib d3dcompiler.lib winmm.lib /SUBSYSTEM:CONSOLE /nologo
+exit /b %errorlevel%
+
+:: :test_game <name> <its define> -> test_game_<name>.dll
+:test_game
+cl /LD /Fe:test_game_%1.dll /Fo:test_game_%1.obj /Fd:test_game_%1_vc.pdb %CFLAGS% /DWITH_CRT=1 %~2 -I%SRC_DIR% -I%TESTS_DIR% -I%MAYORANA_DIR% %TESTS_DIR%/game/test_game.cpp -D%FLAGS% /link /DLL /nologo
+exit /b %errorlevel%

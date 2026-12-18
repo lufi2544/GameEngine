@@ -122,7 +122,7 @@ TEST_CASE("OrthographicLH maps the view box to clip space [-1,1] x [-1,1] x [0,1
 
 TEST_CASE("isometric camera: the target projects to the center of the screen")
 {
-	// Same setup as application.cpp: yaw 45, pitch 25, distance 50, looking at the origin.
+	// A camera: yaw 45, pitch 25, distance 50, looking at the origin.
 	f32 yaw = 45.0f * PI / 180.0f;
 	f32 pitch = 25.0f * PI / 180.0f;
 	vec3_t eye = { F32Cos(pitch) * F32Cos(yaw) * 50.0f, F32Sin(pitch) * 50.0f, F32Cos(pitch) * F32Sin(yaw) * 50.0f };

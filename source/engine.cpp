@@ -83,7 +83,8 @@ EngineInit(engine_t *engine)
 	// Mesh array init
 
 	ActorManagerInit(&engine->managers.actor_manager);
-	GameLoaderInit(&engine->game, EngineRequestMemory(enum_memory_sandbox_game));
+	GameLoaderInit(&engine->game, EngineRequestMemory(enum_memory_sandbox_game), &engine->managers.actor_manager);
+	engine->b_game_reloaded = false;
 	
 	// The application can already send render commands on init (mesh imports), they go in their own
 	// buffer that the render thread processes before the first frame.
@@ -115,13 +116,13 @@ EngineInit(engine_t *engine)
 	{
 		engine->exit_code = EngineExitCode_LevelLoadFailed;
 	}
-	// Without its code there is no game to run (nor to Play in the editor): it says why and quits.
+	// Without its code there is no game to run (nor to Play in the editor): it says why and quits. It only loads it: the
+	// game starts with its first frame (EngineGameUpdate), which in the editor is Play.
 	if(!GameLoaderLoad(&engine->game, CommandLineGet("game")))
 	{
 		engine->exit_code = EngineExitCode_GameLoadFailed;
 		engine->is_running = false;
 	}
-	GameLoaderGameInit(&engine->game);
 	RenderMailBoxReturnReserver(g_engine_reserver);
 }
 
@@ -135,7 +136,6 @@ EngineRender(engine_t *engine)
 global_f void 
 EngineShutDown(engine_t *engine)
 {
-	GameLoaderGameShutdown(&engine->game);
 	GameLoaderUnload(&engine->game);
 	// A build still running goes on and finishes: game.dll is there for the next start.
 	PlatformProcessClose(engine->game_build.process);
@@ -325,6 +325,7 @@ EngineUpdateLevelChange(engine_t *engine)
 	change->b_emptied = false;
 	change->b_unload = true;
 	LOG(LogLevel, Log, "Level: %s, %u actors", engine->level.path ? engine->level.path : "new", ActorManagerLiveCount(actors));
+	GameLoaderLevelLoaded(&engine->game);
 }
 
 global_f b32
@@ -749,8 +750,10 @@ EngineBeginFrame(engine_t *engine)
 	RenderMailBoxAsignReserver(g_engine_reserver);
 	EngineUpdateLevelChange(engine);
 	EngineUpdateGameBuild(engine);
-	// With the mailbox: a reload whose state changed size runs GameInit, which may touch actors.
-	GameLoaderHotReload(&engine->game);
+	if(GameLoaderHotReload(&engine->game))
+	{
+		engine->b_game_reloaded = true;
+	}
 	
 	frame_data_t *write = &engine->frame_pipeline->buffers[engine->frame_pipeline->game_index];
 	write->frame_number = ++engine_frame;
@@ -813,8 +816,14 @@ EngineHotkeys(engine_t *engine)
 global_f void
 EngineGameUpdate(engine_t *engine, f32 dt)
 {
-	GameLoaderGameUpdate(&engine->game, &g_input, dt);
+	GameLoaderUpdate(&engine->game, &g_input, dt);
 	CameraControlUpdate(g_engine_camera, &g_input, dt);
+}
+
+global_f void
+EngineGameStop(engine_t *engine)
+{
+	GameLoaderStop(&engine->game);
 }
 
 /** Who updates this frame: the editor in the editor build, the game otherwise. */
@@ -828,6 +837,16 @@ EngineUpdateFrame(engine_t *engine, f32 dt_seconds)
 	if(engine->level_change.b_emptied)
 	{
 		return; // between two levels: there is no world to update
+	}
+	if(engine->b_game_reloaded)
+	{
+		// New code: the game starts again, with the level as it is in its file (if it can not be read, logged, with the
+		// level as it is). If another level is already on its way, that one.
+		engine->b_game_reloaded = false;
+		if(!engine->level_change.b_active && engine->level.path && EngineRequestLevel(engine, engine->level.path))
+		{
+			return;
+		}
 	}
 	EngineGameUpdate(engine, dt_seconds);
 }

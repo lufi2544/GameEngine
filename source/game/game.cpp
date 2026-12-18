@@ -1,26 +1,20 @@
 /* date = December 18th 2026 */
 
-// The state is always at the start of the permanent memory: GameInit put it there, and a reload finds it there.
+// The state is always at the start of the permanent memory: GameInit puts it there.
 internal_f game_state_t*
 GameState(game_memory_t *memory)
 {
 	return (game_state_t*)memory->permanent.data;
 }
 
-GAME_EXPORT GAME_API_VERSION_FUNCTION(GameApiVersion)
+GAME_EXPORT GAME_API_INFO(GameApiInfo)
 {
-	return GAME_API_VERSION;
-}
-
-GAME_EXPORT GAME_STATE_SIZE_FUNCTION(GameStateSize)
-{
-	return sizeof(game_state_t);
+	*info = GameApiInfoOfThisBuild();
 }
 
 GAME_EXPORT GAME_INIT(GameInit)
 {
-	game_state_t *state = push_struct(&memory->permanent, game_state_t);
-	*state = {};
+	push_struct(&memory->permanent, game_state_t); // already zero
 	GAME_LOG(api, Log, "Game started");
 }
 
@@ -28,6 +22,10 @@ GAME_EXPORT GAME_UPDATE(GameUpdate)
 {
 	game_state_t *state = GameState(memory);
 	state->seconds_played += dt;
+}
+
+GAME_EXPORT GAME_LEVEL_LOADED(GameLevelLoaded)
+{
 }
 
 GAME_EXPORT GAME_SHUTDOWN(GameShutdown)

@@ -284,6 +284,12 @@ PlatformDeleteFile(char *path)
 	return DeleteFileA(path) != 0;
 }
 
+global_f u32
+PlatformLastError()
+{
+	return (u32)GetLastError();
+}
+
 global_f b32
 PlatformFileWriteTime(char *path, u64 *out_time)
 {

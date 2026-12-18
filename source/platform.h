@@ -60,6 +60,10 @@ PlatformCopyFile(char *from, char *to);
 global_f b32
 PlatformDeleteFile(char *path);
 
+/** The OS's code for why the last call of this thread failed, for the log. Right after the failure. */
+global_f u32
+PlatformLastError();
+
 /** When the file was last written, in the OS's units: only for comparing two of them (has it changed?). False if the
  * file does not exist. */
 global_f b32

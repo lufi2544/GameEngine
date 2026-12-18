@@ -114,6 +114,7 @@ struct engine_t
 	asset_registry_t assets; // the project's assets (assets.h): EngineScanAssets. Engine thread only
 	asset_manager_t asset_manager; // the meshes and textures loaded, one copy of each. Engine thread only
 	game_loader_t game;      // game.dll, its memory and what it may call (game_api.h). Engine thread only
+	b32 b_game_reloaded;     // new code came in and the game stopped: whoever runs it (editor or engine) puts the level back
 	game_build_t game_build; // building game.dll from the editor (EngineBuildGame). Engine thread only
 	b32 b_unsaved_changes;   // written by whoever edits (the editor): Esc asks twice before quitting
 	b32 b_quit_armed;        // the first Esc with unsaved changes was pressed
@@ -179,11 +180,15 @@ EngineUpdateActorAsset(engine_t *engine, string_t *path, actor_t *actor);
 global_f b32
 EngineSaveLevel(engine_t *engine, char **reason = 0);
 
-/** Engine thread: a frame of play: the game's update (GameUpdate, with this frame's input) and the engine's own
- * logic that runs while playing (the camera moves with the input: engine logic, the game has nothing to do with it).
+/** Engine thread: a frame of play: the game's update (GameUpdate, with this frame's input; the first one after
+ * EngineGameStop starts the game before, from zero) and the engine's own logic that runs while playing (the camera moves with the input: engine logic, the game has nothing to do with it).
  * The engine build every frame, the editor in Play. */
 global_f void
 EngineGameUpdate(engine_t *engine, f32 dt);
+
+/** Engine thread: the game stops (GameShutdown), nothing if it was not running. The editor's Stop. */
+global_f void
+EngineGameStop(engine_t *engine);
 
 /** Engine thread: starts building game.dll (build.bat dll, debug or release like this executable), in the background.
  * False if one is already running or it could not start (then it counts as finished and failed). Its output:

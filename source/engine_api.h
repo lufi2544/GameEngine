@@ -1,24 +1,34 @@
 /* date = December 18th 2026 */
 
 /* What the engine lends the game (game.dll): the engine functions it may call. The engine fills it (GameLoaderInit)
- * and passes it on every call (game_api.h). Only what needs the engine's own state is a function (the log); what is
- * plain data goes as data (the input, in GameUpdate). The camera is not the game's: the engine moves it.
+ * and passes it on every call (game_api.h). Only what needs the engine's own state is a function (the log, the actors);
+ * what is plain data goes as data (the input, in GameUpdate). The camera is not the game's: the engine moves it.
  *
  * A new member = filled in GameLoaderInit, and GAME_API_VERSION + 1 (game_api.h): a DLL built against another version
  * is refused.
  *
- * Whoever includes this has included mayorana.h and log_categories.h (GAME_LOG) before. */
+ * Whoever includes this has included mayorana.h, math_lib.h (transform_t) and log_categories.h before. */
 
 typedef b32 engine_log_is_enabled_t(u32 category, u32 verbosity);
 typedef void engine_log_write_t(u32 category, u32 verbosity, char *format, ...);
 
+typedef u32 engine_actor_count_t();
+typedef b32 engine_actor_at_t(u32 index, u32 *out_actor);
+typedef b32 engine_actor_transform_t(u32 actor, transform_t *out);
+typedef b32 engine_actor_set_transform_t(u32 actor, transform_t *transform);
+
 struct engine_api_t
 {
-	u32 version; // GAME_API_VERSION the engine was built with
-
 	// log.h, the engine functions of the same name. Through GAME_LOG, which writes in LogGame.
 	engine_log_is_enabled_t *LogIsEnabled;
 	engine_log_write_t *LogWrite;
+
+	/* The actors of the level. The game knows them by id, never by pointer: an id can be kept from frame to frame, until
+	 * GameLevelLoaded. They return false, and do nothing, if that actor is not there or the game is stopping. */
+	engine_actor_count_t *ActorCount;                // alive
+	engine_actor_at_t *ActorAt;                      // the id of the index-th one, in the order of the level file
+	engine_actor_transform_t *ActorTransform;        // where it is
+	engine_actor_set_transform_t *ActorSetTransform; // moves it, and what is drawn for it
 };
 
 /* LOG for the game: GAME_LOG(api, Warning, "%u enemies", count). In the category LogGame. */

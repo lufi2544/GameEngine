@@ -61,6 +61,7 @@ struct tests_editor_fixture_t
 	asset_registry_t *assets;
 	tests_assets_scope_t assets_scope; // own g_assets and asset manager (test_actors.cpp), put back at the end
 	string_table_t *strings;      // frame.strings (0: strings in the Inspector are not editable)
+	b32 b_game_reloaded;          // frame.b_game_reloaded: new game code came in
 	b32 b_game_building;          // frame.b_game_building: what the engine says
 
 	tests_editor_fixture_t()
@@ -84,6 +85,7 @@ struct tests_editor_fixture_t
 		editor_ui = 0;
 		strings = 0;
 		assets = 0;
+		b_game_reloaded = false;
 		b_game_building = false;
 
 		InputReleaseAll();
@@ -174,6 +176,7 @@ struct tests_editor_fixture_t
 		frame.dt = 1.0f / 120.0f;
 		frame.strings = strings;
 		frame.assets = assets;
+		frame.b_game_reloaded = b_game_reloaded;
 		frame.b_game_building = b_game_building;
 		if(editor_ui)
 		{
@@ -2831,6 +2834,43 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Stop: actors and camera back to how t
 	CHECK(editor.selected == first);
 	CHECK_EQ(frame.selected_entity_id, ActorEntityId(first));
 	CHECK(frame.debug_draw->vertex_count > 0);
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "new game code while playing is a Stop; while editing it changes nothing")
+{
+	SelectFirst();
+	b_game_reloaded = true;
+	Step();
+	CHECK_FALSE(editor.b_playing);
+	CHECK_FALSE(frame.b_run_game);
+	b_game_reloaded = false;
+
+	PressKey(InputKey_P);
+	REQUIRE(editor.b_playing);
+	transform_t moved = second->transform;
+	moved.position = { 9.0f, 2.0f, -3.0f };
+	ActorSetTransform(second, &moved);
+
+	b_game_reloaded = true;
+	Step();
+	CHECK_FALSE(editor.b_playing);
+	CHECK_FALSE(frame.b_run_game);
+	CHECK_VEC3(second->transform.position, 3.0f, 0.0f, 1.0f);
+	b_game_reloaded = false;
+
+	// P in that same frame: one Stop, not a Stop and a Play.
+	PressKey(InputKey_P);
+	REQUIRE(editor.b_playing);
+	b_game_reloaded = true;
+	BeginFrame();
+	SetKeyState(InputKey_P, true);
+	Update();
+	CHECK_FALSE(editor.b_playing);
+	b_game_reloaded = false;
+	BeginFrame();
+	SetKeyState(InputKey_P, false);
+	Update();
+	CHECK_FALSE(editor.b_playing);
 }
 
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "Play while dragging: the drag is dropped, Stop puts the actor back")
