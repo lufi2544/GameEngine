@@ -51,13 +51,15 @@ EngineRequestScreenshot(engine_t *engine, char *path)
 global_f b32
 EngineRequestScreenshotNextName(engine_t *engine)
 {
-	PlatformCreateDirectory(SCREENSHOT_FOLDER);
+	PlatformCreateDirectory(ScreenshotsDir());
 
-	// SCREENSHOT_FOLDER "/shot_NNN.png", the first number that is not taken.
+	// ScreenshotsDir() "shot_NNN.png", the first number that is not taken.
 	char path[SCREENSHOT_PATH_MAX];
-	char *prefix = SCREENSHOT_FOLDER "/shot_";
-	u32 prefix_size = cstr_size(prefix);
-	bytes_copy(path, (void*)prefix, prefix_size);
+	if(!PathsJoin(path, sizeof(path) - 8, ScreenshotsDir(), (char*)"shot_")) // 8: "NNN.png" and its 0
+	{
+		return false;
+	}
+	u32 prefix_size = cstr_size(path);
 
 	for(u32 number = 0;
 		number < 1000;
@@ -75,7 +77,7 @@ EngineRequestScreenshotNextName(engine_t *engine)
 		}
 	}
 
-	LOG(LogEngine, Warning, "EngineRequestScreenshotNextName: 1000 screenshots already in %s", SCREENSHOT_FOLDER);
+	LOG(LogEngine, Warning, "EngineRequestScreenshotNextName: 1000 screenshots already in %s", ScreenshotsDir());
 	return false;
 }
 

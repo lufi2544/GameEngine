@@ -13,7 +13,8 @@
  *   PLATFORM_LIBRARY_EXTENSION  of a library loaded while running (the game)
  *   PLATFORM_LINE_END           how the lines of a text file the user reads end (the log)
  *   PLATFORM_RENDER_DEVICES     what --device accepts
- *   PLATFORM_BUILD_GAME_COMMAND the command that builds only the game's library, from engine/, in this mode */
+ *   PLATFORM_BUILD_GAME_COMMAND the command that builds only the game's library, from engine/, in this mode
+ *   PLATFORM_SHADERS_FOLDER     where this renderer's shaders are, under data/ (paths.h, ShadersDir) */
 #ifdef _WINDOWS
 #define PLATFORM_EXE(name)          name ".exe"
 #define PLATFORM_LIBRARY_EXTENSION  ".dll"
@@ -21,6 +22,7 @@
 #define PLATFORM_RENDER_DEVICES     "hardware|warp" // --device: the GPU, or WARP (D3D11 in software)
 // The variable emptied: if whoever started the engine has it set, cmd does not run what is in the current folder.
 #define PLATFORM_BUILD_GAME_COMMAND(mode) "cmd /c \"set NoDefaultCurrentDirectoryInExePath=&& .\\build.bat dll " mode "\""
+#define PLATFORM_SHADERS_FOLDER     ""              // the .hlsl, in data/ itself
 #endif // _WINDOWS
 
 #ifdef _APPLE
@@ -29,6 +31,7 @@
 #define PLATFORM_LINE_END           "\n"
 #define PLATFORM_RENDER_DEVICES     "hardware"      // --device: only the GPU, macOS has no software renderer
 #define PLATFORM_BUILD_GAME_COMMAND(mode) "./build.sh dll " mode
+#define PLATFORM_SHADERS_FOLDER     "metal/"        // the .metal, in data/metal/
 #endif // _APPLE
 
 
@@ -85,7 +88,7 @@ global_f void
 PlatformWaitUntil(f64 target_ms);
 
 ///////
-/// Files. Paths are relative to the working directory (bin/ when launched with run_editor.bat / run_engine.bat).
+/// Files. Paths are relative to the working directory: bin/, wherever the program was opened from (PathsInit, paths.h).
 
 #define PLATFORM_MAX_PATH 1024 // chars, with the 0
 
@@ -197,9 +200,15 @@ PlatformLibraryFunction(platform_library_t *library, char *name);
 global_f void
 PlatformLibraryUnload(platform_library_t *library);
 
-/** The program that is running, to run it again (a tool in its own window). False if it does not fit. */
+/** The program that is running, whole (to run it again: a tool in its own window; where it is: paths.h). False if it does not
+ * fit. */
 global_f b32
 PlatformExecutablePath(char *out_path, u32 capacity);
+
+/** The process' working folder from now on (relative paths start there). False (logged) if it is not a folder. paths.h puts it
+ * in the executable's folder at start. */
+global_f b32
+PlatformSetWorkingDirectory(char *path);
 
 /** This process' number, unique among the ones running: for files that two instances must not share. */
 global_f u32

@@ -70,20 +70,22 @@ WindowSizeForClientSize(u32 client_width, u32 client_height, u32 *out_width, u32
 	*out_height = (u32)(rect.bottom - rect.top);
 }
 
-#define WINDOW_ICON_PATH "../data/engine.ico" // relative to bin/, like all the data
+#define WINDOW_ICON_FILE "engine.ico" // in EngineContentDir()
 
 /** The icon of the title bar, the taskbar and Alt+Tab. The file has it in several sizes: Windows takes the best for each.
  * Without the file the window has the system's icon. */
 internal_f void
 WindowLoadIcon(HWND window)
 {
-	HANDLE big_icon = LoadImageA(0, WINDOW_ICON_PATH, IMAGE_ICON, GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON),
+	char path[PLATFORM_MAX_PATH];
+	PathsJoin(path, sizeof(path), EngineContentDir(), (char*)WINDOW_ICON_FILE);
+	HANDLE big_icon = LoadImageA(0, path, IMAGE_ICON, GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON),
 	                             LR_LOADFROMFILE);
-	HANDLE small_icon = LoadImageA(0, WINDOW_ICON_PATH, IMAGE_ICON, GetSystemMetrics(SM_CXSMICON),
+	HANDLE small_icon = LoadImageA(0, path, IMAGE_ICON, GetSystemMetrics(SM_CXSMICON),
 	                               GetSystemMetrics(SM_CYSMICON), LR_LOADFROMFILE);
 	if(!big_icon || !small_icon)
 	{
-		LOG(LogWindow, Warning, "The window has no icon: %s could not be loaded", WINDOW_ICON_PATH);
+		LOG(LogWindow, Warning, "The window has no icon: %s could not be loaded", path);
 		return;
 	}
 	SendMessageA(window, WM_SETICON, ICON_BIG, (LPARAM)big_icon);

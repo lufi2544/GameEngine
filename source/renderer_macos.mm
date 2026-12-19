@@ -175,7 +175,6 @@ static const renderer_shader_desc_t k_renderer_shaders[] =
 };
 static_assert((ArrayCount(k_renderer_shaders)) == RendererShader_Num, "One row per shader, in enum order");
 
-#define RENDERER_SHADER_FOLDER     "../data/metal/"
 #define RENDERER_SHADER_SOURCE_MAX Kilobyte(256) // a shader with its includes
 
 enum enum_renderer_vertex_layout
@@ -693,7 +692,7 @@ RendererShaderExpand(arena_t *scratch, char *file, char *out, u32 capacity, u32 
 		return 0;
 	}
 	char path[PLATFORM_MAX_PATH];
-	text_format(path, sizeof(path), "%s%s", RENDERER_SHADER_FOLDER, file);
+	PathsJoin(path, sizeof(path), ShadersDir(), file);
 	buffer_t source = {};
 	if(!PlatformReadFile(scratch, path, &source))
 	{

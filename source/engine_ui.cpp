@@ -4,7 +4,7 @@
 
 static const engine_font_desc_t k_engine_fonts[] =
 {
-	{ EngineFont_Mono, "../data/engine/fonts/JetBrainsMono-Regular.ttf", "JetBrains Mono", 14 },
+	{ EngineFont_Mono, "fonts/JetBrainsMono-Regular.ttf", "JetBrains Mono", 14 }, // in EngineContentDir()
 };
 static_assert((ArrayCount(k_engine_fonts)) == EngineFont_Num, "Every engine font needs an entry in k_engine_fonts");
 
@@ -23,7 +23,9 @@ EngineUIInit(engine_ui_t *ui)
 		++idx)
 	{
 		engine_font_desc_t *desc = (engine_font_desc_t*)&k_engine_fonts[idx]; // k_ tables are the only const
-		FontLoad(&ui->fonts[desc->font], &ui->atlas, ui_memory, desc->path, desc->family_name, desc->pixel_size);
+		char path[PLATFORM_MAX_PATH];
+		PathsJoin(path, sizeof(path), EngineContentDir(), desc->path);
+		FontLoad(&ui->fonts[desc->font], &ui->atlas, ui_memory, path, desc->family_name, desc->pixel_size);
 	}
 	ui->b_ready = true;
 	return true;

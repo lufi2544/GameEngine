@@ -14,7 +14,6 @@
 
 #define GAME_PATH_MAX        260
 #define GAME_TRANSIENT_SIZE  Megabyte(16) // of the sandbox; the rest is the permanent memory
-#define GAME_LOADED_FOLDER   "loaded"     // the copies that are loaded, relative to bin/
 #define GAME_LOCK_WARNING_MS 10000.0      // a lock that is there for longer is probably from a build that was killed
 
 enum enum_game_function

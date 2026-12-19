@@ -11,6 +11,7 @@
 #include "math_lib.h"
 #include "text.h"
 #include "log.h"
+#include "paths.h"
 #include "trace.h"
 #include "trace_file.h"
 #include "command_line.h"

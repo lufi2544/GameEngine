@@ -5,7 +5,7 @@ TEST_SUITE_BEGIN("level_change");
 
 #define TESTS_LEVEL_A "engine_tests_level_a.tmp"
 #define TESTS_LEVEL_B "engine_tests_level_b.tmp"
-#define TESTS_LEVEL_SAVED_AS ASSETS_LEVELS_FOLDER "/engine_tests_saved as.level"
+#define TESTS_LEVEL_SAVED_AS_FILE "engine_tests_saved as.level" // in LevelsDir()
 
 struct tests_level_change_fixture_t
 {
@@ -91,7 +91,9 @@ struct tests_level_change_fixture_t
 		*EngineRequestMemory(enum_memory_sandbox_actor_manager) = actors_sandbox_before;
 		PlatformDeleteFile((char*)TESTS_LEVEL_A);
 		PlatformDeleteFile((char*)TESTS_LEVEL_B);
-		PlatformDeleteFile((char*)TESTS_LEVEL_SAVED_AS);
+		char saved_as[PLATFORM_MAX_PATH];
+		PathsJoin(saved_as, sizeof(saved_as), LevelsDir(), (char*)TESTS_LEVEL_SAVED_AS_FILE);
+		PlatformDeleteFile(saved_as);
 	}
 
 	void Add(const char *path, const char *source)
@@ -287,7 +289,9 @@ TEST_CASE_FIXTURE(tests_level_change_fixture_t, "a new level has no file until S
 	REQUIRE_FALSE(ActorHandleIsNone(ActorManagerCreateActor(SUBSYSTEM(&engine->shared_data, ActorManager), &transform)));
 	REQUIRE(EngineSaveLevelAs(engine, (char*)"engine/tests:saved as", &reason));
 	char *path = SUBSYSTEM(&engine->shared_data, Level)->live.path;
-	CHECK(TestsContains(path, ASSETS_LEVELS_FOLDER "/engine_tests_saved as.level"));
+	char expected[PLATFORM_MAX_PATH];
+	PathsJoin(expected, sizeof(expected), LevelsDir(), (char*)TESTS_LEVEL_SAVED_AS_FILE);
+	CHECK(TestsContains(path, expected));
 	CHECK_EQ(SUBSYSTEM(&engine->shared_data, Level)->live.state, (u32)LiveLevel_Loaded);
 	CHECK(PlatformFileExists(path));
 	CHECK(EngineSaveLevel(engine, &reason)); // from now on, Ctrl+S is enough

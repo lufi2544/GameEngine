@@ -44,18 +44,18 @@ EngineStopTrace(engine_t *engine)
 	if(!trace->path[0])
 	{
 		// trace_NNN.trace, the first number that is not taken.
-		PlatformCreateDirectory(TRACE_FOLDER);
+		PlatformCreateDirectory(TracesDir());
 		b32 b_free = false;
 		for(u32 number = 0;
 			!b_free && (number < 1000);
 			++number)
 		{
-			text_format(trace->path, sizeof(trace->path), "%s/trace_%03u%s", TRACE_FOLDER, number, TRACE_FILE_EXTENSION);
+			text_format(trace->path, sizeof(trace->path), "%strace_%03u%s", TracesDir(), number, TRACE_FILE_EXTENSION);
 			b_free = !PlatformFileExists(trace->path);
 		}
 		if(!b_free)
 		{
-			LOG(LogTrace, Error, "Trace NOT saved: there are already 1000 in %s", TRACE_FOLDER);
+			LOG(LogTrace, Error, "Trace NOT saved: there are already 1000 in %s", TracesDir());
 			++trace->failed_count;
 			return false;
 		}

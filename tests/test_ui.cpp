@@ -603,8 +603,12 @@ TEST_SUITE("ui")
 		tests_ui_t t;
 		font_t inter = {};
 		font_t mono = {};
-		REQUIRE(FontLoad(&inter, &t.atlas, &g_tests_ui_memory, "../data/editor/fonts/Inter-Regular.ttf", "Inter", 15));
-		REQUIRE(FontLoad(&mono, &t.atlas, &g_tests_ui_memory, "../data/engine/fonts/JetBrainsMono-Regular.ttf", "JetBrains Mono", 14));
+		char inter_path[PLATFORM_MAX_PATH];
+		char mono_path[PLATFORM_MAX_PATH];
+		PathsJoin(inter_path, sizeof(inter_path), EditorContentDir(), (char*)"fonts/Inter-Regular.ttf");
+		PathsJoin(mono_path, sizeof(mono_path), EngineContentDir(), (char*)"fonts/JetBrainsMono-Regular.ttf");
+		REQUIRE(FontLoad(&inter, &t.atlas, &g_tests_ui_memory, inter_path, "Inter", 15));
+		REQUIRE(FontLoad(&mono, &t.atlas, &g_tests_ui_memory, mono_path, "JetBrains Mono", 14));
 		CHECK_FALSE(inter.b_fallback);
 		CHECK_FALSE(mono.b_fallback);
 		// Proportional vs monospaced.
@@ -618,10 +622,14 @@ TEST_SUITE("ui")
 		tests_ui_t t;
 		font_t missing = {};
 		font_t wrong = {};
-		CHECK(FontLoad(&missing, &t.atlas, &g_tests_ui_memory, "../data/editor/fonts/nope.ttf", "Inter", 16));
+		char missing_path[PLATFORM_MAX_PATH];
+		char inter_path[PLATFORM_MAX_PATH];
+		PathsJoin(missing_path, sizeof(missing_path), EditorContentDir(), (char*)"fonts/nope.ttf");
+		PathsJoin(inter_path, sizeof(inter_path), EditorContentDir(), (char*)"fonts/Inter-Regular.ttf");
+		CHECK(FontLoad(&missing, &t.atlas, &g_tests_ui_memory, missing_path, "Inter", 16));
 		CHECK(missing.b_fallback);
 		CHECK(FontTextWidth(&missing, "a", 1) == doctest::Approx(16)); // 16 px -> 2x
-		CHECK(FontLoad(&wrong, &t.atlas, &g_tests_ui_memory, "../data/editor/fonts/Inter-Regular.ttf", "Not Inter", 15));
+		CHECK(FontLoad(&wrong, &t.atlas, &g_tests_ui_memory, inter_path, "Not Inter", 15));
 		CHECK(wrong.b_fallback);
 	}
 

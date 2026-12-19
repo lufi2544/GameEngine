@@ -9,15 +9,15 @@ global editor_ui_resources_t g_editor_ui; // written once by EditorInit, read-on
 struct editor_font_desc_t
 {
 	enum_editor_font font;
-	char *path;
+	char *path;        // in EditorContentDir(); 0 = the engine's
 	char *family_name; // the name inside the file (Windows picks the font by it)
 	u32 pixel_size;    // em, pixels
 };
 
 static const editor_font_desc_t k_editor_fonts[] =
 {
-	{ EditorFont_UI,   "../data/editor/fonts/Inter-Regular.ttf", "Inter", 15 },
-	{ EditorFont_Mono, 0,                                         0,       0  }, // the engine's: EngineFont_Mono
+	{ EditorFont_UI,   "fonts/Inter-Regular.ttf", "Inter", 15 },
+	{ EditorFont_Mono, 0,                         0,       0  }, // the engine's: EngineFont_Mono
 };
 static_assert((ArrayCount(k_editor_fonts)) == EditorFont_Num, "Every editor font needs an entry in k_editor_fonts");
 
@@ -3033,8 +3033,9 @@ EditorInitUI(engine_ui_t *engine_ui, editor_ui_resources_t *resources, ui_state_
 			resources->fonts[desc->font] = engine_ui->fonts[EngineFont_Mono];
 			continue;
 		}
-		FontLoad(&resources->fonts[desc->font], &engine_ui->atlas, ui_memory, desc->path, desc->family_name,
-		         desc->pixel_size);
+		char path[PLATFORM_MAX_PATH];
+		PathsJoin(path, sizeof(path), EditorContentDir(), desc->path);
+		FontLoad(&resources->fonts[desc->font], &engine_ui->atlas, ui_memory, path, desc->family_name, desc->pixel_size);
 	}
 	return UIInit(ui, ui_memory);
 }
@@ -3060,14 +3061,14 @@ EditorOpenTool(editor_t *editor, u32 tool, string_t *asset)
 	char output[64];
 	if(PlatformExecutablePath(path, sizeof(path)))
 	{
-		text_format(command, sizeof(command), "\"%s\" --tool %s --log ../logs/%s.log", path, desc->name, desc->name);
+		text_format(command, sizeof(command), "\"%s\" --tool %s --log \"%s%s.log\"", path, desc->name, LogsDir(), desc->name);
 		if(asset)
 		{
 			u32 length = cstr_size(command);
 			text_format(command + length, sizeof(command) - length, " --asset \"%s\"", asset->to_cstr());
 		}
-		text_format(output, sizeof(output), "../logs/%s_output.log", desc->name);
-		*process = PlatformProcessStart(command, (char*)".", output);
+		text_format(output, sizeof(output), "%s%s_output.log", LogsDir(), desc->name);
+		*process = PlatformProcessStart(command, BinDir(), output);
 	}
 	if(!*process)
 	{

@@ -410,6 +410,17 @@ PlatformLibraryUnload(platform_library_t *library)
 }
 
 global_f b32
+PlatformSetWorkingDirectory(char *path)
+{
+	if(chdir(path) != 0)
+	{
+		LOG(LogPlatform, Error, "PlatformSetWorkingDirectory: could not go to %s (error %d)", path, errno);
+		return false;
+	}
+	return true;
+}
+
+global_f b32
 PlatformExecutablePath(char *out_path, u32 capacity)
 {
 	// The path it was started with (it can be relative to where): made whole, so it works from any folder.

@@ -348,8 +348,8 @@ EngineSaveLevelAs(engine_t *engine, char *name, char **reason)
 	}
 	else
 	{
-		text_format(path, sizeof(path), "%s/%s.level", ASSETS_LEVELS_FOLDER, name);
-		char *file_name = path + cstr_size(ASSETS_LEVELS_FOLDER) + 1;
+		text_format(path, sizeof(path), "%s%s.level", LevelsDir(), name);
+		char *file_name = path + cstr_size(LevelsDir());
 		for(u32 idx = 0;
 			idx < name_length;
 			++idx)
@@ -360,7 +360,7 @@ EngineSaveLevelAs(engine_t *engine, char *name, char **reason)
 		{
 			*reason = "there is already a level with that name";
 		}
-		else if(!PlatformCreateDirectory(ASSETS_LEVELS_FOLDER))
+		else if(!PlatformCreateDirectory(LevelsDir()))
 		{
 			*reason = "the folder could not be made";
 		}
@@ -394,7 +394,7 @@ global_f b32
 EngineScanAssets(engine_t *engine)
 {
 	TRACE(EngineScanAssets);
-	return AssetRegistryScan(SUBSYSTEM(&engine->shared_data, AssetRegistry), ASSETS_ROOT, SUBSYSTEM(&engine->shared_data, StringTable),
+	return AssetRegistryScan(SUBSYSTEM(&engine->shared_data, AssetRegistry), AssetsDir(), SUBSYSTEM(&engine->shared_data, StringTable),
 	                         &g_memory.transient);
 }
 
@@ -414,7 +414,7 @@ EngineReloadAnimations(engine_t *engine, u32 *failed)
 global_f u32
 EngineImportAssets(engine_t *engine)
 {
-	return AssetRegistryImport(SUBSYSTEM(&engine->shared_data, AssetRegistry), ASSETS_ROOT, SUBSYSTEM(&engine->shared_data, StringTable),
+	return AssetRegistryImport(SUBSYSTEM(&engine->shared_data, AssetRegistry), AssetsDir(), SUBSYSTEM(&engine->shared_data, StringTable),
 	                           &g_memory.transient);
 }
 
@@ -435,7 +435,7 @@ EngineSaveAddonShapes(engine_t *engine, char **reason)
 global_f string_t*
 EngineNewAddonShape(engine_t *engine, char *name, addon_shape_t *copy_from, char **reason)
 {
-	string_t *file = AddonShapesNew(SUBSYSTEM(&engine->shared_data, AddonShapes), (char*)ASSETS_ADDONS_FOLDER, name, copy_from, reason);
+	string_t *file = AddonShapesNew(SUBSYSTEM(&engine->shared_data, AddonShapes), AddonsDir(), name, copy_from, reason);
 	if(file)
 	{
 		EngineScanAssets(engine);
@@ -455,7 +455,7 @@ EngineSaveActorAsset(engine_t *engine, actor_t *actor, char **reason)
 		}
 		return 0; // it says why
 	}
-	string_t *path = ActorAssetSaveNew(&g_memory.transient, (char*)ASSETS_ACTORS_FOLDER,
+	string_t *path = ActorAssetSaveNew(&g_memory.transient, ActorsDir(),
 	                                   SUBSYSTEM(&engine->shared_data, StringTable), &desc, reason);
 	if(path)
 	{
@@ -593,9 +593,11 @@ EngineBuildGame(engine_t *engine)
 		return false;
 	}
 
-	PlatformCreateDirectory(GAME_BUILD_LOGS_FOLDER);
+	PlatformCreateDirectory(LogsDir());
+	char output_path[PLATFORM_MAX_PATH];
+	PathsJoin(output_path, sizeof(output_path), LogsDir(), (char*)GAME_BUILD_OUTPUT_FILE);
 	char *command = (char*)PLATFORM_BUILD_GAME_COMMAND(GAME_BUILD_MODE);
-	build->process = PlatformProcessStart(command, (char*)GAME_BUILD_FOLDER, (char*)GAME_BUILD_OUTPUT_PATH);
+	build->process = PlatformProcessStart(command, EngineDir(), output_path);
 	if(!build->process)
 	{
 		build->result = GameBuild_Failed;
@@ -629,9 +631,11 @@ EngineLogGameBuildOutput()
 {
 	SCRATCH_ARENA(&g_memory.transient);
 	buffer_t output = {};
-	if(!PlatformReadFile(temp_arena, (char*)GAME_BUILD_OUTPUT_PATH, &output))
+	char output_path[PLATFORM_MAX_PATH];
+	PathsJoin(output_path, sizeof(output_path), LogsDir(), (char*)GAME_BUILD_OUTPUT_FILE);
+	if(!PlatformReadFile(temp_arena, output_path, &output))
 	{
-		LOG(LogBuild, Warning, "could not read %s", GAME_BUILD_OUTPUT_PATH);
+		LOG(LogBuild, Warning, "could not read %s", output_path);
 		return;
 	}
 

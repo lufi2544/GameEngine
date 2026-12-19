@@ -262,6 +262,34 @@ TestsRunMoveGame(const char *executable)
 	return dump->actors[0].transform.position;
 }
 
+TEST_CASE("opened from another folder, the engine finds everything: it starts by going to bin/ (paths.h)")
+{
+	// From engine/, "../data/levels/test_alley.level" would be a folder that does not exist: the default level must not care.
+	TestsInitPlatform();
+	char engine_path[PLATFORM_MAX_PATH];
+	char engine_folder[PLATFORM_MAX_PATH];
+	REQUIRE(PathsAbsolute(engine_path, sizeof(engine_path), (char*)TESTS_ENGINE_EXE));
+	REQUIRE(PathsAbsolute(engine_folder, sizeof(engine_folder), EngineDir()));
+	PlatformDeleteFile((char*)TESTS_FUNCTIONAL_DUMP);
+	string_t command_line = TestsFormat("\"%s\" --window minimized --log " TESTS_FUNCTIONAL_LOG " --frames " TESTS_FUNCTIONAL_FRAMES
+	                                    " --dump " TESTS_FUNCTIONAL_DUMP, engine_path);
+	platform_process_t *process = PlatformProcessStart(command_line.to_cstr(), engine_folder, (char*)TESTS_FUNCTIONAL_OUTPUT);
+	REQUIRE_MESSAGE(process != nullptr, "could not launch " << command_line);
+	CHECK_EQ(TestsWaitEngine(process), EngineExitCode_Ok);
+
+	// Its relative paths were bin/'s too: the dump is here, and it is the default level.
+	level_desc_t *expected = TestsLevel(0);
+	level_desc_t *dump = TestsLevel(1);
+	char error[SERIALIZER_ERROR_MAX];
+	char *no_arguments[] = { (char*)"engine.exe" };
+	REQUIRE(CommandLineInit(1, no_arguments));
+	REQUIRE(LevelFileLoad(TestsLevelArena(), CommandLineGet((char*)"level"), TestsLevelStrings(), expected, error));
+	b32 b_dump_loaded = LevelFileLoad(TestsLevelArena(), (char*)TESTS_FUNCTIONAL_DUMP, TestsLevelStrings(), dump, error);
+	PlatformDeleteFile((char*)TESTS_FUNCTIONAL_DUMP);
+	REQUIRE(b_dump_loaded);
+	CHECK(TestsWriteLevel(dump) == TestsWriteLevel(expected));
+}
+
 TEST_CASE("the game moves the level's actors in engine.exe, and never in the editor before Play")
 {
 	vec3_t played = TestsRunMoveGame(TESTS_ENGINE_EXE);

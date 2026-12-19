@@ -805,24 +805,33 @@ RendererRequestScreenshot(screenshot_callback_t callback, void *user_data)
 	RenderMailBoxCommitCommand(g_engine_reserver, &render_command);
 }
 
-/** Compiles a shader from data/, logging the compiler errors. Returns 0 on failure. */
+/** Compiles a shader of ShadersDir() by its file name ("blit_vs.hlsl"), logging the compiler errors. Returns 0 on failure. */
 internal_f ID3DBlob*
-RendererCompileShader(const wchar_t *path, const char *target)
+RendererCompileShader(char *file_name, char *target)
 {
+	char path[PLATFORM_MAX_PATH];
+	wchar_t wide_path[PLATFORM_MAX_PATH]; // D3DCompileFromFile only takes them wide
+	if(!PathsJoin(path, sizeof(path), ShadersDir(), file_name) ||
+	   !MultiByteToWideChar(CP_UTF8, 0, path, -1, wide_path, PLATFORM_MAX_PATH))
+	{
+		LOG(LogRenderer, Error, "Shader %s: its path does not fit", file_name);
+		return 0;
+	}
+
 	ID3DBlob *blob = 0;
 	ID3DBlob *errors = 0;
-	HRESULT hr = D3DCompileFromFile(path, 0, D3D_COMPILE_STANDARD_FILE_INCLUDE, "main", target, 0, 0, &blob, &errors);
+	HRESULT hr = D3DCompileFromFile(wide_path, 0, D3D_COMPILE_STANDARD_FILE_INCLUDE, "main", target, 0, 0, &blob, &errors);
 	if(errors)
 	{
 		// With text but compiled: only warnings.
 		u32 verbosity = FAILED(hr) ? LogVerbosity_Error : LogVerbosity_Warning;
-		LogWrite(LogRenderer, verbosity, "Shader %ls: %s", path, (char*)errors->GetBufferPointer());
+		LogWrite(LogRenderer, verbosity, "Shader %s: %s", path, (char*)errors->GetBufferPointer());
 		errors->Release();
 	}
 
 	if(FAILED(hr))
 	{
-		LOG(LogRenderer, Error, "Shader %ls failed to compile (0x%08lx)", path, (unsigned long)hr);
+		LOG(LogRenderer, Error, "Shader %s failed to compile (0x%08lx)", path, (unsigned long)hr);
 		if(blob)
 		{
 			blob->Release();
@@ -837,8 +846,8 @@ RendererCompileShader(const wchar_t *path, const char *target)
 internal_f bool
 RendererCreateBlitResources(renderer_t *renderer)
 {
-	ID3DBlob *vs_blob = RendererCompileShader(L"../data/blit_vs.hlsl", "vs_5_0");
-	ID3DBlob *ps_blob = RendererCompileShader(L"../data/blit_ps.hlsl", "ps_5_0");
+	ID3DBlob *vs_blob = RendererCompileShader("blit_vs.hlsl", "vs_5_0");
+	ID3DBlob *ps_blob = RendererCompileShader("blit_ps.hlsl", "ps_5_0");
 
 	bool b_ok = vs_blob && ps_blob;
 	if(b_ok)
@@ -878,8 +887,8 @@ RendererCreateBlitResources(renderer_t *renderer)
 internal_f bool
 RendererCreateBloomResources(renderer_t *renderer)
 {
-	ID3DBlob *bloom_blob = RendererCompileShader(L"../data/bloom_ps.hlsl", "ps_5_0");
-	ID3DBlob *compose_blob = RendererCompileShader(L"../data/compose_ps.hlsl", "ps_5_0");
+	ID3DBlob *bloom_blob = RendererCompileShader("bloom_ps.hlsl", "ps_5_0");
+	ID3DBlob *compose_blob = RendererCompileShader("compose_ps.hlsl", "ps_5_0");
 	bool b_ok = bloom_blob && compose_blob;
 	if(b_ok)
 	{
@@ -1013,8 +1022,8 @@ RendererCreateTextureFromPNG(renderer_t *r, arena_t *scratch, char *path, u32 *o
 internal_f void
 RendererCreateSpriteResources(renderer_t *renderer)
 {
-	ID3DBlob *vs_blob = RendererCompileShader(L"../data/sprite_vs.hlsl", "vs_5_0");
-	ID3DBlob *ps_blob = RendererCompileShader(L"../data/sprite_ps.hlsl", "ps_5_0");
+	ID3DBlob *vs_blob = RendererCompileShader("sprite_vs.hlsl", "vs_5_0");
+	ID3DBlob *ps_blob = RendererCompileShader("sprite_ps.hlsl", "ps_5_0");
 
 	if(vs_blob)
 	{
@@ -1040,8 +1049,8 @@ RendererCreateSpriteResources(renderer_t *renderer)
 internal_f void
 RendererCreateDebugDrawResources(renderer_t *renderer)
 {
-	ID3DBlob *vs_blob = RendererCompileShader(L"../data/debug_vs.hlsl", "vs_5_0");
-	ID3DBlob *ps_blob = RendererCompileShader(L"../data/debug_ps.hlsl", "ps_5_0");
+	ID3DBlob *vs_blob = RendererCompileShader("debug_vs.hlsl", "vs_5_0");
+	ID3DBlob *ps_blob = RendererCompileShader("debug_ps.hlsl", "ps_5_0");
 
 	if(vs_blob)
 	{
@@ -1091,8 +1100,8 @@ RendererCreateDebugDrawResources(renderer_t *renderer)
 internal_f void
 RendererCreateUIResources(renderer_t *renderer)
 {
-	ID3DBlob *vs_blob = RendererCompileShader(L"../data/ui_vs.hlsl", "vs_5_0");
-	ID3DBlob *ps_blob = RendererCompileShader(L"../data/ui_ps.hlsl", "ps_5_0");
+	ID3DBlob *vs_blob = RendererCompileShader("ui_vs.hlsl", "vs_5_0");
+	ID3DBlob *ps_blob = RendererCompileShader("ui_ps.hlsl", "ps_5_0");
 
 	if(vs_blob)
 	{
@@ -1143,7 +1152,7 @@ RendererCreateUIResources(renderer_t *renderer)
 internal_f void
 RendererCreateIdResources(renderer_t *renderer)
 {
-	ID3DBlob *vs_blob = RendererCompileShader(L"../data/id_vs.hlsl", "vs_5_0");
+	ID3DBlob *vs_blob = RendererCompileShader("id_vs.hlsl", "vs_5_0");
 	if(vs_blob)
 	{
 		renderer->device->CreateVertexShader(vs_blob->GetBufferPointer(), vs_blob->GetBufferSize(), 0, &renderer->id_vs);
@@ -1152,22 +1161,22 @@ RendererCreateIdResources(renderer_t *renderer)
 
 	struct id_pixel_shader_t
 	{
-		wchar_t *path;
+		char *file_name;
 		ID3D11PixelShader **shader;
 	};
 	id_pixel_shader_t pixel_shaders[] =
 	{
-		{ L"../data/id_ps.hlsl",        &renderer->id_ps        },
-		{ L"../data/sprite_id_ps.hlsl", &renderer->sprite_id_ps },
-		{ L"../data/debug_id_ps.hlsl",  &renderer->debug_id_ps  },
-		{ L"../data/outline_ps.hlsl",   &renderer->outline_ps   },
-		{ L"../data/id_view_ps.hlsl",   &renderer->id_view_ps   },
+		{ "id_ps.hlsl",        &renderer->id_ps        },
+		{ "sprite_id_ps.hlsl", &renderer->sprite_id_ps },
+		{ "debug_id_ps.hlsl",  &renderer->debug_id_ps  },
+		{ "outline_ps.hlsl",   &renderer->outline_ps   },
+		{ "id_view_ps.hlsl",   &renderer->id_view_ps   },
 	};
 	for(u32 idx = 0;
 		idx < ArrayCount(pixel_shaders);
 		++idx)
 	{
-		ID3DBlob *ps_blob = RendererCompileShader(pixel_shaders[idx].path, "ps_5_0");
+		ID3DBlob *ps_blob = RendererCompileShader(pixel_shaders[idx].file_name, "ps_5_0");
 		if(ps_blob)
 		{
 			renderer->device->CreatePixelShader(ps_blob->GetBufferPointer(), ps_blob->GetBufferSize(), 0, pixel_shaders[idx].shader);
@@ -1907,8 +1916,8 @@ bool RenderInitWindows(renderer_t *_renderer, renderer_init_params _params)
 	
 	
 	
-	ID3DBlob *vs_blob = RendererCompileShader(L"../data/triangle_vs.hlsl", "vs_5_0");
-	ID3DBlob *ps_blob = RendererCompileShader(L"../data/triangle_ps.hlsl", "ps_5_0");
+	ID3DBlob *vs_blob = RendererCompileShader("triangle_vs.hlsl", "vs_5_0");
+	ID3DBlob *ps_blob = RendererCompileShader("triangle_ps.hlsl", "ps_5_0");
 	if(!vs_blob || !ps_blob)
 	{
 		return false; // it says why; without them there is no world to draw
@@ -1978,34 +1987,19 @@ bool RenderInitWindows(renderer_t *_renderer, renderer_init_params _params)
 
 	// Grid shaders
 	{
-		ID3DBlob *vs_blob = 0, *ps_blob = 0, *err = 0;
+		ID3DBlob *vs_blob = RendererCompileShader("grid_vs.hlsl", "vs_5_0");
+		ID3DBlob *ps_blob = RendererCompileShader("grid_ps.hlsl", "ps_5_0");
 
-		HRESULT hr_vs = D3DCompileFromFile(L"../data/grid_vs.hlsl", 0, 0, "main", "vs_5_0", 0, 0, &vs_blob, &err);
-		if(FAILED(hr_vs))
+		if(vs_blob)
 		{
-			LOG(LogRenderer, Error, "Shader grid_vs failed to compile (0x%08lx)", hr_vs);
+			_renderer->device->CreateVertexShader(vs_blob->GetBufferPointer(), vs_blob->GetBufferSize(), 0, &_renderer->grid_vs);
+			vs_blob->Release();
 		}
-		if(err)
+		if(ps_blob)
 		{
-			LOG(LogRenderer, Error, "Shader grid_vs: %s", (char*)err->GetBufferPointer());
-			err->Release();
-			err = 0;
+			_renderer->device->CreatePixelShader(ps_blob->GetBufferPointer(), ps_blob->GetBufferSize(), 0, &_renderer->grid_ps);
+			ps_blob->Release();
 		}
-
-		HRESULT hr_ps = D3DCompileFromFile(L"../data/grid_ps.hlsl", 0, 0, "main", "ps_5_0", 0, 0, &ps_blob, &err);
-		if(FAILED(hr_ps))
-		{
-			LOG(LogRenderer, Error, "Shader grid_ps failed to compile (0x%08lx)", hr_ps);
-		}
-		if(err)
-		{
-			LOG(LogRenderer, Error, "Shader grid_ps: %s", (char*)err->GetBufferPointer());
-			err->Release();
-			err = 0;
-		}
-
-		if (vs_blob) { _renderer->device->CreateVertexShader(vs_blob->GetBufferPointer(), vs_blob->GetBufferSize(), 0, &_renderer->grid_vs); vs_blob->Release(); }
-		if (ps_blob) { _renderer->device->CreatePixelShader( ps_blob->GetBufferPointer(), ps_blob->GetBufferSize(), 0, &_renderer->grid_ps); ps_blob->Release(); }
 	}
 
 	// Alpha blend state for transparent grid

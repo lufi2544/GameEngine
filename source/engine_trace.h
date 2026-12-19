@@ -3,7 +3,7 @@
 /* Recording telemetry (trace.h): F9, or --trace <path> for the whole run. Engine thread only. */
 struct engine_trace_t
 {
-	char path[TRACE_PATH_MAX];       // where this recording goes, "" = the next free name in TRACE_FOLDER
+	char path[TRACE_PATH_MAX];       // where this recording goes, "" = the next free name in TracesDir()
 	char saved_path[TRACE_PATH_MAX]; // where the last one went
 	u32 started_count;               // whoever tells the user sees these change
 	u32 saved_count;
@@ -13,7 +13,7 @@ struct engine_trace_t
 
 struct engine_t;
 
-/** Engine thread: starts recording telemetry, to path (0 = the next free name in TRACE_FOLDER). */
+/** Engine thread: starts recording telemetry, to path (0 = the next free name in TracesDir()). */
 global_f b32
 EngineStartTrace(engine_t *engine, char *path);
 

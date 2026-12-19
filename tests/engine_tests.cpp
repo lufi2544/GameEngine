@@ -105,6 +105,7 @@ TestsInitPlatform()
 #include "test_input.cpp"
 #include "test_string_table.cpp"
 #include "test_platform.cpp"
+#include "test_paths.cpp"
 #include "test_asset_file.cpp"
 #include "test_assets.cpp"
 #include "test_mailbox.cpp"
@@ -134,5 +135,6 @@ TestsInitPlatform()
 int main(int arg_num, char** args)
 {
 	mayorana_init();
+	PathsInit(); // like the engine: bin/ is the working folder, whoever runs the tests and from wherever
 	return doctest::Context(arg_num, args).run();
 }

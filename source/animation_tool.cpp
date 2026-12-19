@@ -312,7 +312,7 @@ AnimationToolNew(animation_tool_t *tool)
 	}
 	char path[PLATFORM_MAX_PATH];
 	char *reason = 0;
-	if(!AssetFileNewPath(path, (char*)ASSETS_ANIMATIONS_FOLDER, tool->new_name, &reason))
+	if(!AssetFileNewPath(path, AnimationsDir(), tool->new_name, &reason))
 	{
 		AnimationToolNotify(tool, LogVerbosity_Error, "NOT made: %s", reason);
 		return;
@@ -331,7 +331,7 @@ AnimationToolNew(animation_tool_t *tool)
 		AnimationToolNotify(tool, LogVerbosity_Error, "NOT made: %s could not be written", path);
 		return;
 	}
-	AssetRegistryScan(tool->registry, (char*)ASSETS_ROOT, tool->strings, temp_arena);
+	AssetRegistryScan(tool->registry, AssetsDir(), tool->strings, temp_arena);
 	if(AnimationToolOpen(tool, file))
 	{
 		tool->new_name[0] = 0;

@@ -177,7 +177,7 @@ TEST_CASE("every asset type has a category name; the game's data folder scans wi
 	arena_t scratch = {};
 	scratch.data = scratch_memory;
 	scratch.size = sizeof(scratch_memory);
-	REQUIRE(AssetRegistryScan(&registry, ASSETS_ROOT, TestsLevelStrings(), &scratch));
+	REQUIRE(AssetRegistryScan(&registry, AssetsDir(), TestsLevelStrings(), &scratch));
 	CHECK(registry.count > 0);
 	string_t *crate = StringTableRequestString(TestsLevelStrings(), (char*)"../data/textures/crate.asset");
 	CHECK(AssetRegistryFind(&registry, crate) != nullptr);

@@ -47,9 +47,7 @@ enum enum_engine_exit_code
 
 /* Building game.dll while the engine runs (EngineBuildGame): build.bat dll in the mode of this executable, without
  * waiting for it. When it ends its output goes to the log (LogBuild) and the hot reload takes the new DLL. */
-#define GAME_BUILD_FOLDER      ".."                      // engine/, where build.bat is (relative to bin/)
-#define GAME_BUILD_LOGS_FOLDER "../logs"
-#define GAME_BUILD_OUTPUT_PATH "../logs/build_game.log"  // what the last build wrote, whole
+#define GAME_BUILD_OUTPUT_FILE "build_game.log" // in LogsDir(): what the last build wrote, whole (built from EngineDir())
 
 enum enum_game_build_result
 {
@@ -116,12 +114,12 @@ EngineNewLevel(engine_t *engine);
 global_f void
 EngineRestoreLevel(engine_t *engine, level_desc_t *level, live_level_t *live);
 
-/** Engine thread: what is on screen -> a new file, <ASSETS_LEVELS_FOLDER>/<name>.level, which is then the level being
+/** Engine thread: what is on screen -> a new file, <LevelsDir()><name>.level, which is then the level being
  * edited. Never over a file that exists. False: reason (optional) says why. */
 global_f b32
 EngineSaveLevelAs(engine_t *engine, char *name, char **reason = 0);
 
-/** Engine thread: finds the project's assets again (ASSETS_ROOT) into the AssetRegistry subsystem. At start, and when the editor
+/** Engine thread: finds the project's assets again (AssetsDir()) into the AssetRegistry subsystem. At start, and when the editor
  * asks (Refresh). */
 global_f b32
 EngineScanAssets(engine_t *engine);
@@ -143,7 +141,7 @@ EngineNewAddonShape(engine_t *engine, char *name, addon_shape_t *copy_from, char
 global_f b32
 EngineSaveAddonShapes(engine_t *engine, char **reason);
 
-/** Engine thread: the actor -> a new actor asset named after it (ActorAssetSaveNew, in ASSETS_ACTORS_FOLDER), and it
+/** Engine thread: the actor -> a new actor asset named after it (ActorAssetSaveNew, in ActorsDir()), and it
  * is in the AssetRegistry. Returns its path, 0 if it could not be saved (reason, optional: why). The actor does not change. */
 global_f string_t*
 EngineSaveActorAsset(engine_t *engine, actor_t *actor, char **reason = 0);
@@ -169,7 +167,7 @@ EngineGameStop(engine_t *engine);
 
 /** Engine thread: starts building game.dll (build.bat dll, debug or release like this executable), in the background.
  * False if one is already running or it could not start (then it counts as finished and failed). Its output:
- * GAME_BUILD_OUTPUT_PATH and, when it ends, the log. */
+ * LogsDir() GAME_BUILD_OUTPUT_FILE and, when it ends, the log. */
 global_f b32
 EngineBuildGame(engine_t *engine);
 

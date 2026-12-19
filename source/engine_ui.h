@@ -14,7 +14,7 @@ enum enum_engine_font
 struct engine_font_desc_t
 {
 	u32 font;          // enum_engine_font
-	char *path;
+	char *path;        // in EngineContentDir()
 	char *family_name;
 	u32 pixel_size;
 };

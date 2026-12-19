@@ -15,6 +15,7 @@
 #include "addon_shape.cpp"
 #include "input.cpp"
 #include "platform.cpp"
+#include "paths.cpp"
 
 #include "image_writer.cpp"
 #include "image_reader.cpp"
@@ -50,6 +51,7 @@
 #include "telemetry.cpp"
 #include "animation_tool.cpp"
 #include "editor_tool.cpp"
+#include "engine_main.cpp" // how it starts, for every platform's main
 
 TRACE_CHECK_NAMES();
 

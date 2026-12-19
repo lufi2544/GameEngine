@@ -210,13 +210,17 @@ TEST_CASE_FIXTURE(tests_game_module_fixture_t, "a first load that fails leaves t
 
 TEST_CASE_FIXTURE(tests_game_module_fixture_t, "loading deletes the copies left behind, and nothing else in the folder")
 {
-	REQUIRE(PlatformCreateDirectory(GAME_LOADED_FOLDER));
-	REQUIRE(PlatformWriteFile((char*)GAME_LOADED_FOLDER "/game_1_0" PLATFORM_LIBRARY_EXTENSION, (void*)"x", 1));
-	REQUIRE(PlatformWriteFile((char*)GAME_LOADED_FOLDER "/engine_tests_notes.tmp", (void*)"x", 1));
+	char left_behind[GAME_PATH_MAX];
+	char notes[GAME_PATH_MAX];
+	PathsJoin(left_behind, sizeof(left_behind), LoadedDir(), (char*)"game_1_0" PLATFORM_LIBRARY_EXTENSION);
+	PathsJoin(notes, sizeof(notes), LoadedDir(), (char*)"engine_tests_notes.tmp");
+	REQUIRE(PlatformCreateDirectory(LoadedDir()));
+	REQUIRE(PlatformWriteFile(left_behind, (void*)"x", 1));
+	REQUIRE(PlatformWriteFile(notes, (void*)"x", 1));
 	LoadA();
-	CHECK_FALSE(PlatformFileExists(GAME_LOADED_FOLDER "/game_1_0" PLATFORM_LIBRARY_EXTENSION));
-	CHECK(PlatformFileExists(GAME_LOADED_FOLDER "/engine_tests_notes.tmp"));
-	PlatformDeleteFile((char*)GAME_LOADED_FOLDER "/engine_tests_notes.tmp");
+	CHECK_FALSE(PlatformFileExists(left_behind));
+	CHECK(PlatformFileExists(notes));
+	PlatformDeleteFile(notes);
 
 	char copy[GAME_PATH_MAX];
 	text_format(copy, sizeof(copy), (char*)"%s", game_module.code.path);
