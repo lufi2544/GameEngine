@@ -556,7 +556,7 @@ TEST_CASE_FIXTURE(tests_save_cycle_fixture_t, "save cycle: move with the gizmo, 
 	BeginFrame();
 	SetMouseButtonState(MouseButton_Left, true);
 	Update();
-	REQUIRE_EQ(editor.drag_axis, (u32)GizmoAxis_X);
+	REQUIRE_EQ(editor.select.drag_axis, (u32)GizmoAxis_X);
 	TestsEditorPixelOf(&camera, { 3.4f, 0.0f, 0.0f }, &x, &y);
 	BeginFrame();
 	SetMousePosition(x, y);

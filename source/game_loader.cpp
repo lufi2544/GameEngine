@@ -117,7 +117,7 @@ internal_f b32
 GameApiActorAnimationState(u32 actor, u32 *out_state, b32 *out_finished)
 {
 	actor_t *found = GameApiFindActor(actor);
-	animation_component_t *component = found ? AnimationComponentOf(found) : 0;
+	animation_component_t *component = found ? ACTOR_FIND_COMPONENT(found, Animation) : 0;
 	if(!component || !AnimationOf(g_animations, component->handle))
 	{
 		return false; // not logged: it is how the game knows who has one

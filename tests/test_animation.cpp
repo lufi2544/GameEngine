@@ -334,7 +334,7 @@ TEST_CASE_FIXTURE(tests_animated_fixture_t, "the sprite shows the drawing of its
 	CHECK_EQ(proxies[0].cell.x, 16u); // cell 4 of 3 columns
 	CHECK_EQ(proxies[0].cell.y, 16u);
 
-	animation_component_t *component = AnimationComponentOf(actor);
+	animation_component_t *component = ACTOR_FIND_COMPONENT(actor, Animation);
 	component->player.time = 0.05f;
 	Begin();
 	CHECK(AnimationActorSetState(actor, 3)); // it is in it: it goes on
@@ -381,7 +381,7 @@ TEST_CASE_FIXTURE(tests_animated_fixture_t, "an animation that leaves a sprite w
 	AttachAnimation();
 	End();
 	CHECK(proxies[0].b_in_use);
-	animation_component_t *component = AnimationComponentOf(actor);
+	animation_component_t *component = ACTOR_FIND_COMPONENT(actor, Animation);
 	component->animation = StringTableRequestString(TestsLevelStrings(), (char*)"tests_jax.asset"); // a texture
 	Begin();
 	ComponentFindType(ComponentType_Animation)->on_changed(actor, component);
@@ -428,7 +428,7 @@ TEST_CASE_FIXTURE(tests_animated_actors_fixture_t, "the renderer is told only wh
 	AnimationActorSetState(actor, 3);
 	AnimationsRestart(&animations, &actors);
 	End();
-	CHECK_EQ(AnimationComponentOf(actor)->player.state, 1u);
+	CHECK_EQ(ACTOR_FIND_COMPONENT(actor, Animation)->player.state, 1u);
 	CHECK_EQ(proxies[0].cell.x, 0u);
 }
 
@@ -438,7 +438,7 @@ TEST_CASE_FIXTURE(tests_animated_actors_fixture_t, "destroying the actor takes i
 	AssetManagerUnloadUnused(g_asset_manager, g_assets, &actors);
 	AnimationsUnloadUnused(&animations, &actors);
 	CHECK_EQ(End(), 0u);
-	u32 handle = AnimationComponentOf(actor)->handle;
+	u32 handle = ACTOR_FIND_COMPONENT(actor, Animation)->handle;
 	CHECK(AnimationOf(&animations, handle) != nullptr);
 	CHECK(g_asset_manager->textures[sheet].file != nullptr);
 
@@ -461,7 +461,7 @@ TEST_CASE_FIXTURE(tests_animated_actors_fixture_t, "a copy of an actor starts it
 	actor_t *copy = ActorManagerDuplicateActor(&actors, actor);
 	End();
 	REQUIRE(copy != nullptr);
-	CHECK_EQ(AnimationComponentOf(copy)->player.state, 1u);
+	CHECK_EQ(ACTOR_FIND_COMPONENT(copy, Animation)->player.state, 1u);
 	CHECK_EQ(proxies[1].cell.x, 0u);
 	CHECK_EQ(proxies[0].cell.x, 16u);
 }
@@ -477,7 +477,7 @@ TEST_CASE_FIXTURE(tests_animated_actors_fixture_t, "an animation written again i
 	End();
 
 	// Its state is in other drawings now. The time of a file has steps: it is made to be another one.
-	animation_component_t *component = AnimationComponentOf(actor);
+	animation_component_t *component = ACTOR_FIND_COMPONENT(actor, Animation);
 	animation_t *loaded = AnimationOf(&animations, component->handle);
 	Write("initial 1 " TESTS_ANIMATION_IDLE " state { id 3 texture \"tests_kira.asset\" cell_width 16 cell_height 16 first_cell 8 }");
 	loaded->write_time = 1;

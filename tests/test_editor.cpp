@@ -251,11 +251,11 @@ struct tests_editor_fixture_t
 		BeginFrame();
 		SetMousePosition(x, y);
 		Update();
-		REQUIRE_EQ(editor.hot_axis, (u32)GizmoAxis_X);
+		REQUIRE_EQ(editor.select.hot_axis, (u32)GizmoAxis_X);
 		BeginFrame();
 		SetMouseButtonState(MouseButton_Left, true);
 		Update();
-		REQUIRE_EQ(editor.drag_axis, (u32)GizmoAxis_X);
+		REQUIRE_EQ(editor.select.drag_axis, (u32)GizmoAxis_X);
 		for(int step = 1; step <= 3; ++step)
 		{
 			f32 at = from + (to - from) * (f32)step / 3.0f;
@@ -593,12 +593,12 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "dragging an arrow moves the actor alo
 	BeginFrame();
 	SetMousePosition(x, y);
 	Update();
-	CHECK_EQ(editor.hot_axis, (u32)GizmoAxis_X);
+	CHECK_EQ(editor.select.hot_axis, (u32)GizmoAxis_X);
 
 	BeginFrame();
 	SetMouseButtonState(MouseButton_Left, true);
 	Update();
-	REQUIRE_EQ(editor.drag_axis, (u32)GizmoAxis_X);
+	REQUIRE_EQ(editor.select.drag_axis, (u32)GizmoAxis_X);
 
 	// Drag to where the point 2.0 along X is drawn: the actor moves 1.5 along X (within a pixel).
 	s32 to_x = 0;
@@ -623,7 +623,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "dragging an arrow moves the actor alo
 	BeginFrame();
 	SetMouseButtonState(MouseButton_Left, false);
 	Update();
-	CHECK_EQ(editor.drag_axis, (u32)GizmoAxis_None);
+	CHECK_EQ(editor.select.drag_axis, (u32)GizmoAxis_None);
 	f32 released_x = first->transform.position.x;
 	BeginFrame();
 	SetMousePosition(0, 0);
@@ -645,7 +645,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "dragging the vertical arrow, with Ctr
 	BeginFrame();
 	SetMouseButtonState(MouseButton_Left, true);
 	Update();
-	REQUIRE_EQ(editor.drag_axis, (u32)GizmoAxis_Y);
+	REQUIRE_EQ(editor.select.drag_axis, (u32)GizmoAxis_Y);
 
 	TestsEditorPixelOf(&camera, { 0.0f, 1.43f, 0.0f }, &x, &y);
 	BeginFrame();
@@ -659,28 +659,28 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "dragging the vertical arrow, with Ctr
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "Space goes round the gizmo modes, each with its own handles and pick ids")
 {
 	SelectFirst();
-	CHECK_EQ(editor.gizmo_mode, (u32)GizmoMode_Move);
+	CHECK_EQ(editor.select.gizmo_mode, (u32)GizmoMode_Move);
 	CHECK(TestsEditorGizmoIdsAre(frame.debug_draw, { EDITOR_PICK_ID_GIZMO_X, EDITOR_PICK_ID_GIZMO_Y,
 	                             EDITOR_PICK_ID_GIZMO_Z }));
 
 	// A lit move arrow goes off with the mode change: the ids of the other modes are not that arrow.
 	Answer(EDITOR_PICK_ID_GIZMO_X, frame_number);
 	Step();
-	REQUIRE_EQ(editor.hot_axis, (u32)GizmoAxis_X);
+	REQUIRE_EQ(editor.select.hot_axis, (u32)GizmoAxis_X);
 	PressKey(InputKey_Space);
-	CHECK_EQ(editor.gizmo_mode, (u32)GizmoMode_Rotate);
-	CHECK_EQ(editor.hot_axis, (u32)GizmoAxis_None); // the old answer (a move arrow) is not a ring
+	CHECK_EQ(editor.select.gizmo_mode, (u32)GizmoMode_Rotate);
+	CHECK_EQ(editor.select.hot_axis, (u32)GizmoAxis_None); // the old answer (a move arrow) is not a ring
 	CHECK(TestsEditorGizmoIdsAre(frame.debug_draw, { EDITOR_PICK_ID_GIZMO_ROTATE_BASE + 1,
 	                             EDITOR_PICK_ID_GIZMO_ROTATE_BASE + 2,
 	                             EDITOR_PICK_ID_GIZMO_ROTATE_BASE + 3 }));
 	PressKey(InputKey_Space);
-	CHECK_EQ(editor.gizmo_mode, (u32)GizmoMode_Scale);
+	CHECK_EQ(editor.select.gizmo_mode, (u32)GizmoMode_Scale);
 	CHECK(TestsEditorGizmoIdsAre(frame.debug_draw, { EDITOR_PICK_ID_GIZMO_SCALE_BASE + 1,
 	                             EDITOR_PICK_ID_GIZMO_SCALE_BASE + 2,
 	                             EDITOR_PICK_ID_GIZMO_SCALE_BASE + 3,
 	                             EDITOR_PICK_ID_GIZMO_SCALE_BASE + 4 }));
 	PressKey(InputKey_Space);
-	CHECK_EQ(editor.gizmo_mode, (u32)GizmoMode_Move);
+	CHECK_EQ(editor.select.gizmo_mode, (u32)GizmoMode_Move);
 
 	// A click whose answer is a handle of any mode is not an actor: the selection stays.
 	Answer(ActorEntityId(second), frame_number);
@@ -695,7 +695,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "rotate: dragging along the Y ring tur
 {
 	SelectFirst();
 	PressKey(InputKey_Space);
-	REQUIRE_EQ(editor.gizmo_mode, (u32)GizmoMode_Rotate);
+	REQUIRE_EQ(editor.select.gizmo_mode, (u32)GizmoMode_Rotate);
 	f32 radius = camera.view_height * EDITOR_GIZMO_LENGTH * EDITOR_GIZMO_RING_RADIUS;
 
 	// On the ring at +X (the ring of Y lies on the floor plane through the actor).
@@ -706,11 +706,11 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "rotate: dragging along the Y ring tur
 	BeginFrame();
 	SetMousePosition(x, y);
 	Update();
-	REQUIRE_EQ(editor.hot_axis, (u32)GizmoAxis_Y);
+	REQUIRE_EQ(editor.select.hot_axis, (u32)GizmoAxis_Y);
 	BeginFrame();
 	SetMouseButtonState(MouseButton_Left, true);
 	Update();
-	REQUIRE_EQ(editor.drag_axis, (u32)GizmoAxis_Y);
+	REQUIRE_EQ(editor.select.drag_axis, (u32)GizmoAxis_Y);
 
 	// A quarter turn on the ring, in two steps: from +X to -Z. With these matrices +90 degrees around Y takes +X to -Z,
 	// so the point that was under the mouse is under it again.
@@ -749,7 +749,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "rotate: dragging along the Y ring tur
 	SetMouseButtonState(MouseButton_Left, false);
 	SetKeyState(InputKey_Ctrl, false);
 	Update();
-	CHECK_EQ(editor.drag_axis, (u32)GizmoAxis_None);
+	CHECK_EQ(editor.select.drag_axis, (u32)GizmoAxis_None);
 }
 
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "scale: an axis handle scales that axis by how far the mouse goes; never below the minimum")
@@ -757,7 +757,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "scale: an axis handle scales that axi
 	SelectFirst();
 	PressKey(InputKey_Space);
 	PressKey(InputKey_Space);
-	REQUIRE_EQ(editor.gizmo_mode, (u32)GizmoMode_Scale);
+	REQUIRE_EQ(editor.select.gizmo_mode, (u32)GizmoMode_Scale);
 	f32 length = camera.view_height * EDITOR_GIZMO_LENGTH;
 
 	s32 x = 0;
@@ -770,7 +770,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "scale: an axis handle scales that axi
 	BeginFrame();
 	SetMouseButtonState(MouseButton_Left, true);
 	Update();
-	REQUIRE_EQ(editor.drag_axis, (u32)GizmoAxis_X);
+	REQUIRE_EQ(editor.select.drag_axis, (u32)GizmoAxis_X);
 
 	TestsEditorPixelOf(&camera, { length * 2.0f, 0.0f, 0.0f }, &x, &y);
 	BeginFrame();
@@ -811,11 +811,11 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "scale: the middle cube scales the thr
 	BeginFrame();
 	SetMousePosition(640, 360);
 	Update();
-	REQUIRE_EQ(editor.hot_axis, (u32)GizmoAxis_All);
+	REQUIRE_EQ(editor.select.hot_axis, (u32)GizmoAxis_All);
 	BeginFrame();
 	SetMouseButtonState(MouseButton_Left, true);
 	Update();
-	REQUIRE_EQ(editor.drag_axis, (u32)GizmoAxis_All);
+	REQUIRE_EQ(editor.select.drag_axis, (u32)GizmoAxis_All);
 
 	BeginFrame();
 	SetMousePosition(700, 310); // 50 up (sideways does not count)
@@ -832,7 +832,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "scale: the middle cube scales the thr
 	BeginFrame();
 	SetMouseButtonState(MouseButton_Left, false);
 	Update();
-	CHECK_EQ(editor.drag_axis, (u32)GizmoAxis_None);
+	CHECK_EQ(editor.select.drag_axis, (u32)GizmoAxis_None);
 }
 
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "a click on an arrow does not change the selection")
@@ -1271,7 +1271,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "the lit gizmo arrow goes off when the
 	Update();
 	Answer(EDITOR_PICK_ID_GIZMO_X, frame_number);
 	Step();
-	REQUIRE_EQ(editor.hot_axis, (u32)GizmoAxis_X);
+	REQUIRE_EQ(editor.select.hot_axis, (u32)GizmoAxis_X);
 
 	ui_box_t *panel_field = TestsEditorTransformField(&editor.ui, first, "position", "x");
 	REQUIRE(panel_field);
@@ -1280,7 +1280,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "the lit gizmo arrow goes off when the
 	SetMousePosition((s32)panel_field->rect.x0 + 5, (s32)panel_field->rect.y0 + 5);
 	Update();
 	CHECK(frame.b_ui_wants_mouse);
-	CHECK_EQ(editor.hot_axis, (u32)GizmoAxis_None);
+	CHECK_EQ(editor.select.hot_axis, (u32)GizmoAxis_None);
 }
 
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "asset properties are dropdowns of the assets of their type: pick one, close outside or with Esc")
@@ -3052,7 +3052,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Play while dragging: the drag is drop
 	BeginFrame();
 	SetMouseButtonState(MouseButton_Left, true);
 	Update();
-	REQUIRE_EQ(editor.drag_axis, (u32)GizmoAxis_X);
+	REQUIRE_EQ(editor.select.drag_axis, (u32)GizmoAxis_X);
 	TestsEditorPixelOf(&camera, { 2.0f, 0.0f, 0.0f }, &x, &y);
 	BeginFrame();
 	SetMousePosition(x, y);
@@ -3061,7 +3061,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Play while dragging: the drag is drop
 	REQUIRE(dragged_x > 1.0f);
 
 	PressKey(InputKey_P);
-	CHECK_EQ(editor.drag_axis, (u32)GizmoAxis_None);
+	CHECK_EQ(editor.select.drag_axis, (u32)GizmoAxis_None);
 	PressKey(InputKey_P);
 	CHECK_EQ(first->transform.position.x, dragged_x); // Stop restores the level as it was at Play, drag included
 	BeginFrame();

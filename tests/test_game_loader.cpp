@@ -267,13 +267,13 @@ TEST_CASE_FIXTURE(tests_game_loader_fixture_t, "actors: the game puts them in a 
 
 	Build(TESTS_LIBRARY("test_game_animate"));
 	REQUIRE(GameLoaderLoad(&loader, (char*)TESTS_GAME_DLL));
-	CHECK_EQ(AnimationComponentOf(actor)->player.state, 1u);
+	CHECK_EQ(ACTOR_FIND_COMPONENT(actor, Animation)->player.state, 1u);
 	Update();
 	CHECK(State()->b_animation_set);
 	CHECK(State()->b_animation_missing);
 	CHECK_EQ(State()->animation_state, (u32)TEST_GAME_ANIMATION_STATE);
 	CHECK_FALSE(State()->b_animation_finished);
-	CHECK_EQ(AnimationComponentOf(actor)->player.state, 2u);
+	CHECK_EQ(ACTOR_FIND_COMPONENT(actor, Animation)->player.state, 2u);
 
 	AnimationsUpdate(&animated.animations, &actors, 1.0f);
 	Update();

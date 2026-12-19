@@ -48,65 +48,15 @@ global_f EDITOR_INIT(EditorInit);
 global_f EDITOR_RUN_FRAME(EditorRunFrame);
 global_f EDITOR_LEVEL_CHANGING(EditorLevelChanging);
 
-enum enum_gizmo_axis
-{
-	GizmoAxis_None,
-	GizmoAxis_X,
-	GizmoAxis_Y,
-	GizmoAxis_Z,
-	GizmoAxis_All, // the scale gizmo's cube in the middle: the three at once
-
-	GizmoAxis_Num
-};
-
-enum enum_gizmo_mode
-{
-	GizmoMode_Move,
-	GizmoMode_Rotate,
-	GizmoMode_Scale,
-
-	GizmoMode_Num
-};
-
-struct gizmo_mode_desc_t
-{
-	u32 mode;          // enum_gizmo_mode
-	char *name;        // shown in the Inspector
-	u32 pick_id_base;  // the pick id of a handle = base + its enum_gizmo_axis
-	u32 last_axis;     // the handles it has: GizmoAxis_X .. last_axis
-};
-
-// Pick ids of the gizmo handles in the ID buffer: far above any entity id (actor id + 1). One range per mode.
-#define EDITOR_PICK_ID_GIZMO_MOVE_BASE   0xFFFFFF00u
-#define EDITOR_PICK_ID_GIZMO_ROTATE_BASE 0xFFFFFF10u
-#define EDITOR_PICK_ID_GIZMO_SCALE_BASE  0xFFFFFF20u
-#define EDITOR_PICK_ID_GIZMO_X           (EDITOR_PICK_ID_GIZMO_MOVE_BASE + GizmoAxis_X) // the move arrows
-#define EDITOR_PICK_ID_GIZMO_Y           (EDITOR_PICK_ID_GIZMO_MOVE_BASE + GizmoAxis_Y)
-#define EDITOR_PICK_ID_GIZMO_Z           (EDITOR_PICK_ID_GIZMO_MOVE_BASE + GizmoAxis_Z)
-
-struct gizmo_axis_desc_t
-{
-	u32 axis;            // enum_gizmo_axis
-	u32 pick_id;         // ENTITY_ID_NONE for GizmoAxis_None
-	vec3_t direction;
-	debug_color_t color;
-	debug_color_t hot_color; // under the mouse or being dragged
-};
-
-#define EDITOR_GIZMO_LENGTH           0.12f // fraction of the screen height: the gizmo looks the same at every zoom
-#define EDITOR_GIZMO_THICKNESS_PIXELS 4.0f
 #define EDITOR_SNAP                   0.5f  // world units, with Ctrl while dragging
 #define EDITOR_ROTATION_SNAP          15.0f // degrees, with Ctrl while dragging a rotation (inspector and gizmo)
 #define EDITOR_SCALE_SNAP             0.1f  // with Ctrl while scaling with the gizmo
 #define EDITOR_UNDO_MAX               64    // commands kept for undo (a ring: the oldest group goes)
-#define EDITOR_GIZMO_RING_RADIUS      0.8f  // of the gizmo length
-#define EDITOR_GIZMO_RING_SEGMENTS    48
-#define EDITOR_GIZMO_CUBE_PIXELS      10.0f // side of the scale handles' cubes (the middle one twice as big)
-#define EDITOR_GIZMO_SCALE_PER_PIXEL  0.01f // the middle cube: mouse up 100 pixels = twice as big
 #define EDITOR_DEGREES_PER_PIXEL      0.5f  // dragging a rotation in the inspector
 #define EDITOR_DEGREES_PER_RADIAN     57.29577951f
 #define EDITOR_SCALE_MIN              0.01f // 0 cannot be inverted, negative turns the faces inside out (culling)
 #define EDITOR_LIGHT_MARKER_PIXELS    11.0f // centre to corner of the diamond that shows where a light is
+#define EDITOR_RING_SEGMENTS          48    // lines in a circle (gizmo rings, lights, brush)
 #define EDITOR_LIGHT_RING_PIXELS      1.5f  // thickness of the selected light's radius
 #define EDITOR_UI_TOOLS_WIDTH         140.0f // the Tools list
 #define EDITOR_UI_PANEL_WIDTH         320.0f
@@ -120,6 +70,8 @@ struct gizmo_axis_desc_t
 #define EDITOR_LOG_LINES_PER_NOTCH    3
 #define EDITOR_LOG_SELECTED_COLOR     UI_COLOR(55, 75, 115, 255)
 
+#include "editor_mode.h"
+#include "editor_select.h"
 #include "editor_brush.h"
 
 /* One editor frame: what it reads (in) and what it decides (out). */
@@ -346,18 +298,10 @@ struct editor_t
 	string_t *selected_asset;  // the Assets panel's selection (its path: kept across a Refresh), 0 = nothing
 	b32 asset_category_open[AssetType_Num]; // the Assets panel's categories that show their assets
 	u32 mode;                  // enum_editor_mode (B)
-	editor_brush_t brush;
-	u32 hot_axis;              // gizmo arrow under the mouse (latest pick answer), enum_gizmo_axis
+	b32 b_mode_busy;           // the mode is in the middle of something (a stroke): the frames are its own
+	editor_select_t select;    // Select mode: the gizmo
+	editor_brush_t brush;      // Brush mode
 	u32 pending_click_frame;   // a left click waiting for the answer of its own frame's pick, 0 = none
-
-	// Dragging a gizmo arrow.
-	u32 drag_axis;             // GizmoAxis_None when not dragging
-	u32 gizmo_mode;            // enum_gizmo_mode (Space: the next one)
-	transform_t drag_start_transform; // the actor's transform when the drag started
-	f32 drag_start_parameter;  // move / scale: where the mouse ray met the axis when the drag started
-	vec3_t drag_last_vector;   // rotate: centre -> where the mouse ray met the ring's plane, last frame
-	f32 drag_angle;            // rotate: radians turned since the drag started
-	s32 drag_start_mouse_y;    // scale with the middle cube: the mouse when the drag started
 
 	// The Log panel (F1): the engine's log (log.h), read only. Only the rows on screen are built: a box per line of the
 	// log would use up the UI's.

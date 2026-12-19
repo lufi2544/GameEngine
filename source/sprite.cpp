@@ -30,17 +30,17 @@ SpriteComponentSend(actor_t *actor, sprite_component_t *sprite)
 global_f void
 SpritesRefresh(actor_t *actor)
 {
-	for(u32 idx = 0;
-		idx < actor->components_num;
-		++idx)
+	SCRATCH_ARENA(&g_memory.transient);
+	u32 sprite_count = 0;
+	sprite_component_t **sprites = ACTOR_FIND_COMPONENTS(temp_arena, actor, Sprite, &sprite_count);
+	for(u32 sprite_idx = 0;
+		sprite_idx < sprite_count;
+		++sprite_idx)
 	{
-		if(actor->components[idx].type == ComponentType_Sprite)
+		sprite_component_t *sprite = sprites[sprite_idx];
+		if(!SpriteComponentSend(actor, sprite))
 		{
-			sprite_component_t *sprite = (sprite_component_t*)actor->components[idx].component;
-			if(!SpriteComponentSend(actor, sprite))
-			{
-				RendererDestroySprite(sprite); // the last drawing of an animation it does not have any more
-			}
+			RendererDestroySprite(sprite); // the last drawing of an animation it does not have any more
 		}
 	}
 }

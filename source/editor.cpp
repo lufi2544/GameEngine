@@ -21,59 +21,6 @@ static const editor_font_desc_t k_editor_fonts[] =
 };
 static_assert((ArrayCount(k_editor_fonts)) == EditorFont_Num, "Every editor font needs an entry in k_editor_fonts");
 
-static const gizmo_axis_desc_t k_gizmo_axes[] =
-{
-	{ GizmoAxis_None, ENTITY_ID_NONE,         { 0.0f, 0.0f, 0.0f }, 0,                             0                               },
-	{ GizmoAxis_X,    EDITOR_PICK_ID_GIZMO_X, { 1.0f, 0.0f, 0.0f }, DEBUG_COLOR(220, 50, 50, 255),  DEBUG_COLOR(255, 170, 160, 255) },
-	{ GizmoAxis_Y,    EDITOR_PICK_ID_GIZMO_Y, { 0.0f, 1.0f, 0.0f }, DEBUG_COLOR(60, 200, 60, 255),  DEBUG_COLOR(170, 255, 170, 255) },
-	{ GizmoAxis_Z,    EDITOR_PICK_ID_GIZMO_Z, { 0.0f, 0.0f, 1.0f }, DEBUG_COLOR(60, 110, 240, 255), DEBUG_COLOR(170, 200, 255, 255) },
-	{ GizmoAxis_All,  ENTITY_ID_NONE,         { 0.0f, 0.0f, 0.0f }, DEBUG_COLOR(200, 200, 200, 255), DEBUG_COLOR(255, 255, 255, 255) },
-};
-static_assert((ArrayCount(k_gizmo_axes)) == GizmoAxis_Num, "One entry per gizmo axis, in enum order");
-
-static const gizmo_mode_desc_t k_gizmo_modes[] =
-{
-	{ GizmoMode_Move,   "Move",   EDITOR_PICK_ID_GIZMO_MOVE_BASE,   GizmoAxis_Z   },
-	{ GizmoMode_Rotate, "Rotate", EDITOR_PICK_ID_GIZMO_ROTATE_BASE, GizmoAxis_Z   },
-	{ GizmoMode_Scale,  "Scale",  EDITOR_PICK_ID_GIZMO_SCALE_BASE,  GizmoAxis_All },
-};
-static_assert((ArrayCount(k_gizmo_modes)) == GizmoMode_Num, "One entry per gizmo mode, in enum order");
-
-/** The pick id of a handle of the gizmo in this mode. */
-internal_f u32
-EditorGizmoPickId(u32 mode, u32 axis)
-{
-	return k_gizmo_modes[mode].pick_id_base + axis;
-}
-
-/** The handle of the gizmo in this mode drawn with this pick id, GizmoAxis_None if it is not one of them. */
-internal_f u32
-EditorGizmoAxisFromPickId(u32 mode, u32 pick_id)
-{
-	u32 base = k_gizmo_modes[mode].pick_id_base;
-	if((pick_id >= base + GizmoAxis_X) && (pick_id <= base + k_gizmo_modes[mode].last_axis))
-	{
-		return pick_id - base;
-	}
-	return GizmoAxis_None;
-}
-
-/** Any handle of any mode (an answer that is not an actor). */
-internal_f b32
-EditorIsGizmoPickId(u32 pick_id)
-{
-	for(u32 mode = 0;
-		mode < GizmoMode_Num;
-		++mode)
-	{
-		if(EditorGizmoAxisFromPickId(mode, pick_id) != GizmoAxis_None)
-		{
-			return true;
-		}
-	}
-	return false;
-}
-
 /** The live actor the renderer knows by entity_id, 0 if none. */
 internal_f actor_t*
 EditorFindActorByEntityId(actor_manager_t *actors, u32 entity_id)
@@ -525,7 +472,7 @@ internal_f void
 EditorHistoryAfterApply(editor_t *editor)
 {
 	editor->b_type_discard_armed = false;
-	editor->drag_axis = GizmoAxis_None;
+	editor->select.drag_axis = GizmoAxis_None;
 	editor->pending_click_frame = 0;
 	if(editor->selected && !editor->selected->b_alive)
 	{
@@ -616,7 +563,7 @@ EditorSelect(editor_t *editor, actor_t *actor)
 
 	EditorHistoryFlush(editor); // the edit of the one selected so far is recorded first
 	editor->selected = actor;
-	editor->drag_axis = GizmoAxis_None;
+	editor->select.drag_axis = GizmoAxis_None;
 	if(actor)
 	{
 		LevelActorCapture(actor, &editor->selected_before);
@@ -741,18 +688,12 @@ EditorStateInit(editor_t *editor, level_desc_t *snapshot, editor_command_t *hist
 	{
 		editor->asset_category_open[idx] = (idx == AssetType_Actor); // the ones that are placed; the rest, folded
 	}
-	editor->hot_axis = GizmoAxis_None;
 	editor->pending_click_frame = 0;
-	editor->drag_axis = GizmoAxis_None;
-	editor->gizmo_mode = GizmoMode_Move;
-	editor->drag_start_transform = TransformIdentity();
-	editor->drag_start_parameter = 0.0f;
-	editor->drag_last_vector = { 0.0f, 0.0f, 0.0f };
-	editor->drag_angle = 0.0f;
-	editor->drag_start_mouse_y = 0;
 	editor->place_state = EditorPlace_None;
 	editor->place_actor = 0;
 	editor->mode = EditorMode_Select;
+	editor->b_mode_busy = false;
+	EditorSelectInit(&editor->select);
 	EditorBrushInit(&editor->brush);
 }
 
@@ -795,9 +736,9 @@ EditorTogglePlay(editor_t *editor, editor_frame_t *frame)
 		editor->play_level = frame->level ? *frame->level : live_level_t{};
 		editor->b_level_changed_in_play = false;
 		editor->b_playing = true;
-		editor->drag_axis = GizmoAxis_None;
+		editor->select.drag_axis = GizmoAxis_None;
 		editor->pending_click_frame = 0;
-		editor->hot_axis = GizmoAxis_None;
+		editor->select.hot_axis = GizmoAxis_None;
 		LOG(LogEditor, Log, "Play");
 		return;
 	}
@@ -1413,14 +1354,14 @@ EditorForgetLevel(editor_t *editor)
 	}
 	editor->selected = 0;
 	editor->isolated = 0;
-	editor->drag_axis = GizmoAxis_None;
-	editor->hot_axis = GizmoAxis_None;
+	editor->select.drag_axis = GizmoAxis_None;
+	editor->select.hot_axis = GizmoAxis_None;
 	editor->pending_click_frame = 0;
 	editor->place_state = EditorPlace_None;
 	editor->place_actor = 0;
 	editor->b_changed = false;
 	editor->b_lighting_changed = false;
-	editor->brush.b_painting = false;
+	editor->b_mode_busy = false;
 
 	if(editor->b_playing)
 	{
@@ -2052,6 +1993,7 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 		UISeparator(ui);
 		if(!editor->type_path)
 		{
+			EditorBuildModeUI(editor, frame, ui);
 			EditorBuildBrushUI(editor, frame, ui, mono_font);
 		}
 		if(editor->selected)
@@ -2134,7 +2076,7 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 			{
 				char gizmo_text[48];
 				u32 gizmo_length = EditorAppend(gizmo_text, 0, sizeof(gizmo_text), "Gizmo: ");
-				gizmo_length = EditorAppend(gizmo_text, gizmo_length, sizeof(gizmo_text), k_gizmo_modes[editor->gizmo_mode].name);
+				gizmo_length = EditorAppend(gizmo_text, gizmo_length, sizeof(gizmo_text), EditorGizmoModeName(editor->select.gizmo_mode));
 				gizmo_length = EditorAppend(gizmo_text, gizmo_length, sizeof(gizmo_text), " (Space)");
 				gizmo_text[gizmo_length] = 0;
 				EditorDrawReadOnlyRow(ui, "", gizmo_text);
@@ -2318,200 +2260,10 @@ EditorRayPlane(ray_t ray, vec3_t origin, vec3_t normal, vec3_t *out_hit)
 	return true;
 }
 
-/** Two directions across a ring around axis (perpendicular to it and to each other). */
-internal_f void
-EditorRingBasis(u32 axis, vec3_t *u, vec3_t *v)
-{
-	if(axis == GizmoAxis_X)
-	{
-		*u = { 0.0f, 1.0f, 0.0f };
-		*v = { 0.0f, 0.0f, 1.0f };
-	}
-	else if(axis == GizmoAxis_Y)
-	{
-		*u = { 0.0f, 0.0f, 1.0f };
-		*v = { 1.0f, 0.0f, 0.0f };
-	}
-	else
-	{
-		*u = { 1.0f, 0.0f, 0.0f };
-		*v = { 0.0f, 1.0f, 0.0f };
-	}
-}
-
 internal_f f32
 EditorSnapTo(f32 value, f32 step)
 {
 	return F32Floor(value / step + 0.5f) * step;
-}
-
-/** A press on a lit handle: starts dragging it, if the mouse ray gives an answer for it (an axis that points at the
- * camera, or a ring seen edge on, cannot be dragged). */
-internal_f b32
-EditorGizmoBeginDrag(editor_t *editor, editor_frame_t *frame, ray_t mouse_ray, s32 mouse_y)
-{
-	u32 axis = editor->hot_axis;
-	actor_t *actor = editor->selected;
-	vec3_t origin = actor->transform.position;
-	if(editor->gizmo_mode == GizmoMode_Rotate)
-	{
-		vec3_t hit = {};
-		if(!EditorRayPlane(mouse_ray, origin, k_gizmo_axes[axis].direction, &hit))
-		{
-			return false;
-		}
-		editor->drag_last_vector = Vec3Sub(hit, origin);
-		editor->drag_angle = 0.0f;
-	}
-	else if(axis == GizmoAxis_All)
-	{
-		editor->drag_start_mouse_y = mouse_y;
-	}
-	else
-	{
-		f32 parameter = 0.0f;
-		if(!EditorAxisParameterUnderRay(mouse_ray, origin, k_gizmo_axes[axis].direction, &parameter))
-		{
-			return false;
-		}
-		if((editor->gizmo_mode == GizmoMode_Scale) && (parameter < 1e-3f) && (parameter > -1e-3f))
-		{
-			return false; // on the centre: no distance to scale by
-		}
-		editor->drag_start_parameter = parameter;
-	}
-
-	editor->drag_axis = axis;
-	editor->drag_start_transform = actor->transform;
-	return true;
-}
-
-/** Dragging: the actor follows the mouse from where the drag started. Move: the point of the axis under the mouse.
- * Rotate: the angle the mouse turned around the ring's axis (in its plane). Scale: how much farther along the axis
- * the mouse is (the middle cube: how far up the screen). */
-internal_f void
-EditorUpdateDrag(editor_t *editor, editor_frame_t *frame, ray_t mouse_ray, s32 mouse_y)
-{
-	actor_t *actor = editor->selected;
-	if(!IsMouseButtonPressed(MouseButton_Left))
-	{
-		LOG(LogEditor, Log, "%s of actor %u done", k_gizmo_modes[editor->gizmo_mode].name, actor->id);
-		editor->drag_axis = GizmoAxis_None;
-		return;
-	}
-
-	u32 axis_index = editor->drag_axis;
-	vec3_t axis = k_gizmo_axes[axis_index].direction;
-	transform_t start = editor->drag_start_transform;
-	transform_t transform = actor->transform;
-	b32 b_snap = IsKeyPressed(InputKey_Ctrl);
-
-	if(editor->gizmo_mode == GizmoMode_Move)
-	{
-		f32 parameter = 0.0f;
-		if(!EditorAxisParameterUnderRay(mouse_ray, start.position, axis, &parameter))
-		{
-			return;
-		}
-		vec3_t offset = axis;
-		Vec3MultiplyF32(&offset, parameter - editor->drag_start_parameter);
-		Vec3Add(start.position, offset, &transform.position);
-		if(b_snap)
-		{
-			f32 *component = EditorVec3Component(&transform.position, axis_index);
-			*component = EditorSnap(*component);
-		}
-	}
-	else if(editor->gizmo_mode == GizmoMode_Rotate)
-	{
-		vec3_t hit = {};
-		if(!EditorRayPlane(mouse_ray, start.position, axis, &hit))
-		{
-			return;
-		}
-		// Frame by frame, so turning more than half a turn keeps adding up. The sign: with these rotation matrices a
-		// positive angle turns a vector v0 to v1 with cross(v0, v1) along +axis.
-		vec3_t vector = Vec3Sub(hit, start.position);
-		vec3_t last = editor->drag_last_vector;
-		f32 turned = F32Atan2(Vec3Dot(Vec3Cross(last, vector), axis), Vec3Dot(last, vector));
-		editor->drag_angle += turned;
-		editor->drag_last_vector = vector;
-
-		f32 *component = EditorVec3Component(&transform.rotation, axis_index);
-		*component = *EditorVec3Component(&start.rotation, axis_index) + editor->drag_angle;
-		if(b_snap)
-		{
-			f32 step = EDITOR_ROTATION_SNAP / EDITOR_DEGREES_PER_RADIAN;
-			*component = EditorSnapTo(*component, step);
-		}
-	}
-	else
-	{
-		f32 factor = 1.0f;
-		if(axis_index == GizmoAxis_All)
-		{
-			factor = 1.0f + (f32)(editor->drag_start_mouse_y - mouse_y) * EDITOR_GIZMO_SCALE_PER_PIXEL;
-		}
-		else
-		{
-			f32 parameter = 0.0f;
-			if(!EditorAxisParameterUnderRay(mouse_ray, start.position, axis, &parameter))
-			{
-				return;
-			}
-			factor = parameter / editor->drag_start_parameter;
-		}
-
-		for(u32 idx = GizmoAxis_X;
-			idx <= GizmoAxis_Z;
-			++idx)
-		{
-			if((axis_index != GizmoAxis_All) && (idx != axis_index))
-			{
-				continue;
-			}
-			f32 *component = EditorVec3Component(&transform.scale, idx);
-			*component = *EditorVec3Component(&start.scale, idx) * factor;
-			if(b_snap)
-			{
-				*component = EditorSnapTo(*component, EDITOR_SCALE_SNAP);
-			}
-			if(*component < EDITOR_SCALE_MIN)
-			{
-				*component = EDITOR_SCALE_MIN;
-			}
-		}
-	}
-
-	if(!bytes_compare(&transform, &actor->transform, sizeof(transform_t)))
-	{
-		ActorSetTransform(actor, &transform);
-		editor->b_changed = true;
-	}
-}
-
-/** A solid cube (two triangles per face) of side `size` around centre: the scale handles. */
-internal_f void
-EditorDrawSolidCube(debug_draw_list_t *list, vec3_t centre, f32 size, debug_color_t color, u32 pick_id)
-{
-	f32 h = size * 0.5f;
-	vec3_t c[8];
-	for(u32 idx = 0;
-		idx < 8;
-		++idx)
-	{
-		c[idx].x = centre.x + ((idx & 1) ? h : -h);
-		c[idx].y = centre.y + ((idx & 2) ? h : -h);
-		c[idx].z = centre.z + ((idx & 4) ? h : -h);
-	}
-	u32 faces[6][4] = { { 0, 1, 3, 2 }, { 4, 5, 7, 6 }, { 0, 1, 5, 4 }, { 2, 3, 7, 6 }, { 0, 2, 6, 4 }, { 1, 3, 7, 5 } };
-	for(u32 face = 0;
-		face < 6;
-		++face)
-	{
-		DebugDrawTriangle(list, c[faces[face][0]], c[faces[face][1]], c[faces[face][2]], color, pick_id);
-		DebugDrawTriangle(list, c[faces[face][0]], c[faces[face][2]], c[faces[face][3]], color, pick_id);
-	}
 }
 
 /** A circle of this radius in the plane of u and v (both unit length, perpendicular). */
@@ -2521,10 +2273,10 @@ EditorDrawRing(editor_frame_t *frame, vec3_t centre, vec3_t u, vec3_t v, f32 rad
 {
 	vec3_t previous = {};
 	for(u32 segment = 0;
-		segment <= EDITOR_GIZMO_RING_SEGMENTS;
+		segment <= EDITOR_RING_SEGMENTS;
 		++segment)
 	{
-		f32 angle = (f32)segment * (2.0f * 3.14159265f / (f32)EDITOR_GIZMO_RING_SEGMENTS);
+		f32 angle = (f32)segment * (2.0f * 3.14159265f / (f32)EDITOR_RING_SEGMENTS);
 		vec3_t a = u;
 		vec3_t b = v;
 		Vec3MultiplyF32(&a, F32Cos(angle) * radius);
@@ -2582,15 +2334,15 @@ EditorDrawLights(editor_t *editor, editor_frame_t *frame)
 			continue;
 		}
 		b32 b_selected = (actor == editor->selected) || (actor == editor->place_actor);
-		for(u32 component = 0;
-			component < actor->components_num;
-			++component)
+		SCRATCH_ARENA(&g_memory.transient);
+		u32 component_count = 0;
+		light_component_t **components = ACTOR_FIND_COMPONENTS(temp_arena, actor, Light, &component_count);
+		for(u32 component_idx = 0;
+			component_idx < component_count;
+			++component_idx)
 		{
-			if(actor->components[component].type != ComponentType_Light)
-			{
-				continue;
-			}
-			light_t *light = &((light_component_t*)actor->components[component].component)->light;
+			light_component_t *component = components[component_idx];
+			light_t *light = &component->light;
 			vec3_t position = LightWorldPosition(light, &actor->transform);
 			debug_color_t color = DebugColor((u8)(light->color.r * 255.0f + 0.5f), (u8)(light->color.g * 255.0f + 0.5f),
 			                                 (u8)(light->color.b * 255.0f + 0.5f), 255);
@@ -2605,51 +2357,6 @@ EditorDrawLights(editor_t *editor, editor_frame_t *frame)
 			f32 size = pixel * EDITOR_LIGHT_MARKER_PIXELS;
 			EditorDrawDiamond(frame, position, right, up, size, border, ActorEntityId(actor));
 			EditorDrawDiamond(frame, position, right, up, size * 0.7f, color, ActorEntityId(actor));
-		}
-	}
-}
-
-internal_f void
-EditorDrawGizmo(editor_t *editor, editor_frame_t *frame)
-{
-	f32 length = frame->camera->view_height * EDITOR_GIZMO_LENGTH;
-	f32 pixel = CameraWorldUnitsPerPixel(frame->camera, frame->window_height);
-	f32 thickness = pixel * EDITOR_GIZMO_THICKNESS_PIXELS;
-	vec3_t origin = editor->selected->transform.position;
-	u32 mode = editor->gizmo_mode;
-
-	for(u32 idx = GizmoAxis_X;
-		idx <= k_gizmo_modes[mode].last_axis;
-		++idx)
-	{
-		gizmo_axis_desc_t *axis = (gizmo_axis_desc_t*)&k_gizmo_axes[idx]; // k_ tables are the only const
-		b32 b_hot = (editor->drag_axis == axis->axis) ||
-			((editor->drag_axis == GizmoAxis_None) && (editor->hot_axis == axis->axis));
-		debug_color_t color = b_hot ? axis->hot_color : axis->color;
-		u32 pick_id = EditorGizmoPickId(mode, axis->axis);
-
-		if(mode == GizmoMode_Move)
-		{
-			DebugDrawArrow(frame->debug_draw, frame->camera, origin, axis->direction, length, thickness, color, pick_id);
-		}
-		else if(mode == GizmoMode_Rotate)
-		{
-			vec3_t u = {};
-			vec3_t v = {};
-			EditorRingBasis(axis->axis, &u, &v);
-			EditorDrawRing(frame, origin, u, v, length * EDITOR_GIZMO_RING_RADIUS, thickness, color, pick_id);
-		}
-		else if(axis->axis == GizmoAxis_All)
-		{
-			EditorDrawSolidCube(frame->debug_draw, origin, pixel * EDITOR_GIZMO_CUBE_PIXELS * 2.0f, color, pick_id);
-		}
-		else
-		{
-			vec3_t tip = axis->direction;
-			Vec3MultiplyF32(&tip, length);
-			Vec3Add(origin, tip, &tip);
-			DebugDrawLine(frame->debug_draw, frame->camera, origin, tip, thickness, color, pick_id);
-			EditorDrawSolidCube(frame->debug_draw, tip, pixel * EDITOR_GIZMO_CUBE_PIXELS, color, pick_id);
 		}
 	}
 }
@@ -2805,7 +2512,7 @@ EditorTypeBegin(editor_t *editor, editor_frame_t *frame)
 	editor->type_actor = actor;
 	editor->b_type_discard_armed = false;
 	editor->pending_click_frame = 0;
-	editor->hot_axis = GizmoAxis_None;
+	editor->select.hot_axis = GizmoAxis_None;
 	EditorSelect(editor, actor);
 	EditorIsolate(editor, frame, true);
 	LOG(LogEditor, Log, "Editing the type %s", editor->type_path->to_cstr());
@@ -2833,7 +2540,7 @@ EditorTypeLeave(editor_t *editor, editor_frame_t *frame)
 	editor->type_actor = 0;
 	editor->b_type_discard_armed = false;
 	editor->pending_click_frame = 0;
-	editor->hot_axis = GizmoAxis_None;
+	editor->select.hot_axis = GizmoAxis_None;
 	EditorSelect(editor, editor->type_previous_selected); // nothing could delete it meanwhile
 	editor->type_previous_selected = 0;
 }
@@ -2854,7 +2561,7 @@ EditorPlaceBegin(editor_t *editor, editor_frame_t *frame)
 	EditorHistoryFlush(editor); // the selected one's edit in progress comes first
 	editor->selected_asset = type;
 	editor->pending_click_frame = 0;
-	editor->hot_axis = GizmoAxis_None;
+	editor->select.hot_axis = GizmoAxis_None;
 	editor->place_actor = 0;
 	editor->place_state = EditorPlace_Cancelled;
 
@@ -3005,6 +2712,8 @@ EditorUpdateOutput(editor_t *editor, editor_frame_t *frame)
 	frame->isolated_entity_id = editor->isolated ? ActorEntityId(editor->isolated) : ENTITY_ID_NONE;
 }
 
+#include "editor_mode.cpp"
+#include "editor_select.cpp"
 #include "editor_brush.cpp"
 
 global_f void
@@ -3044,12 +2753,19 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 		return;
 	}
 
-	if(editor->brush.b_painting)
+	b32 b_has_window = (frame->window_width > 0) && (frame->window_height > 0);
+	if(editor->b_mode_busy)
 	{
-		EditorUpdateCamera(frame); // first: the stroke goes where the mouse is seen
-		EditorUpdateBrush(editor, frame);
+		editor_mode_desc_t *busy_mode = EditorActiveMode(editor);
+		EditorUpdateCamera(frame); // first: the mode works where the mouse is seen
+		ray_t busy_ray = {};
+		if(b_has_window)
+		{
+			busy_ray = EditorMouseRay(frame);
+		}
+		busy_mode->update(editor, frame, busy_ray);
 		EditorDrawLights(editor, frame);
-		EditorDrawBrush(editor, frame);
+		busy_mode->draw(editor, frame);
 		EditorUpdateOutput(editor, frame);
 		return;
 	}
@@ -3100,7 +2816,7 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 	{
 		EditorSelect(editor, frame->list_clicked);
 	}
-	if(editor->drag_axis == GizmoAxis_None)
+	if(editor->select.drag_axis == GizmoAxis_None)
 	{
 		if(frame->b_new_clicked && !b_editing_type)
 		{
@@ -3141,7 +2857,7 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 	}
 
 	// B or the Inspector's buttons: the mode. Not in the middle of a gizmo drag.
-	if(!b_editing_type && (editor->drag_axis == GizmoAxis_None))
+	if(!b_editing_type && (editor->select.drag_axis == GizmoAxis_None))
 	{
 		if(b_keys && !IsKeyPressed(InputKey_Ctrl) && IsKeyJustPressed(InputKey_B))
 		{
@@ -3152,18 +2868,8 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 			editor->mode = frame->mode_clicked_plus_one - 1;
 		}
 	}
-	b32 b_brush = EditorBrushIsOn(editor);
-	if(b_brush)
-	{
-		editor->hot_axis = GizmoAxis_None; // there is no gizmo
-		if(!frame->b_ui_wants_mouse && IsKeyPressed(InputKey_Ctrl)) // with Ctrl the camera does not zoom
-		{
-			editor->brush.brush.radius *= 1.0f + EDITOR_BRUSH_WHEEL * g_input.mouse.wheel;
-			AddonBrushClamp(&editor->brush.brush);
-		}
-	}
+	editor_mode_desc_t *mode = EditorActiveMode(editor);
 
-	b32 b_has_window = (frame->window_width > 0) && (frame->window_height > 0);
 	s32 mouse_x = 0;
 	s32 mouse_y = 0;
 	InputMousePosition(&mouse_x, &mouse_y);
@@ -3176,18 +2882,9 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 		frame->pick_y = mouse_y;
 	}
 
-	// Over the UI no pick is asked, so no answer would ever turn the lit arrow off: off now.
-	if(frame->b_ui_wants_mouse)
-	{
-		editor->hot_axis = GizmoAxis_None;
-	}
-
+	// The click's own answer (EditorClickSelect): select what was under the mouse when it was clicked.
 	if(frame->b_pick_answer)
 	{
-		editor->hot_axis = (frame->b_ui_wants_mouse || b_brush) ? GizmoAxis_None :
-			EditorGizmoAxisFromPickId(editor->gizmo_mode, frame->picked_id);
-
-		// The click's own answer: select what was under the mouse when it was clicked.
 		if(editor->pending_click_frame && (frame->picked_frame >= editor->pending_click_frame))
 		{
 			editor->pending_click_frame = 0;
@@ -3204,43 +2901,17 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 		mouse_ray = CameraScreenRay(frame->camera, mouse_x, mouse_y, frame->window_width, frame->window_height);
 	}
 
-	if(editor->selected && (editor->drag_axis != GizmoAxis_None) && b_has_window)
+	// The mode's clicks and keys. True: the frame is the mode's (a stroke started), nothing else touches the actor or the
+	// history.
+	if(mode->update(editor, frame, mouse_ray))
 	{
-		EditorUpdateDrag(editor, frame, mouse_ray, mouse_y);
-	}
-	else if(IsMouseButtonJustPressed(MouseButton_Left) && b_has_window && !frame->b_ui_wants_mouse)
-	{
-		if(b_brush && EditorBrushPress(editor, frame, mouse_ray))
-		{
-			// The frame is the stroke's: nothing else may touch the actor or the history.
-			editor->pending_click_frame = 0;
-			EditorDrawLights(editor, frame);
-			EditorDrawBrush(editor, frame);
-			EditorUpdateOutput(editor, frame);
-			return;
-		}
-
-		// On a handle of the gizmo (the one lit up): start dragging it. Anywhere else: select on the pick answer.
-		b32 b_on_handle = editor->selected && (editor->hot_axis != GizmoAxis_None) &&
-			EditorGizmoBeginDrag(editor, frame, mouse_ray, mouse_y);
-		if(b_on_handle)
-		{
-			editor->pending_click_frame = 0;
-		}
-		else
-		{
-			editor->pending_click_frame = frame->frame_number;
-		}
+		EditorDrawLights(editor, frame);
+		mode->draw(editor, frame);
+		EditorUpdateOutput(editor, frame);
+		return;
 	}
 
-	// Space: the next gizmo mode (not in the middle of a drag).
-	if(!b_brush && b_keys && IsKeyJustPressed(InputKey_Space) && (editor->drag_axis == GizmoAxis_None))
-	{
-		editor->gizmo_mode = (editor->gizmo_mode + 1) % GizmoMode_Num;
-		editor->hot_axis = GizmoAxis_None; // the lit handle was of the other mode
-	}
-
-	if(!b_editing_type && b_keys && IsKeyJustPressed(InputKey_Tab) && (editor->drag_axis == GizmoAxis_None))
+	if(!b_editing_type && b_keys && IsKeyJustPressed(InputKey_Tab) && (editor->select.drag_axis == GizmoAxis_None))
 	{
 		EditorSelectNext(editor, frame->actors, IsKeyPressed(InputKey_Shift));
 	}
@@ -3256,13 +2927,13 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 	}
 
 	// I or the Inspector's button: in or out of the isolated view.
-	if(!b_editing_type && ((b_keys && IsKeyJustPressed(InputKey_I)) || frame->b_isolate_clicked) && (editor->drag_axis == GizmoAxis_None))
+	if(!b_editing_type && ((b_keys && IsKeyJustPressed(InputKey_I)) || frame->b_isolate_clicked) && (editor->select.drag_axis == GizmoAxis_None))
 	{
 		EditorIsolate(editor, frame, !editor->isolated);
 	}
 
 	// Undo / redo: not in the middle of a drag (the command is not finished).
-	b32 b_idle = (editor->drag_axis == GizmoAxis_None) && (editor->ui.active_key == 0);
+	b32 b_idle = (editor->select.drag_axis == GizmoAxis_None) && (editor->ui.active_key == 0);
 	if(b_keys && b_idle && IsKeyPressed(InputKey_Ctrl))
 	{
 		if(IsKeyJustPressed(InputKey_Z))
@@ -3293,35 +2964,24 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 	}
 
 	// An edit that is over becomes a command.
-	b_idle = (editor->drag_axis == GizmoAxis_None) && (editor->ui.active_key == 0);
+	b_idle = (editor->select.drag_axis == GizmoAxis_None) && (editor->ui.active_key == 0);
 	if(b_idle)
 	{
 		EditorHistoryFlush(editor);
 	}
 
-	EditorDrawLights(editor, frame); // before the gizmo, which goes on top
-	if(b_brush)
-	{
-		EditorDrawBrush(editor, frame);
-	}
-	else if(editor->selected && b_has_window)
-	{
-		EditorDrawGizmo(editor, frame);
-	}
+	EditorDrawLights(editor, frame); // before the mode's (the gizmo), which goes on top
+	mode->draw(editor, frame);
 	// Another selection, or the actor gone (deleted, undone): the isolated view is over.
 	if(editor->isolated && ((editor->selected != editor->isolated) || !editor->isolated->b_alive))
 	{
 		EditorIsolate(editor, frame, false);
 	}
-	if(!b_editing_type && (editor->drag_axis == GizmoAxis_None))
+	if(!b_editing_type && (editor->select.drag_axis == GizmoAxis_None))
 	{
 		EditorUpdateLevelRequests(editor, frame);
 	}
-	if(b_brush && frame->b_unique_shape_clicked && editor->selected)
-	{
-		frame->new_shape_request = EditorNewShape_Unique;
-	}
-	frame->b_save_type_request = frame->b_save_type_clicked && editor->selected && (editor->drag_axis == GizmoAxis_None);
+	frame->b_save_type_request = frame->b_save_type_clicked && editor->selected && (editor->select.drag_axis == GizmoAxis_None);
 	EditorUpdateOutput(editor, frame);
 }
 
@@ -3644,7 +3304,7 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 	engine->b_unsaved_changes = editor->b_dirty;
 	engine->b_keyboard_captured = frame.b_ui_wants_keyboard ||
 		(editor->place_state != EditorPlace_None) || (editor->type_path != 0) || // Esc cancels, or leaves the type
-		editor->brush.b_painting; // and does not quit in the middle of a stroke
+		editor->b_mode_busy; // and does not quit in the middle of what the mode does (a stroke)
 
 	if(frame.b_pick_request)
 	{

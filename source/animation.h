@@ -208,10 +208,6 @@ struct animation_component_t
 global_f void
 AnimationComponentInit(void *component);
 
-/** The one this actor has (the first), 0 if none. */
-global_f animation_component_t*
-AnimationComponentOf(actor_t *actor);
-
 /** What the actor's Sprite has to show. False if its animation says nothing (there is none, or its state has no drawings):
  * the Sprite shows its own texture. */
 global_f b32

@@ -126,7 +126,7 @@ AssetManagerUnloadUnused(asset_manager_t *manager, asset_registry_t *registry, a
 		++actor_idx)
 	{
 		actor_t *actor = ActorManagerLiveActor(actors, actor_idx);
-		animation_component_t *playing = AnimationComponentOf(actor);
+		animation_component_t *playing = ACTOR_FIND_COMPONENT(actor, Animation);
 		animation_t *animation = playing ? AnimationOf(g_animations, playing->handle) : 0;
 		for(u32 state_idx = 0;
 			animation && (state_idx < animation->state_count);

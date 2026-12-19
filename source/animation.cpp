@@ -456,25 +456,10 @@ AnimationComponentInit(void *component)
 	*(animation_component_t*)component = {};
 }
 
-global_f animation_component_t*
-AnimationComponentOf(actor_t *actor)
-{
-	for(u32 idx = 0;
-		idx < actor->components_num;
-		++idx)
-	{
-		if(actor->components[idx].type == ComponentType_Animation)
-		{
-			return (animation_component_t*)actor->components[idx].component;
-		}
-	}
-	return 0;
-}
-
 global_f b32
 AnimationActorDrawing(actor_t *actor, string_t **out_source, animation_cell_t *out_cell)
 {
-	animation_component_t *component = AnimationComponentOf(actor);
+	animation_component_t *component = ACTOR_FIND_COMPONENT(actor, Animation);
 	animation_t *animation = component ? AnimationOf(g_animations, component->handle) : 0;
 	animation_state_t *state = animation ? AnimationFindState(animation, component->player.state) : 0;
 	if(!state || !state->source)
@@ -527,7 +512,7 @@ animation_component_t_OnChanged(actor_t *actor, void *component)
 global_f b32
 AnimationActorSetState(actor_t *actor, u32 state)
 {
-	animation_component_t *component = AnimationComponentOf(actor);
+	animation_component_t *component = ACTOR_FIND_COMPONENT(actor, Animation);
 	animation_t *animation = component ? AnimationOf(g_animations, component->handle) : 0;
 	if(!animation)
 	{
@@ -555,7 +540,7 @@ AnimationsUpdate(animations_t *animations, actor_manager_t *actors, f32 dt)
 		++idx)
 	{
 		actor_t *actor = ActorManagerLiveActor(actors, idx);
-		animation_component_t *component = AnimationComponentOf(actor);
+		animation_component_t *component = ACTOR_FIND_COMPONENT(actor, Animation);
 		animation_t *animation = component ? AnimationOf(animations, component->handle) : 0;
 		// Most frames nothing changes: the renderer is only told when there is another drawing to show.
 		if(animation && AnimationPlayerAdvance(animation, &component->player, dt))
@@ -574,7 +559,7 @@ AnimationsRestart(animations_t *animations, actor_manager_t *actors)
 		++idx)
 	{
 		actor_t *actor = ActorManagerLiveActor(actors, idx);
-		animation_component_t *component = AnimationComponentOf(actor);
+		animation_component_t *component = ACTOR_FIND_COMPONENT(actor, Animation);
 		animation_t *animation = component ? AnimationOf(animations, component->handle) : 0;
 		if(animation)
 		{
@@ -618,7 +603,7 @@ AnimationsRefreshActors(animation_t *animation, u32 handle, actor_manager_t *act
 		++idx)
 	{
 		actor_t *actor = ActorManagerLiveActor(actors, idx);
-		animation_component_t *component = AnimationComponentOf(actor);
+		animation_component_t *component = ACTOR_FIND_COMPONENT(actor, Animation);
 		if(!component || (component->handle != handle))
 		{
 			continue;
@@ -676,14 +661,10 @@ AnimationsUnloadUnused(animations_t *animations, actor_manager_t *actors)
 		++idx)
 	{
 		actor_t *actor = ActorManagerLiveActor(actors, idx);
-		for(u32 component_idx = 0;
-			component_idx < actor->components_num;
-			++component_idx)
+		animation_component_t *component = ACTOR_FIND_COMPONENT(actor, Animation);
+		if(component)
 		{
-			if(actor->components[component_idx].type == ComponentType_Animation)
-			{
-				used[((animation_component_t*)actor->components[component_idx].component)->handle] = true;
-			}
+			used[component->handle] = true;
 		}
 	}
 	for(u32 handle = 1;

@@ -330,6 +330,84 @@ TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "removing a component: the rest
 	CHECK((u8*)actor->components[3].component == removed_slot);
 }
 
+TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "ActorFindComponent: the first one of its type, 0 if the actor has none")
+{
+	actor_t *actor = Create(0.0f);
+	REQUIRE(actor != nullptr);
+	CHECK(ActorFindComponent(actor, ComponentType_Light) == nullptr); // no components at all
+
+	// Plain numbers as data: nothing is attached (no callback) nor destroyed, only looked for.
+	u32 values[4] = { 11, 22, 33, 44 };
+	u8 types[4] = { ComponentType_None, ComponentType_Light, ComponentType_Addon, ComponentType_Light };
+	for(u32 idx = 0;
+		idx < 4;
+		++idx)
+	{
+		REQUIRE(ActorAttachComponent(actor, &values[idx], sizeof(u32), types[idx], 0));
+	}
+
+	u32 *light = (u32*)ActorFindComponent(actor, ComponentType_Light);
+	REQUIRE(light != nullptr);
+	CHECK_EQ(*light, 22u);                       // the first Light, not the second
+	CHECK(light == actor->components[1].component); // its data, not a copy
+	CHECK_EQ(*(u32*)ActorFindComponent(actor, ComponentType_Addon), 33u);
+	CHECK(ActorFindComponent(actor, ComponentType_Mesh) == nullptr);
+}
+
+TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "ActorFindComponents: every one of a type in order, exactly that many in the arena")
+{
+	actor_t *actor = Create(0.0f);
+	REQUIRE(actor != nullptr);
+	u32 values[5] = { 11, 22, 33, 44, 55 };
+	u8 types[5] = { ComponentType_Light, ComponentType_None, ComponentType_Light, ComponentType_None, ComponentType_Light };
+	for(u32 idx = 0;
+		idx < 5;
+		++idx)
+	{
+		REQUIRE(ActorAttachComponent(actor, &values[idx], sizeof(u32), types[idx], 0));
+	}
+
+	SCRATCH_ARENA(&g_memory.transient);
+	u64 used_before = temp_arena->used;
+	u32 count = 7;
+	void **lights = ActorFindComponents(temp_arena, actor, ComponentType_Light, &count);
+	REQUIRE_EQ(count, 3u);
+	REQUIRE(lights != nullptr);
+	CHECK_EQ(*(u32*)lights[0], 11u);
+	CHECK_EQ(*(u32*)lights[1], 33u);
+	CHECK_EQ(*(u32*)lights[2], 55u);
+	CHECK_EQ(temp_arena->used - used_before, (u64)(3 * sizeof(void*))); // the exact size, nothing more
+
+	// None of that type: 0, count 0, nothing pushed.
+	used_before = temp_arena->used;
+	count = 7;
+	CHECK(ActorFindComponents(temp_arena, actor, ComponentType_Mesh, &count) == nullptr);
+	CHECK_EQ(count, 0u);
+	CHECK_EQ(temp_arena->used, used_before);
+
+	// The array is a picture of them: removing one does not move the others' data, the pointers still hold.
+	ActorRemoveComponent(actor, 1); // a None one
+	CHECK_EQ(*(u32*)lights[1], 33u);
+}
+
+TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "ActorFindComponents with an arena without room: 0 and count 0, nothing pushed (no assert)")
+{
+	actor_t *actor = Create(0.0f);
+	REQUIRE(actor != nullptr);
+	u32 value = 1;
+	REQUIRE(ActorAttachComponent(actor, &value, sizeof(u32), ComponentType_Light, 0));
+	REQUIRE(ActorAttachComponent(actor, &value, sizeof(u32), ComponentType_Light, 0));
+
+	u8 bytes[sizeof(void*)] = {}; // room for one pointer, there are two
+	arena_t small = {};
+	small.data = bytes;
+	small.size = sizeof(bytes);
+	u32 count = 7;
+	CHECK(ActorFindComponents(&small, actor, ComponentType_Light, &count) == nullptr);
+	CHECK_EQ(count, 0u);
+	CHECK_EQ(small.used, 0u);
+}
+
 TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "adding and removing components over and over never runs out; a full actor says no")
 {
 	actor_t *actor = Create(0.0f);
@@ -356,6 +434,40 @@ TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "adding and removing components
 	u8 big[MAX_COMPONENT_SIZE + 1] = {};
 	ActorRemoveComponent(actor, 0);
 	CHECK_FALSE(ActorAttachComponent(actor, big, sizeof(big), ComponentType_None, 0)); // too big
+}
+
+TEST_CASE("each component_<Type>_t is the struct of its enum: the size k_component_types has for that type")
+{
+	// What ACTOR_FIND_COMPONENT casts to has to be what is really in the slot.
+	CHECK_EQ(ComponentFindType(ComponentType_Mesh)->size, (u32)sizeof(component_Mesh_t));
+	CHECK_EQ(ComponentFindType(ComponentType_Sprite)->size, (u32)sizeof(component_Sprite_t));
+	CHECK_EQ(ComponentFindType(ComponentType_Light)->size, (u32)sizeof(component_Light_t));
+	CHECK_EQ(ComponentFindType(ComponentType_Addon)->size, (u32)sizeof(component_Addon_t));
+	CHECK_EQ(ComponentFindType(ComponentType_Animation)->size, (u32)sizeof(component_Animation_t));
+	CHECK_EQ((u32)ComponentType_Num, 6u); // a new component: its typedef in application_components.h and its line here
+}
+
+TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "ACTOR_FIND_COMPONENT / ACTOR_FIND_COMPONENTS give the components as their own type")
+{
+	actor_t *actor = Create(0.0f);
+	REQUIRE(actor != nullptr);
+	light_component_t lights[2] = {};
+	lights[0].light.radius = 3.0f;
+	lights[1].light.radius = 5.0f;
+	REQUIRE(ActorAttachComponent(actor, &lights[0], sizeof(light_component_t), ComponentType_Light, 0));
+	REQUIRE(ActorAttachComponent(actor, &lights[1], sizeof(light_component_t), ComponentType_Light, 0));
+
+	light_component_t *first = ACTOR_FIND_COMPONENT(actor, Light);
+	REQUIRE(first != nullptr);
+	CHECK_EQ(first->light.radius, 3.0f);
+	CHECK(ACTOR_FIND_COMPONENT(actor, Addon) == nullptr);
+
+	SCRATCH_ARENA(&g_memory.transient);
+	u32 count = 0;
+	light_component_t **found = ACTOR_FIND_COMPONENTS(temp_arena, actor, Light, &count);
+	REQUIRE_EQ(count, 2u);
+	CHECK_EQ(found[0]->light.radius + found[1]->light.radius, 8.0f);
+	CHECK(ACTOR_FIND_COMPONENTS(temp_arena, actor, Addon, &count) == nullptr);
 }
 
 TEST_CASE("every component type that is drawn somewhere follows its actor")

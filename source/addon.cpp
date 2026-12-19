@@ -56,15 +56,14 @@ AddonActorSurface(actor_t *actor, addon_surface_t *out_surface)
 	b32 b_any = false;
 	mat4_t world;
 	TransformToMatrix(&world, actor->transform);
-	for(u32 component = 0;
-		component < actor->components_num;
-		++component)
+	SCRATCH_ARENA(&g_memory.transient);
+	u32 mesh_count = 0;
+	mesh_component_t **meshes = ACTOR_FIND_COMPONENTS(temp_arena, actor, Mesh, &mesh_count);
+	for(u32 mesh_idx = 0;
+		mesh_idx < mesh_count;
+		++mesh_idx)
 	{
-		if(actor->components[component].type != ComponentType_Mesh)
-		{
-			continue;
-		}
-		mesh_component_t *mesh = (mesh_component_t*)actor->components[component].component;
+		mesh_component_t *mesh = meshes[mesh_idx];
 		if((mesh->min.x >= mesh->max.x) || (mesh->min.z >= mesh->max.z))
 		{
 			continue; // not drawn
@@ -109,15 +108,14 @@ AddonAt(addon_shapes_t *shapes, actor_manager_t *actors, vec3_t position, u32 ef
 		++actor_idx)
 	{
 		actor_t *actor = ActorManagerLiveActor(actors, actor_idx);
-		for(u32 idx = 0;
-			idx < actor->components_num;
-			++idx)
+		SCRATCH_ARENA(&g_memory.transient);
+		u32 addon_count = 0;
+		addon_component_t **addons = ACTOR_FIND_COMPONENTS(temp_arena, actor, Addon, &addon_count);
+		for(u32 addon_idx = 0;
+			addon_idx < addon_count;
+			++addon_idx)
 		{
-			if(actor->components[idx].type != ComponentType_Addon)
-			{
-				continue;
-			}
-			addon_component_t *addon = (addon_component_t*)actor->components[idx].component;
+			addon_component_t *addon = addons[addon_idx];
 			addon_shape_t *shape = AddonShapeOf(shapes, addon->shape_handle);
 			addon_surface_t surface;
 			if(((u32)addon->effect != effect) || !shape || !AddonActorSurface(actor, &surface) ||
@@ -147,14 +145,15 @@ AddonShapesUnloadUnused(addon_shapes_t *shapes, actor_manager_t *actors)
 		++actor_idx)
 	{
 		actor_t *actor = ActorManagerLiveActor(actors, actor_idx);
-		for(u32 idx = 0;
-			idx < actor->components_num;
-			++idx)
+		SCRATCH_ARENA(&g_memory.transient);
+		u32 addon_count = 0;
+		addon_component_t **addons = ACTOR_FIND_COMPONENTS(temp_arena, actor, Addon, &addon_count);
+		for(u32 addon_idx = 0;
+			addon_idx < addon_count;
+			++addon_idx)
 		{
-			if(actor->components[idx].type == ComponentType_Addon)
-			{
-				used[((addon_component_t*)actor->components[idx].component)->shape_handle] = true;
-			}
+			addon_component_t *addon = addons[addon_idx];
+			used[addon->shape_handle] = true;
 		}
 	}
 	AddonShapesUnload(shapes, used);
