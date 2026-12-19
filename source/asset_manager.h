@@ -14,6 +14,7 @@
 
 struct asset_registry_t;
 struct actor_manager_t;
+struct animations_manager_t;
 
 #define ASSET_MANAGER_MAX_MESHES   256 // handles 1..255: 0 is "none" (nothing is drawn)
 #define ASSET_MANAGER_MAX_TEXTURES 256
@@ -21,6 +22,7 @@ struct actor_manager_t;
 struct loaded_mesh_t
 {
 	string_t *file; // "../data/meshes/crate.obj", interned: comparing pointers is comparing files
+	u32 ref_count;  // who took it (AssetManagerMesh) and has not let it go (AssetManagerRelease): unloaded at 0
 	u32 vertex_num;
 	u32 face_num;
 	u32 uv_coords_num;
@@ -31,6 +33,7 @@ struct loaded_mesh_t
 struct loaded_texture_t
 {
 	string_t *file;
+	u32 ref_count; // as loaded_mesh_t's: components and animations (the drawings of their states)
 };
 
 struct asset_manager_t
@@ -44,22 +47,42 @@ struct asset_manager_t
 	u32 texture_count;
 };
 
-global_f void
-AssetManagerInit(asset_manager_t *manager, engine_shared_data_t *shared_data);
+struct engine_shared_data_t;
 
-/** Engine thread, while it owns the mailbox: the handle of the mesh in this file (.obj), imported the first time. 0,
- * with a log, if the file does not exist or has no faces (tried again the next time it is asked for), or if there are
- * no handles left. */
+/** A subsystem (subsystem.h): nothing loaded. The list is in its struct; the meshes are read into the geometry sandbox
+ * (engine->shared_data). memory: not used. */
+global_f b32
+AssetManagerInit(asset_manager_t *manager, arena_t *memory, engine_shared_data_t *shared_data);
+
+/** Engine thread, while it owns the mailbox: takes the mesh in this file (.obj), imported the first time; its handle. Whoever
+ * takes it lets it go with AssetManagerRelease. 0, with a log, if the file does not exist or has no faces (tried again the next
+ * time it is asked for), or if there are no handles left: nothing taken. */
 global_f u32
 AssetManagerMesh(asset_manager_t *manager, string_t *file);
 
-/** Engine thread, while it owns the mailbox: the handle of the texture in this file (.png), loaded the first time by
- * the render thread. If it cannot be loaded (logged there) the handle has no texture: its sprites are not drawn and
- * its meshes are black. 0, with a log, if there are no handles left. */
+/** Engine thread, while it owns the mailbox: takes the texture in this file (.png), loaded the first time by the render
+ * thread; its handle. Let go with AssetManagerRelease. If it cannot be loaded (logged there) the handle has no texture: its
+ * sprites are not drawn and its meshes are black. 0, with a log, if there are no handles left. */
 global_f u32
 AssetManagerTexture(asset_manager_t *manager, string_t *file);
 
-/** Engine thread, while it owns the mailbox: unloads the meshes and textures that no live actor's component names.
- * Returns how many. registry: where the files of the components' assets are. */
+/** The handle of this texture if it is loaded, without taking it (0 if it is not): for who shows what another one took (a
+ * sprite, the drawing of its animation). */
 global_f u32
-AssetManagerUnloadUnused(asset_manager_t *manager, asset_registry_t *registry, actor_manager_t *actors);
+AssetManagerTextureFind(asset_manager_t *manager, string_t *file);
+
+/** Lets go of an asset that was taken: the handle that taking it gave, of its type (enum_asset_type). The release of its row
+ * in k_asset_types (assets.cpp) does it. Handle 0: nothing. Let go more times than taken: logged, nothing. */
+global_f void
+AssetManagerRelease(engine_shared_data_t *shared_data, u32 type, u32 handle);
+
+/** Engine thread, while it owns the mailbox, when a level has been loaded (the level change tells it): every type of asset
+ * (k_asset_types) unloads what nobody holds any more. What both levels use is held by the new one: it stays. Returns how many. */
+global_f u32
+AssetManagerUnloadUnused(engine_shared_data_t *shared_data);
+
+// The rows of k_asset_types for meshes and textures.
+global_f void MeshAssetRelease(engine_shared_data_t *shared_data, u32 handle);
+global_f u32 MeshAssetUnloadUnused(engine_shared_data_t *shared_data);
+global_f void TextureAssetRelease(engine_shared_data_t *shared_data, u32 handle);
+global_f u32 TextureAssetUnloadUnused(engine_shared_data_t *shared_data);

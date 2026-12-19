@@ -40,14 +40,6 @@ struct log_t
 	platform_append_file_t file;     // set once, before there are other threads
 };
 
-#define LOG(category, verbosity, format, ...)                                        \
-	do                                                                               \
-	{                                                                                \
-		if(LogIsEnabled(category, LogVerbosity_##verbosity))                         \
-		{                                                                            \
-			LogWrite(category, LogVerbosity_##verbosity, format, ##__VA_ARGS__);     \
-		}                                                                            \
-	} while(0)
 
 global_f log_category_desc_t*
 LogCategoryDesc(u32 category);

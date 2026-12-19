@@ -69,7 +69,7 @@ mkdir -p "$BIN_DIR"
 cd "$BIN_DIR" || exit 1
 
 # compile_dll -> game.dylib, from its own translation unit (source/game/game_main.cpp).
-# Hot reload (game_loader.h): an engine running loads a copy of game.dylib, so the linker can write this one.
+# Hot reload (game_module.h): an engine running loads a copy of game.dylib, so the linker can write this one.
 #   game.dylib.lock exists while it is written: the engine does not take a library the linker has not finished.
 compile_dll()
 {

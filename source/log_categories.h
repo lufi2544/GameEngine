@@ -21,3 +21,15 @@ struct log_category_desc_t
 };
 
 #include "log_categories_engine.h"
+
+
+/* LOG(LogEngine, Warning, "...", ...): only formats when that category and verbosity are on. Here and not in log.h so game.dll
+ * has the same one: there LogIsEnabled and LogWrite are the engine's, through engine_api_t (engine_api_game.h). */
+#define LOG(category, verbosity, format, ...)                                        \
+	do                                                                               \
+	{                                                                                \
+		if(LogIsEnabled(category, LogVerbosity_##verbosity))                         \
+		{                                                                            \
+			LogWrite(category, LogVerbosity_##verbosity, format, ##__VA_ARGS__);     \
+		}                                                                            \
+	} while(0)

@@ -56,15 +56,14 @@ AddonActorSurface(actor_t *actor, addon_surface_t *out_surface)
 	b32 b_any = false;
 	mat4_t world;
 	TransformToMatrix(&world, actor->transform);
-	for(u32 component = 0;
-		component < actor->components_num;
-		++component)
+	SCRATCH_ARENA(&g_memory.transient);
+	u32 mesh_count = 0;
+	mesh_component_t **meshes = ACTOR_FIND_COMPONENTS(temp_arena, actor, Mesh, &mesh_count);
+	for(u32 mesh_idx = 0;
+		mesh_idx < mesh_count;
+		++mesh_idx)
 	{
-		if(actor->components[component].type != ComponentType_Mesh)
-		{
-			continue;
-		}
-		mesh_component_t *mesh = (mesh_component_t*)actor->components[component].component;
+		mesh_component_t *mesh = meshes[mesh_idx];
 		if((mesh->min.x >= mesh->max.x) || (mesh->min.z >= mesh->max.z))
 		{
 			continue; // not drawn
@@ -104,21 +103,24 @@ global_f f32
 AddonAt(addon_shapes_t *shapes, actor_manager_t *actors, vec3_t position, u32 effect)
 {
 	f32 most = 0.0f;
+	if(!shapes || !actors)
+	{
+		return most; // nothing to ask (the game while it stops)
+	}
 	for(u32 actor_idx = 0;
 		actor_idx < ActorManagerLiveCount(actors);
 		++actor_idx)
 	{
 		actor_t *actor = ActorManagerLiveActor(actors, actor_idx);
-		for(u32 idx = 0;
-			idx < actor->components_num;
-			++idx)
+		SCRATCH_ARENA(&g_memory.transient);
+		u32 addon_count = 0;
+		addon_component_t **addons = ACTOR_FIND_COMPONENTS(temp_arena, actor, Addon, &addon_count);
+		for(u32 addon_idx = 0;
+			addon_idx < addon_count;
+			++addon_idx)
 		{
-			if(actor->components[idx].type != ComponentType_Addon)
-			{
-				continue;
-			}
-			addon_component_t *addon = (addon_component_t*)actor->components[idx].component;
-			addon_shape_t *shape = AddonShapeOf(shapes, addon->shape_handle);
+			addon_component_t *addon = addons[addon_idx];
+			addon_shape_t *shape = AddonShapesShapeOf(shapes, addon->shape_handle);
 			addon_surface_t surface;
 			if(((u32)addon->effect != effect) || !shape || !AddonActorSurface(actor, &surface) ||
 			   (F32Abs(position.y - surface.y) > ADDON_AT_HEIGHT))
@@ -137,29 +139,6 @@ AddonAt(addon_shapes_t *shapes, actor_manager_t *actors, vec3_t position, u32 ef
 	return most;
 }
 
-global_f void
-AddonShapesUnloadUnused(addon_shapes_t *shapes, actor_manager_t *actors)
-{
-	b32 used[ADDON_SHAPES_MAX + 1] = {};
-	u32 count = ActorManagerLiveCount(actors);
-	for(u32 actor_idx = 0;
-		actor_idx < count;
-		++actor_idx)
-	{
-		actor_t *actor = ActorManagerLiveActor(actors, actor_idx);
-		for(u32 idx = 0;
-			idx < actor->components_num;
-			++idx)
-		{
-			if(actor->components[idx].type == ComponentType_Addon)
-			{
-				used[((addon_component_t*)actor->components[idx].component)->shape_handle] = true;
-			}
-		}
-	}
-	AddonShapesUnload(shapes, used);
-}
-
 global_f addon_component_t
 AddonComponent()
 {
@@ -175,28 +154,35 @@ AddonComponentInit(void *component)
 	*(addon_component_t*)component = AddonComponent();
 }
 
-/** Gives the addon to the renderer, which makes its proxy or updates the one it has. */
+/** Takes its shape (`shape`), and lets go of the one it held. On attach and on change: not when it only moves. */
 internal_f void
-AddonComponentSend(actor_t *actor, addon_component_t *component)
+AddonComponentTake(engine_shared_data_t *shared_data, addon_component_t *component)
 {
-	component->strength = AddonClamp(component->strength, 0.0f, 1.0f);
-	if(component->effect >= AddonEffect_Num)
-	{
-		component->effect = AddonEffect_Water;
-	}
-
+	u32 held = component->shape_handle;
 	component->shape_handle = 0;
 	if(component->shape)
 	{
-		asset_t *asset = g_assets ? AssetRegistryFind(g_assets, component->shape) : 0;
+		asset_t *asset = SUBSYSTEM(shared_data, AssetRegistry) ? AssetRegistryFind(SUBSYSTEM(shared_data, AssetRegistry), component->shape) : 0;
 		if(asset && (asset->type == AssetType_AddonShape))
 		{
-			component->shape_handle = AddonShapesGet(g_addon_shapes, component->shape);
+			component->shape_handle = AddonShapesGet(SUBSYSTEM(shared_data, AddonShapes), component->shape);
 		}
 		else
 		{
 			LOG(LogAddon, Warning, "%s is not an addon shape: it is not drawn", component->shape->to_cstr());
 		}
+	}
+	AssetManagerRelease(shared_data, AssetType_AddonShape, held);
+}
+
+/** Gives the addon to the renderer, which makes its proxy or updates the one it has: the shape it holds. */
+internal_f void
+AddonComponentSendToRenderer(engine_shared_data_t *shared_data, actor_t *actor, addon_component_t *component)
+{
+	component->strength = AddonClamp(component->strength, 0.0f, 1.0f);
+	if(component->effect >= AddonEffect_Num)
+	{
+		component->effect = AddonEffect_Water;
 	}
 	if(component->shape_handle == 0)
 	{
@@ -214,29 +200,34 @@ AddonComponentSend(actor_t *actor, addon_component_t *component)
 }
 
 callback_f void
-addon_component_t_OnAttached(actor_t *actor, void *component)
+addon_component_t_OnAttached(engine_shared_data_t *shared_data, actor_t *actor, void *component)
 {
-	AddonComponentSend(actor, (addon_component_t*)component);
+	AddonComponentTake(shared_data, (addon_component_t*)component);
+	AddonComponentSendToRenderer(shared_data, actor, (addon_component_t*)component);
 }
 
 callback_f void
-addon_component_t_OnChanged(actor_t *actor, void *component)
+addon_component_t_OnChanged(engine_shared_data_t *shared_data, actor_t *actor, void *component)
 {
-	AddonComponentSend(actor, (addon_component_t*)component);
+	AddonComponentTake(shared_data, (addon_component_t*)component);
+	AddonComponentSendToRenderer(shared_data, actor, (addon_component_t*)component);
 }
 
 callback_f void
-addon_component_t_OnTransform(actor_t *actor, void *component)
+addon_component_t_OnTransform(engine_shared_data_t *shared_data, actor_t *actor, void *component)
 {
 	addon_component_t *addon = (addon_component_t*)component;
 	if(addon->shape_handle != 0)
 	{
-		AddonComponentSend(actor, addon);
+		AddonComponentSendToRenderer(shared_data, actor, addon);
 	}
 }
 
 callback_f void
-addon_component_t_OnDestroy(actor_t *actor, void *component)
+addon_component_t_OnDestroy(engine_shared_data_t *shared_data, actor_t *actor, void *component)
 {
-	RendererDestroyAddon((addon_component_t*)component);
+	addon_component_t *addon = (addon_component_t*)component;
+	RendererDestroyAddon(addon);
+	AssetManagerRelease(shared_data, AssetType_AddonShape, addon->shape_handle);
+	addon->shape_handle = 0;
 }

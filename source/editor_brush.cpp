@@ -2,13 +2,6 @@
 
 /* editor_brush.h. Included from editor.cpp. */
 
-static const editor_mode_desc_t k_editor_modes[] =
-{
-	{ EditorMode_Select, "Select###mode_select"   },
-	{ EditorMode_Brush,  "Brush (B)###mode_brush" },
-};
-static_assert((ArrayCount(k_editor_modes)) == EditorMode_Num, "One entry per editor mode, in enum order");
-
 global_f void
 EditorBrushInit(editor_brush_t *brush)
 {
@@ -31,19 +24,18 @@ EditorBrushComponent(editor_t *editor, u32 *out_count = 0)
 {
 	addon_component_t *found = 0;
 	u32 count = 0;
-	for(u32 idx = 0;
-		editor->selected && (idx < editor->selected->components_num);
-		++idx)
+	if(EditorSelectedActor(editor))
 	{
-		if(editor->selected->components[idx].type != ComponentType_Addon)
+		SCRATCH_ARENA(&g_memory.transient);
+		addon_component_t **addons = ACTOR_FIND_COMPONENTS(temp_arena, EditorSelectedActor(editor), Addon, &count);
+		for(u32 idx = 0;
+			(idx < count) && !found;
+			++idx)
 		{
-			continue;
-		}
-		++count;
-		addon_component_t *addon = (addon_component_t*)editor->selected->components[idx].component;
-		if(!found && ((u32)addon->effect == editor->brush.effect))
-		{
-			found = addon;
+			if((u32)addons[idx]->effect == editor->brush.effect)
+			{
+				found = addons[idx];
+			}
 		}
 	}
 	if(out_count)
@@ -57,22 +49,13 @@ EditorBrushComponent(editor_t *editor, u32 *out_count = 0)
 internal_f b32
 EditorBrushPoint(editor_t *editor, ray_t mouse_ray, addon_surface_t *surface, addon_point_t *out_point, vec3_t *out_world)
 {
-	if(!editor->selected || !AddonActorSurface(editor->selected, surface) ||
+	if(!EditorSelectedActor(editor) || !AddonActorSurface(EditorSelectedActor(editor), surface) ||
 	   !EditorRayPlane(mouse_ray, { 0.0f, surface->y, 0.0f }, { 0.0f, 1.0f, 0.0f }, out_world))
 	{
 		return false;
 	}
-	*out_point = AddonActorPoint(&editor->selected->transform, *out_world);
+	*out_point = AddonActorPoint(&EditorSelectedActor(editor)->transform, *out_world);
 	return true;
-}
-
-internal_f ray_t
-EditorMouseRay(editor_frame_t *frame)
-{
-	s32 mouse_x = 0;
-	s32 mouse_y = 0;
-	InputMousePosition(&mouse_x, &mouse_y);
-	return CameraScreenRay(frame->camera, mouse_x, mouse_y, frame->window_width, frame->window_height);
 }
 
 /////////////////////
@@ -80,9 +63,9 @@ EditorMouseRay(editor_frame_t *frame)
 
 /** The shape of the command as it was with this many strokes. */
 internal_f void
-EditorSetShapeStrokes(string_t *file, u32 count)
+EditorSetShapeStrokes(editor_t *editor, string_t *file, u32 count)
 {
-	addon_shape_t *shape = AddonShapeOf(g_addon_shapes, AddonShapesGet(g_addon_shapes, file));
+	addon_shape_t *shape = AddonShapesShapeOf(SUBSYSTEM(editor->shared_data, AddonShapes), AddonShapesFind(SUBSYSTEM(editor->shared_data, AddonShapes), file));
 	if(shape)
 	{
 		AddonShapeSetStrokeCount(shape, count);
@@ -93,14 +76,14 @@ callback_f void
 EditorCommandAddonStrokeUndo(editor_t *editor, void *payload)
 {
 	editor_command_addon_stroke_t *stroke = (editor_command_addon_stroke_t*)payload;
-	EditorSetShapeStrokes(stroke->shape, stroke->before);
+	EditorSetShapeStrokes(editor, stroke->shape, stroke->before);
 }
 
 callback_f void
 EditorCommandAddonStrokeRedo(editor_t *editor, void *payload)
 {
 	editor_command_addon_stroke_t *stroke = (editor_command_addon_stroke_t*)payload;
-	EditorSetShapeStrokes(stroke->shape, stroke->after);
+	EditorSetShapeStrokes(editor, stroke->shape, stroke->after);
 }
 
 /////////////////////
@@ -124,12 +107,14 @@ EditorBrushStrokeBegin(editor_t *editor, addon_shape_t *shape, addon_point_t poi
 		EditorBrushNotifyFull(editor);
 		return;
 	}
-	brush->b_painting = true;
+	editor->b_mode_busy = true;
 	brush->stroke_shape = shape->file;
 	brush->stroke_before = before;
 }
 
-global_f b32
+/** The left button went down, outside of the UI. False: not on the selected actor, it is a click like any other. True: a
+ * stroke started, or cannot (a notice says why), or waits for its shape (frame->new_shape_request). */
+internal_f b32
 EditorBrushPress(editor_t *editor, editor_frame_t *frame, ray_t mouse_ray)
 {
 	addon_surface_t surface;
@@ -146,7 +131,7 @@ EditorBrushPress(editor_t *editor, editor_frame_t *frame, ray_t mouse_ray)
 	addon_component_t *component = EditorBrushComponent(editor, &addon_count);
 	if(component && component->shape)
 	{
-		addon_shape_t *shape = AddonShapeOf(g_addon_shapes, component->shape_handle);
+		addon_shape_t *shape = AddonShapesShapeOf(SUBSYSTEM(editor->shared_data, AddonShapes), component->shape_handle);
 		if(!shape)
 		{
 			EditorNotify(editor, LogVerbosity_Error, "%s could not be read: see Log (F1)",
@@ -163,7 +148,7 @@ EditorBrushPress(editor_t *editor, editor_frame_t *frame, ray_t mouse_ray)
 		             AddonEffectDesc(editor->brush.effect)->name);
 		return true;
 	}
-	if(!component && ((editor->selected->components_num >= LEVEL_MAX_COMPONENTS_PER_ACTOR) ||
+	if(!component && ((EditorSelectedActor(editor)->components_num >= LEVEL_MAX_COMPONENTS_PER_ACTOR) ||
 	                  (addon_count >= ADDONS_PER_ACTOR)))
 	{
 		EditorNotify(editor, LogVerbosity_Warning, "This actor has no room for another addon");
@@ -174,23 +159,19 @@ EditorBrushPress(editor_t *editor, editor_frame_t *frame, ray_t mouse_ray)
 	return true;
 }
 
-global_f b32
-EditorUpdateBrush(editor_t *editor, editor_frame_t *frame)
+/** One frame of the stroke: the point under the mouse, or the end of it when the button goes up. */
+internal_f void
+EditorBrushStrokeUpdate(editor_t *editor, editor_frame_t *frame, ray_t mouse_ray)
 {
 	editor_brush_t *brush = &editor->brush;
-	if(!brush->b_painting)
-	{
-		return false;
-	}
-
-	addon_shape_t *shape = AddonShapeOf(g_addon_shapes, AddonShapesGet(g_addon_shapes, brush->stroke_shape));
+	addon_shape_t *shape = AddonShapesShapeOf(SUBSYSTEM(editor->shared_data, AddonShapes), AddonShapesFind(SUBSYSTEM(editor->shared_data, AddonShapes), brush->stroke_shape));
 	b32 b_on = shape && IsMouseButtonPressed(MouseButton_Left) && (frame->window_width > 0) && (frame->window_height > 0);
 	if(b_on)
 	{
 		addon_surface_t surface;
 		addon_point_t point;
 		vec3_t world;
-		if(EditorBrushPoint(editor, EditorMouseRay(frame), &surface, &point, &world))
+		if(EditorBrushPoint(editor, mouse_ray, &surface, &point, &world))
 		{
 			// Further out nothing would be seen, and the mask would grow (and lose detail) for it.
 			f32 radius = brush->brush.radius;
@@ -205,10 +186,10 @@ EditorUpdateBrush(editor_t *editor, editor_frame_t *frame)
 	}
 	if(b_on)
 	{
-		return true;
+		return;
 	}
 
-	brush->b_painting = false;
+	editor->b_mode_busy = false;
 	if(shape)
 	{
 		// With the component, if the stroke made it: one Ctrl+Z for both.
@@ -221,14 +202,47 @@ EditorUpdateBrush(editor_t *editor, editor_frame_t *frame)
 		EditorHistoryPush(editor, EditorCommand_AddonStroke, &payload, sizeof(payload));
 		EditorHistoryGroupEnd(editor);
 	}
-	return true;
+}
+
+global_f EDITOR_MODE_UPDATE(EditorUpdateBrush)
+{
+	if(editor->b_mode_busy)
+	{
+		EditorBrushStrokeUpdate(editor, frame, mouse_ray);
+		return true;
+	}
+
+	editor->select.hot_axis = GizmoAxis_None; // there is no gizmo
+	if(!frame->b_ui_wants_mouse && IsKeyPressed(InputKey_Ctrl)) // with Ctrl the camera does not zoom
+	{
+		editor->brush.brush.radius *= 1.0f + EDITOR_BRUSH_WHEEL * g_input.mouse.wheel;
+		AddonBrushClamp(&editor->brush.brush);
+	}
+
+	b32 b_has_window = (frame->window_width > 0) && (frame->window_height > 0);
+	if(IsMouseButtonJustPressed(MouseButton_Left) && b_has_window && !frame->b_ui_wants_mouse)
+	{
+		if(EditorBrushPress(editor, frame, mouse_ray))
+		{
+			// The frame is the stroke's: nothing else may touch the actor or the history.
+			editor->pending_click_frame = 0;
+			return true;
+		}
+		EditorClickSelect(editor, frame); // not on the actor: like in Select
+	}
+
+	if(frame->b_unique_shape_clicked && EditorSelectedActor(editor))
+	{
+		frame->new_shape_request = EditorNewShape_Unique;
+	}
+	return false;
 }
 
 global_f addon_shape_t*
 EditorBrushNewShape(editor_t *editor, u32 request, char *name, u32 capacity)
 {
 	char *effect = AddonEffectDesc(editor->brush.effect)->name;
-	string_t *actor_name = editor->selected ? editor->selected->name : 0;
+	string_t *actor_name = EditorSelectedActor(editor) ? EditorSelectedActor(editor)->name : 0;
 	if(actor_name)
 	{
 		text_format(name, capacity, "%s_%s", actor_name->to_cstr(), effect);
@@ -243,26 +257,27 @@ EditorBrushNewShape(editor_t *editor, u32 request, char *name, u32 capacity)
 	{
 		return 0;
 	}
-	return AddonShapeOf(g_addon_shapes, component->shape_handle);
+	return AddonShapesShapeOf(SUBSYSTEM(editor->shared_data, AddonShapes), component->shape_handle);
 }
 
 global_f void
 EditorBrushShapeReady(editor_t *editor, u32 request, string_t *file)
 {
-	actor_t *actor = editor->selected;
+	actor_t *actor = EditorSelectedActor(editor);
 	component_type_desc_t *type = ComponentFindType(ComponentType_Addon);
 	addon_component_t *component = EditorBrushComponent(editor);
 	if(component)
 	{
 		component->shape = file;
-		type->on_changed(actor, component);
+		type->on_changed(editor->shared_data, actor, component);
 	}
 	else
 	{
 		addon_component_t made = AddonComponent();
 		made.shape = file;
 		made.effect = (enum_addon_effect)editor->brush.effect;
-		if(!ActorAttachComponent(actor, &made, sizeof(made), ComponentType_Addon, type->on_attached))
+		if(!ActorManagerActorAttachComponent(editor->actors, ActorHandleOf(actor), &made, sizeof(made), ComponentType_Addon,
+		                                     type->on_attached))
 		{
 			EditorNotify(editor, LogVerbosity_Error, "The addon could not be added: see Log (F1)");
 			return;
@@ -276,7 +291,7 @@ EditorBrushShapeReady(editor_t *editor, u32 request, string_t *file)
 		EditorNotify(editor, LogVerbosity_Log, "Its own shape: %s", EditorFileName(file->to_cstr()));
 		return;
 	}
-	addon_shape_t *shape = AddonShapeOf(g_addon_shapes, component->shape_handle);
+	addon_shape_t *shape = AddonShapesShapeOf(SUBSYSTEM(editor->shared_data, AddonShapes), component->shape_handle);
 	if(shape)
 	{
 		EditorBrushStrokeBegin(editor, shape, editor->brush.pending_point);
@@ -286,11 +301,10 @@ EditorBrushShapeReady(editor_t *editor, u32 request, string_t *file)
 /////////////////////
 //// What is seen
 
-global_f void
-EditorDrawBrush(editor_t *editor, editor_frame_t *frame)
+global_f EDITOR_MODE_DRAW(EditorDrawBrush)
 {
 	editor_brush_t *brush = &editor->brush;
-	if((frame->window_width == 0) || (frame->window_height == 0) || (frame->b_ui_wants_mouse && !brush->b_painting))
+	if((frame->window_width == 0) || (frame->window_height == 0) || (frame->b_ui_wants_mouse && !editor->b_mode_busy))
 	{
 		return;
 	}
@@ -324,12 +338,15 @@ EditorCountShapeUsers(editor_frame_t *frame, string_t *shape)
 		++actor_idx)
 	{
 		actor_t *actor = ActorManagerLiveActor(frame->actors, actor_idx);
-		for(u32 idx = 0;
-			idx < actor->components_num;
-			++idx)
+		SCRATCH_ARENA(&g_memory.transient);
+		u32 addon_count = 0;
+		addon_component_t **addons = ACTOR_FIND_COMPONENTS(temp_arena, actor, Addon, &addon_count);
+		for(u32 addon_idx = 0;
+			addon_idx < addon_count;
+			++addon_idx)
 		{
-			if((actor->components[idx].type == ComponentType_Addon) &&
-			   (((addon_component_t*)actor->components[idx].component)->shape == shape))
+			addon_component_t *addon = addons[addon_idx];
+			if(addon->shape == shape)
 			{
 				++users;
 			}
@@ -341,23 +358,6 @@ EditorCountShapeUsers(editor_frame_t *frame, string_t *shape)
 global_f void
 EditorBuildBrushUI(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, font_t *mono_font)
 {
-	UIRowBegin(ui, "");
-	for(u32 mode = 0;
-		mode < EditorMode_Num;
-		++mode)
-	{
-		ui_signal_t signal = UIButton(ui, k_editor_modes[mode].button);
-		if(mode == editor->mode)
-		{
-			signal.box->text_color = ui->theme.accent;
-		}
-		if(signal.b_clicked)
-		{
-			frame->mode_clicked_plus_one = mode + 1;
-		}
-		UISpacer(ui, 4.0f);
-	}
-	UIRowEnd(ui);
 	if(!EditorBrushIsOn(editor))
 	{
 		return;
@@ -391,11 +391,11 @@ EditorBuildBrushUI(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, font
 
 	addon_surface_t surface;
 	addon_component_t *component = EditorBrushComponent(editor);
-	if(!editor->selected)
+	if(!EditorSelectedActor(editor))
 	{
 		UILabel(ui, "Select the actor to paint on.");
 	}
-	else if(!AddonActorSurface(editor->selected, &surface))
+	else if(!AddonActorSurface(EditorSelectedActor(editor), &surface))
 	{
 		UILabel(ui, "This actor has no mesh to paint on.");
 	}

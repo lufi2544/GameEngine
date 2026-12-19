@@ -510,7 +510,7 @@ CreateMeshFromFile(engine_shared_data_t *engine_data, arena_t *memory, char *_fi
 	// TODO Add String Tables
 	result.path = STRING_V(memory, _file_name);
 	
-	SCRATCH_ARENA(&engine_data->memory->transient);
+	SCRATCH_ARENA(&g_memory.transient);
 	
 	buffer_t buffer = {};
 	if (!PlatformReadFile(temp_arena, _file_name, &buffer))

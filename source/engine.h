@@ -8,6 +8,7 @@
 
 
 
+#include "actor_types.h" // handles, actor_t: apart, for game.dll
 #include "component.h"
 #include "mesh.h"
 #include "sprite.h"
@@ -18,29 +19,16 @@
 #include "asset_manager.h"
 #include "engine_api.h"
 #include "game_api.h"
-#include "game_loader.h"
+#include "game_module.h"
+#include "level.h"
+#include "engine_view.h"
+#include "engine_hotkeys.h"
+#include "engine_screenshot.h"
+#include "engine_trace.h"
 
 ////////// Main Engine API //////////
 
 struct frame_pipeline_t;
-
-struct managers_t
-{
-	actor_manager_t actor_manager;
-};
-
-#define SCREENSHOT_PATH_MAX 260
-#define SCREENSHOT_FOLDER   "../screenshots" // relative to bin/, the working directory
-
-/** Screenshots to PNG: F12 while playing, or automatic from the command line
- *  (--screenshot <path.png> [--frames N]: renders N frames, saves the image and quits). */
-struct engine_screenshot_t
-{
-	char path[SCREENSHOT_PATH_MAX]; // read by the render thread while b_in_flight is 1
-	volatile s32 b_in_flight;       // 1 from the request until the render thread has written the file
-
-	b32 b_auto_requested;           // command line mode (--screenshot): asked already, quit once written
-};
 
 /* Process exit codes: what the tests (and scripts) launching the game check. */
 enum enum_engine_exit_code
@@ -54,23 +42,6 @@ enum enum_engine_exit_code
 	EngineExitCode_ToolFailed = 6,      // --tool could not start (no GPU, no UI)
 };
 
-/* Another level in place of the one on screen (EngineRequestLevel, EngineNewLevel, EngineRestoreLevel), in steps, each at
- * the start of a frame:
- *   1. the actors of now are destroyed;
- *   2. ACTOR_REUSE_DELAY_FRAMES later, when the render thread is done with them and their ids are free, the new ones
- *      are made. Until then the world is empty (b_emptied): neither the game nor the editor work on it;
- *   3. the frame after, the meshes and textures nobody uses any more are unloaded (what both levels use stays). A frame
- *      of its own: the commands of a full level and of unloading another one might not fit together in the mailbox.
- * The new level is read whole before 1: if its file is broken, the one on screen stays. */
-struct level_change_t
-{
-	level_desc_t *level;    // what comes (engine memory, allocated once)
-	live_level_t live;      // its path; state: LiveLevel_None = what loading it says
-	b32 b_active;
-	b32 b_emptied;
-	b32 b_unload;
-	char error[SERIALIZER_ERROR_MAX]; // why the last request was refused
-};
 
 /* Building game.dll while the engine runs (EngineBuildGame): build.bat dll in the mode of this executable, without
  * waiting for it. When it ends its output goes to the log (LogBuild) and the hot reload takes the new DLL. */
@@ -92,17 +63,6 @@ struct game_build_t
 	u32 finished_count;          // builds that finished: whoever waits for one sees this change
 };
 
-/* Recording telemetry (trace.h): F9, or --trace <path> for the whole run. Engine thread only. */
-struct engine_trace_t
-{
-	char path[TRACE_PATH_MAX];       // where this recording goes, "" = the next free name in TRACE_FOLDER
-	char saved_path[TRACE_PATH_MAX]; // where the last one went
-	u32 started_count;               // whoever tells the user sees these change
-	u32 saved_count;
-	u32 failed_count;                // could not be saved, or not even started
-	b32 b_was_full;                  // the last one stopped by itself: no more room
-};
-
 struct engine_t
 {
 	window_t main_window;
@@ -111,32 +71,15 @@ struct engine_t
 
 	frame_pipeline_t *frame_pipeline;
 
-	managers_t managers;
-
-	engine_screenshot_t screenshot;
-	engine_trace_t trace;
 	s32 exit_code; // enum_engine_exit_code, returned by EngineRun
-	
-	b32 b_debug_grid; // engine thread only, copied into every frame_data_t
-	u32 view;               // enum_render_view (F2, --view), engine thread only, copied into every frame_data_t
-	u32 selected_entity_id; // outlined on screen; written by the editor. Engine thread only, copied every frame
-	u32 isolated_entity_id; // only this entity is drawn and picked (the editor's isolated view), with the grid;
-	                        // ENTITY_ID_NONE = everything. Written by the editor, copied every frame
 
-	lighting_t lighting;     // the ambient light of the level on screen. Engine thread only, copied every frame
-	live_level_t level;      // the level on screen: EngineLoadLevel / EngineSaveLevel
-	level_change_t level_change;
-	asset_registry_t assets; // the project's assets (assets.h): EngineScanAssets. Engine thread only
-	asset_manager_t asset_manager; // the meshes and textures loaded, one copy of each. Engine thread only
-	animations_t animations;       // the 2D animations in use (animation.h). Engine thread only
-	addon_shapes_t addon_shapes;   // what is painted on the level (addon_shape.h). Engine thread only
-	game_loader_t game;      // game.dll, its memory and what it may call (game_api.h). Engine thread only
+	engine_view_t view;             // what is seen, copied into every frame (engine_view.h)
+	engine_quit_t quit;             // Esc, unsaved changes and the keyboard (engine_hotkeys.h)
+	engine_screenshot_t screenshot; // engine_screenshot.h
+	engine_trace_t trace;           // recording telemetry (engine_trace.h)
+
 	b32 b_game_reloaded;     // new code came in and the game stopped: whoever runs it (editor or engine) puts the level back
 	game_build_t game_build; // building game.dll from the editor (EngineBuildGame). Engine thread only
-	b32 b_unsaved_changes;   // written by whoever edits (the editor): Esc asks twice before quitting
-	b32 b_quit_armed;        // the first Esc with unsaved changes was pressed
-	b32 b_keyboard_captured; // written by whoever types (the editor's UI) at the end of its frame: the next frame the
-	                         // engine keys that are text or editing (Esc, G) are not the engine's
 };
 
 /** Engine thread, during input / update: the UI drawing list of the frame being built (ui_draw.h), in pixels.
@@ -149,7 +92,7 @@ EngineUIDraw(engine_t *engine);
 global_f debug_draw_list_t*
 EngineDebugDraw(engine_t *engine);
 
-/** Engine thread: the level file -> actors and camera (engine->level). At start, into an empty world; later,
+/** Engine thread: the level file -> actors and camera (the Level subsystem's live). At start, into an empty world; later,
  * EngineRequestLevel.
  * False if it failed: the map is then empty or incomplete and the level cannot be saved. */
 global_f b32
@@ -165,7 +108,7 @@ EngineRequestLevel(engine_t *engine, char *path, char **reason = 0);
 global_f void
 EngineNewLevel(engine_t *engine);
 
-/** The same, to a copy of a level that was live (LevelCapture) and of what engine->level was then: the editor's Stop. */
+/** The same, to a copy of a level that was live (LevelCapture) and of what the Level's live was then: the editor's Stop. */
 global_f void
 EngineRestoreLevel(engine_t *engine, level_desc_t *level, live_level_t *live);
 
@@ -174,17 +117,17 @@ EngineRestoreLevel(engine_t *engine, level_desc_t *level, live_level_t *live);
 global_f b32
 EngineSaveLevelAs(engine_t *engine, char *name, char **reason = 0);
 
-/** Engine thread: finds the project's assets again (ASSETS_ROOT) into engine->assets. At start, and when the editor
+/** Engine thread: finds the project's assets again (ASSETS_ROOT) into the AssetRegistry subsystem. At start, and when the editor
  * asks (Refresh). */
 global_f b32
 EngineScanAssets(engine_t *engine);
 
-/** The animations in use whose file changed (the animation tool saved it) are read again: AnimationsReload. The assets are
+/** The animations in use whose file changed (the animation tool saved it) are read again: AnimationsManagerReload. The assets are
  * scanned first: the new one may use a sheet that has just been imported. */
 global_f u32
 EngineReloadAnimations(engine_t *engine, u32 *failed);
 
-/** Engine thread: an .asset for every file that has none (AssetRegistryImport), and they are in engine->assets. */
+/** Engine thread: an .asset for every file that has none (AssetRegistryImport), and they are in the AssetRegistry. */
 global_f u32
 EngineImportAssets(engine_t *engine);
 
@@ -197,7 +140,7 @@ global_f b32
 EngineSaveAddonShapes(engine_t *engine, char **reason);
 
 /** Engine thread: the actor -> a new actor asset named after it (ActorAssetSaveNew, in ASSETS_ACTORS_FOLDER), and it
- * is in engine->assets. Returns its path, 0 if it could not be saved (reason, optional: why). The actor does not change. */
+ * is in the AssetRegistry. Returns its path, 0 if it could not be saved (reason, optional: why). The actor does not change. */
 global_f string_t*
 EngineSaveActorAsset(engine_t *engine, actor_t *actor, char **reason = 0);
 
@@ -205,7 +148,7 @@ EngineSaveActorAsset(engine_t *engine, actor_t *actor, char **reason = 0);
 global_f b32
 EngineUpdateActorAsset(engine_t *engine, string_t *path, actor_t *actor);
 
-/** Engine thread, while it owns the mailbox: the live actors and camera -> engine->level's file. Refused if the level
+/** Engine thread, while it owns the mailbox: the live actors and camera -> the file of the Level's live. Refused if the level
  * did not load cleanly (LiveLevelSave; reason, optional: why). Clears b_unsaved_changes when it saves. */
 global_f b32
 EngineSaveLevel(engine_t *engine, char **reason = 0);
@@ -226,15 +169,6 @@ EngineGameStop(engine_t *engine);
 global_f b32
 EngineBuildGame(engine_t *engine);
 
-/** Engine thread: starts recording telemetry, to path (0 = the next free name in TRACE_FOLDER). */
-global_f b32
-EngineStartTrace(engine_t *engine, char *path);
-
-/** Engine thread: stops recording and saves it: engine->trace.saved_path. False if nobody was recording, or it could
- * not be saved. */
-global_f b32
-EngineStopTrace(engine_t *engine);
-
 /** Engine thread: frame_data_t::frame_number of the frame being built (1 for the first one). */
 global_f u32
 EngineFrameNumber(engine_t *engine);
@@ -244,12 +178,4 @@ EngineFrameNumber(engine_t *engine);
 global_f void
 EngineRequestPick(engine_t *engine, s32 x, s32 y);
 
-/** Engine thread, only while it owns the mailbox (input/update). Saves the internal image of this frame
- * as a PNG at path. Returns false if another screenshot is still being written. */
-global_f b32
-EngineRequestScreenshot(engine_t *engine, char *path);
-
-/** Same, with the next free name: screenshots/shot_000.png, shot_001.png... */
-global_f b32
-EngineRequestScreenshotNextName(engine_t *engine);
 ///////////////////////////

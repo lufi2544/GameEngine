@@ -12,23 +12,6 @@
 #define EDITOR_BRUSH_WHEEL       0.1f  // Ctrl + wheel: how much of the radius per notch
 #define EDITOR_BRUSH_RING_PIXELS 2.0f
 
-struct editor_t;
-struct editor_frame_t;
-
-enum enum_editor_mode
-{
-	EditorMode_Select, // clicks select, the gizmo moves
-	EditorMode_Brush,
-
-	EditorMode_Num
-};
-
-struct editor_mode_desc_t
-{
-	u32 mode;
-	char *button; // in the Inspector
-};
-
 /** A new shape file the editor needs: the engine makes it (EditorRunFrame), then EditorBrushShapeReady. */
 enum enum_editor_new_shape
 {
@@ -42,8 +25,7 @@ struct editor_brush_t
 	addon_brush_t brush;
 	u32 effect;                  // enum_addon_effect
 
-	b32 b_painting;              // a stroke is being made: the button is down
-	string_t *stroke_shape;      // where
+	string_t *stroke_shape;      // where the stroke is made (while editor->b_mode_busy: the button is down)
 	u32 stroke_before;           // the strokes it had before
 	addon_point_t pending_point; // where the stroke that waits for its shape starts
 };
@@ -68,22 +50,16 @@ EditorBrushInit(editor_brush_t *brush);
 global_f b32
 EditorBrushIsOn(editor_t *editor);
 
-/** The mode buttons and, in Brush mode, its section. Part of the Inspector. */
+/** In Brush mode, its section of the Inspector. */
 global_f void
 EditorBuildBrushUI(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, font_t *mono_font);
 
-/** The left button went down, outside of the UI. False: not on the selected actor, it is a click like any other. True: a
- * stroke started, or cannot (a notice says why), or waits for its shape (frame->new_shape_request). */
-global_f b32
-EditorBrushPress(editor_t *editor, editor_frame_t *frame, ray_t mouse_ray);
-
-/** One frame of a stroke. False if there is none: the frame is the rest of the editor's. */
-global_f b32
-EditorUpdateBrush(editor_t *editor, editor_frame_t *frame);
+/** Brush mode (k_editor_modes): Ctrl + wheel = radius; a click on the selected actor starts a stroke (the frame is the
+ * mode's), anywhere else it selects like in Select; then each frame of the stroke, while editor->b_mode_busy. */
+global_f EDITOR_MODE_UPDATE(EditorUpdateBrush);
 
 /** The circle under the mouse. */
-global_f void
-EditorDrawBrush(editor_t *editor, editor_frame_t *frame);
+global_f EDITOR_MODE_DRAW(EditorDrawBrush);
 
 /** What the new file is called after ("floor_water"), and the shape it is a copy of (0 = empty). */
 global_f addon_shape_t*

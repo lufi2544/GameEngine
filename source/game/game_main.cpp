@@ -1,6 +1,6 @@
 /* date = December 18th 2026 */
 
-/* game.dll: the game's code, its only translation unit (build.bat dll). The engine loads it (game_loader.h) and calls
+/* game.dll: the game's code, its only translation unit (build.bat dll). The engine loads it (game_module.h) and calls
  * what game.cpp exports. It includes the pieces of the engine that are only types and inline functions on data, never
  * the engine itself (game_api.h says why). */
 
@@ -9,10 +9,14 @@
 #include "math_lib.h"       // vec3_t, transform_t
 #include "input_keys.h"     // InputKey, input_t and its readers (not input.h: g_input is the engine's)
 #include "log_categories.h" // LogGame, LogVerbosity_*
-#include "trace_scope.h"    // GAME_TRACE
+#include "trace_scope.h"    // TRACE (engine_api_game.h)
 #include "addon_effects.h"
+#include "engine_config.h"      // MAX_ACTORS...: what actor_t is made of
+#include "actor_types.h"        // handles, actor_t (read during a call)
+#include "engine_shared_data.h" // the subsystems: SUBSYSTEM(shared_data, ActorManager)
 #include "engine_api.h"
 #include "game_api.h"
+#include "engine_api_game.h"    // the engine's functions by their own names, LOG and TRACE
 
 #include "game/game.h"
 #include "game/game.cpp"

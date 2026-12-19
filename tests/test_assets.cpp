@@ -61,7 +61,7 @@ struct tests_assets_fixture_t
 		}
 		static asset_registry_t static_registry; // big: not on the stack
 		registry = &static_registry;
-		AssetRegistryInit(registry);
+		AssetRegistryInit(registry, 0, 0);
 
 		static u8 scratch_memory[Kilobyte(64)];
 		scratch = {};
@@ -172,7 +172,7 @@ TEST_CASE("every asset type has a category name; the game's data folder scans wi
 
 	TestsInitEngineMemory();
 	static asset_registry_t registry;
-	AssetRegistryInit(&registry);
+	AssetRegistryInit(&registry, 0, 0);
 	static u8 scratch_memory[Kilobyte(256)];
 	arena_t scratch = {};
 	scratch.data = scratch_memory;

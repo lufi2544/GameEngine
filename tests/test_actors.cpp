@@ -8,49 +8,56 @@ static string_table_t* TestsLevelStrings(); // test_level_file.cpp: the strings 
 
 // on_attached that does nothing: the test sets the proxies itself.
 static void
-TestsComponentAttachedNothing(actor_t *actor, void *component)
+TestsComponentAttachedNothing(engine_shared_data_t *shared_data, actor_t *actor, void *component)
 {
 }
 
-/** Assets for the components, without scanning any folder: while it lives, g_assets and g_asset_manager are its own. */
+static asset_manager_t*
+TestsAssetManagerNew()
+{
+	TestsInitEngineMemory();
+	static asset_manager_t manager; // big: not on the stack
+	AssetManagerInit(&manager, 0, &g_engine->shared_data);
+	return &manager;
+}
+
+static asset_registry_t*
+TestsAssetRegistryNew()
+{
+	static asset_registry_t registry; // big: not on the stack
+	AssetRegistryInit(&registry, 0, 0);
+	return &registry;
+}
+
+/** Assets for the components, without scanning any folder: while it lives, the AssetRegistry and AssetManager of g_engine
+ * are its own. */
 struct tests_assets_scope_t
 {
-	asset_registry_t *previous;
-	asset_manager_t *previous_manager;
+	tests_subsystem_scope_t manager_scope;
+	tests_subsystem_scope_t registry_scope;
+	asset_manager_t *manager;
+	asset_registry_t *registry;
 
-	tests_assets_scope_t()
+	tests_assets_scope_t() :
+		manager_scope(Subsystem_AssetManager, TestsAssetManagerNew()),
+		registry_scope(Subsystem_AssetRegistry, TestsAssetRegistryNew())
 	{
-		static engine_shared_data_t shared_data;
-		static asset_manager_t manager;
-		shared_data.memory = &g_memory;
-		AssetManagerInit(&manager, &shared_data);
-		previous_manager = g_asset_manager;
-		g_asset_manager = &manager;
-
-		static asset_registry_t registry; // big: not on the stack
-		AssetRegistryInit(&registry);
-		previous = g_assets;
-		g_assets = &registry;
-	}
-
-	~tests_assets_scope_t()
-	{
-		g_assets = previous;
-		g_asset_manager = previous_manager;
+		manager = SUBSYSTEM(&g_engine->shared_data, AssetManager);
+		registry = SUBSYSTEM(&g_engine->shared_data, AssetRegistry);
 	}
 
 	// As if it was loaded already: no command for the GPU (there is none in the tests). Returns its handle.
 	u32 AddLoadedTexture(const char *file)
 	{
-		u32 handle = g_asset_manager->texture_count++;
-		g_asset_manager->textures[handle].file = StringTableRequestString(TestsLevelStrings(), (char*)file);
+		u32 handle = SUBSYSTEM(&g_engine->shared_data, AssetManager)->texture_count++;
+		SUBSYSTEM(&g_engine->shared_data, AssetManager)->textures[handle].file = StringTableRequestString(TestsLevelStrings(), (char*)file);
 		return handle;
 	}
 
 	// Returns the asset's path, what a component holds.
 	string_t *Add(u32 type, const char *path, const char *source)
 	{
-		asset_t *asset = &g_assets->assets[g_assets->count++];
+		asset_t *asset = &SUBSYSTEM(&g_engine->shared_data, AssetRegistry)->assets[SUBSYSTEM(&g_engine->shared_data, AssetRegistry)->count++];
 		*asset = {};
 		asset->type = type;
 		asset->path = StringTableRequestString(TestsLevelStrings(), (char*)path);
@@ -61,29 +68,47 @@ struct tests_assets_scope_t
 	}
 };
 
+/** An actor manager of its own, its memory from the actors sandbox (given back at the end), whose components' callbacks get the
+ * tests' shared_data; and one actor in it. */
+struct tests_one_actor_t
+{
+	arena_t sandbox_before;
+	actor_manager_t manager;
+	actor_t *actor;
+
+	tests_one_actor_t()
+	{
+		TestsInitEngineMemory();
+		sandbox_before = *EngineRequestMemory(enum_memory_sandbox_actor_manager);
+		ActorManagerInit(&manager, EngineRequestMemory(enum_memory_sandbox_actor_manager), &g_engine->shared_data);
+		transform_t transform = TransformIdentity();
+		actor = ActorManagerFindActor(&manager, ActorManagerCreateActor(&manager, &transform));
+	}
+
+	~tests_one_actor_t()
+	{
+		*EngineRequestMemory(enum_memory_sandbox_actor_manager) = sandbox_before;
+	}
+};
+
 struct tests_actor_fixture_t
 {
 	tests_mailbox_fixture_t mailbox_fixture; // own mailbox, g_render_mailbox restored at the end
 	reserver_t *previous_reserver;
 	reserver_t reserver;
 
-	component_memory_t slots[MAX_COMPONENTS_PER_ACTOR];
-	actor_t actor;
+	tests_one_actor_t one;
+	actor_manager_t &manager;
+	actor_t &actor;
 
-	tests_actor_fixture_t()
+	tests_actor_fixture_t() :
+		manager(one.manager),
+		actor(*one.actor)
 	{
 		// The renderer commands go through g_engine_reserver, like on the engine thread.
 		previous_reserver = g_engine_reserver;
 		reserver.id = -1;
 		g_engine_reserver = &reserver;
-
-		static u8 component_data[MAX_COMPONENTS_PER_ACTOR * MAX_COMPONENT_SIZE];
-		actor = {};
-		actor.id = 6;
-		actor.transform = TransformIdentity();
-		actor.components = slots;
-		actor.components_num = 0;
-		actor.component_slots = component_data;
 	}
 
 	~tests_actor_fixture_t()
@@ -95,7 +120,7 @@ struct tests_actor_fixture_t
 	void SetTransform(transform_t transform)
 	{
 		REQUIRE(RenderMailBoxAsignReserver(&reserver));
-		ActorSetTransform(&actor, &transform);
+		ActorManagerActorSetTransform(&manager, actor.handle, &transform);
 		RenderMailBoxReturnReserver(&reserver);
 	}
 };
@@ -119,20 +144,20 @@ struct tests_actor_manager_fixture_t
 	tests_actor_manager_fixture_t()
 	{
 		TestsInitEngineMemory();
-		sandbox_before = *EngineRequestMemory(enum_memory_sandbox_actors);
-		ActorManagerInit(&manager);
+		sandbox_before = *EngineRequestMemory(enum_memory_sandbox_actor_manager);
+		ActorManagerInit(&manager, EngineRequestMemory(enum_memory_sandbox_actor_manager), &g_engine->shared_data);
 	}
 
 	~tests_actor_manager_fixture_t()
 	{
-		*EngineRequestMemory(enum_memory_sandbox_actors) = sandbox_before;
+		*EngineRequestMemory(enum_memory_sandbox_actor_manager) = sandbox_before;
 	}
 
 	actor_t *Create(f32 x)
 	{
 		transform_t transform = TransformIdentity();
 		transform.position = { x, 0.0f, 0.0f };
-		return ActorManagerCreateActor(&manager, &transform);
+		return ActorManagerFindActor(&manager, ActorManagerCreateActor(&manager, &transform));
 	}
 };
 
@@ -146,8 +171,8 @@ TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "destroying an actor keeps the 
 	REQUIRE(c != nullptr);
 	REQUIRE_EQ(ActorManagerLiveCount(&manager), 3u);
 
-	ActorManagerDestroyActor(&manager, b);
-	CHECK_FALSE(b->b_alive);
+	ActorManagerDestroyActor(&manager, ActorHandleOf(b));
+	CHECK_FALSE(ActorManagerActorIsAlive(&manager, ActorHandleOf(b)));
 	REQUIRE_EQ(ActorManagerLiveCount(&manager), 2u);
 	CHECK(ActorManagerLiveActor(&manager, 0) == a);
 	CHECK(ActorManagerLiveActor(&manager, 1) == c);
@@ -168,7 +193,7 @@ TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "destroying an actor keeps the 
 	CHECK(ActorManagerLiveActor(&manager, 2) == d);
 
 	// Destroying what is not alive does nothing.
-	ActorManagerDestroyActor(&manager, b);
+	ActorManagerDestroyActor(&manager, ActorHandleOf(b));
 	CHECK_EQ(ActorManagerLiveCount(&manager), 3u);
 }
 
@@ -185,7 +210,7 @@ TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "a destroyed id is reused only 
 	CHECK(Create(0.0f) == nullptr); // full
 
 	u32 destroyed_id = actors[5]->id;
-	ActorManagerDestroyActor(&manager, actors[5]);
+	ActorManagerDestroyActor(&manager, ActorHandleOf(actors[5]));
 	CHECK(Create(0.0f) == nullptr); // the same frame: still waiting
 	for(u32 frame = 1;
 		frame < ACTOR_REUSE_DELAY_FRAMES;
@@ -198,12 +223,12 @@ TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "a destroyed id is reused only 
 	actor_t *reused = Create(9.0f);
 	REQUIRE(reused != nullptr);
 	CHECK_EQ(reused->id, destroyed_id);
-	CHECK(reused->b_alive);
+	CHECK(ActorManagerActorIsAlive(&manager, ActorHandleOf(reused)));
 	CHECK_EQ(reused->components_num, 0u);
 }
 
 static void
-TestsComponentAttachedCount(actor_t *actor, void *component)
+TestsComponentAttachedCount(engine_shared_data_t *shared_data, actor_t *actor, void *component)
 {
 	++*(u32*)component; // the test's component is a counter
 }
@@ -217,31 +242,181 @@ TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "creating and destroying foreve
 		actor_t *actor = Create((f32)round);
 		REQUIRE(actor != nullptr);
 		u32 counter = round;
-		ActorAttachComponent(actor, &counter, sizeof(counter), ComponentType_None, TestsComponentAttachedCount);
-		ActorAttachComponent(actor, &counter, sizeof(counter), ComponentType_None, TestsComponentAttachedCount);
+		ActorManagerActorAttachComponent(&manager, ActorHandleOf(actor), &counter, sizeof(counter), ComponentType_None, TestsComponentAttachedCount);
+		ActorManagerActorAttachComponent(&manager, ActorHandleOf(actor), &counter, sizeof(counter), ComponentType_None, TestsComponentAttachedCount);
 		CHECK_EQ(*(u32*)actor->components[1].component, round + 1);
-		ActorManagerDestroyActor(&manager, actor);
+		ActorManagerDestroyActor(&manager, ActorHandleOf(actor));
 		ActorManagerBeginFrame(&manager);
 	}
 	CHECK_EQ(ActorManagerLiveCount(&manager), 0u);
 }
 
-TEST_CASE("entity id: never ENTITY_ID_NONE, one per actor")
+TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "entity id: never ENTITY_ID_NONE, one per actor, its handle")
 {
-	actor_t first = {};
-	first.id = 0;
-	actor_t other = {};
-	other.id = 7;
-	CHECK_NE(ActorEntityId(&first), (u32)ENTITY_ID_NONE);
-	CHECK_NE(ActorEntityId(&first), ActorEntityId(&other));
+	actor_t *first = Create(0.0f);
+	actor_t *other = Create(1.0f);
+	REQUIRE_EQ(first->id, 0u); // the first slot: still not ENTITY_ID_NONE
+	CHECK_NE(ActorEntityId(first), (u32)ENTITY_ID_NONE);
+	CHECK_NE(ActorEntityId(first), ActorEntityId(other));
+	CHECK_EQ(ActorEntityId(first), ActorHandleOf(first).value);
+}
+
+/** Destroys it and lets the frames go by until its slot is free again. */
+static void
+TestsActorsDestroyAndWait(actor_manager_t *manager, actor_handle_t handle)
+{
+	ActorManagerDestroyActor(manager, handle);
+	for(u32 frame = 0;
+		frame < ACTOR_REUSE_DELAY_FRAMES;
+		++frame)
+	{
+		ActorManagerBeginFrame(manager);
+	}
+}
+
+TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "handle: a new actor in the slot of a destroyed one is not named by the old handle")
+{
+	actor_handle_t old = ActorHandleOf(Create(1.0f));
+	actor_handle_t keep = ActorHandleOf(Create(2.0f)); // so the world is not emptied (that sorts the free ids again)
+	REQUIRE_NE(ActorManagerFindActor(&manager, old), nullptr);
+	CHECK_EQ(ActorHandleKind(old), (u32)HandleKind_Actor);
+
+	TestsActorsDestroyAndWait(&manager, old);
+	actor_t *reused = Create(3.0f);
+	REQUIRE_NE(reused, nullptr);
+	REQUIRE_EQ(reused->id, ActorHandleSlot(old)); // the same slot...
+	actor_handle_t now = ActorHandleOf(reused);
+	CHECK_FALSE(ActorHandleEqual(old, now)); // ...another handle
+
+	CHECK_EQ(ActorManagerFindActor(&manager, old), nullptr);
+	CHECK_EQ(ActorManagerActorFlags(&manager, old), 0u); // never the flags of the new one
+	CHECK_FALSE(ActorManagerActorIsAlive(&manager, old));
+	CHECK_EQ(ActorManagerFindActor(&manager, now), reused);
+	CHECK_EQ(ActorManagerActorFlags(&manager, now), (u32)ActorFlag_Alive);
+	CHECK_NE(ActorManagerFindActor(&manager, keep), nullptr);
+}
+
+TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "handle: it names nobody from the moment it is destroyed, also while its slot waits")
+{
+	actor_handle_t handle = ActorHandleOf(Create(1.0f));
+	ActorManagerDestroyActor(&manager, handle);
+	CHECK_EQ(ActorManagerFindActor(&manager, handle), nullptr);
+	CHECK_EQ(ActorManagerActorFlags(&manager, handle), 0u);
+	// The slot knows it waits.
+	CHECK_EQ(manager.slots[ActorHandleSlot(handle)].flags, (u32)ActorFlag_Quarantined);
+
+	ActorManagerDestroyActor(&manager, handle); // again: logged, nothing
+	CHECK_EQ(manager.quarantine_count, 1u);
+	ActorManagerBeginFrame(&manager);
+	ActorManagerBeginFrame(&manager);
+	CHECK_EQ(manager.slots[ActorHandleSlot(handle)].flags, 0u); // free
+}
+
+TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "handle: after the last version the slot goes back to 1, never 0")
+{
+	actor_handle_t keep = ActorHandleOf(Create(0.0f));
+	u32 slot = manager.free_actors[manager.current_free_actors - 1]; // the next one to be taken
+	manager.slots[slot].version = ACTOR_HANDLE_VERSION_MAX; // as if it had been reused that many times
+	actor_t *actor = Create(1.0f);
+	REQUIRE_EQ(actor->id, slot);
+	CHECK_EQ(ActorHandleVersion(ActorHandleOf(actor)), ACTOR_HANDLE_VERSION_MAX);
+	TestsActorsDestroyAndWait(&manager, ActorHandleOf(actor));
+	CHECK_EQ(manager.slots[slot].version, 1u);
+	actor_t *next = Create(2.0f);
+	REQUIRE_EQ(next->id, slot);
+	CHECK_EQ(ActorHandleVersion(ActorHandleOf(next)), 1u);
+	CHECK_NE(ActorManagerFindActor(&manager, keep), nullptr);
+}
+
+TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "handle: 0 names nobody, nor a handle of another kind with the same slot and version")
+{
+	actor_t *actor = Create(1.0f);
+	CHECK_EQ(ActorManagerFindActor(&manager, ACTOR_HANDLE_NONE), nullptr);
+	CHECK_EQ(ActorManagerActorFlags(&manager, ACTOR_HANDLE_NONE), 0u);
+	CHECK(ActorHandleIsNone(ActorHandleOf(0)));
+
+	actor_handle_t handle = ActorHandleOf(actor);
+	actor_handle_t pick = ActorHandleMake(HandleKind_EditorPick, ActorHandleVersion(handle), ActorHandleSlot(handle));
+	CHECK_EQ(ActorManagerFindActor(&manager, pick), nullptr);
+	actor_handle_t out_of_range = ActorHandleMake(HandleKind_Actor, 1, MAX_ACTORS);
+	CHECK_EQ(ActorManagerFindActor(&manager, out_of_range), nullptr);
+}
+
+TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "handle: destroying and duplicating take a handle; one that names nobody does nothing")
+{
+	actor_t *source = Create(1.0f);
+	actor_handle_t source_handle = ActorHandleOf(source);
+	actor_t *copy = ActorManagerFindActor(&manager, ActorManagerDuplicateActor(&manager, source_handle));
+	REQUIRE_NE(copy, nullptr);
+	CHECK_NE(copy, source);
+
+	ActorManagerDestroyActor(&manager, source_handle);
+	CHECK(ActorHandleIsNone(ActorManagerDuplicateActor(&manager, source_handle)));
+	u32 live = ActorManagerLiveCount(&manager);
+	ActorManagerDestroyActor(&manager, source_handle);
+	CHECK_EQ(ActorManagerLiveCount(&manager), live);
+}
+
+TEST_CASE_FIXTURE(tests_actor_fixture_t, "assets: taking counts who holds them, and only what nobody holds is unloaded")
+{
+	tests_assets_scope_t assets;
+	string_t *file = StringTableRequestString(TestsLevelStrings(), (char*)"tests_counted.png");
+	u32 handle = assets.AddLoadedTexture("tests_counted.png"); // loaded, nobody holds it yet
+	engine_shared_data_t *shared_data = &g_engine->shared_data;
+
+	CHECK_EQ(AssetManagerTexture(assets.manager, file), handle);
+	CHECK_EQ(AssetManagerTexture(assets.manager, file), handle);
+	CHECK_EQ(assets.manager->textures[handle].ref_count, 2u);
+	CHECK_EQ(AssetManagerTextureFind(assets.manager, file), handle);
+	CHECK_EQ(assets.manager->textures[handle].ref_count, 2u); // finding is not taking
+
+	AssetManagerRelease(shared_data, AssetType_Texture, handle);
+	REQUIRE(RenderMailBoxAsignReserver(&reserver));
+	CHECK_EQ(AssetManagerUnloadUnused(shared_data), 0u); // somebody still holds it
+	CHECK(assets.manager->textures[handle].file == file);
+
+	AssetManagerRelease(shared_data, AssetType_Texture, handle);
+	AssetManagerRelease(shared_data, AssetType_Texture, handle); // once too many: logged, nothing
+	CHECK_EQ(assets.manager->textures[handle].ref_count, 0u);
+	AssetManagerRelease(shared_data, AssetType_Texture, 0);       // nothing taken: nothing
+	CHECK_EQ(AssetManagerUnloadUnused(shared_data), 1u);
+	CHECK(assets.manager->textures[handle].file == nullptr);
+	RenderMailBoxReturnReserver(&reserver); // its commands stay in the test's mailbox: there is no renderer to run them
+}
+
+TEST_CASE_FIXTURE(tests_actor_fixture_t, "assets: a sprite holds its texture from attached to removed, and lets go of the old one when it changes")
+{
+	tests_assets_scope_t assets;
+	string_t *first = assets.Add(AssetType_Texture, "tests_first.asset", "tests_first.png");
+	string_t *second = assets.Add(AssetType_Texture, "tests_second.asset", "tests_second.png");
+	u32 first_texture = assets.AddLoadedTexture("tests_first.png");
+	u32 second_texture = assets.AddLoadedTexture("tests_second.png");
+	component_type_desc_t *type = ComponentFindType(ComponentType_Sprite);
+
+	REQUIRE(RenderMailBoxAsignReserver(&reserver));
+	sprite_component_t sprite = SpriteComponent();
+	sprite.texture_name = first;
+	REQUIRE(ActorManagerActorAttachComponent(&manager, actor.handle, &sprite, sizeof(sprite), ComponentType_Sprite, type->on_attached));
+	sprite_component_t *attached = ACTOR_FIND_COMPONENT(&actor, Sprite);
+	CHECK_EQ(attached->texture_handle, first_texture);
+	CHECK_EQ(assets.manager->textures[first_texture].ref_count, 1u);
+
+	attached->texture_name = second;
+	type->on_changed(&g_engine->shared_data, &actor, attached);
+	CHECK_EQ(assets.manager->textures[first_texture].ref_count, 0u);
+	CHECK_EQ(assets.manager->textures[second_texture].ref_count, 1u);
+
+	REQUIRE(ActorManagerActorRemoveComponent(&manager, actor.handle, 0));
+	CHECK_EQ(assets.manager->textures[second_texture].ref_count, 0u);
+	RenderMailBoxReturnReserver(&reserver); // its commands stay in the test's mailbox: there is no renderer to run them
 }
 
 TEST_CASE_FIXTURE(tests_actor_fixture_t, "moving the actor moves its mesh proxy and its sprite")
 {
 	mesh_component_t mesh = MeshComponent();
-	ActorAttachComponent(&actor, &mesh, sizeof(mesh), ComponentType_Mesh, TestsComponentAttachedNothing);
+	ActorManagerActorAttachComponent(&manager, actor.handle, &mesh, sizeof(mesh), ComponentType_Mesh, TestsComponentAttachedNothing);
 	sprite_component_t sprite = SpriteComponent();
-	ActorAttachComponent(&actor, &sprite, sizeof(sprite), ComponentType_Sprite, TestsComponentAttachedNothing);
+	ActorManagerActorAttachComponent(&manager, actor.handle, &sprite, sizeof(sprite), ComponentType_Sprite, TestsComponentAttachedNothing);
 
 	// The components were copied into the actor: those copies are the ones the proxies belong to.
 	scene_proxy_t mesh_proxy = {};
@@ -268,9 +443,9 @@ TEST_CASE_FIXTURE(tests_actor_fixture_t, "a component that never got a proxy is 
 {
 	// Out of proxies when it was created: scene_proxy / proxy stay 0.
 	mesh_component_t mesh = MeshComponent();
-	ActorAttachComponent(&actor, &mesh, sizeof(mesh), ComponentType_Mesh, TestsComponentAttachedNothing);
+	ActorManagerActorAttachComponent(&manager, actor.handle, &mesh, sizeof(mesh), ComponentType_Mesh, TestsComponentAttachedNothing);
 	sprite_component_t sprite = SpriteComponent();
-	ActorAttachComponent(&actor, &sprite, sizeof(sprite), ComponentType_Sprite, TestsComponentAttachedNothing);
+	ActorManagerActorAttachComponent(&manager, actor.handle, &sprite, sizeof(sprite), ComponentType_Sprite, TestsComponentAttachedNothing);
 
 	SetTransform(TestsTransform(1.0f, 0.0f, 1.0f));
 	RenderMailBoxProcessCommands();
@@ -280,15 +455,15 @@ TEST_CASE_FIXTURE(tests_actor_fixture_t, "a component that never got a proxy is 
 TEST_CASE_FIXTURE(tests_actor_fixture_t, "several moves in one frame: the last one wins")
 {
 	sprite_component_t sprite = SpriteComponent();
-	ActorAttachComponent(&actor, &sprite, sizeof(sprite), ComponentType_Sprite, TestsComponentAttachedNothing);
+	ActorManagerActorAttachComponent(&manager, actor.handle, &sprite, sizeof(sprite), ComponentType_Sprite, TestsComponentAttachedNothing);
 	sprite_proxy_t sprite_proxy = {};
 	((sprite_component_t*)actor.components[0].component)->proxy = &sprite_proxy;
 
 	REQUIRE(RenderMailBoxAsignReserver(&reserver));
 	transform_t first = TestsTransform(1.0f, 0.0f, 0.0f);
 	transform_t second = TestsTransform(5.0f, 0.0f, 0.0f);
-	ActorSetTransform(&actor, &first);
-	ActorSetTransform(&actor, &second);
+	ActorManagerActorSetTransform(&manager, actor.handle, &first);
+	ActorManagerActorSetTransform(&manager, actor.handle, &second);
 	RenderMailBoxReturnReserver(&reserver);
 
 	RenderMailBoxProcessCommands();
@@ -302,12 +477,12 @@ TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "removing a component: the rest
 	u32 values[3] = { 11, 22, 33 };
 	for(u32 idx = 0; idx < 3; ++idx)
 	{
-		REQUIRE(ActorAttachComponent(actor, &values[idx], sizeof(u32), ComponentType_None, 0));
+		REQUIRE(ActorManagerActorAttachComponent(&manager, ActorHandleOf(actor), &values[idx], sizeof(u32), ComponentType_None, 0));
 	}
 	void *second_data = actor->components[1].component;
 	void *third_data = actor->components[2].component;
 
-	ActorRemoveComponent(actor, 0);
+	ActorManagerActorRemoveComponent(&manager, ActorHandleOf(actor), 0);
 	REQUIRE_EQ(actor->components_num, 2u);
 	CHECK(actor->components[0].component == second_data); // the data did not move
 	CHECK(actor->components[1].component == third_data);
@@ -316,7 +491,7 @@ TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "removing a component: the rest
 
 	// A new one right away does not take the removed slot (the render thread may still read it)...
 	u32 value = 44;
-	REQUIRE(ActorAttachComponent(actor, &value, sizeof(u32), ComponentType_None, 0));
+	REQUIRE(ActorManagerActorAttachComponent(&manager, ActorHandleOf(actor), &value, sizeof(u32), ComponentType_None, 0));
 	u8 *removed_slot = actor->component_slots; // slot 0 was the first component's
 	CHECK((u8*)actor->components[2].component != removed_slot);
 
@@ -326,8 +501,86 @@ TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "removing a component: the rest
 		ActorManagerBeginFrame(&manager);
 	}
 	CHECK_EQ(actor->component_slot_state[0], (u8)ACTOR_COMPONENT_SLOT_FREE);
-	REQUIRE(ActorAttachComponent(actor, &value, sizeof(u32), ComponentType_None, 0));
+	REQUIRE(ActorManagerActorAttachComponent(&manager, ActorHandleOf(actor), &value, sizeof(u32), ComponentType_None, 0));
 	CHECK((u8*)actor->components[3].component == removed_slot);
+}
+
+TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "ActorFindComponent: the first one of its type, 0 if the actor has none")
+{
+	actor_t *actor = Create(0.0f);
+	REQUIRE(actor != nullptr);
+	CHECK(ActorFindComponent(actor, ComponentType_Light) == nullptr); // no components at all
+
+	// Plain numbers as data: nothing is attached (no callback) nor destroyed, only looked for.
+	u32 values[4] = { 11, 22, 33, 44 };
+	u8 types[4] = { ComponentType_None, ComponentType_Light, ComponentType_Addon, ComponentType_Light };
+	for(u32 idx = 0;
+		idx < 4;
+		++idx)
+	{
+		REQUIRE(ActorManagerActorAttachComponent(&manager, ActorHandleOf(actor), &values[idx], sizeof(u32), types[idx], 0));
+	}
+
+	u32 *light = (u32*)ActorFindComponent(actor, ComponentType_Light);
+	REQUIRE(light != nullptr);
+	CHECK_EQ(*light, 22u);                       // the first Light, not the second
+	CHECK(light == actor->components[1].component); // its data, not a copy
+	CHECK_EQ(*(u32*)ActorFindComponent(actor, ComponentType_Addon), 33u);
+	CHECK(ActorFindComponent(actor, ComponentType_Mesh) == nullptr);
+}
+
+TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "ActorFindComponents: every one of a type in order, exactly that many in the arena")
+{
+	actor_t *actor = Create(0.0f);
+	REQUIRE(actor != nullptr);
+	u32 values[5] = { 11, 22, 33, 44, 55 };
+	u8 types[5] = { ComponentType_Light, ComponentType_None, ComponentType_Light, ComponentType_None, ComponentType_Light };
+	for(u32 idx = 0;
+		idx < 5;
+		++idx)
+	{
+		REQUIRE(ActorManagerActorAttachComponent(&manager, ActorHandleOf(actor), &values[idx], sizeof(u32), types[idx], 0));
+	}
+
+	SCRATCH_ARENA(&g_memory.transient);
+	u64 used_before = temp_arena->used;
+	u32 count = 7;
+	void **lights = ActorFindComponents(temp_arena, actor, ComponentType_Light, &count);
+	REQUIRE_EQ(count, 3u);
+	REQUIRE(lights != nullptr);
+	CHECK_EQ(*(u32*)lights[0], 11u);
+	CHECK_EQ(*(u32*)lights[1], 33u);
+	CHECK_EQ(*(u32*)lights[2], 55u);
+	CHECK_EQ(temp_arena->used - used_before, (u64)(3 * sizeof(void*))); // the exact size, nothing more
+
+	// None of that type: 0, count 0, nothing pushed.
+	used_before = temp_arena->used;
+	count = 7;
+	CHECK(ActorFindComponents(temp_arena, actor, ComponentType_Mesh, &count) == nullptr);
+	CHECK_EQ(count, 0u);
+	CHECK_EQ(temp_arena->used, used_before);
+
+	// The array is a picture of them: removing one does not move the others' data, the pointers still hold.
+	ActorManagerActorRemoveComponent(&manager, ActorHandleOf(actor), 1); // a None one
+	CHECK_EQ(*(u32*)lights[1], 33u);
+}
+
+TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "ActorFindComponents with an arena without room: 0 and count 0, nothing pushed (no assert)")
+{
+	actor_t *actor = Create(0.0f);
+	REQUIRE(actor != nullptr);
+	u32 value = 1;
+	REQUIRE(ActorManagerActorAttachComponent(&manager, ActorHandleOf(actor), &value, sizeof(u32), ComponentType_Light, 0));
+	REQUIRE(ActorManagerActorAttachComponent(&manager, ActorHandleOf(actor), &value, sizeof(u32), ComponentType_Light, 0));
+
+	u8 bytes[sizeof(void*)] = {}; // room for one pointer, there are two
+	arena_t small = {};
+	small.data = bytes;
+	small.size = sizeof(bytes);
+	u32 count = 7;
+	CHECK(ActorFindComponents(&small, actor, ComponentType_Light, &count) == nullptr);
+	CHECK_EQ(count, 0u);
+	CHECK_EQ(small.used, 0u);
 }
 
 TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "adding and removing components over and over never runs out; a full actor says no")
@@ -337,8 +590,8 @@ TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "adding and removing components
 	u32 value = 7;
 	for(u32 round = 0; round < 1000; ++round)
 	{
-		REQUIRE(ActorAttachComponent(actor, &value, sizeof(u32), ComponentType_None, 0));
-		ActorRemoveComponent(actor, 0);
+		REQUIRE(ActorManagerActorAttachComponent(&manager, ActorHandleOf(actor), &value, sizeof(u32), ComponentType_None, 0));
+		ActorManagerActorRemoveComponent(&manager, ActorHandleOf(actor), 0);
 		ActorManagerBeginFrame(&manager);
 	}
 	CHECK_EQ(actor->components_num, 0u);
@@ -349,13 +602,47 @@ TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "adding and removing components
 	}
 	for(u32 idx = 0; idx < MAX_COMPONENTS_PER_ACTOR; ++idx)
 	{
-		REQUIRE(ActorAttachComponent(actor, &value, sizeof(u32), ComponentType_None, 0));
+		REQUIRE(ActorManagerActorAttachComponent(&manager, ActorHandleOf(actor), &value, sizeof(u32), ComponentType_None, 0));
 	}
-	CHECK_FALSE(ActorAttachComponent(actor, &value, sizeof(u32), ComponentType_None, 0));
+	CHECK_FALSE(ActorManagerActorAttachComponent(&manager, ActorHandleOf(actor), &value, sizeof(u32), ComponentType_None, 0));
 	CHECK_EQ(actor->components_num, (u32)MAX_COMPONENTS_PER_ACTOR);
 	u8 big[MAX_COMPONENT_SIZE + 1] = {};
-	ActorRemoveComponent(actor, 0);
-	CHECK_FALSE(ActorAttachComponent(actor, big, sizeof(big), ComponentType_None, 0)); // too big
+	ActorManagerActorRemoveComponent(&manager, ActorHandleOf(actor), 0);
+	CHECK_FALSE(ActorManagerActorAttachComponent(&manager, ActorHandleOf(actor), big, sizeof(big), ComponentType_None, 0)); // too big
+}
+
+TEST_CASE("each component_<Type>_t is the struct of its enum: the size k_component_types has for that type")
+{
+	// What ACTOR_FIND_COMPONENT casts to has to be what is really in the slot.
+	CHECK_EQ(ComponentFindType(ComponentType_Mesh)->size, (u32)sizeof(component_Mesh_t));
+	CHECK_EQ(ComponentFindType(ComponentType_Sprite)->size, (u32)sizeof(component_Sprite_t));
+	CHECK_EQ(ComponentFindType(ComponentType_Light)->size, (u32)sizeof(component_Light_t));
+	CHECK_EQ(ComponentFindType(ComponentType_Addon)->size, (u32)sizeof(component_Addon_t));
+	CHECK_EQ(ComponentFindType(ComponentType_Animation)->size, (u32)sizeof(component_Animation_t));
+	CHECK_EQ((u32)ComponentType_Num, 6u); // a new component: its typedef in application_components.h and its line here
+}
+
+TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "ACTOR_FIND_COMPONENT / ACTOR_FIND_COMPONENTS give the components as their own type")
+{
+	actor_t *actor = Create(0.0f);
+	REQUIRE(actor != nullptr);
+	light_component_t lights[2] = {};
+	lights[0].light.radius = 3.0f;
+	lights[1].light.radius = 5.0f;
+	REQUIRE(ActorManagerActorAttachComponent(&manager, ActorHandleOf(actor), &lights[0], sizeof(light_component_t), ComponentType_Light, 0));
+	REQUIRE(ActorManagerActorAttachComponent(&manager, ActorHandleOf(actor), &lights[1], sizeof(light_component_t), ComponentType_Light, 0));
+
+	light_component_t *first = ACTOR_FIND_COMPONENT(actor, Light);
+	REQUIRE(first != nullptr);
+	CHECK_EQ(first->light.radius, 3.0f);
+	CHECK(ACTOR_FIND_COMPONENT(actor, Addon) == nullptr);
+
+	SCRATCH_ARENA(&g_memory.transient);
+	u32 count = 0;
+	light_component_t **found = ACTOR_FIND_COMPONENTS(temp_arena, actor, Light, &count);
+	REQUIRE_EQ(count, 2u);
+	CHECK_EQ(found[0]->light.radius + found[1]->light.radius, 8.0f);
+	CHECK(ACTOR_FIND_COMPONENTS(temp_arena, actor, Addon, &count) == nullptr);
 }
 
 TEST_CASE("every component type that is drawn somewhere follows its actor")
@@ -377,13 +664,13 @@ TEST_CASE_FIXTURE(tests_actor_fixture_t, "a mesh changed to a file that does not
 	mesh_component_t mesh = MeshComponent();
 	mesh.file_name = assets.Add(AssetType_Mesh, "tests_mesh.asset", "../data/engine_tests_no_such_mesh.obj");
 	mesh.texture_name = assets.Add(AssetType_Texture, "tests_texture.asset", "../data/textures/crate.png");
-	ActorAttachComponent(&actor, &mesh, sizeof(mesh), ComponentType_Mesh, TestsComponentAttachedNothing);
+	ActorManagerActorAttachComponent(&manager, actor.handle, &mesh, sizeof(mesh), ComponentType_Mesh, TestsComponentAttachedNothing);
 	mesh_component_t *attached = (mesh_component_t*)actor.components[0].component;
 
 	// Only the destroy goes to the renderer: importing a missing file used to send an empty mesh and leave the
 	// import counter at -1. (A file that exists needs the engine's geometry memory: checked by hand in the editor.)
 	REQUIRE(RenderMailBoxAsignReserver(&reserver));
-	ComponentFindType(ComponentType_Mesh)->on_changed(&actor, attached);
+	ComponentFindType(ComponentType_Mesh)->on_changed(&g_engine->shared_data, &actor, attached);
 	u32 commands = g_render_mailbox->command_current[reserver.id];
 	RenderMailBoxReturnReserver(&reserver);
 	CHECK_EQ(commands, 1u);
@@ -393,7 +680,7 @@ TEST_CASE_FIXTURE(tests_actor_fixture_t, "a mesh changed to a file that does not
 	// Something that is not an asset (the .obj itself), neither.
 	attached->file_name = StringTableRequestString(TestsLevelStrings(), (char*)"../data/meshes/cube_simple_uv.obj");
 	REQUIRE(RenderMailBoxAsignReserver(&reserver));
-	ComponentFindType(ComponentType_Mesh)->on_changed(&actor, attached);
+	ComponentFindType(ComponentType_Mesh)->on_changed(&g_engine->shared_data, &actor, attached);
 	commands = g_render_mailbox->command_current[reserver.id];
 	RenderMailBoxReturnReserver(&reserver);
 	CHECK_EQ(commands, 1u);
@@ -403,7 +690,7 @@ TEST_CASE_FIXTURE(tests_actor_fixture_t, "a mesh changed to a file that does not
 	attached->texture_name = 0;
 	attached->file_name = StringTableRequestString(TestsLevelStrings(), (char*)"../data/meshes/cube_simple_uv.asset");
 	REQUIRE(RenderMailBoxAsignReserver(&reserver));
-	ComponentFindType(ComponentType_Mesh)->on_changed(&actor, attached);
+	ComponentFindType(ComponentType_Mesh)->on_changed(&g_engine->shared_data, &actor, attached);
 	commands = g_render_mailbox->command_current[reserver.id];
 	RenderMailBoxReturnReserver(&reserver);
 	CHECK_EQ(commands, 1u);
@@ -415,7 +702,7 @@ TEST_CASE_FIXTURE(tests_actor_fixture_t, "an edited sprite updates its own proxy
 	sprite_component_t sprite = SpriteComponent();
 	tests_assets_scope_t assets;
 	sprite.texture_name = assets.Add(AssetType_Texture, "tests_sprite_a.asset", "tests_sprite_a.png");
-	ActorAttachComponent(&actor, &sprite, sizeof(sprite), ComponentType_Sprite, TestsComponentAttachedNothing);
+	ActorManagerActorAttachComponent(&manager, actor.handle, &sprite, sizeof(sprite), ComponentType_Sprite, TestsComponentAttachedNothing);
 	sprite_component_t *attached = (sprite_component_t*)actor.components[0].component;
 
 	// As if the renderer had made it, with another texture before.
@@ -427,7 +714,7 @@ TEST_CASE_FIXTURE(tests_actor_fixture_t, "an edited sprite updates its own proxy
 
 	attached->height = 3.5f;
 	REQUIRE(RenderMailBoxAsignReserver(&reserver));
-	ComponentFindType(ComponentType_Sprite)->on_changed(&actor, attached);
+	ComponentFindType(ComponentType_Sprite)->on_changed(&g_engine->shared_data, &actor, attached);
 	RenderMailBoxReturnReserver(&reserver);
 	RenderMailBoxProcessCommands();
 
@@ -457,14 +744,14 @@ TEST_CASE("every component type that is drawn lets go of it when its actor is de
 TEST_CASE_FIXTURE(tests_actor_fixture_t, "a destroyed sprite frees its proxy slot")
 {
 	sprite_component_t sprite = SpriteComponent();
-	ActorAttachComponent(&actor, &sprite, sizeof(sprite), ComponentType_Sprite, TestsComponentAttachedNothing);
+	ActorManagerActorAttachComponent(&manager, actor.handle, &sprite, sizeof(sprite), ComponentType_Sprite, TestsComponentAttachedNothing);
 	sprite_component_t *attached = (sprite_component_t*)actor.components[0].component;
 	sprite_proxy_t sprite_proxy = {};
 	sprite_proxy.b_in_use = true;
 	attached->proxy = &sprite_proxy;
 
 	REQUIRE(RenderMailBoxAsignReserver(&reserver));
-	ComponentFindType(ComponentType_Sprite)->on_destroy(&actor, attached);
+	ComponentFindType(ComponentType_Sprite)->on_destroy(&g_engine->shared_data, &actor, attached);
 	RenderMailBoxReturnReserver(&reserver);
 	CHECK(sprite_proxy.b_in_use); // only when the render thread runs it
 	RenderMailBoxProcessCommands();
@@ -493,12 +780,12 @@ TEST_CASE_FIXTURE(tests_actor_fixture_t, "a destroyed mesh frees its proxy and t
 	second->mesh = 1;
 
 	mesh_component_t mesh = MeshComponent();
-	ActorAttachComponent(&actor, &mesh, sizeof(mesh), ComponentType_Mesh, TestsComponentAttachedNothing);
+	ActorManagerActorAttachComponent(&manager, actor.handle, &mesh, sizeof(mesh), ComponentType_Mesh, TestsComponentAttachedNothing);
 	mesh_component_t *attached = (mesh_component_t*)actor.components[0].component;
 	attached->scene_proxy = second;
 
 	REQUIRE(RenderMailBoxAsignReserver(&reserver));
-	ComponentFindType(ComponentType_Mesh)->on_destroy(&actor, attached);
+	ComponentFindType(ComponentType_Mesh)->on_destroy(&g_engine->shared_data, &actor, attached);
 	RenderMailBoxReturnReserver(&reserver);
 	RenderMailBoxProcessCommands();
 
@@ -539,7 +826,7 @@ TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "a full level of crates imports
 	{
 		actor_t *actor = Create((f32)idx);
 		REQUIRE(actor != nullptr);
-		ActorAttachComponent(actor, &mesh, type->size, type->type, type->on_attached);
+		ActorManagerActorAttachComponent(&manager, ActorHandleOf(actor), &mesh, type->size, type->type, type->on_attached);
 		CHECK_EQ(((mesh_component_t*)actor->components[0].component)->face_num, 12u);
 		if(idx == 0)
 		{
@@ -549,13 +836,13 @@ TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "a full level of crates imports
 	u32 commands = g_render_mailbox->command_current[reserver.id]; // not run: they need the GPU
 
 	CHECK_EQ(commands, MAX_ACTORS + 2u); // each one's proxy + one mesh + one texture
-	CHECK_EQ(g_asset_manager->mesh_count, 2u); // entry 0 is "none"
-	CHECK_EQ(g_asset_manager->texture_count, 2u);
-	CHECK_EQ((s32)g_asset_manager->shared_data->mesh_import_data.pending_importing_meshes, 1);
+	CHECK_EQ(SUBSYSTEM(&g_engine->shared_data, AssetManager)->mesh_count, 2u); // entry 0 is "none"
+	CHECK_EQ(SUBSYSTEM(&g_engine->shared_data, AssetManager)->texture_count, 2u);
+	CHECK_EQ((s32)SUBSYSTEM(&g_engine->shared_data, AssetManager)->shared_data->mesh_import_data.pending_importing_meshes, 1);
 	CHECK(geometry_after_first > geometry_used);
 	CHECK_EQ(geometry->used, geometry_after_first);
 
-	g_asset_manager->shared_data->mesh_import_data.pending_importing_meshes = 0;
+	SUBSYSTEM(&g_engine->shared_data, AssetManager)->shared_data->mesh_import_data.pending_importing_meshes = 0;
 	geometry->used = geometry_used;
 	g_engine_reserver = previous_reserver;
 }
@@ -565,8 +852,7 @@ TEST_CASE("the geometry arena starts again as soon as no import is in flight, ho
 	TestsInitEngineMemory();
 	arena_t *geometry = EngineRequestMemory(enum_memory_sandbox_geometry);
 	engine_shared_data_t shared_data = {};
-	shared_data.memory = &g_memory;
-	push_size(geometry, 64);
+		push_size(geometry, 64);
 
 	shared_data.mesh_import_data.pending_importing_meshes = 1;
 	MeshImporterTryFreeGeometryMemory(&shared_data);
@@ -585,24 +871,24 @@ TEST_CASE("the geometry arena starts again as soon as no import is in flight, ho
 TEST_CASE("the asset manager says no when it is full, and 0 is never a handle")
 {
 	tests_assets_scope_t assets;
-	g_asset_manager->mesh_count = ASSET_MANAGER_MAX_MESHES;
-	g_asset_manager->texture_count = ASSET_MANAGER_MAX_TEXTURES;
+	SUBSYSTEM(&g_engine->shared_data, AssetManager)->mesh_count = ASSET_MANAGER_MAX_MESHES;
+	SUBSYSTEM(&g_engine->shared_data, AssetManager)->texture_count = ASSET_MANAGER_MAX_TEXTURES;
 	string_t *other = StringTableRequestString(TestsLevelStrings(), (char*)"tests_other");
 	for(u32 idx = 1;
 		idx < ASSET_MANAGER_MAX_MESHES;
 		++idx)
 	{
-		g_asset_manager->meshes[idx].file = other; // without a file they would be free
+		SUBSYSTEM(&g_engine->shared_data, AssetManager)->meshes[idx].file = other; // without a file they would be free
 	}
 	for(u32 idx = 1;
 		idx < ASSET_MANAGER_MAX_TEXTURES;
 		++idx)
 	{
-		g_asset_manager->textures[idx].file = other;
+		SUBSYSTEM(&g_engine->shared_data, AssetManager)->textures[idx].file = other;
 	}
 	string_t *file = StringTableRequestString(TestsLevelStrings(), (char*)"../data/meshes/cube_simple_uv.obj");
-	CHECK_EQ(AssetManagerMesh(g_asset_manager, file), 0u);
-	CHECK_EQ(AssetManagerTexture(g_asset_manager, file), 0u);
+	CHECK_EQ(AssetManagerMesh(SUBSYSTEM(&g_engine->shared_data, AssetManager), file), 0u);
+	CHECK_EQ(AssetManagerTexture(SUBSYSTEM(&g_engine->shared_data, AssetManager), file), 0u);
 }
 
 TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "destroying an actor destroys what its components made")
@@ -616,13 +902,13 @@ TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "destroying an actor destroys w
 	actor_t *actor = Create(0.0f);
 	REQUIRE(actor != nullptr);
 	sprite_component_t sprite = SpriteComponent();
-	ActorAttachComponent(actor, &sprite, sizeof(sprite), ComponentType_Sprite, TestsComponentAttachedNothing);
+	ActorManagerActorAttachComponent(&manager, ActorHandleOf(actor), &sprite, sizeof(sprite), ComponentType_Sprite, TestsComponentAttachedNothing);
 	sprite_proxy_t sprite_proxy = {};
 	sprite_proxy.b_in_use = true;
 	((sprite_component_t*)actor->components[0].component)->proxy = &sprite_proxy;
 
 	REQUIRE(RenderMailBoxAsignReserver(&reserver));
-	ActorManagerDestroyActor(&manager, actor);
+	ActorManagerDestroyActor(&manager, ActorHandleOf(actor));
 	RenderMailBoxReturnReserver(&reserver);
 	RenderMailBoxProcessCommands();
 	CHECK_FALSE(sprite_proxy.b_in_use);
@@ -645,13 +931,13 @@ TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "duplicating copies what is sav
 	sprite.texture_name = assets.Add(AssetType_Texture, "tests_dup.asset", "tests_dup.png");
 	assets.AddLoadedTexture("tests_dup.png");
 	sprite.height = 2.25f;
-	ActorAttachComponent(source, &sprite, sizeof(sprite), ComponentType_Sprite, TestsComponentAttachedNothing);
+	ActorManagerActorAttachComponent(&manager, ActorHandleOf(source), &sprite, sizeof(sprite), ComponentType_Sprite, TestsComponentAttachedNothing);
 	sprite_proxy_t source_proxy = {};
 	((sprite_component_t*)source->components[0].component)->proxy = &source_proxy;
 
 	// The copy is attached with the real on_attached: it asks the renderer for a sprite of its own (not run here).
 	REQUIRE(RenderMailBoxAsignReserver(&reserver));
-	actor_t *copy = ActorManagerDuplicateActor(&manager, source);
+	actor_t *copy = ActorManagerFindActor(&manager, ActorManagerDuplicateActor(&manager, ActorHandleOf(source)));
 	u32 commands = g_render_mailbox->command_current[reserver.id];
 	RenderMailBoxReturnReserver(&reserver);
 
@@ -691,7 +977,7 @@ TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "the wetness of a mesh stays be
 	actor_t *actor = Create(0.0f);
 	mesh_component_t mesh = MeshComponent();
 	CHECK_EQ(mesh.wetness, 0.0f);
-	ActorAttachComponent(actor, &mesh, type->size, type->type, TestsComponentAttachedNothing);
+	ActorManagerActorAttachComponent(&manager, ActorHandleOf(actor), &mesh, type->size, type->type, TestsComponentAttachedNothing);
 	mesh_component_t *attached = (mesh_component_t*)actor->components[0].component;
 
 	f32 written[] = { -1.0f, 0.0f, 0.4f, 1.0f, 7.0f };
@@ -702,7 +988,7 @@ TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "the wetness of a mesh stays be
 		++idx)
 	{
 		attached->wetness = written[idx];
-		type->on_changed(actor, attached);
+		type->on_changed(&g_engine->shared_data, actor, attached);
 		CHECK_EQ(attached->wetness, expected[idx]);
 	}
 	RenderMailBoxReturnReserver(&reserver);

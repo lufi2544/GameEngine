@@ -28,7 +28,7 @@ enum enum_log_category_engine
 	LogActor,
 	LogLevel,
 	LogEditor,
-	LogGameLoader,
+	LogGameModule,
 	LogGame, // what game.dll writes (GAME_LOG)
 	LogTrace, // telemetry (trace.h)
 	LogBuild, // the output of building game.dll from the editor (EngineBuildGame)
@@ -58,7 +58,7 @@ static const log_category_desc_t k_log_categories_engine[] =
 	{ LogActor,          "LogActor",          LogVerbosity_Log },
 	{ LogLevel,          "LogLevel",          LogVerbosity_Log },
 	{ LogEditor,         "LogEditor",         LogVerbosity_Log },
-	{ LogGameLoader,     "LogGameLoader",     LogVerbosity_Log },
+	{ LogGameModule,     "LogGameModule",     LogVerbosity_Log },
 	{ LogGame,           "LogGame",           LogVerbosity_Log },
 	{ LogTrace,          "LogTrace",          LogVerbosity_Log },
 	{ LogBuild,          "LogBuild",          LogVerbosity_Log },

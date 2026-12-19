@@ -98,7 +98,7 @@ if not "%TARGET%"=="editor" (
 exit /b 0
 
 :: :compile_dll -> game.dll, from its own translation unit (source/game/game_main.cpp). Its own .obj and .pdb too.
-:: Hot reload (game_loader.h): an engine running loads a copy of game.dll, so the linker can write this one.
+:: Hot reload (game_module.h): an engine running loads a copy of game.dll, so the linker can write this one.
 ::   - game.dll.lock exists while it is written: the engine does not take a DLL the linker has not finished;
 ::   - the linker's .pdb has a new name every build: a debugger keeps the old one open, and the DLL names its own.
 :compile_dll

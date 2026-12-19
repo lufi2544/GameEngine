@@ -1,71 +1,97 @@
 /* date = December 17th 2026 */
 
+/** Takes its own texture (texture_name), and lets go of the one it held. On attach and on change: not every time it is sent
+ * (that is every drawing of its animation). */
+internal_f void
+SpriteComponentTake(engine_shared_data_t *shared_data, sprite_component_t *sprite)
+{
+	u32 held = sprite->texture_handle;
+	sprite->texture_handle = 0;
+	string_t *texture_file = sprite->texture_name ?
+		AssetRegistrySource(SUBSYSTEM(shared_data, AssetRegistry), sprite->texture_name, AssetType_Texture) : 0; // 0: it says why
+	asset_manager_t *manager = SUBSYSTEM(shared_data, AssetManager);
+	if(texture_file && manager)
+	{
+		sprite->texture_handle = AssetManagerTexture(manager, texture_file);
+	}
+	AssetManagerRelease(shared_data, AssetType_Texture, held);
+}
+
 /** Gives the sprite to the renderer, which makes its proxy or updates the one it has: the drawing its actor's animation
- * says, or its own texture. False if there is nothing to draw. */
+ * says (a texture its animation holds), or its own texture (that it holds). False if there is nothing to draw. */
 internal_f b32
-SpriteComponentSend(actor_t *actor, sprite_component_t *sprite)
+SpriteComponentSendToRenderer(engine_shared_data_t *shared_data, actor_t *actor, sprite_component_t *sprite)
 {
 	string_t *texture_file = 0;
 	animation_cell_t cell = {};
-	if(!AnimationActorDrawing(actor, &texture_file, &cell))
+	u32 texture = 0;
+	if(AnimationsManagerActorDrawing(SUBSYSTEM(shared_data, AnimationsManager), actor, &texture_file, &cell))
+	{
+		texture = AssetManagerTextureFind(SUBSYSTEM(shared_data, AssetManager), texture_file);
+	}
+	else
 	{
 		if(!sprite->texture_name)
 		{
 			LOG(LogActor, Warning, "Sprite on actor %u without texture_name: not drawn", actor->id);
 			return false;
 		}
-		texture_file = AssetSource(sprite->texture_name, AssetType_Texture);
-		if(!texture_file)
-		{
-			return false; // AssetSource says why
-		}
+		texture = sprite->texture_handle;
+	}
+	if(texture == 0)
+	{
+		return false;
 	}
 
 	// The actor's position is the sprite's feet.
-	RendererSetSprite(sprite, AssetManagerTexture(g_asset_manager, texture_file), cell, actor->transform.position,
-	                  ActorEntityId(actor));
+	RendererSetSprite(sprite, texture, cell, actor->transform.position, ActorEntityId(actor));
 	return true;
 }
 
 global_f void
-SpritesRefresh(actor_t *actor)
+SpritesRefresh(engine_shared_data_t *shared_data, actor_t *actor)
 {
-	for(u32 idx = 0;
-		idx < actor->components_num;
-		++idx)
+	SCRATCH_ARENA(&g_memory.transient);
+	u32 sprite_count = 0;
+	sprite_component_t **sprites = ACTOR_FIND_COMPONENTS(temp_arena, actor, Sprite, &sprite_count);
+	for(u32 sprite_idx = 0;
+		sprite_idx < sprite_count;
+		++sprite_idx)
 	{
-		if(actor->components[idx].type == ComponentType_Sprite)
+		sprite_component_t *sprite = sprites[sprite_idx];
+		if(!SpriteComponentSendToRenderer(shared_data, actor, sprite))
 		{
-			sprite_component_t *sprite = (sprite_component_t*)actor->components[idx].component;
-			if(!SpriteComponentSend(actor, sprite))
-			{
-				RendererDestroySprite(sprite); // the last drawing of an animation it does not have any more
-			}
+			RendererDestroySprite(sprite); // the last drawing of an animation it does not have any more
 		}
 	}
 }
 
 callback_f void
-sprite_component_t_OnAttached(actor_t *actor, void *component)
+sprite_component_t_OnAttached(engine_shared_data_t *shared_data, actor_t *actor, void *component)
 {
-	SpriteComponentSend(actor, (sprite_component_t*)component);
+	SpriteComponentTake(shared_data, (sprite_component_t*)component);
+	SpriteComponentSendToRenderer(shared_data, actor, (sprite_component_t*)component);
 }
 
 callback_f void
-sprite_component_t_OnDestroy(actor_t *actor, void *component)
+sprite_component_t_OnDestroy(engine_shared_data_t *shared_data, actor_t *actor, void *component)
 {
-	RendererDestroySprite((sprite_component_t*)component);
+	sprite_component_t *sprite = (sprite_component_t*)component;
+	RendererDestroySprite(sprite);
+	AssetManagerRelease(shared_data, AssetType_Texture, sprite->texture_handle);
+	sprite->texture_handle = 0;
 }
 
 callback_f void
-sprite_component_t_OnChanged(actor_t *actor, void *component)
+sprite_component_t_OnChanged(engine_shared_data_t *shared_data, actor_t *actor, void *component)
 {
 	// Texture and height go to the same proxy (or make it, if the old texture never gave one).
-	SpriteComponentSend(actor, (sprite_component_t*)component);
+	SpriteComponentTake(shared_data, (sprite_component_t*)component);
+	SpriteComponentSendToRenderer(shared_data, actor, (sprite_component_t*)component);
 }
 
 callback_f void
-sprite_component_t_OnTransform(actor_t *actor, void *component)
+sprite_component_t_OnTransform(engine_shared_data_t *shared_data, actor_t *actor, void *component)
 {
 	// Only the position: a billboard always faces the camera and its size is its height (actor scale is ignored).
 	RendererSetSpriteFeet((sprite_component_t*)component, actor->transform.position);

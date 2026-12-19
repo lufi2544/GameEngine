@@ -16,8 +16,11 @@ struct string_table_t
 };
 
 
-global_f void
-StringTableInit(string_table_t *table);
+struct engine_shared_data_t;
+
+/** A subsystem (subsystem.h): its strings go in memory. shared_data: not used. */
+global_f b32
+StringTableInit(string_table_t *table, arena_t *memory, engine_shared_data_t *shared_data);
 
 global_f string_t* 
 StringTableAddString(string_table_t *table, char* string);

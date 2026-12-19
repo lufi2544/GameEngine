@@ -149,7 +149,7 @@ struct tests_light_fixture_t : tests_actor_fixture_t
 		light_component_t light = LightComponent();
 		light.light.offset = { 0.0f, 3.0f, 0.0f };
 		REQUIRE(RenderMailBoxAsignReserver(&reserver));
-		REQUIRE(ActorAttachComponent(&actor, &light, sizeof(light), ComponentType_Light, type->on_attached));
+		REQUIRE(ActorManagerActorAttachComponent(&manager, actor.handle, &light, sizeof(light), ComponentType_Light, type->on_attached));
 		Run();
 		return (light_component_t*)actor.components[actor.components_num - 1].component;
 	}
@@ -182,7 +182,7 @@ TEST_CASE_FIXTURE(tests_light_fixture_t, "a light component lights the scene, mo
 	light->light.intensity = -1.0f; // typed in the editor: cannot be
 	light->light.offset.y = 0.0f;
 	REQUIRE(RenderMailBoxAsignReserver(&reserver));
-	type->on_changed(&actor, light);
+	type->on_changed(&g_engine->shared_data, &actor, light);
 	Run();
 	CHECK(light->proxy == &proxies[0]); // the same one
 	CHECK_EQ(proxies[0].light.color.g, 0.2f);
@@ -190,7 +190,7 @@ TEST_CASE_FIXTURE(tests_light_fixture_t, "a light component lights the scene, mo
 	CHECK_VEC3(proxies[0].position, 5.0f, 1.0f, 2.0f);
 
 	REQUIRE(RenderMailBoxAsignReserver(&reserver));
-	type->on_destroy(&actor, light);
+	type->on_destroy(&g_engine->shared_data, &actor, light);
 	Run();
 	CHECK_FALSE(proxies[0].b_in_use);
 	CHECK(light->proxy == nullptr);
@@ -208,12 +208,12 @@ TEST_CASE_FIXTURE(tests_light_fixture_t, "more lights than fit: the last one lig
 	SetTransform(actor.transform);
 	RenderMailBoxProcessCommands();
 	REQUIRE(RenderMailBoxAsignReserver(&reserver));
-	type->on_destroy(&actor, third);
-	type->on_destroy(&actor, first);
+	type->on_destroy(&g_engine->shared_data, &actor, third);
+	type->on_destroy(&g_engine->shared_data, &actor, first);
 	Run();
 
 	REQUIRE(RenderMailBoxAsignReserver(&reserver));
-	type->on_changed(&actor, third);
+	type->on_changed(&g_engine->shared_data, &actor, third);
 	Run();
 	CHECK(third->proxy == &proxies[0]);
 	CHECK_EQ(scene.current_light_proxies, 2u);

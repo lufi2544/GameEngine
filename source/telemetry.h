@@ -180,9 +180,24 @@ global_f void
 TelemetryUpdate(telemetry_t *telemetry, ui_state_t *ui, ui_input_t *input, ui_draw_list_t *draw, font_t *font,
                 font_t *mono_font);
 
-// Its functions in k_editor_tools (editor_tool.h).
+// As a tool: its row in k_editor_tools (editor_tool.h), what it takes of the editor sandbox and its functions.
+enum enum_telemetry_sandbox
+{
+	TelemetrySandbox_Frames, // TelemetryInit's memory
+	TelemetrySandbox_File,   // the .trace it shows, whole
+
+	TelemetrySandbox_Num
+};
+
+static const memory_sandbox_desc_t k_telemetry_sandboxes[] =
+{
+	{ TelemetrySandbox_Frames, TELEMETRY_MEMORY_SIZE + Kilobyte(1) },
+	{ TelemetrySandbox_File,   Megabyte(64)                        },
+};
+static_assert((ArrayCount(k_telemetry_sandboxes)) == TelemetrySandbox_Num, "One row per telemetry sandbox, in enum order");
+
 global_f void
-TelemetryToolInit();
+TelemetryToolInit(engine_t *engine, memory_manager_t *memory);
 
 global_f void
 TelemetryToolUpdate(editor_tool_frame_t *frame);

@@ -181,7 +181,7 @@ global_f b32
 PlatformListDirectory(arena_t *arena, char *path, platform_directory_list_t *out);
 
 ///////
-/// Libraries (a DLL on Windows): code loaded while the program runs. The game is one (game_loader.h).
+/// Libraries (a DLL on Windows): code loaded while the program runs. The game is one (game_module.h).
 
 struct platform_library_t; // what the OS gives, never looked into
 

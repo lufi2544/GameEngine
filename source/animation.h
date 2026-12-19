@@ -17,6 +17,8 @@ struct string_table_t;
 struct asset_registry_t;
 struct actor_t;
 struct actor_manager_t;
+struct actor_handle_t;
+struct engine_shared_data_t;
 
 #define ANIMATIONS_MAX        64 // in use at once. Handles 1..64: 0 is "none"
 #define ANIMATION_MAX_STATES  32
@@ -89,11 +91,12 @@ struct animation_state_t
 struct animation_t
 {
 	string_t *file; // "../data/animations/kira.asset", interned; 0 = a free entry
-	u64 write_time; // of the file when it was read (AnimationsReload)
+	u64 write_time; // of the file when it was read (AnimationsManagerReload)
 	u32 type;       // enum_animation_type
 	u32 initial;    // the id of the state it starts in
 	animation_state_t states[ANIMATION_MAX_STATES];
 	u32 state_count;
+	u32 ref_count;  // components that took it (AnimationsManagerGet) and hold it: while > 0 it holds its states' textures
 };
 
 /** A piece of a picture, in pixels. width 0 = all of it. */
@@ -115,32 +118,37 @@ struct animation_player_t
 };
 
 /* Every animation in use, one copy of each. Engine thread only. */
-struct animations_t
+struct animations_manager_t
 {
 	animation_t *animations; // ANIMATIONS_MAX + 1, indexed by handle. Entry 0 is never used
 	arena_t *scratch;        // only while a file is read
 	string_table_t *strings;
+	engine_shared_data_t *shared_data; // from its init: the asset manager its animations take their drawings from
 };
 
-/** memory: what it all takes, at once. False (logged) if there is not enough. */
-global_f b32
-AnimationsInit(animations_t *animations, arena_t *memory, arena_t *scratch_arena, string_table_t *strings);
+struct engine_shared_data_t;
 
-/** The handle of the animation in this asset file, read the first time. 0, with a log, if it cannot be read, its drawings
- * are not in their sheets, or there is no room for more. */
+/** A subsystem (subsystem.h). memory: what it all takes, at once; its file names go in the engine's string table. False
+ * (logged) if there is not enough. */
+global_f b32
+AnimationsManagerInit(animations_manager_t *animations, arena_t *memory, engine_shared_data_t *shared_data);
+
+/** Takes the animation in this asset file, read the first time: its handle. While somebody holds it, it holds the textures of
+ * its states. Let go with AssetManagerRelease (AssetType_Animation). 0, with a log, if it cannot be read, its drawings are not in
+ * their sheets, or there is no room for more: nothing taken. */
 global_f u32
-AnimationsGet(animations_t *animations, asset_registry_t *registry, string_t *file);
+AnimationsManagerGet(animations_manager_t *animations, asset_registry_t *registry, string_t *file);
 
 /** 0 if there is none. */
 global_f animation_t*
-AnimationOf(animations_t *animations, u32 handle);
+AnimationsManagerAnimationOf(animations_manager_t *animations, u32 handle);
 
 /////////////////////////////
 /// ONE ANIMATION
 
 /** If what a file would keep of them is the same. */
 global_f b32
-AnimationsEqual(animation_t *a, animation_t *b);
+AnimationEqual(animation_t *a, animation_t *b);
 
 /** A new state, with the values it has before anybody touches it. */
 global_f animation_state_t
@@ -200,7 +208,7 @@ struct animation_component_t
 	MY_PROPERTY()
 	string_t *animation; // an Animation asset
 
-	u32 handle; // of animations_t, 0 = it is not there or cannot be played
+	u32 handle; // of animations_manager_t, 0 = it is not there or cannot be played
 	animation_player_t player;
 };
 
@@ -208,44 +216,50 @@ struct animation_component_t
 global_f void
 AnimationComponentInit(void *component);
 
-/** The one this actor has (the first), 0 if none. */
-global_f animation_component_t*
-AnimationComponentOf(actor_t *actor);
-
 /** What the actor's Sprite has to show. False if its animation says nothing (there is none, or its state has no drawings):
  * the Sprite shows its own texture. */
 global_f b32
-AnimationActorDrawing(actor_t *actor, string_t **out_source, animation_cell_t *out_cell);
+AnimationsManagerActorDrawing(animations_manager_t *animations, actor_t *actor, string_t **out_source, animation_cell_t *out_cell);
 
 /** Engine thread, while it owns the mailbox: to this state, from its first drawing. One that is already in it goes on as it
- * was. False if the actor plays nothing or there is no such state. */
+ * was. False if the handle names nobody (logged), the actor plays nothing or there is no such state. The engine and the game
+ * use this one. */
 global_f b32
-AnimationActorSetState(actor_t *actor, u32 state);
+AnimationsManagerActorSetState(animations_manager_t *animations, actor_manager_t *actors, actor_handle_t handle, u32 state);
+
+/** The state the actor is in (which may be the one after the last one set) and if it ended (it does not loop and nothing comes
+ * after it). Either can be 0. False if it plays nothing (not logged: it is how the caller knows who has an animation). */
+global_f b32
+AnimationsManagerActorState(animations_manager_t *animations, actor_manager_t *actors, actor_handle_t handle, u32 *out_state,
+                            b32 *out_finished);
 
 /** Engine thread, while it owns the mailbox, every frame of play: dt more for every actor. */
 global_f void
-AnimationsUpdate(animations_t *animations, actor_manager_t *actors, f32 dt);
+AnimationsManagerUpdate(animations_manager_t *animations, actor_manager_t *actors, f32 dt);
 
 /** The same: every actor to the start of its animation (the editor's Stop). */
 global_f void
-AnimationsRestart(animations_t *animations, actor_manager_t *actors);
+AnimationsManagerRestart(animations_manager_t *animations, actor_manager_t *actors);
 
 /** True if the file of one in use was written after it was read. A look at each file: not for every frame. */
 global_f b32
-AnimationsChanged(animations_t *animations);
+AnimationsManagerChanged(animations_manager_t *animations);
 
 /** Engine thread, while it owns the mailbox: reads again the ones that changed, and the actors go on with the new one (from
  * the initial state if the one they were in is gone). One that cannot be played now (logged) leaves the one there was.
  * Returns how many were read; failed: how many were not, each one counted once per change. */
 global_f u32
-AnimationsReload(animations_t *animations, asset_registry_t *registry, actor_manager_t *actors, u32 *failed);
+AnimationsManagerReload(animations_manager_t *animations, asset_registry_t *registry, actor_manager_t *actors, u32 *failed);
 
-/** Lets go of the animations that no live actor uses. */
-global_f void
-AnimationsUnloadUnused(animations_t *animations, actor_manager_t *actors);
-
-callback_f void
-animation_component_t_OnAttached(actor_t *actor, void *component);
+// Its row of k_asset_types (assets.cpp): let go of a handle that AnimationsManagerGet gave; unload what nobody holds.
+global_f void AnimationAssetRelease(engine_shared_data_t *shared_data, u32 handle);
+global_f u32 AnimationAssetUnloadUnused(engine_shared_data_t *shared_data);
 
 callback_f void
-animation_component_t_OnChanged(actor_t *actor, void *component);
+animation_component_t_OnAttached(engine_shared_data_t *shared_data, actor_t *actor, void *component);
+
+callback_f void
+animation_component_t_OnChanged(engine_shared_data_t *shared_data, actor_t *actor, void *component);
+
+callback_f void
+animation_component_t_OnDestroy(engine_shared_data_t *shared_data, actor_t *actor, void *component);

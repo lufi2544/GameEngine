@@ -14,8 +14,9 @@ GAME_EXPORT GAME_API_INFO(GameApiInfo)
 
 GAME_EXPORT GAME_INIT(GameInit)
 {
+	GAME_ENTRY(api);
 	push_struct(&memory->permanent, game_state_t); // already zero
-	GAME_LOG(api, Log, "Game started");
+	LOG(LogGame, Log, "Game started");
 }
 
 struct character_key_t
@@ -33,8 +34,10 @@ static const character_key_t k_character_keys[] =
 
 /** PROVISIONAL, until there is somebody to move: 1, 2 and 3 put every character in a state. */
 internal_f void
-GameUpdateCharacterKeys(engine_api_t *api, input_t *input)
+GameUpdateCharacterKeys(engine_shared_data_t *shared_data, input_t *input)
 {
+	actor_manager_t *actors = SUBSYSTEM(shared_data, ActorManager);
+	animations_manager_t *animations = SUBSYSTEM(shared_data, AnimationsManager);
 	for(u32 idx = 0;
 		idx < (ArrayCount(k_character_keys));
 		++idx)
@@ -43,16 +46,16 @@ GameUpdateCharacterKeys(engine_api_t *api, input_t *input)
 		{
 			continue;
 		}
-		u32 count = api->ActorCount();
+		u32 count = ActorManagerLiveCount(actors);
 		for(u32 at = 0;
 			at < count;
 			++at)
 		{
-			u32 actor = 0;
+			actor_handle_t actor = ActorHandleOf(ActorManagerLiveActor(actors, at));
 			u32 state = 0;
-			if(api->ActorAt(at, &actor) && api->ActorAnimationState(actor, &state, 0))
+			if(AnimationsManagerActorState(animations, actors, actor, &state, 0))
 			{
-				api->ActorSetAnimationState(actor, k_character_keys[idx].state);
+				AnimationsManagerActorSetState(animations, actors, actor, k_character_keys[idx].state);
 			}
 		}
 	}
@@ -60,18 +63,21 @@ GameUpdateCharacterKeys(engine_api_t *api, input_t *input)
 
 GAME_EXPORT GAME_UPDATE(GameUpdate)
 {
-	GAME_TRACE(api, UpdateGameState);
+	GAME_ENTRY(api);
+	TRACE(UpdateGameState);
 	game_state_t *state = GameState(memory);
 	state->seconds_played += dt;
-	GameUpdateCharacterKeys(api, input);
+	GameUpdateCharacterKeys(shared_data, input);
 }
 
 GAME_EXPORT GAME_LEVEL_LOADED(GameLevelLoaded)
 {
+	GAME_ENTRY(api);
 }
 
 GAME_EXPORT GAME_SHUTDOWN(GameShutdown)
 {
+	GAME_ENTRY(api);
 	game_state_t *state = GameState(memory);
-	GAME_LOG(api, Log, "Game over after %u seconds", (u32)state->seconds_played);
+	LOG(LogGame, Log, "Game over after %u seconds", (u32)state->seconds_played);
 }

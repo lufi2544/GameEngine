@@ -70,6 +70,7 @@ struct addon_shape_t
 	b32 b_upload;  // the mask is not the GPU's yet (AddonShapesUpload)
 	b32 b_changed; // not saved
 	b32 b_edited;  // painted since the level was opened: it stays, the editor's undo needs its strokes
+	u32 ref_count; // components that took it (AddonShapesGet) and hold it: unloaded at 0 when a level has been loaded
 };
 
 struct addon_upload_t
@@ -87,18 +88,26 @@ struct addon_shapes_t
 	string_table_t *strings;
 };
 
-/** memory: what it all takes, at once. False (logged) if there is not enough. */
-global_f b32
-AddonShapesInit(addon_shapes_t *shapes, arena_t *memory, arena_t *scratch_arena, string_table_t *strings);
+struct engine_shared_data_t;
 
-/** The handle of the shape in this asset file, read the first time. 0, with a log, if it cannot be read (tried again the
- * next time) or there is no room for more. */
+/** A subsystem (subsystem.h). memory: what it all takes, at once; its file names go in the engine's string table. False
+ * (logged) if there is not enough. */
+global_f b32
+AddonShapesInit(addon_shapes_t *shapes, arena_t *memory, engine_shared_data_t *shared_data);
+
+/** Takes the shape in this asset file, read the first time: its handle. Let go with AssetManagerRelease (AssetType_AddonShape).
+ * 0, with a log, if it cannot be read (tried again the next time) or there is no room for more: nothing taken. */
 global_f u32
 AddonShapesGet(addon_shapes_t *shapes, string_t *file);
 
+/** The handle of this shape if it is loaded, without taking it (0 if it is not): for who works on what a component holds (the
+ * editor's brush). */
+global_f u32
+AddonShapesFind(addon_shapes_t *shapes, string_t *file);
+
 /** 0 if there is none. */
 global_f addon_shape_t*
-AddonShapeOf(addon_shapes_t *shapes, u32 handle);
+AddonShapesShapeOf(addon_shapes_t *shapes, u32 handle);
 
 /** A new asset file in the folder, called like name (AssetFileNewPath: never over another one), with the strokes of
  * copy_from (0 = empty). Returns its path, 0 (logged) if it could not be written: then reason (optional) says why. */
@@ -113,9 +122,13 @@ AddonShapesSave(addon_shapes_t *shapes);
 global_f void
 AddonShapesForgetChanges(addon_shapes_t *shapes);
 
-/** Lets go of the shapes nobody uses (used: one per handle, ADDON_SHAPES_MAX + 1), but not of the painted ones. */
-global_f void
+/** Lets go of the shapes nobody uses (used: one per handle, ADDON_SHAPES_MAX + 1), but not of the painted ones. Returns how many. */
+global_f u32
 AddonShapesUnload(addon_shapes_t *shapes, b32 *used);
+
+// Its row of k_asset_types (assets.cpp): let go of a handle that AddonShapesGet gave; unload what nobody holds.
+global_f void AddonShapeAssetRelease(engine_shared_data_t *shared_data, u32 handle);
+global_f u32 AddonShapeAssetUnloadUnused(engine_shared_data_t *shared_data);
 
 /** Engine thread, while it owns the mailbox, once per frame: sends the masks that changed to the GPU. The ones there is
  * no room for go in the next frames. */

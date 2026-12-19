@@ -203,29 +203,29 @@ TEST_CASE("Esc quits; with unsaved changes it asks twice, and saving disarms it"
 	InputReleaseAll();
 	static engine_t engine; // big: not on the stack
 	engine.is_running = true;
-	engine.b_unsaved_changes = false;
-	engine.b_quit_armed = false;
+	engine.quit.b_unsaved_changes = false;
+	engine.quit.b_armed = false;
 	TestsPressEscape(&engine);
 	CHECK_FALSE(engine.is_running);
 
 	engine.is_running = true;
-	engine.b_unsaved_changes = true;
+	engine.quit.b_unsaved_changes = true;
 	TestsPressEscape(&engine);
 	CHECK(engine.is_running);
-	CHECK(engine.b_quit_armed);
+	CHECK(engine.quit.b_armed);
 	TestsPressEscape(&engine);
 	CHECK_FALSE(engine.is_running);
 
 	// Armed, then saved (no unsaved changes), then changed again: the warning comes back.
 	engine.is_running = true;
-	engine.b_quit_armed = false;
+	engine.quit.b_armed = false;
 	TestsPressEscape(&engine);
-	REQUIRE(engine.b_quit_armed);
-	engine.b_unsaved_changes = false;
+	REQUIRE(engine.quit.b_armed);
+	engine.quit.b_unsaved_changes = false;
 	InputBeginFrame();
 	EngineHotkeys(&engine);
-	CHECK_FALSE(engine.b_quit_armed);
-	engine.b_unsaved_changes = true;
+	CHECK_FALSE(engine.quit.b_armed);
+	engine.quit.b_unsaved_changes = true;
 	TestsPressEscape(&engine);
 	CHECK(engine.is_running);
 	InputReleaseAll();
@@ -237,11 +237,11 @@ TEST_CASE("while the keyboard is captured (typing into the UI), Esc and G are no
 	InputReleaseAll();
 	static engine_t engine; // big: not on the stack
 	engine.is_running = true;
-	engine.b_unsaved_changes = false;
-	engine.b_quit_armed = false;
-	engine.b_debug_grid = false;
-	engine.view = 0;
-	engine.b_keyboard_captured = true;
+	engine.quit.b_unsaved_changes = false;
+	engine.quit.b_armed = false;
+	engine.view.b_debug_grid = false;
+	engine.view.render_view = 0;
+	engine.quit.b_keyboard_captured = true;
 
 	TestsPressEscape(&engine);
 	CHECK(engine.is_running);
@@ -250,19 +250,19 @@ TEST_CASE("while the keyboard is captured (typing into the UI), Esc and G are no
 	SetKeyState(InputKey_G, true);
 	SetKeyState(InputKey_F2, true);
 	EngineHotkeys(&engine);
-	CHECK_FALSE(engine.b_debug_grid);
-	CHECK_EQ(engine.view, 1u);
+	CHECK_FALSE(engine.view.b_debug_grid);
+	CHECK_EQ(engine.view.render_view, 1u);
 	InputBeginFrame();
 	SetKeyState(InputKey_G, false);
 	SetKeyState(InputKey_F2, false);
 	EngineHotkeys(&engine);
 
 	// Free again: G and Esc work.
-	engine.b_keyboard_captured = false;
+	engine.quit.b_keyboard_captured = false;
 	InputBeginFrame();
 	SetKeyState(InputKey_G, true);
 	EngineHotkeys(&engine);
-	CHECK(engine.b_debug_grid);
+	CHECK(engine.view.b_debug_grid);
 	TestsPressEscape(&engine);
 	CHECK_FALSE(engine.is_running);
 	InputReleaseAll();

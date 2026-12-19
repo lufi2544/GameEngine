@@ -1,17 +1,14 @@
 /* date = December 18th 2026 */
 
-/** The engine's registry (engine_t::assets), set by EngineInit. Engine thread only. */
-global asset_registry_t *g_assets = 0;
-
 static const asset_type_desc_t k_asset_types[] =
 {
-	{ AssetType_None,    "None",     0,        0,      0,         MetaType_none            },
-	{ AssetType_Actor,   "Actor types", 0,     0,      "Actor",   MetaType_none            }, // an actor's block
-	{ AssetType_Mesh,    "Meshes",   0,        ".obj", "Mesh",    MetaType_mesh_asset_t    },
-	{ AssetType_Texture, "Textures", 0,        ".png", "Texture", MetaType_texture_asset_t },
-	{ AssetType_AddonShape, "Addon shapes", 0, 0,      "AddonShape", MetaType_none         }, // its strokes
-	{ AssetType_Animation, "Animations", 0,  0,      "Animation", MetaType_none          }, // its states
-	{ AssetType_Level,   "Levels",   ".level", 0,      0,         MetaType_none            },
+	{ AssetType_None,       "None",         0,        0,      0,            MetaType_none,            0,                      0                         },
+	{ AssetType_Actor,      "Actor types",  0,        0,      "Actor",      MetaType_none,            0,                      0                         }, // an actor's block
+	{ AssetType_Mesh,       "Meshes",       0,        ".obj", "Mesh",       MetaType_mesh_asset_t,    MeshAssetRelease,       MeshAssetUnloadUnused     },
+	{ AssetType_Texture,    "Textures",     0,        ".png", "Texture",    MetaType_texture_asset_t, TextureAssetRelease,    TextureAssetUnloadUnused  },
+	{ AssetType_AddonShape, "Addon shapes", 0,        0,      "AddonShape", MetaType_none,            AddonShapeAssetRelease, AddonShapeAssetUnloadUnused }, // its strokes
+	{ AssetType_Animation,  "Animations",   0,        0,      "Animation",  MetaType_none,            AnimationAssetRelease,  AnimationAssetUnloadUnused }, // its states
+	{ AssetType_Level,      "Levels",       ".level", 0,      0,            MetaType_none,            0,                      0                         },
 };
 static_assert((ArrayCount(k_asset_types)) == AssetType_Num, "k_asset_types needs one entry per enum_asset_type");
 
@@ -32,12 +29,13 @@ AssetTypeDesc(u32 type)
 	return (asset_type_desc_t*)&k_asset_types[type];
 }
 
-global_f void
-AssetRegistryInit(asset_registry_t *registry)
+global_f b32
+AssetRegistryInit(asset_registry_t *registry, arena_t *memory, engine_shared_data_t *shared_data)
 {
 	registry->count = 0;
 	registry->capacity = ASSETS_MAX;
 	registry->b_full = false;
+	return true;
 }
 
 internal_f char
@@ -434,6 +432,11 @@ AssetRegistryImport(asset_registry_t *registry, char *root, string_table_t *stri
 global_f string_t*
 AssetRegistrySource(asset_registry_t *registry, string_t *path, u32 type)
 {
+	if(!registry)
+	{
+		LOG(LogAssetRegistry, Warning, "Asked for %s before the assets were scanned", path ? path->to_cstr() : "(none)");
+		return 0;
+	}
 	asset_t *asset = AssetRegistryFind(registry, path);
 	if(!asset)
 	{
@@ -449,13 +452,3 @@ AssetRegistrySource(asset_registry_t *registry, string_t *path, u32 type)
 	return AssetFileSource(&asset->desc);
 }
 
-global_f string_t*
-AssetSource(string_t *path, u32 type)
-{
-	if(!g_assets)
-	{
-		LOG(LogAssetRegistry, Warning, "Asked for %s before the assets were scanned", path ? path->to_cstr() : "(none)");
-		return 0;
-	}
-	return AssetRegistrySource(g_assets, path, type);
-}

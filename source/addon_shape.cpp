@@ -1,8 +1,5 @@
 /* date = December 18th 2026 */
 
-/** The engine's (engine_t::addon_shapes), set by EngineInit. Engine thread only. */
-global addon_shapes_t *g_addon_shapes = 0;
-
 internal_f f32
 AddonClamp(f32 value, f32 min, f32 max)
 {
@@ -405,11 +402,11 @@ AddonShapeWriteMembers(serializer_writer_t *writer, addon_shape_t *shape)
 /// ALL OF THEM
 
 global_f b32
-AddonShapesInit(addon_shapes_t *shapes, arena_t *memory, arena_t *scratch_arena, string_table_t *strings)
+AddonShapesInit(addon_shapes_t *shapes, arena_t *memory, engine_shared_data_t *shared_data)
 {
 	*shapes = {};
-	shapes->scratch = scratch_arena;
-	shapes->strings = strings;
+	shapes->scratch = &g_memory.transient;
+	shapes->strings = SUBSYSTEM(shared_data, StringTable);
 	u64 needed = (u64)sizeof(addon_shape_t) * (ADDON_SHAPES_MAX + 1) +
 		(u64)ADDON_MASK_BYTES * (ADDON_SHAPES_MAX + ADDON_UPLOADS_MAX);
 	if(memory->used + needed > memory->size)
@@ -436,13 +433,28 @@ AddonShapesInit(addon_shapes_t *shapes, arena_t *memory, arena_t *scratch_arena,
 }
 
 global_f addon_shape_t*
-AddonShapeOf(addon_shapes_t *shapes, u32 handle)
+AddonShapesShapeOf(addon_shapes_t *shapes, u32 handle)
 {
 	if(!shapes || !shapes->shapes || (handle == 0) || (handle > ADDON_SHAPES_MAX) || !shapes->shapes[handle].file)
 	{
 		return 0;
 	}
 	return &shapes->shapes[handle];
+}
+
+global_f u32
+AddonShapesFind(addon_shapes_t *shapes, string_t *file)
+{
+	for(u32 handle = 1;
+		shapes && shapes->shapes && file && (handle <= ADDON_SHAPES_MAX);
+		++handle)
+	{
+		if(shapes->shapes[handle].file == file)
+		{
+			return handle;
+		}
+	}
+	return 0;
 }
 
 global_f u32
@@ -459,6 +471,7 @@ AddonShapesGet(addon_shapes_t *shapes, string_t *file)
 	{
 		if(shapes->shapes[idx].file == file)
 		{
+			++shapes->shapes[idx].ref_count;
 			return idx;
 		}
 		if(!shapes->shapes[idx].file)
@@ -482,6 +495,7 @@ AddonShapesGet(addon_shapes_t *shapes, string_t *file)
 	shape->file = file;
 	shape->b_changed = false;
 	shape->b_edited = false;
+	shape->ref_count = 1;
 	AddonShapeDrawAll(shape);
 	return handle;
 }
@@ -548,9 +562,10 @@ AddonShapesForgetChanges(addon_shapes_t *shapes)
 	}
 }
 
-global_f void
+global_f u32
 AddonShapesUnload(addon_shapes_t *shapes, b32 *used)
 {
+	u32 unloaded = 0;
 	for(u32 handle = 1;
 		shapes->shapes && (handle <= ADDON_SHAPES_MAX);
 		++handle)
@@ -559,8 +574,45 @@ AddonShapesUnload(addon_shapes_t *shapes, b32 *used)
 		if(shape->file && !used[handle] && !shape->b_changed && !shape->b_edited)
 		{
 			shape->file = 0;
+			++unloaded;
 		}
 	}
+	return unloaded;
+}
+
+global_f void
+AddonShapeAssetRelease(engine_shared_data_t *shared_data, u32 handle)
+{
+	addon_shapes_t *shapes = SUBSYSTEM(shared_data, AddonShapes);
+	addon_shape_t *shape = AddonShapesShapeOf(shapes, handle);
+	if(!shape)
+	{
+		return;
+	}
+	if(shape->ref_count == 0)
+	{
+		LOG(LogAddon, Warning, "Let go of %s more times than it was taken", shape->file->to_cstr());
+		return;
+	}
+	--shape->ref_count;
+}
+
+global_f u32
+AddonShapeAssetUnloadUnused(engine_shared_data_t *shared_data)
+{
+	addon_shapes_t *shapes = SUBSYSTEM(shared_data, AddonShapes);
+	if(!shapes || !shapes->shapes)
+	{
+		return 0;
+	}
+	b32 used[ADDON_SHAPES_MAX + 1] = {};
+	for(u32 handle = 1;
+		handle <= ADDON_SHAPES_MAX;
+		++handle)
+	{
+		used[handle] = (shapes->shapes[handle].ref_count > 0);
+	}
+	return AddonShapesUnload(shapes, used);
 }
 
 global_f void

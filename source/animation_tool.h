@@ -142,9 +142,22 @@ AnimationToolUpdate(animation_tool_t *tool, ui_state_t *ui, ui_input_t *input, u
 global_f b32
 AnimationToolMayClose(animation_tool_t *tool);
 
-// Its functions in k_editor_tools (editor_tool.h).
+// As a tool: its row in k_editor_tools (editor_tool.h), what it takes of the editor sandbox and its functions.
+enum enum_animation_tool_sandbox
+{
+	AnimationToolSandbox_History, // AnimationToolInit's memory
+
+	AnimationToolSandbox_Num
+};
+
+static const memory_sandbox_desc_t k_animation_tool_sandboxes[] =
+{
+	{ AnimationToolSandbox_History, ANIMATION_TOOL_MEMORY + Kilobyte(1) },
+};
+static_assert((ArrayCount(k_animation_tool_sandboxes)) == AnimationToolSandbox_Num, "One row per sandbox of the animation tool, in enum order");
+
 global_f void
-AnimationToolStart();
+AnimationToolStart(engine_t *engine, memory_manager_t *memory);
 
 global_f void
 AnimationToolRun(editor_tool_frame_t *frame);

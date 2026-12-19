@@ -78,9 +78,6 @@ AddonSurfaceContains(addon_surface_t *surface, addon_point_t point, f32 margin);
 global_f f32
 AddonAt(addon_shapes_t *shapes, actor_manager_t *actors, vec3_t position, u32 effect);
 
-/** Lets go of the shapes that no live actor uses. */
-global_f void
-AddonShapesUnloadUnused(addon_shapes_t *shapes, actor_manager_t *actors);
 
 global_f addon_component_t
 AddonComponent();
@@ -90,13 +87,13 @@ global_f void
 AddonComponentInit(void *component);
 
 callback_f void
-addon_component_t_OnAttached(actor_t *actor, void *component);
+addon_component_t_OnAttached(engine_shared_data_t *shared_data, actor_t *actor, void *component);
 
 callback_f void
-addon_component_t_OnTransform(actor_t *actor, void *component);
+addon_component_t_OnTransform(engine_shared_data_t *shared_data, actor_t *actor, void *component);
 
 callback_f void
-addon_component_t_OnChanged(actor_t *actor, void *component);
+addon_component_t_OnChanged(engine_shared_data_t *shared_data, actor_t *actor, void *component);
 
 callback_f void
-addon_component_t_OnDestroy(actor_t *actor, void *component);
+addon_component_t_OnDestroy(engine_shared_data_t *shared_data, actor_t *actor, void *component);

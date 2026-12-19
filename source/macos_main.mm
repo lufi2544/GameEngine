@@ -11,7 +11,7 @@ void InitGlobals()
 	// Init globals
 	g_engine = (engine_t*)push_size(&g_memory.permanent, sizeof(engine_t));
 	g_engine->is_running = true;
-	g_engine->b_debug_grid = false;
+	g_engine->view.b_debug_grid = false;
 }
 
 void InitFramework()

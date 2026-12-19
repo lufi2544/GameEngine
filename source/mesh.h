@@ -38,6 +38,8 @@ MY_STRUCT()
 struct mesh_component_t
 {
 	scene_proxy_t *scene_proxy;
+	u32 mesh_handle;    // the mesh and the texture it draws with, taken from the asset manager; let go of when they change
+	u32 texture_handle; // or the component goes
 	
 	u32 vertex_num;
 	u32 face_num;
@@ -67,7 +69,7 @@ struct mesh_component_t
 global_f mesh_component_t
 MeshComponent()
 {
-	mesh_component_t result;
+	mesh_component_t result = {}; // every member, also the runtime ones (mesh_handle, texture_handle)
 	
 	result. scene_proxy = 0;
 	
@@ -94,14 +96,14 @@ MeshComponentInit(void *component)
 }
 
 callback_f void
-mesh_component_t_OnAttached(actor_t *actor, void* data);
+mesh_component_t_OnAttached(engine_shared_data_t *shared_data, actor_t *actor, void *data);
 
 callback_f void
-mesh_component_t_OnTransform(actor_t *actor, void* data);
+mesh_component_t_OnTransform(engine_shared_data_t *shared_data, actor_t *actor, void *data);
 
 callback_f void
-mesh_component_t_OnDestroy(actor_t *actor, void* component);
+mesh_component_t_OnDestroy(engine_shared_data_t *shared_data, actor_t *actor, void *component);
 
 /** Its file_name or texture_name changed (the editor): it is drawn with them from now on. */
 callback_f void
-mesh_component_t_OnChanged(actor_t *actor, void* component);
+mesh_component_t_OnChanged(engine_shared_data_t *shared_data, actor_t *actor, void *component);

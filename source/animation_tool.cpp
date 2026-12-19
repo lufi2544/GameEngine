@@ -30,7 +30,7 @@ AnimationToolHistoryEntry(animation_tool_t *tool, u32 position)
 internal_f void
 AnimationToolRecord(animation_tool_t *tool)
 {
-	if(!tool->file || AnimationsEqual(&tool->animation, AnimationToolHistoryEntry(tool, tool->history_position)))
+	if(!tool->file || AnimationEqual(&tool->animation, AnimationToolHistoryEntry(tool, tool->history_position)))
 	{
 		return;
 	}
@@ -54,7 +54,7 @@ global_f b32
 AnimationToolIsDirty(animation_tool_t *tool)
 {
 	return tool->file && ((tool->history_saved != (s32)tool->history_position) ||
-	                      !AnimationsEqual(&tool->animation, AnimationToolHistoryEntry(tool, tool->history_position)));
+	                      !AnimationEqual(&tool->animation, AnimationToolHistoryEntry(tool, tool->history_position)));
 }
 
 internal_f void
@@ -1435,31 +1435,26 @@ AnimationToolUpdate(animation_tool_t *tool, ui_state_t *ui, ui_input_t *input, u
 global animation_tool_t g_animation_tool;
 
 global_f void
-AnimationToolStart()
+AnimationToolStart(engine_t *engine, memory_manager_t *memory)
 {
-	// What EngineInit does for the assets: a tool has none by itself.
-	engine_t *engine = g_engine;
-	AssetRegistryInit(&engine->assets);
-	g_assets = &engine->assets;
+	// The assets' subsystems a tool also has (b_tools): empty until scanned.
 	EngineScanAssets(engine);
-	AssetManagerInit(&engine->asset_manager, &engine->shared_data);
-	g_asset_manager = &engine->asset_manager;
 
 	animation_tool_t *tool = &g_animation_tool;
-	AnimationToolInit(tool, EngineRequestMemory(enum_memory_sandbox_editor), &engine->assets, &engine->asset_manager,
-	                  &engine->shared_data.string_table, &g_memory.transient);
+	AnimationToolInit(tool, MemoryManagerRequest(memory, AnimationToolSandbox_History), SUBSYSTEM(&engine->shared_data, AssetRegistry),
+	                  SUBSYSTEM(&engine->shared_data, AssetManager), SUBSYSTEM(&engine->shared_data, StringTable), &g_memory.transient);
 	if(CommandLineHas("asset"))
 	{
 		AnimationToolOpen(tool, StringTableRequestString(tool->strings, CommandLineGet("asset")));
 		return;
 	}
 	for(u32 idx = 0;
-		idx < engine->assets.count;
+		idx < SUBSYSTEM(&engine->shared_data, AssetRegistry)->count;
 		++idx)
 	{
-		if(engine->assets.assets[idx].type == AssetType_Animation)
+		if(SUBSYSTEM(&engine->shared_data, AssetRegistry)->assets[idx].type == AssetType_Animation)
 		{
-			AnimationToolOpen(tool, engine->assets.assets[idx].path);
+			AnimationToolOpen(tool, SUBSYSTEM(&engine->shared_data, AssetRegistry)->assets[idx].path);
 			return;
 		}
 	}

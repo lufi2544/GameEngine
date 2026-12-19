@@ -44,26 +44,25 @@ internal_f void
 EngineInitSharedData(engine_t *engine)
 {
 	engine->shared_data.mesh_import_data.pending_importing_meshes = 0;
-	engine->shared_data.memory = &g_memory;	
 }
 
 
-// TODO Review the distinction of this initialization
+/** What the engine and a tool (editor_tool.h) both need first. sandboxes: k_memory_sandboxes, or a tool's copy of it.
+ * b_tool: only the subsystems a tool uses. */
 internal_f void 
-EngineInitCore(engine_t *engine)
+EngineInitCore(engine_t *engine, memory_sandbox_desc_t *sandboxes, b32 b_tool)
 {
 	PlatformInit();
 	EngineInitSharedData(engine);
 	EngineInitFramePipeline(engine);
-	EngineMemoryInit(&engine->shared_data.memory->permanent);
-	
-	StringTableInit(&engine->shared_data.string_table);			
+	EngineMemoryInit(&g_memory.permanent, sandboxes);
+	SubsystemCollectionInit(&engine->shared_data, b_tool);
 }
 
 global_f void 
 EngineInit(engine_t *engine)
 {		
-	EngineInitCore(engine);		
+	EngineInitCore(engine, (memory_sandbox_desc_t*)k_memory_sandboxes, false); // k_ tables are the only const
 
 	// Before all that takes time: with --trace the start of the engine is recorded too.
 	TraceInit(EngineRequestMemory(enum_memory_sandbox_trace));
@@ -90,10 +89,6 @@ EngineInit(engine_t *engine)
 	
     g_engine_camera  = (camera_t*)push_size(&g_memory.permanent, sizeof(camera_t));
 	
-	// Mesh array init
-
-	ActorManagerInit(&engine->managers.actor_manager);
-	GameLoaderInit(&engine->game, EngineRequestMemory(enum_memory_sandbox_game), &engine->managers.actor_manager);
 	engine->b_game_reloaded = false;
 	
 	// The application can already send render commands on init (mesh imports), they go in their own
@@ -101,30 +96,16 @@ EngineInit(engine_t *engine)
 	engine->exit_code = EngineExitCode_Ok;
 	engine->screenshot.b_in_flight = 0;
 	engine->screenshot.b_auto_requested = false;
-	engine->selected_entity_id = ENTITY_ID_NONE;
-	engine->isolated_entity_id = ENTITY_ID_NONE;
-	engine->view = RenderView_Normal;
-	RenderViewFindByName(CommandLineGet("view"), &engine->view); // the command line only accepts valid names
+	engine->view.selected_entity_id = ENTITY_ID_NONE;
+	engine->view.isolated_entity_id = ENTITY_ID_NONE;
+	engine->view.render_view = RenderView_Normal;
+	RenderViewFindByName(CommandLineGet("view"), &engine->view.render_view); // the command line only accepts valid names
 
-	engine->lighting = LightingDefault();
-	engine->level = {};
-	engine->level_change = {};
-	engine->level_change.level = push_struct(&g_memory.permanent, level_desc_t);
 	// Before the level: its components name assets, and what they come from is in the registry.
-	AssetRegistryInit(&engine->assets);
-	g_assets = &engine->assets;
 	EngineScanAssets(engine);
-	AssetManagerInit(&engine->asset_manager, &engine->shared_data);
-	g_asset_manager = &engine->asset_manager;
-	AddonShapesInit(&engine->addon_shapes, EngineRequestMemory(enum_memory_sandbox_addons), &g_memory.transient,
-	                &engine->shared_data.string_table);
-	g_addon_shapes = &engine->addon_shapes;
-	AnimationsInit(&engine->animations, EngineRequestMemory(enum_memory_sandbox_animation), &g_memory.transient,
-	               &engine->shared_data.string_table);
-	g_animations = &engine->animations;
-	engine->b_unsaved_changes = false;
-	engine->b_quit_armed = false;
-	engine->b_keyboard_captured = false;
+	engine->quit.b_unsaved_changes = false;
+	engine->quit.b_armed = false;
+	engine->quit.b_keyboard_captured = false;
 
 	// Init owns the mailbox like a frame: the editor (UI atlas) and the level (meshes, sprites) send render commands.
 	RenderMailBoxAsignReserver(g_engine_reserver);
@@ -133,10 +114,10 @@ EngineInit(engine_t *engine)
 	{
 		engine->exit_code = EngineExitCode_LevelLoadFailed;
 	}
-	AddonShapesUpload(&engine->addon_shapes); // seen from the first frame
+	AddonShapesUpload(SUBSYSTEM(&engine->shared_data, AddonShapes)); // seen from the first frame
 	// Without its code there is no game to run (nor to Play in the editor): it says why and quits. It only loads it: the
 	// game starts with its first frame (EngineGameUpdate), which in the editor is Play.
-	if(!GameLoaderLoad(&engine->game, CommandLineGet("game")))
+	if(!GameModuleLoad(SUBSYSTEM(&engine->shared_data, GameModule), CommandLineGet("game")))
 	{
 		engine->exit_code = EngineExitCode_GameLoadFailed;
 		engine->is_running = false;
@@ -154,7 +135,7 @@ EngineRender(engine_t *engine)
 global_f void 
 EngineShutDown(engine_t *engine)
 {
-	GameLoaderUnload(&engine->game);
+	GameModuleUnload(SUBSYSTEM(&engine->shared_data, GameModule));
 	// A build still running goes on and finishes: game.dll is there for the next start.
 	PlatformProcessClose(engine->game_build.process);
 	engine->game_build.process = 0;
@@ -216,101 +197,6 @@ RenderThreadLoop(void* data)
 	}
 }
 
-///////
-/// Telemetry
-
-global_f b32
-EngineStartTrace(engine_t *engine, char *path)
-{
-	engine_trace_t *trace = &engine->trace;
-	trace->path[0] = 0;
-	if(path)
-	{
-		if(cstr_size(path) >= TRACE_PATH_MAX)
-		{
-			LOG(LogTrace, Error, "Not recording: the path is too long");
-			++trace->failed_count;
-			return false;
-		}
-		text_format(trace->path, sizeof(trace->path), "%s", path);
-	}
-	if(!StartTrace())
-	{
-		++trace->failed_count;
-		return false;
-	}
-	++trace->started_count;
-	LOG(LogTrace, Log, "Recording telemetry (F9 stops)");
-	return true;
-}
-
-global_f b32
-EngineStopTrace(engine_t *engine)
-{
-	engine_trace_t *trace = &engine->trace;
-	if(!StopTrace())
-	{
-		return false;
-	}
-	trace->b_was_full = g_trace.b_full;
-	if(trace->b_was_full)
-	{
-		LOG(LogTrace, Warning, "No more room for telemetry: it stopped by itself");
-	}
-
-	if(!trace->path[0])
-	{
-		// trace_NNN.trace, the first number that is not taken.
-		PlatformCreateDirectory(TRACE_FOLDER);
-		b32 b_free = false;
-		for(u32 number = 0;
-			!b_free && (number < 1000);
-			++number)
-		{
-			text_format(trace->path, sizeof(trace->path), "%s/trace_%03u%s", TRACE_FOLDER, number, TRACE_FILE_EXTENSION);
-			b_free = !PlatformFileExists(trace->path);
-		}
-		if(!b_free)
-		{
-			LOG(LogTrace, Error, "Trace NOT saved: there are already 1000 in %s", TRACE_FOLDER);
-			++trace->failed_count;
-			return false;
-		}
-	}
-	if(!TraceFileWrite(trace->path))
-	{
-		++trace->failed_count;
-		return false;
-	}
-	text_format(trace->saved_path, sizeof(trace->saved_path), "%s", trace->path);
-	++trace->saved_count;
-	LOG(LogTrace, Log, "Trace saved: %s", trace->saved_path);
-	return true;
-}
-
-///////
-/// Screenshots
-
-/** Render thread: the image of the requested frame is ready. */
-internal_f void
-EngineScreenshotCallback(image_t *image, void *user_data)
-{
-	engine_screenshot_t *shot = (engine_screenshot_t*)user_data;
-
-	// The renderer arena is owned by the render thread, which is the one running this, so it is safe as scratch.
-	if(ImageWritePNG(RendererGetMemory(), image, shot->path))
-	{
-		LOG(LogEngine, Log, "Screenshot saved: %s", shot->path);
-	}
-	else
-	{
-		LOG(LogEngine, Error, "Screenshot could NOT be saved: %s", shot->path);
-	}
-
-	// Last thing: from here on the engine thread may reuse shot->path.
-	PlatformAtomicExchange(&shot->b_in_flight, 0);
-}
-
 global_f debug_draw_list_t*
 EngineDebugDraw(engine_t *engine)
 {
@@ -328,16 +214,17 @@ EngineUIDraw(engine_t *engine)
 global_f b32
 EngineLoadLevel(engine_t *engine, char *path)
 {
+	level_t *screen_level = SUBSYSTEM(&engine->shared_data, Level);
 	TRACE(EngineLoadLevel);
-	return LiveLevelLoad(&engine->level, path, &engine->shared_data.memory->transient, &engine->shared_data.string_table,
-						 &engine->managers.actor_manager, g_engine_camera, &engine->lighting);
+	return LiveLevelLoad(&screen_level->live, path, &g_memory.transient, SUBSYSTEM(&engine->shared_data, StringTable),
+						 SUBSYSTEM(&engine->shared_data, ActorManager), g_engine_camera, &screen_level->lighting);
 }
 
 /** A change to this level starts (or replaces the one under way). */
 internal_f void
 EngineStartLevelChange(engine_t *engine, level_desc_t *level, live_level_t live)
 {
-	level_change_t *change = &engine->level_change;
+	level_change_t *change = &SUBSYSTEM(&engine->shared_data, Level)->change;
 	bytes_copy(change->level, level, sizeof(level_desc_t));
 	change->live = live;
 	change->b_active = true;
@@ -347,10 +234,10 @@ global_f b32
 EngineRequestLevel(engine_t *engine, char *path, char **reason)
 {
 	// Read aside: a change under way keeps its level if this one is broken.
-	SCRATCH_ARENA(&engine->shared_data.memory->transient);
+	SCRATCH_ARENA(&g_memory.transient);
 	level_desc_t *level = push_struct(temp_arena, level_desc_t);
-	char *error = engine->level_change.error;
-	if(!LevelFileLoad(temp_arena, path, &engine->shared_data.string_table, level, error))
+	char *error = SUBSYSTEM(&engine->shared_data, Level)->change.error;
+	if(!LevelFileLoad(temp_arena, path, SUBSYSTEM(&engine->shared_data, StringTable), level, error))
 	{
 		LOG(LogLevel, Error, "Could not load %s: %s. The level does not change", path, error);
 		if(reason)
@@ -362,7 +249,7 @@ EngineRequestLevel(engine_t *engine, char *path, char **reason)
 
 	// The path lives as long as the level: in the string table, whoever asked.
 	live_level_t live = {};
-	live.path = StringTableRequestString(&engine->shared_data.string_table, path)->to_cstr();
+	live.path = StringTableRequestString(SUBSYSTEM(&engine->shared_data, StringTable), path)->to_cstr();
 	EngineStartLevelChange(engine, level, live);
 	return true;
 }
@@ -370,7 +257,7 @@ EngineRequestLevel(engine_t *engine, char *path, char **reason)
 global_f void
 EngineNewLevel(engine_t *engine)
 {
-	SCRATCH_ARENA(&engine->shared_data.memory->transient);
+	SCRATCH_ARENA(&g_memory.transient);
 	level_desc_t *level = push_struct(temp_arena, level_desc_t);
 	level->actor_count = 0;
 	level->warning_count = 0;
@@ -389,17 +276,17 @@ EngineRestoreLevel(engine_t *engine, level_desc_t *level, live_level_t *live)
 internal_f void
 EngineUpdateLevelChange(engine_t *engine)
 {
+	level_t *screen_level = SUBSYSTEM(&engine->shared_data, Level);
 	TRACE(EngineUpdateLevelChange);
-	level_change_t *change = &engine->level_change;
-	actor_manager_t *actors = &engine->managers.actor_manager;
+	level_change_t *change = &screen_level->change;
+	actor_manager_t *actors = SUBSYSTEM(&engine->shared_data, ActorManager);
 
 	if(change->b_unload)
 	{
 		change->b_unload = false;
-		u32 unloaded = AssetManagerUnloadUnused(g_asset_manager, g_assets, actors);
-		LOG(LogLevel, Log, "Meshes and textures unloaded: %u", unloaded);
-		AddonShapesUnloadUnused(&engine->addon_shapes, actors);
-		AnimationsUnloadUnused(&engine->animations, actors);
+		// The new level is loaded: the asset manager lets go of what nobody holds now (what both levels use stays).
+		u32 unloaded = AssetManagerUnloadUnused(&engine->shared_data);
+		LOG(LogLevel, Log, "Assets unloaded: %u", unloaded);
 	}
 	if(!change->b_active)
 	{
@@ -411,11 +298,11 @@ EngineUpdateLevelChange(engine_t *engine)
 		EditorLevelChanging(engine); // it lets go of the actors it points to
 		while(ActorManagerLiveCount(actors) > 0)
 		{
-			ActorManagerDestroyActor(actors, ActorManagerLiveActor(actors, ActorManagerLiveCount(actors) - 1));
+			ActorManagerDestroyActor(actors, ActorHandleOf(ActorManagerLiveActor(actors, ActorManagerLiveCount(actors) - 1)));
 		}
-		engine->level = {};
-		engine->selected_entity_id = ENTITY_ID_NONE;
-		engine->isolated_entity_id = ENTITY_ID_NONE;
+		screen_level->live = {};
+		engine->view.selected_entity_id = ENTITY_ID_NONE;
+		engine->view.isolated_entity_id = ENTITY_ID_NONE;
 		change->b_emptied = true;
 		return;
 	}
@@ -424,22 +311,23 @@ EngineUpdateLevelChange(engine_t *engine)
 	{
 		return;
 	}
-	b32 b_made = LiveLevelMake(&engine->level, change->live.path, change->level, actors, g_engine_camera,
-	                           &engine->lighting);
+	b32 b_made = LiveLevelMake(&screen_level->live, change->live.path, change->level, actors, g_engine_camera,
+	                           &screen_level->lighting);
 	if(b_made && (change->live.state != LiveLevel_None))
 	{
-		engine->level.state = change->live.state;
+		screen_level->live.state = change->live.state;
 	}
 	change->b_active = false;
 	change->b_emptied = false;
 	change->b_unload = true;
-	LOG(LogLevel, Log, "Level: %s, %u actors", engine->level.path ? engine->level.path : "new", ActorManagerLiveCount(actors));
-	GameLoaderLevelLoaded(&engine->game);
+	LOG(LogLevel, Log, "Level: %s, %u actors", screen_level->live.path ? screen_level->live.path : "new", ActorManagerLiveCount(actors));
+	GameModuleLevelLoaded(SUBSYSTEM(&engine->shared_data, GameModule));
 }
 
 global_f b32
 EngineSaveLevelAs(engine_t *engine, char *name, char **reason)
 {
+	level_t *screen_level = SUBSYSTEM(&engine->shared_data, Level);
 	char *unused_reason;
 	reason = reason ? reason : &unused_reason;
 	*reason = 0;
@@ -476,10 +364,10 @@ EngineSaveLevelAs(engine_t *engine, char *name, char **reason)
 	}
 
 	live_level_t live;
-	live.path = StringTableRequestString(&engine->shared_data.string_table, path)->to_cstr();
+	live.path = StringTableRequestString(SUBSYSTEM(&engine->shared_data, StringTable), path)->to_cstr();
 	live.state = LiveLevel_Loaded;
-	if(!LiveLevelSave(&live, &engine->shared_data.memory->transient, &engine->managers.actor_manager, g_engine_camera,
-	                  &engine->lighting, reason))
+	if(!LiveLevelSave(&live, &g_memory.transient, SUBSYSTEM(&engine->shared_data, ActorManager), g_engine_camera,
+	                  &screen_level->lighting, reason))
 	{
 		return false;
 	}
@@ -487,9 +375,9 @@ EngineSaveLevelAs(engine_t *engine, char *name, char **reason)
 	{
 		return false;
 	}
-	engine->level = live;
-	engine->b_unsaved_changes = false;
-	engine->b_quit_armed = false;
+	screen_level->live = live;
+	engine->quit.b_unsaved_changes = false;
+	engine->quit.b_armed = false;
 	EngineScanAssets(engine);
 	return true;
 }
@@ -498,8 +386,8 @@ global_f b32
 EngineScanAssets(engine_t *engine)
 {
 	TRACE(EngineScanAssets);
-	return AssetRegistryScan(&engine->assets, ASSETS_ROOT, &engine->shared_data.string_table,
-	                         &engine->shared_data.memory->transient);
+	return AssetRegistryScan(SUBSYSTEM(&engine->shared_data, AssetRegistry), ASSETS_ROOT, SUBSYSTEM(&engine->shared_data, StringTable),
+	                         &g_memory.transient);
 }
 
 global_f u32
@@ -507,25 +395,25 @@ EngineReloadAnimations(engine_t *engine, u32 *failed)
 {
 	TRACE(EngineReloadAnimations);
 	*failed = 0;
-	if(!AnimationsChanged(&engine->animations))
+	if(!AnimationsManagerChanged(SUBSYSTEM(&engine->shared_data, AnimationsManager)))
 	{
 		return 0;
 	}
 	EngineScanAssets(engine);
-	return AnimationsReload(&engine->animations, &engine->assets, &engine->managers.actor_manager, failed);
+	return AnimationsManagerReload(SUBSYSTEM(&engine->shared_data, AnimationsManager), SUBSYSTEM(&engine->shared_data, AssetRegistry), SUBSYSTEM(&engine->shared_data, ActorManager), failed);
 }
 
 global_f u32
 EngineImportAssets(engine_t *engine)
 {
-	return AssetRegistryImport(&engine->assets, ASSETS_ROOT, &engine->shared_data.string_table,
-	                           &engine->shared_data.memory->transient);
+	return AssetRegistryImport(SUBSYSTEM(&engine->shared_data, AssetRegistry), ASSETS_ROOT, SUBSYSTEM(&engine->shared_data, StringTable),
+	                           &g_memory.transient);
 }
 
 global_f b32
 EngineSaveAddonShapes(engine_t *engine, char **reason)
 {
-	if(AddonShapesSave(&engine->addon_shapes))
+	if(AddonShapesSave(SUBSYSTEM(&engine->shared_data, AddonShapes)))
 	{
 		return true;
 	}
@@ -539,7 +427,7 @@ EngineSaveAddonShapes(engine_t *engine, char **reason)
 global_f string_t*
 EngineNewAddonShape(engine_t *engine, char *name, addon_shape_t *copy_from, char **reason)
 {
-	string_t *file = AddonShapesNew(&engine->addon_shapes, (char*)ASSETS_ADDONS_FOLDER, name, copy_from, reason);
+	string_t *file = AddonShapesNew(SUBSYSTEM(&engine->shared_data, AddonShapes), (char*)ASSETS_ADDONS_FOLDER, name, copy_from, reason);
 	if(file)
 	{
 		EngineScanAssets(engine);
@@ -559,8 +447,8 @@ EngineSaveActorAsset(engine_t *engine, actor_t *actor, char **reason)
 		}
 		return 0; // it says why
 	}
-	string_t *path = ActorAssetSaveNew(&engine->shared_data.memory->transient, (char*)ASSETS_ACTORS_FOLDER,
-	                                   &engine->shared_data.string_table, &desc, reason);
+	string_t *path = ActorAssetSaveNew(&g_memory.transient, (char*)ASSETS_ACTORS_FOLDER,
+	                                   SUBSYSTEM(&engine->shared_data, StringTable), &desc, reason);
 	if(path)
 	{
 		EngineSaveAddonShapes(engine, 0); // the type names its shapes: they have to be as they are seen
@@ -574,7 +462,7 @@ EngineUpdateActorAsset(engine_t *engine, string_t *path, actor_t *actor)
 {
 	level_actor_desc_t desc;
 	if(!LevelActorCapture(actor, &desc) ||
-	   !ActorAssetSave(&engine->shared_data.memory->transient, path->to_cstr(), &desc))
+	   !ActorAssetSave(&g_memory.transient, path->to_cstr(), &desc))
 	{
 		LOG(LogAssetFile, Error, "Could NOT save %s", path->to_cstr());
 		return false;
@@ -586,14 +474,15 @@ EngineUpdateActorAsset(engine_t *engine, string_t *path, actor_t *actor)
 global_f b32
 EngineSaveLevel(engine_t *engine, char **reason)
 {
-	if(!LiveLevelSave(&engine->level, &engine->shared_data.memory->transient, &engine->managers.actor_manager,
-					  g_engine_camera, &engine->lighting, reason) ||
+	level_t *screen_level = SUBSYSTEM(&engine->shared_data, Level);
+	if(!LiveLevelSave(&screen_level->live, &g_memory.transient, SUBSYSTEM(&engine->shared_data, ActorManager),
+					  g_engine_camera, &screen_level->lighting, reason) ||
 	   !EngineSaveAddonShapes(engine, reason))
 	{
 		return false;
 	}
-	engine->b_unsaved_changes = false;
-	engine->b_quit_armed = false;
+	engine->quit.b_unsaved_changes = false;
+	engine->quit.b_armed = false;
 	return true;
 }
 
@@ -612,96 +501,6 @@ EngineRequestPick(engine_t *engine, s32 x, s32 y)
 	pick->b_enabled = true;
 	pick->x = x;
 	pick->y = y;
-}
-
-global_f b32
-EngineRequestScreenshot(engine_t *engine, char *path)
-{
-	engine_screenshot_t *shot = &engine->screenshot;
-
-	u32 path_size = cstr_size(path);
-	if(path_size == 0 || path_size >= SCREENSHOT_PATH_MAX)
-	{
-		LOG(LogEngine, Warning, "EngineRequestScreenshot: invalid path");
-		return false;
-	}
-
-	// Only one screenshot at a time: the render thread reads shot->path until it is done.
-	if(PlatformAtomicCompareExchange(&shot->b_in_flight, 1, 0) != 0)
-	{
-		LOG(LogEngine, Warning, "EngineRequestScreenshot: previous screenshot still being written, ignored");
-		return false;
-	}
-
-	bytes_copy(shot->path, (void*)path, path_size);
-	shot->path[path_size] = 0;
-
-	RendererRequestScreenshot(EngineScreenshotCallback, shot);
-	return true;
-}
-
-global_f b32
-EngineRequestScreenshotNextName(engine_t *engine)
-{
-	PlatformCreateDirectory(SCREENSHOT_FOLDER);
-
-	// SCREENSHOT_FOLDER "/shot_NNN.png", the first number that is not taken.
-	char path[SCREENSHOT_PATH_MAX];
-	char *prefix = SCREENSHOT_FOLDER "/shot_";
-	u32 prefix_size = cstr_size(prefix);
-	bytes_copy(path, (void*)prefix, prefix_size);
-
-	for(u32 number = 0;
-		number < 1000;
-		++number)
-	{
-		char *at = path + prefix_size;
-		*at++ = (char)('0' + (number / 100) % 10);
-		*at++ = (char)('0' + (number / 10) % 10);
-		*at++ = (char)('0' + number % 10);
-		bytes_copy(at, (void*)".png", 5); // with the terminating 0
-
-		if(!PlatformFileExists(path))
-		{
-			return EngineRequestScreenshot(engine, path);
-		}
-	}
-
-	LOG(LogEngine, Warning, "EngineRequestScreenshotNextName: 1000 screenshots already in %s", SCREENSHOT_FOLDER);
-	return false;
-}
-
-#define ENGINE_AUTO_SCREENSHOT_FRAME 60 // without --frames: enough for the meshes to be imported and on screen
-
-/** Command line mode: asks for the screenshot at the chosen frame, and quits once it is written. */
-internal_f void
-EngineUpdateAutoScreenshot(engine_t *engine)
-{
-	char *path = CommandLineGet("screenshot");
-	if(!path)
-	{
-		return;
-	}
-
-	engine_screenshot_t *shot = &engine->screenshot;
-	if(!shot->b_auto_requested)
-	{
-		u32 frame = ENGINE_AUTO_SCREENSHOT_FRAME;
-		CommandLineGetU32("frames", &frame);
-
-		// Meshes are imported in the background: an image taken before they are all in would miss some, and the
-		// same scene would not always give the same image.
-		b32 b_meshes_loaded = !engine->level_change.b_active &&
-			(PlatformAtomicLoad(&engine->shared_data.mesh_import_data.pending_importing_meshes) == 0);
-		if((engine_frame >= frame) && b_meshes_loaded)
-		{
-			shot->b_auto_requested = EngineRequestScreenshot(engine, path);
-		}
-	}
-	else if(PlatformAtomicLoad(&shot->b_in_flight) == 0)
-	{
-		engine->is_running = false;
-	}
 }
 
 /** Command line mode without screenshot: quits at --frames. (With a screenshot it quits once the image is written.) */
@@ -725,9 +524,9 @@ EngineDumpLevel(engine_t *engine)
 		return;
 	}
 
-	SCRATCH_ARENA(&engine->shared_data.memory->transient);
+	SCRATCH_ARENA(&g_memory.transient);
 	level_desc_t *level = push_struct(temp_arena, level_desc_t);
-	b32 b_ok = LevelCapture(&engine->managers.actor_manager, g_engine_camera, &engine->lighting, level) &&
+	b32 b_ok = LevelCapture(SUBSYSTEM(&engine->shared_data, ActorManager), g_engine_camera, &SUBSYSTEM(&engine->shared_data, Level)->lighting, level) &&
 		LevelFileSave(temp_arena, path, level);
 	if(!b_ok)
 	{
@@ -762,8 +561,8 @@ global_f void
 CreateRenderThread(engine_shared_data_t *shared_data, mythread_t *render_thread, engine_t *engine)
 {	
 	// TODO Review the thread memory
-	string_t render_thread_name = STRING_V(&shared_data->memory->threads, "render_thread");	
-	start_thread(render_thread, &engine->shared_data.memory->threads, render_thread_name, RenderThreadLoop, 0);
+	string_t render_thread_name = STRING_V(&g_memory.threads, "render_thread");	
+	start_thread(render_thread, &g_memory.threads, render_thread_name, RenderThreadLoop, 0);
 }
 
 #if !defined(BUILD_RELEASE)
@@ -917,11 +716,11 @@ EngineCloseFrame(engine_t *engine)
 	// copy of the camera, so a camera moved during the next update never shows up half way in this frame.
 	frame_data_t *write = &engine->frame_pipeline->buffers[engine->frame_pipeline->game_index];
 	write->camera = *g_engine_camera;
-	write->lighting = engine->lighting;
-	write->b_debug_grid = engine->b_debug_grid;
-	write->view = engine->view;
-	write->selected_entity_id = engine->selected_entity_id;
-	write->isolated_entity_id = engine->isolated_entity_id;
+	write->lighting = SUBSYSTEM(&engine->shared_data, Level)->lighting;
+	write->b_debug_grid = engine->view.b_debug_grid;
+	write->view = engine->view.render_view;
+	write->selected_entity_id = engine->view.selected_entity_id;
+	write->isolated_entity_id = engine->view.isolated_entity_id;
 
 	RenderMailBoxReturnReserver(g_engine_reserver);
 	SyncWithRenderThread(engine->frame_pipeline);
@@ -938,7 +737,7 @@ EngineBeginFrame(engine_t *engine)
 	MeshImporterTryFreeGeometryMemory(&engine->shared_data);
 
 	// Destroyed actor ids that waited long enough can be reused (the render thread is done with them).
-	ActorManagerBeginFrame(&engine->managers.actor_manager);
+	ActorManagerBeginFrame(SUBSYSTEM(&engine->shared_data, ActorManager));
 	
 	RenderMailBoxAsignReserver(g_engine_reserver);
 	EngineUpdateLevelChange(engine);
@@ -947,7 +746,7 @@ EngineBeginFrame(engine_t *engine)
 	{
 		EngineStopTrace(engine);
 	}
-	if(GameLoaderHotReload(&engine->game))
+	if(GameModuleHotReload(SUBSYSTEM(&engine->shared_data, GameModule)))
 	{
 		// The new code has other TRACEs in the same numbers.
 		EngineStopTrace(engine);
@@ -958,92 +757,35 @@ EngineBeginFrame(engine_t *engine)
 	EngineOpenFrame(engine);
 }
 
-/** Keys that belong to the engine, the same in the game and the editor. */
-internal_f void
-EngineHotkeys(engine_t *engine)
-{
-	// While something is being typed into, Esc cancels the typing and G is a letter: not the engine's. The flag is
-	// from the last frame, which is enough: typing starts with a click, a frame before the first key. F2 and F12 are
-	// not text and keep working.
-	b32 b_keyboard_free = !engine->b_keyboard_captured;
-
-	// Esc quits. With unsaved changes, the first Esc only warns: a second one quits without saving.
-	if(b_keyboard_free && IsKeyJustPressed(InputKey_Escape))
-	{
-		if(engine->b_unsaved_changes && !engine->b_quit_armed)
-		{
-			engine->b_quit_armed = true;
-			LOG(LogEngine, Warning, "Unsaved changes: Esc again quits WITHOUT saving (Ctrl+S saves)");
-		}
-		else
-		{
-			engine->is_running = false;
-		}
-	}
-	if(!engine->b_unsaved_changes)
-	{
-		engine->b_quit_armed = false;
-	}
-
-	if(IsKeyJustPressed(InputKey_F12))
-	{
-		EngineRequestScreenshotNextName(engine);
-	}
-
-	// F9: records telemetry, and again stops and saves it. Not text: also while typing.
-	if(IsKeyJustPressed(InputKey_F9))
-	{
-		if(g_trace.recording)
-		{
-			EngineStopTrace(engine);
-		}
-		else
-		{
-			EngineStartTrace(engine, 0);
-		}
-	}
-
-	// F2: next render view (normal -> ids -> normal).
-	if(IsKeyJustPressed(InputKey_F2))
-	{
-		engine->view = (engine->view + 1) % RenderView_Num;
-	}
-	
-	// G: debug grid overlay on / off.
-	if(b_keyboard_free && IsKeyJustPressed(InputKey_G))
-	{
-		engine->b_debug_grid = !engine->b_debug_grid;
-	}
-}
-
 global_f void
 EngineGameUpdate(engine_t *engine, f32 dt)
 {
 	TRACE(EngineGameUpdate);
 	{
 		TRACE(GameUpdate);
-		GameLoaderUpdate(&engine->game, &g_input, dt);
+		GameModuleUpdate(SUBSYSTEM(&engine->shared_data, GameModule), &g_input, dt);
 	}
-	AnimationsUpdate(&engine->animations, &engine->managers.actor_manager, dt); // after: what the game asks for is seen now
+	AnimationsManagerUpdate(SUBSYSTEM(&engine->shared_data, AnimationsManager), SUBSYSTEM(&engine->shared_data, ActorManager), dt); // after: what the game asks for is seen now
 	CameraControlUpdate(g_engine_camera, &g_input, dt);
 }
 
 global_f void
 EngineGameStop(engine_t *engine)
 {
-	GameLoaderStop(&engine->game);
+	GameModuleStop(SUBSYSTEM(&engine->shared_data, GameModule));
 }
 
 /** Who updates this frame: the editor in the editor build, the game otherwise. */
 internal_f void
 EngineUpdateFrame(engine_t *engine, f32 dt_seconds)
 {
+	level_t *screen_level = SUBSYSTEM(&engine->shared_data, Level);
 	TRACE(EngineUpdateFrame);
 	if(EditorRunFrame(engine, dt_seconds))
 	{
 		return;
 	}
-	if(engine->level_change.b_emptied)
+	if(screen_level->change.b_emptied)
 	{
 		return; // between two levels: there is no world to update
 	}
@@ -1052,54 +794,12 @@ EngineUpdateFrame(engine_t *engine, f32 dt_seconds)
 		// New code: the game starts again, with the level as it is in its file (if it can not be read, logged, with the
 		// level as it is). If another level is already on its way, that one.
 		engine->b_game_reloaded = false;
-		if(!engine->level_change.b_active && engine->level.path && EngineRequestLevel(engine, engine->level.path))
+		if(!screen_level->change.b_active && screen_level->live.path && EngineRequestLevel(engine, screen_level->live.path))
 		{
 			return;
 		}
 	}
 	EngineGameUpdate(engine, dt_seconds);
-}
-
-struct engine_memory_counter_t
-{
-	u32 sandbox; // enum_memory_sandbox
-	u32 name;    // TRACE_NAME
-	char *text;
-};
-
-// Not here: the game's, which is all given to the DLL from the start (what it uses of it is counted apart), and the trace's,
-// whose buffers are always whole.
-static const engine_memory_counter_t k_engine_memory_counters[] =
-{
-	{ enum_memory_sandbox_renderer,     TRACE_NAME("Memory renderer KB")     },
-	{ enum_memory_sandbox_string_table, TRACE_NAME("Memory string table KB") },
-	{ enum_memory_sandbox_geometry,     TRACE_NAME("Memory geometry KB")     },
-	{ enum_memory_sandbox_actors,       TRACE_NAME("Memory actors KB")       },
-	{ enum_memory_sandbox_ai,           TRACE_NAME("Memory ai KB")           },
-	{ enum_memory_sandbox_editor,       TRACE_NAME("Memory editor KB")       },
-	{ enum_memory_sandbox_ui,           TRACE_NAME("Memory ui KB")           },
-	{ enum_memory_sandbox_addons,       TRACE_NAME("Memory addons KB")       },
-	{ enum_memory_sandbox_animation,    TRACE_NAME("Memory animation KB")    },
-};
-static_assert((ArrayCount(k_engine_memory_counters)) == enum_memory_sandbox_num - 2, "Every sandbox but the game's and the trace's is counted");
-
-/** What there is in this frame, for the telemetry (the renderer adds what it draws). */
-internal_f void
-EngineTraceCounters(engine_t *engine)
-{
-	if(!g_trace.recording)
-	{
-		return;
-	}
-	TRACE_COUNTER(Actors, ActorManagerLiveCount(&engine->managers.actor_manager));
-	TRACE_COUNTER(Memory game KB, (engine->game.memory.permanent.used + engine->game.memory.transient.used) / Kilobyte(1));
-	for(u32 idx = 0;
-		idx < (ArrayCount(k_engine_memory_counters));
-		++idx)
-	{
-		engine_memory_counter_t counter = k_engine_memory_counters[idx];
-		TraceCounter(counter.name, counter.text, EngineMemoryTaken((enum_memory_sandbox)counter.sandbox) / Kilobyte(1));
-	}
 }
 
 /** End of an engine frame: command line automation, this frame's state copied for the render thread, and the
@@ -1111,7 +811,7 @@ EngineEndFrame(engine_t *engine)
 	EngineUpdateAutoScreenshot(engine);
 	EngineUpdateAutoQuit(engine);
 	EngineTraceCounters(engine);
-	AddonShapesUpload(&engine->addon_shapes);
+	AddonShapesUpload(SUBSYSTEM(&engine->shared_data, AddonShapes));
 
 	EngineCloseFrame(engine);
 }
