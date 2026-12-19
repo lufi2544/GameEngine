@@ -23,11 +23,37 @@
 #define ANIMATION_TOOL_MARGIN       8.0f
 #define ANIMATION_TOOL_TOP          72.0f  // under the panel of the file
 #define ANIMATION_TOOL_RIGHT_WIDTH  330.0f // the state's values and the preview
-#define ANIMATION_TOOL_PREVIEW      280.0f // height of the preview panel
+#define ANIMATION_TOOL_PREVIEW      380.0f // height of the preview panel
+#define ANIMATION_TOOL_CHECKER      8.0f   // side of the squares behind the preview
+#define ANIMATION_TOOL_ONION_ALPHA  90     // of 255: how much of the drawing before shows under the one shown
+#define ANIMATION_TOOL_FOLLOW_LAPS  2      // following the arrows, the times a state that repeats is seen before going back
+#define ANIMATION_TOOL_HOLD_SECONDS 0.5f   // the last drawing of one that stays in it, before the preview starts again
 #define ANIMATION_TOOL_GRAPH_SHARE  0.42f  // of the height, the nodes
 #define ANIMATION_TOOL_NODE_WIDTH   132.0f
 #define ANIMATION_TOOL_NODE_HEIGHT  112.0f
 #define ANIMATION_TOOL_HANDLE       14.0f  // the square the arrow is pulled from
+
+/* How big the preview draws: as big as it fits, or whole times the drawing's pixels (bigger than the panel, it is cut). */
+enum enum_animation_tool_preview_scale
+{
+	AnimationToolPreviewScale_Fit,
+	AnimationToolPreviewScale_1,
+	AnimationToolPreviewScale_2,
+	AnimationToolPreviewScale_4,
+	AnimationToolPreviewScale_8,
+
+	AnimationToolPreviewScale_Num
+};
+
+/* What is behind the preview: squares show what is transparent, a pixel left alone, a half transparent edge. */
+enum enum_animation_tool_preview_background
+{
+	AnimationToolPreviewBackground_Dark,
+	AnimationToolPreviewBackground_Checker,
+	AnimationToolPreviewBackground_Light,
+
+	AnimationToolPreviewBackground_Num
+};
 
 /* A picture the states use, measured once. */
 struct animation_tool_sheet_t
@@ -70,6 +96,7 @@ struct animation_tool_t
 	f32 sheet_zoom;
 	b32 b_assigning;
 	u32 assign_from;        // the cell the drag began in
+	char sheet_hover[96];   // what the cell under the mouse is ("cell 14 - walk (3 of 6)"), empty = none
 
 	// The nodes.
 	f32 graph_x;
@@ -85,8 +112,15 @@ struct animation_tool_t
 	f32 pan_mouse_y;
 
 	f32 preview_at;         // in drawings
-	u32 preview_state;      // the one it is of
+	u32 preview_state;      // the one it shows: the one picked, or one the arrows took it to
+	u32 preview_picked;     // the one picked when it started: another one picked starts it again there
+	u32 preview_laps;       // times the state it shows has gone round, when the arrows took it there
 	b32 b_paused;
+	// How it is looked at, not part of the animation: forgotten when the tool closes.
+	u32 preview_scale;      // enum_animation_tool_preview_scale
+	u32 preview_background; // enum_animation_tool_preview_background
+	b32 b_onion_skin;       // the drawing before, faint, under the one shown
+	b32 b_follow_arrows;    // at its end, the preview goes on to the next state, like the game
 
 	char new_name[ANIMATION_TOOL_NAME_MAX];
 	editor_notice_t notice;
@@ -125,6 +159,11 @@ AnimationToolRedo(animation_tool_t *tool);
 /** A state with the sheet and cells of the one picked, and is picked. 0, with a notice, if there is no room. */
 global_f animation_state_t*
 AnimationToolAddState(animation_tool_t *tool);
+
+/** A copy of the state (sheet, drawings, speed, what happens at its end) with a free id, called "<name>_copy", and is picked. 0,
+ * with a notice, if there is no room. */
+global_f animation_state_t*
+AnimationToolDuplicateState(animation_tool_t *tool, u32 id);
 
 /** Takes the state away, and the arrows to it. */
 global_f void

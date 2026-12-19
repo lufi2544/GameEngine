@@ -8,6 +8,40 @@ global animation_tool_t *g_animation_tool_drawn;
 #define ANIMATION_TOOL_WHITE UI_COLOR(255, 255, 255, 255)
 #define ANIMATION_TOOL_RED   UI_COLOR(255, 95, 95, 255)
 
+struct animation_tool_preview_scale_desc_t
+{
+	u32 scale;   // enum_animation_tool_preview_scale
+	char *name;
+	f32 times;   // pixels of the screen per pixel of the drawing, 0 = as big as it fits
+};
+
+static const animation_tool_preview_scale_desc_t k_animation_tool_preview_scales[] =
+{
+	{ AnimationToolPreviewScale_Fit, "Fit", 0.0f },
+	{ AnimationToolPreviewScale_1,   "1x",  1.0f },
+	{ AnimationToolPreviewScale_2,   "2x",  2.0f },
+	{ AnimationToolPreviewScale_4,   "4x",  4.0f },
+	{ AnimationToolPreviewScale_8,   "8x",  8.0f },
+};
+static_assert((ArrayCount(k_animation_tool_preview_scales)) == AnimationToolPreviewScale_Num, "A row per scale, in enum order");
+
+struct animation_tool_preview_background_desc_t
+{
+	u32 background;   // enum_animation_tool_preview_background
+	char *name;
+	ui_color_t color;
+	ui_color_t second; // the other squares; the same as color = plain
+};
+
+static const animation_tool_preview_background_desc_t k_animation_tool_preview_backgrounds[] =
+{
+	{ AnimationToolPreviewBackground_Dark,    "Dark",    UI_COLOR(52, 52, 60, 255),    UI_COLOR(52, 52, 60, 255) },
+	{ AnimationToolPreviewBackground_Checker, "Squares", UI_COLOR(150, 150, 150, 255), UI_COLOR(105, 105, 105, 255) },
+	{ AnimationToolPreviewBackground_Light,   "Light",   UI_COLOR(225, 225, 230, 255), UI_COLOR(225, 225, 230, 255) },
+};
+static_assert((ArrayCount(k_animation_tool_preview_backgrounds)) == AnimationToolPreviewBackground_Num,
+              "A row per background, in enum order");
+
 internal_f void
 AnimationToolNotify(animation_tool_t *tool, u32 verbosity, char *format, ...)
 {
@@ -105,6 +139,7 @@ AnimationToolInit(animation_tool_t *tool, arena_t *memory, asset_registry_t *reg
 	tool->asset_manager = asset_manager;
 	tool->strings = strings;
 	tool->scratch = scratch_arena;
+	tool->b_follow_arrows = true;
 }
 
 /** The nodes back in sight, from the top left one. */
@@ -410,6 +445,37 @@ AnimationToolAddState(animation_tool_t *tool)
 	return state;
 }
 
+global_f animation_state_t*
+AnimationToolDuplicateState(animation_tool_t *tool, u32 id)
+{
+	animation_t *animation = &tool->animation;
+	animation_state_t *like = AnimationFindState(animation, id);
+	if(!like)
+	{
+		return 0;
+	}
+	if(animation->state_count >= ANIMATION_MAX_STATES)
+	{
+		AnimationToolNotify(tool, LogVerbosity_Warning, "No room for more states (%u)", ANIMATION_MAX_STATES);
+		return 0;
+	}
+	u32 new_id = 1;
+	while(AnimationFindState(animation, new_id))
+	{
+		++new_id;
+	}
+	animation_state_t copy = *like;
+	char name[ANIMATION_TOOL_NAME_MAX];
+	text_format(name, sizeof(name), "%s_copy", AnimationStateName(like));
+	copy.id = new_id;
+	copy.name = StringTableRequestString(tool->strings, name);
+	copy.node = AnimationToolFreePlace(tool);
+	animation_state_t *state = &animation->states[animation->state_count++];
+	*state = copy;
+	tool->selected = new_id;
+	return state;
+}
+
 global_f void
 AnimationToolDeleteState(animation_tool_t *tool, u32 id)
 {
@@ -500,9 +566,30 @@ AnimationToolDrawFrame(ui_draw_list_t *draw, ui_rect_t rect, f32 thickness, ui_c
 	UIDrawRect(draw, ui_rect_t{ rect.x1 - thickness, rect.y0 + thickness, rect.x1, rect.y1 - thickness }, color);
 }
 
-/** A drawing of the state standing in the middle of rect, as big as it fits; whole times its size if it can be (pixel art). */
+/** Where a drawing of width x height goes in rect: in the middle, standing on its bottom. times: pixels of the screen per
+ * pixel of the drawing; 0 = as big as it fits, whole times if it can be (between two, some pixels would be bigger than others:
+ * pixel art). Bigger than rect, it goes out of it: whoever draws cuts it. */
+internal_f ui_rect_t
+AnimationToolDrawingRect(ui_rect_t rect, u32 width, u32 height, f32 times)
+{
+	if(times <= 0.0f)
+	{
+		f32 across = (rect.x1 - rect.x0) / (f32)width;
+		f32 down = (rect.y1 - rect.y0) / (f32)height;
+		times = (across < down) ? across : down;
+		times = (times >= 1.0f) ? F32Floor(times) : times;
+	}
+	f32 drawn_width = (f32)width * times;
+	f32 drawn_height = (f32)height * times;
+	f32 x = F32Floor((rect.x0 + rect.x1 - drawn_width) * 0.5f);
+	f32 y = F32Floor(rect.y1 - drawn_height);
+	return ui_rect_t{ x, y, x + drawn_width, y + drawn_height };
+}
+
+/** A drawing of the state in rect (AnimationToolDrawingRect), the image times color (its alpha: faint). */
 internal_f void
-AnimationToolDrawDrawing(animation_tool_t *tool, ui_draw_list_t *draw, animation_state_t *state, u32 frame, ui_rect_t rect)
+AnimationToolDrawDrawing(animation_tool_t *tool, ui_draw_list_t *draw, animation_state_t *state, u32 frame, ui_rect_t rect,
+                         f32 times, ui_color_t color)
 {
 	animation_tool_sheet_t *sheet = AnimationToolSheet(tool, state->texture);
 	animation_cell_t cell = AnimationCell(state, frame);
@@ -510,17 +597,57 @@ AnimationToolDrawDrawing(animation_tool_t *tool, ui_draw_list_t *draw, animation
 	{
 		return;
 	}
-	f32 across = (rect.x1 - rect.x0) / (f32)cell.width;
-	f32 down = (rect.y1 - rect.y0) / (f32)cell.height;
-	f32 scale = (across < down) ? across : down;
-	scale = (scale >= 1.0f) ? F32Floor(scale) : scale;
-	f32 width = (f32)cell.width * scale;
-	f32 height = (f32)cell.height * scale;
-	f32 x = F32Floor((rect.x0 + rect.x1 - width) * 0.5f);
-	f32 y = F32Floor(rect.y1 - height);
 	ui_rect_t uv = { (f32)cell.x / (f32)sheet->width, (f32)cell.y / (f32)sheet->height,
 	                 (f32)(cell.x + cell.width) / (f32)sheet->width, (f32)(cell.y + cell.height) / (f32)sheet->height };
-	UIDrawImage(draw, ui_rect_t{ x, y, x + width, y + height }, uv, ANIMATION_TOOL_WHITE, sheet->handle);
+	UIDrawImage(draw, AnimationToolDrawingRect(rect, cell.width, cell.height, times), uv, color, sheet->handle);
+}
+
+/** The drawing before this one, for the onion skin. The first one has one only if the state repeats (its last); with a single
+ * drawing there is none. */
+internal_f b32
+AnimationToolOnionFrame(animation_state_t *state, u32 frame, u32 *out_frame)
+{
+	if(state->frame_count < 2)
+	{
+		return false;
+	}
+	if(frame > 0)
+	{
+		*out_frame = frame - 1;
+		return true;
+	}
+	if(state->b_loop)
+	{
+		*out_frame = state->frame_count - 1;
+		return true;
+	}
+	return false;
+}
+
+/** rect filled with color, and every other square of side size with second, from its top left corner. */
+internal_f void
+AnimationToolDrawChecker(ui_draw_list_t *draw, ui_rect_t rect, f32 size, ui_color_t color, ui_color_t second)
+{
+	UIDrawRect(draw, rect, color);
+	if(second == color)
+	{
+		return;
+	}
+	u32 row = 0;
+	for(f32 y = rect.y0;
+		y < rect.y1;
+		y += size)
+	{
+		f32 y1 = (y + size < rect.y1) ? (y + size) : rect.y1;
+		for(f32 x = rect.x0 + ((row % 2) ? size : 0.0f);
+			x < rect.x1;
+			x += 2.0f * size)
+		{
+			f32 x1 = (x + size < rect.x1) ? (x + size) : rect.x1;
+			UIDrawRect(draw, ui_rect_t{ x, y, x1, y1 }, second);
+		}
+		++row;
+	}
 }
 
 /** Where a cell of the sheet is in the window. */
@@ -553,6 +680,14 @@ AnimationToolDrawRun(animation_tool_t *tool, ui_draw_list_t *draw, animation_sta
 		UIDrawRect(draw, rect, (color & 0x00FFFFFF) | (14u << 24));
 		AnimationToolDrawFrame(draw, rect, border, color);
 	}
+}
+
+/** The state the preview shows: where the arrows took it, or the one picked. 0 = none picked. */
+internal_f animation_state_t*
+AnimationToolPreviewShown(animation_tool_t *tool)
+{
+	animation_state_t *state = AnimationFindState(&tool->animation, tool->preview_state);
+	return state ? state : AnimationFindState(&tool->animation, tool->selected);
 }
 
 internal_f u32
@@ -632,7 +767,7 @@ AnimationToolDrawSheet(ui_draw_list_t *draw, ui_box_t *box)
 	}
 	AnimationToolDrawRun(tool, draw, state, columns, cells, UI_COLOR(255, 140, 0, 255), 2.0f);
 	u32 shown = state->first_cell + AnimationToolPreviewFrame(tool, state);
-	if(shown < cells)
+	if((AnimationToolPreviewShown(tool) == state) && (shown < cells)) // not while the arrows took it to another state
 	{
 		AnimationToolDrawFrame(draw, AnimationToolCellRect(tool, state, columns, shown), 2.0f, ANIMATION_TOOL_WHITE);
 	}
@@ -647,6 +782,16 @@ AnimationToolDrawSheet(ui_draw_list_t *draw, ui_box_t *box)
 			text_format(number, sizeof(number), "%u", cell);
 			AnimationToolDrawText(draw, tool->font, UIRound(rect.x0) + 5.0f, UIRound(rect.y0) + 3.0f, number, weak);
 		}
+	}
+	if(tool->sheet_hover[0])
+	{
+		// Bottom left, on a dark strip so it reads over any drawing.
+		f32 width = FontTextWidth(tool->font, tool->sheet_hover, cstr_size(tool->sheet_hover));
+		f32 height = FontLineHeight(tool->font);
+		f32 x = box->rect.x0 + 6.0f;
+		f32 y = box->rect.y1 - height - 12.0f;
+		UIDrawRect(draw, ui_rect_t{ x, y, x + width + 12.0f, y + height + 6.0f }, UI_COLOR(17, 17, 21, 220));
+		AnimationToolDrawText(draw, tool->font, x + 6.0f, y + 3.0f, tool->sheet_hover, ANIMATION_TOOL_WHITE);
 	}
 }
 
@@ -746,7 +891,7 @@ AnimationToolDrawThumbnail(ui_draw_list_t *draw, ui_box_t *box)
 	if(idx < tool->animation.state_count) // one was deleted after its node was built
 	{
 		UIDrawSetClip(draw, box->visible_rect);
-		AnimationToolDrawDrawing(tool, draw, &tool->animation.states[idx], 0, box->rect);
+		AnimationToolDrawDrawing(tool, draw, &tool->animation.states[idx], 0, box->rect, 0.0f, ANIMATION_TOOL_WHITE);
 	}
 }
 
@@ -755,11 +900,21 @@ AnimationToolDrawPreview(ui_draw_list_t *draw, ui_box_t *box)
 {
 	animation_tool_t *tool = g_animation_tool_drawn;
 	UIDrawSetClip(draw, box->visible_rect);
-	animation_state_t *state = AnimationFindState(&tool->animation, tool->selected);
+	animation_tool_preview_background_desc_t *background =
+		(animation_tool_preview_background_desc_t*)&k_animation_tool_preview_backgrounds[tool->preview_background];
+	AnimationToolDrawChecker(draw, box->rect, ANIMATION_TOOL_CHECKER, background->color, background->second);
+	animation_state_t *state = AnimationToolPreviewShown(tool);
 	if(state)
 	{
 		ui_rect_t rect = { box->rect.x0 + 8.0f, box->rect.y0 + 8.0f, box->rect.x1 - 8.0f, box->rect.y1 - 8.0f };
-		AnimationToolDrawDrawing(tool, draw, state, AnimationToolPreviewFrame(tool, state), rect);
+		f32 times = k_animation_tool_preview_scales[tool->preview_scale].times;
+		u32 frame = AnimationToolPreviewFrame(tool, state);
+		u32 before = 0;
+		if(tool->b_onion_skin && AnimationToolOnionFrame(state, frame, &before))
+		{
+			AnimationToolDrawDrawing(tool, draw, state, before, rect, times, UI_COLOR(255, 255, 255, ANIMATION_TOOL_ONION_ALPHA));
+		}
+		AnimationToolDrawDrawing(tool, draw, state, frame, rect, times, ANIMATION_TOOL_WHITE);
 	}
 }
 
@@ -939,9 +1094,53 @@ AnimationToolCellAt(animation_tool_t *tool, animation_state_t *state, u32 column
 	return row * columns + column;
 }
 
+internal_f b32
+AnimationToolStateHasCell(animation_state_t *state, u32 cell)
+{
+	return (cell >= state->first_cell) && (cell < state->first_cell + state->frame_count);
+}
+
+/** Another state whose drawings, on the same sheet cut the same way, include this cell; 0 if none, or if it is one of
+ * state's own (then it is the one that counts). If two have it, the first one. */
+internal_f animation_state_t*
+AnimationToolOtherStateAt(animation_tool_t *tool, animation_state_t *state, u32 cell)
+{
+	if(AnimationToolStateHasCell(state, cell))
+	{
+		return 0;
+	}
+	for(u32 idx = 0;
+		idx < tool->animation.state_count;
+		++idx)
+	{
+		animation_state_t *other = &tool->animation.states[idx];
+		if((other != state) && (other->texture == state->texture) && (other->cell_width == state->cell_width) &&
+		   (other->cell_height == state->cell_height) && AnimationToolStateHasCell(other, cell))
+		{
+			return other;
+		}
+	}
+	return 0;
+}
+
+/** "cell 14 - walk (3 of 6)", or "cell 14 - free": whose drawing it is (the state picked first). */
+internal_f void
+AnimationToolCellInfo(animation_tool_t *tool, animation_state_t *state, u32 cell, char *out, u32 capacity)
+{
+	animation_state_t *owner = AnimationToolStateHasCell(state, cell) ? state : AnimationToolOtherStateAt(tool, state, cell);
+	if(!owner)
+	{
+		text_format(out, capacity, "cell %u - free", cell);
+		return;
+	}
+	text_format(out, capacity, "cell %u - %s (%u of %u)", cell, AnimationStateName(owner), cell - owner->first_cell + 1,
+	            owner->frame_count);
+}
+
 internal_f void
 AnimationToolBuildSheet(animation_tool_t *tool, ui_state_t *ui, ui_input_t *input)
 {
+	tool->sheet_hover[0] = 0;
 	ui_signal_t signal = UISignalFromBox(ui, AnimationToolCanvas(ui, "###sheet", tool->sheet_rect, AnimationToolDrawSheet));
 	animation_state_t *state = AnimationFindState(&tool->animation, tool->selected);
 	animation_tool_sheet_t *sheet = state ? AnimationToolSheet(tool, state->texture) : 0;
@@ -975,10 +1174,24 @@ AnimationToolBuildSheet(animation_tool_t *tool, ui_state_t *ui, ui_input_t *inpu
 	}
 	b32 b_inside = false;
 	u32 cell = AnimationToolCellAt(tool, state, columns, rows, &b_inside);
+	if(signal.b_hovering && b_inside)
+	{
+		AnimationToolCellInfo(tool, state, cell, tool->sheet_hover, sizeof(tool->sheet_hover));
+	}
 	if(signal.b_pressed && b_inside)
 	{
-		tool->b_assigning = true;
-		tool->assign_from = cell;
+		animation_state_t *other = AnimationToolOtherStateAt(tool, state, cell);
+		if(other)
+		{
+			// A drawing of another state: that one is picked, nothing is given. A drag that starts on a free drawing, or
+			// on one of the state's own, still goes over the others'.
+			tool->selected = other->id;
+		}
+		else
+		{
+			tool->b_assigning = true;
+			tool->assign_from = cell;
+		}
 	}
 	if(tool->b_assigning)
 	{
@@ -1118,6 +1331,7 @@ AnimationToolBuildGraph(animation_tool_t *tool, ui_state_t *ui)
 	buttons->fixed_position[UIAxis_X] = 8.0f;
 	buttons->fixed_position[UIAxis_Y] = 8.0f;
 	b32 b_add = AnimationToolButton(ui, "New state", tool->file != 0);
+	b32 b_duplicate = AnimationToolButton(ui, "Duplicate (Ctrl+D)", tool->selected != 0);
 	b32 b_start = AnimationToolButton(ui, "Start here", (tool->selected != 0) && (tool->selected != tool->animation.initial));
 	b32 b_delete = AnimationToolButton(ui, "Delete (Backspace)", tool->selected != 0);
 	UIRowEnd(ui);
@@ -1128,6 +1342,10 @@ AnimationToolBuildGraph(animation_tool_t *tool, ui_state_t *ui)
 	if(b_add)
 	{
 		AnimationToolAddState(tool);
+	}
+	if(b_duplicate)
+	{
+		AnimationToolDuplicateState(tool, tool->selected);
 	}
 	if(b_start)
 	{
@@ -1183,6 +1401,40 @@ AnimationToolBuildNext(animation_tool_t *tool, ui_state_t *ui, animation_state_t
 		}
 	}
 	UIDropdownEnd(ui);
+}
+
+/** The cells as columns and rows of the sheet, as sheets are usually made: 6 columns of a 384 pixels one are cells of 64. What
+ * is kept is still the cell's size. Only with a sheet that could be measured. */
+internal_f void
+AnimationToolBuildSplit(animation_tool_t *tool, ui_state_t *ui, animation_state_t *state)
+{
+	animation_tool_sheet_t *sheet = AnimationToolSheet(tool, state->texture);
+	if(!sheet || (sheet->width == 0) || (sheet->height == 0) || (state->cell_width == 0) || (state->cell_height == 0))
+	{
+		return;
+	}
+	u32 columns = sheet->width / state->cell_width;
+	u32 rows = sheet->height / state->cell_height;
+	u32 typed_columns = columns;
+	u32 typed_rows = rows;
+	AnimationToolNumber(ui, "Columns###columns", &typed_columns, 1, sheet->width, 0.05f);
+	AnimationToolNumber(ui, "Rows###rows", &typed_rows, 1, sheet->height, 0.05f);
+	if(typed_columns != columns)
+	{
+		state->cell_width = sheet->width / typed_columns;
+	}
+	if(typed_rows != rows)
+	{
+		state->cell_height = sheet->height / typed_rows;
+	}
+	u32 left_x = sheet->width % state->cell_width;
+	u32 left_y = sheet->height % state->cell_height;
+	if(left_x || left_y)
+	{
+		char text[96];
+		text_format(text, sizeof(text), "Uneven: %u x %u px left over", left_x, left_y);
+		UILabel(ui, text).box->text_color = ANIMATION_TOOL_RED;
+	}
 }
 
 internal_f void
@@ -1241,6 +1493,7 @@ AnimationToolBuildState(animation_tool_t *tool, ui_state_t *ui, ui_rect_t rect)
 	}
 	AnimationToolNumber(ui, "Cell width###cell_width", &state->cell_width, 1, ANIMATION_MAX_CELL, 0.25f);
 	AnimationToolNumber(ui, "Cell height###cell_height", &state->cell_height, 1, ANIMATION_MAX_CELL, 0.25f);
+	AnimationToolBuildSplit(tool, ui, state);
 	AnimationToolNumber(ui, "First drawing###first", &state->first_cell, 0, 1000000, 0.1f);
 	AnimationToolNumber(ui, "How many###count", &state->frame_count, 1, 1000000, 0.1f);
 	UISeparator(ui);
@@ -1268,22 +1521,115 @@ AnimationToolPreviewStep(animation_tool_t *tool, animation_state_t *state, b32 b
 	tool->b_paused = true;
 }
 
+/** How it is looked at: scale, what is behind, the onion skin. */
+internal_f void
+AnimationToolBuildPreviewLook(animation_tool_t *tool, ui_state_t *ui)
+{
+	// One under the other: a list takes the whole width.
+	char *scale_name = k_animation_tool_preview_scales[tool->preview_scale].name;
+	if(UIDropdownBegin(ui, "Scale###preview_scale", scale_name, cstr_size(scale_name)))
+	{
+		for(u32 idx = 0;
+			idx < ArrayCount(k_animation_tool_preview_scales);
+			++idx)
+		{
+			animation_tool_preview_scale_desc_t *desc = (animation_tool_preview_scale_desc_t*)&k_animation_tool_preview_scales[idx];
+			if(UIDropdownItem(ui, desc->name, desc->scale == tool->preview_scale))
+			{
+				tool->preview_scale = desc->scale;
+			}
+		}
+		UIDropdownEnd(ui);
+	}
+	char *background_name = k_animation_tool_preview_backgrounds[tool->preview_background].name;
+	if(UIDropdownBegin(ui, "Behind###preview_background", background_name, cstr_size(background_name)))
+	{
+		for(u32 idx = 0;
+			idx < ArrayCount(k_animation_tool_preview_backgrounds);
+			++idx)
+		{
+			animation_tool_preview_background_desc_t *desc =
+				(animation_tool_preview_background_desc_t*)&k_animation_tool_preview_backgrounds[idx];
+			if(UIDropdownItem(ui, desc->name, desc->background == tool->preview_background))
+			{
+				tool->preview_background = desc->background;
+			}
+		}
+		UIDropdownEnd(ui);
+	}
+	UICheckbox(ui, "Onion skin###onion_skin", &tool->b_onion_skin);
+	UICheckbox(ui, "Follow arrows###follow_arrows", &tool->b_follow_arrows);
+}
+
+/** The preview back to the start of the state picked. */
+internal_f void
+AnimationToolPreviewRestart(animation_tool_t *tool)
+{
+	tool->preview_picked = tool->selected;
+	tool->preview_state = tool->selected;
+	tool->preview_at = 0.0f;
+	tool->preview_laps = 0;
+}
+
+/** dt seconds of the preview. Without the arrows, the state picked over and over (one that does not repeat, after a moment in
+ * its last drawing: to see where it ends). With them, like the game: at its end a state that does not repeat goes on to its
+ * next. Where it ends up, a state that repeats goes round ANIMATION_TOOL_FOLLOW_LAPS times, one that stays in its last drawing
+ * waits a moment, and it starts again at the one picked: "shoot, idle, idle, shoot...". Once per frame at most, so a circle of
+ * states that do not repeat never hangs it. */
+internal_f void
+AnimationToolPreviewAdvance(animation_tool_t *tool, f32 dt)
+{
+	if(tool->preview_picked != tool->selected)
+	{
+		AnimationToolPreviewRestart(tool);
+	}
+	animation_state_t *state = AnimationToolPreviewShown(tool);
+	if(!state || tool->b_paused)
+	{
+		return;
+	}
+	if(state->id != tool->preview_state)
+	{
+		AnimationToolPreviewRestart(tool); // the one it showed is gone
+	}
+	tool->preview_at += dt * state->fps;
+	f32 count = (f32)state->frame_count;
+	f32 hold = ANIMATION_TOOL_HOLD_SECONDS * state->fps; // in drawings
+	b32 b_picked = (state->id == tool->selected);
+	animation_state_t *next = state->b_loop ? 0 : AnimationFindState(&tool->animation, state->next);
+	if(tool->b_follow_arrows && next && (tool->preview_at >= count))
+	{
+		tool->preview_state = next->id;
+		tool->preview_at = 0.0f;
+		tool->preview_laps = 0;
+	}
+	else if(state->b_loop && b_picked)
+	{
+		tool->preview_at -= F32Floor(tool->preview_at / count) * count;
+	}
+	else if(state->b_loop)
+	{
+		while(tool->preview_at >= count)
+		{
+			tool->preview_at -= count;
+			++tool->preview_laps;
+		}
+		if(tool->preview_laps >= ANIMATION_TOOL_FOLLOW_LAPS)
+		{
+			AnimationToolPreviewRestart(tool);
+		}
+	}
+	else if(tool->preview_at >= count + hold)
+	{
+		AnimationToolPreviewRestart(tool);
+	}
+}
+
 internal_f void
 AnimationToolBuildPreview(animation_tool_t *tool, ui_state_t *ui, ui_rect_t rect, f32 dt)
 {
-	animation_state_t *state = AnimationFindState(&tool->animation, tool->selected);
-	if(tool->preview_state != tool->selected)
-	{
-		tool->preview_state = tool->selected;
-		tool->preview_at = 0.0f;
-	}
-	if(state && !tool->b_paused)
-	{
-		// One that does not repeat starts again here after a moment in its last drawing: to see where it ends.
-		f32 length = (f32)state->frame_count + (state->b_loop ? 0.0f : (0.5f * state->fps));
-		tool->preview_at += dt * state->fps;
-		tool->preview_at -= F32Floor(tool->preview_at / length) * length;
-	}
+	AnimationToolPreviewAdvance(tool, dt);
+	animation_state_t *state = AnimationToolPreviewShown(tool);
 
 	UIPanelBegin(ui, "Preview", rect);
 	UIRowBegin(ui, "");
@@ -1306,16 +1652,24 @@ AnimationToolBuildPreview(animation_tool_t *tool, ui_state_t *ui, ui_rect_t rect
 	}
 	if(state)
 	{
-		char text[48];
-		text_format(text, sizeof(text), "%u / %u", AnimationToolPreviewFrame(tool, state) + 1, state->frame_count);
-		ui_box_t *which = UIBuildBox(ui, UIBoxFlag_DrawText, "");
+		char text[96];
+		u32 length = 0;
+		animation_state_t *picked = AnimationFindState(&tool->animation, tool->selected);
+		if(picked && (picked != state))
+		{
+			// Where the arrows took it: "shoot -> idle".
+			length = text_format(text, sizeof(text), "%s -> %s  ", AnimationStateName(picked), AnimationStateName(state));
+		}
+		text_format(text + length, sizeof(text) - length, "%u / %u", AnimationToolPreviewFrame(tool, state) + 1,
+		            state->frame_count);
+		ui_box_t *which = UIBuildBox(ui, UIBoxFlag_DrawText, "###preview_frame");
 		UIBoxSetText(ui, which, text, cstr_size(text));
 	}
 	UIRowEnd(ui);
-	ui_box_t *picture = UIBuildBox(ui, UIBoxFlag_DrawBackground, "");
+	AnimationToolBuildPreviewLook(tool, ui);
+	ui_box_t *picture = UIBuildBox(ui, UIBoxFlag_Clip, "###preview_picture");
 	picture->pref_size[UIAxis_X] = UIParentPct(1.0f, 0.0f);
-	picture->pref_size[UIAxis_Y] = UIPixels(rect.y1 - rect.y0 - 62.0f, 1.0f);
-	picture->background_color = UI_COLOR(52, 52, 60, 255);
+	picture->pref_size[UIAxis_Y] = UIPixels(rect.y1 - rect.y0 - 165.0f, 1.0f);
 	picture->custom_draw = AnimationToolDrawPreview;
 	UIPanelEnd(ui);
 }
@@ -1367,6 +1721,10 @@ AnimationToolUpdateKeys(animation_tool_t *tool, ui_state_t *ui)
 		if(IsKeyJustPressed(InputKey_Y) || (IsKeyJustPressed(InputKey_Z) && b_shift))
 		{
 			AnimationToolRedo(tool);
+		}
+		if(IsKeyJustPressed(InputKey_D))
+		{
+			AnimationToolDuplicateState(tool, tool->selected);
 		}
 	}
 	else if(IsKeyJustPressed(InputKey_F))
