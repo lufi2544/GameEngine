@@ -97,7 +97,7 @@ internal_f b32
 EditorGizmoBeginDrag(editor_t *editor, editor_frame_t *frame, ray_t mouse_ray, s32 mouse_y)
 {
 	u32 axis = editor->select.hot_axis;
-	actor_t *actor = editor->selected;
+	actor_t *actor = EditorSelectedActor(editor);
 	vec3_t origin = actor->transform.position;
 	if(editor->select.gizmo_mode == GizmoMode_Rotate)
 	{
@@ -138,7 +138,7 @@ EditorGizmoBeginDrag(editor_t *editor, editor_frame_t *frame, ray_t mouse_ray, s
 internal_f void
 EditorUpdateDrag(editor_t *editor, editor_frame_t *frame, ray_t mouse_ray, s32 mouse_y)
 {
-	actor_t *actor = editor->selected;
+	actor_t *actor = EditorSelectedActor(editor);
 	if(!IsMouseButtonPressed(MouseButton_Left))
 	{
 		LOG(LogEditor, Log, "%s of actor %u done", k_gizmo_modes[editor->select.gizmo_mode].name, actor->id);
@@ -266,7 +266,7 @@ EditorDrawGizmo(editor_t *editor, editor_frame_t *frame)
 	f32 length = frame->camera->view_height * EDITOR_GIZMO_LENGTH;
 	f32 pixel = CameraWorldUnitsPerPixel(frame->camera, frame->window_height);
 	f32 thickness = pixel * EDITOR_GIZMO_THICKNESS_PIXELS;
-	vec3_t origin = editor->selected->transform.position;
+	vec3_t origin = EditorSelectedActor(editor)->transform.position;
 	u32 mode = editor->select.gizmo_mode;
 
 	for(u32 idx = GizmoAxis_X;
@@ -322,14 +322,14 @@ global_f EDITOR_MODE_UPDATE(EditorUpdateSelect)
 	s32 mouse_x = 0;
 	s32 mouse_y = 0;
 	InputMousePosition(&mouse_x, &mouse_y);
-	if(editor->selected && (editor->select.drag_axis != GizmoAxis_None) && b_has_window)
+	if(EditorSelectedActor(editor) && (editor->select.drag_axis != GizmoAxis_None) && b_has_window)
 	{
 		EditorUpdateDrag(editor, frame, mouse_ray, mouse_y);
 	}
 	else if(IsMouseButtonJustPressed(MouseButton_Left) && b_has_window && !frame->b_ui_wants_mouse)
 	{
 		// On a handle of the gizmo (the one lit up): start dragging it. Anywhere else: select on the pick answer.
-		b32 b_on_handle = editor->selected && (editor->select.hot_axis != GizmoAxis_None) &&
+		b32 b_on_handle = EditorSelectedActor(editor) && (editor->select.hot_axis != GizmoAxis_None) &&
 			EditorGizmoBeginDrag(editor, frame, mouse_ray, mouse_y);
 		if(b_on_handle)
 		{
@@ -353,7 +353,7 @@ global_f EDITOR_MODE_UPDATE(EditorUpdateSelect)
 
 global_f EDITOR_MODE_DRAW(EditorDrawSelect)
 {
-	if(editor->selected && (frame->window_width > 0) && (frame->window_height > 0))
+	if(EditorSelectedActor(editor) && (frame->window_width > 0) && (frame->window_height > 0))
 	{
 		EditorDrawGizmo(editor, frame);
 	}

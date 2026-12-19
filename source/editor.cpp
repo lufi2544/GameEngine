@@ -21,22 +21,45 @@ static const editor_font_desc_t k_editor_fonts[] =
 };
 static_assert((ArrayCount(k_editor_fonts)) == EditorFont_Num, "Every editor font needs an entry in k_editor_fonts");
 
-/** The live actor the renderer knows by entity_id, 0 if none. */
+/** The live actor the renderer knows by entity_id (its handle), 0 if none: also if it was destroyed after it was drawn,
+ * even if another actor has its slot now. */
 internal_f actor_t*
 EditorFindActorByEntityId(actor_manager_t *actors, u32 entity_id)
 {
-	u32 count = ActorManagerLiveCount(actors);
-	for(u32 idx = 0;
-		idx < count;
-		++idx)
-	{
-		actor_t *actor = ActorManagerLiveActor(actors, idx);
-		if(ActorEntityId(actor) == entity_id)
-		{
-			return actor;
-		}
-	}
-	return 0;
+	actor_handle_t handle;
+	handle.value = entity_id;
+	return ActorManagerFindActor(actors, handle);
+}
+
+/** The actor a handle the editor keeps names, 0 if it is gone. What the editor keeps is always a handle. */
+internal_f actor_t*
+EditorActor(editor_t *editor, actor_handle_t handle)
+{
+	return editor->actors ? ActorManagerFindActor(editor->actors, handle) : 0;
+}
+
+internal_f actor_t*
+EditorSelectedActor(editor_t *editor)
+{
+	return EditorActor(editor, editor->selected);
+}
+
+internal_f actor_t*
+EditorIsolatedActor(editor_t *editor)
+{
+	return EditorActor(editor, editor->isolated);
+}
+
+internal_f actor_t*
+EditorPlaceActor(editor_t *editor)
+{
+	return EditorActor(editor, editor->place_actor);
+}
+
+internal_f actor_t*
+EditorTypeActor(editor_t *editor)
+{
+	return EditorActor(editor, editor->type_actor);
 }
 
 /////////////////////
@@ -257,8 +280,8 @@ EditorHistoryFlush(editor_t *editor)
 		return;
 	}
 	editor->b_changed = false;
-	actor_t *actor = editor->selected;
-	if(!editor->actors || !actor || !actor->b_alive)
+	actor_t *actor = EditorSelectedActor(editor);
+	if(!editor->actors || !actor)
 	{
 		return;
 	}
@@ -293,7 +316,7 @@ EditorLiveActorAt(editor_t *editor, u32 live_index)
 internal_f void
 EditorCreateActorAt(editor_t *editor, u32 live_index, level_actor_desc_t *desc)
 {
-	actor_t *actor = ActorManagerCreateActor(editor->actors, &desc->transform);
+	actor_t *actor = ActorManagerFindActor(editor->actors, ActorManagerCreateActor(editor->actors, &desc->transform));
 	if(!actor)
 	{
 		LOG(LogEditor, Warning, "Undo / redo has no free actor (MAX_ACTORS %u)", MAX_ACTORS);
@@ -309,7 +332,7 @@ EditorDestroyActorAt(editor_t *editor, u32 live_index)
 	actor_t *actor = EditorLiveActorAt(editor, live_index);
 	if(actor)
 	{
-		ActorManagerDestroyActor(editor->actors, actor);
+		ActorManagerDestroyActor(editor->actors, ActorHandleOf(actor));
 	}
 }
 
@@ -474,13 +497,13 @@ EditorHistoryAfterApply(editor_t *editor)
 	editor->b_type_discard_armed = false;
 	editor->select.drag_axis = GizmoAxis_None;
 	editor->pending_click_frame = 0;
-	if(editor->selected && !editor->selected->b_alive)
+	if(!ActorHandleIsNone(editor->selected) && !EditorSelectedActor(editor))
 	{
-		editor->selected = 0;
+		editor->selected = ACTOR_HANDLE_NONE;
 	}
-	if(editor->selected)
+	if(EditorSelectedActor(editor))
 	{
-		LevelActorCapture(editor->selected, &editor->selected_before);
+		LevelActorCapture(EditorSelectedActor(editor), &editor->selected_before);
 	}
 }
 
@@ -556,13 +579,13 @@ EditorHistoryPushActor(editor_t *editor, u32 type, actor_t *actor)
 internal_f void
 EditorSelect(editor_t *editor, actor_t *actor)
 {
-	if(editor->selected == actor)
+	if(EditorSelectedActor(editor) == actor)
 	{
 		return;
 	}
 
 	EditorHistoryFlush(editor); // the edit of the one selected so far is recorded first
-	editor->selected = actor;
+	editor->selected = ActorHandleOf(actor);
 	editor->select.drag_axis = GizmoAxis_None;
 	if(actor)
 	{
@@ -592,7 +615,7 @@ EditorSelectNext(editor_t *editor, actor_manager_t *actors, b32 b_backwards)
 		idx < count;
 		++idx)
 	{
-		if(ActorManagerLiveActor(actors, idx) == editor->selected)
+		if(ActorManagerLiveActor(actors, idx) == EditorSelectedActor(editor))
 		{
 			next = b_backwards ? ((idx + count - 1) % count) : ((idx + 1) % count);
 			break;
@@ -656,8 +679,8 @@ EditorStateInit(editor_t *editor, level_desc_t *snapshot, editor_command_t *hist
 	editor->level_history = {};
 	editor->type_commands = type_history;
 	editor->type_path = 0;
-	editor->type_actor = 0;
-	editor->type_previous_selected = 0;
+	editor->type_actor = ACTOR_HANDLE_NONE;
+	editor->type_previous_selected = ACTOR_HANDLE_NONE;
 	editor->notice = {};
 	editor->b_quit_warned = false;
 	editor->b_log_open = false;
@@ -679,8 +702,8 @@ EditorStateInit(editor_t *editor, level_desc_t *snapshot, editor_command_t *hist
 	editor->b_level_changed_in_play = false;
 	editor->b_level_restoring = false;
 	editor->level_name[0] = 0;
-	editor->selected = 0;
-	editor->isolated = 0;
+	editor->selected = ACTOR_HANDLE_NONE;
+	editor->isolated = ACTOR_HANDLE_NONE;
 	editor->selected_asset = 0;
 	for(u32 idx = 0;
 		idx < AssetType_Num;
@@ -690,7 +713,7 @@ EditorStateInit(editor_t *editor, level_desc_t *snapshot, editor_command_t *hist
 	}
 	editor->pending_click_frame = 0;
 	editor->place_state = EditorPlace_None;
-	editor->place_actor = 0;
+	editor->place_actor = ACTOR_HANDLE_NONE;
 	editor->mode = EditorMode_Select;
 	editor->b_mode_busy = false;
 	EditorSelectInit(&editor->select);
@@ -701,17 +724,19 @@ EditorStateInit(editor_t *editor, level_desc_t *snapshot, editor_command_t *hist
 internal_f void
 EditorIsolate(editor_t *editor, editor_frame_t *frame, b32 b_on)
 {
-	if(b_on && editor->selected && !editor->isolated)
+	// In it = a handle kept, even if its actor is gone: leaving still puts the camera back.
+	b32 b_isolated = !ActorHandleIsNone(editor->isolated);
+	if(b_on && EditorSelectedActor(editor) && !b_isolated)
 	{
-		editor->isolated = editor->selected;
+		editor->isolated = ActorHandleOf(EditorSelectedActor(editor));
 		editor->isolate_camera = *frame->camera;
-		frame->camera->target = editor->selected->transform.position;
+		frame->camera->target = EditorSelectedActor(editor)->transform.position;
 		CameraUpdate(frame->camera);
-		LOG(LogEditor, Log, "Actor %u isolated", editor->selected->id);
+		LOG(LogEditor, Log, "Actor %u isolated", EditorSelectedActor(editor)->id);
 	}
-	else if(!b_on && editor->isolated)
+	else if(!b_on && b_isolated)
 	{
-		editor->isolated = 0;
+		editor->isolated = ACTOR_HANDLE_NONE;
 		*frame->camera = editor->isolate_camera;
 		LOG(LogEditor, Log, "Back to the level");
 	}
@@ -765,9 +790,9 @@ EditorTogglePlay(editor_t *editor, editor_frame_t *frame)
 	}
 	*frame->camera = editor->snapshot->camera;
 	*frame->lighting = editor->snapshot->lighting;
-	if(editor->selected)
+	if(EditorSelectedActor(editor))
 	{
-		LevelActorCapture(editor->selected, &editor->selected_before);
+		LevelActorCapture(EditorSelectedActor(editor), &editor->selected_before);
 	}
 	LOG(LogEditor, Log, "Stop, level restored");
 }
@@ -1297,14 +1322,14 @@ EditorBuildActorList(editor_t *editor, editor_frame_t *frame, ui_state_t *ui)
 	frame->b_new_clicked = UIButton(ui, "New").b_clicked;
 	ui_signal_t duplicate = UIButton(ui, "Duplicate");
 	ui_signal_t destroy = UIButton(ui, "Delete");
-	if(!editor->selected)
+	if(!EditorSelectedActor(editor))
 	{
 		// Nothing to act on: shown dimmed, clicks do nothing.
 		duplicate.box->text_color = ui->theme.text_weak;
 		destroy.box->text_color = ui->theme.text_weak;
 	}
-	frame->b_duplicate_clicked = duplicate.b_clicked && (editor->selected != 0);
-	frame->b_delete_clicked = destroy.b_clicked && (editor->selected != 0);
+	frame->b_duplicate_clicked = duplicate.b_clicked && (EditorSelectedActor(editor) != 0);
+	frame->b_delete_clicked = destroy.b_clicked && (EditorSelectedActor(editor) != 0);
 	UIRowEnd(ui);
 	UISeparator(ui);
 
@@ -1324,7 +1349,7 @@ EditorBuildActorList(editor_t *editor, editor_frame_t *frame, ui_state_t *ui)
 		u32 length = EditorActorLabel(actor, label, sizeof(label));
 		UIBoxSetText(ui, row, label, length);
 
-		b32 b_selected = (actor == editor->selected);
+		b32 b_selected = (actor == EditorSelectedActor(editor));
 		row->background_color = b_selected ? ui->theme.title_background : ui->theme.panel_background;
 		row->text_color = b_selected ? ui->theme.accent : ui->theme.text;
 		if(UISignalFromBox(ui, row).b_clicked)
@@ -1348,17 +1373,17 @@ EditorForgetLevel(editor_t *editor)
 	{
 		editor->history = editor->level_history;
 		editor->type_path = 0;
-		editor->type_actor = 0;
-		editor->type_previous_selected = 0;
+		editor->type_actor = ACTOR_HANDLE_NONE;
+		editor->type_previous_selected = ACTOR_HANDLE_NONE;
 		editor->b_type_discard_armed = false;
 	}
-	editor->selected = 0;
-	editor->isolated = 0;
+	editor->selected = ACTOR_HANDLE_NONE;
+	editor->isolated = ACTOR_HANDLE_NONE;
 	editor->select.drag_axis = GizmoAxis_None;
 	editor->select.hot_axis = GizmoAxis_None;
 	editor->pending_click_frame = 0;
 	editor->place_state = EditorPlace_None;
-	editor->place_actor = 0;
+	editor->place_actor = ACTOR_HANDLE_NONE;
 	editor->b_changed = false;
 	editor->b_lighting_changed = false;
 	editor->b_mode_busy = false;
@@ -1996,16 +2021,16 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 			EditorBuildModeUI(editor, frame, ui);
 			EditorBuildBrushUI(editor, frame, ui, mono_font);
 		}
-		if(editor->selected)
+		if(EditorSelectedActor(editor))
 		{
 			char actor_id[16];
-			u32 actor_id_length = TextWriteU32(actor_id, sizeof(actor_id) - 1, editor->selected->id);
+			u32 actor_id_length = TextWriteU32(actor_id, sizeof(actor_id) - 1, EditorSelectedActor(editor)->id);
 			actor_id[actor_id_length] = 0;
 
 			// Everything of the actor hangs from a key with its id: another selection is other boxes, so a value
 			// being dragged or typed is let go instead of being written into the newly selected actor.
 			char actor_key[32];
-			EditorNumberedKey(actor_key, sizeof(actor_key), "actor_", editor->selected->id);
+			EditorNumberedKey(actor_key, sizeof(actor_key), "actor_", EditorSelectedActor(editor)->id);
 			UIColumnBegin(ui, actor_key);
 			if(editor->type_path)
 			{
@@ -2026,14 +2051,14 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 			}
 			else
 			{
-				char *isolate_text = editor->isolated ? (char*)"Back to level (I)###isolate" : (char*)"Isolate (I)###isolate";
+				char *isolate_text = !ActorHandleIsNone(editor->isolated) ? (char*)"Back to level (I)###isolate" : (char*)"Isolate (I)###isolate";
 				frame->b_isolate_clicked = UIButton(ui, isolate_text).b_clicked;
 			}
 
 			// The name: typed, empty = no name.
 			if(frame->strings && !editor->type_path)
 			{
-				actor_t *selected = editor->selected;
+				actor_t *selected = EditorSelectedActor(editor);
 				char *name = (selected->name && selected->name->buffer.data) ? selected->name->to_cstr() : (char*)"";
 				ui_signal_t name_signal = UITextField(ui, "name###actor_name", name, cstr_size(name));
 				if(name_signal.b_committed)
@@ -2060,14 +2085,14 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 				EditorDrawReadOnlyRow(ui, "Id", actor_id);
 
 				// The actor asset it was made from, and a new one made from it (called like the actor: it needs a name).
-				string_t *actor_type = editor->selected->type;
+				string_t *actor_type = EditorSelectedActor(editor)->type;
 				EditorDrawReadOnlyRow(ui, "Type", actor_type ? EditorFileName(actor_type->to_cstr()) : (char*)"(none)");
 				ui_signal_t save_type = UIButton(ui, "Save as type");
-				if(!editor->selected->name)
+				if(!EditorSelectedActor(editor)->name)
 				{
 					save_type.box->text_color = ui->theme.text_weak;
 				}
-				frame->b_save_type_clicked = save_type.b_clicked && (editor->selected->name != 0);
+				frame->b_save_type_clicked = save_type.b_clicked && (EditorSelectedActor(editor)->name != 0);
 			}
 
 			UISeparator(ui);
@@ -2081,10 +2106,10 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 				gizmo_text[gizmo_length] = 0;
 				EditorDrawReadOnlyRow(ui, "", gizmo_text);
 			}
-			transform_t edited_transform = editor->selected->transform;
+			transform_t edited_transform = EditorSelectedActor(editor)->transform;
 			if(EditorDrawTransform(ui, &edited_transform, mono_font))
 			{
-				ActorSetTransform(editor->selected, &edited_transform);
+				ActorSetTransform(EditorSelectedActor(editor), &edited_transform);
 				editor->b_changed = true;
 			}
 
@@ -2092,10 +2117,10 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 			UILabel(ui, "Components");
 			b32 b_has_component = false;
 			for(u32 idx = 0;
-				idx < editor->selected->components_num;
+				idx < EditorSelectedActor(editor)->components_num;
 				++idx)
 			{
-				component_memory_t *component = &editor->selected->components[idx];
+				component_memory_t *component = &EditorSelectedActor(editor)->components[idx];
 				component_type_desc_t *component_type = ComponentFindType(component->type);
 				if(!component_type || (component_type->meta_type == MetaType_none))
 				{
@@ -2124,7 +2149,7 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 					if(EditorDrawEditableProperties(ui, component_type->meta_type, component->component, mono_font,
 					                                &context))
 					{
-						component_type->on_changed(editor->selected, component->component);
+						component_type->on_changed(EditorSelectedActor(editor), component->component);
 						editor->b_changed = true;
 					}
 				}
@@ -2141,7 +2166,7 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 			}
 
 			// Add component: a list of the component types. Up to what a level file holds.
-			if(editor->selected->components_num < LEVEL_MAX_COMPONENTS_PER_ACTOR)
+			if(EditorSelectedActor(editor)->components_num < LEVEL_MAX_COMPONENTS_PER_ACTOR)
 			{
 				char *add_text = "Choose...";
 				if(UIDropdownBegin(ui, "Add component###add_component", add_text, cstr_size(add_text)))
@@ -2329,11 +2354,11 @@ EditorDrawLights(editor_t *editor, editor_frame_t *frame)
 		++idx)
 	{
 		actor_t *actor = ActorManagerLiveActor(frame->actors, idx);
-		if(editor->isolated && (actor != editor->isolated))
+		if(EditorIsolatedActor(editor) && (actor != EditorIsolatedActor(editor)))
 		{
 			continue;
 		}
-		b32 b_selected = (actor == editor->selected) || (actor == editor->place_actor);
+		b32 b_selected = (actor == EditorSelectedActor(editor)) || (actor == EditorPlaceActor(editor));
 		SCRATCH_ARENA(&g_memory.transient);
 		u32 component_count = 0;
 		light_component_t **components = ACTOR_FIND_COMPONENTS(temp_arena, actor, Light, &component_count);
@@ -2365,7 +2390,7 @@ EditorDrawLights(editor_t *editor, editor_frame_t *frame)
 internal_f void
 EditorDeleteSelected(editor_t *editor, editor_frame_t *frame)
 {
-	actor_t *actor = editor->selected;
+	actor_t *actor = EditorSelectedActor(editor);
 	if(!actor)
 	{
 		return;
@@ -2376,7 +2401,7 @@ EditorDeleteSelected(editor_t *editor, editor_frame_t *frame)
 	static editor_command_actor_t payload; // big for the stack; engine thread only
 	payload.live_index = ActorManagerLiveIndex(frame->actors, actor);
 	b32 b_recorded = LevelActorCapture(actor, &payload.actor);
-	ActorManagerDestroyActor(frame->actors, actor);
+	ActorManagerDestroyActor(frame->actors, ActorHandleOf(actor));
 	if(b_recorded)
 	{
 		EditorHistoryPush(editor, EditorCommand_ActorDestroy, &payload, sizeof(payload));
@@ -2389,7 +2414,7 @@ EditorNewActor(editor_t *editor, editor_frame_t *frame)
 {
 	transform_t transform = TransformIdentity();
 	transform.position = frame->camera->target;
-	actor_t *actor = ActorManagerCreateActor(frame->actors, &transform);
+	actor_t *actor = ActorManagerFindActor(frame->actors, ActorManagerCreateActor(frame->actors, &transform));
 	if(!actor)
 	{
 		LOG(LogEditor, Warning, "No free actor for a new one (MAX_ACTORS %u)", MAX_ACTORS);
@@ -2408,7 +2433,7 @@ internal_f void
 EditorAddComponent(editor_t *editor, u32 type)
 {
 	component_type_desc_t *desc = ComponentFindType(type);
-	actor_t *actor = editor->selected;
+	actor_t *actor = EditorSelectedActor(editor);
 	if(!desc || (actor->components_num >= LEVEL_MAX_COMPONENTS_PER_ACTOR))
 	{
 		return;
@@ -2430,19 +2455,19 @@ EditorAddComponent(editor_t *editor, u32 type)
 internal_f void
 EditorDuplicateSelected(editor_t *editor, editor_frame_t *frame)
 {
-	if(!editor->selected)
+	if(!EditorSelectedActor(editor))
 	{
 		return;
 	}
 	EditorHistoryFlush(editor); // the original's edit in progress comes first
-	actor_t *copy = ActorManagerDuplicateActor(frame->actors, editor->selected);
+	actor_t *copy = ActorManagerFindActor(frame->actors, ActorManagerDuplicateActor(frame->actors, editor->selected));
 	if(!copy)
 	{
 		LOG(LogEditor, Warning, "No free actor to duplicate into (MAX_ACTORS %u)", MAX_ACTORS);
 		EditorNotify(editor, LogVerbosity_Warning, "The level is full: %u actors at most", MAX_ACTORS);
 		return;
 	}
-	LOG(LogEditor, Log, "Actor %u duplicated as %u", editor->selected->id, copy->id);
+	LOG(LogEditor, Log, "Actor %u duplicated as %u", EditorSelectedActor(editor)->id, copy->id);
 	EditorHistoryPushActor(editor, EditorCommand_ActorCreate, copy);
 	EditorSelect(editor, copy);
 }
@@ -2450,9 +2475,9 @@ EditorDuplicateSelected(editor_t *editor, editor_frame_t *frame)
 global_f void
 EditorSetType(editor_t *editor, string_t *type)
 {
-	if(editor->selected && (editor->selected->type != type))
+	if(EditorSelectedActor(editor) && (EditorSelectedActor(editor)->type != type))
 	{
-		editor->selected->type = type;
+		EditorSelectedActor(editor)->type = type;
 		editor->b_changed = true;
 	}
 }
@@ -2493,7 +2518,7 @@ EditorTypeBegin(editor_t *editor, editor_frame_t *frame)
 	{
 		return;
 	}
-	actor_t *actor = ActorManagerCreateActor(frame->actors, &desc.transform);
+	actor_t *actor = ActorManagerFindActor(frame->actors, ActorManagerCreateActor(frame->actors, &desc.transform));
 	if(!actor)
 	{
 		LOG(LogEditor, Warning, "No free actor to edit a type with (MAX_ACTORS %u)", MAX_ACTORS);
@@ -2509,7 +2534,7 @@ EditorTypeBegin(editor_t *editor, editor_frame_t *frame)
 	editor->history = {};
 	editor->history.entries = editor->type_commands;
 	editor->type_path = editor->selected_asset;
-	editor->type_actor = actor;
+	editor->type_actor = ActorHandleOf(actor);
 	editor->b_type_discard_armed = false;
 	editor->pending_click_frame = 0;
 	editor->select.hot_axis = GizmoAxis_None;
@@ -2537,12 +2562,12 @@ EditorTypeLeave(editor_t *editor, editor_frame_t *frame)
 	ActorManagerDestroyActor(frame->actors, editor->type_actor);
 	editor->history = editor->level_history;
 	editor->type_path = 0;
-	editor->type_actor = 0;
+	editor->type_actor = ACTOR_HANDLE_NONE;
 	editor->b_type_discard_armed = false;
 	editor->pending_click_frame = 0;
 	editor->select.hot_axis = GizmoAxis_None;
-	EditorSelect(editor, editor->type_previous_selected); // nothing could delete it meanwhile
-	editor->type_previous_selected = 0;
+	EditorSelect(editor, EditorActor(editor, editor->type_previous_selected)); // nothing could delete it meanwhile
+	editor->type_previous_selected = ACTOR_HANDLE_NONE;
 }
 
 global_f void
@@ -2562,7 +2587,7 @@ EditorPlaceBegin(editor_t *editor, editor_frame_t *frame)
 	editor->selected_asset = type;
 	editor->pending_click_frame = 0;
 	editor->select.hot_axis = GizmoAxis_None;
-	editor->place_actor = 0;
+	editor->place_actor = ACTOR_HANDLE_NONE;
 	editor->place_state = EditorPlace_Cancelled;
 
 	if(!EditorLoadType(editor, frame, type, &editor->place_desc))
@@ -2576,10 +2601,10 @@ EditorPlaceBegin(editor_t *editor, editor_frame_t *frame)
 internal_f void
 EditorPlaceCancel(editor_t *editor, editor_frame_t *frame)
 {
-	if(editor->place_actor)
+	if(EditorPlaceActor(editor))
 	{
 		ActorManagerDestroyActor(frame->actors, editor->place_actor);
-		editor->place_actor = 0;
+		editor->place_actor = ACTOR_HANDLE_NONE;
 		LOG(LogEditor, Log, "Placing cancelled");
 	}
 	editor->place_state = EditorPlace_Cancelled;
@@ -2590,7 +2615,7 @@ EditorPlaceCancel(editor_t *editor, editor_frame_t *frame)
 internal_f void
 EditorPlaceMove(editor_t *editor, editor_frame_t *frame)
 {
-	if(!editor->place_actor)
+	if(!EditorPlaceActor(editor))
 	{
 		EditorIsolate(editor, frame, false); // it would not be drawn there. Before the ray: it moves the camera
 	}
@@ -2613,19 +2638,19 @@ EditorPlaceMove(editor_t *editor, editor_frame_t *frame)
 	transform->position.x = floor_point.x;
 	transform->position.z = floor_point.z;
 
-	if(editor->place_actor)
+	if(EditorPlaceActor(editor))
 	{
-		ActorSetTransform(editor->place_actor, transform);
+		ActorSetTransform(EditorPlaceActor(editor), transform);
 		return;
 	}
 	editor->place_actor = ActorManagerCreateActor(frame->actors, transform);
-	if(!editor->place_actor)
+	if(!EditorPlaceActor(editor))
 	{
 		LOG(LogEditor, Warning, "No free actor to place (MAX_ACTORS %u)", MAX_ACTORS);
 		editor->place_state = EditorPlace_Cancelled;
 		return;
 	}
-	LevelActorApply(editor->place_actor, &editor->place_desc);
+	LevelActorApply(EditorPlaceActor(editor), &editor->place_desc);
 }
 
 /** One frame of placing. False if nothing is being placed: the frame is the rest of the editor's. */
@@ -2649,7 +2674,7 @@ EditorUpdatePlacing(editor_t *editor, editor_frame_t *frame)
 		{
 			EditorPlaceCancel(editor, frame);
 		}
-		else if(editor->place_actor || !frame->b_mouse_over_panels)
+		else if(EditorPlaceActor(editor) || !frame->b_mouse_over_panels)
 		{
 			EditorPlaceMove(editor, frame); // over a panel it goes on behind it
 		}
@@ -2657,7 +2682,7 @@ EditorUpdatePlacing(editor_t *editor, editor_frame_t *frame)
 
 	if(!b_left_down)
 	{
-		actor_t *actor = editor->place_actor;
+		actor_t *actor = EditorPlaceActor(editor);
 		if(actor)
 		{
 			vec3_t p = actor->transform.position;
@@ -2666,7 +2691,7 @@ EditorUpdatePlacing(editor_t *editor, editor_frame_t *frame)
 			EditorHistoryPushActor(editor, EditorCommand_ActorCreate, actor);
 			EditorSelect(editor, actor);
 		}
-		editor->place_actor = 0;
+		editor->place_actor = ACTOR_HANDLE_NONE;
 		editor->place_state = EditorPlace_None;
 	}
 	return true;
@@ -2706,10 +2731,10 @@ EditorUpdateLevelRequests(editor_t *editor, editor_frame_t *frame)
 internal_f void
 EditorUpdateOutput(editor_t *editor, editor_frame_t *frame)
 {
-	actor_t *marked = editor->place_actor ? editor->place_actor : editor->selected;
+	actor_t *marked = EditorPlaceActor(editor) ? EditorPlaceActor(editor) : EditorSelectedActor(editor);
 	EditorUpdateDirty(editor);
 	frame->selected_entity_id = marked ? ActorEntityId(marked) : ENTITY_ID_NONE;
-	frame->isolated_entity_id = editor->isolated ? ActorEntityId(editor->isolated) : ENTITY_ID_NONE;
+	frame->isolated_entity_id = EditorIsolatedActor(editor) ? ActorEntityId(EditorIsolatedActor(editor)) : ENTITY_ID_NONE;
 }
 
 #include "editor_mode.cpp"
@@ -2822,14 +2847,14 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 		{
 			EditorNewActor(editor, frame);
 		}
-		if(editor->selected && frame->remove_component_plus_one)
+		if(EditorSelectedActor(editor) && frame->remove_component_plus_one)
 		{
 			LOG(LogEditor, Log, "Component %u of actor %u removed", frame->remove_component_plus_one - 1,
-			             editor->selected->id);
-			ActorRemoveComponent(editor->selected, frame->remove_component_plus_one - 1);
+			             EditorSelectedActor(editor)->id);
+			ActorRemoveComponent(EditorSelectedActor(editor), frame->remove_component_plus_one - 1);
 			editor->b_changed = true;
 		}
-		if(editor->selected && (frame->add_component_type != ComponentType_None))
+		if(EditorSelectedActor(editor) && (frame->add_component_type != ComponentType_None))
 		{
 			EditorAddComponent(editor, frame->add_component_type);
 		}
@@ -2929,7 +2954,7 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 	// I or the Inspector's button: in or out of the isolated view.
 	if(!b_editing_type && ((b_keys && IsKeyJustPressed(InputKey_I)) || frame->b_isolate_clicked) && (editor->select.drag_axis == GizmoAxis_None))
 	{
-		EditorIsolate(editor, frame, !editor->isolated);
+		EditorIsolate(editor, frame, ActorHandleIsNone(editor->isolated));
 	}
 
 	// Undo / redo: not in the middle of a drag (the command is not finished).
@@ -2954,13 +2979,13 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 	}
 
 	// Where it is on the floor is not of the type (ActorAssetSave leaves it out): it stays in the middle.
-	if(b_editing_type && ((editor->type_actor->transform.position.x != 0.0f) ||
-	                      (editor->type_actor->transform.position.z != 0.0f)))
+	if(b_editing_type && ((EditorTypeActor(editor)->transform.position.x != 0.0f) ||
+	                      (EditorTypeActor(editor)->transform.position.z != 0.0f)))
 	{
-		transform_t transform = editor->type_actor->transform;
+		transform_t transform = EditorTypeActor(editor)->transform;
 		transform.position.x = 0.0f;
 		transform.position.z = 0.0f;
-		ActorSetTransform(editor->type_actor, &transform);
+		ActorSetTransform(EditorTypeActor(editor), &transform);
 	}
 
 	// An edit that is over becomes a command.
@@ -2973,7 +2998,8 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 	EditorDrawLights(editor, frame); // before the mode's (the gizmo), which goes on top
 	mode->draw(editor, frame);
 	// Another selection, or the actor gone (deleted, undone): the isolated view is over.
-	if(editor->isolated && ((editor->selected != editor->isolated) || !editor->isolated->b_alive))
+	if(!ActorHandleIsNone(editor->isolated) &&
+	   (!ActorHandleEqual(editor->selected, editor->isolated) || !EditorIsolatedActor(editor)))
 	{
 		EditorIsolate(editor, frame, false);
 	}
@@ -2981,7 +3007,7 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 	{
 		EditorUpdateLevelRequests(editor, frame);
 	}
-	frame->b_save_type_request = frame->b_save_type_clicked && editor->selected && (editor->select.drag_axis == GizmoAxis_None);
+	frame->b_save_type_request = frame->b_save_type_clicked && EditorSelectedActor(editor) && (editor->select.drag_axis == GizmoAxis_None);
 	EditorUpdateOutput(editor, frame);
 }
 
@@ -3225,7 +3251,7 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 	if(frame.b_save_edited_type_request)
 	{
 		char *name = EditorFileName(editor->type_path->to_cstr());
-		if(EngineUpdateActorAsset(engine, editor->type_path, editor->type_actor))
+		if(EngineUpdateActorAsset(engine, editor->type_path, EditorTypeActor(editor)))
 		{
 			EditorMarkSaved(editor);
 			EditorNotify(editor, LogVerbosity_Log, "Saved %s", name);
@@ -3237,7 +3263,7 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 	}
 	if(frame.b_save_type_request)
 	{
-		string_t *type = EngineSaveActorAsset(engine, editor->selected, &reason);
+		string_t *type = EngineSaveActorAsset(engine, EditorSelectedActor(editor), &reason);
 		if(type)
 		{
 			EditorSetType(editor, type);

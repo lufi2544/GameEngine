@@ -292,8 +292,8 @@ struct editor_t
 
 	char level_name[EDITOR_LEVEL_NAME_MAX]; // typed for Save as
 
-	actor_t *selected;         // 0 = nothing
-	actor_t *isolated;         // the isolated view (I): only this actor, on the grid; 0 = the whole level
+	actor_handle_t selected;   // ACTOR_HANDLE_NONE = nothing (EditorSelectedActor)
+	actor_handle_t isolated;   // the isolated view (I): only this actor, on the grid; none = the whole level
 	camera_t isolate_camera;   // the camera before isolating, back when leaving
 	string_t *selected_asset;  // the Assets panel's selection (its path: kept across a Refresh), 0 = nothing
 	b32 asset_category_open[AssetType_Num]; // the Assets panel's categories that show their assets
@@ -330,15 +330,15 @@ struct editor_t
 
 	// Editing an actor type.
 	string_t *type_path;       // its asset, 0 = editing the level
-	actor_t *type_actor;       // the temporary actor
-	actor_t *type_previous_selected; // the level's selection, back when leaving
+	actor_handle_t type_actor; // the temporary actor
+	actor_handle_t type_previous_selected; // the level's selection, back when leaving
 	b32 b_type_discard_armed;  // leaving was asked with changes not saved: asked again, they are lost
 	editor_history_t level_history; // the level's, waiting
 	editor_command_t *type_commands; // the memory of the type's history
 
 	// Placing an actor type.
 	u32 place_state;           // enum_editor_place
-	actor_t *place_actor;      // the one following the mouse, 0 = the mouse has not left the panels yet
+	actor_handle_t place_actor; // the one following the mouse, none = the mouse has not left the panels yet
 	level_actor_desc_t place_desc; // what its asset says, read once when the drag starts
 };
 

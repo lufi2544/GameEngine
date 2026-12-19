@@ -139,7 +139,7 @@ struct tests_actor_manager_fixture_t
 	{
 		transform_t transform = TransformIdentity();
 		transform.position = { x, 0.0f, 0.0f };
-		return ActorManagerCreateActor(&manager, &transform);
+		return ActorManagerFindActor(&manager, ActorManagerCreateActor(&manager, &transform));
 	}
 };
 
@@ -153,8 +153,8 @@ TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "destroying an actor keeps the 
 	REQUIRE(c != nullptr);
 	REQUIRE_EQ(ActorManagerLiveCount(&manager), 3u);
 
-	ActorManagerDestroyActor(&manager, b);
-	CHECK_FALSE(b->b_alive);
+	ActorManagerDestroyActor(&manager, ActorHandleOf(b));
+	CHECK_FALSE(ActorManagerActorIsAlive(&manager, ActorHandleOf(b)));
 	REQUIRE_EQ(ActorManagerLiveCount(&manager), 2u);
 	CHECK(ActorManagerLiveActor(&manager, 0) == a);
 	CHECK(ActorManagerLiveActor(&manager, 1) == c);
@@ -175,7 +175,7 @@ TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "destroying an actor keeps the 
 	CHECK(ActorManagerLiveActor(&manager, 2) == d);
 
 	// Destroying what is not alive does nothing.
-	ActorManagerDestroyActor(&manager, b);
+	ActorManagerDestroyActor(&manager, ActorHandleOf(b));
 	CHECK_EQ(ActorManagerLiveCount(&manager), 3u);
 }
 
@@ -192,7 +192,7 @@ TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "a destroyed id is reused only 
 	CHECK(Create(0.0f) == nullptr); // full
 
 	u32 destroyed_id = actors[5]->id;
-	ActorManagerDestroyActor(&manager, actors[5]);
+	ActorManagerDestroyActor(&manager, ActorHandleOf(actors[5]));
 	CHECK(Create(0.0f) == nullptr); // the same frame: still waiting
 	for(u32 frame = 1;
 		frame < ACTOR_REUSE_DELAY_FRAMES;
@@ -205,7 +205,7 @@ TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "a destroyed id is reused only 
 	actor_t *reused = Create(9.0f);
 	REQUIRE(reused != nullptr);
 	CHECK_EQ(reused->id, destroyed_id);
-	CHECK(reused->b_alive);
+	CHECK(ActorManagerActorIsAlive(&manager, ActorHandleOf(reused)));
 	CHECK_EQ(reused->components_num, 0u);
 }
 
@@ -227,20 +227,116 @@ TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "creating and destroying foreve
 		ActorAttachComponent(actor, &counter, sizeof(counter), ComponentType_None, TestsComponentAttachedCount);
 		ActorAttachComponent(actor, &counter, sizeof(counter), ComponentType_None, TestsComponentAttachedCount);
 		CHECK_EQ(*(u32*)actor->components[1].component, round + 1);
-		ActorManagerDestroyActor(&manager, actor);
+		ActorManagerDestroyActor(&manager, ActorHandleOf(actor));
 		ActorManagerBeginFrame(&manager);
 	}
 	CHECK_EQ(ActorManagerLiveCount(&manager), 0u);
 }
 
-TEST_CASE("entity id: never ENTITY_ID_NONE, one per actor")
+TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "entity id: never ENTITY_ID_NONE, one per actor, its handle")
 {
-	actor_t first = {};
-	first.id = 0;
-	actor_t other = {};
-	other.id = 7;
-	CHECK_NE(ActorEntityId(&first), (u32)ENTITY_ID_NONE);
-	CHECK_NE(ActorEntityId(&first), ActorEntityId(&other));
+	actor_t *first = Create(0.0f);
+	actor_t *other = Create(1.0f);
+	REQUIRE_EQ(first->id, 0u); // the first slot: still not ENTITY_ID_NONE
+	CHECK_NE(ActorEntityId(first), (u32)ENTITY_ID_NONE);
+	CHECK_NE(ActorEntityId(first), ActorEntityId(other));
+	CHECK_EQ(ActorEntityId(first), ActorHandleOf(first).value);
+}
+
+/** Destroys it and lets the frames go by until its slot is free again. */
+static void
+TestsActorsDestroyAndWait(actor_manager_t *manager, actor_handle_t handle)
+{
+	ActorManagerDestroyActor(manager, handle);
+	for(u32 frame = 0;
+		frame < ACTOR_REUSE_DELAY_FRAMES;
+		++frame)
+	{
+		ActorManagerBeginFrame(manager);
+	}
+}
+
+TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "handle: a new actor in the slot of a destroyed one is not named by the old handle")
+{
+	actor_handle_t old = ActorHandleOf(Create(1.0f));
+	actor_handle_t keep = ActorHandleOf(Create(2.0f)); // so the world is not emptied (that sorts the free ids again)
+	REQUIRE_NE(ActorManagerFindActor(&manager, old), nullptr);
+	CHECK_EQ(ActorHandleKind(old), (u32)HandleKind_Actor);
+
+	TestsActorsDestroyAndWait(&manager, old);
+	actor_t *reused = Create(3.0f);
+	REQUIRE_NE(reused, nullptr);
+	REQUIRE_EQ(reused->id, ActorHandleSlot(old)); // the same slot...
+	actor_handle_t now = ActorHandleOf(reused);
+	CHECK_FALSE(ActorHandleEqual(old, now)); // ...another handle
+
+	CHECK_EQ(ActorManagerFindActor(&manager, old), nullptr);
+	CHECK_EQ(ActorManagerActorFlags(&manager, old), 0u); // never the flags of the new one
+	CHECK_FALSE(ActorManagerActorIsAlive(&manager, old));
+	CHECK_EQ(ActorManagerFindActor(&manager, now), reused);
+	CHECK_EQ(ActorManagerActorFlags(&manager, now), (u32)ActorFlag_Alive);
+	CHECK_NE(ActorManagerFindActor(&manager, keep), nullptr);
+}
+
+TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "handle: it names nobody from the moment it is destroyed, also while its slot waits")
+{
+	actor_handle_t handle = ActorHandleOf(Create(1.0f));
+	ActorManagerDestroyActor(&manager, handle);
+	CHECK_EQ(ActorManagerFindActor(&manager, handle), nullptr);
+	CHECK_EQ(ActorManagerActorFlags(&manager, handle), 0u);
+	// The slot knows it waits.
+	CHECK_EQ(manager.slots[ActorHandleSlot(handle)].flags, (u32)ActorFlag_Quarantined);
+
+	ActorManagerDestroyActor(&manager, handle); // again: logged, nothing
+	CHECK_EQ(manager.quarantine_count, 1u);
+	ActorManagerBeginFrame(&manager);
+	ActorManagerBeginFrame(&manager);
+	CHECK_EQ(manager.slots[ActorHandleSlot(handle)].flags, 0u); // free
+}
+
+TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "handle: after the last version the slot goes back to 1, never 0")
+{
+	actor_handle_t keep = ActorHandleOf(Create(0.0f));
+	u32 slot = manager.free_actors[manager.current_free_actors - 1]; // the next one to be taken
+	manager.slots[slot].version = ACTOR_HANDLE_VERSION_MAX; // as if it had been reused that many times
+	actor_t *actor = Create(1.0f);
+	REQUIRE_EQ(actor->id, slot);
+	CHECK_EQ(ActorHandleVersion(ActorHandleOf(actor)), ACTOR_HANDLE_VERSION_MAX);
+	TestsActorsDestroyAndWait(&manager, ActorHandleOf(actor));
+	CHECK_EQ(manager.slots[slot].version, 1u);
+	actor_t *next = Create(2.0f);
+	REQUIRE_EQ(next->id, slot);
+	CHECK_EQ(ActorHandleVersion(ActorHandleOf(next)), 1u);
+	CHECK_NE(ActorManagerFindActor(&manager, keep), nullptr);
+}
+
+TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "handle: 0 names nobody, nor a handle of another kind with the same slot and version")
+{
+	actor_t *actor = Create(1.0f);
+	CHECK_EQ(ActorManagerFindActor(&manager, ACTOR_HANDLE_NONE), nullptr);
+	CHECK_EQ(ActorManagerActorFlags(&manager, ACTOR_HANDLE_NONE), 0u);
+	CHECK(ActorHandleIsNone(ActorHandleOf(0)));
+
+	actor_handle_t handle = ActorHandleOf(actor);
+	actor_handle_t pick = ActorHandleMake(HandleKind_EditorPick, ActorHandleVersion(handle), ActorHandleSlot(handle));
+	CHECK_EQ(ActorManagerFindActor(&manager, pick), nullptr);
+	actor_handle_t out_of_range = ActorHandleMake(HandleKind_Actor, 1, MAX_ACTORS);
+	CHECK_EQ(ActorManagerFindActor(&manager, out_of_range), nullptr);
+}
+
+TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "handle: destroying and duplicating take a handle; one that names nobody does nothing")
+{
+	actor_t *source = Create(1.0f);
+	actor_handle_t source_handle = ActorHandleOf(source);
+	actor_t *copy = ActorManagerFindActor(&manager, ActorManagerDuplicateActor(&manager, source_handle));
+	REQUIRE_NE(copy, nullptr);
+	CHECK_NE(copy, source);
+
+	ActorManagerDestroyActor(&manager, source_handle);
+	CHECK(ActorHandleIsNone(ActorManagerDuplicateActor(&manager, source_handle)));
+	u32 live = ActorManagerLiveCount(&manager);
+	ActorManagerDestroyActor(&manager, source_handle);
+	CHECK_EQ(ActorManagerLiveCount(&manager), live);
 }
 
 TEST_CASE_FIXTURE(tests_actor_fixture_t, "moving the actor moves its mesh proxy and its sprite")
@@ -741,7 +837,7 @@ TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "destroying an actor destroys w
 	((sprite_component_t*)actor->components[0].component)->proxy = &sprite_proxy;
 
 	REQUIRE(RenderMailBoxAsignReserver(&reserver));
-	ActorManagerDestroyActor(&manager, actor);
+	ActorManagerDestroyActor(&manager, ActorHandleOf(actor));
 	RenderMailBoxReturnReserver(&reserver);
 	RenderMailBoxProcessCommands();
 	CHECK_FALSE(sprite_proxy.b_in_use);
@@ -770,7 +866,7 @@ TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "duplicating copies what is sav
 
 	// The copy is attached with the real on_attached: it asks the renderer for a sprite of its own (not run here).
 	REQUIRE(RenderMailBoxAsignReserver(&reserver));
-	actor_t *copy = ActorManagerDuplicateActor(&manager, source);
+	actor_t *copy = ActorManagerFindActor(&manager, ActorManagerDuplicateActor(&manager, ActorHandleOf(source)));
 	u32 commands = g_render_mailbox->command_current[reserver.id];
 	RenderMailBoxReturnReserver(&reserver);
 

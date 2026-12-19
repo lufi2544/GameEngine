@@ -544,7 +544,7 @@ TEST_CASE_FIXTURE(tests_save_cycle_fixture_t, "save cycle: move with the gizmo, 
 
 	// Tab selects the crate; drag its X arrow with Ctrl (snap 0.5) from 1.5 to about 3.4: x = 1 + 1.9 -> 3.0.
 	PressKey(InputKey_Tab);
-	REQUIRE(editor.selected == first);
+	REQUIRE(EditorSelectedActor(&editor) == first);
 	s32 x = 0;
 	s32 y = 0;
 	TestsEditorPixelOf(&camera, { 1.5f, 0.0f, 0.0f }, &x, &y);
@@ -647,7 +647,7 @@ TEST_CASE_FIXTURE(tests_save_cycle_fixture_t, "actor types: make one, place it, 
 	Click((s32)button->rect.x0 + 5, (s32)button->rect.y0 + 5);
 	REQUIRE(frame.b_save_type_request);
 	static level_actor_desc_t desc;
-	REQUIRE(LevelActorCapture(editor.selected, &desc));
+	REQUIRE(LevelActorCapture(EditorSelectedActor(&editor), &desc));
 	string_t *type = ActorAssetSaveNew(TestsLevelArena(), (char*)TESTS_PREFAB_FOLDER, strings, &desc);
 	REQUIRE(type != nullptr);
 	EditorSetType(&editor, type);
@@ -695,10 +695,10 @@ TEST_CASE_FIXTURE(tests_save_cycle_fixture_t, "actor types: make one, place it, 
 	REQUIRE(editor.selected_asset == type);
 	Click((s32)button->rect.x0 + 5, (s32)button->rect.y0 + 5);
 	REQUIRE(editor.type_path == type);
-	((sprite_component_t*)editor.type_actor->components[0].component)->height = 4.0f;
+	((sprite_component_t*)EditorTypeActor(&editor)->components[0].component)->height = 4.0f;
 	editor.b_changed = true;
 	Step();
-	REQUIRE(LevelActorCapture(editor.type_actor, &desc));
+	REQUIRE(LevelActorCapture(EditorTypeActor(&editor), &desc));
 	REQUIRE(ActorAssetSave(TestsLevelArena(), type->to_cstr(), &desc)); // what EngineUpdateActorAsset does
 	EditorMarkSaved(&editor);
 	PressKey(InputKey_Escape);

@@ -619,7 +619,7 @@ TEST_CASE("an actor's type goes through the file, the live actor and back; witho
 	CHECK(first->type == type);
 	CHECK_EQ(first->id, 0u); // ids go from 0 up, whatever MAX_ACTORS is
 	CHECK_EQ(ActorManagerLiveActor(&manager, 1)->id, 1u);
-	CHECK(ActorManagerDuplicateActor(&manager, first)->type == type);
+	CHECK(ActorManagerFindActor(&manager, ActorManagerDuplicateActor(&manager, ActorHandleOf(first)))->type == type);
 
 	level_actor_desc_t desc;
 	REQUIRE(LevelActorCapture(first, &desc));

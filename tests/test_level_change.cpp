@@ -285,7 +285,7 @@ TEST_CASE_FIXTURE(tests_level_change_fixture_t, "a new level has no file until S
 	CHECK(SUBSYSTEM(engine, Level)->live.path == nullptr);
 
 	transform_t transform = TransformIdentity();
-	REQUIRE(ActorManagerCreateActor(SUBSYSTEM(engine, ActorManager), &transform) != nullptr);
+	REQUIRE_FALSE(ActorHandleIsNone(ActorManagerCreateActor(SUBSYSTEM(engine, ActorManager), &transform)));
 	REQUIRE(EngineSaveLevelAs(engine, (char*)"engine/tests:saved as", &reason));
 	char *path = SUBSYSTEM(engine, Level)->live.path;
 	CHECK(TestsContains(path, ASSETS_LEVELS_FOLDER "/engine_tests_saved as.level"));

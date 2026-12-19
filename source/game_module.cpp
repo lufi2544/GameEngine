@@ -48,7 +48,7 @@ GameApiFindActor(u32 actor)
 		LOG(LogGameModule, Warning, "The game asked for actor %u while stopping: the actors are no longer its own", actor);
 		return 0;
 	}
-	if((actor >= g_game_actors->max_actors) || !g_game_actors->actors[actor].b_alive)
+	if((actor >= g_game_actors->max_actors) || !(g_game_actors->slots[actor].flags & ActorFlag_Alive))
 	{
 		LOG(LogGameModule, Warning, "The game asked for actor %u: there is none", actor);
 		return 0;

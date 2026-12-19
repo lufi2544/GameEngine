@@ -108,7 +108,7 @@ struct tests_editor_fixture_t
 	{
 		transform_t transform = TransformIdentity();
 		transform.position = { x, y, z };
-		actor_t *actor = ActorManagerCreateActor(&actors, &transform);
+		actor_t *actor = ActorManagerFindActor(&actors, ActorManagerCreateActor(&actors, &transform));
 		REQUIRE(actor != nullptr);
 		return actor;
 	}
@@ -212,7 +212,7 @@ struct tests_editor_fixture_t
 	void SelectFirst()
 	{
 		PressKey(InputKey_Tab);
-		REQUIRE(editor.selected == first);
+		REQUIRE(EditorSelectedActor(&editor) == first);
 	}
 
 	void PressKey(u8 key)
@@ -243,7 +243,7 @@ struct tests_editor_fixture_t
 	// The selected actor dragged along the gizmo's X arrow, from the point `from` of the axis to `to`, and let go.
 	void DragSelectedX(f32 from, f32 to)
 	{
-		vec3_t origin = editor.selected->transform.position;
+		vec3_t origin = EditorSelectedActor(&editor)->transform.position;
 		s32 x = 0;
 		s32 y = 0;
 		TestsEditorPixelOf(&camera, { origin.x + from, origin.y, origin.z }, &x, &y);
@@ -460,7 +460,7 @@ TEST_CASE("axis under a ray: the point of the axis the ray passes through")
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "starts with nothing selected: no outline, no gizmo")
 {
 	Step();
-	CHECK(editor.selected == nullptr);
+	CHECK(EditorSelectedActor(&editor) == nullptr);
 	CHECK_EQ(frame.selected_entity_id, (u32)ENTITY_ID_NONE);
 	CHECK_EQ(frame.debug_draw->vertex_count, 0);
 }
@@ -483,19 +483,44 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "a click selects what was under the mo
 	Answer(ActorEntityId(third), frame_number);
 	Click(500, 300);
 	u32 click_frame = frame_number - 1;
-	CHECK(editor.selected == nullptr); // an old answer does not select anything
+	CHECK(EditorSelectedActor(&editor) == nullptr); // an old answer does not select anything
 
 	// The answer to the click's own request arrives a few frames later.
 	Step();
 	Answer(ActorEntityId(second), click_frame);
 	Step();
-	CHECK(editor.selected == second);
+	CHECK(EditorSelectedActor(&editor) == second);
 	CHECK_EQ(frame.selected_entity_id, ActorEntityId(second));
 
 	// A newer answer about something else, with no click: the selection stays.
 	Answer(ActorEntityId(third), frame_number);
 	Step();
-	CHECK(editor.selected == second);
+	CHECK(EditorSelectedActor(&editor) == second);
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "a click whose actor is gone when the answer comes selects nothing, even if another took its slot")
+{
+	Step();
+	Click(500, 300);
+	u32 click_frame = frame_number - 1;
+	u32 clicked_id = ActorEntityId(second); // what the renderer drew under the mouse
+
+	// Before the answer: the actor goes, and its slot is taken by a new one.
+	u32 slot = second->id;
+	ActorManagerDestroyActor(&actors, ActorHandleOf(second));
+	for(u32 idx = 0;
+		idx < ACTOR_REUSE_DELAY_FRAMES;
+		++idx)
+	{
+		ActorManagerBeginFrame(&actors);
+	}
+	actor_t *newcomer = TestsEditorActor(7.0f, 0.0f, 7.0f);
+	REQUIRE_EQ(newcomer->id, slot);
+
+	Answer(clicked_id, click_frame);
+	Step();
+	CHECK(EditorSelectedActor(&editor) == nullptr);
+	CHECK(ActorHandleIsNone(editor.selected));
 }
 
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "a click on nothing deselects")
@@ -504,29 +529,29 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "a click on nothing deselects")
 	Click(10, 10);
 	Answer(ENTITY_ID_NONE, frame_number - 1);
 	Step();
-	CHECK(editor.selected == nullptr);
+	CHECK(EditorSelectedActor(&editor) == nullptr);
 	CHECK_EQ(frame.selected_entity_id, (u32)ENTITY_ID_NONE);
 }
 
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "Tab and Shift+Tab go round the actors")
 {
 	Step();
-	REQUIRE(editor.selected == nullptr);
+	REQUIRE(EditorSelectedActor(&editor) == nullptr);
 
 	PressKey(InputKey_Tab);
-	CHECK(editor.selected == first);
+	CHECK(EditorSelectedActor(&editor) == first);
 	PressKey(InputKey_Tab);
-	CHECK(editor.selected == second);
+	CHECK(EditorSelectedActor(&editor) == second);
 	PressKey(InputKey_Tab);
-	CHECK(editor.selected == third);
+	CHECK(EditorSelectedActor(&editor) == third);
 	PressKey(InputKey_Tab);
-	CHECK(editor.selected == first);
+	CHECK(EditorSelectedActor(&editor) == first);
 
 	BeginFrame();
 	SetKeyState(InputKey_Shift, true);
 	Update();
 	PressKey(InputKey_Tab);
-	CHECK(editor.selected == third);
+	CHECK(EditorSelectedActor(&editor) == third);
 }
 
 /////////////
@@ -688,7 +713,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Space goes round the gizmo modes, eac
 	Click(400, 400);
 	Answer(EDITOR_PICK_ID_GIZMO_SCALE_BASE + GizmoAxis_All, frame_number - 1);
 	Step();
-	CHECK(editor.selected == first);
+	CHECK(EditorSelectedActor(&editor) == first);
 }
 
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "rotate: dragging along the Y ring turns the actor so the point under the mouse follows it")
@@ -847,7 +872,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "a click on an arrow does not change t
 	// ... which says "the Z arrow": that is not an actor, the selection stays.
 	Answer(EDITOR_PICK_ID_GIZMO_Z, frame_number - 1);
 	Step();
-	CHECK(editor.selected == first);
+	CHECK(EditorSelectedActor(&editor) == first);
 }
 
 /////////////
@@ -882,7 +907,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "moving an actor marks unsaved changes
 
 	PressKey(InputKey_Tab);
 	PressKey(InputKey_Tab); // second -> third -> first
-	REQUIRE(editor.selected == first);
+	REQUIRE(EditorSelectedActor(&editor) == first);
 	CHECK_FALSE(editor.b_dirty);
 	s32 x = 0;
 	s32 y = 0;
@@ -920,7 +945,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "minimized window (0 x 0): no picking,
 	EditorUpdate(&editor, &frame);
 	CHECK_FALSE(frame.b_pick_request);
 	CHECK_EQ(debug_draw.vertex_count, 0);
-	CHECK(editor.selected == first);
+	CHECK(EditorSelectedActor(&editor) == first);
 }
 
 /////////////
@@ -1005,7 +1030,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Tab while dragging an inspector value
 	BeginFrame();
 	SetKeyState(InputKey_Tab, true);
 	Update();
-	REQUIRE(editor.selected == second);
+	REQUIRE(EditorSelectedActor(&editor) == second);
 	BeginFrame();
 	SetKeyState(InputKey_Tab, false);
 	SetMousePosition(field_x + 200, field_y);
@@ -1026,7 +1051,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Tab while dragging an inspector value
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "components are shown without keys: two of the same type do not collide")
 {
 	transform_t transform = TransformIdentity();
-	actor_t *actor = ActorManagerCreateActor(&actors, &transform);
+	actor_t *actor = ActorManagerFindActor(&actors, ActorManagerCreateActor(&actors, &transform));
 	REQUIRE(actor != nullptr);
 	for(u32 idx = 0;
 		idx < 2;
@@ -1044,7 +1069,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "components are shown without keys: tw
 	PressKey(InputKey_Tab);
 	PressKey(InputKey_Tab);
 	PressKey(InputKey_Tab); // the new actor
-	REQUIRE(editor.selected == actor);
+	REQUIRE(EditorSelectedActor(&editor) == actor);
 	Step();
 
 	u32 sprite_names = 0;
@@ -1079,7 +1104,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "typing into an inspector value: the l
 	SetKeyState(InputKey_S, true);
 	Update();
 	CHECK_FALSE(editor.b_playing);
-	CHECK(editor.selected == first);
+	CHECK(EditorSelectedActor(&editor) == first);
 	CHECK_FALSE(frame.b_save_request);
 	CHECK_VEC3(camera.target, camera_target.x, camera_target.y, camera_target.z);
 	BeginFrame();
@@ -1107,7 +1132,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "typing into an inspector value: the l
 
 	// Free again: Tab is the editor's.
 	PressKey(InputKey_Tab);
-	CHECK(editor.selected == second);
+	CHECK(EditorSelectedActor(&editor) == second);
 }
 
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "a sprite's height is edited in the inspector and sent to the renderer")
@@ -1120,7 +1145,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "a sprite's height is edited in the in
 	strings = TestsLevelStrings();
 
 	transform_t transform = TransformIdentity();
-	actor_t *actor = ActorManagerCreateActor(&actors, &transform);
+	actor_t *actor = ActorManagerFindActor(&actors, ActorManagerCreateActor(&actors, &transform));
 	REQUIRE(actor != nullptr);
 	sprite_component_t sprite = SpriteComponent();
 	TestsAssets({ { AssetType_Texture, "../data/tests_old.png" } });
@@ -1134,7 +1159,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "a sprite's height is edited in the in
 	PressKey(InputKey_Tab);
 	PressKey(InputKey_Tab);
 	PressKey(InputKey_Tab);
-	REQUIRE(editor.selected == actor);
+	REQUIRE(EditorSelectedActor(&editor) == actor);
 	Step();
 
 	u64 inspector_key = TestsEditorPanelKey("Inspector");
@@ -1296,7 +1321,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "asset properties are dropdowns of the
 	                       { AssetType_Texture, "../data/sprites/tests_pick_b.png" } });
 
 	transform_t transform = TransformIdentity();
-	actor_t *actor = ActorManagerCreateActor(&actors, &transform);
+	actor_t *actor = ActorManagerFindActor(&actors, ActorManagerCreateActor(&actors, &transform));
 	REQUIRE(actor != nullptr);
 	sprite_component_t sprite = SpriteComponent();
 	sprite.texture_name = assets->assets[1].path;
@@ -1309,7 +1334,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "asset properties are dropdowns of the
 	PressKey(InputKey_Tab);
 	PressKey(InputKey_Tab);
 	PressKey(InputKey_Tab);
-	REQUIRE(editor.selected == actor);
+	REQUIRE(EditorSelectedActor(&editor) == actor);
 	Step();
 
 	u64 inspector_key = TestsEditorPanelKey("Inspector");
@@ -1357,7 +1382,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "asset properties are dropdowns of the
 	SetMouseButtonState(MouseButton_Left, false);
 	Update();
 	CHECK_FALSE(frame.b_ui_wants_keyboard);
-	CHECK(editor.selected == actor);
+	CHECK(EditorSelectedActor(&editor) == actor);
 
 	// Open, Esc closes; Tab and P were not the editor's while it was open.
 	Click(field_x, field_y);
@@ -1374,7 +1399,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "asset properties are dropdowns of the
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "a mesh's file and texture are dropdowns too (Mesh is editable)")
 {
 	transform_t transform = TransformIdentity();
-	actor_t *actor = ActorManagerCreateActor(&actors, &transform);
+	actor_t *actor = ActorManagerFindActor(&actors, ActorManagerCreateActor(&actors, &transform));
 	REQUIRE(actor != nullptr);
 	mesh_component_t mesh = MeshComponent();
 	ActorAttachComponent(actor, &mesh, sizeof(mesh), ComponentType_Mesh, TestsEditorNoAttach);
@@ -1387,7 +1412,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "a mesh's file and texture are dropdow
 	PressKey(InputKey_Tab);
 	PressKey(InputKey_Tab);
 	PressKey(InputKey_Tab);
-	REQUIRE(editor.selected == actor);
+	REQUIRE(EditorSelectedActor(&editor) == actor);
 	Step();
 
 	u64 inspector_key = TestsEditorPanelKey("Inspector");
@@ -1420,7 +1445,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "the Actors panel lists every actor in
 	CHECK(TestsText(rows[1]->text, rows[1]->text_length) == label);
 
 	Click((s32)(rows[1]->rect.x0 + 10), (s32)(rows[1]->rect.y0 + 5));
-	CHECK(editor.selected == second);
+	CHECK(EditorSelectedActor(&editor) == second);
 	CHECK_FALSE(frame.b_pick_request); // the click was the panel's, not the world's
 }
 
@@ -1430,13 +1455,13 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Backspace removes the selected actor;
 	editor_ui = &ui;
 	PressKey(InputKey_Tab);
 	PressKey(InputKey_Tab); // second
-	REQUIRE(editor.selected == second);
+	REQUIRE(EditorSelectedActor(&editor) == second);
 
 	PressKey(InputKey_Delete); // not this one
-	CHECK(second->b_alive);
+	CHECK(ActorManagerActorIsAlive(&actors, ActorHandleOf(second)));
 	PressKey(InputKey_Backspace);
-	CHECK(editor.selected == nullptr);
-	CHECK_FALSE(second->b_alive);
+	CHECK(EditorSelectedActor(&editor) == nullptr);
+	CHECK_FALSE(ActorManagerActorIsAlive(&actors, ActorHandleOf(second)));
 	CHECK(editor.b_dirty);
 	REQUIRE_EQ(ActorManagerLiveCount(&actors), 2u);
 	CHECK(ActorManagerLiveActor(&actors, 0) == first);
@@ -1446,7 +1471,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Backspace removes the selected actor;
 
 	// Ctrl+D on the first: a copy at the end of the list, in the same place, selected.
 	PressKey(InputKey_Tab);
-	REQUIRE(editor.selected == first);
+	REQUIRE(EditorSelectedActor(&editor) == first);
 	transform_t moved = first->transform;
 	moved.position = { 1.5f, 0.0f, -2.0f };
 	ActorSetTransform(first, &moved);
@@ -1461,7 +1486,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Backspace removes the selected actor;
 	REQUIRE_EQ(ActorManagerLiveCount(&actors), 3u);
 	actor_t *copy = ActorManagerLiveActor(&actors, 2);
 	CHECK(copy != first);
-	CHECK(editor.selected == copy);
+	CHECK(EditorSelectedActor(&editor) == copy);
 	CHECK_VEC3(copy->transform.position, 1.5f, 0.0f, -2.0f);
 }
 
@@ -1486,12 +1511,12 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "the Duplicate and Delete buttons act 
 	Click(duplicate_x, duplicate_y);
 	REQUIRE_EQ(ActorManagerLiveCount(&actors), 4u);
 	actor_t *copy = ActorManagerLiveActor(&actors, 3);
-	CHECK(editor.selected == copy);
+	CHECK(EditorSelectedActor(&editor) == copy);
 
 	Click(destroy_x, destroy_y);
 	CHECK_EQ(ActorManagerLiveCount(&actors), 3u);
-	CHECK_FALSE(copy->b_alive);
-	CHECK(editor.selected == nullptr);
+	CHECK_FALSE(ActorManagerActorIsAlive(&actors, ActorHandleOf(copy)));
+	CHECK(EditorSelectedActor(&editor) == nullptr);
 }
 
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "Delete and Ctrl+D do nothing while typing or playing")
@@ -1523,7 +1548,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Delete and Ctrl+D do nothing while ty
 	SetKeyState(InputKey_Escape, false);
 	Update();
 	CHECK_EQ(ActorManagerLiveCount(&actors), 3u);
-	CHECK(first->b_alive);
+	CHECK(ActorManagerActorIsAlive(&actors, ActorHandleOf(first)));
 
 	PressKey(InputKey_P);
 	REQUIRE(editor.b_playing);
@@ -1642,7 +1667,7 @@ TEST_CASE_FIXTURE(tests_editor_place_fixture_t, "an actor type dragged to the le
 	CHECK_EQ(placed->transform.position.y, 0.45f); // its type's height
 	CHECK_VEC3(placed->transform.scale, 2.0f, 3.0f, 4.0f);
 	CHECK_EQ(frame.selected_entity_id, ActorEntityId(placed)); // outlined
-	CHECK(editor.selected == nullptr);
+	CHECK(EditorSelectedActor(&editor) == nullptr);
 	CHECK_EQ(editor.history.count, 0u);
 	CHECK_FALSE(editor.b_dirty);
 
@@ -1655,7 +1680,7 @@ TEST_CASE_FIXTURE(tests_editor_place_fixture_t, "an actor type dragged to the le
 	BeginFrame();
 	SetKeyState(InputKey_Ctrl, false);
 	Update();
-	CHECK(editor.selected == placed);
+	CHECK(EditorSelectedActor(&editor) == placed);
 	CHECK(TestsText(placed->type->to_cstr()) == path);
 	CHECK(placed->name == nullptr);
 	CHECK_EQ(editor.history.count, 1u);
@@ -1694,7 +1719,7 @@ TEST_CASE_FIXTURE(tests_editor_place_fixture_t, "placing: Esc or dropping on a p
 	Release();
 	CHECK_EQ(ActorManagerLiveCount(&actors), 3u);
 
-	CHECK(editor.selected == nullptr);
+	CHECK(EditorSelectedActor(&editor) == nullptr);
 	CHECK_EQ(editor.history.count, 0u);
 	CHECK_FALSE(editor.b_dirty);
 }
@@ -1703,11 +1728,11 @@ TEST_CASE_FIXTURE(tests_editor_place_fixture_t, "placing: no Play, saving, undo,
 {
 	SelectFirst();
 	PressKey(InputKey_I);
-	REQUIRE(editor.isolated == first);
+	REQUIRE(EditorIsolatedActor(&editor) == first);
 	Grab();
 	MoveToFloor(1.0f, 1.0f);
 	REQUIRE_EQ(ActorManagerLiveCount(&actors), 4u);
-	CHECK(editor.isolated == nullptr); // the placed one has to be seen
+	CHECK(EditorIsolatedActor(&editor) == nullptr); // the placed one has to be seen
 	CHECK_EQ(frame.isolated_entity_id, (u32)ENTITY_ID_NONE);
 
 	PressKey(InputKey_P);
@@ -1716,7 +1741,7 @@ TEST_CASE_FIXTURE(tests_editor_place_fixture_t, "placing: no Play, saving, undo,
 	PressCtrlKey(InputKey_D);
 	PressCtrlKey(InputKey_Z);
 	CHECK_EQ(ActorManagerLiveCount(&actors), 4u);
-	CHECK(first->b_alive);
+	CHECK(ActorManagerActorIsAlive(&actors, ActorHandleOf(first)));
 	BeginFrame();
 	SetKeyState(InputKey_Ctrl, true);
 	SetKeyState(InputKey_S, true);
@@ -1751,7 +1776,7 @@ TEST_CASE_FIXTURE(tests_editor_place_fixture_t, "placing: a type whose file is g
 	Release();
 	CHECK_EQ(ActorManagerLiveCount(&actors), MAX_ACTORS);
 	CHECK_EQ(editor.history.count, 0u);
-	CHECK(editor.selected == nullptr);
+	CHECK(EditorSelectedActor(&editor) == nullptr);
 	CHECK_EQ(editor.place_state, (u32)EditorPlace_None);
 }
 
@@ -1857,7 +1882,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Tools: its list has Telemetry, and a 
 	CHECK(item->visible_rect.x1 - item->visible_rect.x0 >= FontTextWidth(&ui.resources.font, "Telemetry", 9)); // whole
 	Click((s32)item->rect.x0 + 5, (s32)item->rect.y0 + 5);
 	CHECK_EQ(frame.open_tool, (u32)EditorTool_Telemetry);
-	CHECK(editor.selected == nullptr);
+	CHECK(EditorSelectedActor(&editor) == nullptr);
 	Step();
 	CHECK_EQ(frame.open_tool, (u32)EditorTool_None);
 	CHECK(TestsEditorFindUIBox(&editor.ui, "Telemetry", true) == nullptr); // closed
@@ -1906,7 +1931,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Build game: F10 and the button ask fo
 	REQUIRE(button);
 	Click((s32)button->rect.x0 + 5, (s32)button->rect.y0 + 5);
 	CHECK(frame.b_build_game_request);
-	CHECK(editor.selected == nullptr); // the click was the button's, not the world's
+	CHECK(EditorSelectedActor(&editor) == nullptr); // the click was the button's, not the world's
 
 	PressKey(InputKey_P);
 	REQUIRE(editor.b_playing);
@@ -1955,7 +1980,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Log panel: the category list opens up
 	REQUIRE(item);
 	Click((s32)item->rect.x0 + 5, (s32)item->rect.y0 + 5);
 	CHECK_EQ(editor.log_category, (u32)LogPlatform);
-	CHECK(editor.selected == nullptr);
+	CHECK(EditorSelectedActor(&editor) == nullptr);
 }
 
 struct tests_editor_type_fixture_t : tests_editor_place_fixture_t
@@ -1979,9 +2004,9 @@ struct tests_editor_type_fixture_t : tests_editor_place_fixture_t
 	// An edit of the selected one, as the Inspector leaves it.
 	void SetHeight(f32 y)
 	{
-		transform_t transform = editor.selected->transform;
+		transform_t transform = EditorSelectedActor(&editor)->transform;
 		transform.position.y = y;
-		ActorSetTransform(editor.selected, &transform);
+		ActorSetTransform(EditorSelectedActor(&editor), &transform);
 		editor.b_changed = true;
 		Step();
 	}
@@ -1996,9 +2021,9 @@ TEST_CASE_FIXTURE(tests_editor_type_fixture_t, "editing a type: a temporary acto
 
 	Edit();
 	REQUIRE(editor.type_path != nullptr);
-	actor_t *temporary = editor.type_actor;
-	CHECK(editor.selected == temporary);
-	CHECK(editor.isolated == temporary);
+	actor_t *temporary = EditorTypeActor(&editor);
+	CHECK(EditorSelectedActor(&editor) == temporary);
+	CHECK(EditorIsolatedActor(&editor) == temporary);
 	CHECK_EQ(frame.isolated_entity_id, ActorEntityId(temporary));
 	CHECK_VEC3(temporary->transform.position, 0.0f, 0.45f, 0.0f);
 	CHECK_VEC3(temporary->transform.scale, 2.0f, 3.0f, 4.0f);
@@ -2030,10 +2055,10 @@ TEST_CASE_FIXTURE(tests_editor_type_fixture_t, "editing a type: a temporary acto
 
 	PressKey(InputKey_Escape); // saved: once is enough
 	CHECK(editor.type_path == nullptr);
-	CHECK_FALSE(temporary->b_alive);
+	CHECK_FALSE(ActorManagerActorIsAlive(&actors, ActorHandleOf(temporary)));
 	CHECK_EQ(ActorManagerLiveCount(&actors), 3u);
-	CHECK(editor.selected == first);
-	CHECK(editor.isolated == nullptr);
+	CHECK(EditorSelectedActor(&editor) == first);
+	CHECK(EditorIsolatedActor(&editor) == nullptr);
 	CHECK_VEC3(camera.target, camera_before.target.x, camera_before.target.y, camera_before.target.z);
 	CHECK_EQ(editor.history.count, 1u);
 	CHECK(editor.b_dirty);
@@ -2062,10 +2087,10 @@ TEST_CASE_FIXTURE(tests_editor_type_fixture_t, "editing a type: leaving with cha
 	// The file was never touched: opened again, as it was.
 	Edit();
 	REQUIRE(editor.type_path != nullptr);
-	CHECK_EQ(editor.type_actor->transform.position.y, 0.45f);
+	CHECK_EQ(EditorTypeActor(&editor)->transform.position.y, 0.45f);
 
 	// The Esc that cancels typing does not leave.
-	ui_box_t *scale_x = TestsEditorTransformField(&editor.ui, editor.type_actor, (char*)"scale", (char*)"x");
+	ui_box_t *scale_x = TestsEditorTransformField(&editor.ui, EditorTypeActor(&editor), (char*)"scale", (char*)"x");
 	REQUIRE(scale_x);
 	Click((s32)scale_x->rect.x0 + 20, (s32)scale_x->rect.y0 + 5);
 	REQUIRE(frame.b_ui_wants_keyboard);
@@ -2080,7 +2105,7 @@ TEST_CASE_FIXTURE(tests_editor_type_fixture_t, "editing a type: nothing of the l
 {
 	Edit();
 	REQUIRE(editor.type_path != nullptr);
-	actor_t *temporary = editor.type_actor;
+	actor_t *temporary = EditorTypeActor(&editor);
 	PressKey(InputKey_P);
 	CHECK_FALSE(editor.b_playing);
 	PressKey(InputKey_Tab);
@@ -2091,8 +2116,8 @@ TEST_CASE_FIXTURE(tests_editor_type_fixture_t, "editing a type: nothing of the l
 	Click(640, 600);
 	Step();
 	Answer(ENTITY_ID_NONE, frame_number);
-	CHECK(editor.selected == temporary);
-	CHECK(editor.isolated == temporary);
+	CHECK(EditorSelectedActor(&editor) == temporary);
+	CHECK(EditorIsolatedActor(&editor) == temporary);
 	CHECK_EQ(ActorManagerLiveCount(&actors), 4u);
 
 	// Dragging its row places nothing.
@@ -2179,7 +2204,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "an actor's name is typed in the inspe
 	PressKey(InputKey_Tab); // second
 	PressKey(InputKey_Tab); // third
 	PressKey(InputKey_Tab); // first
-	REQUIRE(editor.selected == first);
+	REQUIRE(EditorSelectedActor(&editor) == first);
 	BeginFrame();
 	SetKeyState(InputKey_Ctrl, true);
 	SetKeyState(InputKey_D, true);
@@ -2188,10 +2213,10 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "an actor's name is typed in the inspe
 	SetKeyState(InputKey_D, false);
 	SetKeyState(InputKey_Ctrl, false);
 	Update();
-	CHECK(editor.selected->name == first->name);
+	CHECK(EditorSelectedActor(&editor)->name == first->name);
 
 	PressKey(InputKey_Tab); // wraps to first
-	REQUIRE(editor.selected == first);
+	REQUIRE(EditorSelectedActor(&editor) == first);
 	Step();
 	name_field = TestsEditorFindUIKey(&editor.ui, UIKeyFromString(actor_key, "actor_name")); // its boxes are new
 	REQUIRE(name_field);
@@ -2226,7 +2251,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "New makes an empty actor where the ca
 	Click((s32)new_button->rect.x0 + 5, (s32)new_button->rect.y0 + 5);
 	REQUIRE_EQ(ActorManagerLiveCount(&actors), 4u);
 	actor_t *actor = ActorManagerLiveActor(&actors, 3);
-	CHECK(editor.selected == actor);
+	CHECK(EditorSelectedActor(&editor) == actor);
 	CHECK_EQ(actor->components_num, 0u);
 	CHECK_VEC3(actor->transform.position, 2.0f, 0.0f, -1.0f);
 	CHECK(editor.b_dirty);
@@ -2352,7 +2377,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "undo / redo: a deleted actor comes ba
 {
 	PressKey(InputKey_Tab);
 	PressKey(InputKey_Tab);
-	REQUIRE(editor.selected == second);
+	REQUIRE(EditorSelectedActor(&editor) == second);
 	PressKey(InputKey_Backspace);
 	REQUIRE_EQ(ActorManagerLiveCount(&actors), 2u);
 
@@ -2382,14 +2407,14 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "undo / redo: duplicate and New are un
 	SetKeyState(InputKey_Ctrl, false);
 	Update();
 	REQUIRE_EQ(ActorManagerLiveCount(&actors), 4u);
-	actor_t *copy = editor.selected;
+	actor_t *copy = EditorSelectedActor(&editor);
 	DragSelectedX(0.5f, 2.0f); // the copy moves: a second command
 
 	PressCtrlKey(InputKey_Z);
 	CHECK(copy->transform.position.x == doctest::Approx(0.0f));
 	PressCtrlKey(InputKey_Z);
 	CHECK_EQ(ActorManagerLiveCount(&actors), 3u);
-	CHECK(editor.selected == nullptr);
+	CHECK(EditorSelectedActor(&editor) == nullptr);
 
 	PressCtrlKey(InputKey_Y);
 	PressCtrlKey(InputKey_Y);
@@ -2480,19 +2505,19 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "I isolates the selected actor: only i
 	camera.target = { 1.0f, 0.0f, 1.0f };
 	camera.view_height = 20.0f;
 	PressKey(InputKey_I); // nothing selected: nothing to isolate
-	CHECK(editor.isolated == nullptr);
+	CHECK(EditorIsolatedActor(&editor) == nullptr);
 	CHECK_EQ(frame.isolated_entity_id, (u32)ENTITY_ID_NONE);
 
 	PressKey(InputKey_Tab);
 	PressKey(InputKey_Tab);
-	REQUIRE(editor.selected == second);
+	REQUIRE(EditorSelectedActor(&editor) == second);
 	PressKey(InputKey_I);
-	CHECK(editor.isolated == second);
+	CHECK(EditorIsolatedActor(&editor) == second);
 	CHECK_EQ(frame.isolated_entity_id, ActorEntityId(second));
 	CHECK_VEC3(camera.target, 3.0f, 0.0f, 1.0f);
 
 	PressKey(InputKey_I);
-	CHECK(editor.isolated == nullptr);
+	CHECK(EditorIsolatedActor(&editor) == nullptr);
 	CHECK_EQ(frame.isolated_entity_id, (u32)ENTITY_ID_NONE);
 	CHECK_VEC3(camera.target, 1.0f, 0.0f, 1.0f);
 	CHECK_EQ(camera.view_height, 20.0f);
@@ -2503,23 +2528,23 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "the isolated view ends when another a
 	camera.target = { 1.0f, 0.0f, 1.0f };
 	SelectFirst();
 	PressKey(InputKey_I);
-	REQUIRE(editor.isolated == first);
+	REQUIRE(EditorIsolatedActor(&editor) == first);
 	PressKey(InputKey_Tab);
-	CHECK(editor.isolated == nullptr);
+	CHECK(EditorIsolatedActor(&editor) == nullptr);
 	CHECK_VEC3(camera.target, 1.0f, 0.0f, 1.0f);
 
 	PressKey(InputKey_I);
-	REQUIRE(editor.isolated == second);
+	REQUIRE(EditorIsolatedActor(&editor) == second);
 	PressKey(InputKey_Backspace);
-	CHECK(editor.isolated == nullptr);
+	CHECK(EditorIsolatedActor(&editor) == nullptr);
 	CHECK_EQ(frame.isolated_entity_id, (u32)ENTITY_ID_NONE);
 	CHECK_VEC3(camera.target, 1.0f, 0.0f, 1.0f);
 
 	SelectFirst();
 	PressKey(InputKey_I);
-	REQUIRE(editor.isolated == first);
+	REQUIRE(EditorIsolatedActor(&editor) == first);
 	PressKey(InputKey_P);
-	CHECK(editor.isolated == nullptr);
+	CHECK(EditorIsolatedActor(&editor) == nullptr);
 	CHECK_VEC3(camera.target, 1.0f, 0.0f, 1.0f);
 	PressKey(InputKey_P);
 }
@@ -2557,7 +2582,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "the Assets panel: folded categories w
 	Click((s32)b_row->rect.x0 + 10, (s32)b_row->rect.y0 + 5);
 	REQUIRE(editor.selected_asset != nullptr);
 	CHECK(TestsText(editor.selected_asset->to_cstr()) == "../data/sprites/b.png");
-	CHECK(editor.selected == nullptr); // selecting an asset is not selecting an actor
+	CHECK(EditorSelectedActor(&editor) == nullptr); // selecting an asset is not selecting an actor
 
 	ui_box_t *refresh = TestsEditorFindUIBox(&editor.ui, "Refresh", true);
 	REQUIRE(refresh);
@@ -2595,7 +2620,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "the < button of an asset property ass
 	                       { AssetType_Texture, "../data/tests_use.png" } });
 
 	transform_t transform = TransformIdentity();
-	actor_t *actor = ActorManagerCreateActor(&actors, &transform);
+	actor_t *actor = ActorManagerFindActor(&actors, ActorManagerCreateActor(&actors, &transform));
 	REQUIRE(actor != nullptr);
 	sprite_component_t sprite = SpriteComponent();
 	sprite.texture_name = StringTableRequestString(strings, (char*)"../data/tests_old.png");
@@ -2609,7 +2634,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "the < button of an asset property ass
 	PressKey(InputKey_Tab);
 	PressKey(InputKey_Tab);
 	PressKey(InputKey_Tab);
-	REQUIRE(editor.selected == actor);
+	REQUIRE(EditorSelectedActor(&editor) == actor);
 	Step();
 
 	u64 inspector_key = TestsEditorPanelKey("Inspector");
@@ -2678,7 +2703,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "the UI Play and Stop buttons use the 
 	Click((s32)((stop->rect.x0 + stop->rect.x1) * 0.5f), (s32)((stop->rect.y0 + stop->rect.y1) * 0.5f));
 	CHECK_FALSE(editor.b_playing);
 	CHECK_VEC3(second->transform.position, 3.0f, 0.0f, 1.0f);
-	CHECK(editor.selected == first);
+	CHECK(EditorSelectedActor(&editor) == first);
 }
 
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "the Play button and P in the same frame toggle once")
@@ -2780,11 +2805,11 @@ TEST_CASE_FIXTURE(tests_editor_level_fixture_t, "another level: the editor lets 
 	Step();
 	REQUIRE_EQ(editor.history.count, 1u);
 	PressKey(InputKey_I);
-	REQUIRE(editor.isolated == first);
+	REQUIRE(EditorIsolatedActor(&editor) == first);
 
 	EditorForgetLevel(&editor);
-	CHECK(editor.selected == nullptr);
-	CHECK(editor.isolated == nullptr);
+	CHECK(EditorSelectedActor(&editor) == nullptr);
+	CHECK(EditorIsolatedActor(&editor) == nullptr);
 	CHECK_EQ(editor.history.count, 0u);
 	Step();
 	CHECK_FALSE(editor.b_dirty);
@@ -2803,7 +2828,7 @@ TEST_CASE_FIXTURE(tests_editor_level_fixture_t, "the game changes level in Play:
 	REQUIRE(editor.b_playing);
 
 	EditorForgetLevel(&editor); // the engine, when the game's request is done
-	ActorManagerDestroyActor(&actors, third);
+	ActorManagerDestroyActor(&actors, ActorHandleOf(third));
 	BeginFrame();
 	SetKeyState(InputKey_P, true);
 	Update();
@@ -2854,7 +2879,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Play: the game runs, without gizmo, o
 	SetKeyState(InputKey_S, false);
 	SetKeyState(InputKey_Ctrl, false);
 	Update();
-	CHECK(editor.selected == first);
+	CHECK(EditorSelectedActor(&editor) == first);
 }
 
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "Stop: actors and camera back to how they were at Play, selection kept")
@@ -2884,7 +2909,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Stop: actors and camera back to how t
 	// Editing again: the selection and its gizmo are back.
 	Step();
 	CHECK_FALSE(frame.b_run_game);
-	CHECK(editor.selected == first);
+	CHECK(EditorSelectedActor(&editor) == first);
 	CHECK_EQ(frame.selected_entity_id, ActorEntityId(first));
 	CHECK(frame.debug_draw->vertex_count > 0);
 }
@@ -2919,7 +2944,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "the level's ambient light: edited wit
 	EditorSelect(&editor, first);
 	PressCtrlKey(InputKey_Z);
 	CHECK_EQ(lighting.ambient.r, 1.0f);
-	CHECK(editor.selected == first);
+	CHECK(EditorSelectedActor(&editor) == first);
 	CHECK_FALSE(editor.b_dirty);
 	PressCtrlKey(InputKey_Y);
 	CHECK_EQ(lighting.ambient.r, 0.25f);
@@ -3437,7 +3462,7 @@ TEST_CASE_FIXTURE(tests_brush_fixture_t, "brush: the first stroke makes the addo
 	CHECK_EQ(Water(1.0f, 0.0f), 1.0f);
 	CHECK_EQ(Water(1.0f, 2.0f), 0.0f);
 	CHECK(bytes_compare(&before, &first->transform, sizeof(before))); // painting moves nothing
-	CHECK(editor.selected == first);
+	CHECK(EditorSelectedActor(&editor) == first);
 	CHECK_EQ(editor.history.count, 2u); // the component and the stroke...
 	CHECK(editor.b_dirty);
 
@@ -3482,7 +3507,7 @@ TEST_CASE_FIXTURE(tests_brush_fixture_t, "brush: off the actor a click selects; 
 	CHECK_NE(editor.pending_click_frame, 0u); // waits for what is there
 	Answer(ENTITY_ID_NONE, frame_number);
 	Step();
-	CHECK(editor.selected == nullptr);
+	CHECK(EditorSelectedActor(&editor) == nullptr);
 	CHECK_EQ(editor.mode, (u32)EditorMode_Brush);
 	b_answer = false;
 
@@ -3534,7 +3559,7 @@ TEST_CASE_FIXTURE(tests_brush_fixture_t, "brush: a duplicate shares the shape un
 {
 	Stroke({ 0.0f, 0.0f, 0.0f }, { 1.0f, 0.0f, 0.0f });
 	PressCtrlKey(InputKey_D);
-	actor_t *copy = editor.selected;
+	actor_t *copy = EditorSelectedActor(&editor);
 	REQUIRE(copy != first);
 	REQUIRE(Addon(copy) != nullptr);
 	CHECK(Addon(copy)->shape == Addon(first)->shape);

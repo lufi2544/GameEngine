@@ -397,7 +397,7 @@ struct tests_animated_actors_fixture_t : tests_animated_fixture_t
 		actors_sandbox_before = *EngineRequestMemory(enum_memory_sandbox_actor_manager);
 		ActorManagerInit(&actors, EngineRequestMemory(enum_memory_sandbox_actor_manager), 0);
 		transform_t transform = TransformIdentity();
-		actor = ActorManagerCreateActor(&actors, &transform);
+		actor = ActorManagerFindActor(&actors, ActorManagerCreateActor(&actors, &transform));
 		Begin();
 		AttachSprite("tests_jax.asset");
 		AttachAnimation();
@@ -439,7 +439,7 @@ TEST_CASE_FIXTURE(tests_animated_actors_fixture_t, "destroying the actor takes i
 	CHECK(SUBSYSTEM(g_engine, AssetManager)->textures[sheet].file != nullptr);
 
 	Begin();
-	ActorManagerDestroyActor(&actors, actor);
+	ActorManagerDestroyActor(&actors, ActorHandleOf(actor));
 	End();
 	CHECK_FALSE(proxies[0].b_in_use);
 	CHECK_FALSE(proxies[1].b_in_use);
@@ -454,7 +454,7 @@ TEST_CASE_FIXTURE(tests_animated_actors_fixture_t, "a copy of an actor starts it
 {
 	Begin();
 	AnimationActorSetState(actor, 3);
-	actor_t *copy = ActorManagerDuplicateActor(&actors, actor);
+	actor_t *copy = ActorManagerFindActor(&actors, ActorManagerDuplicateActor(&actors, ActorHandleOf(actor)));
 	End();
 	REQUIRE(copy != nullptr);
 	CHECK_EQ(ACTOR_FIND_COMPONENT(copy, Animation)->player.state, 1u);

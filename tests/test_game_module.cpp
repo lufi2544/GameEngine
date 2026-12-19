@@ -229,7 +229,7 @@ TEST_CASE_FIXTURE(tests_game_module_fixture_t, "actors: the game moves them whil
 {
 	transform_t transform = TransformIdentity();
 	transform.position = { 1.0f, 0.0f, 1.0f };
-	actor_t *actor = ActorManagerCreateActor(&actors, &transform);
+	actor_t *actor = ActorManagerFindActor(&actors, ActorManagerCreateActor(&actors, &transform));
 	REQUIRE(actor != nullptr);
 
 	Build(TESTS_LIBRARY("test_game_move"));
@@ -261,8 +261,8 @@ TEST_CASE_FIXTURE(tests_game_module_fixture_t, "actors: the game puts them in a 
 	component.animation = animated.Write("initial 1 state { id 1 } state { id 2 b_loop false frame_count 2 fps 100 }");
 	animated.assets.Add(AssetType_Animation, TESTS_ANIMATION_FILE, "");
 	transform_t transform = TransformIdentity();
-	actor_t *actor = ActorManagerCreateActor(&actors, &transform);
-	actor_t *other = ActorManagerCreateActor(&actors, &transform);
+	actor_t *actor = ActorManagerFindActor(&actors, ActorManagerCreateActor(&actors, &transform));
+	actor_t *other = ActorManagerFindActor(&actors, ActorManagerCreateActor(&actors, &transform));
 	REQUIRE(ATTACH_COMPONENT(actor, animation_component_t, component, ComponentType_Animation));
 
 	Build(TESTS_LIBRARY("test_game_animate"));

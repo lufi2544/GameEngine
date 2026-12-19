@@ -17,6 +17,7 @@ ActorManagerInit(actor_manager_t *manager, arena_t *memory, engine_t *engine)
 	arena_t *actors_memory = memory;
 	manager->max_actors = MAX_ACTORS;
 	manager->actors = (actor_t*)push_size(actors_memory, sizeof(actor_t) * MAX_ACTORS);
+	manager->slots = push_array(actors_memory, MAX_ACTORS, actor_slot_t);
 	manager->free_actors = (u32*)push_size(actors_memory, sizeof(u32) * MAX_ACTORS);
 	manager->live_ids = (u32*)push_size(actors_memory, sizeof(u32) * MAX_ACTORS);
 	manager->quarantine_ids = (u32*)push_size(actors_memory, sizeof(u32) * MAX_ACTORS);
@@ -33,27 +34,33 @@ ActorManagerInit(actor_manager_t *manager, arena_t *memory, engine_t *engine)
 		++idx)
 	{
 		manager->actors[idx] = {};
+		manager->slots[idx] = {};
+		manager->slots[idx].actor = &manager->actors[idx];
+		manager->slots[idx].index = idx;
+		manager->slots[idx].version = 1;
 	}
 	ActorManagerSortFreeIds(manager);
 	return true;
 }
 
-global_f actor_t*
+global_f actor_handle_t
 ActorManagerCreateActor(actor_manager_t *manager, transform_t *transform)
 {
 	if(manager->current_free_actors == 0)
 	{
 		LOG(LogActor, Warning, "ActorManagerCreateActor: no free actor (%u alive, %u waiting to be reused)", manager->live_count,
 		             manager->quarantine_count);
-		return 0;
+		return ACTOR_HANDLE_NONE;
 	}
 
 	// free_actors is a stack of unused ids: take the one on top.
 	u32 actor_id = manager->free_actors[--manager->current_free_actors];
+	actor_slot_t *slot = &manager->slots[actor_id];
+	slot->flags = ActorFlag_Alive;
 	actor_t *actor = &manager->actors[actor_id];
 	*actor = {};
 	actor->id = actor_id;
-	actor->b_alive = true;
+	actor->handle = ActorHandleMake(HandleKind_Actor, slot->version, actor_id);
 	actor->transform = *transform;
 	actor->components_num = 0;
 
@@ -63,15 +70,57 @@ ActorManagerCreateActor(actor_manager_t *manager, transform_t *transform)
 	actor->component_slots = manager->components_memory + actor_id * MAX_COMPONENTS_PER_ACTOR * MAX_COMPONENT_SIZE;
 
 	manager->live_ids[manager->live_count++] = actor_id;
-	return actor;
+	return actor->handle;
+}
+
+/** The slot the handle names now, 0 if none: another kind, out of range, or another version (its actor is gone). */
+internal_f actor_slot_t*
+ActorManagerSlotOf(actor_manager_t *manager, actor_handle_t handle)
+{
+	u32 index = ActorHandleSlot(handle);
+	if((ActorHandleKind(handle) != HandleKind_Actor) || (index >= manager->max_actors))
+	{
+		return 0;
+	}
+	actor_slot_t *slot = &manager->slots[index];
+	if(slot->version != ActorHandleVersion(handle))
+	{
+		return 0;
+	}
+	return slot;
+}
+
+global_f actor_t*
+ActorManagerFindActor(actor_manager_t *manager, actor_handle_t handle)
+{
+	actor_slot_t *slot = ActorManagerSlotOf(manager, handle);
+	if(!slot || !(slot->flags & ActorFlag_Alive))
+	{
+		return 0;
+	}
+	return slot->actor;
+}
+
+global_f u32
+ActorManagerActorFlags(actor_manager_t *manager, actor_handle_t handle)
+{
+	actor_slot_t *slot = ActorManagerSlotOf(manager, handle);
+	return slot ? slot->flags : 0;
+}
+
+global_f b32
+ActorManagerActorIsAlive(actor_manager_t *manager, actor_handle_t handle)
+{
+	return (ActorManagerActorFlags(manager, handle) & ActorFlag_Alive) != 0;
 }
 
 global_f void
-ActorManagerDestroyActor(actor_manager_t *manager, actor_t *actor)
+ActorManagerDestroyActor(actor_manager_t *manager, actor_handle_t handle)
 {
-	if(!actor || !actor->b_alive)
+	actor_t *actor = ActorManagerFindActor(manager, handle);
+	if(!actor)
 	{
-		LOG(LogActor, Warning, "ActorManagerDestroyActor: the actor is not alive");
+		LOG(LogActor, Warning, "ActorManagerDestroyActor: the handle names no actor (0x%08x)", handle.value);
 		return;
 	}
 
@@ -86,7 +135,10 @@ ActorManagerDestroyActor(actor_manager_t *manager, actor_t *actor)
 			desc->on_destroy(actor, component->component);
 		}
 	}
-	actor->b_alive = false;
+	// Its handles name nobody from now on, also while its id waits.
+	actor_slot_t *slot = &manager->slots[actor->id];
+	slot->flags = ActorFlag_Quarantined;
+	slot->version = (slot->version == ACTOR_HANDLE_VERSION_MAX) ? 1 : (slot->version + 1);
 
 	// Out of the creation order, keeping the order of the rest (the level file is saved in it).
 	for(u32 idx = 0;
@@ -111,18 +163,19 @@ ActorManagerDestroyActor(actor_manager_t *manager, actor_t *actor)
 	++manager->quarantine_count;
 }
 
-global_f actor_t*
-ActorManagerDuplicateActor(actor_manager_t *manager, actor_t *source)
+global_f actor_handle_t
+ActorManagerDuplicateActor(actor_manager_t *manager, actor_handle_t source_handle)
 {
-	if(!source || !source->b_alive)
+	actor_t *source = ActorManagerFindActor(manager, source_handle);
+	if(!source)
 	{
-		return 0;
+		return ACTOR_HANDLE_NONE;
 	}
 
-	actor_t *actor = ActorManagerCreateActor(manager, &source->transform);
+	actor_t *actor = ActorManagerFindActor(manager, ActorManagerCreateActor(manager, &source->transform));
 	if(!actor)
 	{
-		return 0;
+		return ACTOR_HANDLE_NONE;
 	}
 	actor->type = source->type;
 	actor->name = source->name; // the same label: names are not identities (people rename the copy if they want)
@@ -142,7 +195,7 @@ ActorManagerDuplicateActor(actor_manager_t *manager, actor_t *source)
 		ComponentCopySaved(type, data, component->component);
 		ActorAttachComponent(actor, data, type->size, type->type, type->on_attached);
 	}
-	return actor;
+	return actor->handle;
 }
 
 global_f void
@@ -161,6 +214,7 @@ ActorManagerBeginFrame(actor_manager_t *manager)
 		--manager->quarantine_frames[idx];
 		if(manager->quarantine_frames[idx] == 0)
 		{
+			manager->slots[manager->quarantine_ids[idx]].flags = 0;
 			manager->free_actors[manager->current_free_actors++] = manager->quarantine_ids[idx];
 
 			// The last entry takes its place: the order of the waiting ones does not matter.
@@ -194,7 +248,7 @@ ActorManagerLiveIndex(actor_manager_t *manager, actor_t *actor)
 		idx < manager->live_count;
 		++idx)
 	{
-		if(actor && (manager->live_ids[idx] == actor->id) && actor->b_alive)
+		if(actor && (manager->live_ids[idx] == actor->id) && ActorManagerActorIsAlive(manager, actor->handle))
 		{
 			return idx;
 		}

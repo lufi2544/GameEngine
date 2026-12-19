@@ -24,10 +24,10 @@ EditorBrushComponent(editor_t *editor, u32 *out_count = 0)
 {
 	addon_component_t *found = 0;
 	u32 count = 0;
-	if(editor->selected)
+	if(EditorSelectedActor(editor))
 	{
 		SCRATCH_ARENA(&g_memory.transient);
-		addon_component_t **addons = ACTOR_FIND_COMPONENTS(temp_arena, editor->selected, Addon, &count);
+		addon_component_t **addons = ACTOR_FIND_COMPONENTS(temp_arena, EditorSelectedActor(editor), Addon, &count);
 		for(u32 idx = 0;
 			(idx < count) && !found;
 			++idx)
@@ -49,12 +49,12 @@ EditorBrushComponent(editor_t *editor, u32 *out_count = 0)
 internal_f b32
 EditorBrushPoint(editor_t *editor, ray_t mouse_ray, addon_surface_t *surface, addon_point_t *out_point, vec3_t *out_world)
 {
-	if(!editor->selected || !AddonActorSurface(editor->selected, surface) ||
+	if(!EditorSelectedActor(editor) || !AddonActorSurface(EditorSelectedActor(editor), surface) ||
 	   !EditorRayPlane(mouse_ray, { 0.0f, surface->y, 0.0f }, { 0.0f, 1.0f, 0.0f }, out_world))
 	{
 		return false;
 	}
-	*out_point = AddonActorPoint(&editor->selected->transform, *out_world);
+	*out_point = AddonActorPoint(&EditorSelectedActor(editor)->transform, *out_world);
 	return true;
 }
 
@@ -148,7 +148,7 @@ EditorBrushPress(editor_t *editor, editor_frame_t *frame, ray_t mouse_ray)
 		             AddonEffectDesc(editor->brush.effect)->name);
 		return true;
 	}
-	if(!component && ((editor->selected->components_num >= LEVEL_MAX_COMPONENTS_PER_ACTOR) ||
+	if(!component && ((EditorSelectedActor(editor)->components_num >= LEVEL_MAX_COMPONENTS_PER_ACTOR) ||
 	                  (addon_count >= ADDONS_PER_ACTOR)))
 	{
 		EditorNotify(editor, LogVerbosity_Warning, "This actor has no room for another addon");
@@ -231,7 +231,7 @@ global_f EDITOR_MODE_UPDATE(EditorUpdateBrush)
 		EditorClickSelect(editor, frame); // not on the actor: like in Select
 	}
 
-	if(frame->b_unique_shape_clicked && editor->selected)
+	if(frame->b_unique_shape_clicked && EditorSelectedActor(editor))
 	{
 		frame->new_shape_request = EditorNewShape_Unique;
 	}
@@ -242,7 +242,7 @@ global_f addon_shape_t*
 EditorBrushNewShape(editor_t *editor, u32 request, char *name, u32 capacity)
 {
 	char *effect = AddonEffectDesc(editor->brush.effect)->name;
-	string_t *actor_name = editor->selected ? editor->selected->name : 0;
+	string_t *actor_name = EditorSelectedActor(editor) ? EditorSelectedActor(editor)->name : 0;
 	if(actor_name)
 	{
 		text_format(name, capacity, "%s_%s", actor_name->to_cstr(), effect);
@@ -263,7 +263,7 @@ EditorBrushNewShape(editor_t *editor, u32 request, char *name, u32 capacity)
 global_f void
 EditorBrushShapeReady(editor_t *editor, u32 request, string_t *file)
 {
-	actor_t *actor = editor->selected;
+	actor_t *actor = EditorSelectedActor(editor);
 	component_type_desc_t *type = ComponentFindType(ComponentType_Addon);
 	addon_component_t *component = EditorBrushComponent(editor);
 	if(component)
@@ -390,11 +390,11 @@ EditorBuildBrushUI(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, font
 
 	addon_surface_t surface;
 	addon_component_t *component = EditorBrushComponent(editor);
-	if(!editor->selected)
+	if(!EditorSelectedActor(editor))
 	{
 		UILabel(ui, "Select the actor to paint on.");
 	}
-	else if(!AddonActorSurface(editor->selected, &surface))
+	else if(!AddonActorSurface(EditorSelectedActor(editor), &surface))
 	{
 		UILabel(ui, "This actor has no mesh to paint on.");
 	}

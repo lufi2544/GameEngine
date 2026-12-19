@@ -34,10 +34,12 @@ struct gizmo_mode_desc_t
 	u32 last_axis;     // the handles it has: GizmoAxis_X .. last_axis
 };
 
-// Pick ids of the gizmo handles in the ID buffer: far above any entity id (actor id + 1). One range per mode.
-#define EDITOR_PICK_ID_GIZMO_MOVE_BASE   0xFFFFFF00u
-#define EDITOR_PICK_ID_GIZMO_ROTATE_BASE 0xFFFFFF10u
-#define EDITOR_PICK_ID_GIZMO_SCALE_BASE  0xFFFFFF20u
+// Pick ids of the gizmo handles in the ID buffer: handles of their own kind (HandleKind_EditorPick, actor.h), so they never
+// name an actor. One range per mode.
+#define EDITOR_PICK_ID_GIZMO_KIND        ((u32)HandleKind_EditorPick << ACTOR_HANDLE_KIND_SHIFT)
+#define EDITOR_PICK_ID_GIZMO_MOVE_BASE   (EDITOR_PICK_ID_GIZMO_KIND | 0x00u)
+#define EDITOR_PICK_ID_GIZMO_ROTATE_BASE (EDITOR_PICK_ID_GIZMO_KIND | 0x10u)
+#define EDITOR_PICK_ID_GIZMO_SCALE_BASE  (EDITOR_PICK_ID_GIZMO_KIND | 0x20u)
 #define EDITOR_PICK_ID_GIZMO_X           (EDITOR_PICK_ID_GIZMO_MOVE_BASE + GizmoAxis_X) // the move arrows
 #define EDITOR_PICK_ID_GIZMO_Y           (EDITOR_PICK_ID_GIZMO_MOVE_BASE + GizmoAxis_Y)
 #define EDITOR_PICK_ID_GIZMO_Z           (EDITOR_PICK_ID_GIZMO_MOVE_BASE + GizmoAxis_Z)

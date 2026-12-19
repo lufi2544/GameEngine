@@ -300,7 +300,7 @@ EngineUpdateLevelChange(engine_t *engine)
 		EditorLevelChanging(engine); // it lets go of the actors it points to
 		while(ActorManagerLiveCount(actors) > 0)
 		{
-			ActorManagerDestroyActor(actors, ActorManagerLiveActor(actors, ActorManagerLiveCount(actors) - 1));
+			ActorManagerDestroyActor(actors, ActorHandleOf(ActorManagerLiveActor(actors, ActorManagerLiveCount(actors) - 1)));
 		}
 		screen_level->live = {};
 		engine->view.selected_entity_id = ENTITY_ID_NONE;

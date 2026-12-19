@@ -347,7 +347,7 @@ TEST_CASE_FIXTURE(tests_addon_actor_fixture_t, "asking what is painted where som
 	transform.position = { 10.0f, 0.9f, 0.0f };
 	transform.rotation = { 0.0f, 1.5707964f, 0.0f };
 	transform.scale = { 4.0f, 0.1f, 2.0f };
-	actor_t *floor = ActorManagerCreateActor(&actors, &transform);
+	actor_t *floor = ActorManagerFindActor(&actors, ActorManagerCreateActor(&actors, &transform));
 	REQUIRE(floor != nullptr);
 
 	// A floor with its top at y = 1, 8 x 4, a quarter turn around; painted at (3, 0) of its own axes.

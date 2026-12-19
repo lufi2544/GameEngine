@@ -266,7 +266,7 @@ LevelInstantiate(level_desc_t *level, actor_manager_t *manager, camera_t *camera
 	{
 		level_actor_desc_t *desc = &level->actors[actor_idx];
 
-		actor_t *actor = ActorManagerCreateActor(manager, &desc->transform);
+		actor_t *actor = ActorManagerFindActor(manager, ActorManagerCreateActor(manager, &desc->transform));
 		if(!actor)
 		{
 			LOG(LogLevel, Error, "LevelInstantiate: out of actors at actor %u", actor_idx);

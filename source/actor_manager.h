@@ -7,13 +7,26 @@
  * Destroyed ids are not given out again at once: the render thread processes the commands of a frame while the
  * engine already writes the next one, so a "destroy" sent in frame N may still be reading the old components when
  * frame N+1 runs. An id waits ACTOR_REUSE_DELAY_FRAMES (ActorManagerBeginFrame counts them) before it is free again:
- * by then the render thread is done with it (the engine is never more than one frame ahead). */
+ * by then the render thread is done with it (the engine is never more than one frame ahead).
+ *
+ * Each id (slot) has its row in the slot table: its version and its state (enum_actor_flag). The version goes up when its
+ * actor is destroyed, so the handles of that actor (actor.h) stop naming anyone at once, also while it waits. What is kept is
+ * a handle; the functions that take an actor from outside take a handle and find it (0 if it is gone). */
 
 #define ACTOR_REUSE_DELAY_FRAMES 2
+
+struct actor_slot_t
+{
+	actor_t *actor;
+	u32 index;   // its place in the table: the actor's id
+	u32 version; // of the handles that name its actor now: 1 at first, + 1 when it is destroyed (after the max, 1 again)
+	u32 flags;   // enum_actor_flag
+};
 
 struct actor_manager_t
 {
 	actor_t *actors;                 // MAX_ACTORS, indexed by id
+	actor_slot_t *slots;             // MAX_ACTORS, indexed by id: version and state
 
 	u32 *free_actors;                // stack of ids that can be created (the top one is taken)
 	u32 current_free_actors;
@@ -37,22 +50,34 @@ struct engine_t;
 global_f b32
 ActorManagerInit(actor_manager_t *manager, arena_t *memory, engine_t *engine);
 
-/** A new actor at transform, without components, with all its component slots (MAX_COMPONENTS_PER_ACTOR). 0 if
- * every id is alive or waiting to be reused. */
-global_f actor_t*
+/** A new actor at transform, without components, with all its component slots (MAX_COMPONENTS_PER_ACTOR). Its handle;
+ * ACTOR_HANDLE_NONE if every id is alive or waiting to be reused. */
+global_f actor_handle_t
 ActorManagerCreateActor(actor_manager_t *manager, transform_t *transform);
 
+/** The actor the handle names, 0 if it names nobody: not an actor's handle, or its actor was destroyed (even if another one
+ * has its slot now). Valid until the actor is destroyed: keep the handle, not the pointer. */
+global_f actor_t*
+ActorManagerFindActor(actor_manager_t *manager, actor_handle_t handle);
+
+/** Its state (enum_actor_flag); 0 if the handle names nobody: never the state of another actor. */
+global_f u32
+ActorManagerActorFlags(actor_manager_t *manager, actor_handle_t handle);
+
+global_f b32
+ActorManagerActorIsAlive(actor_manager_t *manager, actor_handle_t handle);
+
 /** Engine thread, while it owns the mailbox: each component lets go of what it made (on_destroy: proxies, GPU
- * meshes), the actor stops being alive and its id waits ACTOR_REUSE_DELAY_FRAMES to be reused. The actor_t stays
- * readable (not alive) until then; nobody must keep using the pointer. */
+ * meshes), the actor stops being alive, its handles stop naming it and its id waits ACTOR_REUSE_DELAY_FRAMES to be
+ * reused. A handle that names nobody: logged, nothing. */
 global_f void
-ActorManagerDestroyActor(actor_manager_t *manager, actor_t *actor);
+ActorManagerDestroyActor(actor_manager_t *manager, actor_handle_t handle);
 
 /** A new actor with source's transform and a copy of each of its components (only what is saved, ComponentCopySaved),
  * attached with their on_attached: it gets meshes and sprites of its own. Engine thread, while it owns the mailbox.
- * 0 if there is no free actor. */
-global_f actor_t*
-ActorManagerDuplicateActor(actor_manager_t *manager, actor_t *source);
+ * ACTOR_HANDLE_NONE if there is no free actor or source names nobody. */
+global_f actor_handle_t
+ActorManagerDuplicateActor(actor_manager_t *manager, actor_handle_t source);
 
 /** Engine thread, at the start of every frame: ids that waited long enough are free again. */
 global_f void
