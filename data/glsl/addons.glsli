@@ -1,0 +1,82 @@
+// The twin of ../addons.hlsli.
+//
+// What is painted on a mesh with the editor's brush (addon.h): each addon is a mask, that says how much there is at each
+// point, and an effect, that says what it does to the surface. Needs noise.glsli.
+//
+// A new effect: its number, its function, its case in ApplyAddons, and its row in k_addon_effects (addon.cpp).
+
+#define ADDONS_PER_ACTOR 4 // addon.h
+
+#define ADDON_WATER 0u // enum_addon_effect
+#define ADDON_BLOOD 1u
+
+struct addon_t
+{
+    vec4  row_x;     // world -> the actor's axes, where its strokes are
+    vec4  row_z;
+    float half_size; // the mask covers from -half_size to half_size
+    float strength;
+    uint  effect;
+    uint  mask;      // which image
+};
+
+layout(std140, binding = 4) uniform AddonBuffer
+{
+    addon_t addons[ADDONS_PER_ACTOR];
+};
+
+layout(binding = 4) uniform sampler2DArray AddonMasks;
+
+// What the effects change, before the light.
+struct surface_t
+{
+    vec3  color;
+    float emissive;    // the light it gives off, times color
+    float water;       // 0..1, as wetness
+    vec2  water_where; // for its puddles: in the actor's axes, so they go with it
+};
+
+#define BLOOD_SIZE  0.22 // world units, more or less, of the pieces its edge breaks into
+#define BLOOD_COLOR vec3(0.20, 0.004, 0.006) // linear
+
+void AddonWater(inout surface_t surface, float amount, vec2 where)
+{
+    if(amount > surface.water)
+    {
+        surface.water = amount;
+        surface.water_where = where;
+    }
+}
+
+void AddonBlood(inout surface_t surface, float amount, vec2 where)
+{
+    float there = NoisePatches(amount, where / BLOOD_SIZE + 11.0, 0.12);
+    // Thin at the edge, where what is under it still shows, and dark where it is deep.
+    vec3 blood = BLOOD_COLOR * mix(1.3, 0.5, amount) + surface.color * 0.05;
+    surface.color = mix(surface.color, blood, there * mix(0.8, 1.0, amount));
+    surface.emissive *= 1.0 - there;
+}
+
+void ApplyAddons(inout surface_t surface, uint count, vec3 world_pos, vec3 normal)
+{
+    float up = clamp((normal.y - 0.5) * 5.0, 0.0, 1.0); // only on what looks up: it was painted from above
+    for(uint idx = 0u; idx < count; ++idx)
+    {
+        addon_t addon = addons[idx];
+        vec2 where = vec2(dot(addon.row_x, vec4(world_pos, 1.0)), dot(addon.row_z, vec4(world_pos, 1.0)));
+        vec2 uv = where / (2.0 * addon.half_size) + 0.5;
+        float inside = (all(greaterThan(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0)))) ? up : 0.0;
+        float amount = textureLod(AddonMasks, vec3(uv, float(addon.mask)), 0.0).r * addon.strength * inside;
+        if(amount > 0.0)
+        {
+            if(addon.effect == ADDON_WATER)
+            {
+                AddonWater(surface, amount, where);
+            }
+            else if(addon.effect == ADDON_BLOOD)
+            {
+                AddonBlood(surface, amount, where);
+            }
+        }
+    }
+}

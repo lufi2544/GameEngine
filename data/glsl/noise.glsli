@@ -1,0 +1,34 @@
+// The twin of ../noise.hlsli.
+//
+// Smooth noise from 0 to 1, always the same in the same place. With whole numbers: a hash made with sin() is different in
+// each GPU, and the puddles would be in other places.
+float NoiseAt(ivec2 cell)
+{
+    uint hash = uint(cell.x) * 374761393u + uint(cell.y) * 668265263u;
+    hash = (hash ^ (hash >> 13)) * 1274126177u;
+    return float((hash ^ (hash >> 16)) & 0xFFFFu) / 65535.0;
+}
+
+float Noise(vec2 where)
+{
+    vec2 cell = floor(where);
+    vec2 inside = where - cell;
+    vec2 blend = inside * inside * (3.0 - 2.0 * inside);
+    ivec2 corner = ivec2(cell);
+    return mix(mix(NoiseAt(corner), NoiseAt(corner + ivec2(1, 0)), blend.x),
+               mix(NoiseAt(corner + ivec2(0, 1)), NoiseAt(corner + ivec2(1, 1)), blend.x), blend.y);
+}
+
+// Three sizes of it together: big shapes with small details.
+float NoiseDetailed(vec2 where)
+{
+    return Noise(where) * 0.6 + Noise(where * 2.3) * 0.27 + Noise(where * 5.1) * 0.13;
+}
+
+// Turns "how much" (0..1) into where there is something and where there is not: with 0 nowhere, with 1 everywhere, between
+// them in patches, more and bigger. So what fades out breaks up instead, and no edge looks like the brush that painted it.
+float NoisePatches(float amount, vec2 where, float softness)
+{
+    float edge = mix(1.0, -softness, amount);
+    return smoothstep(edge, edge + softness, NoiseDetailed(where));
+}

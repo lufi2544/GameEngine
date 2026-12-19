@@ -7,6 +7,18 @@
 #include "Windows.h"
 #endif // WINDOWS
 
+// What changes of name with the platform.
+//   PLATFORM_LIBRARY_EXTENSION          a library: the game is "game" PLATFORM_LIBRARY_EXTENSION.
+//   PLATFORM_BUILD_GAME_COMMAND(mode)   builds only the game, from engine/. mode: "debug" or "release".
+#ifdef _WINDOWS
+#define PLATFORM_LIBRARY_EXTENSION ".dll"
+// The variable emptied: if whoever started the engine has it set, cmd does not run what is in the current folder.
+#define PLATFORM_BUILD_GAME_COMMAND(mode) "cmd /c \"set NoDefaultCurrentDirectoryInExePath=&& .\\build.bat dll " mode "\""
+#else
+#define PLATFORM_LIBRARY_EXTENSION ".so"
+#define PLATFORM_BUILD_GAME_COMMAND(mode) "bash build_linux.sh dll " mode
+#endif // _WINDOWS
+
 
 /** Called once at startup, before any other Platform* function. */
 global_f void
@@ -79,6 +91,9 @@ PlatformReadFile(arena_t *arena, char *path, buffer_t *out);
 global_f b32
 PlatformFileExists(const char *path);
 
+/* "Somebody is using it": on Windows, any program that has it open. On Linux, only who opened it with
+ * PlatformAppendFileOpen: the rest keep the old file, whole, while the name goes to the new one. */
+
 /** from becomes to, in place of the file that had that name. False if from does not exist or somebody is using either. */
 global_f b32
 PlatformRenameFile(char *from, char *to);
@@ -87,7 +102,7 @@ PlatformRenameFile(char *from, char *to);
 global_f b32
 PlatformCopyFile(char *from, char *to);
 
-/** False if it does not exist or somebody is using it (a library that is loaded). */
+/** False if it does not exist or somebody is using it (on Windows, also a library that is loaded). */
 global_f b32
 PlatformDeleteFile(char *path);
 
@@ -146,7 +161,7 @@ struct platform_directory_entry_t
 
 struct platform_directory_list_t
 {
-	platform_directory_entry_t *entries; // in the arena, in the order the OS gives them (not sorted)
+	platform_directory_entry_t *entries; // in the arena, in the order of NTFS: by name, big and small letters the same
 	u32 count;
 };
 
@@ -157,7 +172,7 @@ global_f b32
 PlatformListDirectory(arena_t *arena, char *path, platform_directory_list_t *out);
 
 ///////
-/// Libraries (a DLL on Windows): code loaded while the program runs. The game is one (game_loader.h).
+/// Libraries (a DLL on Windows, a .so on Linux): code loaded while the program runs. The game is one (game_loader.h).
 
 struct platform_library_t; // what the OS gives, never looked into
 
@@ -165,7 +180,7 @@ struct platform_library_t; // what the OS gives, never looked into
 global_f platform_library_t*
 PlatformLibraryLoad(char *path);
 
-/** A function the library exports by that name (extern "C", __declspec(dllexport)), 0 if it has none. */
+/** A function the library exports by that name (GAME_EXPORT), 0 if it has none. */
 global_f void*
 PlatformLibraryFunction(platform_library_t *library, char *name);
 
@@ -186,7 +201,7 @@ PlatformProcessId();
 
 struct platform_process_t; // what the OS gives, never looked into
 
-/** Runs command_line (program and arguments, as typed in a console) in working_dir, without a window. What it
+/** Runs command_line (program and arguments, cut like CommandLineSplit does) in working_dir, without a window. What it
  * writes (output and errors) goes to output_path, overwritten. 0 if it could not start; the reason is in the log. */
 global_f platform_process_t*
 PlatformProcessStart(char *command_line, char *working_dir, char *output_path);
@@ -201,7 +216,8 @@ PlatformProcessClose(platform_process_t *process);
 
 ///////
 /// Fonts: the operating system turns the letters of a font file (TTF/OTF) into small grey images. Only that: where
-/// they go and how text is drawn is common code (font.h). Windows: GDI. macOS (later): CoreText.
+/// they go and how text is drawn is common code (font.h). Windows: GDI. Linux: FreeType. macOS (later):
+/// CoreText.
 
 /** One letter as the OS drew it. Pixels, y grows down. */
 struct platform_glyph_t

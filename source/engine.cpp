@@ -298,7 +298,7 @@ EngineScreenshotCallback(image_t *image, void *user_data)
 	engine_screenshot_t *shot = (engine_screenshot_t*)user_data;
 
 	// The renderer arena is owned by the render thread, which is the one running this, so it is safe as scratch.
-	if(ImageWritePNG(RendererGetMemory(), image, shot->path))
+	if(image->pixels && ImageWritePNG(RendererGetMemory(), image, shot->path))
 	{
 		LOG(LogEngine, Log, "Screenshot saved: %s", shot->path);
 	}
@@ -782,13 +782,12 @@ EngineBuildGame(engine_t *engine)
 	game_build_t *build = &engine->game_build;
 	if(build->process)
 	{
-		LOG(LogBuild, Warning, "game.dll is already being built");
+		LOG(LogBuild, Warning, GAME_LIBRARY_NAME " is already being built");
 		return false;
 	}
 
 	PlatformCreateDirectory(GAME_BUILD_LOGS_FOLDER);
-	// The variable emptied: if whoever started the engine has it set, cmd does not run what is in the current folder.
-	char *command = (char*)"cmd /c \"set NoDefaultCurrentDirectoryInExePath=&& .\\build.bat dll " GAME_BUILD_MODE "\"";
+	char *command = (char*)PLATFORM_BUILD_GAME_COMMAND(GAME_BUILD_MODE);
 	build->process = PlatformProcessStart(command, (char*)GAME_BUILD_FOLDER, (char*)GAME_BUILD_OUTPUT_PATH);
 	if(!build->process)
 	{
@@ -796,7 +795,7 @@ EngineBuildGame(engine_t *engine)
 		++build->finished_count;
 		return false;
 	}
-	LOG(LogBuild, Log, "Building game.dll (" GAME_BUILD_MODE ")...");
+	LOG(LogBuild, Log, "Building " GAME_LIBRARY_NAME " (" GAME_BUILD_MODE ")...");
 	return true;
 }
 
@@ -847,7 +846,8 @@ EngineLogGameBuildOutput()
 		if(length > 0)
 		{
 			char *line = text + line_start;
-			// MSVC writes "file(line): error C2065: ...", "LINK : fatal error LNK1168: ...", "...: warning C4244: ...".
+			// MSVC writes "file(line): error C2065: ...", "LINK : fatal error LNK1168: ...", "...: warning C4244: ...";
+			// g++, "file:line:column: error: ...", "collect2: error: ...", "...: warning: ...".
 			u32 verbosity = LogVerbosity_Log;
 			if(EngineTextContains(line, length, (char*)": error") || EngineTextContains(line, length, (char*)": fatal error"))
 			{
@@ -882,11 +882,11 @@ EngineUpdateGameBuild(engine_t *engine)
 	++build->finished_count;
 	if(build->result == GameBuild_Succeeded)
 	{
-		LOG(LogBuild, Log, "game.dll built");
+		LOG(LogBuild, Log, GAME_LIBRARY_NAME " built");
 	}
 	else
 	{
-		LOG(LogBuild, Error, "game.dll did not build (exit code %u): the game keeps running the last one", exit_code);
+		LOG(LogBuild, Error, GAME_LIBRARY_NAME " did not build (exit code %u): the game keeps running the last one", exit_code);
 	}
 }
 

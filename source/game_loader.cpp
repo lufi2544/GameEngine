@@ -228,13 +228,16 @@ GameCodeLoad(game_code_t *code, char *path)
 	return b_ok;
 }
 
-/* Copies of other engines: the ones of an engine that is running are loaded, Windows does not let them go, and they
- * stay; the ones of an engine that crashed are deleted. Only files called like a copy. */
+/* Copies of other engines: the ones of an engine that crashed are deleted. The ones of an engine that is running are
+ * loaded: Windows does not let them go, and they stay; Linux takes the name away and that engine keeps its code. Only files
+ * called like a copy. */
 internal_f void
 GameLoaderDeleteOldCopies()
 {
 	SCRATCH_ARENA(&g_memory.transient);
 
+	char *extension = (char*)PLATFORM_LIBRARY_EXTENSION;
+	u32 extension_length = cstr_size(extension);
 	platform_directory_list_t list = {};
 	if(!PlatformListDirectory(temp_arena, (char*)GAME_LOADED_FOLDER, &list))
 	{
@@ -246,8 +249,8 @@ GameLoaderDeleteOldCopies()
 	{
 		char *name = list.entries[idx].name;
 		u32 length = cstr_size(name);
-		if(list.entries[idx].b_directory || (length < 9) || !bytes_compare(name, (char*)"game_", 5) ||
-		   !bytes_compare(name + length - 4, (char*)".dll", 4))
+		if(list.entries[idx].b_directory || (length < 5 + extension_length) || !bytes_compare(name, (char*)"game_", 5) ||
+		   !bytes_compare(name + length - extension_length, extension, extension_length))
 		{
 			continue;
 		}
@@ -314,7 +317,8 @@ GameLoaderUnload(game_loader_t *loader)
 internal_f void
 GameLoaderCopyPath(char *out_path, u32 copy_index)
 {
-	text_format(out_path, GAME_PATH_MAX, (char*)"%s/game_%u_%u.dll", GAME_LOADED_FOLDER, PlatformProcessId(), copy_index);
+	text_format(out_path, GAME_PATH_MAX, (char*)"%s/game_%u_%u" PLATFORM_LIBRARY_EXTENSION, GAME_LOADED_FOLDER,
+	            PlatformProcessId(), copy_index);
 }
 
 global_f b32
@@ -347,7 +351,7 @@ GameLoaderLoad(game_loader_t *loader, char *path)
 	GameLoaderCopyPath(loader->code.path, loader->copy_index);
 	if(!PlatformCopyFile(path, loader->code.path))
 	{
-		LOG(LogGameLoader, Error, "%s could not be copied to %s (error %u): is it built? (build.bat dll)", path,
+		LOG(LogGameLoader, Error, "%s could not be copied to %s (error %u): is it built? (build.bat / build_linux.sh, dll)", path,
 		    loader->code.path, PlatformLastError());
 		return false;
 	}

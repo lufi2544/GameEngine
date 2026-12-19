@@ -1,0 +1,23 @@
+// The twin of ../shadows.hlsli.
+//
+// What the lights with shadows see (RenderShadowMaps in renderer_linux.cpp): for each one a cube of 6 images around it with
+// how far the first thing is in every direction. A point further than that is in the shadow of that thing.
+
+#define SHADOW_NEAR_SHARE 0.01 // LIGHT_SHADOW_NEAR_SHARE in light.h
+
+// Compares with 4 texels and gives the average (RendererSampler_Shadow): soft between them.
+layout(binding = 3) uniform samplerCubeArrayShadow ShadowMaps;
+
+// 1 = the light gets to this point, 0 = something is in front. bias: world units, how much nearer to the light the point is
+// taken to be (the images have a limited resolution: without it surfaces would shadow themselves).
+float ShadowVisibility(uint shadow, vec3 light_position, float radius, vec3 where, float bias)
+{
+    vec3 from_light = where - light_position;
+    vec3 along = abs(from_light);
+
+    // The depth that face of the cube stored: from its own forward axis, the biggest of the three. The projection is the one
+    // of RenderShadowMaps: near = radius * SHADOW_NEAR_SHARE, far = radius.
+    float far_along = max(max(along.x, max(along.y, along.z)) - bias, radius * SHADOW_NEAR_SHARE);
+    float depth = (1.0 - radius * SHADOW_NEAR_SHARE / far_along) / (1.0 - SHADOW_NEAR_SHARE);
+    return texture(ShadowMaps, vec4(from_light, float(shadow)), depth); // a single level: no derivatives in it
+}

@@ -13,8 +13,8 @@ static const command_line_option_desc_t k_command_line_options[] =
 	{ "asset",      CommandLineKind_Text, 0, 0, "with --tool animation: the .asset it starts with (default: the first one)" },
 #endif
 	{ "time-step",  CommandLineKind_U32,  0, 0, "milliseconds each frame lasts for the game, whatever it took (default: what it took): the same frame N every time" },
-	{ "game",       CommandLineKind_Text, "game.dll", 0, "the game's code (a DLL built by build.bat, relative to bin/)" },
-	{ "device",     CommandLineKind_Text, "hardware", "hardware|warp", "GPU to render with: hardware, or warp (D3D11 in software, same image on every PC)" },
+	{ "game",       CommandLineKind_Text, GAME_LIBRARY_NAME, 0, "the game's code (a library built by build.bat / build_linux.sh, relative to bin/)" },
+	{ "device",     CommandLineKind_Text, "hardware", "hardware|warp", "GPU to render with: hardware, or warp (the CPU draws: the same image on every PC)" },
 	{ "width",      CommandLineKind_U32,  0, 0, "size of the drawing area in pixels, with --height (default: the usual window)" },
 	{ "height",     CommandLineKind_U32,  0, 0, "see --width" },
 	{ "view",       CommandLineKind_Text, "normal", "normal|ids", "what the screen shows: normal, or ids (a flat colour per entity: the picking ID buffer)" },

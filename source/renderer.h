@@ -208,7 +208,7 @@ struct image_t
 };
 
 /** Receives the captured image. Runs on the RENDER thread, and image->pixels is only valid during the call:
- * copy or save the pixels inside it. */
+ * copy or save the pixels inside it. 0 pixels: there is no renderer (it did not start), and no image. */
 typedef void (*screenshot_callback_t)(image_t *image, void *user_data);
 
 /** Engine thread: asks the render thread to capture the scene image (window size, before post processing)

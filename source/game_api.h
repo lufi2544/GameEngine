@@ -74,4 +74,9 @@ typedef GAME_UPDATE(game_update_t);
 typedef GAME_LEVEL_LOADED(game_level_loaded_t);
 typedef GAME_SHUTDOWN(game_shutdown_t);
 
+// With g++ and clang everything else stays inside the .so because it is built with -fvisibility=hidden (build_linux.sh).
+#ifdef _MSC_VER
 #define GAME_EXPORT extern "C" __declspec(dllexport)
+#else
+#define GAME_EXPORT extern "C" __attribute__((visibility("default")))
+#endif // _MSC_VER

@@ -12,6 +12,7 @@
  *
  * Without code (GameLoaderLoad failed) the game is stubs that do nothing. */
 
+#define GAME_LIBRARY_NAME    "game" PLATFORM_LIBRARY_EXTENSION // what build.bat / build_linux.sh makes, the default of --game
 #define GAME_PATH_MAX        260
 #define GAME_TRANSIENT_SIZE  Megabyte(16) // of the sandbox; the rest is the permanent memory
 #define GAME_LOADED_FOLDER   "loaded"     // the copies that are loaded, relative to bin/
@@ -31,7 +32,7 @@ enum enum_game_function
 struct game_code_t
 {
 	platform_library_t *library;       // 0: the stubs
-	char path[GAME_PATH_MAX];          // loaded/game_<pid>_<0 or 1>.dll
+	char path[GAME_PATH_MAX];          // loaded/game_<pid>_<0 or 1>, with the extension of the platform
 	void *functions[GameFunction_Num]; // enum_game_function: the DLL's, or the stubs
 };
 

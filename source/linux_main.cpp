@@ -7,6 +7,7 @@ void InitGlobals()
 	// Init globals
 	g_engine = (engine_t*)push_size(&g_memory.permanent, sizeof(engine_t));
 	g_engine->is_running = true;
+	g_engine->b_debug_grid = false;
 }
 
 void InitFramework()
@@ -19,8 +20,17 @@ void InitFramework()
 int main(int arg_num, char** args)
 {
 	InitFramework();
-	u32 run_error = EngineRun(g_engine);
-	
-	return run_error;
+	if(!CommandLineInit(arg_num, args))
+	{
+		return EngineExitCode_BadCommandLine;
+	}
+	LogOpenFile(CommandLineGet("log"));
+#if WITH_EDITOR
+	if(CommandLineHas("tool"))
+	{
+		return EditorAsToolRun(g_engine);
+	}
+#endif
+	return EngineRun(g_engine);
 }
 

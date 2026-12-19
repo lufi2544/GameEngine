@@ -3623,7 +3623,7 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 	EditorNotifyTrace(editor, &engine->trace);
 	if(frame.b_build_game_request && EngineBuildGame(engine))
 	{
-		EditorNotify(editor, LogVerbosity_Log, "Building game.dll...");
+		EditorNotify(editor, LogVerbosity_Log, "Building " GAME_LIBRARY_NAME "...");
 	}
 	// One finished (EngineBeginFrame looks every frame): its output is in the log. If it went well the reload says so,
 	// when the new code is really in.
