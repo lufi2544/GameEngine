@@ -2,7 +2,7 @@
 
 /* The border between the engine (editor.exe, engine.exe) and the game (game.dll), Handmade style.
  *
- * The game is a DLL the engine loads (game_loader.h). It does not include the engine: global_f is static and everything
+ * The game is a DLL the engine loads (game_module.h). It does not include the engine: global_f is static and everything
  * is one translation unit, so a DLL that included it would get its own copy of every global (g_engine, g_log,
  * g_memory...), empty. What it can do is in two things the engine hands over on every call:
  *   - game_memory_t: the only memory the game has. Its state goes at the start of `permanent`;

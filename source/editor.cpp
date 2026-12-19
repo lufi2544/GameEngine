@@ -759,9 +759,9 @@ EditorTogglePlay(editor_t *editor, editor_frame_t *frame)
 	{
 		LevelActorApply(ActorManagerLiveActor(frame->actors, idx), &editor->snapshot->actors[idx]);
 	}
-	if(g_animations)
+	if(SUBSYSTEM(g_engine, AnimationsManager))
 	{
-		AnimationsRestart(g_animations, frame->actors); // the state is not in the level: the snapshot does not have it
+		AnimationsManagerRestart(SUBSYSTEM(g_engine, AnimationsManager), frame->actors); // the state is not in the level: the snapshot does not have it
 	}
 	*frame->camera = editor->snapshot->camera;
 	*frame->lighting = editor->snapshot->lighting;
@@ -1372,9 +1372,9 @@ EditorForgetLevel(editor_t *editor)
 		editor_command_t *entries = editor->history.entries;
 		editor->history = {};
 		editor->history.entries = entries;
-		if(g_addon_shapes)
+		if(SUBSYSTEM(g_engine, AddonShapes))
 		{
-			AddonShapesForgetChanges(g_addon_shapes); // what was painted and not saved goes with the level
+			AddonShapesForgetChanges(SUBSYSTEM(g_engine, AddonShapes)); // what was painted and not saved goes with the level
 		}
 	}
 	editor->b_level_restoring = false;
@@ -3057,7 +3057,7 @@ EditorReloadAnimations(editor_t *editor, engine_t *engine, f32 dt)
 	u32 reloaded = EngineReloadAnimations(engine, &failed);
 	if((reloaded > 0) && !editor->b_playing)
 	{
-		AnimationsRestart(&engine->animations, &engine->managers.actor_manager); // editing, they are in their initial state
+		AnimationsManagerRestart(SUBSYSTEM(engine, AnimationsManager), SUBSYSTEM(engine, ActorManager)); // editing, they are in their initial state
 	}
 	if(failed > 0)
 	{
@@ -3118,18 +3118,18 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 	editor_t *editor = &g_editor;
 
 	editor_frame_t frame = {};
-	frame.actors = &engine->managers.actor_manager;
+	frame.actors = SUBSYSTEM(engine, ActorManager);
 	frame.camera = g_engine_camera;
-	frame.lighting = &engine->lighting;
+	frame.lighting = &SUBSYSTEM(engine, Level)->lighting;
 	WindowGetClientSize(&engine->main_window, &frame.window_width, &frame.window_height);
 	frame.frame_number = EngineFrameNumber(engine);
 	frame.b_pick_answer = RendererGetPickResult(&frame.picked_id, &frame.picked_frame);
 	frame.debug_draw = EngineDebugDraw(engine);
 	frame.dt = dt;
-	frame.strings = &engine->shared_data.string_table;
-	frame.assets = &engine->assets;
-	frame.level = &engine->level;
-	frame.b_level_changing = engine->level_change.b_emptied;
+	frame.strings = SUBSYSTEM(engine, StringTable);
+	frame.assets = SUBSYSTEM(engine, AssetRegistry);
+	frame.level = &SUBSYSTEM(engine, Level)->live;
+	frame.b_level_changing = SUBSYSTEM(engine, Level)->change.b_emptied;
 	frame.b_game_reloaded = engine->b_game_reloaded;
 	frame.b_game_building = (engine->game_build.process != 0);
 
@@ -3151,9 +3151,9 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 		engine->b_game_reloaded = false;
 		EditorNotify(editor, LogVerbosity_Log, b_was_playing ? (char*)"Game reloaded: press Play" : (char*)"Game reloaded");
 	}
-	if(editor->game_failed_seen != engine->game.failed_count)
+	if(editor->game_failed_seen != SUBSYSTEM(engine, GameModule)->failed_count)
 	{
-		editor->game_failed_seen = engine->game.failed_count;
+		editor->game_failed_seen = SUBSYSTEM(engine, GameModule)->failed_count;
 		EditorNotify(editor, LogVerbosity_Error, "New game code NOT loaded: see Log (F1)");
 	}
 	char *reason = 0;
@@ -3176,7 +3176,7 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 		if(EngineSaveLevel(engine, &reason))
 		{
 			EditorMarkSaved(editor);
-			EditorNotify(editor, LogVerbosity_Log, "Saved %s", EditorFileName(engine->level.path));
+			EditorNotify(editor, LogVerbosity_Log, "Saved %s", EditorFileName(SUBSYSTEM(engine, Level)->live.path));
 		}
 		else
 		{
@@ -3188,7 +3188,7 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 		if(EngineSaveLevelAs(engine, editor->level_name, &reason))
 		{
 			EditorMarkSaved(editor);
-			EditorNotify(editor, LogVerbosity_Log, "Saved as %s", EditorFileName(engine->level.path));
+			EditorNotify(editor, LogVerbosity_Log, "Saved as %s", EditorFileName(SUBSYSTEM(engine, Level)->live.path));
 			editor->level_name[0] = 0;
 		}
 		else
@@ -3212,7 +3212,7 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 		{
 			EditorNotify(editor, LogVerbosity_Error, "NOT opened, %s: %s", name, reason);
 		}
-		else if(engine->level_change.level->warning_count > 0)
+		else if(SUBSYSTEM(engine, Level)->change.level->warning_count > 0)
 		{
 			EditorNotify(editor, LogVerbosity_Warning, "%s has unknown keys (see the log): it cannot be saved over", name);
 		}

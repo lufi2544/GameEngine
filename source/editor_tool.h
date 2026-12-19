@@ -4,7 +4,7 @@
  * picks one of the two, once, and neither knows about the other. From the engine it uses the window, the renderer, the
  * input and the frames; there is no level, no game and no editor_t. The assets, only if the tool asks for them.
  *
- * A new tool = its enum + a row in k_editor_tools (editor_tool.cpp) with its two functions. The window, the frames and
+ * A new tool = its enum + a row in k_editor_tools (editor_tool.cpp) with its functions and its table of sandboxes. The window, the frames and
  * the UI are the same for all, and the Tools list of the editor comes out of the table. */
 
 #if WITH_EDITOR
@@ -29,8 +29,8 @@ struct editor_tool_frame_t
 	f32 dt; // seconds the last frame lasted
 };
 
-/** Once, before the first frame. Nobody records in a tool: the trace sandbox is free, and so is the editor one. */
-typedef void editor_tool_init_t();
+/** Once, before the first frame. memory: the editor sandbox divided with the tool's table (its sandboxes in the row). */
+typedef void editor_tool_init_t(memory_manager_t *memory);
 
 /** A frame of the tool: builds its UI and does what it asks. */
 typedef void editor_tool_update_t(editor_tool_frame_t *frame);
@@ -46,6 +46,8 @@ struct editor_tool_desc_t
 	editor_tool_init_t *init;
 	editor_tool_update_t *update;
 	editor_tool_can_close_t *can_close; // 0 = always
+	memory_sandbox_desc_t *sandboxes;   // what it takes of the editor sandbox (it runs in a process of its own: all it is)
+	u32 sandbox_count;
 };
 
 /** The row of a tool (not None). */

@@ -70,8 +70,8 @@ struct tests_editor_fixture_t
 	tests_editor_fixture_t()
 	{
 		TestsInitEngineMemory();
-		actors_sandbox_before = *EngineRequestMemory(enum_memory_sandbox_actors);
-		ActorManagerInit(&actors);
+		actors_sandbox_before = *EngineRequestMemory(enum_memory_sandbox_actor_manager);
+		ActorManagerInit(&actors, EngineRequestMemory(enum_memory_sandbox_actor_manager), 0);
 		first = TestsEditorActor(0.0f, 0.0f, 0.0f);
 		second = TestsEditorActor(3.0f, 0.0f, 1.0f);
 		third = TestsEditorActor(-2.0f, 1.0f, 4.0f);
@@ -101,7 +101,7 @@ struct tests_editor_fixture_t
 	{
 		InputReleaseAll();
 		InputBeginFrame();
-		*EngineRequestMemory(enum_memory_sandbox_actors) = actors_sandbox_before;
+		*EngineRequestMemory(enum_memory_sandbox_actor_manager) = actors_sandbox_before;
 	}
 
 	actor_t *TestsEditorActor(f32 x, f32 y, f32 z)
@@ -119,7 +119,7 @@ struct tests_editor_fixture_t
 	asset_registry_t *TestsAssets(const tests_asset_t (&list)[count])
 	{
 		static asset_registry_t registry;
-		AssetRegistryInit(&registry);
+		AssetRegistryInit(&registry, 0, 0);
 		for(size_t idx = 0;
 			idx < count;
 			++idx)
@@ -144,7 +144,7 @@ struct tests_editor_fixture_t
 				asset->desc.texture.source = StringTableRequestString(TestsLevelStrings(), (char*)"tests_source");
 			}
 		}
-		g_assets = &registry;
+		g_engine->subsystems.subsystems[Subsystem_AssetRegistry] = &registry; // assets_scope puts the one before back
 		return &registry;
 	}
 
@@ -3560,8 +3560,8 @@ TEST_CASE_FIXTURE(tests_brush_fixture_t, "brush: a duplicate shares the shape un
 	editor_ui = 0;
 	REQUIRE(Addon(copy)->shape != Addon(first)->shape);
 
-	addon_shape_t *original = AddonShapeOf(&shapes.shapes, Addon(first)->shape_handle);
-	addon_shape_t *own = AddonShapeOf(&shapes.shapes, Addon(copy)->shape_handle);
+	addon_shape_t *original = AddonShapesShapeOf(&shapes.shapes, Addon(first)->shape_handle);
+	addon_shape_t *own = AddonShapesShapeOf(&shapes.shapes, Addon(copy)->shape_handle);
 	REQUIRE(own != nullptr);
 	CHECK_EQ(own->stroke_count, 1u); // with what it had
 	Stroke({ 0.0f, 0.0f, 2.0f }, { 1.0f, 0.0f, 2.0f });
@@ -3580,7 +3580,7 @@ TEST_CASE_FIXTURE(tests_brush_fixture_t, "brush: opening another level loses wha
 	REQUIRE(AddonShapesSave(&shapes.shapes));
 	Stroke({ 0.0f, 0.0f, 2.0f }, { 1.0f, 0.0f, 2.0f });
 	EditorForgetLevel(&editor);
-	addon_shape_t *shape = AddonShapeOf(&shapes.shapes, AddonShapesGet(&shapes.shapes, file));
+	addon_shape_t *shape = AddonShapesShapeOf(&shapes.shapes, AddonShapesGet(&shapes.shapes, file));
 	REQUIRE(shape != nullptr);
 	CHECK_EQ(shape->stroke_count, 1u);
 }

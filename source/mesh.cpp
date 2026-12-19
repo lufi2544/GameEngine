@@ -10,14 +10,14 @@ MeshComponentFind(mesh_component_t *mesh_component, u32 *out_mesh, u32 *out_text
 
 	string_t *mesh_file = AssetSource(mesh_component->file_name, AssetType_Mesh);
 	string_t *texture_file = AssetSource(mesh_component->texture_name, AssetType_Texture);
-	*out_mesh = (mesh_file && texture_file) ? AssetManagerMesh(g_asset_manager, mesh_file) : 0;
+	*out_mesh = (mesh_file && texture_file) ? AssetManagerMesh(SUBSYSTEM(g_engine, AssetManager), mesh_file) : 0;
 	if(*out_mesh == 0)
 	{
 		LOG(LogMesh, Warning, "%s with %s is not drawn", mesh_component->file_name->to_cstr(),
 		             mesh_component->texture_name->to_cstr());
 		return false;
 	}
-	*out_texture = AssetManagerTexture(g_asset_manager, texture_file);
+	*out_texture = AssetManagerTexture(SUBSYSTEM(g_engine, AssetManager), texture_file);
 	return true;
 }
 
@@ -48,7 +48,7 @@ MeshComponentSend(actor_t *actor, mesh_component_t *mesh_component)
 		return;
 	}
 
-	loaded_mesh_t *loaded = &g_asset_manager->meshes[mesh];
+	loaded_mesh_t *loaded = &SUBSYSTEM(g_engine, AssetManager)->meshes[mesh];
 	mesh_component->vertex_num = loaded->vertex_num;
 	mesh_component->face_num = loaded->face_num;
 	mesh_component->uv_coords_num = loaded->uv_coords_num;

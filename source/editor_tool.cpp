@@ -4,8 +4,10 @@
 
 static const editor_tool_desc_t k_editor_tools[] =
 {
-	{ EditorTool_Telemetry, "telemetry", "Telemetry", TelemetryToolInit, TelemetryToolUpdate, 0 },
-	{ EditorTool_Animation, "animation", "Animation", AnimationToolStart, AnimationToolRun, AnimationToolCanClose },
+	{ EditorTool_Telemetry, "telemetry", "Telemetry", TelemetryToolInit, TelemetryToolUpdate, 0,
+	  (memory_sandbox_desc_t*)k_telemetry_sandboxes, ArrayCount(k_telemetry_sandboxes) },
+	{ EditorTool_Animation, "animation", "Animation", AnimationToolStart, AnimationToolRun, AnimationToolCanClose,
+	  (memory_sandbox_desc_t*)k_animation_tool_sandboxes, ArrayCount(k_animation_tool_sandboxes) },
 };
 static_assert((ArrayCount(k_editor_tools)) == EditorTool_Num - 1, "Every tool has its row (all but None)");
 
@@ -14,6 +16,7 @@ struct editor_tool_window_t
 {
 	editor_ui_resources_t resources;
 	ui_state_t ui;
+	memory_manager_t memory; // the editor sandbox, divided with the tool's table
 };
 
 global editor_tool_window_t g_editor_tool_window;
@@ -51,7 +54,16 @@ EditorToolFindByName(char *name)
 internal_f b32
 EditorAsToolInit(engine_t *engine, editor_tool_window_t *window, editor_tool_desc_t *tool)
 {
-	EngineInitCore(engine);
+	// The editor sandbox, in this process, is what the tool asks for.
+	memory_sandbox_desc_t sandboxes[enum_memory_sandbox_num];
+	bytes_copy(sandboxes, (void*)k_memory_sandboxes, sizeof(sandboxes));
+	sandboxes[enum_memory_sandbox_editor].size = (u32)MemoryManagerSizeFor(tool->sandboxes, tool->sandbox_count);
+	EngineInitCore(engine, sandboxes, true);
+	if(!MemoryManagerInit(&window->memory, EngineRequestMemory(enum_memory_sandbox_editor), tool->sandboxes, tool->sandbox_count))
+	{
+		LOG(LogEditor, Error, "The tool has no memory");
+		return false;
+	}
 	WindowSetTitle(&engine->main_window, tool->title);
 	if(!RendererInit())
 	{
@@ -61,7 +73,6 @@ EditorAsToolInit(engine_t *engine, editor_tool_window_t *window, editor_tool_des
 	// The renderer draws a world with a camera: an empty one, behind the UI.
 	g_engine_camera = push_struct(&g_memory.permanent, camera_t);
 	CameraIsometricInit(g_engine_camera, { 0.0f, 0.0f, 0.0f });
-	engine->lighting = LightingDefault();
 	engine->exit_code = EngineExitCode_Ok;
 
 	// The atlas goes to the renderer with a command, in the buffer of the first frame (EditorAsToolLoop keeps it): two
@@ -76,7 +87,7 @@ EditorAsToolInit(engine_t *engine, editor_tool_window_t *window, editor_tool_des
 	}
 
 	engine->main_window.b_asks_to_close = (tool->can_close != 0);
-	tool->init();
+	tool->init(&window->memory);
 	return true;
 }
 

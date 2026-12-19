@@ -44,8 +44,12 @@ struct asset_manager_t
 	u32 texture_count;
 };
 
-global_f void
-AssetManagerInit(asset_manager_t *manager, engine_shared_data_t *shared_data);
+struct engine_t;
+
+/** A subsystem (subsystem.h): nothing loaded. The list is in its struct; the meshes are read into the geometry sandbox
+ * (engine->shared_data). memory: not used. */
+global_f b32
+AssetManagerInit(asset_manager_t *manager, arena_t *memory, engine_t *engine);
 
 /** Engine thread, while it owns the mailbox: the handle of the mesh in this file (.obj), imported the first time. 0,
  * with a log, if the file does not exist or has no faces (tried again the next time it is asked for), or if there are

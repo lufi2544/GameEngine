@@ -1,6 +1,6 @@
 /* date = December 18th 2026 */
 
-/* game.dll: the game's code, its only translation unit (build.bat dll). The engine loads it (game_loader.h) and calls
+/* game.dll: the game's code, its only translation unit (build.bat dll). The engine loads it (game_module.h) and calls
  * what game.cpp exports. It includes the pieces of the engine that are only types and inline functions on data, never
  * the engine itself (game_api.h says why). */
 

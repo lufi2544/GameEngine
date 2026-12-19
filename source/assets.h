@@ -57,8 +57,11 @@ struct asset_registry_t
 	b32 b_full;                 // the last scan found more assets than fit: the rest were left out (logged)
 };
 
-global_f void
-AssetRegistryInit(asset_registry_t *registry);
+struct engine_t;
+
+/** A subsystem (subsystem.h): empty, the list is in its struct (EngineScanAssets fills it). memory, engine: not used. */
+global_f b32
+AssetRegistryInit(asset_registry_t *registry, arena_t *memory, engine_t *engine);
 
 /** Finds the assets under root again (root's folders too, but not the ones in k_assets_skipped_folders). Paths are
  * "<root>/<folders>/<name>". scratch_arena: only during the call. False if root cannot be read or the registry
@@ -84,6 +87,6 @@ AssetTypeDesc(u32 type);
 global_f string_t*
 AssetRegistrySource(asset_registry_t *registry, string_t *path, u32 type);
 
-/** The same in the running engine's assets (g_assets): for the components. */
+/** The same in the running engine's assets (SUBSYSTEM(g_engine, AssetRegistry)): for the components. */
 global_f string_t*
 AssetSource(string_t *path, u32 type);

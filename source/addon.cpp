@@ -116,7 +116,7 @@ AddonAt(addon_shapes_t *shapes, actor_manager_t *actors, vec3_t position, u32 ef
 			++addon_idx)
 		{
 			addon_component_t *addon = addons[addon_idx];
-			addon_shape_t *shape = AddonShapeOf(shapes, addon->shape_handle);
+			addon_shape_t *shape = AddonShapesShapeOf(shapes, addon->shape_handle);
 			addon_surface_t surface;
 			if(((u32)addon->effect != effect) || !shape || !AddonActorSurface(actor, &surface) ||
 			   (F32Abs(position.y - surface.y) > ADDON_AT_HEIGHT))
@@ -187,10 +187,10 @@ AddonComponentSend(actor_t *actor, addon_component_t *component)
 	component->shape_handle = 0;
 	if(component->shape)
 	{
-		asset_t *asset = g_assets ? AssetRegistryFind(g_assets, component->shape) : 0;
+		asset_t *asset = SUBSYSTEM(g_engine, AssetRegistry) ? AssetRegistryFind(SUBSYSTEM(g_engine, AssetRegistry), component->shape) : 0;
 		if(asset && (asset->type == AssetType_AddonShape))
 		{
-			component->shape_handle = AddonShapesGet(g_addon_shapes, component->shape);
+			component->shape_handle = AddonShapesGet(SUBSYSTEM(g_engine, AddonShapes), component->shape);
 		}
 		else
 		{

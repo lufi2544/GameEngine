@@ -31,8 +31,11 @@ struct actor_manager_t
 };
 
 
-global_f void
-ActorManagerInit(actor_manager_t *manager);
+struct engine_t;
+
+/** A subsystem (subsystem.h): the actors and their components go in memory. engine: not used. */
+global_f b32
+ActorManagerInit(actor_manager_t *manager, arena_t *memory, engine_t *engine);
 
 /** A new actor at transform, without components, with all its component slots (MAX_COMPONENTS_PER_ACTOR). 0 if
  * every id is alive or waiting to be reused. */

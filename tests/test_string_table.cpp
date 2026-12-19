@@ -6,7 +6,7 @@ TEST_CASE("requesting the same string twice returns the same entry")
 {
 	TestsInitEngineMemory();
 	string_table_t table = {};
-	StringTableInit(&table);
+	StringTableInit(&table, EngineRequestMemory(enum_memory_sandbox_string_table), 0);
 	
 	string_t *a = StringTableRequestString(&table, "../data/drone.obj");
 	string_t *b = StringTableRequestString(&table, "../data/drone.obj");
@@ -20,7 +20,7 @@ TEST_CASE("different strings return different entries with their own content")
 {
 	TestsInitEngineMemory();
 	string_table_t table = {};
-	StringTableInit(&table);
+	StringTableInit(&table, EngineRequestMemory(enum_memory_sandbox_string_table), 0);
 	
 	string_t *a = StringTableRequestString(&table, "../data/efa.obj");
 	string_t *b = StringTableRequestString(&table, "../data/efa.png");
@@ -35,7 +35,7 @@ TEST_CASE("strings with the same bytes in a different order are different entrie
 {
 	TestsInitEngineMemory();
 	string_table_t table = {};
-	StringTableInit(&table);
+	StringTableInit(&table, EngineRequestMemory(enum_memory_sandbox_string_table), 0);
 	
 	string_t *ab = StringTableRequestString(&table, "ab");
 	string_t *ba = StringTableRequestString(&table, "ba");
@@ -49,7 +49,7 @@ TEST_CASE("many similar strings are all unique and found again")
 {
 	TestsInitEngineMemory();
 	string_table_t table = {};
-	StringTableInit(&table);
+	StringTableInit(&table, EngineRequestMemory(enum_memory_sandbox_string_table), 0);
 	
 	// NOTE: (const char*) casts: string_table.h declares the functions with `char*` but string_table.cpp
 	// defines them with `const char*`, so a non-const char* would pick the declared-but-undefined overload.

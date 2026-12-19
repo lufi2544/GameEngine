@@ -1,8 +1,5 @@
 /* date = December 18th 2026 */
 
-/** The engine's registry (engine_t::assets), set by EngineInit. Engine thread only. */
-global asset_registry_t *g_assets = 0;
-
 static const asset_type_desc_t k_asset_types[] =
 {
 	{ AssetType_None,    "None",     0,        0,      0,         MetaType_none            },
@@ -32,12 +29,13 @@ AssetTypeDesc(u32 type)
 	return (asset_type_desc_t*)&k_asset_types[type];
 }
 
-global_f void
-AssetRegistryInit(asset_registry_t *registry)
+global_f b32
+AssetRegistryInit(asset_registry_t *registry, arena_t *memory, engine_t *engine)
 {
 	registry->count = 0;
 	registry->capacity = ASSETS_MAX;
 	registry->b_full = false;
+	return true;
 }
 
 internal_f char
@@ -452,10 +450,10 @@ AssetRegistrySource(asset_registry_t *registry, string_t *path, u32 type)
 global_f string_t*
 AssetSource(string_t *path, u32 type)
 {
-	if(!g_assets)
+	if(!SUBSYSTEM(g_engine, AssetRegistry))
 	{
 		LOG(LogAssetRegistry, Warning, "Asked for %s before the assets were scanned", path ? path->to_cstr() : "(none)");
 		return 0;
 	}
-	return AssetRegistrySource(g_assets, path, type);
+	return AssetRegistrySource(SUBSYSTEM(g_engine, AssetRegistry), path, type);
 }

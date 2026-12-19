@@ -1,8 +1,5 @@
 /* date = December 18th 2026 */
 
-/** The engine's (engine_t::addon_shapes), set by EngineInit. Engine thread only. */
-global addon_shapes_t *g_addon_shapes = 0;
-
 internal_f f32
 AddonClamp(f32 value, f32 min, f32 max)
 {
@@ -405,11 +402,11 @@ AddonShapeWriteMembers(serializer_writer_t *writer, addon_shape_t *shape)
 /// ALL OF THEM
 
 global_f b32
-AddonShapesInit(addon_shapes_t *shapes, arena_t *memory, arena_t *scratch_arena, string_table_t *strings)
+AddonShapesInit(addon_shapes_t *shapes, arena_t *memory, engine_t *engine)
 {
 	*shapes = {};
-	shapes->scratch = scratch_arena;
-	shapes->strings = strings;
+	shapes->scratch = &g_memory.transient;
+	shapes->strings = SUBSYSTEM(engine, StringTable);
 	u64 needed = (u64)sizeof(addon_shape_t) * (ADDON_SHAPES_MAX + 1) +
 		(u64)ADDON_MASK_BYTES * (ADDON_SHAPES_MAX + ADDON_UPLOADS_MAX);
 	if(memory->used + needed > memory->size)
@@ -436,7 +433,7 @@ AddonShapesInit(addon_shapes_t *shapes, arena_t *memory, arena_t *scratch_arena,
 }
 
 global_f addon_shape_t*
-AddonShapeOf(addon_shapes_t *shapes, u32 handle)
+AddonShapesShapeOf(addon_shapes_t *shapes, u32 handle)
 {
 	if(!shapes || !shapes->shapes || (handle == 0) || (handle > ADDON_SHAPES_MAX) || !shapes->shapes[handle].file)
 	{

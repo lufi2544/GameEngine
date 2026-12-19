@@ -65,7 +65,7 @@ EditorBrushPoint(editor_t *editor, ray_t mouse_ray, addon_surface_t *surface, ad
 internal_f void
 EditorSetShapeStrokes(string_t *file, u32 count)
 {
-	addon_shape_t *shape = AddonShapeOf(g_addon_shapes, AddonShapesGet(g_addon_shapes, file));
+	addon_shape_t *shape = AddonShapesShapeOf(SUBSYSTEM(g_engine, AddonShapes), AddonShapesGet(SUBSYSTEM(g_engine, AddonShapes), file));
 	if(shape)
 	{
 		AddonShapeSetStrokeCount(shape, count);
@@ -131,7 +131,7 @@ EditorBrushPress(editor_t *editor, editor_frame_t *frame, ray_t mouse_ray)
 	addon_component_t *component = EditorBrushComponent(editor, &addon_count);
 	if(component && component->shape)
 	{
-		addon_shape_t *shape = AddonShapeOf(g_addon_shapes, component->shape_handle);
+		addon_shape_t *shape = AddonShapesShapeOf(SUBSYSTEM(g_engine, AddonShapes), component->shape_handle);
 		if(!shape)
 		{
 			EditorNotify(editor, LogVerbosity_Error, "%s could not be read: see Log (F1)",
@@ -164,7 +164,7 @@ internal_f void
 EditorBrushStrokeUpdate(editor_t *editor, editor_frame_t *frame, ray_t mouse_ray)
 {
 	editor_brush_t *brush = &editor->brush;
-	addon_shape_t *shape = AddonShapeOf(g_addon_shapes, AddonShapesGet(g_addon_shapes, brush->stroke_shape));
+	addon_shape_t *shape = AddonShapesShapeOf(SUBSYSTEM(g_engine, AddonShapes), AddonShapesGet(SUBSYSTEM(g_engine, AddonShapes), brush->stroke_shape));
 	b32 b_on = shape && IsMouseButtonPressed(MouseButton_Left) && (frame->window_width > 0) && (frame->window_height > 0);
 	if(b_on)
 	{
@@ -257,7 +257,7 @@ EditorBrushNewShape(editor_t *editor, u32 request, char *name, u32 capacity)
 	{
 		return 0;
 	}
-	return AddonShapeOf(g_addon_shapes, component->shape_handle);
+	return AddonShapesShapeOf(SUBSYSTEM(g_engine, AddonShapes), component->shape_handle);
 }
 
 global_f void
@@ -290,7 +290,7 @@ EditorBrushShapeReady(editor_t *editor, u32 request, string_t *file)
 		EditorNotify(editor, LogVerbosity_Log, "Its own shape: %s", EditorFileName(file->to_cstr()));
 		return;
 	}
-	addon_shape_t *shape = AddonShapeOf(g_addon_shapes, component->shape_handle);
+	addon_shape_t *shape = AddonShapesShapeOf(SUBSYSTEM(g_engine, AddonShapes), component->shape_handle);
 	if(shape)
 	{
 		EditorBrushStrokeBegin(editor, shape, editor->brush.pending_point);

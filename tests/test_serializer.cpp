@@ -157,7 +157,7 @@ TEST_CASE("string_t* members go through the string table, other members are not 
 {
 	TestsInitEngineMemory();
 	string_table_t strings = {};
-	StringTableInit(&strings);
+	StringTableInit(&strings, EngineRequestMemory(enum_memory_sandbox_string_table), 0);
 
 	mesh_component_t mesh = MeshComponent();
 	mesh.file_name = StringTableRequestString(&strings, "../data/cube_simple_uv.obj");

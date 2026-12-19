@@ -503,8 +503,8 @@ struct tests_save_cycle_fixture_t : tests_editor_fixture_t
 			"actor { transform { position { x 1 y 0 z 0 } } }\n"
 			"actor { transform { position { x -2 y 0 z 3 } } }\n");
 
-		*EngineRequestMemory(enum_memory_sandbox_actors) = actors_sandbox_before;
-		ActorManagerInit(&actors);
+		*EngineRequestMemory(enum_memory_sandbox_actor_manager) = actors_sandbox_before;
+		ActorManagerInit(&actors, EngineRequestMemory(enum_memory_sandbox_actor_manager), 0);
 		live = {};
 		REQUIRE(LiveLevelLoad(&live, (char*)TESTS_SAVE_CYCLE_LEVEL, TestsLevelArena(), TestsLevelStrings(), &actors,
 							  &camera, &lighting));

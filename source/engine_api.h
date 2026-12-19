@@ -1,10 +1,10 @@
 /* date = December 18th 2026 */
 
-/* What the engine lends the game (game.dll): the engine functions it may call. The engine fills it (GameLoaderInit)
+/* What the engine lends the game (game.dll): the engine functions it may call. The engine fills it (GameModuleInit)
  * and passes it on every call (game_api.h). Only what needs the engine's own state is a function (the log, the actors);
  * what is plain data goes as data (the input, in GameUpdate). The camera is not the game's: the engine moves it.
  *
- * A new member = filled in GameLoaderInit, and GAME_API_VERSION + 1 (game_api.h): a DLL built against another version
+ * A new member = filled in GameModuleInit, and GAME_API_VERSION + 1 (game_api.h): a DLL built against another version
  * is refused.
  *
  * Whoever includes this has included mayorana.h, math_lib.h (transform_t), log_categories.h, trace_scope.h and

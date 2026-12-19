@@ -12,45 +12,52 @@ TestsComponentAttachedNothing(actor_t *actor, void *component)
 {
 }
 
-/** Assets for the components, without scanning any folder: while it lives, g_assets and g_asset_manager are its own. */
+static asset_manager_t*
+TestsAssetManagerNew()
+{
+	TestsInitEngineMemory();
+	static asset_manager_t manager; // big: not on the stack
+	AssetManagerInit(&manager, 0, g_engine);
+	return &manager;
+}
+
+static asset_registry_t*
+TestsAssetRegistryNew()
+{
+	static asset_registry_t registry; // big: not on the stack
+	AssetRegistryInit(&registry, 0, 0);
+	return &registry;
+}
+
+/** Assets for the components, without scanning any folder: while it lives, the AssetRegistry and AssetManager of g_engine
+ * are its own. */
 struct tests_assets_scope_t
 {
-	asset_registry_t *previous;
-	asset_manager_t *previous_manager;
+	tests_subsystem_scope_t manager_scope;
+	tests_subsystem_scope_t registry_scope;
+	asset_manager_t *manager;
+	asset_registry_t *registry;
 
-	tests_assets_scope_t()
+	tests_assets_scope_t() :
+		manager_scope(Subsystem_AssetManager, TestsAssetManagerNew()),
+		registry_scope(Subsystem_AssetRegistry, TestsAssetRegistryNew())
 	{
-		static engine_shared_data_t shared_data;
-		static asset_manager_t manager;
-		shared_data.memory = &g_memory;
-		AssetManagerInit(&manager, &shared_data);
-		previous_manager = g_asset_manager;
-		g_asset_manager = &manager;
-
-		static asset_registry_t registry; // big: not on the stack
-		AssetRegistryInit(&registry);
-		previous = g_assets;
-		g_assets = &registry;
-	}
-
-	~tests_assets_scope_t()
-	{
-		g_assets = previous;
-		g_asset_manager = previous_manager;
+		manager = SUBSYSTEM(g_engine, AssetManager);
+		registry = SUBSYSTEM(g_engine, AssetRegistry);
 	}
 
 	// As if it was loaded already: no command for the GPU (there is none in the tests). Returns its handle.
 	u32 AddLoadedTexture(const char *file)
 	{
-		u32 handle = g_asset_manager->texture_count++;
-		g_asset_manager->textures[handle].file = StringTableRequestString(TestsLevelStrings(), (char*)file);
+		u32 handle = SUBSYSTEM(g_engine, AssetManager)->texture_count++;
+		SUBSYSTEM(g_engine, AssetManager)->textures[handle].file = StringTableRequestString(TestsLevelStrings(), (char*)file);
 		return handle;
 	}
 
 	// Returns the asset's path, what a component holds.
 	string_t *Add(u32 type, const char *path, const char *source)
 	{
-		asset_t *asset = &g_assets->assets[g_assets->count++];
+		asset_t *asset = &SUBSYSTEM(g_engine, AssetRegistry)->assets[SUBSYSTEM(g_engine, AssetRegistry)->count++];
 		*asset = {};
 		asset->type = type;
 		asset->path = StringTableRequestString(TestsLevelStrings(), (char*)path);
@@ -119,13 +126,13 @@ struct tests_actor_manager_fixture_t
 	tests_actor_manager_fixture_t()
 	{
 		TestsInitEngineMemory();
-		sandbox_before = *EngineRequestMemory(enum_memory_sandbox_actors);
-		ActorManagerInit(&manager);
+		sandbox_before = *EngineRequestMemory(enum_memory_sandbox_actor_manager);
+		ActorManagerInit(&manager, EngineRequestMemory(enum_memory_sandbox_actor_manager), 0);
 	}
 
 	~tests_actor_manager_fixture_t()
 	{
-		*EngineRequestMemory(enum_memory_sandbox_actors) = sandbox_before;
+		*EngineRequestMemory(enum_memory_sandbox_actor_manager) = sandbox_before;
 	}
 
 	actor_t *Create(f32 x)
@@ -661,13 +668,13 @@ TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "a full level of crates imports
 	u32 commands = g_render_mailbox->command_current[reserver.id]; // not run: they need the GPU
 
 	CHECK_EQ(commands, MAX_ACTORS + 2u); // each one's proxy + one mesh + one texture
-	CHECK_EQ(g_asset_manager->mesh_count, 2u); // entry 0 is "none"
-	CHECK_EQ(g_asset_manager->texture_count, 2u);
-	CHECK_EQ((s32)g_asset_manager->shared_data->mesh_import_data.pending_importing_meshes, 1);
+	CHECK_EQ(SUBSYSTEM(g_engine, AssetManager)->mesh_count, 2u); // entry 0 is "none"
+	CHECK_EQ(SUBSYSTEM(g_engine, AssetManager)->texture_count, 2u);
+	CHECK_EQ((s32)SUBSYSTEM(g_engine, AssetManager)->shared_data->mesh_import_data.pending_importing_meshes, 1);
 	CHECK(geometry_after_first > geometry_used);
 	CHECK_EQ(geometry->used, geometry_after_first);
 
-	g_asset_manager->shared_data->mesh_import_data.pending_importing_meshes = 0;
+	SUBSYSTEM(g_engine, AssetManager)->shared_data->mesh_import_data.pending_importing_meshes = 0;
 	geometry->used = geometry_used;
 	g_engine_reserver = previous_reserver;
 }
@@ -697,24 +704,24 @@ TEST_CASE("the geometry arena starts again as soon as no import is in flight, ho
 TEST_CASE("the asset manager says no when it is full, and 0 is never a handle")
 {
 	tests_assets_scope_t assets;
-	g_asset_manager->mesh_count = ASSET_MANAGER_MAX_MESHES;
-	g_asset_manager->texture_count = ASSET_MANAGER_MAX_TEXTURES;
+	SUBSYSTEM(g_engine, AssetManager)->mesh_count = ASSET_MANAGER_MAX_MESHES;
+	SUBSYSTEM(g_engine, AssetManager)->texture_count = ASSET_MANAGER_MAX_TEXTURES;
 	string_t *other = StringTableRequestString(TestsLevelStrings(), (char*)"tests_other");
 	for(u32 idx = 1;
 		idx < ASSET_MANAGER_MAX_MESHES;
 		++idx)
 	{
-		g_asset_manager->meshes[idx].file = other; // without a file they would be free
+		SUBSYSTEM(g_engine, AssetManager)->meshes[idx].file = other; // without a file they would be free
 	}
 	for(u32 idx = 1;
 		idx < ASSET_MANAGER_MAX_TEXTURES;
 		++idx)
 	{
-		g_asset_manager->textures[idx].file = other;
+		SUBSYSTEM(g_engine, AssetManager)->textures[idx].file = other;
 	}
 	string_t *file = StringTableRequestString(TestsLevelStrings(), (char*)"../data/meshes/cube_simple_uv.obj");
-	CHECK_EQ(AssetManagerMesh(g_asset_manager, file), 0u);
-	CHECK_EQ(AssetManagerTexture(g_asset_manager, file), 0u);
+	CHECK_EQ(AssetManagerMesh(SUBSYSTEM(g_engine, AssetManager), file), 0u);
+	CHECK_EQ(AssetManagerTexture(SUBSYSTEM(g_engine, AssetManager), file), 0u);
 }
 
 TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "destroying an actor destroys what its components made")

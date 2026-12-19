@@ -319,7 +319,7 @@ struct editor_t
 
 	editor_notice_t notice;
 	u32 game_builds_seen;      // game_build_t::finished_count already told on screen
-	u32 game_failed_seen;      // game_loader_t::failed_count, the same
+	u32 game_failed_seen;      // game_module_t::failed_count, the same
 	u32 trace_started_seen;    // engine_trace_t's counts, the same
 	u32 trace_saved_seen;
 	u32 trace_failed_seen;

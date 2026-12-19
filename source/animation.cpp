@@ -1,8 +1,5 @@
 /* date = December 18th 2026 */
 
-/** The engine's animations (engine_t::animations), set by EngineInit. Engine thread only. */
-global animations_t *g_animations = 0;
-
 #define ANIMATION_MAX_CELL 16384 // the side of the biggest picture: more than that is a mistake
 
 global_f animation_state_t
@@ -19,7 +16,7 @@ AnimationStateDefault()
 }
 
 global_f b32
-AnimationsEqual(animation_t *a, animation_t *b)
+AnimationEqual(animation_t *a, animation_t *b)
 {
 	if((a->type != b->type) || (a->initial != b->initial) || (a->state_count != b->state_count))
 	{
@@ -303,11 +300,11 @@ AnimationWriteMembers(serializer_writer_t *writer, animation_t *animation)
 /// ALL OF THEM
 
 global_f b32
-AnimationsInit(animations_t *animations, arena_t *memory, arena_t *scratch_arena, string_table_t *strings)
+AnimationsManagerInit(animations_manager_t *animations, arena_t *memory, engine_t *engine)
 {
 	*animations = {};
-	animations->scratch = scratch_arena;
-	animations->strings = strings;
+	animations->scratch = &g_memory.transient;
+	animations->strings = SUBSYSTEM(engine, StringTable);
 	u32 needed = (u32)sizeof(animation_t) * (ANIMATIONS_MAX + 1);
 	if(memory->used + needed > memory->size)
 	{
@@ -320,7 +317,7 @@ AnimationsInit(animations_t *animations, arena_t *memory, arena_t *scratch_arena
 }
 
 global_f animation_t*
-AnimationOf(animations_t *animations, u32 handle)
+AnimationsManagerAnimationOf(animations_manager_t *animations, u32 handle)
 {
 	if(!animations || !animations->animations || (handle == 0) || (handle > ANIMATIONS_MAX) ||
 	   !animations->animations[handle].file)
@@ -332,7 +329,7 @@ AnimationOf(animations_t *animations, u32 handle)
 
 /** The file, read and ready to play. False (logged): animation is then half written. */
 internal_f b32
-AnimationsRead(animations_t *animations, asset_registry_t *registry, string_t *file, animation_t *animation)
+AnimationsManagerRead(animations_manager_t *animations, asset_registry_t *registry, string_t *file, animation_t *animation)
 {
 	char error[SERIALIZER_ERROR_MAX];
 	u64 write_time = 0;
@@ -349,7 +346,7 @@ AnimationsRead(animations_t *animations, asset_registry_t *registry, string_t *f
 }
 
 global_f u32
-AnimationsGet(animations_t *animations, asset_registry_t *registry, string_t *file)
+AnimationsManagerGet(animations_manager_t *animations, asset_registry_t *registry, string_t *file)
 {
 	if(!animations || !animations->animations || !file)
 	{
@@ -374,7 +371,7 @@ AnimationsGet(animations_t *animations, asset_registry_t *registry, string_t *fi
 		LOG(LogAnimation, Error, "No room for another animation (%u at most), %s is not played", ANIMATIONS_MAX, file->to_cstr());
 		return 0;
 	}
-	if(!AnimationsRead(animations, registry, file, &animations->animations[handle]))
+	if(!AnimationsManagerRead(animations, registry, file, &animations->animations[handle]))
 	{
 		animations->animations[handle].file = 0;
 		return 0;
@@ -460,7 +457,7 @@ global_f b32
 AnimationActorDrawing(actor_t *actor, string_t **out_source, animation_cell_t *out_cell)
 {
 	animation_component_t *component = ACTOR_FIND_COMPONENT(actor, Animation);
-	animation_t *animation = component ? AnimationOf(g_animations, component->handle) : 0;
+	animation_t *animation = component ? AnimationsManagerAnimationOf(SUBSYSTEM(g_engine, AnimationsManager), component->handle) : 0;
 	animation_state_t *state = animation ? AnimationFindState(animation, component->player.state) : 0;
 	if(!state || !state->source)
 	{
@@ -479,17 +476,17 @@ AnimationComponentSend(actor_t *actor, animation_component_t *component)
 	component->player = {};
 	if(component->animation)
 	{
-		asset_t *asset = g_assets ? AssetRegistryFind(g_assets, component->animation) : 0;
+		asset_t *asset = SUBSYSTEM(g_engine, AssetRegistry) ? AssetRegistryFind(SUBSYSTEM(g_engine, AssetRegistry), component->animation) : 0;
 		if(asset && (asset->type == AssetType_Animation))
 		{
-			component->handle = AnimationsGet(g_animations, g_assets, component->animation);
+			component->handle = AnimationsManagerGet(SUBSYSTEM(g_engine, AnimationsManager), SUBSYSTEM(g_engine, AssetRegistry), component->animation);
 		}
 		else
 		{
 			LOG(LogAnimation, Warning, "%s is not an animation: it is not played", component->animation->to_cstr());
 		}
 	}
-	animation_t *animation = AnimationOf(g_animations, component->handle);
+	animation_t *animation = AnimationsManagerAnimationOf(SUBSYSTEM(g_engine, AnimationsManager), component->handle);
 	if(animation)
 	{
 		AnimationPlayerReset(animation, &component->player);
@@ -513,7 +510,7 @@ global_f b32
 AnimationActorSetState(actor_t *actor, u32 state)
 {
 	animation_component_t *component = ACTOR_FIND_COMPONENT(actor, Animation);
-	animation_t *animation = component ? AnimationOf(g_animations, component->handle) : 0;
+	animation_t *animation = component ? AnimationsManagerAnimationOf(SUBSYSTEM(g_engine, AnimationsManager), component->handle) : 0;
 	if(!animation)
 	{
 		return false;
@@ -531,9 +528,9 @@ AnimationActorSetState(actor_t *actor, u32 state)
 }
 
 global_f void
-AnimationsUpdate(animations_t *animations, actor_manager_t *actors, f32 dt)
+AnimationsManagerUpdate(animations_manager_t *animations, actor_manager_t *actors, f32 dt)
 {
-	TRACE(AnimationsUpdate);
+	TRACE(AnimationsManagerUpdate);
 	u32 actor_count = ActorManagerLiveCount(actors);
 	for(u32 idx = 0;
 		idx < actor_count;
@@ -541,7 +538,7 @@ AnimationsUpdate(animations_t *animations, actor_manager_t *actors, f32 dt)
 	{
 		actor_t *actor = ActorManagerLiveActor(actors, idx);
 		animation_component_t *component = ACTOR_FIND_COMPONENT(actor, Animation);
-		animation_t *animation = component ? AnimationOf(animations, component->handle) : 0;
+		animation_t *animation = component ? AnimationsManagerAnimationOf(animations, component->handle) : 0;
 		// Most frames nothing changes: the renderer is only told when there is another drawing to show.
 		if(animation && AnimationPlayerAdvance(animation, &component->player, dt))
 		{
@@ -551,7 +548,7 @@ AnimationsUpdate(animations_t *animations, actor_manager_t *actors, f32 dt)
 }
 
 global_f void
-AnimationsRestart(animations_t *animations, actor_manager_t *actors)
+AnimationsManagerRestart(animations_manager_t *animations, actor_manager_t *actors)
 {
 	u32 actor_count = ActorManagerLiveCount(actors);
 	for(u32 idx = 0;
@@ -560,7 +557,7 @@ AnimationsRestart(animations_t *animations, actor_manager_t *actors)
 	{
 		actor_t *actor = ActorManagerLiveActor(actors, idx);
 		animation_component_t *component = ACTOR_FIND_COMPONENT(actor, Animation);
-		animation_t *animation = component ? AnimationOf(animations, component->handle) : 0;
+		animation_t *animation = component ? AnimationsManagerAnimationOf(animations, component->handle) : 0;
 		if(animation)
 		{
 			AnimationPlayerReset(animation, &component->player);
@@ -578,7 +575,7 @@ AnimationFileChanged(animation_t *animation, u64 *write_time)
 }
 
 global_f b32
-AnimationsChanged(animations_t *animations)
+AnimationsManagerChanged(animations_manager_t *animations)
 {
 	for(u32 handle = 1;
 		animations->animations && (handle <= ANIMATIONS_MAX);
@@ -595,7 +592,7 @@ AnimationsChanged(animations_t *animations)
 
 /** The actors that play it, after it changed: what they were doing may not be there any more. */
 internal_f void
-AnimationsRefreshActors(animation_t *animation, u32 handle, actor_manager_t *actors)
+AnimationRefreshActors(animation_t *animation, u32 handle, actor_manager_t *actors)
 {
 	u32 actor_count = ActorManagerLiveCount(actors);
 	for(u32 idx = 0;
@@ -622,7 +619,7 @@ AnimationsRefreshActors(animation_t *animation, u32 handle, actor_manager_t *act
 }
 
 global_f u32
-AnimationsReload(animations_t *animations, asset_registry_t *registry, actor_manager_t *actors, u32 *failed)
+AnimationsManagerReload(animations_manager_t *animations, asset_registry_t *registry, actor_manager_t *actors, u32 *failed)
 {
 	u32 reloaded = 0;
 	*failed = 0;
@@ -637,14 +634,14 @@ AnimationsReload(animations_t *animations, asset_registry_t *registry, actor_man
 			continue;
 		}
 		animation_t read;
-		if(!AnimationsRead(animations, registry, animation->file, &read))
+		if(!AnimationsManagerRead(animations, registry, animation->file, &read))
 		{
 			animation->write_time = write_time; // not again until it is written again
 			++*failed;
 			continue;
 		}
 		*animation = read;
-		AnimationsRefreshActors(animation, handle, actors);
+		AnimationRefreshActors(animation, handle, actors);
 		LOG(LogAnimation, Log, "%s changed: read again", animation->file->to_cstr());
 		++reloaded;
 	}
@@ -652,7 +649,7 @@ AnimationsReload(animations_t *animations, asset_registry_t *registry, actor_man
 }
 
 global_f void
-AnimationsUnloadUnused(animations_t *animations, actor_manager_t *actors)
+AnimationsManagerUnloadUnused(animations_manager_t *animations, actor_manager_t *actors)
 {
 	b32 used[ANIMATIONS_MAX + 1] = {};
 	u32 actor_count = ActorManagerLiveCount(actors);

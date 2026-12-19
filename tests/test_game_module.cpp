@@ -1,46 +1,46 @@
-/* game_loader.h: loading, starting, stopping and hot reloading the game's library (game.dll / game.dylib), with the test games
+/* game_module.h: loading, starting, stopping and hot reloading the game's library (game.dll / game.dylib), with the test games
  * of tests/game/ (build_tests.bat / build_tests.sh build them). No window nor GPU: the actors have no components. */
 
-TEST_SUITE_BEGIN("game_loader");
+TEST_SUITE_BEGIN("game_module");
 
 #include "game/test_game.h"
 
-#define TESTS_GAME_DLL TESTS_LIBRARY("engine_tests_game") // what the loader watches: the tests put one game or another there
+#define TESTS_GAME_DLL TESTS_LIBRARY("engine_tests_game") // what the game_module watches: the tests put one game or another there
 
-struct tests_game_loader_fixture_t
+struct tests_game_module_fixture_t
 {
-	u64 transient_used_before;
 	arena_t actors_sandbox_before;
-	arena_t memory;
+	arena_t game_sandbox_before;
 	actor_manager_t actors;
-	game_loader_t loader;
+	tests_subsystem_scope_t actors_scope; // the game module moves these
+	game_module_t game_module;
 	input_t input;
 
-	tests_game_loader_fixture_t()
+	tests_game_module_fixture_t() :
+		actors_scope(Subsystem_ActorManager, &actors)
 	{
-		TestsInitEngineMemory();
 		TestsInitPlatform();
-		actors_sandbox_before = *EngineRequestMemory(enum_memory_sandbox_actors);
-		ActorManagerInit(&actors);
+		actors_sandbox_before = *EngineRequestMemory(enum_memory_sandbox_actor_manager);
+		ActorManagerInit(&actors, EngineRequestMemory(enum_memory_sandbox_actor_manager), 0);
 
-		transient_used_before = g_memory.transient.used;
-		memory = {};
-		memory.size = Megabyte(18);
-		memory.data = (u8*)push_size(&g_memory.transient, memory.size);
-		bytes_set(memory.data, 0, (u32)memory.size); // the engine's is zero the first time (VirtualAlloc)
+		// The game's memory is the game sandbox, all of it: given back at the end. The engine's is zero the first time
+		// (VirtualAlloc), and so is this one for every test.
+		arena_t *game_sandbox = EngineRequestMemory(enum_memory_sandbox_game);
+		game_sandbox_before = *game_sandbox;
+		bytes_set(game_sandbox->data, 0, (u32)game_sandbox->size);
 
 		input = {};
 		PlatformDeleteFile((char*)TESTS_GAME_DLL ".lock");
-		GameLoaderInit(&loader, &memory, &actors);
+		GameModuleInit(&game_module, 0, g_engine);
 	}
 
-	~tests_game_loader_fixture_t()
+	~tests_game_module_fixture_t()
 	{
-		GameLoaderUnload(&loader);
+		GameModuleUnload(&game_module);
 		PlatformDeleteFile((char*)TESTS_GAME_DLL);
 		PlatformDeleteFile((char*)TESTS_GAME_DLL ".lock");
-		g_memory.transient.used = transient_used_before;
-		*EngineRequestMemory(enum_memory_sandbox_actors) = actors_sandbox_before;
+		*EngineRequestMemory(enum_memory_sandbox_game) = game_sandbox_before;
+		*EngineRequestMemory(enum_memory_sandbox_actor_manager) = actors_sandbox_before;
 	}
 
 	/** As a build that ends: this test game is the DLL now. */
@@ -53,79 +53,79 @@ struct tests_game_loader_fixture_t
 	void LoadA()
 	{
 		Build(TESTS_LIBRARY("test_game_a"));
-		REQUIRE(GameLoaderLoad(&loader, (char*)TESTS_GAME_DLL));
+		REQUIRE(GameModuleLoad(&game_module, (char*)TESTS_GAME_DLL));
 	}
 
 	void Update()
 	{
-		GameLoaderUpdate(&loader, &input, 0.01f);
+		GameModuleUpdate(&game_module, &input, 0.01f);
 	}
 
 	test_game_state_t *State()
 	{
-		return (test_game_state_t*)loader.memory.permanent.data;
+		return (test_game_state_t*)game_module.memory.permanent.data;
 	}
 };
 
-TEST_CASE_FIXTURE(tests_game_loader_fixture_t, "loading does not start the game: its first frame does")
+TEST_CASE_FIXTURE(tests_game_module_fixture_t, "loading does not start the game: its first frame does")
 {
 	LoadA();
-	CHECK(GameLoaderIsLoaded(&loader));
-	CHECK_FALSE(loader.b_running);
+	CHECK(GameModuleIsLoaded(&game_module));
+	CHECK_FALSE(game_module.b_running);
 	CHECK_EQ(State()->code, 0u);
 
 	Update();
 	Update();
-	CHECK(loader.b_running);
+	CHECK(game_module.b_running);
 	CHECK_EQ(State()->code, 1u);
 	CHECK_EQ(State()->updates, 2u);
 }
 
-TEST_CASE_FIXTURE(tests_game_loader_fixture_t, "Play, Stop, Play: every start finds its memory empty")
+TEST_CASE_FIXTURE(tests_game_module_fixture_t, "Play, Stop, Play: every start finds its memory empty")
 {
 	LoadA();
 	Update();
 	Update();
-	push_size(&loader.memory.transient, 100);
+	push_size(&game_module.memory.transient, 100);
 
-	GameLoaderStop(&loader);
-	CHECK_FALSE(loader.b_running);
+	GameModuleStop(&game_module);
+	CHECK_FALSE(game_module.b_running);
 	CHECK(State()->b_stopped);
 	State()->b_stopped = 0;
-	GameLoaderStop(&loader); // stopped already: GameShutdown does not run again
+	GameModuleStop(&game_module); // stopped already: GameShutdown does not run again
 	CHECK_FALSE(State()->b_stopped);
 
 	State()->b_stopped = true;
 	Update();
 	CHECK_FALSE(State()->b_dirty_start);
 	CHECK_EQ(State()->updates, 1u);
-	CHECK_EQ(loader.memory.permanent.used, (u64)sizeof(test_game_state_t));
-	CHECK_EQ(loader.memory.transient.used, 0u);
+	CHECK_EQ(game_module.memory.permanent.used, (u64)sizeof(test_game_state_t));
+	CHECK_EQ(game_module.memory.transient.used, 0u);
 }
 
-TEST_CASE_FIXTURE(tests_game_loader_fixture_t, "another level: only a game that runs is told")
+TEST_CASE_FIXTURE(tests_game_module_fixture_t, "another level: only a game that runs is told")
 {
 	LoadA();
-	GameLoaderLevelLoaded(&loader);
+	GameModuleLevelLoaded(&game_module);
 	CHECK_EQ(State()->levels_loaded, 0u);
 	Update();
 	CHECK_EQ(State()->levels_loaded, 0u);
-	GameLoaderLevelLoaded(&loader);
+	GameModuleLevelLoaded(&game_module);
 	CHECK_EQ(State()->levels_loaded, 1u);
 }
 
-TEST_CASE_FIXTURE(tests_game_loader_fixture_t, "hot reload: the old code stops the game and the new one starts from zero")
+TEST_CASE_FIXTURE(tests_game_module_fixture_t, "hot reload: the old code stops the game and the new one starts from zero")
 {
 	LoadA();
 	Update();
 	Update();
-	CHECK_FALSE(GameLoaderHotReload(&loader)); // nothing new
+	CHECK_FALSE(GameModuleHotReload(&game_module)); // nothing new
 
 	Build(TESTS_LIBRARY("test_game_b"));
-	CHECK(GameLoaderHotReload(&loader));
-	CHECK_FALSE(loader.b_running);
+	CHECK(GameModuleHotReload(&game_module));
+	CHECK_FALSE(game_module.b_running);
 	CHECK_EQ(State()->stopped_by, 1u);
-	CHECK_FALSE(GameLoaderHotReload(&loader)); // once
+	CHECK_FALSE(GameModuleHotReload(&game_module)); // once
 
 	Update();
 	CHECK_EQ(State()->code, 2u);
@@ -134,12 +134,12 @@ TEST_CASE_FIXTURE(tests_game_loader_fixture_t, "hot reload: the old code stops t
 
 	// And back: the names of the copies take turns.
 	Build(TESTS_LIBRARY("test_game_a"));
-	CHECK(GameLoaderHotReload(&loader));
+	CHECK(GameModuleHotReload(&game_module));
 	Update();
 	CHECK_EQ(State()->code, 1u);
 }
 
-TEST_CASE_FIXTURE(tests_game_loader_fixture_t, "hot reload of a DLL that does not load: the game goes on with the code it had")
+TEST_CASE_FIXTURE(tests_game_module_fixture_t, "hot reload of a DLL that does not load: the game goes on with the code it had")
 {
 	LoadA();
 	Update();
@@ -152,63 +152,63 @@ TEST_CASE_FIXTURE(tests_game_loader_fixture_t, "hot reload of a DLL that does no
 	{
 		CAPTURE(TestsText((char*)bad_games[idx]));
 		Build(bad_games[idx]);
-		CHECK_FALSE(GameLoaderHotReload(&loader));
-		CHECK_EQ(loader.failed_count, ++failed);
-		CHECK_FALSE(GameLoaderHotReload(&loader)); // tried once, not every frame
-		CHECK_EQ(loader.failed_count, failed);
+		CHECK_FALSE(GameModuleHotReload(&game_module));
+		CHECK_EQ(game_module.failed_count, ++failed);
+		CHECK_FALSE(GameModuleHotReload(&game_module)); // tried once, not every frame
+		CHECK_EQ(game_module.failed_count, failed);
 		Update();
 		CHECK_EQ(State()->updates, 1 + failed);
 	}
 
 	REQUIRE(PlatformWriteFile((char*)TESTS_GAME_DLL, (void*)"not a library", 13));
-	CHECK_FALSE(GameLoaderHotReload(&loader));
-	CHECK_EQ(loader.failed_count, ++failed);
+	CHECK_FALSE(GameModuleHotReload(&game_module));
+	CHECK_EQ(game_module.failed_count, ++failed);
 	Update();
 	CHECK_EQ(State()->code, 1u);
 	CHECK_EQ(State()->updates, 1 + failed);
 
 	Build(TESTS_LIBRARY("test_game_b"));
-	CHECK(GameLoaderHotReload(&loader));
+	CHECK(GameModuleHotReload(&game_module));
 }
 
-TEST_CASE_FIXTURE(tests_game_loader_fixture_t, "hot reload waits: for the build to end, and for who has the DLL open")
+TEST_CASE_FIXTURE(tests_game_module_fixture_t, "hot reload waits: for the build to end, and for who has the DLL open")
 {
 	LoadA();
 	Update();
 	Build(TESTS_LIBRARY("test_game_b"));
 
 	REQUIRE(PlatformWriteFile((char*)TESTS_GAME_DLL ".lock", (void*)"x", 1));
-	CHECK_FALSE(GameLoaderHotReload(&loader));
+	CHECK_FALSE(GameModuleHotReload(&game_module));
 	PlatformDeleteFile((char*)TESTS_GAME_DLL ".lock");
 
 	tests_file_block_t block = {};
 	REQUIRE(TestsBlockFile((char*)TESTS_GAME_DLL, &block));
-	CHECK_FALSE(GameLoaderHotReload(&loader));
-	CHECK_FALSE(GameLoaderHotReload(&loader));
-	CHECK_EQ(loader.failed_count, 0u);
+	CHECK_FALSE(GameModuleHotReload(&game_module));
+	CHECK_FALSE(GameModuleHotReload(&game_module));
+	CHECK_EQ(game_module.failed_count, 0u);
 	Update();
 	CHECK_EQ(State()->code, 1u);
 	TestsUnblockFile(&block);
 
-	CHECK(GameLoaderHotReload(&loader));
+	CHECK(GameModuleHotReload(&game_module));
 	Update();
 	CHECK_EQ(State()->code, 2u);
 }
 
-TEST_CASE_FIXTURE(tests_game_loader_fixture_t, "a first load that fails leaves the stubs, which can be called")
+TEST_CASE_FIXTURE(tests_game_module_fixture_t, "a first load that fails leaves the stubs, which can be called")
 {
-	CHECK_FALSE(GameLoaderLoad(&loader, (char*)TESTS_LIBRARY("engine_tests_no_such_game")));
-	CHECK_FALSE(GameLoaderIsLoaded(&loader));
+	CHECK_FALSE(GameModuleLoad(&game_module, (char*)TESTS_LIBRARY("engine_tests_no_such_game")));
+	CHECK_FALSE(GameModuleIsLoaded(&game_module));
 	Update();
-	GameLoaderLevelLoaded(&loader);
-	GameLoaderStop(&loader);
+	GameModuleLevelLoaded(&game_module);
+	GameModuleStop(&game_module);
 
 	Build(TESTS_LIBRARY("test_game_old"));
-	CHECK_FALSE(GameLoaderLoad(&loader, (char*)TESTS_GAME_DLL));
-	CHECK_FALSE(GameLoaderIsLoaded(&loader));
+	CHECK_FALSE(GameModuleLoad(&game_module, (char*)TESTS_GAME_DLL));
+	CHECK_FALSE(GameModuleIsLoaded(&game_module));
 }
 
-TEST_CASE_FIXTURE(tests_game_loader_fixture_t, "loading deletes the copies left behind, and nothing else in the folder")
+TEST_CASE_FIXTURE(tests_game_module_fixture_t, "loading deletes the copies left behind, and nothing else in the folder")
 {
 	REQUIRE(PlatformCreateDirectory(GAME_LOADED_FOLDER));
 	REQUIRE(PlatformWriteFile((char*)GAME_LOADED_FOLDER "/game_1_0" PLATFORM_LIBRARY_EXTENSION, (void*)"x", 1));
@@ -219,13 +219,13 @@ TEST_CASE_FIXTURE(tests_game_loader_fixture_t, "loading deletes the copies left 
 	PlatformDeleteFile((char*)GAME_LOADED_FOLDER "/engine_tests_notes.tmp");
 
 	char copy[GAME_PATH_MAX];
-	text_format(copy, sizeof(copy), (char*)"%s", loader.code.path);
+	text_format(copy, sizeof(copy), (char*)"%s", game_module.code.path);
 	CHECK(PlatformFileExists(copy));
-	GameLoaderUnload(&loader);
+	GameModuleUnload(&game_module);
 	CHECK_FALSE(PlatformFileExists(copy));
 }
 
-TEST_CASE_FIXTURE(tests_game_loader_fixture_t, "actors: the game moves them while it runs, and not while it stops")
+TEST_CASE_FIXTURE(tests_game_module_fixture_t, "actors: the game moves them while it runs, and not while it stops")
 {
 	transform_t transform = TransformIdentity();
 	transform.position = { 1.0f, 0.0f, 1.0f };
@@ -233,12 +233,12 @@ TEST_CASE_FIXTURE(tests_game_loader_fixture_t, "actors: the game moves them whil
 	REQUIRE(actor != nullptr);
 
 	Build(TESTS_LIBRARY("test_game_move"));
-	REQUIRE(GameLoaderLoad(&loader, (char*)TESTS_GAME_DLL));
+	REQUIRE(GameModuleLoad(&game_module, (char*)TESTS_GAME_DLL));
 	CHECK_VEC3(actor->transform.position, 1.0f, 0.0f, 1.0f); // loaded, not started
 	Update();
 	CHECK_VEC3(actor->transform.position, TEST_GAME_MOVE_X, TEST_GAME_MOVE_Y, TEST_GAME_MOVE_Z);
 
-	engine_api_t *api = &loader.api;
+	engine_api_t *api = &game_module.api;
 	u32 id = 99;
 	CHECK_EQ(api->ActorCount(), 1u);
 	CHECK(api->ActorAt(0, &id));
@@ -247,14 +247,14 @@ TEST_CASE_FIXTURE(tests_game_loader_fixture_t, "actors: the game moves them whil
 	CHECK_FALSE(api->ActorTransform(id + 1, &transform)); // free id
 	CHECK_FALSE(api->ActorTransform(0xFFFFFFFF, &transform));
 
-	GameLoaderStop(&loader);
+	GameModuleStop(&game_module);
 	CHECK_FALSE(State()->b_moved_while_stopping);
 	CHECK_EQ(State()->actors_while_stopping, 0u);
 	CHECK_EQ(api->AddonAt(transform.position, AddonEffect_Water), 0.0f); // nothing is there for it either
 	CHECK_VEC3(actor->transform.position, TEST_GAME_MOVE_X, TEST_GAME_MOVE_Y, TEST_GAME_MOVE_Z);
 }
 
-TEST_CASE_FIXTURE(tests_game_loader_fixture_t, "actors: the game puts them in a state of their animation with one call, and knows when it ends")
+TEST_CASE_FIXTURE(tests_game_module_fixture_t, "actors: the game puts them in a state of their animation with one call, and knows when it ends")
 {
 	tests_animation_fixture_t animated;
 	animation_component_t component = {};
@@ -266,7 +266,7 @@ TEST_CASE_FIXTURE(tests_game_loader_fixture_t, "actors: the game puts them in a 
 	REQUIRE(ATTACH_COMPONENT(actor, animation_component_t, component, ComponentType_Animation));
 
 	Build(TESTS_LIBRARY("test_game_animate"));
-	REQUIRE(GameLoaderLoad(&loader, (char*)TESTS_GAME_DLL));
+	REQUIRE(GameModuleLoad(&game_module, (char*)TESTS_GAME_DLL));
 	CHECK_EQ(ACTOR_FIND_COMPONENT(actor, Animation)->player.state, 1u);
 	Update();
 	CHECK(State()->b_animation_set);
@@ -275,15 +275,15 @@ TEST_CASE_FIXTURE(tests_game_loader_fixture_t, "actors: the game puts them in a 
 	CHECK_FALSE(State()->b_animation_finished);
 	CHECK_EQ(ACTOR_FIND_COMPONENT(actor, Animation)->player.state, 2u);
 
-	AnimationsUpdate(&animated.animations, &actors, 1.0f);
+	AnimationsManagerUpdate(&animated.animations, &actors, 1.0f);
 	Update();
 	CHECK(State()->b_animation_finished);
 
-	engine_api_t *api = &loader.api;
+	engine_api_t *api = &game_module.api;
 	CHECK_FALSE(api->ActorAnimationState(other->id, 0, 0)); // it plays nothing
 	CHECK_FALSE(api->ActorSetAnimationState(other->id, 1));
 	CHECK(api->ActorAnimationState(actor->id, 0, 0));
-	GameLoaderStop(&loader);
+	GameModuleStop(&game_module);
 	CHECK_FALSE(State()->b_animated_while_stopping);
 }
 

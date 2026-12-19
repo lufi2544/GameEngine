@@ -1,103 +1,112 @@
 /* date = May 14th 2026 7:20 pm */
 
 
-/* In charge of dividing the engine memory through the different sandboxes for the
- * for the different engine modules.
+/* Divides a block of memory into sandboxes, one per module, each one an arena of the size its table says. The table is
+ * passed in: the engine divides its memory with k_memory_sandboxes, and a tool divides the editor sandbox with its own
+ * (editor_tool.h). Each row has its id (an enum of whoever owns the table), in enum order: the id is the index.
  */
+
+#define MEMORY_MANAGER_MAX_SANDBOXES 32
 
 enum enum_memory_sandbox
 {
 	enum_memory_sandbox_renderer,
-	enum_memory_sandbox_string_table,	
+	enum_memory_sandbox_string_table,
 	enum_memory_sandbox_geometry,
-	enum_memory_sandbox_actors,
-	enum_memory_sandbox_ai,
+	enum_memory_sandbox_actor_manager,
+	enum_memory_sandbox_asset_registry,
+	enum_memory_sandbox_asset_manager,
 	enum_memory_sandbox_editor,
 	enum_memory_sandbox_ui,
+	enum_memory_sandbox_game_module,
 	enum_memory_sandbox_game,
 	enum_memory_sandbox_trace,
-	enum_memory_sandbox_addons,
-	enum_memory_sandbox_animation,
-	
-	enum_memory_sandbox_num
-};
+	enum_memory_sandbox_addon_shapes,
+	enum_memory_sandbox_animations_manager,
+	enum_memory_sandbox_level,
 
-struct memory_sandbox_t
-{
-	enum_memory_sandbox type;
-	arena_t memory;
+	enum_memory_sandbox_num
 };
 
 struct memory_sandbox_desc_t
 {
-	enum_memory_sandbox type;
+	u32 type;         // its id: enum_memory_sandbox in the engine's table, the tool's own enum in a tool's
 	u32 size;
+	u32 trace_name;   // its counter in the telemetry (TRACE_NAME: name and text), KB taken; 0 = not counted
+	char *trace_text;
+};
+
+struct memory_manager_t
+{
+	memory_sandbox_desc_t table[MEMORY_MANAGER_MAX_SANDBOXES]; // a copy: whoever passed it may have it on the stack
+	arena_t sandboxes[MEMORY_MANAGER_MAX_SANDBOXES];           // indexed by id, like the table
+	u32 count;
 };
 
 /* Predefined sandbox sizes. Measured on 2026-12-16 with the test level (2 meshes): geometry peak ~0.5 MB,
- * the rest a few KB. They have a big margin on purpose, textures and maps will land here in the next versions. */
+ * the rest a few KB. They have a big margin on purpose, textures and maps will land here in the next versions.
+ * A subsystem (subsystem.h) has its struct at the start of its own sandbox, and the rest is for it.
+ * Each one is a counter of the telemetry, but the game's (all given to the DLL from the start: what it uses of it is counted
+ * apart) and the trace's (its buffers are always whole). */
 static const memory_sandbox_desc_t k_memory_sandboxes[] =
 {
-	{ enum_memory_sandbox_renderer,     Megabyte(64) },
-	{ enum_memory_sandbox_string_table, Megabyte(4)  },
-	{ enum_memory_sandbox_geometry,     Megabyte(64) },
-	{ enum_memory_sandbox_actors,       Megabyte(16) },
-	{ enum_memory_sandbox_ai,           Megabyte(8)  },
-	// The editor's copy of the level for Play / Stop (a level_desc_t, ~60 KB today). Reserved in the game build too:
-	// 4 MB of address space is not worth an #if in the engine.
-	{ enum_memory_sandbox_editor,       Megabyte(4)  },
-	// UI (ui_draw.h, font.h): the atlas (1 MB) and the scratch for rasterizing fonts. Only the editor uses it today.
-	{ enum_memory_sandbox_ui,           Megabyte(8)  },
-	// game.dll's only memory (game_memory_t: GAME_TRANSIENT_SIZE transient, the rest permanent).
-	{ enum_memory_sandbox_game,         Megabyte(64) },
-	// Telemetry: the calls of each thread while it records (trace.h); in the tool, the file it shows (telemetry.h).
-	{ enum_memory_sandbox_trace,        Megabyte(64) },
+	{ enum_memory_sandbox_renderer,           Megabyte(64), TRACE_NAME("Memory renderer KB")           },
+	{ enum_memory_sandbox_string_table,       Megabyte(4),  TRACE_NAME("Memory string table KB")       },
+	// What the mesh importer reads into: emptied when no import is in flight (MeshImporterTryFreeGeometryMemory).
+	{ enum_memory_sandbox_geometry,           Megabyte(64), TRACE_NAME("Memory geometry KB")           },
+	{ enum_memory_sandbox_actor_manager,      Megabyte(16), TRACE_NAME("Memory actor manager KB")      },
+	// The project's assets (assets.h): the list is in its struct.
+	{ enum_memory_sandbox_asset_registry,     Megabyte(4),  TRACE_NAME("Memory asset registry KB")     },
+	// The meshes and textures loaded (asset_manager.h): the list is in its struct.
+	{ enum_memory_sandbox_asset_manager,      Megabyte(1),  TRACE_NAME("Memory asset manager KB")      },
+	// The editor's copy of the level for Play / Stop (a level_desc_t, ~60 KB today) and its histories. Reserved in the game
+	// build too: 4 MB of address space is not worth an #if in the engine. A tool runs in a process of its own, and there this
+	// sandbox is the size its table asks for (EditorAsToolInit).
+	{ enum_memory_sandbox_editor,             Megabyte(4),  TRACE_NAME("Memory editor KB")             },
+	// UI (ui_draw.h, font.h): the atlas (1 MB) and the scratch for rasterizing fonts. The editor and the tools.
+	{ enum_memory_sandbox_ui,                 Megabyte(8),  TRACE_NAME("Memory ui KB")                 },
+	// The engine's side of game.dll (game_module.h): only its struct.
+	{ enum_memory_sandbox_game_module,        Kilobyte(64), TRACE_NAME("Memory game module KB")        },
+	// game.dll's only memory (game_memory_t: GAME_TRANSIENT_SIZE transient, the rest permanent). The game module gives it.
+	{ enum_memory_sandbox_game,               Megabyte(64) },
+	// Telemetry: the calls of each thread while it records (trace.h).
+	{ enum_memory_sandbox_trace,              Megabyte(64) },
 	// What is painted on the level (addon_shape.h): the strokes, their masks and the copies on their way to the GPU (~14 MB).
-	{ enum_memory_sandbox_addons,       Megabyte(16) },
+	{ enum_memory_sandbox_addon_shapes,       Megabyte(16), TRACE_NAME("Memory addon shapes KB")       },
 	// The 2D animations in use (animation.h), ~200 KB.
-	{ enum_memory_sandbox_animation,    Megabyte(1)  },
+	{ enum_memory_sandbox_animations_manager, Megabyte(1),  TRACE_NAME("Memory animations manager KB") },
+	// The level on screen (level.h): the level_desc_t of a change of level (~60 KB).
+	{ enum_memory_sandbox_level,              Megabyte(1),  TRACE_NAME("Memory level KB")              },
 };
 static_assert((ArrayCount(k_memory_sandboxes)) == enum_memory_sandbox_num, "Every sandbox needs an entry in k_memory_sandboxes");
+static_assert(enum_memory_sandbox_num <= MEMORY_MANAGER_MAX_SANDBOXES, "Raise MEMORY_MANAGER_MAX_SANDBOXES");
 
-// Indexed by enum_memory_sandbox.
-global_f memory_sandbox_t g_sandboxes[enum_memory_sandbox_num];
+/** What a table needs from the arena it divides: its sizes, and the byte push_arena never gives. */
+global_f u64
+MemoryManagerSizeFor(memory_sandbox_desc_t *table, u32 count);
 
+/** Cuts a sandbox of each row's size from parent, for good. False (logged) if a row is not in id order, there are more
+ * than MEMORY_MANAGER_MAX_SANDBOXES, or they do not fit: then the manager has no sandboxes. */
+global_f b32
+MemoryManagerInit(memory_manager_t *manager, arena_t *parent, memory_sandbox_desc_t *table, u32 count);
 
-global_f void
-EngineMemoryInit(arena_t *memory)
-{
-	for(u32 idx = 0; idx < ArrayCount(k_memory_sandboxes); ++idx)
-	{
-		const memory_sandbox_desc_t *desc = &k_memory_sandboxes[idx];
-		memory_sandbox_t *sandbox = &g_sandboxes[desc->type];
-		
-		sandbox->type = desc->type;
-		sandbox->memory = push_arena(memory, desc->size);
-		
-		if(!sandbox->memory.data)
-		{
-			LOG(LogMemory, Error, "EngineMemoryInit: not enough permanent memory for sandbox %u", (u32)desc->type);
-		}
-	}
-}
-
-
-global_f arena_t* 
-EngineRequestMemory(enum_memory_sandbox type)
-{		
-	if(type == enum_memory_sandbox_num)
-	{
-		return 0;
-	}
-	
-	return &g_sandboxes[type].memory;
-}
+/** The sandbox of this id, 0 if the table has none. */
+global_f arena_t*
+MemoryManagerRequest(memory_manager_t *manager, u32 type);
 
 /** How much of a sandbox is taken, also what push_arena cut off its end (that makes the sandbox smaller, not fuller). Any
  * thread, only to show it: its owner may be changing it. */
 global_f u64
-EngineMemoryTaken(enum_memory_sandbox type)
-{
-	arena_t *memory = &g_sandboxes[type].memory;
-	return (u64)k_memory_sandboxes[type].size - ((u64)memory->size - (u64)memory->used);
-}
+MemoryManagerTaken(memory_manager_t *manager, u32 type);
+
+/** The engine's sandboxes, divided at start (EngineInitCore) with k_memory_sandboxes, or with a tool's copy of it. */
+global memory_manager_t g_engine_memory;
+
+global_f b32
+EngineMemoryInit(arena_t *memory, memory_sandbox_desc_t *table);
+
+global_f arena_t*
+EngineRequestMemory(u32 type);
+
+global_f u64
+EngineMemoryTaken(u32 type);

@@ -87,9 +87,12 @@ struct addon_shapes_t
 	string_table_t *strings;
 };
 
-/** memory: what it all takes, at once. False (logged) if there is not enough. */
+struct engine_t;
+
+/** A subsystem (subsystem.h). memory: what it all takes, at once; its file names go in the engine's string table. False
+ * (logged) if there is not enough. */
 global_f b32
-AddonShapesInit(addon_shapes_t *shapes, arena_t *memory, arena_t *scratch_arena, string_table_t *strings);
+AddonShapesInit(addon_shapes_t *shapes, arena_t *memory, engine_t *engine);
 
 /** The handle of the shape in this asset file, read the first time. 0, with a log, if it cannot be read (tried again the
  * next time) or there is no room for more. */
@@ -98,7 +101,7 @@ AddonShapesGet(addon_shapes_t *shapes, string_t *file);
 
 /** 0 if there is none. */
 global_f addon_shape_t*
-AddonShapeOf(addon_shapes_t *shapes, u32 handle);
+AddonShapesShapeOf(addon_shapes_t *shapes, u32 handle);
 
 /** A new asset file in the folder, called like name (AssetFileNewPath: never over another one), with the strokes of
  * copy_from (0 = empty). Returns its path, 0 (logged) if it could not be written: then reason (optional) says why. */

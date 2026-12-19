@@ -18,16 +18,13 @@
 #include "asset_manager.h"
 #include "engine_api.h"
 #include "game_api.h"
-#include "game_loader.h"
+#include "game_module.h"
+#include "subsystem.h"
+#include "level.h"
 
 ////////// Main Engine API //////////
 
 struct frame_pipeline_t;
-
-struct managers_t
-{
-	actor_manager_t actor_manager;
-};
 
 #define SCREENSHOT_PATH_MAX 260
 #define SCREENSHOT_FOLDER   "../screenshots" // relative to bin/, the working directory
@@ -54,23 +51,6 @@ enum enum_engine_exit_code
 	EngineExitCode_ToolFailed = 6,      // --tool could not start (no GPU, no UI)
 };
 
-/* Another level in place of the one on screen (EngineRequestLevel, EngineNewLevel, EngineRestoreLevel), in steps, each at
- * the start of a frame:
- *   1. the actors of now are destroyed;
- *   2. ACTOR_REUSE_DELAY_FRAMES later, when the render thread is done with them and their ids are free, the new ones
- *      are made. Until then the world is empty (b_emptied): neither the game nor the editor work on it;
- *   3. the frame after, the meshes and textures nobody uses any more are unloaded (what both levels use stays). A frame
- *      of its own: the commands of a full level and of unloading another one might not fit together in the mailbox.
- * The new level is read whole before 1: if its file is broken, the one on screen stays. */
-struct level_change_t
-{
-	level_desc_t *level;    // what comes (engine memory, allocated once)
-	live_level_t live;      // its path; state: LiveLevel_None = what loading it says
-	b32 b_active;
-	b32 b_emptied;
-	b32 b_unload;
-	char error[SERIALIZER_ERROR_MAX]; // why the last request was refused
-};
 
 /* Building game.dll while the engine runs (EngineBuildGame): build.bat dll in the mode of this executable, without
  * waiting for it. When it ends its output goes to the log (LogBuild) and the hot reload takes the new DLL. */
@@ -111,7 +91,7 @@ struct engine_t
 
 	frame_pipeline_t *frame_pipeline;
 
-	managers_t managers;
+	subsystem_collection_t subsystems; // SUBSYSTEM(engine, X): actors, assets, the game module... (subsystem.h)
 
 	engine_screenshot_t screenshot;
 	engine_trace_t trace;
@@ -123,14 +103,6 @@ struct engine_t
 	u32 isolated_entity_id; // only this entity is drawn and picked (the editor's isolated view), with the grid;
 	                        // ENTITY_ID_NONE = everything. Written by the editor, copied every frame
 
-	lighting_t lighting;     // the ambient light of the level on screen. Engine thread only, copied every frame
-	live_level_t level;      // the level on screen: EngineLoadLevel / EngineSaveLevel
-	level_change_t level_change;
-	asset_registry_t assets; // the project's assets (assets.h): EngineScanAssets. Engine thread only
-	asset_manager_t asset_manager; // the meshes and textures loaded, one copy of each. Engine thread only
-	animations_t animations;       // the 2D animations in use (animation.h). Engine thread only
-	addon_shapes_t addon_shapes;   // what is painted on the level (addon_shape.h). Engine thread only
-	game_loader_t game;      // game.dll, its memory and what it may call (game_api.h). Engine thread only
 	b32 b_game_reloaded;     // new code came in and the game stopped: whoever runs it (editor or engine) puts the level back
 	game_build_t game_build; // building game.dll from the editor (EngineBuildGame). Engine thread only
 	b32 b_unsaved_changes;   // written by whoever edits (the editor): Esc asks twice before quitting
@@ -149,7 +121,7 @@ EngineUIDraw(engine_t *engine);
 global_f debug_draw_list_t*
 EngineDebugDraw(engine_t *engine);
 
-/** Engine thread: the level file -> actors and camera (engine->level). At start, into an empty world; later,
+/** Engine thread: the level file -> actors and camera (the Level subsystem's live). At start, into an empty world; later,
  * EngineRequestLevel.
  * False if it failed: the map is then empty or incomplete and the level cannot be saved. */
 global_f b32
@@ -165,7 +137,7 @@ EngineRequestLevel(engine_t *engine, char *path, char **reason = 0);
 global_f void
 EngineNewLevel(engine_t *engine);
 
-/** The same, to a copy of a level that was live (LevelCapture) and of what engine->level was then: the editor's Stop. */
+/** The same, to a copy of a level that was live (LevelCapture) and of what the Level's live was then: the editor's Stop. */
 global_f void
 EngineRestoreLevel(engine_t *engine, level_desc_t *level, live_level_t *live);
 
@@ -174,17 +146,17 @@ EngineRestoreLevel(engine_t *engine, level_desc_t *level, live_level_t *live);
 global_f b32
 EngineSaveLevelAs(engine_t *engine, char *name, char **reason = 0);
 
-/** Engine thread: finds the project's assets again (ASSETS_ROOT) into engine->assets. At start, and when the editor
+/** Engine thread: finds the project's assets again (ASSETS_ROOT) into the AssetRegistry subsystem. At start, and when the editor
  * asks (Refresh). */
 global_f b32
 EngineScanAssets(engine_t *engine);
 
-/** The animations in use whose file changed (the animation tool saved it) are read again: AnimationsReload. The assets are
+/** The animations in use whose file changed (the animation tool saved it) are read again: AnimationsManagerReload. The assets are
  * scanned first: the new one may use a sheet that has just been imported. */
 global_f u32
 EngineReloadAnimations(engine_t *engine, u32 *failed);
 
-/** Engine thread: an .asset for every file that has none (AssetRegistryImport), and they are in engine->assets. */
+/** Engine thread: an .asset for every file that has none (AssetRegistryImport), and they are in the AssetRegistry. */
 global_f u32
 EngineImportAssets(engine_t *engine);
 
@@ -197,7 +169,7 @@ global_f b32
 EngineSaveAddonShapes(engine_t *engine, char **reason);
 
 /** Engine thread: the actor -> a new actor asset named after it (ActorAssetSaveNew, in ASSETS_ACTORS_FOLDER), and it
- * is in engine->assets. Returns its path, 0 if it could not be saved (reason, optional: why). The actor does not change. */
+ * is in the AssetRegistry. Returns its path, 0 if it could not be saved (reason, optional: why). The actor does not change. */
 global_f string_t*
 EngineSaveActorAsset(engine_t *engine, actor_t *actor, char **reason = 0);
 
@@ -205,7 +177,7 @@ EngineSaveActorAsset(engine_t *engine, actor_t *actor, char **reason = 0);
 global_f b32
 EngineUpdateActorAsset(engine_t *engine, string_t *path, actor_t *actor);
 
-/** Engine thread, while it owns the mailbox: the live actors and camera -> engine->level's file. Refused if the level
+/** Engine thread, while it owns the mailbox: the live actors and camera -> the file of the Level's live. Refused if the level
  * did not load cleanly (LiveLevelSave; reason, optional: why). Clears b_unsaved_changes when it saves. */
 global_f b32
 EngineSaveLevel(engine_t *engine, char **reason = 0);

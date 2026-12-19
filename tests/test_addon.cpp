@@ -11,23 +11,19 @@ TEST_SUITE_BEGIN("addon");
 struct tests_addon_shapes_t
 {
 	arena_t sandbox_before;
-	addon_shapes_t *previous;
 	addon_shapes_t shapes;
+	tests_subsystem_scope_t scope;
 
-	tests_addon_shapes_t()
+	tests_addon_shapes_t() :
+		scope(Subsystem_AddonShapes, &shapes)
 	{
-		TestsInitEngineMemory();
-		sandbox_before = *EngineRequestMemory(enum_memory_sandbox_addons);
-		REQUIRE(AddonShapesInit(&shapes, EngineRequestMemory(enum_memory_sandbox_addons), &g_memory.transient,
-		                        TestsLevelStrings()));
-		previous = g_addon_shapes;
-		g_addon_shapes = &shapes;
+		sandbox_before = *EngineRequestMemory(enum_memory_sandbox_addon_shapes);
+		REQUIRE(AddonShapesInit(&shapes, EngineRequestMemory(enum_memory_sandbox_addon_shapes), g_engine));
 	}
 
 	~tests_addon_shapes_t()
 	{
-		g_addon_shapes = previous;
-		*EngineRequestMemory(enum_memory_sandbox_addons) = sandbox_before;
+		*EngineRequestMemory(enum_memory_sandbox_addon_shapes) = sandbox_before;
 	}
 };
 
@@ -43,7 +39,7 @@ struct tests_addon_fixture_t
 		shapes = &all.shapes;
 		file = AddonShapesNew(shapes, (char*)TESTS_ADDON_FOLDER, (char*)"wet", 0);
 		REQUIRE(file != nullptr);
-		shape = AddonShapeOf(shapes, AddonShapesGet(shapes, file));
+		shape = AddonShapesShapeOf(shapes, AddonShapesGet(shapes, file));
 		REQUIRE(shape != nullptr);
 	}
 
@@ -196,7 +192,7 @@ TEST_CASE_FIXTURE(tests_addon_fixture_t, "saved and read again it is the same, t
 	AddonShapesUnload(shapes, used);
 	CHECK(shape->file == nullptr);
 
-	shape = AddonShapeOf(shapes, AddonShapesGet(shapes, file));
+	shape = AddonShapesShapeOf(shapes, AddonShapesGet(shapes, file));
 	REQUIRE(shape != nullptr);
 	CHECK_EQ(shape->stroke_count, 2u);
 	CHECK(shape->strokes[1].brush.b_erase);
@@ -212,13 +208,13 @@ TEST_CASE_FIXTURE(tests_addon_fixture_t, "changes that are not saved can be forg
 	CHECK(TestsText(copy_file->to_cstr()) == TESTS_ADDON_FOLDER "/wet_2.asset"); // never over another one
 	u32 copy = AddonShapesGet(shapes, copy_file);
 	REQUIRE(copy != 0);
-	CHECK_EQ(AddonShapeSample(AddonShapeOf(shapes, copy), 0.5f, 0.0f), 1.0f);
+	CHECK_EQ(AddonShapeSample(AddonShapesShapeOf(shapes, copy), 0.5f, 0.0f), 1.0f);
 
 	AddonShapesForgetChanges(shapes);
-	shape = AddonShapeOf(shapes, AddonShapesGet(shapes, file));
+	shape = AddonShapesShapeOf(shapes, AddonShapesGet(shapes, file));
 	REQUIRE(shape != nullptr);
 	CHECK_EQ(shape->stroke_count, 0u); // as its file
-	CHECK_EQ(AddonShapeOf(shapes, copy)->stroke_count, 1u);
+	CHECK_EQ(AddonShapesShapeOf(shapes, copy)->stroke_count, 1u);
 }
 
 TEST_CASE_FIXTURE(tests_addon_fixture_t, "what cannot be read is not a shape")
@@ -244,8 +240,8 @@ TEST_CASE_FIXTURE(tests_addon_fixture_t, "what cannot be read is not a shape")
 		CHECK_EQ(AddonShapesGet(shapes, path), 0u);
 	}
 	CHECK_EQ(AddonShapesGet(shapes, 0), 0u);
-	CHECK(AddonShapeOf(shapes, 0) == nullptr);
-	CHECK(AddonShapeOf(shapes, ADDON_SHAPES_MAX + 1) == nullptr);
+	CHECK(AddonShapesShapeOf(shapes, 0) == nullptr);
+	CHECK(AddonShapesShapeOf(shapes, ADDON_SHAPES_MAX + 1) == nullptr);
 }
 
 TEST_CASE("the actor's axes: an addon moves and turns with it, and scaling it does not stretch what is painted")
@@ -344,9 +340,9 @@ TEST_CASE_FIXTURE(tests_addon_actor_fixture_t, "an addon component gives the ren
 
 TEST_CASE_FIXTURE(tests_addon_actor_fixture_t, "asking what is painted where something stands")
 {
-	arena_t actors_before = *EngineRequestMemory(enum_memory_sandbox_actors);
+	arena_t actors_before = *EngineRequestMemory(enum_memory_sandbox_actor_manager);
 	actor_manager_t actors;
-	ActorManagerInit(&actors);
+	ActorManagerInit(&actors, EngineRequestMemory(enum_memory_sandbox_actor_manager), 0);
 	transform_t transform = TransformIdentity();
 	transform.position = { 10.0f, 0.9f, 0.0f };
 	transform.rotation = { 0.0f, 1.5707964f, 0.0f };
@@ -385,7 +381,7 @@ TEST_CASE_FIXTURE(tests_addon_actor_fixture_t, "asking what is painted where som
 	CHECK_EQ(AddonAt(painted.shapes, &actors, LightWorldPosition(&on_floor, &unscaled), AddonEffect_Water), 0.0f);
 	on_floor.offset = { 5.0f, 0.2f, 0.0f };
 	CHECK_EQ(AddonAt(painted.shapes, &actors, LightWorldPosition(&on_floor, &unscaled), AddonEffect_Water), 0.0f);
-	*EngineRequestMemory(enum_memory_sandbox_actors) = actors_before;
+	*EngineRequestMemory(enum_memory_sandbox_actor_manager) = actors_before;
 }
 
 TEST_CASE("every addon effect has a name, and is in the level files by its own")

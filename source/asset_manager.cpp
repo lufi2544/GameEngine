@@ -1,15 +1,13 @@
 /* date = December 18th 2026 */
 
-/** The engine's (engine_t::asset_manager), set by EngineInit. Engine thread only. */
-global asset_manager_t *g_asset_manager = 0;
-
-global_f void
-AssetManagerInit(asset_manager_t *manager, engine_shared_data_t *shared_data)
+global_f b32
+AssetManagerInit(asset_manager_t *manager, arena_t *memory, engine_t *engine)
 {
 	*manager = {};
-	manager->shared_data = shared_data;
+	manager->shared_data = &engine->shared_data;
 	manager->mesh_count = 1; // 0 is "none"
 	manager->texture_count = 1;
+	return true;
 }
 
 global_f u32
@@ -127,7 +125,7 @@ AssetManagerUnloadUnused(asset_manager_t *manager, asset_registry_t *registry, a
 	{
 		actor_t *actor = ActorManagerLiveActor(actors, actor_idx);
 		animation_component_t *playing = ACTOR_FIND_COMPONENT(actor, Animation);
-		animation_t *animation = playing ? AnimationOf(g_animations, playing->handle) : 0;
+		animation_t *animation = playing ? AnimationsManagerAnimationOf(SUBSYSTEM(g_engine, AnimationsManager), playing->handle) : 0;
 		for(u32 state_idx = 0;
 			animation && (state_idx < animation->state_count);
 			++state_idx)

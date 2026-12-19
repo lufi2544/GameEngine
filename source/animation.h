@@ -89,7 +89,7 @@ struct animation_state_t
 struct animation_t
 {
 	string_t *file; // "../data/animations/kira.asset", interned; 0 = a free entry
-	u64 write_time; // of the file when it was read (AnimationsReload)
+	u64 write_time; // of the file when it was read (AnimationsManagerReload)
 	u32 type;       // enum_animation_type
 	u32 initial;    // the id of the state it starts in
 	animation_state_t states[ANIMATION_MAX_STATES];
@@ -115,32 +115,35 @@ struct animation_player_t
 };
 
 /* Every animation in use, one copy of each. Engine thread only. */
-struct animations_t
+struct animations_manager_t
 {
 	animation_t *animations; // ANIMATIONS_MAX + 1, indexed by handle. Entry 0 is never used
 	arena_t *scratch;        // only while a file is read
 	string_table_t *strings;
 };
 
-/** memory: what it all takes, at once. False (logged) if there is not enough. */
+struct engine_t;
+
+/** A subsystem (subsystem.h). memory: what it all takes, at once; its file names go in the engine's string table. False
+ * (logged) if there is not enough. */
 global_f b32
-AnimationsInit(animations_t *animations, arena_t *memory, arena_t *scratch_arena, string_table_t *strings);
+AnimationsManagerInit(animations_manager_t *animations, arena_t *memory, engine_t *engine);
 
 /** The handle of the animation in this asset file, read the first time. 0, with a log, if it cannot be read, its drawings
  * are not in their sheets, or there is no room for more. */
 global_f u32
-AnimationsGet(animations_t *animations, asset_registry_t *registry, string_t *file);
+AnimationsManagerGet(animations_manager_t *animations, asset_registry_t *registry, string_t *file);
 
 /** 0 if there is none. */
 global_f animation_t*
-AnimationOf(animations_t *animations, u32 handle);
+AnimationsManagerAnimationOf(animations_manager_t *animations, u32 handle);
 
 /////////////////////////////
 /// ONE ANIMATION
 
 /** If what a file would keep of them is the same. */
 global_f b32
-AnimationsEqual(animation_t *a, animation_t *b);
+AnimationEqual(animation_t *a, animation_t *b);
 
 /** A new state, with the values it has before anybody touches it. */
 global_f animation_state_t
@@ -200,7 +203,7 @@ struct animation_component_t
 	MY_PROPERTY()
 	string_t *animation; // an Animation asset
 
-	u32 handle; // of animations_t, 0 = it is not there or cannot be played
+	u32 handle; // of animations_manager_t, 0 = it is not there or cannot be played
 	animation_player_t player;
 };
 
@@ -220,25 +223,25 @@ AnimationActorSetState(actor_t *actor, u32 state);
 
 /** Engine thread, while it owns the mailbox, every frame of play: dt more for every actor. */
 global_f void
-AnimationsUpdate(animations_t *animations, actor_manager_t *actors, f32 dt);
+AnimationsManagerUpdate(animations_manager_t *animations, actor_manager_t *actors, f32 dt);
 
 /** The same: every actor to the start of its animation (the editor's Stop). */
 global_f void
-AnimationsRestart(animations_t *animations, actor_manager_t *actors);
+AnimationsManagerRestart(animations_manager_t *animations, actor_manager_t *actors);
 
 /** True if the file of one in use was written after it was read. A look at each file: not for every frame. */
 global_f b32
-AnimationsChanged(animations_t *animations);
+AnimationsManagerChanged(animations_manager_t *animations);
 
 /** Engine thread, while it owns the mailbox: reads again the ones that changed, and the actors go on with the new one (from
  * the initial state if the one they were in is gone). One that cannot be played now (logged) leaves the one there was.
  * Returns how many were read; failed: how many were not, each one counted once per change. */
 global_f u32
-AnimationsReload(animations_t *animations, asset_registry_t *registry, actor_manager_t *actors, u32 *failed);
+AnimationsManagerReload(animations_manager_t *animations, asset_registry_t *registry, actor_manager_t *actors, u32 *failed);
 
 /** Lets go of the animations that no live actor uses. */
 global_f void
-AnimationsUnloadUnused(animations_t *animations, actor_manager_t *actors);
+AnimationsManagerUnloadUnused(animations_manager_t *animations, actor_manager_t *actors);
 
 callback_f void
 animation_component_t_OnAttached(actor_t *actor, void *component);

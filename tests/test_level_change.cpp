@@ -17,31 +17,49 @@ struct tests_level_change_fixture_t
 	reserver_t *previous_reserver;
 	camera_t camera;
 	camera_t *previous_camera;
-	asset_registry_t *previous_assets;
-	asset_manager_t *previous_manager;
+	engine_t *previous_engine;
 	u32 commands; // sent by the last Frame
 
 	tests_level_change_fixture_t()
 	{
 		TestsInitEngineMemory();
-		actors_sandbox_before = *EngineRequestMemory(enum_memory_sandbox_actors);
+		actors_sandbox_before = *EngineRequestMemory(enum_memory_sandbox_actor_manager);
 		static engine_t the_engine; // big: not on the stack
 		static level_desc_t coming;
+		static actor_manager_t actors;
+		static asset_registry_t registry;
+		static asset_manager_t manager;
+		static addon_shapes_t shapes;          // empty: nothing painted, nothing to unload
+		static animations_manager_t animations;
+		static game_module_t game_module;       // no game loaded
+		static level_t level;
 		engine = &the_engine;
 		bytes_set(engine, 0, sizeof(engine_t));
-		engine->level_change.level = &coming;
 		engine->shared_data.memory = &g_memory;
-		engine->shared_data.string_table = *TestsLevelStrings();
-		ActorManagerInit(&engine->managers.actor_manager);
-		AssetRegistryInit(&engine->assets);
-		AssetManagerInit(&engine->asset_manager, &engine->shared_data);
+		// Its own subsystems; the strings, the ones every test shares. It is g_engine while it lives: the components look
+		// there.
+		engine->subsystems.subsystems[Subsystem_StringTable] = TestsLevelStrings();
+		engine->subsystems.subsystems[Subsystem_ActorManager] = &actors;
+		engine->subsystems.subsystems[Subsystem_AssetRegistry] = &registry;
+		engine->subsystems.subsystems[Subsystem_AssetManager] = &manager;
+		shapes = {};
+		animations = {};
+		game_module = {};
+		engine->subsystems.subsystems[Subsystem_AddonShapes] = &shapes;
+		engine->subsystems.subsystems[Subsystem_AnimationsManager] = &animations;
+		engine->subsystems.subsystems[Subsystem_GameModule] = &game_module;
+		level = {};
+		level.lighting = LightingDefault();
+		level.change.level = &coming;
+		engine->subsystems.subsystems[Subsystem_Level] = &level;
+		ActorManagerInit(&actors, EngineRequestMemory(enum_memory_sandbox_actor_manager), engine);
+		AssetRegistryInit(&registry, 0, engine);
+		AssetManagerInit(&manager, 0, engine);
 
-		previous_assets = g_assets;
-		previous_manager = g_asset_manager;
+		previous_engine = g_engine;
 		previous_camera = g_engine_camera;
 		previous_reserver = g_engine_reserver;
-		g_assets = &engine->assets;
-		g_asset_manager = &engine->asset_manager;
+		g_engine = engine;
 		CameraIsometricInit(&camera, { 0.0f, 0.0f, 0.0f });
 		g_engine_camera = &camera;
 		reserver = {};
@@ -68,12 +86,10 @@ struct tests_level_change_fixture_t
 
 	~tests_level_change_fixture_t()
 	{
-		*TestsLevelStrings() = engine->shared_data.string_table;
-		g_assets = previous_assets;
-		g_asset_manager = previous_manager;
+		g_engine = previous_engine;
 		g_engine_camera = previous_camera;
 		g_engine_reserver = previous_reserver;
-		*EngineRequestMemory(enum_memory_sandbox_actors) = actors_sandbox_before;
+		*EngineRequestMemory(enum_memory_sandbox_actor_manager) = actors_sandbox_before;
 		PlatformDeleteFile((char*)TESTS_LEVEL_A);
 		PlatformDeleteFile((char*)TESTS_LEVEL_B);
 		PlatformDeleteFile((char*)TESTS_LEVEL_SAVED_AS);
@@ -81,13 +97,13 @@ struct tests_level_change_fixture_t
 
 	void Add(const char *path, const char *source)
 	{
-		asset_t *asset = &engine->assets.assets[engine->assets.count++];
+		asset_t *asset = &SUBSYSTEM(engine, AssetRegistry)->assets[SUBSYSTEM(engine, AssetRegistry)->count++];
 		*asset = {};
 		asset->type = AssetType_Texture;
-		asset->path = StringTableRequestString(&engine->shared_data.string_table, (char*)path);
+		asset->path = StringTableRequestString(SUBSYSTEM(engine, StringTable), (char*)path);
 		asset->name = asset->path->to_cstr();
 		asset->desc.type = AssetType_Texture;
-		asset->desc.texture.source = StringTableRequestString(&engine->shared_data.string_table, (char*)source);
+		asset->desc.texture.source = StringTableRequestString(SUBSYSTEM(engine, StringTable), (char*)source);
 	}
 
 	void Write(const char *path, const char *text)
@@ -98,7 +114,7 @@ struct tests_level_change_fixture_t
 	// The start of an engine frame. Its commands are thrown away: there is no GPU to run them.
 	void Frame()
 	{
-		ActorManagerBeginFrame(&engine->managers.actor_manager);
+		ActorManagerBeginFrame(SUBSYSTEM(engine, ActorManager));
 		REQUIRE(RenderMailBoxAsignReserver(&reserver));
 		EngineUpdateLevelChange(engine);
 		u32 buffer = (u32)reserver.id;
@@ -113,7 +129,7 @@ struct tests_level_change_fixture_t
 	u32 Finish()
 	{
 		u32 frames = 0;
-		while(engine->level_change.b_active || engine->level_change.b_unload)
+		while(SUBSYSTEM(engine, Level)->change.b_active || SUBSYSTEM(engine, Level)->change.b_unload)
 		{
 			REQUIRE(frames < 10);
 			Frame();
@@ -124,17 +140,17 @@ struct tests_level_change_fixture_t
 
 	u32 ActorCount()
 	{
-		return ActorManagerLiveCount(&engine->managers.actor_manager);
+		return ActorManagerLiveCount(SUBSYSTEM(engine, ActorManager));
 	}
 
 	b32 IsLoaded(const char *file)
 	{
-		string_t *string = StringTableRequestString(&engine->shared_data.string_table, (char*)file);
+		string_t *string = StringTableRequestString(SUBSYSTEM(engine, StringTable), (char*)file);
 		for(u32 handle = 1;
-			handle < engine->asset_manager.texture_count;
+			handle < SUBSYSTEM(engine, AssetManager)->texture_count;
 			++handle)
 		{
-			if(engine->asset_manager.textures[handle].file == string)
+			if(SUBSYSTEM(engine, AssetManager)->textures[handle].file == string)
 			{
 				return true;
 			}
@@ -149,15 +165,15 @@ TEST_CASE_FIXTURE(tests_level_change_fixture_t, "another level: the old actors g
 	CHECK_EQ(ActorCount(), 0u); // noted, not done: the frame goes on as it was
 	Finish();
 	REQUIRE_EQ(ActorCount(), 2u);
-	CHECK(cstr_compare(engine->level.path, TESTS_LEVEL_A));
-	CHECK_EQ(engine->level.state, (u32)LiveLevel_Loaded);
+	CHECK(cstr_compare(SUBSYSTEM(engine, Level)->live.path, TESTS_LEVEL_A));
+	CHECK_EQ(SUBSYSTEM(engine, Level)->live.state, (u32)LiveLevel_Loaded);
 
 	engine->selected_entity_id = 1;
 	REQUIRE(EngineRequestLevel(engine, (char*)TESTS_LEVEL_B));
 	CHECK_EQ(ActorCount(), 2u);
 	Frame();
 	CHECK_EQ(ActorCount(), 0u);
-	CHECK(engine->level_change.b_emptied);
+	CHECK(SUBSYSTEM(engine, Level)->change.b_emptied);
 	CHECK_EQ(engine->selected_entity_id, (u32)ENTITY_ID_NONE);
 	Frame();
 	CHECK_EQ(ActorCount(), 0u); // the render thread may still read the old components
@@ -167,12 +183,12 @@ TEST_CASE_FIXTURE(tests_level_change_fixture_t, "another level: the old actors g
 		idx < 3;
 		++idx)
 	{
-		CHECK_EQ(ActorManagerLiveActor(&engine->managers.actor_manager, idx)->id, idx); // as if it was the first level
+		CHECK_EQ(ActorManagerLiveActor(SUBSYSTEM(engine, ActorManager), idx)->id, idx); // as if it was the first level
 	}
-	CHECK(cstr_compare(ActorManagerLiveActor(&engine->managers.actor_manager, 0)->name->to_cstr(), "b"));
+	CHECK(cstr_compare(ActorManagerLiveActor(SUBSYSTEM(engine, ActorManager), 0)->name->to_cstr(), "b"));
 	CHECK_VEC3(camera.target, 5.0f, 0.0f, 5.0f);
 	CHECK_EQ(camera.view_height, 10.0f);
-	CHECK_FALSE(engine->level_change.b_emptied);
+	CHECK_FALSE(SUBSYSTEM(engine, Level)->change.b_emptied);
 }
 
 TEST_CASE_FIXTURE(tests_level_change_fixture_t, "another level: what both use stays loaded, what nobody uses is unloaded")
@@ -181,16 +197,16 @@ TEST_CASE_FIXTURE(tests_level_change_fixture_t, "another level: what both use st
 	Finish();
 	CHECK(IsLoaded("tests_shared.png"));
 	CHECK(IsLoaded("tests_only_a.png"));
-	u32 shared = AssetManagerTexture(&engine->asset_manager,
-	                                 StringTableRequestString(&engine->shared_data.string_table, (char*)"tests_shared.png"));
+	u32 shared = AssetManagerTexture(SUBSYSTEM(engine, AssetManager),
+	                                 StringTableRequestString(SUBSYSTEM(engine, StringTable), (char*)"tests_shared.png"));
 
 	REQUIRE(EngineRequestLevel(engine, (char*)TESTS_LEVEL_B));
 	Finish();
 	CHECK_EQ(commands, 1u); // the last frame only unloads: the texture of A
 	CHECK(IsLoaded("tests_only_b.png"));
 	CHECK_FALSE(IsLoaded("tests_only_a.png"));
-	CHECK_EQ(AssetManagerTexture(&engine->asset_manager,
-	                             StringTableRequestString(&engine->shared_data.string_table, (char*)"tests_shared.png")),
+	CHECK_EQ(AssetManagerTexture(SUBSYSTEM(engine, AssetManager),
+	                             StringTableRequestString(SUBSYSTEM(engine, StringTable), (char*)"tests_shared.png")),
 	         shared); // not loaded again
 }
 
@@ -200,8 +216,8 @@ TEST_CASE_FIXTURE(tests_level_change_fixture_t, "100 changes between two levels:
 	Finish();
 	REQUIRE(EngineRequestLevel(engine, (char*)TESTS_LEVEL_B));
 	Finish();
-	u32 texture_count = engine->asset_manager.texture_count;
-	u64 actors_used = EngineRequestMemory(enum_memory_sandbox_actors)->used;
+	u32 texture_count = SUBSYSTEM(engine, AssetManager)->texture_count;
+	u64 actors_used = EngineRequestMemory(enum_memory_sandbox_actor_manager)->used;
 	u64 transient_used = g_memory.transient.used;
 	u64 permanent_used = g_memory.permanent.used;
 	for(u32 idx = 0;
@@ -213,8 +229,8 @@ TEST_CASE_FIXTURE(tests_level_change_fixture_t, "100 changes between two levels:
 		Finish();
 		REQUIRE_EQ(ActorCount(), b_a ? 2u : 3u);
 	}
-	CHECK_EQ(engine->asset_manager.texture_count, texture_count);
-	CHECK_EQ(EngineRequestMemory(enum_memory_sandbox_actors)->used, actors_used);
+	CHECK_EQ(SUBSYSTEM(engine, AssetManager)->texture_count, texture_count);
+	CHECK_EQ(EngineRequestMemory(enum_memory_sandbox_actor_manager)->used, actors_used);
 	CHECK_EQ(g_memory.transient.used, transient_used);
 	CHECK_EQ(g_memory.permanent.used, permanent_used);
 }
@@ -231,7 +247,7 @@ TEST_CASE_FIXTURE(tests_level_change_fixture_t, "a broken or missing level chang
 	CHECK_FALSE(EngineRequestLevel(engine, (char*)"engine_tests_no_such.level"));
 	Frame();
 	CHECK_EQ(ActorCount(), 2u);
-	CHECK(cstr_compare(engine->level.path, TESTS_LEVEL_A));
+	CHECK(cstr_compare(SUBSYSTEM(engine, Level)->live.path, TESTS_LEVEL_A));
 }
 
 TEST_CASE_FIXTURE(tests_level_change_fixture_t, "two requests, also half way: the last one wins")
@@ -243,11 +259,11 @@ TEST_CASE_FIXTURE(tests_level_change_fixture_t, "two requests, also half way: th
 
 	REQUIRE(EngineRequestLevel(engine, (char*)TESTS_LEVEL_B));
 	Frame();
-	REQUIRE(engine->level_change.b_emptied);
+	REQUIRE(SUBSYSTEM(engine, Level)->change.b_emptied);
 	REQUIRE(EngineRequestLevel(engine, (char*)TESTS_LEVEL_A));
 	Finish();
 	CHECK_EQ(ActorCount(), 2u);
-	CHECK(cstr_compare(engine->level.path, TESTS_LEVEL_A));
+	CHECK(cstr_compare(SUBSYSTEM(engine, Level)->live.path, TESTS_LEVEL_A));
 }
 
 TEST_CASE_FIXTURE(tests_level_change_fixture_t, "a new level has no file until Save as, which never writes over another")
@@ -257,8 +273,8 @@ TEST_CASE_FIXTURE(tests_level_change_fixture_t, "a new level has no file until S
 	EngineNewLevel(engine);
 	Finish();
 	CHECK_EQ(ActorCount(), 0u);
-	CHECK(engine->level.path == nullptr);
-	CHECK_EQ(engine->level.state, (u32)LiveLevel_New);
+	CHECK(SUBSYSTEM(engine, Level)->live.path == nullptr);
+	CHECK_EQ(SUBSYSTEM(engine, Level)->live.state, (u32)LiveLevel_New);
 	char *reason = 0;
 	CHECK_FALSE(EngineSaveLevel(engine, &reason));
 	CHECK(TestsContains(reason, "no file"));
@@ -266,17 +282,17 @@ TEST_CASE_FIXTURE(tests_level_change_fixture_t, "a new level has no file until S
 	CHECK_FALSE(EngineSaveLevelAs(engine, (char*)"", &reason));
 	CHECK_FALSE(EngineSaveLevelAs(engine, (char*)"test_alley", &reason)); // exists
 	CHECK(TestsContains(reason, "already"));
-	CHECK(engine->level.path == nullptr);
+	CHECK(SUBSYSTEM(engine, Level)->live.path == nullptr);
 
 	transform_t transform = TransformIdentity();
-	REQUIRE(ActorManagerCreateActor(&engine->managers.actor_manager, &transform) != nullptr);
+	REQUIRE(ActorManagerCreateActor(SUBSYSTEM(engine, ActorManager), &transform) != nullptr);
 	REQUIRE(EngineSaveLevelAs(engine, (char*)"engine/tests:saved as", &reason));
-	char *path = engine->level.path;
+	char *path = SUBSYSTEM(engine, Level)->live.path;
 	CHECK(TestsContains(path, ASSETS_LEVELS_FOLDER "/engine_tests_saved as.level"));
-	CHECK_EQ(engine->level.state, (u32)LiveLevel_Loaded);
+	CHECK_EQ(SUBSYSTEM(engine, Level)->live.state, (u32)LiveLevel_Loaded);
 	CHECK(PlatformFileExists(path));
 	CHECK(EngineSaveLevel(engine, &reason)); // from now on, Ctrl+S is enough
-	CHECK(AssetRegistryFind(&engine->assets, StringTableRequestString(&engine->shared_data.string_table, path)) != nullptr);
+	CHECK(AssetRegistryFind(SUBSYSTEM(engine, AssetRegistry), StringTableRequestString(SUBSYSTEM(engine, StringTable), path)) != nullptr);
 	PlatformDeleteFile((char*)path);
 }
 
@@ -285,8 +301,8 @@ TEST_CASE_FIXTURE(tests_level_change_fixture_t, "a captured level comes back wit
 	REQUIRE(EngineRequestLevel(engine, (char*)TESTS_LEVEL_A));
 	Finish();
 	static level_desc_t captured;
-	REQUIRE(LevelCapture(&engine->managers.actor_manager, &camera, &engine->lighting, &captured));
-	live_level_t live = engine->level;
+	REQUIRE(LevelCapture(SUBSYSTEM(engine, ActorManager), &camera, &SUBSYSTEM(engine, Level)->lighting, &captured));
+	live_level_t live = SUBSYSTEM(engine, Level)->live;
 	live.state = LiveLevel_LoadedWithWarnings; // still refused by Ctrl+S afterwards
 
 	REQUIRE(EngineRequestLevel(engine, (char*)TESTS_LEVEL_B));
@@ -294,8 +310,8 @@ TEST_CASE_FIXTURE(tests_level_change_fixture_t, "a captured level comes back wit
 	EngineRestoreLevel(engine, &captured, &live);
 	Finish();
 	CHECK_EQ(ActorCount(), 2u);
-	CHECK(cstr_compare(engine->level.path, TESTS_LEVEL_A));
-	CHECK_EQ(engine->level.state, (u32)LiveLevel_LoadedWithWarnings);
+	CHECK(cstr_compare(SUBSYSTEM(engine, Level)->live.path, TESTS_LEVEL_A));
+	CHECK_EQ(SUBSYSTEM(engine, Level)->live.state, (u32)LiveLevel_LoadedWithWarnings);
 	CHECK_VEC3(camera.target, 1.0f, 0.0f, 2.0f);
 }
 

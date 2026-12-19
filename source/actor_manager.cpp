@@ -11,10 +11,10 @@ ActorManagerSortFreeIds(actor_manager_t *manager)
 	}
 }
 
-global_f void
-ActorManagerInit(actor_manager_t *manager)
+global_f b32
+ActorManagerInit(actor_manager_t *manager, arena_t *memory, engine_t *engine)
 {
-	arena_t *actors_memory = EngineRequestMemory(enum_memory_sandbox_actors);
+	arena_t *actors_memory = memory;
 	manager->max_actors = MAX_ACTORS;
 	manager->actors = (actor_t*)push_size(actors_memory, sizeof(actor_t) * MAX_ACTORS);
 	manager->free_actors = (u32*)push_size(actors_memory, sizeof(u32) * MAX_ACTORS);
@@ -35,6 +35,7 @@ ActorManagerInit(actor_manager_t *manager)
 		manager->actors[idx] = {};
 	}
 	ActorManagerSortFreeIds(manager);
+	return true;
 }
 
 global_f actor_t*

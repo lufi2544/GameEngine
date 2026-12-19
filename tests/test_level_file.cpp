@@ -8,16 +8,8 @@ TEST_SUITE_BEGIN("level_file");
 static string_table_t*
 TestsLevelStrings()
 {
-	static string_table_t table;
-	static bool b_initialized = false;
-	if(!b_initialized)
-	{
-		TestsInitEngineMemory();
-		table = {};
-		StringTableInit(&table);
-		b_initialized = true;
-	}
-	return &table;
+	TestsInitEngineMemory();
+	return SUBSYSTEM(g_tests_engine, StringTable); // the tests engine's: what the subsystems use too
 }
 
 static arena_t*
@@ -439,14 +431,14 @@ struct tests_live_level_fixture_t
 	tests_live_level_fixture_t()
 	{
 		TestsInitEngineMemory();
-		actors_sandbox_before = *EngineRequestMemory(enum_memory_sandbox_actors);
-		ActorManagerInit(&actors);
+		actors_sandbox_before = *EngineRequestMemory(enum_memory_sandbox_actor_manager);
+		ActorManagerInit(&actors, EngineRequestMemory(enum_memory_sandbox_actor_manager), 0);
 		live = {};
 	}
 
 	~tests_live_level_fixture_t()
 	{
-		*EngineRequestMemory(enum_memory_sandbox_actors) = actors_sandbox_before;
+		*EngineRequestMemory(enum_memory_sandbox_actor_manager) = actors_sandbox_before;
 		PlatformDeleteFile((char*)TESTS_LIVE_LEVEL);
 	}
 
@@ -557,8 +549,8 @@ TEST_CASE_FIXTURE(tests_live_level_fixture_t, "live level: load, move, save, loa
 	CHECK_FALSE(PlatformFileExists((char*)TESTS_LIVE_LEVEL ".tmp"));
 
 	// "Restart": a fresh world from the saved file.
-	*EngineRequestMemory(enum_memory_sandbox_actors) = actors_sandbox_before;
-	ActorManagerInit(&actors);
+	*EngineRequestMemory(enum_memory_sandbox_actor_manager) = actors_sandbox_before;
+	ActorManagerInit(&actors, EngineRequestMemory(enum_memory_sandbox_actor_manager), 0);
 	REQUIRE(Load());
 	REQUIRE_EQ(ActorManagerLiveCount(&actors), 2);
 	CHECK_VEC3(ActorManagerLiveActor(&actors, 0)->transform.position, 1.0f, 0.0f, 0.0f);
@@ -616,10 +608,10 @@ TEST_CASE("an actor's type goes through the file, the live actor and back; witho
 	CHECK(TestsContains(text.to_cstr(), "\ttype \"../data/actors/no_such_kind.asset\"\n"));
 	CHECK(TestsCount(text.to_cstr(), "\ttype ") == 1); // only the first one's
 
-	arena_t *sandbox = EngineRequestMemory(enum_memory_sandbox_actors);
+	arena_t *sandbox = EngineRequestMemory(enum_memory_sandbox_actor_manager);
 	arena_t sandbox_before = *sandbox;
 	static actor_manager_t manager;
-	ActorManagerInit(&manager);
+	ActorManagerInit(&manager, EngineRequestMemory(enum_memory_sandbox_actor_manager), 0);
 	camera_t camera = {};
 	lighting_t lighting = {};
 	REQUIRE(LevelInstantiate(level, &manager, &camera, &lighting));

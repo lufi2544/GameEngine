@@ -1,0 +1,80 @@
+/* date = December 19th 2026 */
+
+/* subsystem.h. */
+
+struct subsystem_desc_t
+{
+	u32 type;               // enum_subsystem
+	char *name;             // for the log
+	u32 size;               // of its struct
+	u32 sandbox;            // enum_memory_sandbox: its own
+	subsystem_init_t *init;
+	b32 b_tools;            // a tool (editor_tool.h) starts it too
+};
+
+// The inits have their own type first: the cast to subsystem_init_t is here, once.
+static const subsystem_desc_t k_subsystems[] =
+{
+	{ Subsystem_StringTable,       "string table",       sizeof(subsystem_StringTable_t),       enum_memory_sandbox_string_table,
+	  (subsystem_init_t*)StringTableInit,       true  },
+	{ Subsystem_ActorManager,      "actor manager",      sizeof(subsystem_ActorManager_t),      enum_memory_sandbox_actor_manager,
+	  (subsystem_init_t*)ActorManagerInit,      false },
+	{ Subsystem_AssetRegistry,     "asset registry",     sizeof(subsystem_AssetRegistry_t),     enum_memory_sandbox_asset_registry,
+	  (subsystem_init_t*)AssetRegistryInit,     true  },
+	{ Subsystem_AssetManager,      "asset manager",      sizeof(subsystem_AssetManager_t),      enum_memory_sandbox_asset_manager,
+	  (subsystem_init_t*)AssetManagerInit,      true  },
+	{ Subsystem_AddonShapes,       "addon shapes",       sizeof(subsystem_AddonShapes_t),       enum_memory_sandbox_addon_shapes,
+	  (subsystem_init_t*)AddonShapesInit,       false },
+	{ Subsystem_AnimationsManager, "animations manager", sizeof(subsystem_AnimationsManager_t), enum_memory_sandbox_animations_manager,
+	  (subsystem_init_t*)AnimationsManagerInit, false },
+	{ Subsystem_GameModule,        "game module",        sizeof(subsystem_GameModule_t),        enum_memory_sandbox_game_module,
+	  (subsystem_init_t*)GameModuleInit,        false },
+	// A tool draws an empty world too: its frame takes the light from here.
+	{ Subsystem_Level,             "level",              sizeof(subsystem_Level_t),             enum_memory_sandbox_level,
+	  (subsystem_init_t*)LevelInit,             true  },
+};
+static_assert((ArrayCount(k_subsystems)) == Subsystem_Num, "Every subsystem needs its row in k_subsystems, in enum order");
+
+global_f void*
+SubsystemGet(engine_t *engine, u32 type)
+{
+	if(!engine || (type >= Subsystem_Num))
+	{
+		return 0;
+	}
+	return engine->subsystems.subsystems[type];
+}
+
+global_f b32
+SubsystemCollectionInit(engine_t *engine, b32 b_tool)
+{
+	b32 b_ok = true;
+	engine->subsystems = {};
+	for(u32 idx = 0;
+		idx < ArrayCount(k_subsystems);
+		++idx)
+	{
+		subsystem_desc_t *desc = (subsystem_desc_t*)&k_subsystems[idx]; // k_ tables are the only const
+		if(b_tool && !desc->b_tools)
+		{
+			continue;
+		}
+		arena_t *memory = EngineRequestMemory(desc->sandbox);
+		if(!memory || (memory->used + desc->size > memory->size))
+		{
+			LOG(LogMemory, Error, "The %s does not fit in its sandbox (%u bytes)", desc->name, desc->size);
+			b_ok = false;
+			continue;
+		}
+		void *subsystem = push_size(memory, desc->size);
+		bytes_set(subsystem, 0, desc->size);
+		if(!desc->init(subsystem, memory, engine))
+		{
+			LOG(LogEngine, Error, "The %s could not start", desc->name);
+			b_ok = false;
+			continue;
+		}
+		engine->subsystems.subsystems[desc->type] = subsystem;
+	}
+	return b_ok;
+}

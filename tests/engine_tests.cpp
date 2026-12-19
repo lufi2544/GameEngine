@@ -35,26 +35,52 @@
 static arena_t g_tests_engine_memory;
 static u64 g_tests_engine_memory_original_size;
 
+// The engine the subsystems hang from in the tests (g_engine, SUBSYSTEM): nothing of it runs, only its collection. It has the
+// string table every test shares; the rest, a test puts its own while it needs it (tests_subsystem_scope_t).
+static engine_t *g_tests_engine;
+
 static void
 TestsInitEngineMemory()
 {
 	static bool b_initialized = false;
 	if(!b_initialized)
 	{
-		// What the sandboxes add up to, plus room: push_arena never gives the last byte of its parent.
-		u64 size = Megabyte(1);
-		for(u32 idx = 0;
-			idx < ArrayCount(k_memory_sandboxes);
-			++idx)
-		{
-			size += k_memory_sandboxes[idx].size;
-		}
+		// What the sandboxes add up to, plus room.
+		u64 size = MemoryManagerSizeFor((memory_sandbox_desc_t*)k_memory_sandboxes, enum_memory_sandbox_num) + Megabyte(1);
 		g_tests_engine_memory = push_arena(&g_memory.permanent, (u32)size);
 		g_tests_engine_memory_original_size = g_tests_engine_memory.size;
-		EngineMemoryInit(&g_tests_engine_memory);
+		EngineMemoryInit(&g_tests_engine_memory, (memory_sandbox_desc_t*)k_memory_sandboxes);
+
+		g_tests_engine = push_struct(&g_memory.permanent, engine_t); // big: not on the stack
+		bytes_set(g_tests_engine, 0, sizeof(engine_t));
+		g_tests_engine->shared_data.memory = &g_memory;
+		static string_table_t strings;
+		StringTableInit(&strings, EngineRequestMemory(enum_memory_sandbox_string_table), g_tests_engine);
+		g_tests_engine->subsystems.subsystems[Subsystem_StringTable] = &strings;
+		g_engine = g_tests_engine;
 		b_initialized = true;
 	}
 }
+
+/** While it lives, the subsystem `type` of g_engine is this one; the one before comes back at the end. */
+struct tests_subsystem_scope_t
+{
+	u32 type;
+	void *previous;
+
+	tests_subsystem_scope_t(u32 subsystem_type, void *subsystem)
+	{
+		TestsInitEngineMemory();
+		type = subsystem_type;
+		previous = g_engine->subsystems.subsystems[type];
+		g_engine->subsystems.subsystems[type] = subsystem;
+	}
+
+	~tests_subsystem_scope_t()
+	{
+		g_engine->subsystems.subsystems[type] = previous;
+	}
+};
 
 // Platform layer (timer, high resolution wait), initialised once like EngineInitCore does.
 static void
@@ -71,6 +97,7 @@ TestsInitPlatform()
 // 5. Tests.
 #include "test_smoke.cpp"
 #include "test_memory.cpp"
+#include "test_subsystem.cpp"
 #include "test_log.cpp"
 #include "test_trace.cpp"
 #include "test_math.cpp"
@@ -100,7 +127,7 @@ TestsInitPlatform()
 #include "test_serializer.cpp"
 #include "test_level_file.cpp"
 #include "test_level_change.cpp"
-#include "test_game_loader.cpp"
+#include "test_game_module.cpp"
 #include "test_functional.cpp"
 #include "test_render.cpp"
 

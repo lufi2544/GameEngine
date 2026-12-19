@@ -19,7 +19,7 @@ struct tests_animation_tool_t : tests_animation_fixture_t
 		memory.size = sizeof(history);
 		tool = &static_tool;
 		assets.AddLoadedTexture("../data/textures/kira.png");
-		AnimationToolInit(tool, &memory, g_assets, g_asset_manager, TestsLevelStrings(), &g_memory.transient);
+		AnimationToolInit(tool, &memory, SUBSYSTEM(g_engine, AssetRegistry), SUBSYSTEM(g_engine, AssetManager), TestsLevelStrings(), &g_memory.transient);
 		window.input.window_width = 1600.0f;
 		window.input.window_height = 900.0f;
 		InputReleaseAll();
@@ -290,7 +290,7 @@ TEST_CASE_FIXTURE(tests_animation_tool_t, "what is saved is read back; what coul
 	CHECK_FALSE(AnimationToolIsDirty(tool));
 	char error[SERIALIZER_ERROR_MAX];
 	REQUIRE(AnimationAssetLoad(&g_memory.transient, (char*)TESTS_ANIMATION_FILE, TestsLevelStrings(), &animation, error));
-	CHECK(AnimationsEqual(&animation, &tool->animation));
+	CHECK(AnimationEqual(&animation, &tool->animation));
 
 	State(3)->frame_count = 100;
 	Frame();
