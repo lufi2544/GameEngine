@@ -1,0 +1,150 @@
+#!/usr/bin/env bash
+
+# Usage: run_tests.sh [category|suite ...] [doctest options]
+#
+#   run_tests.sh                 quick check: every suite except the slow tests, plus boot
+#   run_tests.sh data            one category (or several: run_tests.sh data threading)
+#   run_tests.sh serializer      one suite (any name that is not a category is taken as a suite)
+#   run_tests.sh boot            only launches bin/engine and bin/editor: each has to render 30 frames, save a
+#                                screenshot and exit with 0
+#   run_tests.sh slow            only the slow tests (name ending in "(slow)")
+#   run_tests.sh all             everything: every suite, the slow tests and boot
+#   run_tests.sh data -s         options starting with - go to doctest as they are
+#
+# Runs from bin/ like the game, so ../data paths resolve the same way. Returns 0 only if everything passed.
+# The macOS twin of run_tests.bat.
+#
+# Categories: one line per category, the suites it runs (TEST_SUITE_BEGIN names). A new suite goes in one of them,
+# here and in run_tests.bat.
+CATEGORY_core=smoke,log,memory,math,light,string_table,platform,window,input,camera,debug_draw,picking,image_writer,image_reader,command_line,ui,assets,asset_file,addon,animation
+CATEGORY_threading=trace,mailbox,actors,game_loader
+CATEGORY_data=text,reflection,serializer,level_file,level_change
+# editor: the editor logic, with simulated mouse, keys and pick answers (engine_tests is built with the editor).
+CATEGORY_editor=editor,telemetry,animation_tool
+# functional: launches the real game (bin/engine + game.dylib, build.sh) with levels and checks exit code and --dump.
+CATEGORY_functional=functional
+BOOT_IN_functional=1
+# render: levels rendered on the GPU and compared with golden images (tests/data/render/macos/), plus boot.
+CATEGORY_render=render
+BOOT_IN_render=1
+
+THIS_DIR="$(cd "$(dirname "$0")" && pwd)"
+
+SUITES=""
+DOCTEST_OPTIONS=()
+B_ANY_SELECTION=0
+B_ALL=0
+B_SLOW_ONLY=0
+B_BOOT=0
+B_RUN_DOCTEST=0
+
+for argument in "$@"; do
+	category_variable="CATEGORY_$argument"
+	boot_variable="BOOT_IN_$argument"
+	if [ "${argument:0:1}" = "-" ]; then
+		DOCTEST_OPTIONS+=("$argument")
+	elif [ "$argument" = "all" ]; then
+		B_ANY_SELECTION=1
+		B_ALL=1
+	elif [ "$argument" = "slow" ]; then
+		B_ANY_SELECTION=1
+		B_SLOW_ONLY=1
+	elif [ "$argument" = "boot" ]; then
+		B_ANY_SELECTION=1
+		B_BOOT=1
+	elif [ -n "${!category_variable}" ]; then
+		B_ANY_SELECTION=1
+		B_RUN_DOCTEST=1
+		SUITES="$SUITES,${!category_variable}"
+		if [ -n "${!boot_variable}" ]; then
+			B_BOOT=1
+		fi
+	else
+		B_ANY_SELECTION=1
+		B_RUN_DOCTEST=1
+		SUITES="$SUITES,$argument"
+	fi
+done
+
+# No selection: the quick check.
+if [ "$B_ANY_SELECTION" = "0" ]; then
+	B_RUN_DOCTEST=1
+	B_BOOT=1
+fi
+
+cd "$THIS_DIR/bin" || exit 1
+TESTS_RESULT=0
+
+# boot_one <engine|editor> [option value]: bin/<name> with the start level, minimized and without taking the focus. Launches
+# the game like a player would and checks it renders and quits cleanly. A crash gives a non zero exit code; a hang is killed
+# after 30 seconds.
+boot_one()
+{
+	local executable="$1"
+	shift
+	local shot="$THIS_DIR/bin/run_tests_boot_$executable.png"
+	rm -f "$shot"
+	"./$executable" "$@" --window minimized --log run_tests_boot.log --screenshot "$shot" --frames 30 > /dev/null 2>&1 &
+	local pid=$!
+	local waited=0
+	while kill -0 "$pid" 2> /dev/null; do
+		if [ "$waited" -ge 300 ]; then
+			kill -9 "$pid" 2> /dev/null
+			wait "$pid" 2> /dev/null
+			echo "[boot] FAILED: $executable $* did not quit in 30 s"
+			return 1
+		fi
+		sleep 0.1
+		waited=$((waited + 1))
+	done
+	wait "$pid"
+	local result=$?
+	if [ "$result" != "0" ]; then
+		echo "[boot] FAILED: $executable $* exit code $result"
+		return 1
+	fi
+	if [ ! -f "$shot" ]; then
+		echo "[boot] FAILED: $executable $* quit without writing the screenshot"
+		return 1
+	fi
+	rm -f "$shot"
+	echo "[boot] OK: $executable $* rendered 30 frames, saved a screenshot and quit"
+	return 0
+}
+
+boot()
+{
+	boot_one engine || return 1
+	boot_one editor || return 1
+	# The editor's tools, each in a window of its own.
+	boot_one editor --tool telemetry || return 1
+	boot_one editor --tool animation || return 1
+	return 0
+}
+
+if [ "$B_ALL" = "1" ]; then
+	./engine_tests "${DOCTEST_OPTIONS[@]}" || TESTS_RESULT=1
+	B_BOOT=1
+else
+	if [ "$B_RUN_DOCTEST" = "1" ]; then
+		SUITE_FILTER=()
+		if [ -n "$SUITES" ]; then
+			SUITE_FILTER=("-ts=${SUITES:1}")
+		fi
+		./engine_tests "${SUITE_FILTER[@]}" "-tce=*(slow)" "${DOCTEST_OPTIONS[@]}" || TESTS_RESULT=1
+	fi
+	if [ "$B_SLOW_ONLY" = "1" ]; then
+		./engine_tests "-tc=*(slow)" "${DOCTEST_OPTIONS[@]}" || TESTS_RESULT=1
+	fi
+fi
+
+if [ "$B_BOOT" = "1" ]; then
+	boot || TESTS_RESULT=1
+fi
+
+if [ "$TESTS_RESULT" = "0" ]; then
+	echo "[run_tests] OK"
+else
+	echo "[run_tests] FAILED"
+fi
+exit $TESTS_RESULT

@@ -1,5 +1,6 @@
-/* Render tests: the real game (bin/engine.exe) renders a level with WARP (D3D11 in software: the same image on every
- * PC) at a fixed size, and the image is compared with a golden image approved by a person.
+/* Render tests: the real game (bin/engine) renders a level at a fixed size, and the image is compared with a golden image
+ * approved by a person. On Windows with WARP (D3D11 in software: the same image on every PC); on macOS with the GPU (there is
+ * no software Metal), so its goldens are of the Macs of that kind.
  *
  *   levels:  tests/data/render/levels/<name>.level
  *   goldens: tests/data/render/<platform>/<name>.png   (one set per platform: D3D11 and Metal never give the same pixels)
@@ -11,14 +12,15 @@
 
 TEST_SUITE_BEGIN("render");
 
-#define TESTS_RENDER_PLATFORM      "windows" // the tests only run on Windows today; macos/ when Metal renders
+// TESTS_RENDER_PLATFORM (the folder of its goldens) and TESTS_RENDER_DEVICE come from each platform's tests file.
 #define TESTS_RENDER_DATA          "../tests/data/render/"
 #define TESTS_RENDER_FAILURES      "render_failures"
 #define TESTS_RENDER_SCREENSHOT    "engine_tests_render.tmp"
-#define TESTS_RENDER_ARGUMENTS     "--device warp --width 1280 --height 720 --frames 5"
+#define TESTS_RENDER_ARGUMENTS     TESTS_RENDER_DEVICE " --width 1280 --height 720 --frames 5"
 
-/* WARP gives the same bytes on one PC (checked by the functional tests). The tolerance is only for a different Windows
- * version rounding a little differently: tiny per channel, and very few pixels. A real bug changes far more. */
+/* WARP gives the same bytes on one PC (checked by the functional tests), and Metal on one Mac. The tolerance is only for a
+ * different system version rounding a little differently: tiny per channel, and very few pixels. A real bug changes far
+ * more. */
 #define TESTS_RENDER_CHANNEL_TOLERANCE 2       // out of 255
 #define TESTS_RENDER_MAX_DIFFERENT     0.0005f // fraction of the pixels (0.05%, ~460 pixels at 720p)
 
@@ -205,9 +207,9 @@ TestsRenderLevelWith(char *name, char *level_name, char *extra_arguments)
 	CAPTURE(name);
 
 	REQUIRE_MESSAGE(PlatformFileExists(level.to_cstr()), "missing level " << level);
-	DeleteFileA(candidate_path.to_cstr());
-	DeleteFileA(diff_path.to_cstr());
-	DeleteFileA(TESTS_RENDER_SCREENSHOT);
+	PlatformDeleteFile((char*)candidate_path.to_cstr());
+	PlatformDeleteFile((char*)diff_path.to_cstr());
+	PlatformDeleteFile((char*)TESTS_RENDER_SCREENSHOT);
 
 	s32 exit_code = TestsRunEngine(TestsFormat("--level %s " TESTS_RENDER_ARGUMENTS " --screenshot " TESTS_RENDER_SCREENSHOT
 		" %s", level.to_cstr(), extra_arguments).to_cstr());
@@ -215,11 +217,12 @@ TestsRenderLevelWith(char *name, char *level_name, char *extra_arguments)
 
 	tests_image_t actual;
 	b32 b_actual_loaded = TestsLoadPNG(TESTS_RENDER_SCREENSHOT, &actual);
-	DeleteFileA(TESTS_RENDER_SCREENSHOT);
+	PlatformDeleteFile((char*)TESTS_RENDER_SCREENSHOT);
 	REQUIRE_MESSAGE(b_actual_loaded, "the game did not write a readable screenshot");
 
 	if(!PlatformFileExists(golden_path.to_cstr()))
 	{
+		PlatformCreateDirectory(TESTS_RENDER_DATA TESTS_RENDER_PLATFORM); // the first golden of a platform
 		REQUIRE(TestsSavePNG(candidate_path.to_cstr(), &actual));
 		FAIL("no golden yet: review " << candidate_path << " and, if it is right, rename it to " << TestsText(name) << ".png");
 	}
@@ -287,7 +290,7 @@ TEST_CASE("render: the ID view of the alley (picking ID buffer: a flat colour pe
 TEST_CASE("render: animated characters, each in its state, cut from their sheet (and one that is not animated)")
 {
 	// The game puts the first one to walk; with a fixed time step, the same drawing in the same frame every time.
-	TestsRenderLevelWith("animation", "animation", "--game test_game_animate.dll --time-step 90");
+	TestsRenderLevelWith("animation", "animation", "--game " TESTS_LIBRARY("test_game_animate") " --time-step 90");
 }
 
 TEST_CASE("render: an empty level")
@@ -383,7 +386,7 @@ TEST_CASE("compare: an image survives our PNG writer and reader exactly")
 	REQUIRE(TestsSavePNG("engine_tests_render_png.tmp", &image));
 	tests_image_t read;
 	b32 b_loaded = TestsLoadPNG("engine_tests_render_png.tmp", &read);
-	DeleteFileA("engine_tests_render_png.tmp");
+	PlatformDeleteFile((char*)"engine_tests_render_png.tmp");
 	REQUIRE(b_loaded);
 	CHECK(read.width == 37);
 	CHECK(read.height == 23);

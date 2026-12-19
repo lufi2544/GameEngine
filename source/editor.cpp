@@ -890,7 +890,7 @@ EditorDrawReadOnlyProperties(ui_state_t *ui, u32 meta_type, void *data)
 		if((member->flags & MemberFlag_IsPointer) && (member->meta_type == MetaType_string_t))
 		{
 			string_t *string = *(string_t**)value;
-			char *text = (string && string->buffer.data) ? string->to_cstr() : "(none)";
+			char *text = (string && string->buffer.data) ? string->to_cstr() : (char*)"(none)";
 			EditorDrawReadOnlyRow(ui, member->name, text);
 		}
 		else if(member->meta_type == MetaType_f32)
@@ -997,7 +997,7 @@ EditorDrawAssetDropdown(ui_state_t *ui, char *member_name, u32 asset_type, edito
                         string_t **slot)
 {
 	asset_t *current = context->assets ? AssetRegistryFind(context->assets, *slot) : 0;
-	char *shown = current ? current->name : ((*slot && (*slot)->buffer.data) ? (*slot)->to_cstr() : "(none)");
+	char *shown = current ? current->name : ((*slot && (*slot)->buffer.data) ? (*slot)->to_cstr() : (char*)"(none)");
 	if(!UIDropdownBegin(ui, member_name, shown, cstr_size(shown)))
 	{
 		return false;
@@ -1143,7 +1143,7 @@ EditorDrawEditableProperties(ui_state_t *ui, u32 meta_type, void *data, font_t *
 					continue;
 				}
 
-				char *text = (*slot && (*slot)->buffer.data) ? (*slot)->to_cstr() : "";
+				char *text = (*slot && (*slot)->buffer.data) ? (*slot)->to_cstr() : (char*)"";
 				ui_signal_t signal = UITextField(ui, member->name, text, cstr_size(text));
 				if(signal.b_committed)
 				{
@@ -1325,7 +1325,7 @@ EditorActorLabel(actor_t *actor, char *dest, u32 capacity)
 		{
 			continue;
 		}
-		char *separator = (idx == 0) ? "  " : ", ";
+		char *separator = (idx == 0) ? (char*)"  " : (char*)", ";
 		for(char *at = separator;
 			*at && (length + 1 < capacity);
 			++at)
@@ -1506,7 +1506,7 @@ EditorBuildAssetsPanel(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, 
 		asset_type_desc_t *desc = AssetTypeDesc(type);
 		b32 b_open = editor->asset_category_open[type];
 		char header[64];
-		u32 length = EditorAppend(header, 0, sizeof(header), b_open ? "v " : "> ");
+		u32 length = EditorAppend(header, 0, sizeof(header), b_open ? (char*)"v " : (char*)"> ");
 		length = EditorAppend(header, length, sizeof(header), desc->name);
 		length = EditorAppend(header, length, sizeof(header), " (");
 		length += TextWriteU32(header + length, sizeof(header) - length - 1, end - first);
@@ -1723,8 +1723,13 @@ EditorCopyLog(editor_t *editor, editor_frame_t *frame, u32 *numbers, u32 count, 
 		}
 		if(lines > 0)
 		{
-			text[length++] = '\r'; // Windows' line end: Notepad and the like need both
-			text[length++] = '\n';
+			// Each platform's line end (Windows': Notepad and the like need both \r\n).
+			for(u32 end = 0;
+				end < sizeof(PLATFORM_LINE_END) - 1;
+				++end)
+			{
+				text[length++] = PLATFORM_LINE_END[end];
+			}
 		}
 		length += LogFormatLine(line.category, line.verbosity, line.text, text + length, LOG_LINE_MAX + LOG_PREFIX_MAX - 2);
 		++lines;
@@ -2067,8 +2072,8 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 				UIRowBegin(ui, "");
 				frame->b_save_edited_type_clicked = UIButton(ui, "Save (Ctrl+S)###type_save").b_clicked;
 				UISpacer(ui, 4.0f);
-				char *leave_text = editor->b_type_discard_armed ? "Discard changes (Esc)###type_leave" :
-					"Back to level (Esc)###type_leave";
+				char *leave_text = editor->b_type_discard_armed ? (char*)"Discard changes (Esc)###type_leave" :
+					(char*)"Back to level (Esc)###type_leave";
 				ui_signal_t leave = UIButton(ui, leave_text);
 				if(editor->b_type_discard_armed)
 				{
@@ -2079,7 +2084,7 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 			}
 			else
 			{
-				char *isolate_text = editor->isolated ? "Back to level (I)###isolate" : "Isolate (I)###isolate";
+				char *isolate_text = editor->isolated ? (char*)"Back to level (I)###isolate" : (char*)"Isolate (I)###isolate";
 				frame->b_isolate_clicked = UIButton(ui, isolate_text).b_clicked;
 			}
 
@@ -2087,7 +2092,7 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 			if(frame->strings && !editor->type_path)
 			{
 				actor_t *selected = editor->selected;
-				char *name = (selected->name && selected->name->buffer.data) ? selected->name->to_cstr() : "";
+				char *name = (selected->name && selected->name->buffer.data) ? selected->name->to_cstr() : (char*)"";
 				ui_signal_t name_signal = UITextField(ui, "name###actor_name", name, cstr_size(name));
 				if(name_signal.b_committed)
 				{
@@ -3484,7 +3489,7 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 	if(frame.b_game_reloaded && !frame.b_level_changing) // between two levels EditorUpdate did not look at it: next frame
 	{
 		engine->b_game_reloaded = false;
-		EditorNotify(editor, LogVerbosity_Log, b_was_playing ? "Game reloaded: press Play" : "Game reloaded");
+		EditorNotify(editor, LogVerbosity_Log, b_was_playing ? (char*)"Game reloaded: press Play" : (char*)"Game reloaded");
 	}
 	if(editor->game_failed_seen != engine->game.failed_count)
 	{

@@ -1,0 +1,20 @@
+// What the lights with shadows see (RenderShadowMaps in renderer_macos.mm): for each one a cube of 6 images around it with
+// how far the first thing is in every direction. A point further than that is in the shadow of that thing.
+// The twin of shadows.hlsli.
+
+#define SHADOW_NEAR_SHARE 0.01f // LIGHT_SHADOW_NEAR_SHARE in light.h
+
+// 1 = the light gets to this point, 0 = something is in front. bias: world units, how much nearer to the light the point is
+// taken to be (the images have a limited resolution: without it surfaces would shadow themselves).
+inline float ShadowVisibility(depthcube_array<float> shadow_maps, uint shadow, float3 light_position, float radius,
+                              float3 where, float bias)
+{
+    float3 from_light = where - light_position;
+    float3 along = abs(from_light);
+
+    // The depth that face of the cube stored: from its own forward axis, the biggest of the three. The projection is the one
+    // of RenderShadowMaps: near = radius * SHADOW_NEAR_SHARE, far = radius.
+    float distance = max(max(along.x, max(along.y, along.z)) - bias, radius * SHADOW_NEAR_SHARE);
+    float depth = (1.0f - radius * SHADOW_NEAR_SHARE / distance) / (1.0f - SHADOW_NEAR_SHARE);
+    return shadow_maps.sample_compare(k_sampler_shadow, from_light, shadow, depth, level(0));
+}

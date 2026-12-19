@@ -443,6 +443,15 @@ PlatformProcessPoll(platform_process_t *process, u32 *out_exit_code)
 }
 
 global_f void
+PlatformProcessKill(platform_process_t *process)
+{
+	if(process)
+	{
+		TerminateProcess((HANDLE)process, 1);
+	}
+}
+
+global_f void
 PlatformProcessClose(platform_process_t *process)
 {
 	if(process)

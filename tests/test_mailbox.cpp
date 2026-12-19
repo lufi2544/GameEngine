@@ -221,7 +221,7 @@ TestsStressConsumerThread(void *data)
 		{
 			break;
 		}
-		YieldProcessor();
+		TestsSpinPause();
 	}
 }
 
@@ -254,7 +254,7 @@ TEST_CASE_FIXTURE(tests_mailbox_fixture_t, "stress: two threads, every command a
 		// Waiting here avoids the "no free command buffer" log the engine prints when it would lose a frame.
 		while(!TestsAnyBufferFree())
 		{
-			YieldProcessor();
+			TestsSpinPause();
 		}
 		
 		reserver_t reserver = { -1 };

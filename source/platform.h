@@ -7,6 +7,30 @@
 #include "Windows.h"
 #endif // WINDOWS
 
+/* What changes with the platform in names and commands: the common code never writes ".exe", ".dll", "\r\n" or "cmd"
+ * itself (always.md). Each platform defines all of them.
+ *   PLATFORM_EXE(name)          an executable of bin/ by its name: PLATFORM_EXE("engine")
+ *   PLATFORM_LIBRARY_EXTENSION  of a library loaded while running (the game)
+ *   PLATFORM_LINE_END           how the lines of a text file the user reads end (the log)
+ *   PLATFORM_RENDER_DEVICES     what --device accepts
+ *   PLATFORM_BUILD_GAME_COMMAND the command that builds only the game's library, from engine/, in this mode */
+#ifdef _WINDOWS
+#define PLATFORM_EXE(name)          name ".exe"
+#define PLATFORM_LIBRARY_EXTENSION  ".dll"
+#define PLATFORM_LINE_END           "\r\n"
+#define PLATFORM_RENDER_DEVICES     "hardware|warp" // --device: the GPU, or WARP (D3D11 in software)
+// The variable emptied: if whoever started the engine has it set, cmd does not run what is in the current folder.
+#define PLATFORM_BUILD_GAME_COMMAND(mode) "cmd /c \"set NoDefaultCurrentDirectoryInExePath=&& .\\build.bat dll " mode "\""
+#endif // _WINDOWS
+
+#ifdef _APPLE
+#define PLATFORM_EXE(name)          name
+#define PLATFORM_LIBRARY_EXTENSION  ".dylib"
+#define PLATFORM_LINE_END           "\n"
+#define PLATFORM_RENDER_DEVICES     "hardware"      // --device: only the GPU, macOS has no software renderer
+#define PLATFORM_BUILD_GAME_COMMAND(mode) "./build.sh dll " mode
+#endif // _APPLE
+
 
 /** Called once at startup, before any other Platform* function. */
 global_f void
@@ -146,7 +170,7 @@ struct platform_directory_entry_t
 
 struct platform_directory_list_t
 {
-	platform_directory_entry_t *entries; // in the arena, in the order the OS gives them (not sorted)
+	platform_directory_entry_t *entries; // in the arena, by name without caring for capitals (NTFS's order: macOS sorts them the same)
 	u32 count;
 };
 
@@ -194,6 +218,10 @@ PlatformProcessStart(char *command_line, char *working_dir, char *output_path);
 /** Never waits. True once it has finished, with its exit code. */
 global_f b32
 PlatformProcessPoll(platform_process_t *process, u32 *out_exit_code);
+
+/** Ends it now, without asking (a test that does not quit in time). It still has to be polled or closed. */
+global_f void
+PlatformProcessKill(platform_process_t *process);
 
 /** Forgets it (it keeps running if it has not finished). */
 global_f void

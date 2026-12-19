@@ -132,7 +132,7 @@ set BOOT_ARGS=
 if not "%~2"=="" set BOOT_ARGS='%~2','%~3',
 set BOOT_SHOT=%~dp0bin\run_tests_boot_%1.png
 if exist "%BOOT_SHOT%" del "%BOOT_SHOT%"
-powershell -NoProfile -Command "$p = Start-Process -FilePath '.\%BOOT_EXE%' -ArgumentList %BOOT_ARGS%'--log','run_tests_boot.log','--screenshot','\"%BOOT_SHOT%\"','--frames','30' -PassThru -WindowStyle Minimized; if(-not $p.WaitForExit(30000)) { $p.Kill(); exit 2 }; exit $p.ExitCode"
+powershell -NoProfile -Command "$p = Start-Process -FilePath '.\%BOOT_EXE%' -ArgumentList %BOOT_ARGS%'--window','minimized','--log','run_tests_boot.log','--screenshot','\"%BOOT_SHOT%\"','--frames','30' -PassThru -WindowStyle Minimized; if(-not $p.WaitForExit(30000)) { $p.Kill(); exit 2 }; exit $p.ExitCode"
 set BOOT_RESULT=%ERRORLEVEL%
 if not "%BOOT_RESULT%"=="0" (
 	echo [boot] FAILED: %BOOT_EXE% exit code %BOOT_RESULT% ^(2 = did not quit in 30 s^)

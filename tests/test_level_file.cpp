@@ -238,7 +238,7 @@ TEST_CASE("save to disk and load back")
 
 	level_desc_t *read = TestsLevel(1);
 	b32 b_loaded = LevelFileLoad(TestsLevelArena(), (char*)"engine_tests_level.tmp", TestsLevelStrings(), read, error);
-	DeleteFileA("engine_tests_level.tmp");
+	PlatformDeleteFile((char*)"engine_tests_level.tmp");
 	REQUIRE(b_loaded);
 	CHECK(read->actor_count == original->actor_count);
 	CHECK(bytes_compare(&read->actors[5].transform, &original->actors[5].transform, sizeof(transform_t)));
@@ -447,7 +447,7 @@ struct tests_live_level_fixture_t
 	~tests_live_level_fixture_t()
 	{
 		*EngineRequestMemory(enum_memory_sandbox_actors) = actors_sandbox_before;
-		DeleteFileA(TESTS_LIVE_LEVEL);
+		PlatformDeleteFile((char*)TESTS_LIVE_LEVEL);
 	}
 
 	void WriteFile(char *text)
@@ -594,7 +594,7 @@ TEST_CASE_FIXTURE(tests_live_level_fixture_t, "live level: a broken file -> empt
 
 TEST_CASE_FIXTURE(tests_live_level_fixture_t, "live level: a missing file -> saving refused, nothing created")
 {
-	DeleteFileA(TESTS_LIVE_LEVEL);
+	PlatformDeleteFile((char*)TESTS_LIVE_LEVEL);
 	CHECK_FALSE(Load());
 	CHECK_EQ(live.state, (u32)LiveLevel_Failed);
 	CHECK_FALSE(Save());

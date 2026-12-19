@@ -10,7 +10,9 @@ struct window_t
 	
     
 #ifdef _APPLE
-    void* handle;
+    void* handle; // NSWindow*
+    void* layer;  // CAMetalLayer* the renderer draws into (window_macos.mm)
+    volatile s32 b_presentable; // it can be seen: the renderer asks it for an image (written by PlatformUpdate)
 #endif // _APPLE
 
 #ifdef _LINUX

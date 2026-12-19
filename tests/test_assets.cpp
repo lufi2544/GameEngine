@@ -75,13 +75,13 @@ struct tests_assets_fixture_t
 			idx < ArrayCount(k_tests_asset_files);
 			++idx)
 		{
-			DeleteFileA(k_tests_asset_files[idx].path);
+			PlatformDeleteFile((char*)k_tests_asset_files[idx].path);
 		}
 		for(s32 idx = (s32)(ArrayCount(k_tests_asset_folders)) - 1;
 			idx >= 0;
 			--idx)
 		{
-			RemoveDirectoryA(k_tests_asset_folders[idx]);
+			TestsRemoveDirectory((char*)k_tests_asset_folders[idx]);
 		}
 	}
 
@@ -117,8 +117,8 @@ TEST_CASE_FIXTURE(tests_assets_fixture_t, "an .asset's type is the one inside it
 	REQUIRE(PlatformWriteFile((char*)broken_path, (void*)"nope", 4));
 
 	b32 b_ok = AssetRegistryScan(registry, TESTS_ASSETS_ROOT, TestsLevelStrings(), &scratch);
-	DeleteFileA(texture_path);
-	DeleteFileA(broken_path);
+	PlatformDeleteFile((char*)texture_path);
+	PlatformDeleteFile((char*)broken_path);
 
 	REQUIRE(b_ok);
 	CHECK_EQ(registry->count, 6u); // the fixture's 5 + thing.asset
@@ -215,7 +215,7 @@ TEST_CASE("every asset type has a category name; the game's data folder scans wi
 			buffer_t saved = {};
 			REQUIRE(PlatformReadFile(&text_arena, asset->path->to_cstr(), &original));
 			REQUIRE(PlatformReadFile(&text_arena, (char*)"engine_tests_canonical.tmp", &saved));
-			DeleteFileA("engine_tests_canonical.tmp");
+			PlatformDeleteFile((char*)"engine_tests_canonical.tmp");
 			CHECK(TestsText(original) == TestsText(saved));
 			continue;
 		}
@@ -231,7 +231,7 @@ TEST_CASE("every asset type has a category name; the game's data folder scans wi
 			buffer_t saved = {};
 			REQUIRE(PlatformReadFile(temp_arena, asset->path->to_cstr(), &original));
 			REQUIRE(PlatformReadFile(temp_arena, (char*)"engine_tests_canonical.tmp", &saved));
-			DeleteFileA("engine_tests_canonical.tmp");
+			PlatformDeleteFile((char*)"engine_tests_canonical.tmp");
 			CHECK(TestsText(original) == TestsText(saved));
 			continue;
 		}
@@ -248,7 +248,7 @@ TEST_CASE("every asset type has a category name; the game's data folder scans wi
 			buffer_t saved = {};
 			REQUIRE(PlatformReadFile(temp_arena, asset->path->to_cstr(), &original));
 			REQUIRE(PlatformReadFile(temp_arena, (char*)"engine_tests_canonical.tmp", &saved));
-			DeleteFileA("engine_tests_canonical.tmp");
+			PlatformDeleteFile((char*)"engine_tests_canonical.tmp");
 			CHECK(TestsText(original) == TestsText(saved));
 			continue;
 		}
@@ -308,11 +308,11 @@ TEST_CASE_FIXTURE(tests_assets_fixture_t, "import writes an .asset for each file
 	u64 used = scratch.used;
 	for(const char *path : new_files)
 	{
-		DeleteFileA(path);
+		PlatformDeleteFile((char*)path);
 	}
 	for(const char *path : written)
 	{
-		DeleteFileA(path);
+		PlatformDeleteFile((char*)path);
 	}
 
 	CHECK_EQ(first, 5u);      // pair x2, c, crate x2

@@ -181,14 +181,14 @@ SerializerAppendIndent(serializer_writer_t *writer)
 		idx < writer->depth;
 		++idx)
 	{
-		SerializerAppend(writer, "\t", 1);
+		SerializerAppend(writer, (char*)"\t", 1);
 	}
 }
 
 internal_f void
 SerializerWriteString(serializer_writer_t *writer, string_t *string)
 {
-	SerializerAppend(writer, "\"", 1);
+	SerializerAppend(writer, (char*)"\"", 1);
 
 	// A null string is written as "", which reads back as null.
 	if(string && string->buffer.data)
@@ -218,7 +218,7 @@ SerializerWriteString(serializer_writer_t *writer, string_t *string)
 		}
 	}
 
-	SerializerAppend(writer, "\"", 1);
+	SerializerAppend(writer, (char*)"\"", 1);
 }
 
 internal_f void
@@ -245,7 +245,7 @@ SerializerWritePrimitive(serializer_writer_t *writer, serializer_primitive_desc_
 	{
 		bool value;
 		bytes_copy(&value, data, sizeof(value));
-		SerializerAppendText(writer, value ? "true" : "false");
+		SerializerAppendText(writer, value ? (char*)"true" : (char*)"false");
 		return;
 	}
 	else
@@ -332,11 +332,11 @@ SerializerWriteInlineValue(serializer_writer_t *writer, u32 meta_type, void *dat
 	{
 		member_definition *member = SerializerMember(type, idx);
 		SerializerAppendText(writer, member->name);
-		SerializerAppend(writer, " ", 1);
+		SerializerAppend(writer, (char*)" ", 1);
 		SerializerWriteInlineValue(writer, member->meta_type, (u8*)data + member->offset, false, member->name);
-		SerializerAppend(writer, " ", 1);
+		SerializerAppend(writer, (char*)" ", 1);
 	}
-	SerializerAppend(writer, "}", 1);
+	SerializerAppend(writer, (char*)"}", 1);
 }
 
 /** One "name value" line, or a "name { ... }" block for structs with nested structs or strings. */
@@ -350,13 +350,13 @@ SerializerWriteNamed(serializer_writer_t *writer, char *name, u32 meta_type, voi
 	b32 b_block = !b_pointer && type && (type->flags & TypeFlag_IsStruct) && !SerializerIsInlineStruct(type);
 	if(!b_block)
 	{
-		SerializerAppend(writer, " ", 1);
+		SerializerAppend(writer, (char*)" ", 1);
 		SerializerWriteInlineValue(writer, meta_type, data, b_pointer, name);
-		SerializerAppend(writer, "\n", 1);
+		SerializerAppend(writer, (char*)"\n", 1);
 		return;
 	}
 
-	SerializerAppend(writer, "\n", 1);
+	SerializerAppend(writer, (char*)"\n", 1);
 	SerializerAppendIndent(writer);
 	SerializerAppendText(writer, "{\n");
 	writer->depth += 1;
@@ -463,7 +463,7 @@ SerializerWriteMembers(serializer_writer_t *writer, u32 meta_type, void *data)
 	type_definition *type = SerializerFindType(meta_type);
 	if(!type || !(type->flags & TypeFlag_IsStruct))
 	{
-		SerializerWriterFail(writer, "SerializerWriteMembers needs a struct type", type ? type->name : "unknown");
+		SerializerWriterFail(writer, "SerializerWriteMembers needs a struct type", type ? (char*)type->name : (char*)"unknown");
 		return;
 	}
 
@@ -484,10 +484,10 @@ SerializerWriteBlockBegin(serializer_writer_t *writer, char *keyword, char *argu
 	SerializerAppendText(writer, keyword);
 	if(argument)
 	{
-		SerializerAppend(writer, " ", 1);
+		SerializerAppend(writer, (char*)" ", 1);
 		SerializerAppendText(writer, argument);
 	}
-	SerializerAppend(writer, "\n", 1);
+	SerializerAppend(writer, (char*)"\n", 1);
 	SerializerAppendIndent(writer);
 	SerializerAppendText(writer, "{\n");
 	writer->depth += 1;

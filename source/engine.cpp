@@ -787,8 +787,7 @@ EngineBuildGame(engine_t *engine)
 	}
 
 	PlatformCreateDirectory(GAME_BUILD_LOGS_FOLDER);
-	// The variable emptied: if whoever started the engine has it set, cmd does not run what is in the current folder.
-	char *command = (char*)"cmd /c \"set NoDefaultCurrentDirectoryInExePath=&& .\\build.bat dll " GAME_BUILD_MODE "\"";
+	char *command = (char*)PLATFORM_BUILD_GAME_COMMAND(GAME_BUILD_MODE);
 	build->process = PlatformProcessStart(command, (char*)GAME_BUILD_FOLDER, (char*)GAME_BUILD_OUTPUT_PATH);
 	if(!build->process)
 	{

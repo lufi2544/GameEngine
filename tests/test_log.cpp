@@ -160,17 +160,15 @@ TEST_CASE("the log file: what was before, every line with its time, and the last
 	// It is all there without closing it, as after a crash.
 	// Opened as a text editor does, letting the log go on writing (PlatformReadFile does not).
 	static char bytes[256 * 1024];
-	HANDLE open_file = CreateFileA(TESTS_LOG_FILE, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, 0, OPEN_EXISTING, 0, 0);
-	REQUIRE(open_file != INVALID_HANDLE_VALUE);
-	DWORD size = 0;
-	ReadFile(open_file, bytes, sizeof(bytes), &size, 0);
-	CloseHandle(open_file);
+	u32 size = TestsReadFileBeingWritten((char*)TESTS_LOG_FILE, bytes, sizeof(bytes));
+	REQUIRE(size > 0);
 	REQUIRE(size < sizeof(bytes));
 	string_t text = TestsText(bytes, size);
 	buffer_t file = {};
-	CHECK(TestsContains(text.to_cstr(), " [LogActor] Warning: before the file\r\n"));
-	CHECK(TestsContains(text.to_cstr(), " [LogActor] Error: first\r\n"));
-	CHECK(TestsContains(text.to_cstr(), " [LogActor] Error: second\r\n"));
+	// The lines end as text files do on each platform (PLATFORM_LINE_END).
+	CHECK(TestsContains(text.to_cstr(), " [LogActor] Warning: before the file" PLATFORM_LINE_END));
+	CHECK(TestsContains(text.to_cstr(), " [LogActor] Error: first" PLATFORM_LINE_END));
+	CHECK(TestsContains(text.to_cstr(), " [LogActor] Error: second" PLATFORM_LINE_END));
 	CHECK(TestsContains(text.to_cstr(), TestsRepeat('x', 600).to_cstr())); // whole, not cut as in the ring
 	string_t line;
 	u32 at = 0;
@@ -194,9 +192,9 @@ TEST_CASE("the log file: what was before, every line with its time, and the last
 	CHECK(TestsContains((char*)file.data, "of the new run"));
 	CHECK_FALSE(TestsContains((char*)file.data, "without a file"));
 
-	DeleteFileA(TESTS_LOG_FILE);
-	DeleteFileA(TESTS_LOG_PREV);
-	RemoveDirectoryA(TESTS_LOG_FOLDER);
+	PlatformDeleteFile((char*)TESTS_LOG_FILE);
+	PlatformDeleteFile((char*)TESTS_LOG_PREV);
+	TestsRemoveDirectory((char*)TESTS_LOG_FOLDER);
 	CHECK_FALSE(LogOpenFile((char*)""));
 }
 

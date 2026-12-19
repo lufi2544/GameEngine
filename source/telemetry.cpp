@@ -767,7 +767,7 @@ TelemetryValueText(telemetry_t *telemetry, char *text, u32 capacity, f64 value)
 	if(telemetry->b_marked_counter)
 	{
 		f64 whole = (f64)(s64)value;
-		text_format(text, capacity, (whole == value) ? "%.0f" : "%.1f", value);
+		text_format(text, capacity, (whole == value) ? (char*)"%.0f" : (char*)"%.1f", value);
 	}
 	else
 	{
@@ -1001,7 +1001,7 @@ TelemetryDrawRuler(telemetry_t *telemetry, ui_draw_list_t *draw, ui_rect_t bars,
 		}
 		UIDrawRect(draw, ui_rect_t{ x, bars.y0, x + 1.0f, bottom }, TELEMETRY_COLOR_LINE);
 		char text[32];
-		text_format(text, sizeof(text), (step < 0.001) ? "%.4f ms" : ((step < 0.1) ? "%.3f ms" : "%.1f ms"), ms);
+		text_format(text, sizeof(text), (step < 0.001) ? (char*)"%.4f ms" : ((step < 0.1) ? (char*)"%.3f ms" : (char*)"%.1f ms"), ms);
 		TelemetryDrawText(draw, telemetry->font, x + 3.0f, bars.y0 + 1.0f, 86.0f, text, UI_COLOR(170, 170, 180, 255));
 	}
 }

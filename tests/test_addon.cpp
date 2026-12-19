@@ -49,9 +49,9 @@ struct tests_addon_fixture_t
 
 	~tests_addon_fixture_t()
 	{
-		DeleteFileA(TESTS_ADDON_FOLDER "/wet.asset");
-		DeleteFileA(TESTS_ADDON_FOLDER "/wet_2.asset");
-		RemoveDirectoryA(TESTS_ADDON_FOLDER);
+		PlatformDeleteFile((char*)TESTS_ADDON_FOLDER "/wet.asset");
+		PlatformDeleteFile((char*)TESTS_ADDON_FOLDER "/wet_2.asset");
+		TestsRemoveDirectory((char*)TESTS_ADDON_FOLDER);
 	}
 
 	addon_brush_t Brush(f32 radius, f32 hardness, f32 strength, bool b_erase)

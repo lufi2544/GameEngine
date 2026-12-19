@@ -1,4 +1,4 @@
-/* platform.h (Windows implementation): timer, precise wait, atomics, events, files. */
+/* platform.h (each platform's implementation): timer, precise wait, atomics, events, files. */
 
 TEST_SUITE_BEGIN("platform");
 
@@ -138,7 +138,7 @@ TEST_CASE("PlatformReadFile reads back exactly what PlatformWriteFile wrote, plu
 	CHECK(file.data[file.size] == 0);
 	CHECK(arena->used == sizeof(bytes) + 1);
 
-	DeleteFileA(TESTS_FILE_PATH);
+	PlatformDeleteFile((char*)TESTS_FILE_PATH);
 }
 
 static string_t
@@ -158,22 +158,22 @@ TEST_CASE("PlatformWriteFile replaces the whole file and leaves no .tmp behind")
 	REQUIRE(PlatformWriteFile(TESTS_FILE_PATH, (void*)"short", 5));
 	CHECK_EQ(TestsReadWholeFile(TESTS_FILE_PATH), "short");
 	CHECK_FALSE(PlatformFileExists((char*)TESTS_FILE_PATH ".tmp"));
-	DeleteFileA(TESTS_FILE_PATH);
+	PlatformDeleteFile((char*)TESTS_FILE_PATH);
 }
 
 TEST_CASE("PlatformWriteFile: if the file cannot be replaced, the old one stays whole")
 {
 	REQUIRE(PlatformWriteFile(TESTS_FILE_PATH, (void*)"old level", 9));
 
-	// Somebody has the file open without sharing (an editor, an antivirus...): the swap fails.
-	HANDLE lock = CreateFileA(TESTS_FILE_PATH, GENERIC_READ, 0, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, 0);
-	REQUIRE(lock != INVALID_HANDLE_VALUE);
+	// Somebody has the file and does not let it be replaced (an editor, an antivirus...): the swap fails.
+	tests_file_block_t block = {};
+	REQUIRE(TestsBlockFile((char*)TESTS_FILE_PATH, &block));
 	CHECK_FALSE(PlatformWriteFile(TESTS_FILE_PATH, (void*)"new level, longer", 17));
-	CloseHandle(lock);
+	TestsUnblockFile(&block);
 
 	CHECK_EQ(TestsReadWholeFile(TESTS_FILE_PATH), "old level");
 	CHECK_FALSE(PlatformFileExists((char*)TESTS_FILE_PATH ".tmp"));
-	DeleteFileA(TESTS_FILE_PATH);
+	PlatformDeleteFile((char*)TESTS_FILE_PATH);
 }
 
 TEST_CASE("PlatformWriteFile: a folder that does not exist fails and creates nothing")
@@ -184,14 +184,14 @@ TEST_CASE("PlatformWriteFile: a folder that does not exist fails and creates not
 
 TEST_CASE("PlatformReadFile: an empty file is valid")
 {
-	REQUIRE(PlatformWriteFile(TESTS_FILE_PATH, "", 0));
+	REQUIRE(PlatformWriteFile(TESTS_FILE_PATH, (void*)"", 0));
 
 	buffer_t file = {};
 	REQUIRE(PlatformReadFile(TestsFileArena(), TESTS_FILE_PATH, &file));
 	CHECK(file.size == 0);
 	CHECK(file.data[0] == 0);
 
-	DeleteFileA(TESTS_FILE_PATH);
+	PlatformDeleteFile((char*)TESTS_FILE_PATH);
 }
 
 #define TESTS_DIRECTORY_PATH "engine_tests_directory.tmp"
@@ -243,11 +243,11 @@ TEST_CASE("PlatformListDirectory: files and directories, without . and .., not w
 	// Missing directory.
 	CHECK_FALSE(PlatformListDirectory(arena, "engine_tests_no_such_directory", &tiny_list));
 
-	DeleteFileA(TESTS_DIRECTORY_PATH "/inner/c.level");
-	DeleteFileA(TESTS_DIRECTORY_PATH "/a.png");
-	DeleteFileA(TESTS_DIRECTORY_PATH "/b.obj");
-	RemoveDirectoryA(TESTS_DIRECTORY_PATH "/inner");
-	RemoveDirectoryA(TESTS_DIRECTORY_PATH);
+	PlatformDeleteFile((char*)TESTS_DIRECTORY_PATH "/inner/c.level");
+	PlatformDeleteFile((char*)TESTS_DIRECTORY_PATH "/a.png");
+	PlatformDeleteFile((char*)TESTS_DIRECTORY_PATH "/b.obj");
+	TestsRemoveDirectory((char*)TESTS_DIRECTORY_PATH "/inner");
+	TestsRemoveDirectory((char*)TESTS_DIRECTORY_PATH);
 }
 
 TEST_CASE("PlatformReadFile fails softly: missing file or not enough memory")
@@ -265,7 +265,7 @@ TEST_CASE("PlatformReadFile fails softly: missing file or not enough memory")
 	CHECK_FALSE(PlatformReadFile(&tiny_arena, TESTS_FILE_PATH, &file));
 	CHECK(tiny_arena.used == 0);
 
-	DeleteFileA(TESTS_FILE_PATH);
+	PlatformDeleteFile((char*)TESTS_FILE_PATH);
 }
 
 TEST_CASE("PlatformCopyFile copies over the old file; PlatformFileWriteTime changes when the file is written again")
@@ -278,7 +278,7 @@ TEST_CASE("PlatformCopyFile copies over the old file; PlatformFileWriteTime chan
 
 	u64 first_time = 0;
 	REQUIRE(PlatformFileWriteTime(TESTS_FILE_PATH, &first_time));
-	Sleep(30); // the file system's clock does not move every millisecond
+	PlatformSleep(30.0); // the file system's clock does not move every millisecond
 	REQUIRE(PlatformWriteFile(TESTS_FILE_PATH, (void*)"second", 6));
 	u64 second_time = 0;
 	REQUIRE(PlatformFileWriteTime(TESTS_FILE_PATH, &second_time));
@@ -294,17 +294,17 @@ TEST_CASE("PlatformCopyFile copies over the old file; PlatformFileWriteTime chan
 
 TEST_CASE("PlatformLibraryLoad: a library and its functions; missing files and files that are not libraries give 0")
 {
-	platform_library_t *library = PlatformLibraryLoad((char*)"kernel32.dll");
+	platform_library_t *library = PlatformLibraryLoad((char*)TESTS_SYSTEM_LIBRARY);
 	REQUIRE(library != nullptr);
-	CHECK(PlatformLibraryFunction(library, (char*)"GetTickCount") != nullptr);
+	CHECK(PlatformLibraryFunction(library, (char*)TESTS_SYSTEM_FUNCTION) != nullptr);
 	CHECK(PlatformLibraryFunction(library, (char*)"NoFunctionIsCalledThis") == nullptr);
 	PlatformLibraryUnload(library);
 
-	CHECK(PlatformLibraryLoad((char*)"engine_tests_no_such_library.dll") == nullptr);
-	REQUIRE(PlatformWriteFile(TESTS_FILE_PATH ".dll", (void*)"not a library", 13));
-	CHECK(PlatformLibraryLoad(TESTS_FILE_PATH ".dll") == nullptr);
+	CHECK(PlatformLibraryLoad((char*)TESTS_LIBRARY("engine_tests_no_such_library")) == nullptr);
+	REQUIRE(PlatformWriteFile(TESTS_LIBRARY(TESTS_FILE_PATH), (void*)"not a library", 13));
+	CHECK(PlatformLibraryLoad(TESTS_LIBRARY(TESTS_FILE_PATH)) == nullptr);
 	CHECK(PlatformLibraryFunction(0, (char*)"GameUpdate") == nullptr);
-	PlatformDeleteFile(TESTS_FILE_PATH ".dll");
+	PlatformDeleteFile(TESTS_LIBRARY(TESTS_FILE_PATH));
 }
 
 /** Waits for a process started by a test (10 s at most) and gives its exit code. */
@@ -320,15 +320,14 @@ TestsWaitProcess(platform_process_t *process)
 		{
 			break;
 		}
-		Sleep(10);
+		PlatformSleep(10.0);
 	}
 	return exit_code;
 }
 
 TEST_CASE("PlatformProcessStart: runs a command in a folder, its output goes to the file, its exit code comes back")
 {
-	platform_process_t *process = PlatformProcessStart((char*)"cmd /c echo hello from %CD%& echo to stderr 1>&2& exit 3",
-	                                                   (char*)"..", TESTS_FILE_PATH);
+	platform_process_t *process = PlatformProcessStart((char*)TESTS_SHELL_ECHO, (char*)"..", TESTS_FILE_PATH);
 	REQUIRE(process != nullptr);
 	CHECK_EQ(TestsWaitProcess(process), 3u);
 	PlatformProcessClose(process);
@@ -337,11 +336,11 @@ TEST_CASE("PlatformProcessStart: runs a command in a folder, its output goes to 
 	CAPTURE(output);
 	CHECK(TestsContains(output.to_cstr(), (char*)"hello from "));
 	CHECK(TestsContains(output.to_cstr(), (char*)"to stderr"));
-	CHECK_FALSE(TestsContains(output.to_cstr(), (char*)"\\bin")); // it ran in "..", not here
+	CHECK_FALSE(TestsContains(output.to_cstr(), (char*)TESTS_BIN_IN_PATH)); // it ran in "..", not here
 	PlatformDeleteFile(TESTS_FILE_PATH);
 
-	CHECK(PlatformProcessStart((char*)"engine_tests_no_such_program.exe", (char*)".", TESTS_FILE_PATH) == nullptr);
-	CHECK(PlatformProcessStart((char*)"cmd /c exit 0", (char*)"engine_tests_no_such_folder", TESTS_FILE_PATH) == nullptr);
+	CHECK(PlatformProcessStart((char*)TESTS_PROGRAM("engine_tests_no_such_program"), (char*)".", TESTS_FILE_PATH) == nullptr);
+	CHECK(PlatformProcessStart((char*)TESTS_SHELL_EXIT_0, (char*)"engine_tests_no_such_folder", TESTS_FILE_PATH) == nullptr);
 	PlatformDeleteFile(TESTS_FILE_PATH);
 	u32 untouched = 7;
 	CHECK_FALSE(PlatformProcessPoll(0, &untouched));
@@ -350,8 +349,7 @@ TEST_CASE("PlatformProcessStart: runs a command in a folder, its output goes to 
 
 TEST_CASE("PlatformProcessPoll does not wait: a process still running is not finished (slow)")
 {
-	// ping waits one second between its two pings.
-	platform_process_t *process = PlatformProcessStart((char*)"ping -n 2 127.0.0.1", (char*)".", TESTS_FILE_PATH);
+	platform_process_t *process = PlatformProcessStart((char*)TESTS_SHELL_ONE_SECOND, (char*)".", TESTS_FILE_PATH);
 	REQUIRE(process != nullptr);
 	u32 exit_code = 7;
 	CHECK_FALSE(PlatformProcessPoll(process, &exit_code));

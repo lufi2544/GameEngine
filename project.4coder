@@ -40,6 +40,7 @@ command_list = {
 		.cursor_at_end = false,
 		.cmd = {
 			{ "build.bat", .os = "win" },
+			{ "./build.sh", .os = "mac" },
 		},
 	},
 
@@ -51,6 +52,7 @@ command_list = {
 		.cursor_at_end = false,
 		.cmd = {
 			{ "build_editor.bat", .os = "win" },
+			{ "./build_editor.sh", .os = "mac" },
 		},
 	},
 
@@ -62,6 +64,7 @@ command_list = {
 		.cursor_at_end = false,
 		.cmd = {
 			{ "build_engine.bat", .os = "win" },
+			{ "./build_engine.sh", .os = "mac" },
 		},
 	},
 
@@ -74,6 +77,7 @@ command_list = {
 		.cursor_at_end = false,
 		.cmd = {
 			{ "build.bat dll", .os = "win" },
+			{ "./build.sh dll", .os = "mac" },
 		},
 	},
 
@@ -85,6 +89,7 @@ command_list = {
 		.cursor_at_end = false,
 		.cmd = {
 			{ "run_editor.bat", .os = "win" },
+			{ "./run_editor.sh", .os = "mac" },
 		},
 	},
 
@@ -96,6 +101,7 @@ command_list = {
 		.cursor_at_end = false,
 		.cmd = {
 			{ "run_engine.bat", .os = "win" },
+			{ "./run_engine.sh", .os = "mac" },
 		},
 	},
 
@@ -109,28 +115,7 @@ command_list = {
 		.cursor_at_end = false,
 		.cmd = {
 			{ "cmd /c .\\build_tests.bat && .\\run_tests.bat", .os = "win" },
-		},
-	},
-
-	{
-		.name = "build",
-		.out = "*compilation*",
-		.footer_panel = true,
-		.save_dirty_files = true,
-		.cursor_at_end = false,
-		.cmd = {
-			{ "bash build.sh", .os = "mac" },
-		},
-	},
-
-	{
-		.name = "run",
-		.out = "*compilation*",
-		.footer_panel = true,
-		.save_dirty_files = true,
-		.cursor_at_end = false,
-		.cmd = {
-			{ "bash run.sh", .os = "mac" },
+			{ "./build_tests.sh && ./run_tests.sh", .os = "mac" },
 		},
 	},
 

@@ -344,7 +344,7 @@ TEST_CASE("disk: write the buffer to a file and read it back")
 
 	buffer_t file = {};
 	REQUIRE(SerializerDiskRead(arena, "engine_tests_serializer.tmp", &file));
-	DeleteFileA("engine_tests_serializer.tmp");
+	PlatformDeleteFile((char*)"engine_tests_serializer.tmp");
 
 	transform_t read = TransformIdentity();
 	serializer_reader_t reader = SerializerReaderBegin(file, 0);

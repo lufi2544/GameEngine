@@ -1,7 +1,14 @@
 /* date = January 25th 2026 11:53 am */
 
 #define PI 3.14159f
-#include <xmmintrin.h> // the compiler's, only for the square root instruction
+// The square root instruction, from the compiler (no math.h). It depends on the CPU: SSE on x64, the builtin elsewhere (on
+// ARM it is one instruction too). context/engine.md, "Al portar".
+#if defined(_M_X64) || defined(__x86_64__)
+#include <xmmintrin.h>
+#define MATH_SQRT_F32(value) _mm_cvtss_f32(_mm_sqrt_ss(_mm_set_ss(value)))
+#else
+#define MATH_SQRT_F32(value) __builtin_sqrtf(value)
+#endif
 
 ////////////////////
 /// Functions (no math.h)
@@ -29,7 +36,7 @@ F32Abs(f32 value)
 global_f f32
 F32Sqrt(f32 value)
 {
-	return _mm_cvtss_f32(_mm_sqrt_ss(_mm_set_ss(value)));
+	return MATH_SQRT_F32(value);
 }
 
 global_f f32

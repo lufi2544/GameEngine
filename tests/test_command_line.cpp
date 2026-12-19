@@ -99,17 +99,21 @@ TEST_CASE("invalid command lines are rejected")
 
 TEST_CASE("options with a list of choices accept only those")
 {
+	// --window has the same choices on every platform (--device's depend on it: warp is only Windows').
 	REQUIRE(TestsCommandLine());
+	CHECK(TestsText(CommandLineGet((char*)"window")) == "normal");
 	CHECK(TestsText(CommandLineGet((char*)"device")) == "hardware");
 
-	REQUIRE(TestsCommandLine({ "--device", "warp" }));
-	CHECK(TestsText(CommandLineGet((char*)"device")) == "warp");
+	REQUIRE(TestsCommandLine({ "--window", "minimized" }));
+	CHECK(TestsText(CommandLineGet((char*)"window")) == "minimized");
+	REQUIRE(TestsCommandLine({ "--window", "normal" }));
 	REQUIRE(TestsCommandLine({ "--device", "hardware" }));
 
-	CHECK_FALSE(TestsCommandLine({ "--device", "war" }));
-	CHECK_FALSE(TestsCommandLine({ "--device", "warpp" }));
-	CHECK_FALSE(TestsCommandLine({ "--device", "" }));
-	CHECK_FALSE(TestsCommandLine({ "--device", "hardware|warp" }));
+	CHECK_FALSE(TestsCommandLine({ "--window", "minimize" }));
+	CHECK_FALSE(TestsCommandLine({ "--window", "minimizedd" }));
+	CHECK_FALSE(TestsCommandLine({ "--window", "" }));
+	CHECK_FALSE(TestsCommandLine({ "--window", "normal|minimized" }));
+	CHECK_FALSE(TestsCommandLine({ "--device", "hardwar" }));
 }
 
 TEST_CASE("--view: every render view by its name, nothing else")

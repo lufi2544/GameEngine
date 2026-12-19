@@ -17,4 +17,6 @@
 #include "game/game.h"
 #include "game/game.cpp"
 
-#include "win32_crt_memory.cpp" // release: the DLL does not link the C library either
+#ifdef _WINDOWS
+#include "win32_crt_memory.cpp" // release: the DLL does not link the C library either (on macOS libSystem is the OS)
+#endif // _WINDOWS

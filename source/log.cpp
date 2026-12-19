@@ -78,9 +78,13 @@ LogFileLine(u32 category, u32 verbosity, char *text)
 	platform_clock_t clock = PlatformClock();
 	u32 length = text_format(line, sizeof(line), "%02u:%02u:%02u.%03u ", clock.hour, clock.minute, clock.second,
 	                         clock.millisecond);
-	length += LogFormatLine(category, verbosity, text, line + length, sizeof(line) - length - 2);
-	line[length++] = '\r';
-	line[length++] = '\n';
+	length += LogFormatLine(category, verbosity, text, line + length, sizeof(line) - length - (sizeof(PLATFORM_LINE_END) - 1));
+	for(u32 idx = 0;
+		idx < sizeof(PLATFORM_LINE_END) - 1;
+		++idx)
+	{
+		line[length++] = PLATFORM_LINE_END[idx];
+	}
 	PlatformAppendFileWrite(&g_log.file, line, length);
 }
 

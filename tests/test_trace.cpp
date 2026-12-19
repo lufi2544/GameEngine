@@ -177,7 +177,7 @@ TestsTraceThread(void *data)
 	TraceNameThread((char*)data);
 	while(PlatformAtomicLoad(&g_tests_trace_go) == 0)
 	{
-		YieldProcessor();
+		TestsSpinPause();
 	}
 	for(u32 idx = 0;
 		idx < TESTS_TRACE_THREAD_EVENTS;

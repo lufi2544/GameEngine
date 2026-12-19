@@ -32,7 +32,7 @@ struct tests_animation_fixture_t
 	{
 		g_animations = previous;
 		*EngineRequestMemory(enum_memory_sandbox_animation) = sandbox_before;
-		DeleteFileA(TESTS_ANIMATION_FILE);
+		PlatformDeleteFile((char*)TESTS_ANIMATION_FILE);
 	}
 
 	string_t *Write(const char *block)
@@ -507,7 +507,7 @@ TEST_CASE_FIXTURE(tests_animated_actors_fixture_t, "an animation written again i
 	CHECK_EQ(component->player.state, 1u); // the one it was in is gone
 	CHECK_EQ(proxies[0].cell.x, 0u);
 
-	DeleteFileA(TESTS_ANIMATION_FILE);
+	PlatformDeleteFile((char*)TESTS_ANIMATION_FILE);
 	CHECK_FALSE(AnimationsChanged(&animations));
 }
 

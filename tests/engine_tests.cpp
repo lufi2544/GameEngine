@@ -5,11 +5,18 @@
  * and tests only use its public API.
  */
 
-// 1. Full windows.h first: doctest defines WIN32_LEAN_AND_MEAN before including it, which would leave
-//    out APIs the engine uses (timeBeginPeriod...). With windows.h already included, doctest's include is a no-op.
-//    NOMINMAX: windows.h min/max macros break std::numeric_limits<>::max() inside doctest. The engine does not use them.
+// 1. The system's headers first (the compiler's macros say which: mayorana.h has not said it yet).
+//    Windows: the full windows.h: doctest defines WIN32_LEAN_AND_MEAN before including it, which would leave out APIs the
+//    engine uses (timeBeginPeriod...). With windows.h already included, doctest's include is a no-op. NOMINMAX: windows.h
+//    min/max macros break std::numeric_limits<>::max() inside doctest. The engine does not use them.
+//    macOS: Cocoa, Metal... before mayorana.h, which defines words they use (macos_main.mm does the same).
+#ifdef _WIN32
 #define NOMINMAX
 #include <Windows.h>
+#endif // _WIN32
+#ifdef __APPLE__
+#include "macos_includes.h"
+#endif // __APPLE__
 
 // 2. doctest BEFORE the engine: mayorana.h defines macros like `global`/`local` that break doctest's code.
 #define DOCTEST_CONFIG_IMPLEMENT
@@ -20,6 +27,8 @@
 
 // 4. Shared test helpers (test code only, the engine knows nothing about them).
 #include "tests_text.h"
+#include "tests_platform.h"
+#include "tests_platform.cpp"
 
 // The engine memory sandboxes, initialised once for every test that needs them (string table...).
 // They are carved from their own arena so tests can check the result.

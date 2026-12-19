@@ -64,10 +64,11 @@ EditorAsToolInit(engine_t *engine, editor_tool_window_t *window, editor_tool_des
 	engine->lighting = LightingDefault();
 	engine->exit_code = EngineExitCode_Ok;
 
-	// The atlas goes to the renderer with a command: before the first frame, like in EngineInit.
+	// The atlas goes to the renderer with a command, in the buffer of the first frame (EditorAsToolLoop keeps it): two
+	// buffers at the start (this one and the first frame's) left the second frame without one while the render thread
+	// was still on them (seen on macOS, where its first frame takes longer).
 	RenderMailBoxAsignReserver(g_engine_reserver);
 	b32 b_ui = EditorInitUI(&window->resources, &window->ui);
-	RenderMailBoxReturnReserver(g_engine_reserver);
 	if(!b_ui)
 	{
 		LOG(LogEditor, Error, "The tool has no UI: nothing to show");
@@ -83,7 +84,10 @@ EditorAsToolInit(engine_t *engine, editor_tool_window_t *window, editor_tool_des
 internal_f void
 EditorAsToolLoop(engine_t *engine, editor_tool_window_t *window, editor_tool_desc_t *tool, f32 dt)
 {
-	RenderMailBoxAsignReserver(g_engine_reserver);
+	if(g_engine_reserver->id < 0) // the first frame already has the one of the init
+	{
+		RenderMailBoxAsignReserver(g_engine_reserver);
+	}
 	EngineOpenFrame(engine);
 
 	u32 width = 0;

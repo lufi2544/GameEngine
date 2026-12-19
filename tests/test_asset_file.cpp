@@ -46,7 +46,7 @@ TEST_CASE("every type with an asset file is written and read back the same")
 		asset_desc_t loaded = {};
 		char error[SERIALIZER_ERROR_MAX];
 		b32 b_ok = AssetFileLoad(&arena, (char*)path, TestsLevelStrings(), &loaded, error);
-		DeleteFileA(path);
+		PlatformDeleteFile((char*)path);
 		REQUIRE(b_ok);
 		CHECK_EQ(loaded.type, type);
 		CHECK_EQ(loaded.warning_count, 0u);
@@ -81,7 +81,7 @@ TEST_CASE("an actor asset keeps what is of the kind and leaves out what is of th
 	b32 b_loaded = ActorAssetLoad(&g_memory.transient, (char*)path, TestsLevelStrings(), &loaded, error);
 	asset_desc_t asset = {};
 	b32 b_asset = AssetFileLoad(&g_memory.transient, (char*)path, TestsLevelStrings(), &asset, error);
-	DeleteFileA(path);
+	PlatformDeleteFile((char*)path);
 
 	REQUIRE(b_loaded);
 	CHECK(loaded.name == nullptr);
@@ -140,9 +140,9 @@ TEST_CASE("a new actor asset is called like its actor and never goes over anothe
 
 	for(const char *path : expected)
 	{
-		DeleteFileA(path);
+		PlatformDeleteFile((char*)path);
 	}
-	CHECK(RemoveDirectoryA(folder)); // and nothing else was left in it
+	CHECK(TestsRemoveDirectory((char*)folder)); // and nothing else was left in it
 }
 
 TEST_CASE("wrong asset files fail and say why")

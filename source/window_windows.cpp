@@ -148,6 +148,11 @@ window_t CreateAWindow(u32 x, u32 y, u32 h, u32 w)
 	int nCmdShow = (startup_info.dwFlags & STARTF_USESHOWWINDOW)
 		? startup_info.wShowWindow
 		: SW_SHOWDEFAULT;
+	// --window minimized (the tests): minimized and without taking the focus, whoever launched it.
+	if(cstr_compare(CommandLineGet((char*)"window"), (char*)"minimized"))
+	{
+		nCmdShow = SW_SHOWMINNOACTIVE;
+	}
 	
 	ShowWindow(window_handle, nCmdShow);
 	UpdateWindow(window_handle);

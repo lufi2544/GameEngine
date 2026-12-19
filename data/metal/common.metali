@@ -1,0 +1,96 @@
+// What every Metal shader of the engine starts with (data/metal/, the macOS twins of data/*.hlsl: same names, same maths).
+// What a vertex shader hands to a pixel shader is one struct per pair, here: both sides always see the same parts.
+// Metal reads constants by buffer index ([[buffer(n)]]) as D3D11 reads them by register (b<n>): the numbers are the same.
+
+#include <metal_stdlib>
+using namespace metal;
+
+// sRGB value -> linear light: the images are sRGB, they encode the value back when storing it, so the colour written in code
+// is the colour that ends up in the image.
+inline float3 SRGBToLinear(float3 c)
+{
+    return select(pow((c + 0.055f) / 1.055f, 2.4f), c / 12.92f, c <= 0.04045f);
+}
+
+// The samplers, fixed (the D3D11 renderer makes them in the CPU; same settings).
+constexpr sampler k_sampler_world(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(8)); // meshes
+constexpr sampler k_sampler_point(filter::nearest, mip_filter::none, address::clamp_to_edge);  // sprites, UI, blit: pixel art
+constexpr sampler k_sampler_linear_clamp(filter::linear, mip_filter::linear, address::clamp_to_edge); // reflection, bloom
+constexpr sampler k_sampler_shadow(filter::linear, mip_filter::none, address::clamp_to_edge, compare_func::less_equal);
+
+// Meshes (triangle_vs -> triangle_ps).
+struct mesh_vertex_in_t
+{
+    float3 pos   [[attribute(0)]];
+    float4 color [[attribute(1)]];
+    float2 uv    [[attribute(2)]];
+};
+
+struct mesh_vertex_out_t
+{
+    float4 pos       [[position]];
+    float4 color     [[user(color)]];
+    float2 uv        [[user(uv)]];
+    float3 world_pos [[user(world_pos)]];
+    float  clip      [[clip_distance]] [1]; // < 0: cut. The pixel shaders do not read it
+};
+
+struct mesh_pixel_in_t
+{
+    float4 pos       [[position]];
+    float4 color     [[user(color)]];
+    float2 uv        [[user(uv)]];
+    float3 world_pos [[user(world_pos)]];
+};
+
+struct mvp_buffer_t // constant_buffer_mvp
+{
+    float4x4 mvp;
+    float4x4 world; // the lights are in world space: where each vertex is there
+    float    clip_under_ground; // 1 in the reflection: only what is over the ground is in it, and not the ground itself
+};
+
+// Sprites (sprite_vs -> sprite_ps, sprite_id_ps).
+struct sprite_vertex_out_t
+{
+    float4 pos       [[position]];
+    float2 uv        [[user(uv)]];
+    float4 uv_limits [[user(uv_limits), flat]];
+    float3 light     [[user(light), flat]];
+    float  clip      [[clip_distance]] [1];
+};
+
+struct sprite_pixel_in_t
+{
+    float4 pos       [[position]];
+    float2 uv        [[user(uv)]];
+    float4 uv_limits [[user(uv_limits), flat]];
+    float3 light     [[user(light), flat]];
+};
+
+// Fullscreen passes (blit_vs -> blit_ps, bloom_ps, compose_ps, outline_ps, id_view_ps).
+struct fullscreen_out_t
+{
+    float4 pos [[position]];
+    float2 uv  [[user(uv)]];
+};
+
+// Debug shapes (debug_vs -> debug_ps, debug_id_ps).
+struct debug_vertex_in_t
+{
+    float3 pos     [[attribute(0)]];
+    float4 color   [[attribute(1)]]; // 4 bytes: the sRGB bytes written by the engine, as 0..1
+    uint   pick_id [[attribute(2)]]; // for the ID buffer pass (debug_id_ps)
+};
+
+struct debug_vertex_out_t
+{
+    float4 pos     [[position]];
+    float4 color   [[user(color)]];
+    uint   pick_id [[user(pick_id), flat]]; // an id is not blended between vertices: every pixel gets it as is
+};
+
+struct id_buffer_t // constant_buffer_id
+{
+    uint entity_id;
+};

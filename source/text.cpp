@@ -321,12 +321,12 @@ TextFormatF32(char *out, f32 value)
 		{
 			return TextCopyLiteral(out, "nan");
 		}
-		return TextCopyLiteral(out, b_negative ? "-inf" : "inf");
+		return TextCopyLiteral(out, b_negative ? (char*)"-inf" : (char*)"inf");
 	}
 
 	if((bits & 0x7FFFFFFF) == 0)
 	{
-		return TextCopyLiteral(out, b_negative ? "-0" : "0");
+		return TextCopyLiteral(out, b_negative ? (char*)"-0" : (char*)"0");
 	}
 
 	f64 magnitude = (f64)value;

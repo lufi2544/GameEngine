@@ -1594,7 +1594,7 @@ struct tests_editor_place_fixture_t : tests_editor_fixture_t
 
 	~tests_editor_place_fixture_t()
 	{
-		DeleteFileA(path);
+		PlatformDeleteFile((char*)path);
 	}
 
 	void MoveTo(s32 x, s32 y)
@@ -1733,7 +1733,7 @@ TEST_CASE_FIXTURE(tests_editor_place_fixture_t, "placing: no Play, saving, undo,
 
 TEST_CASE_FIXTURE(tests_editor_place_fixture_t, "placing: a type whose file is gone, or a full level, places nothing")
 {
-	DeleteFileA(path);
+	PlatformDeleteFile((char*)path);
 	Grab();
 	MoveToFloor(1.0f, 1.0f);
 	Release();
@@ -1763,7 +1763,7 @@ TestsEditorLogRowIs(editor_t *editor, u32 row, char *expected)
 	text_format(key, sizeof(key), "###log_row_%u", row);
 	ui_box_t *box = TestsEditorFindUIKey(&editor->ui, UIKeyFromString(TestsEditorPanelKey((char*)"Log"), key));
 	u32 length = box ? box->text_length : 0;
-	return (length == cstr_size(expected)) && (bytes_compare(box ? box->text : "", expected, length));
+	return (length == cstr_size(expected)) && (bytes_compare(box ? box->text : (char*)"", expected, length));
 }
 
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "Log panel: F1, the newest lines, scrolling up stays there, Clear and the filters")
@@ -3251,11 +3251,11 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Log panel: select lines and copy them
 	SetKeyState(InputKey_Shift, true);
 	Click(x, y[3]);
 	SetKeyState(InputKey_Shift, false);
-	CHECK(copy() == "[LogActor] line 1\r\n[LogActor] Error: line 2\r\n[LogActor] line 3");
+	CHECK(copy() == "[LogActor] line 1" PLATFORM_LINE_END "[LogActor] Error: line 2" PLATFORM_LINE_END "[LogActor] line 3");
 	SetKeyState(InputKey_Shift, true);
 	Click(x, y[0]);
 	SetKeyState(InputKey_Shift, false);
-	CHECK(copy() == "[LogActor] line 0\r\n[LogActor] line 1");
+	CHECK(copy() == "[LogActor] line 0" PLATFORM_LINE_END "[LogActor] line 1");
 
 	// Dragging, past the last line: up to the last one. A new line does not change it, nor is the world touched.
 	BeginFrame();
@@ -3273,7 +3273,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Log panel: select lines and copy them
 	Step();
 	CHECK_EQ(editor.log_select_from, first_number + 3);
 	CHECK_EQ(editor.log_select_to, first_number + 4);
-	CHECK(copy() == "[LogActor] line 3\r\n[LogActor] line 4");
+	CHECK(copy() == "[LogActor] line 3" PLATFORM_LINE_END "[LogActor] line 4");
 
 	// Copy all: what passes the filters.
 	editor.log_verbosity = LogVerbosity_Error;
@@ -3340,9 +3340,9 @@ struct tests_brush_fixture_t : tests_editor_fixture_t
 			idx < file_count;
 			++idx)
 		{
-			DeleteFileA(files[idx]->to_cstr());
+			PlatformDeleteFile((char*)files[idx]->to_cstr());
 		}
-		RemoveDirectoryA(TESTS_BRUSH_FOLDER);
+		TestsRemoveDirectory((char*)TESTS_BRUSH_FOLDER);
 		g_engine_reserver = previous_reserver;
 	}
 

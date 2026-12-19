@@ -74,4 +74,9 @@ typedef GAME_UPDATE(game_update_t);
 typedef GAME_LEVEL_LOADED(game_level_loaded_t);
 typedef GAME_SHUTDOWN(game_shutdown_t);
 
+// How a library exports a function depends on the compiler (context/engine.md, "Al portar").
+#ifdef _MSC_VER
 #define GAME_EXPORT extern "C" __declspec(dllexport)
+#else
+#define GAME_EXPORT extern "C" __attribute__((visibility("default")))
+#endif

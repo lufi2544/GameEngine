@@ -1,65 +1,68 @@
-/* Functional tests: launch the real game (bin/engine.exe + game.dll, built by build.bat) with a level, let it run a few frames
+/* Functional tests: launch the real game (bin/engine + the game's library, built by build.bat / build.sh) with a level, let it run a few frames
  * and check what it left behind: exit code and --dump (the live actors and camera, as a level file).
  * The game window opens minimized, without taking the focus. */
 
 TEST_SUITE_BEGIN("functional");
 
-#define TESTS_ENGINE_EXE        "engine.exe"
+#define TESTS_ENGINE_EXE        TESTS_PROGRAM("engine")
+#define TESTS_EDITOR_EXE        TESTS_PROGRAM("editor")
 #define TESTS_ENGINE_TIMEOUT_MS 30000
 #define TESTS_ENGINE_KILLED     -1 // returned when the game did not quit in time
 #define TESTS_FUNCTIONAL_LEVEL  "engine_tests_functional_level.tmp"
 #define TESTS_FUNCTIONAL_DUMP   "engine_tests_functional_dump.tmp"
 #define TESTS_FUNCTIONAL_FRAMES "10"
 #define TESTS_FUNCTIONAL_LOG    "engine_tests_functional.log"
+#define TESTS_FUNCTIONAL_OUTPUT "engine_tests_functional_output.tmp" // what it writes to its console: out of the test report
 
-/** Launches bin/<executable> with these arguments and does not wait: TestsWaitEngine does. */
-static PROCESS_INFORMATION
+/** Launches bin/<executable> with these arguments and does not wait: TestsWaitEngine does. Minimized and without the focus
+ * (--window minimized), so it does not get in the way of whoever is working; starting minimized used to crash the game, and
+ * this also keeps checking it. */
+static platform_process_t*
 TestsStartEngine(char *arguments, const char *executable = TESTS_ENGINE_EXE)
 {
-	REQUIRE_MESSAGE(PlatformFileExists((char*)executable), "bin/" << executable << " does not exist: build it with build.bat");
+	TestsInitPlatform();
+	REQUIRE_MESSAGE(PlatformFileExists((char*)executable), "bin/" << executable << " does not exist: build it with build.bat / build.sh");
 
 	// Its own log file: the last session's of whoever is working stays.
-	string_t command_line = TestsFormat("%s --log " TESTS_FUNCTIONAL_LOG " %s", executable, arguments); // CreateProcess writes in it
-
-	STARTUPINFOA startup = {};
-	startup.cb = sizeof(startup);
-	PROCESS_INFORMATION process = {};
-	// The game logs a lot: keep its output out of the test report. Minimized without focus, so it does not get in the
-	// way of whoever is working (starting minimized used to crash the game: this also keeps checking it).
-	startup.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
-	startup.wShowWindow = SW_SHOWMINNOACTIVE;
-	startup.hStdInput = 0;
-	startup.hStdOutput = 0;
-	startup.hStdError = 0;
-
-	BOOL b_created = CreateProcessA(0, command_line.to_cstr(), 0, 0, FALSE, 0, 0, 0, &startup, &process);
-	REQUIRE_MESSAGE(b_created, "could not launch " << command_line);
+	string_t command_line = TestsFormat("%s --window minimized --log " TESTS_FUNCTIONAL_LOG " %s", executable, arguments);
+	platform_process_t *process = PlatformProcessStart(command_line.to_cstr(), (char*)".", (char*)TESTS_FUNCTIONAL_OUTPUT);
+	REQUIRE_MESSAGE(process != nullptr, "could not launch " << command_line);
 	return process;
 }
 
 /** Until it quits (killed after TESTS_ENGINE_TIMEOUT_MS). Returns its exit code. */
 static s32
-TestsWaitEngine(PROCESS_INFORMATION process)
+TestsWaitEngine(platform_process_t *process)
 {
 	s32 result = TESTS_ENGINE_KILLED;
-	if(WaitForSingleObject(process.hProcess, TESTS_ENGINE_TIMEOUT_MS) == WAIT_OBJECT_0)
+	u32 exit_code = 0;
+	f64 give_up = PlatformNow() + TESTS_ENGINE_TIMEOUT_MS;
+	b32 b_done = false;
+	while(!b_done && (PlatformNow() < give_up))
 	{
-		DWORD exit_code = 0;
-		GetExitCodeProcess(process.hProcess, &exit_code);
+		b_done = PlatformProcessPoll(process, &exit_code);
+		if(!b_done)
+		{
+			PlatformSleep(5.0);
+		}
+	}
+	if(b_done)
+	{
 		result = (s32)exit_code;
 	}
 	else
 	{
-		TerminateProcess(process.hProcess, 1);
-		WaitForSingleObject(process.hProcess, INFINITE);
+		PlatformProcessKill(process);
+		while(!PlatformProcessPoll(process, &exit_code))
+		{
+			PlatformSleep(5.0);
+		}
 	}
-
-	CloseHandle(process.hThread);
-	CloseHandle(process.hProcess);
+	PlatformProcessClose(process);
 	return result;
 }
 
-/** Runs bin/<executable> (engine.exe by default, or editor.exe) with these arguments and waits. Returns its exit code. */
+/** Runs bin/<executable> (the engine by default, or the editor) with these arguments and waits. Returns its exit code. */
 static s32
 TestsRunEngine(char *arguments, const char *executable = TESTS_ENGINE_EXE)
 {
@@ -80,15 +83,15 @@ static s32
 TestsRunLevel(char *level_text, level_desc_t *dump, const char *executable = TESTS_ENGINE_EXE)
 {
 	TestsWriteTextFile(TESTS_FUNCTIONAL_LEVEL, level_text);
-	DeleteFileA(TESTS_FUNCTIONAL_DUMP);
+	PlatformDeleteFile((char*)TESTS_FUNCTIONAL_DUMP);
 
 	s32 exit_code = TestsRunEngine("--level " TESTS_FUNCTIONAL_LEVEL " --frames " TESTS_FUNCTIONAL_FRAMES
 		" --dump " TESTS_FUNCTIONAL_DUMP, executable);
 
 	char error[SERIALIZER_ERROR_MAX];
 	b32 b_dump_loaded = LevelFileLoad(TestsLevelArena(), (char*)TESTS_FUNCTIONAL_DUMP, TestsLevelStrings(), dump, error);
-	DeleteFileA(TESTS_FUNCTIONAL_LEVEL);
-	DeleteFileA(TESTS_FUNCTIONAL_DUMP);
+	PlatformDeleteFile((char*)TESTS_FUNCTIONAL_LEVEL);
+	PlatformDeleteFile((char*)TESTS_FUNCTIONAL_DUMP);
 	CHECK_MESSAGE(b_dump_loaded, "the dump could not be read: " << error);
 	return exit_code;
 }
@@ -118,21 +121,21 @@ TEST_CASE("the log goes to its file, from the first lines to the last")
 	REQUIRE(TestsRunEngine("--frames 3") == EngineExitCode_Ok);
 	buffer_t file = {};
 	REQUIRE(PlatformReadFile(TestsLevelArena(), (char*)TESTS_FUNCTIONAL_LOG, &file));
-	CHECK(TestsContains((char*)file.data, "[LogEngine] Renderer initialised\r\n"));
+	CHECK(TestsContains((char*)file.data, "[LogEngine] Renderer initialised" PLATFORM_LINE_END));
 	CHECK(TestsContains((char*)file.data, "[LogMesh] Importing"));
 }
 
 TEST_CASE("--trace records the whole run: the frames of both threads and of the GPU, the engine's functions and the game's")
 {
 	char *path = (char*)"engine_tests_functional.trace";
-	DeleteFileA(path);
+	PlatformDeleteFile((char*)path);
 	// The level of the tests, not the one of the game: water painted there would draw the meshes twice (its reflection).
-	REQUIRE_EQ(TestsRunEngine("--level ../tests/data/test_alley.level --frames 20 --game test_game_a.dll"
+	REQUIRE_EQ(TestsRunEngine("--level ../tests/data/test_alley.level --frames 20 --game " TESTS_LIBRARY("test_game_a")
 	                          " --trace engine_tests_functional.trace"), EngineExitCode_Ok);
 	static trace_file_t file;
 	char *reason = 0;
 	b32 b_read = TraceFileRead(TestsTraceArena(), path, &file, &reason);
-	DeleteFileA(path);
+	PlatformDeleteFile((char*)path);
 	REQUIRE_MESSAGE(b_read, reason);
 	REQUIRE_EQ(file.header->thread_count, 3u);
 	CHECK(TestsText(file.threads[0].name) == TRACE_THREAD_ENGINE);
@@ -199,38 +202,23 @@ TEST_CASE("--trace to a place that does not exist is an exit code of its own")
 
 TEST_CASE("a tool that does not exist is a wrong command line; the game has none")
 {
-	CHECK_EQ(TestsRunEngine("--tool no_such_tool", "editor.exe"), EngineExitCode_BadCommandLine);
-	CHECK_EQ(TestsRunEngine("--tool telemetry", "engine.exe"), EngineExitCode_BadCommandLine);
-}
-
-/** The window of a process. */
-static BOOL CALLBACK
-TestsFindWindowOf(HWND window, LPARAM data)
-{
-	DWORD *process_and_window = (DWORD*)data;
-	DWORD process = 0;
-	GetWindowThreadProcessId(window, &process);
-	if((process != process_and_window[0]) || !IsWindowVisible(window))
-	{
-		return TRUE;
-	}
-	PostMessageA(window, WM_CLOSE, 0, 0); // its X
-	process_and_window[1] = 1;
-	return FALSE;
+	CHECK_EQ(TestsRunEngine("--tool no_such_tool", TESTS_EDITOR_EXE), EngineExitCode_BadCommandLine);
+	CHECK_EQ(TestsRunEngine("--tool telemetry", TESTS_ENGINE_EXE), EngineExitCode_BadCommandLine);
 }
 
 TEST_CASE("the X of the animation tool closes it, when there is nothing to save")
 {
-	PROCESS_INFORMATION tool = TestsStartEngine("--tool animation --asset ../data/animations/kira.asset --frames 1200", "editor.exe");
-	DWORD found[2] = { tool.dwProcessId, 0 };
+	platform_process_t *tool = TestsStartEngine("--tool animation --asset ../data/animations/kira.asset --frames 1200",
+	                                            TESTS_EDITOR_EXE);
+	b32 b_asked = false;
 	for(u32 idx = 0;
-		(idx < 100) && !found[1];
+		(idx < 100) && !b_asked;
 		++idx)
 	{
-		Sleep(50);
-		EnumWindows(TestsFindWindowOf, (LPARAM)found);
+		PlatformSleep(50.0);
+		b_asked = TestsAskToClose(tool); // false until its window is there
 	}
-	CHECK_EQ(found[1], 1u);
+	CHECK(b_asked);
 	f64 closed_at = PlatformNow();
 	CHECK_EQ(TestsWaitEngine(tool), EngineExitCode_Ok);
 	CHECK(PlatformNow() - closed_at < 5000.0); // and not at the end of its frames
@@ -238,7 +226,7 @@ TEST_CASE("the X of the animation tool closes it, when there is nothing to save"
 
 TEST_CASE("the default level starts and is still all there when the game quits")
 {
-	DeleteFileA(TESTS_FUNCTIONAL_DUMP);
+	PlatformDeleteFile((char*)TESTS_FUNCTIONAL_DUMP);
 	CHECK(TestsRunEngine("--frames " TESTS_FUNCTIONAL_FRAMES " --dump " TESTS_FUNCTIONAL_DUMP) == EngineExitCode_Ok);
 
 	level_desc_t *expected = TestsLevel(0);
@@ -249,7 +237,7 @@ TEST_CASE("the default level starts and is still all there when the game quits")
 	REQUIRE(CommandLineInit(1, no_arguments));
 	REQUIRE(LevelFileLoad(TestsLevelArena(), CommandLineGet((char*)"level"), TestsLevelStrings(), expected, error));
 	b32 b_dump_loaded = LevelFileLoad(TestsLevelArena(), (char*)TESTS_FUNCTIONAL_DUMP, TestsLevelStrings(), dump, error);
-	DeleteFileA(TESTS_FUNCTIONAL_DUMP);
+	PlatformDeleteFile((char*)TESTS_FUNCTIONAL_DUMP);
 	REQUIRE(b_dump_loaded);
 
 	// Same text means same level: the dump of an untouched level is the level.
@@ -262,13 +250,13 @@ TestsRunMoveGame(const char *executable)
 {
 	level_desc_t *dump = TestsLevel(1);
 	TestsWriteTextFile(TESTS_FUNCTIONAL_LEVEL, TestsCrateActorText({ 1.0f, 0.0f, 1.0f }, { 0.0f, 0.0f, 0.0f }).to_cstr());
-	DeleteFileA(TESTS_FUNCTIONAL_DUMP);
-	CHECK_EQ(TestsRunEngine("--game test_game_move.dll --level " TESTS_FUNCTIONAL_LEVEL " --frames " TESTS_FUNCTIONAL_FRAMES
+	PlatformDeleteFile((char*)TESTS_FUNCTIONAL_DUMP);
+	CHECK_EQ(TestsRunEngine("--game " TESTS_LIBRARY("test_game_move") " --level " TESTS_FUNCTIONAL_LEVEL " --frames " TESTS_FUNCTIONAL_FRAMES
 		" --dump " TESTS_FUNCTIONAL_DUMP, executable), EngineExitCode_Ok);
 	char error[SERIALIZER_ERROR_MAX];
 	b32 b_loaded = LevelFileLoad(TestsLevelArena(), (char*)TESTS_FUNCTIONAL_DUMP, TestsLevelStrings(), dump, error);
-	DeleteFileA(TESTS_FUNCTIONAL_LEVEL);
-	DeleteFileA(TESTS_FUNCTIONAL_DUMP);
+	PlatformDeleteFile((char*)TESTS_FUNCTIONAL_LEVEL);
+	PlatformDeleteFile((char*)TESTS_FUNCTIONAL_DUMP);
 	REQUIRE(b_loaded);
 	REQUIRE_EQ(dump->actor_count, 1u);
 	return dump->actors[0].transform.position;
@@ -276,38 +264,38 @@ TestsRunMoveGame(const char *executable)
 
 TEST_CASE("the game moves the level's actors in engine.exe, and never in the editor before Play")
 {
-	vec3_t played = TestsRunMoveGame("engine.exe");
+	vec3_t played = TestsRunMoveGame(TESTS_ENGINE_EXE);
 	CHECK_VEC3(played, TEST_GAME_MOVE_X, TEST_GAME_MOVE_Y, TEST_GAME_MOVE_Z);
-	vec3_t edited = TestsRunMoveGame("editor.exe");
+	vec3_t edited = TestsRunMoveGame(TESTS_EDITOR_EXE);
 	CHECK_VEC3(edited, 1.0f, 0.0f, 1.0f);
 }
 
 TEST_CASE("without a game that loads the engine says so and quits")
 {
-	CHECK_EQ(TestsRunEngine("--game engine_tests_no_such_game.dll --frames 10"), EngineExitCode_GameLoadFailed);
-	CHECK_EQ(TestsRunEngine("--game test_game_old.dll --frames 10"), EngineExitCode_GameLoadFailed);
+	CHECK_EQ(TestsRunEngine("--game " TESTS_LIBRARY("engine_tests_no_such_game") " --frames 10"), EngineExitCode_GameLoadFailed);
+	CHECK_EQ(TestsRunEngine("--game " TESTS_LIBRARY("test_game_old") " --frames 10"), EngineExitCode_GameLoadFailed);
 }
 
 TEST_CASE("hot reload in engine.exe: the level goes back to its file and the new game starts (slow)")
 {
 	level_desc_t *dump = TestsLevel(1);
 	TestsWriteTextFile(TESTS_FUNCTIONAL_LEVEL, TestsCrateActorText({ 1.0f, 0.0f, 1.0f }, { 0.0f, 0.0f, 0.0f }).to_cstr());
-	DeleteFileA(TESTS_FUNCTIONAL_DUMP);
-	REQUIRE(PlatformCopyFile((char*)"test_game_move.dll", (char*)"engine_tests_game.dll"));
-	PROCESS_INFORMATION engine = TestsStartEngine("--game engine_tests_game.dll --level " TESTS_FUNCTIONAL_LEVEL
+	PlatformDeleteFile((char*)TESTS_FUNCTIONAL_DUMP);
+	REQUIRE(PlatformCopyFile((char*)TESTS_LIBRARY("test_game_move"), (char*)TESTS_LIBRARY("engine_tests_game")));
+	platform_process_t *engine = TestsStartEngine("--game " TESTS_LIBRARY("engine_tests_game") " --level " TESTS_FUNCTIONAL_LEVEL
 		" --frames 480 --dump " TESTS_FUNCTIONAL_DUMP);
-	Sleep(1500); // started, and the crate moved. 480 frames are 4 seconds
-	REQUIRE(PlatformCopyFile((char*)"test_game_a.dll", (char*)"engine_tests_game.dll")); // does not move it
+	PlatformSleep(1500.0); // started, and the crate moved. 480 frames are 4 seconds
+	REQUIRE(PlatformCopyFile((char*)TESTS_LIBRARY("test_game_a"), (char*)TESTS_LIBRARY("engine_tests_game"))); // does not move it
 	CHECK_EQ(TestsWaitEngine(engine), EngineExitCode_Ok);
 
 	char error[SERIALIZER_ERROR_MAX];
 	b32 b_loaded = LevelFileLoad(TestsLevelArena(), (char*)TESTS_FUNCTIONAL_DUMP, TestsLevelStrings(), dump, error);
-	DeleteFileA(TESTS_FUNCTIONAL_LEVEL);
-	DeleteFileA(TESTS_FUNCTIONAL_DUMP);
-	DeleteFileA("engine_tests_game.dll");
+	PlatformDeleteFile((char*)TESTS_FUNCTIONAL_LEVEL);
+	PlatformDeleteFile((char*)TESTS_FUNCTIONAL_DUMP);
+	PlatformDeleteFile((char*)TESTS_LIBRARY("engine_tests_game"));
 	buffer_t log = {};
 	REQUIRE(PlatformReadFile(TestsLevelArena(), (char*)TESTS_FUNCTIONAL_LOG, &log));
-	CHECK(TestsContains((char*)log.data, "engine_tests_game.dll reloaded"));
+	CHECK(TestsContains((char*)log.data, TESTS_LIBRARY("engine_tests_game") " reloaded"));
 	REQUIRE(b_loaded);
 	REQUIRE_EQ(dump->actor_count, 1u);
 	CHECK_VEC3(dump->actors[0].transform.position, 1.0f, 0.0f, 1.0f);
@@ -456,16 +444,16 @@ TestsReadPNGSize(const char *path, u32 *width, u32 *height)
 	*height = ((u32)at[4] << 24) | ((u32)at[5] << 16) | ((u32)at[6] << 8) | (u32)at[7];
 }
 
-TEST_CASE("--device warp with --width/--height renders exactly that size, and the same image every time")
+TEST_CASE("--width/--height render exactly that size, and the render tests' device the same image every time")
 {
-	const char *paths[] = { "engine_tests_warp_a.tmp", "engine_tests_warp_b.tmp" };
+	const char *paths[] = { "engine_tests_render_a.tmp", "engine_tests_render_b.tmp" };
 	for(u32 idx = 0;
 		idx < ArrayCount(paths);
 		++idx)
 	{
-		DeleteFileA(paths[idx]);
-		CHECK(TestsRunEngine(TestsFormat("--device warp --width 1280 --height 720 --frames 5 --screenshot %s", paths[idx]).to_cstr()) ==
-			EngineExitCode_Ok);
+		PlatformDeleteFile((char*)paths[idx]);
+		CHECK(TestsRunEngine(TestsFormat(TESTS_RENDER_DEVICE " --width 1280 --height 720 --frames 5 --screenshot %s",
+		                                 paths[idx]).to_cstr()) == EngineExitCode_Ok);
 	}
 
 	u32 width = 0;
@@ -474,7 +462,7 @@ TEST_CASE("--device warp with --width/--height renders exactly that size, and th
 	CHECK(width == 1280);
 	CHECK(height == 720);
 
-	// WARP is deterministic: the same level gives the same bytes.
+	// WARP (Windows) and Metal on one Mac are deterministic: the same level gives the same bytes. The goldens count on it.
 	buffer_t a = {};
 	buffer_t b = {};
 	arena_t *arena = TestsLevelArena();
@@ -483,8 +471,8 @@ TEST_CASE("--device warp with --width/--height renders exactly that size, and th
 	CHECK(a.size == b.size);
 	CHECK(bytes_compare(a.data, b.data, (u32)a.size));
 
-	DeleteFileA(paths[0]);
-	DeleteFileA(paths[1]);
+	PlatformDeleteFile((char*)paths[0]);
+	PlatformDeleteFile((char*)paths[1]);
 }
 
 TEST_CASE("a bad command line does not start the game")
@@ -528,7 +516,7 @@ struct tests_save_cycle_fixture_t : tests_editor_fixture_t
 
 	~tests_save_cycle_fixture_t()
 	{
-		DeleteFileA(TESTS_SAVE_CYCLE_LEVEL);
+		PlatformDeleteFile((char*)TESTS_SAVE_CYCLE_LEVEL);
 	}
 
 	// What EditorRunFrame does with the editor's request.
@@ -612,7 +600,7 @@ TEST_CASE_FIXTURE(tests_save_cycle_fixture_t, "save cycle: move with the gizmo, 
 	buffer_t file = {};
 	REQUIRE(PlatformReadFile(TestsLevelArena(), (char*)TESTS_SAVE_CYCLE_LEVEL, &file));
 	string_t saved = TestsText(file);
-	const char *executables[] = { "editor.exe", "engine.exe" };
+	const char *executables[] = { TESTS_EDITOR_EXE, TESTS_ENGINE_EXE };
 	for(u32 idx = 0;
 		idx < 2;
 		++idx)
@@ -721,8 +709,8 @@ TEST_CASE_FIXTURE(tests_save_cycle_fixture_t, "actor types: make one, place it, 
 	char error[SERIALIZER_ERROR_MAX];
 	b32 b_type_read = ActorAssetLoad(TestsLevelArena(), type->to_cstr(), strings, &desc, error);
 	string_t type_path = TestsText(type->to_cstr());
-	DeleteFileA(type_path.to_cstr());
-	RemoveDirectoryA(TESTS_PREFAB_FOLDER);
+	PlatformDeleteFile((char*)type_path.to_cstr());
+	TestsRemoveDirectory((char*)TESTS_PREFAB_FOLDER);
 	g_engine_reserver = previous_reserver;
 	REQUIRE(b_type_read);
 	CHECK_EQ(((sprite_component_t*)desc.components[0].data)->height, 4.0f);
@@ -731,7 +719,7 @@ TEST_CASE_FIXTURE(tests_save_cycle_fixture_t, "actor types: make one, place it, 
 	buffer_t file = {};
 	REQUIRE(PlatformReadFile(TestsLevelArena(), (char*)TESTS_SAVE_CYCLE_LEVEL, &file));
 	string_t saved = TestsText(file);
-	const char *executables[] = { "editor.exe", "engine.exe" };
+	const char *executables[] = { TESTS_EDITOR_EXE, TESTS_ENGINE_EXE };
 	for(const char *executable : executables)
 	{
 		CAPTURE(TestsText((char*)executable));

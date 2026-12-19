@@ -246,8 +246,9 @@ GameLoaderDeleteOldCopies()
 	{
 		char *name = list.entries[idx].name;
 		u32 length = cstr_size(name);
-		if(list.entries[idx].b_directory || (length < 9) || !bytes_compare(name, (char*)"game_", 5) ||
-		   !bytes_compare(name + length - 4, (char*)".dll", 4))
+		u32 extension_length = sizeof(PLATFORM_LIBRARY_EXTENSION) - 1;
+		if(list.entries[idx].b_directory || (length < 5 + extension_length) || !bytes_compare(name, (char*)"game_", 5) ||
+		   !bytes_compare(name + length - extension_length, (char*)PLATFORM_LIBRARY_EXTENSION, extension_length))
 		{
 			continue;
 		}
@@ -314,7 +315,8 @@ GameLoaderUnload(game_loader_t *loader)
 internal_f void
 GameLoaderCopyPath(char *out_path, u32 copy_index)
 {
-	text_format(out_path, GAME_PATH_MAX, (char*)"%s/game_%u_%u.dll", GAME_LOADED_FOLDER, PlatformProcessId(), copy_index);
+	text_format(out_path, GAME_PATH_MAX, (char*)"%s/game_%u_%u" PLATFORM_LIBRARY_EXTENSION, GAME_LOADED_FOLDER, PlatformProcessId(),
+	            copy_index);
 }
 
 global_f b32

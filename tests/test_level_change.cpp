@@ -74,9 +74,9 @@ struct tests_level_change_fixture_t
 		g_engine_camera = previous_camera;
 		g_engine_reserver = previous_reserver;
 		*EngineRequestMemory(enum_memory_sandbox_actors) = actors_sandbox_before;
-		DeleteFileA(TESTS_LEVEL_A);
-		DeleteFileA(TESTS_LEVEL_B);
-		DeleteFileA(TESTS_LEVEL_SAVED_AS);
+		PlatformDeleteFile((char*)TESTS_LEVEL_A);
+		PlatformDeleteFile((char*)TESTS_LEVEL_B);
+		PlatformDeleteFile((char*)TESTS_LEVEL_SAVED_AS);
 	}
 
 	void Add(const char *path, const char *source)
@@ -277,7 +277,7 @@ TEST_CASE_FIXTURE(tests_level_change_fixture_t, "a new level has no file until S
 	CHECK(PlatformFileExists(path));
 	CHECK(EngineSaveLevel(engine, &reason)); // from now on, Ctrl+S is enough
 	CHECK(AssetRegistryFind(&engine->assets, StringTableRequestString(&engine->shared_data.string_table, path)) != nullptr);
-	DeleteFileA(path);
+	PlatformDeleteFile((char*)path);
 }
 
 TEST_CASE_FIXTURE(tests_level_change_fixture_t, "a captured level comes back with its path and its state")

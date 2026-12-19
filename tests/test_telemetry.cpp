@@ -93,10 +93,10 @@ struct tests_telemetry_t
 
 	~tests_telemetry_t()
 	{
-		DeleteFileA(TESTS_TELEMETRY_FOLDER "/a.trace");
-		DeleteFileA(TESTS_TELEMETRY_FOLDER "/b.trace");
-		DeleteFileA(TESTS_TELEMETRY_FOLDER "/c.txt");
-		RemoveDirectoryA(TESTS_TELEMETRY_FOLDER);
+		PlatformDeleteFile((char*)TESTS_TELEMETRY_FOLDER "/a.trace");
+		PlatformDeleteFile((char*)TESTS_TELEMETRY_FOLDER "/b.trace");
+		PlatformDeleteFile((char*)TESTS_TELEMETRY_FOLDER "/c.txt");
+		TestsRemoveDirectory((char*)TESTS_TELEMETRY_FOLDER);
 	}
 
 	telemetry_t *tool;
