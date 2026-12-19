@@ -11,6 +11,10 @@ patterns = {
 	"*.sh",
 	"*.mm",
 	"*.4coder",
+	"*.hlsl",
+	"*.hlsli",
+	"*.metal",
+	"*.metali",
 };
 
 blacklist_patterns = {

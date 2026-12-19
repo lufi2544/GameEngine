@@ -18,7 +18,14 @@ BINARY_NAME=engine_tests
 
 MODE="${1:-debug}"
 
-CXX="xcrun clang++"
+# The Mac's own CPU, whoever launches the script: an editor running under Rosetta (4coder is x86_64) would make clang
+# build for x86_64, and its binaries would not mix with the ones built from a terminal (game.dylib would not load).
+if [ "$(sysctl -n hw.optional.arm64 2> /dev/null)" = "1" ]; then
+	ARCH="-arch arm64"
+else
+	ARCH="-arch x86_64"
+fi
+CXX="xcrun clang++ $ARCH"
 
 # Keep in sync with build.sh.
 CFLAGS="-std=c++17 -g -Wall -Wextra -ferror-limit=0"

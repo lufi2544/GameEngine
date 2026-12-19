@@ -31,7 +31,14 @@ for argument in "$@"; do
 done
 
 # Apple's compiler: the one that knows the SDK and its frameworks (a clang from Homebrew may come first in the PATH).
-CXX="xcrun clang++"
+# The Mac's own CPU, whoever launches the script: an editor running under Rosetta (4coder is x86_64) would make clang
+# build for x86_64, and its binaries would not mix with the ones built from a terminal (game.dylib would not load).
+if [ "$(sysctl -n hw.optional.arm64 2> /dev/null)" = "1" ]; then
+	ARCH="-arch arm64"
+else
+	ARCH="-arch x86_64"
+fi
+CXX="xcrun clang++ $ARCH"
 
 # Common flags: C++17, debug info always (also in release, to debug crashes), the warnings of MSVC's /W4.
 CFLAGS="-std=c++17 -g -Wall -Wextra -ferror-limit=0"

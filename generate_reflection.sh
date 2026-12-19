@@ -17,8 +17,17 @@ OUT_FILE="$OUT_DIR/reflection_generated.h"
 
 mkdir -p "$BIN_DIR" "$OUT_DIR"
 
+# The Mac's own CPU, whoever launches the script: an editor running under Rosetta (4coder is x86_64) would make clang
+# build for x86_64, and its binaries would not mix with the ones built from a terminal (game.dylib would not load).
+if [ "$(sysctl -n hw.optional.arm64 2> /dev/null)" = "1" ]; then
+	ARCH="-arch arm64"
+else
+	ARCH="-arch x86_64"
+fi
+
+
 # The tool is offline code (not the game) and still uses the C library, which mayorana.h no longer brings: -include brings it.
-if ! xcrun clang++ -std=c++17 -g -w -include stdio.h -include stdlib.h -include string.h -include assert.h \
+if ! xcrun clang++ $ARCH -std=c++17 -g -w -include stdio.h -include stdlib.h -include string.h -include assert.h \
 	-I"$MAYORANA_DIR" -I"$TOOL_DIR" "$TOOL_DIR/mayorana-reflection.cpp" -DMAYORANA -o "$TOOL_EXE" \
 	> "$BIN_DIR/mayorana-reflection-build.log" 2>&1
 then
