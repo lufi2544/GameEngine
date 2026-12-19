@@ -7,7 +7,7 @@ static const component_type_desc_t k_component_types[] =
 	{ ComponentType_Sprite, "Sprite", MetaType_sprite_component_t, sizeof(sprite_component_t), SpriteComponentInit, sprite_component_t_OnAttached, sprite_component_t_OnTransform, sprite_component_t_OnChanged, sprite_component_t_OnDestroy },
 	{ ComponentType_Light,  "Light",  MetaType_light_component_t,  sizeof(light_component_t),  LightComponentInit,  light_component_t_OnAttached,  light_component_t_OnTransform,  light_component_t_OnChanged,  light_component_t_OnDestroy  },
 	{ ComponentType_Addon,  "Addon",  MetaType_addon_component_t,  sizeof(addon_component_t),  AddonComponentInit,  addon_component_t_OnAttached,  addon_component_t_OnTransform,  addon_component_t_OnChanged,  addon_component_t_OnDestroy  },
-	{ ComponentType_Animation, "Animation", MetaType_animation_component_t, sizeof(animation_component_t), AnimationComponentInit, animation_component_t_OnAttached, 0, animation_component_t_OnChanged, 0 }, // its Sprite is what is drawn
+	{ ComponentType_Animation, "Animation", MetaType_animation_component_t, sizeof(animation_component_t), AnimationComponentInit, animation_component_t_OnAttached, 0, animation_component_t_OnChanged, animation_component_t_OnDestroy }, // its Sprite is what is drawn
 };
 static_assert(sizeof(animation_component_t) <= MAX_COMPONENT_SIZE, "animation_component_t does not fit in a component slot");
 static_assert(sizeof(addon_component_t) <= MAX_COMPONENT_SIZE, "addon_component_t does not fit in a component slot");

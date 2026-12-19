@@ -284,10 +284,9 @@ EngineUpdateLevelChange(engine_t *engine)
 	if(change->b_unload)
 	{
 		change->b_unload = false;
-		u32 unloaded = AssetManagerUnloadUnused(SUBSYSTEM(&engine->shared_data, AssetManager), &engine->shared_data);
-		LOG(LogLevel, Log, "Meshes and textures unloaded: %u", unloaded);
-		AddonShapesUnloadUnused(SUBSYSTEM(&engine->shared_data, AddonShapes), actors);
-		AnimationsManagerUnloadUnused(SUBSYSTEM(&engine->shared_data, AnimationsManager), actors);
+		// The new level is loaded: the asset manager lets go of what nobody holds now (what both levels use stays).
+		u32 unloaded = AssetManagerUnloadUnused(&engine->shared_data);
+		LOG(LogLevel, Log, "Assets unloaded: %u", unloaded);
 	}
 	if(!change->b_active)
 	{

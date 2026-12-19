@@ -96,6 +96,7 @@ struct animation_t
 	u32 initial;    // the id of the state it starts in
 	animation_state_t states[ANIMATION_MAX_STATES];
 	u32 state_count;
+	u32 ref_count;  // components that took it (AnimationsManagerGet) and hold it: while > 0 it holds its states' textures
 };
 
 /** A piece of a picture, in pixels. width 0 = all of it. */
@@ -122,6 +123,7 @@ struct animations_manager_t
 	animation_t *animations; // ANIMATIONS_MAX + 1, indexed by handle. Entry 0 is never used
 	arena_t *scratch;        // only while a file is read
 	string_table_t *strings;
+	engine_shared_data_t *shared_data; // from its init: the asset manager its animations take their drawings from
 };
 
 struct engine_shared_data_t;
@@ -131,8 +133,9 @@ struct engine_shared_data_t;
 global_f b32
 AnimationsManagerInit(animations_manager_t *animations, arena_t *memory, engine_shared_data_t *shared_data);
 
-/** The handle of the animation in this asset file, read the first time. 0, with a log, if it cannot be read, its drawings
- * are not in their sheets, or there is no room for more. */
+/** Takes the animation in this asset file, read the first time: its handle. While somebody holds it, it holds the textures of
+ * its states. Let go with AssetManagerRelease (AssetType_Animation). 0, with a log, if it cannot be read, its drawings are not in
+ * their sheets, or there is no room for more: nothing taken. */
 global_f u32
 AnimationsManagerGet(animations_manager_t *animations, asset_registry_t *registry, string_t *file);
 
@@ -248,12 +251,15 @@ AnimationsManagerChanged(animations_manager_t *animations);
 global_f u32
 AnimationsManagerReload(animations_manager_t *animations, asset_registry_t *registry, actor_manager_t *actors, u32 *failed);
 
-/** Lets go of the animations that no live actor uses. */
-global_f void
-AnimationsManagerUnloadUnused(animations_manager_t *animations, actor_manager_t *actors);
+// Its row of k_asset_types (assets.cpp): let go of a handle that AnimationsManagerGet gave; unload what nobody holds.
+global_f void AnimationAssetRelease(engine_shared_data_t *shared_data, u32 handle);
+global_f u32 AnimationAssetUnloadUnused(engine_shared_data_t *shared_data);
 
 callback_f void
 animation_component_t_OnAttached(engine_shared_data_t *shared_data, actor_t *actor, void *component);
 
 callback_f void
 animation_component_t_OnChanged(engine_shared_data_t *shared_data, actor_t *actor, void *component);
+
+callback_f void
+animation_component_t_OnDestroy(engine_shared_data_t *shared_data, actor_t *actor, void *component);

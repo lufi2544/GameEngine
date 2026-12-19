@@ -23,6 +23,8 @@ struct tests_animation_fixture_t
 		sandbox_before = *EngineRequestMemory(enum_memory_sandbox_animations_manager);
 		REQUIRE(AnimationsManagerInit(&animations, EngineRequestMemory(enum_memory_sandbox_animations_manager), &g_engine->shared_data));
 		assets.Add(AssetType_Texture, "tests_kira.asset", "../data/textures/kira.png");
+		// Its sheet as if it was loaded already: taking an animation takes its drawings, and there is no GPU to load them.
+		assets.AddLoadedTexture("../data/textures/kira.png");
 	}
 
 	~tests_animation_fixture_t()
@@ -259,7 +261,7 @@ struct tests_animated_fixture_t : tests_animation_fixture_t
 		file = Write("initial 1 " TESTS_ANIMATION_IDLE " " TESTS_ANIMATION_SHOOT " state { id 4 name \"nothing yet\" }");
 		assets.Add(AssetType_Animation, TESTS_ANIMATION_FILE, "");
 		assets.Add(AssetType_Texture, "tests_jax.asset", "tests_jax.png");
-		sheet = assets.AddLoadedTexture("../data/textures/kira.png");
+		sheet = AssetManagerTextureFind(assets.manager, StringTableRequestString(TestsLevelStrings(), (char*)"../data/textures/kira.png"));
 		own = assets.AddLoadedTexture("tests_jax.png");
 	}
 
@@ -436,8 +438,7 @@ TEST_CASE_FIXTURE(tests_animated_actors_fixture_t, "the renderer is told only wh
 TEST_CASE_FIXTURE(tests_animated_actors_fixture_t, "destroying the actor takes its sprite away for good, and then nobody uses its animation nor its sheet")
 {
 	Begin();
-	AssetManagerUnloadUnused(SUBSYSTEM(&g_engine->shared_data, AssetManager), &g_engine->shared_data);
-	AnimationsManagerUnloadUnused(&animations, &actors);
+	CHECK_EQ(AssetManagerUnloadUnused(&g_engine->shared_data), 0u); // all held
 	CHECK_EQ(End(), 0u);
 	u32 handle = ACTOR_FIND_COMPONENT(actor, Animation)->handle;
 	CHECK(AnimationsManagerAnimationOf(&animations, handle) != nullptr);
@@ -449,9 +450,9 @@ TEST_CASE_FIXTURE(tests_animated_actors_fixture_t, "destroying the actor takes i
 	CHECK_FALSE(proxies[0].b_in_use);
 	CHECK_FALSE(proxies[1].b_in_use);
 
-	u32 unloaded = AssetManagerUnloadUnused(SUBSYSTEM(&g_engine->shared_data, AssetManager), &g_engine->shared_data); // (its commands have nobody to run them)
-	AnimationsManagerUnloadUnused(&animations, &actors);
-	CHECK_EQ(unloaded, 2u);
+	u32 unloaded = AssetManagerUnloadUnused(&g_engine->shared_data); // (its commands have nobody to run them)
+	CHECK_EQ(unloaded, 3u); // its own texture, the sheet of its animation, and the animation
+	CHECK(SUBSYSTEM(&g_engine->shared_data, AssetManager)->textures[sheet].file == nullptr);
 	CHECK(AnimationsManagerAnimationOf(&animations, handle) == nullptr);
 }
 

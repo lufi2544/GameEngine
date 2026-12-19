@@ -78,9 +78,6 @@ AddonSurfaceContains(addon_surface_t *surface, addon_point_t point, f32 margin);
 global_f f32
 AddonAt(addon_shapes_t *shapes, actor_manager_t *actors, vec3_t position, u32 effect);
 
-/** Lets go of the shapes that no live actor uses. */
-global_f void
-AddonShapesUnloadUnused(addon_shapes_t *shapes, actor_manager_t *actors);
 
 global_f addon_component_t
 AddonComponent();

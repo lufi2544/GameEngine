@@ -1,4 +1,5 @@
-/** What the component is drawn with, from its assets. False (logged) if something is missing: then it is not drawn. */
+/** Takes what the component is drawn with, from its assets. False (logged) if something is missing: then nothing is taken and
+ * it is not drawn. */
 internal_f b32
 MeshComponentFind(engine_shared_data_t *shared_data, mesh_component_t *mesh_component, u32 *out_mesh, u32 *out_texture)
 {
@@ -23,7 +24,7 @@ MeshComponentFind(engine_shared_data_t *shared_data, mesh_component_t *mesh_comp
 
 /** Drawn with what its assets say now: its proxy is made, or changed if it has one. Gone if they are not right. */
 internal_f void
-MeshComponentSend(engine_shared_data_t *shared_data, actor_t *actor, mesh_component_t *mesh_component)
+MeshComponentSendToRenderer(engine_shared_data_t *shared_data, actor_t *actor, mesh_component_t *mesh_component)
 {
 	if(!(mesh_component->emissive > 0.0f)) // light cannot be negative
 	{
@@ -38,9 +39,17 @@ MeshComponentSend(engine_shared_data_t *shared_data, actor_t *actor, mesh_compon
 		mesh_component->wetness = 1.0f;
 	}
 
+	// What it held goes after taking the new ones: the same files do not drop to 0 in between.
+	u32 held_mesh = mesh_component->mesh_handle;
+	u32 held_texture = mesh_component->texture_handle;
 	u32 mesh = 0;
 	u32 texture = 0;
-	if(!MeshComponentFind(shared_data, mesh_component, &mesh, &texture))
+	b32 b_found = MeshComponentFind(shared_data, mesh_component, &mesh, &texture);
+	mesh_component->mesh_handle = mesh;
+	mesh_component->texture_handle = texture;
+	AssetManagerRelease(shared_data, AssetType_Mesh, held_mesh);
+	AssetManagerRelease(shared_data, AssetType_Texture, held_texture);
+	if(!b_found)
 	{
 		RendererDestroyMesh(mesh_component); // does nothing if it was not drawn
 		mesh_component->min = {};
@@ -61,7 +70,7 @@ MeshComponentSend(engine_shared_data_t *shared_data, actor_t *actor, mesh_compon
 callback_f void
 mesh_component_t_OnAttached(engine_shared_data_t *shared_data, actor_t *actor, void *component)
 {
-	MeshComponentSend(shared_data, actor, (mesh_component_t*)component);
+	MeshComponentSendToRenderer(shared_data, actor, (mesh_component_t*)component);
 }
 
 callback_f void
@@ -73,11 +82,16 @@ mesh_component_t_OnTransform(engine_shared_data_t *shared_data, actor_t *actor, 
 callback_f void
 mesh_component_t_OnDestroy(engine_shared_data_t *shared_data, actor_t *actor, void *component)
 {
-	RendererDestroyMesh((mesh_component_t*)component);
+	mesh_component_t *mesh = (mesh_component_t*)component;
+	RendererDestroyMesh(mesh);
+	AssetManagerRelease(shared_data, AssetType_Mesh, mesh->mesh_handle);
+	AssetManagerRelease(shared_data, AssetType_Texture, mesh->texture_handle);
+	mesh->mesh_handle = 0;
+	mesh->texture_handle = 0;
 }
 
 callback_f void
 mesh_component_t_OnChanged(engine_shared_data_t *shared_data, actor_t *actor, void *component)
 {
-	MeshComponentSend(shared_data, actor, (mesh_component_t*)component);
+	MeshComponentSendToRenderer(shared_data, actor, (mesh_component_t*)component);
 }

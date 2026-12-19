@@ -357,6 +357,60 @@ TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "handle: destroying and duplica
 	CHECK_EQ(ActorManagerLiveCount(&manager), live);
 }
 
+TEST_CASE_FIXTURE(tests_actor_fixture_t, "assets: taking counts who holds them, and only what nobody holds is unloaded")
+{
+	tests_assets_scope_t assets;
+	string_t *file = StringTableRequestString(TestsLevelStrings(), (char*)"tests_counted.png");
+	u32 handle = assets.AddLoadedTexture("tests_counted.png"); // loaded, nobody holds it yet
+	engine_shared_data_t *shared_data = &g_engine->shared_data;
+
+	CHECK_EQ(AssetManagerTexture(assets.manager, file), handle);
+	CHECK_EQ(AssetManagerTexture(assets.manager, file), handle);
+	CHECK_EQ(assets.manager->textures[handle].ref_count, 2u);
+	CHECK_EQ(AssetManagerTextureFind(assets.manager, file), handle);
+	CHECK_EQ(assets.manager->textures[handle].ref_count, 2u); // finding is not taking
+
+	AssetManagerRelease(shared_data, AssetType_Texture, handle);
+	REQUIRE(RenderMailBoxAsignReserver(&reserver));
+	CHECK_EQ(AssetManagerUnloadUnused(shared_data), 0u); // somebody still holds it
+	CHECK(assets.manager->textures[handle].file == file);
+
+	AssetManagerRelease(shared_data, AssetType_Texture, handle);
+	AssetManagerRelease(shared_data, AssetType_Texture, handle); // once too many: logged, nothing
+	CHECK_EQ(assets.manager->textures[handle].ref_count, 0u);
+	AssetManagerRelease(shared_data, AssetType_Texture, 0);       // nothing taken: nothing
+	CHECK_EQ(AssetManagerUnloadUnused(shared_data), 1u);
+	CHECK(assets.manager->textures[handle].file == nullptr);
+	RenderMailBoxReturnReserver(&reserver); // its commands stay in the test's mailbox: there is no renderer to run them
+}
+
+TEST_CASE_FIXTURE(tests_actor_fixture_t, "assets: a sprite holds its texture from attached to removed, and lets go of the old one when it changes")
+{
+	tests_assets_scope_t assets;
+	string_t *first = assets.Add(AssetType_Texture, "tests_first.asset", "tests_first.png");
+	string_t *second = assets.Add(AssetType_Texture, "tests_second.asset", "tests_second.png");
+	u32 first_texture = assets.AddLoadedTexture("tests_first.png");
+	u32 second_texture = assets.AddLoadedTexture("tests_second.png");
+	component_type_desc_t *type = ComponentFindType(ComponentType_Sprite);
+
+	REQUIRE(RenderMailBoxAsignReserver(&reserver));
+	sprite_component_t sprite = SpriteComponent();
+	sprite.texture_name = first;
+	REQUIRE(ActorManagerActorAttachComponent(&manager, actor.handle, &sprite, sizeof(sprite), ComponentType_Sprite, type->on_attached));
+	sprite_component_t *attached = ACTOR_FIND_COMPONENT(&actor, Sprite);
+	CHECK_EQ(attached->texture_handle, first_texture);
+	CHECK_EQ(assets.manager->textures[first_texture].ref_count, 1u);
+
+	attached->texture_name = second;
+	type->on_changed(&g_engine->shared_data, &actor, attached);
+	CHECK_EQ(assets.manager->textures[first_texture].ref_count, 0u);
+	CHECK_EQ(assets.manager->textures[second_texture].ref_count, 1u);
+
+	REQUIRE(ActorManagerActorRemoveComponent(&manager, actor.handle, 0));
+	CHECK_EQ(assets.manager->textures[second_texture].ref_count, 0u);
+	RenderMailBoxReturnReserver(&reserver); // its commands stay in the test's mailbox: there is no renderer to run them
+}
+
 TEST_CASE_FIXTURE(tests_actor_fixture_t, "moving the actor moves its mesh proxy and its sprite")
 {
 	mesh_component_t mesh = MeshComponent();

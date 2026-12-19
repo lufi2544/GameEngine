@@ -13,6 +13,7 @@ MY_STRUCT()
 struct sprite_component_t
 {
 	sprite_proxy_t *proxy; // the renderer's copy, set by the render thread; 0 until then (or if it ran out of them)
+	u32 texture_handle;    // its own texture, taken (from texture_name); let go of when it changes or the sprite goes
 
 	MY_PROPERTY()
 	string_t *texture_name; // with an Animation in the actor, only seen while it has nothing to show
@@ -24,7 +25,7 @@ struct sprite_component_t
 global_f sprite_component_t
 SpriteComponent()
 {
-	sprite_component_t result;
+	sprite_component_t result = {}; // every member, also the runtime ones (texture_handle)
 	result.proxy = 0;
 	result.texture_name = 0;
 	result.height = SPRITE_DEFAULT_HEIGHT;

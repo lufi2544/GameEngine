@@ -65,7 +65,7 @@ EditorBrushPoint(editor_t *editor, ray_t mouse_ray, addon_surface_t *surface, ad
 internal_f void
 EditorSetShapeStrokes(editor_t *editor, string_t *file, u32 count)
 {
-	addon_shape_t *shape = AddonShapesShapeOf(SUBSYSTEM(editor->shared_data, AddonShapes), AddonShapesGet(SUBSYSTEM(editor->shared_data, AddonShapes), file));
+	addon_shape_t *shape = AddonShapesShapeOf(SUBSYSTEM(editor->shared_data, AddonShapes), AddonShapesFind(SUBSYSTEM(editor->shared_data, AddonShapes), file));
 	if(shape)
 	{
 		AddonShapeSetStrokeCount(shape, count);
@@ -164,7 +164,7 @@ internal_f void
 EditorBrushStrokeUpdate(editor_t *editor, editor_frame_t *frame, ray_t mouse_ray)
 {
 	editor_brush_t *brush = &editor->brush;
-	addon_shape_t *shape = AddonShapesShapeOf(SUBSYSTEM(editor->shared_data, AddonShapes), AddonShapesGet(SUBSYSTEM(editor->shared_data, AddonShapes), brush->stroke_shape));
+	addon_shape_t *shape = AddonShapesShapeOf(SUBSYSTEM(editor->shared_data, AddonShapes), AddonShapesFind(SUBSYSTEM(editor->shared_data, AddonShapes), brush->stroke_shape));
 	b32 b_on = shape && IsMouseButtonPressed(MouseButton_Left) && (frame->window_width > 0) && (frame->window_height > 0);
 	if(b_on)
 	{

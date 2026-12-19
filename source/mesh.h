@@ -38,6 +38,8 @@ MY_STRUCT()
 struct mesh_component_t
 {
 	scene_proxy_t *scene_proxy;
+	u32 mesh_handle;    // the mesh and the texture it draws with, taken from the asset manager; let go of when they change
+	u32 texture_handle; // or the component goes
 	
 	u32 vertex_num;
 	u32 face_num;
@@ -67,7 +69,7 @@ struct mesh_component_t
 global_f mesh_component_t
 MeshComponent()
 {
-	mesh_component_t result;
+	mesh_component_t result = {}; // every member, also the runtime ones (mesh_handle, texture_handle)
 	
 	result. scene_proxy = 0;
 	

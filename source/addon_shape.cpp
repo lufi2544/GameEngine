@@ -443,6 +443,21 @@ AddonShapesShapeOf(addon_shapes_t *shapes, u32 handle)
 }
 
 global_f u32
+AddonShapesFind(addon_shapes_t *shapes, string_t *file)
+{
+	for(u32 handle = 1;
+		shapes && shapes->shapes && file && (handle <= ADDON_SHAPES_MAX);
+		++handle)
+	{
+		if(shapes->shapes[handle].file == file)
+		{
+			return handle;
+		}
+	}
+	return 0;
+}
+
+global_f u32
 AddonShapesGet(addon_shapes_t *shapes, string_t *file)
 {
 	if(!shapes || !shapes->shapes || !file)
@@ -456,6 +471,7 @@ AddonShapesGet(addon_shapes_t *shapes, string_t *file)
 	{
 		if(shapes->shapes[idx].file == file)
 		{
+			++shapes->shapes[idx].ref_count;
 			return idx;
 		}
 		if(!shapes->shapes[idx].file)
@@ -479,6 +495,7 @@ AddonShapesGet(addon_shapes_t *shapes, string_t *file)
 	shape->file = file;
 	shape->b_changed = false;
 	shape->b_edited = false;
+	shape->ref_count = 1;
 	AddonShapeDrawAll(shape);
 	return handle;
 }
@@ -545,9 +562,10 @@ AddonShapesForgetChanges(addon_shapes_t *shapes)
 	}
 }
 
-global_f void
+global_f u32
 AddonShapesUnload(addon_shapes_t *shapes, b32 *used)
 {
+	u32 unloaded = 0;
 	for(u32 handle = 1;
 		shapes->shapes && (handle <= ADDON_SHAPES_MAX);
 		++handle)
@@ -556,8 +574,45 @@ AddonShapesUnload(addon_shapes_t *shapes, b32 *used)
 		if(shape->file && !used[handle] && !shape->b_changed && !shape->b_edited)
 		{
 			shape->file = 0;
+			++unloaded;
 		}
 	}
+	return unloaded;
+}
+
+global_f void
+AddonShapeAssetRelease(engine_shared_data_t *shared_data, u32 handle)
+{
+	addon_shapes_t *shapes = SUBSYSTEM(shared_data, AddonShapes);
+	addon_shape_t *shape = AddonShapesShapeOf(shapes, handle);
+	if(!shape)
+	{
+		return;
+	}
+	if(shape->ref_count == 0)
+	{
+		LOG(LogAddon, Warning, "Let go of %s more times than it was taken", shape->file->to_cstr());
+		return;
+	}
+	--shape->ref_count;
+}
+
+global_f u32
+AddonShapeAssetUnloadUnused(engine_shared_data_t *shared_data)
+{
+	addon_shapes_t *shapes = SUBSYSTEM(shared_data, AddonShapes);
+	if(!shapes || !shapes->shapes)
+	{
+		return 0;
+	}
+	b32 used[ADDON_SHAPES_MAX + 1] = {};
+	for(u32 handle = 1;
+		handle <= ADDON_SHAPES_MAX;
+		++handle)
+	{
+		used[handle] = (shapes->shapes[handle].ref_count > 0);
+	}
+	return AddonShapesUnload(shapes, used);
 }
 
 global_f void

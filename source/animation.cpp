@@ -305,6 +305,7 @@ AnimationsManagerInit(animations_manager_t *animations, arena_t *memory, engine_
 	*animations = {};
 	animations->scratch = &g_memory.transient;
 	animations->strings = SUBSYSTEM(shared_data, StringTable);
+	animations->shared_data = shared_data;
 	u32 needed = (u32)sizeof(animation_t) * (ANIMATIONS_MAX + 1);
 	if(memory->used + needed > memory->size)
 	{
@@ -345,6 +346,42 @@ AnimationsManagerRead(animations_manager_t *animations, asset_registry_t *regist
 	return true;
 }
 
+/** Its states' drawings, taken (b_take) or let go: they are held while somebody holds the animation. */
+internal_f void
+AnimationTakeSheets(animations_manager_t *animations, animation_t *animation, b32 b_take)
+{
+	asset_manager_t *manager = SUBSYSTEM(animations->shared_data, AssetManager);
+	for(u32 idx = 0;
+		manager && (idx < animation->state_count);
+		++idx)
+	{
+		string_t *source = animation->states[idx].source;
+		if(!source)
+		{
+			continue;
+		}
+		if(b_take)
+		{
+			AssetManagerTexture(manager, source);
+		}
+		else
+		{
+			AssetManagerRelease(animations->shared_data, AssetType_Texture, AssetManagerTextureFind(manager, source));
+		}
+	}
+}
+
+/** One more who holds it: the first one takes its drawings. */
+internal_f void
+AnimationTake(animations_manager_t *animations, animation_t *animation)
+{
+	if(animation->ref_count == 0)
+	{
+		AnimationTakeSheets(animations, animation, true);
+	}
+	++animation->ref_count;
+}
+
 global_f u32
 AnimationsManagerGet(animations_manager_t *animations, asset_registry_t *registry, string_t *file)
 {
@@ -359,6 +396,7 @@ AnimationsManagerGet(animations_manager_t *animations, asset_registry_t *registr
 	{
 		if(animations->animations[idx].file == file)
 		{
+			AnimationTake(animations, &animations->animations[idx]);
 			return idx;
 		}
 		if(!animations->animations[idx].file)
@@ -376,6 +414,8 @@ AnimationsManagerGet(animations_manager_t *animations, asset_registry_t *registr
 		animations->animations[handle].file = 0;
 		return 0;
 	}
+	animations->animations[handle].ref_count = 0;
+	AnimationTake(animations, &animations->animations[handle]);
 	return handle;
 }
 
@@ -468,10 +508,11 @@ AnimationsManagerActorDrawing(animations_manager_t *animations, actor_t *actor, 
 	return true;
 }
 
-/** The asset the component names, from its start. */
+/** Takes the animation the component names (and lets go of the one it held), from its start; its sprites show it. */
 internal_f void
-AnimationComponentSend(engine_shared_data_t *shared_data, actor_t *actor, animation_component_t *component)
+AnimationComponentTake(engine_shared_data_t *shared_data, actor_t *actor, animation_component_t *component)
 {
+	u32 held = component->handle; // let go of after taking the new one: the same animation does not drop to 0 between
 	component->handle = 0;
 	component->player = {};
 	if(component->animation)
@@ -486,6 +527,7 @@ AnimationComponentSend(engine_shared_data_t *shared_data, actor_t *actor, animat
 			LOG(LogAnimation, Warning, "%s is not an animation: it is not played", component->animation->to_cstr());
 		}
 	}
+	AssetManagerRelease(shared_data, AssetType_Animation, held);
 	animation_t *animation = AnimationsManagerAnimationOf(SUBSYSTEM(shared_data, AnimationsManager), component->handle);
 	if(animation)
 	{
@@ -497,13 +539,22 @@ AnimationComponentSend(engine_shared_data_t *shared_data, actor_t *actor, animat
 callback_f void
 animation_component_t_OnAttached(engine_shared_data_t *shared_data, actor_t *actor, void *component)
 {
-	AnimationComponentSend(shared_data, actor, (animation_component_t*)component);
+	AnimationComponentTake(shared_data, actor, (animation_component_t*)component);
 }
 
 callback_f void
 animation_component_t_OnChanged(engine_shared_data_t *shared_data, actor_t *actor, void *component)
 {
-	AnimationComponentSend(shared_data, actor, (animation_component_t*)component);
+	AnimationComponentTake(shared_data, actor, (animation_component_t*)component);
+}
+
+callback_f void
+animation_component_t_OnDestroy(engine_shared_data_t *shared_data, actor_t *actor, void *component)
+{
+	// Only its animation: the proxies are its Sprite's.
+	animation_component_t *animation = (animation_component_t*)component;
+	AssetManagerRelease(shared_data, AssetType_Animation, animation->handle);
+	animation->handle = 0;
 }
 
 global_f b32
@@ -667,7 +718,18 @@ AnimationsManagerReload(animations_manager_t *animations, asset_registry_t *regi
 			++*failed;
 			continue;
 		}
+		// Its drawings may be others now: the held ones change with it.
+		u32 ref_count = animation->ref_count;
+		if(ref_count > 0)
+		{
+			AnimationTakeSheets(animations, animation, false);
+		}
 		*animation = read;
+		animation->ref_count = ref_count;
+		if(ref_count > 0)
+		{
+			AnimationTakeSheets(animations, animation, true);
+		}
 		AnimationRefreshActors(animation, handle, actors);
 		LOG(LogAnimation, Log, "%s changed: read again", animation->file->to_cstr());
 		++reloaded;
@@ -676,28 +738,41 @@ AnimationsManagerReload(animations_manager_t *animations, asset_registry_t *regi
 }
 
 global_f void
-AnimationsManagerUnloadUnused(animations_manager_t *animations, actor_manager_t *actors)
+AnimationAssetRelease(engine_shared_data_t *shared_data, u32 handle)
 {
-	b32 used[ANIMATIONS_MAX + 1] = {};
-	u32 actor_count = ActorManagerLiveCount(actors);
-	for(u32 idx = 0;
-		idx < actor_count;
-		++idx)
+	animations_manager_t *animations = SUBSYSTEM(shared_data, AnimationsManager);
+	animation_t *animation = AnimationsManagerAnimationOf(animations, handle);
+	if(!animation)
 	{
-		actor_t *actor = ActorManagerLiveActor(actors, idx);
-		animation_component_t *component = ACTOR_FIND_COMPONENT(actor, Animation);
-		if(component)
-		{
-			used[component->handle] = true;
-		}
+		return;
 	}
+	if(animation->ref_count == 0)
+	{
+		LOG(LogAnimation, Warning, "Let go of %s more times than it was taken", animation->file->to_cstr());
+		return;
+	}
+	--animation->ref_count;
+	if(animation->ref_count == 0)
+	{
+		AnimationTakeSheets(animations, animation, false); // its drawings go with the level change too, if nobody else holds them
+	}
+}
+
+global_f u32
+AnimationAssetUnloadUnused(engine_shared_data_t *shared_data)
+{
+	animations_manager_t *animations = SUBSYSTEM(shared_data, AnimationsManager);
+	u32 unloaded = 0;
 	for(u32 handle = 1;
-		animations->animations && (handle <= ANIMATIONS_MAX);
+		animations && animations->animations && (handle <= ANIMATIONS_MAX);
 		++handle)
 	{
-		if(!used[handle])
+		animation_t *animation = &animations->animations[handle];
+		if(animation->file && (animation->ref_count == 0))
 		{
-			animations->animations[handle].file = 0;
+			animation->file = 0;
+			++unloaded;
 		}
 	}
+	return unloaded;
 }

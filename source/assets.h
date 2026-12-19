@@ -23,6 +23,10 @@ enum enum_asset_type
 	AssetType_Num
 };
 
+struct engine_shared_data_t;
+typedef void asset_release_t(engine_shared_data_t *shared_data, u32 handle);
+typedef u32 asset_unload_unused_t(engine_shared_data_t *shared_data);
+
 struct asset_type_desc_t
 {
 	u32 type;        // enum_asset_type
@@ -31,6 +35,11 @@ struct asset_type_desc_t
 	char *source_extension; // the files its assets are imported from (AssetRegistryImport), same format; 0 = none
 	char *file_name; // in asset files ("asset Texture"); 0 = this type has no .asset
 	u32 meta_type;   // the reflected struct of its .asset block (asset_file.h), MetaType_none if it is not one
+
+	// What is loaded of this type: who holds it lets go of it (AssetManagerRelease), and when a level has been loaded what
+	// nobody holds is unloaded (AssetManagerUnloadUnused). 0 = nothing of this type is loaded.
+	asset_release_t *release;
+	asset_unload_unused_t *unload_unused;
 };
 
 #define ASSETS_MAX  512
