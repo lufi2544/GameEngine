@@ -717,6 +717,22 @@ AnimationToolDrawGrid(ui_draw_list_t *draw, f32 x0, f32 y0, f32 cell_width, f32 
 	}
 }
 
+/** The cell of the sheet of state (the one picked) that the preview is showing, also when the arrows took it to another state:
+ * the white frame follows it ("walk 6, 7, 8, 9 -> sprint 10, 11"). False if what it shows is not on this sheet as it is cut
+ * (another sheet, other cells): the preview's text says where it is. */
+internal_f b32
+AnimationToolShownCell(animation_tool_t *tool, animation_state_t *state, u32 *out_cell)
+{
+	animation_state_t *shown = AnimationToolPreviewShown(tool);
+	if(!shown || (shown->texture != state->texture) || (shown->cell_width != state->cell_width) ||
+	   (shown->cell_height != state->cell_height))
+	{
+		return false;
+	}
+	*out_cell = shown->first_cell + AnimationToolPreviewFrame(tool, shown);
+	return true;
+}
+
 internal_f void
 AnimationToolDrawSheet(ui_draw_list_t *draw, ui_box_t *box)
 {
@@ -766,8 +782,8 @@ AnimationToolDrawSheet(ui_draw_list_t *draw, ui_box_t *box)
 		}
 	}
 	AnimationToolDrawRun(tool, draw, state, columns, cells, UI_COLOR(255, 140, 0, 255), 2.0f);
-	u32 shown = state->first_cell + AnimationToolPreviewFrame(tool, state);
-	if((AnimationToolPreviewShown(tool) == state) && (shown < cells)) // not while the arrows took it to another state
+	u32 shown = 0;
+	if(AnimationToolShownCell(tool, state, &shown) && (shown < cells))
 	{
 		AnimationToolDrawFrame(draw, AnimationToolCellRect(tool, state, columns, shown), 2.0f, ANIMATION_TOOL_WHITE);
 	}

@@ -508,6 +508,28 @@ TEST_CASE_FIXTURE(tests_animation_tool_t, "the preview follows the arrows like t
 	CHECK_EQ(tool->preview_state, 1u);
 }
 
+TEST_CASE_FIXTURE(tests_animation_tool_t, "the white frame of the sheet follows the preview into the next state, if that one is on the same sheet")
+{
+	Open();
+	tool->selected = 3; // shoot: cells 4-5, then idle: cells 0-3, same sheet and cells
+	Frame();
+	u32 cell = 99;
+	REQUIRE(AnimationToolShownCell(tool, State(3), &cell));
+	CHECK_EQ(cell, 4u);
+	Frame(0.15f);
+	REQUIRE(AnimationToolShownCell(tool, State(3), &cell));
+	CHECK_EQ(cell, 5u);
+	Frame(0.1f); // into idle
+	CHECK_EQ(tool->preview_state, 1u);
+	Frame(0.3f); // its second drawing
+	REQUIRE(AnimationToolShownCell(tool, State(3), &cell));
+	CHECK_EQ(cell, 1u);
+
+	// Cut in other cells, its drawing is not on the sheet that is seen.
+	State(1)->cell_width = 8;
+	CHECK_FALSE(AnimationToolShownCell(tool, State(3), &cell));
+}
+
 TEST_CASE_FIXTURE(tests_animation_tool_t, "without following the arrows, a state that does not repeat waits in its last drawing and starts again")
 {
 	Open();
