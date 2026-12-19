@@ -21,23 +21,14 @@
 #include "game_module.h"
 #include "subsystem.h"
 #include "level.h"
+#include "engine_view.h"
+#include "engine_hotkeys.h"
+#include "engine_screenshot.h"
+#include "engine_trace.h"
 
 ////////// Main Engine API //////////
 
 struct frame_pipeline_t;
-
-#define SCREENSHOT_PATH_MAX 260
-#define SCREENSHOT_FOLDER   "../screenshots" // relative to bin/, the working directory
-
-/** Screenshots to PNG: F12 while playing, or automatic from the command line
- *  (--screenshot <path.png> [--frames N]: renders N frames, saves the image and quits). */
-struct engine_screenshot_t
-{
-	char path[SCREENSHOT_PATH_MAX]; // read by the render thread while b_in_flight is 1
-	volatile s32 b_in_flight;       // 1 from the request until the render thread has written the file
-
-	b32 b_auto_requested;           // command line mode (--screenshot): asked already, quit once written
-};
 
 /* Process exit codes: what the tests (and scripts) launching the game check. */
 enum enum_engine_exit_code
@@ -72,17 +63,6 @@ struct game_build_t
 	u32 finished_count;          // builds that finished: whoever waits for one sees this change
 };
 
-/* Recording telemetry (trace.h): F9, or --trace <path> for the whole run. Engine thread only. */
-struct engine_trace_t
-{
-	char path[TRACE_PATH_MAX];       // where this recording goes, "" = the next free name in TRACE_FOLDER
-	char saved_path[TRACE_PATH_MAX]; // where the last one went
-	u32 started_count;               // whoever tells the user sees these change
-	u32 saved_count;
-	u32 failed_count;                // could not be saved, or not even started
-	b32 b_was_full;                  // the last one stopped by itself: no more room
-};
-
 struct engine_t
 {
 	window_t main_window;
@@ -93,22 +73,15 @@ struct engine_t
 
 	subsystem_collection_t subsystems; // SUBSYSTEM(engine, X): actors, assets, the game module... (subsystem.h)
 
-	engine_screenshot_t screenshot;
-	engine_trace_t trace;
 	s32 exit_code; // enum_engine_exit_code, returned by EngineRun
-	
-	b32 b_debug_grid; // engine thread only, copied into every frame_data_t
-	u32 view;               // enum_render_view (F2, --view), engine thread only, copied into every frame_data_t
-	u32 selected_entity_id; // outlined on screen; written by the editor. Engine thread only, copied every frame
-	u32 isolated_entity_id; // only this entity is drawn and picked (the editor's isolated view), with the grid;
-	                        // ENTITY_ID_NONE = everything. Written by the editor, copied every frame
+
+	engine_view_t view;             // what is seen, copied into every frame (engine_view.h)
+	engine_quit_t quit;             // Esc, unsaved changes and the keyboard (engine_hotkeys.h)
+	engine_screenshot_t screenshot; // engine_screenshot.h
+	engine_trace_t trace;           // recording telemetry (engine_trace.h)
 
 	b32 b_game_reloaded;     // new code came in and the game stopped: whoever runs it (editor or engine) puts the level back
 	game_build_t game_build; // building game.dll from the editor (EngineBuildGame). Engine thread only
-	b32 b_unsaved_changes;   // written by whoever edits (the editor): Esc asks twice before quitting
-	b32 b_quit_armed;        // the first Esc with unsaved changes was pressed
-	b32 b_keyboard_captured; // written by whoever types (the editor's UI) at the end of its frame: the next frame the
-	                         // engine keys that are text or editing (Esc, G) are not the engine's
 };
 
 /** Engine thread, during input / update: the UI drawing list of the frame being built (ui_draw.h), in pixels.
@@ -198,15 +171,6 @@ EngineGameStop(engine_t *engine);
 global_f b32
 EngineBuildGame(engine_t *engine);
 
-/** Engine thread: starts recording telemetry, to path (0 = the next free name in TRACE_FOLDER). */
-global_f b32
-EngineStartTrace(engine_t *engine, char *path);
-
-/** Engine thread: stops recording and saves it: engine->trace.saved_path. False if nobody was recording, or it could
- * not be saved. */
-global_f b32
-EngineStopTrace(engine_t *engine);
-
 /** Engine thread: frame_data_t::frame_number of the frame being built (1 for the first one). */
 global_f u32
 EngineFrameNumber(engine_t *engine);
@@ -216,12 +180,4 @@ EngineFrameNumber(engine_t *engine);
 global_f void
 EngineRequestPick(engine_t *engine, s32 x, s32 y);
 
-/** Engine thread, only while it owns the mailbox (input/update). Saves the internal image of this frame
- * as a PNG at path. Returns false if another screenshot is still being written. */
-global_f b32
-EngineRequestScreenshot(engine_t *engine, char *path);
-
-/** Same, with the next free name: screenshots/shot_000.png, shot_001.png... */
-global_f b32
-EngineRequestScreenshotNextName(engine_t *engine);
 ///////////////////////////

@@ -3115,12 +3115,13 @@ global_f EDITOR_LEVEL_CHANGING(EditorLevelChanging)
 
 global_f EDITOR_RUN_FRAME(EditorRunFrame)
 {
+	level_t *screen_level = SUBSYSTEM(engine, Level);
 	editor_t *editor = &g_editor;
 
 	editor_frame_t frame = {};
 	frame.actors = SUBSYSTEM(engine, ActorManager);
 	frame.camera = g_engine_camera;
-	frame.lighting = &SUBSYSTEM(engine, Level)->lighting;
+	frame.lighting = &screen_level->lighting;
 	WindowGetClientSize(&engine->main_window, &frame.window_width, &frame.window_height);
 	frame.frame_number = EngineFrameNumber(engine);
 	frame.b_pick_answer = RendererGetPickResult(&frame.picked_id, &frame.picked_frame);
@@ -3128,8 +3129,8 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 	frame.dt = dt;
 	frame.strings = SUBSYSTEM(engine, StringTable);
 	frame.assets = SUBSYSTEM(engine, AssetRegistry);
-	frame.level = &SUBSYSTEM(engine, Level)->live;
-	frame.b_level_changing = SUBSYSTEM(engine, Level)->change.b_emptied;
+	frame.level = &screen_level->live;
+	frame.b_level_changing = screen_level->change.b_emptied;
 	frame.b_game_reloaded = engine->b_game_reloaded;
 	frame.b_game_building = (engine->game_build.process != 0);
 
@@ -3176,7 +3177,7 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 		if(EngineSaveLevel(engine, &reason))
 		{
 			EditorMarkSaved(editor);
-			EditorNotify(editor, LogVerbosity_Log, "Saved %s", EditorFileName(SUBSYSTEM(engine, Level)->live.path));
+			EditorNotify(editor, LogVerbosity_Log, "Saved %s", EditorFileName(screen_level->live.path));
 		}
 		else
 		{
@@ -3188,7 +3189,7 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 		if(EngineSaveLevelAs(engine, editor->level_name, &reason))
 		{
 			EditorMarkSaved(editor);
-			EditorNotify(editor, LogVerbosity_Log, "Saved as %s", EditorFileName(SUBSYSTEM(engine, Level)->live.path));
+			EditorNotify(editor, LogVerbosity_Log, "Saved as %s", EditorFileName(screen_level->live.path));
 			editor->level_name[0] = 0;
 		}
 		else
@@ -3212,7 +3213,7 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 		{
 			EditorNotify(editor, LogVerbosity_Error, "NOT opened, %s: %s", name, reason);
 		}
-		else if(SUBSYSTEM(engine, Level)->change.level->warning_count > 0)
+		else if(screen_level->change.level->warning_count > 0)
 		{
 			EditorNotify(editor, LogVerbosity_Warning, "%s has unknown keys (see the log): it cannot be saved over", name);
 		}
@@ -3300,9 +3301,9 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 			EditorNotify(editor, LogVerbosity_Error, "Game build failed: see Log (F1)");
 		}
 	}
-	engine->b_quit_armed = EditorUpdateQuitWarning(editor, engine->b_quit_armed);
-	engine->b_unsaved_changes = editor->b_dirty;
-	engine->b_keyboard_captured = frame.b_ui_wants_keyboard ||
+	engine->quit.b_armed = EditorUpdateQuitWarning(editor, engine->quit.b_armed);
+	engine->quit.b_unsaved_changes = editor->b_dirty;
+	engine->quit.b_keyboard_captured = frame.b_ui_wants_keyboard ||
 		(editor->place_state != EditorPlace_None) || (editor->type_path != 0) || // Esc cancels, or leaves the type
 		editor->b_mode_busy; // and does not quit in the middle of what the mode does (a stroke)
 
@@ -3310,8 +3311,8 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 	{
 		EngineRequestPick(engine, frame.pick_x, frame.pick_y);
 	}
-	engine->selected_entity_id = frame.selected_entity_id;
-	engine->isolated_entity_id = frame.b_run_game ? ENTITY_ID_NONE : frame.isolated_entity_id;
+	engine->view.selected_entity_id = frame.selected_entity_id;
+	engine->view.isolated_entity_id = frame.b_run_game ? ENTITY_ID_NONE : frame.isolated_entity_id;
 	return true;
 }
 

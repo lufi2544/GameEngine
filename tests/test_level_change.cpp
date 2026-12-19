@@ -168,13 +168,13 @@ TEST_CASE_FIXTURE(tests_level_change_fixture_t, "another level: the old actors g
 	CHECK(cstr_compare(SUBSYSTEM(engine, Level)->live.path, TESTS_LEVEL_A));
 	CHECK_EQ(SUBSYSTEM(engine, Level)->live.state, (u32)LiveLevel_Loaded);
 
-	engine->selected_entity_id = 1;
+	engine->view.selected_entity_id = 1;
 	REQUIRE(EngineRequestLevel(engine, (char*)TESTS_LEVEL_B));
 	CHECK_EQ(ActorCount(), 2u);
 	Frame();
 	CHECK_EQ(ActorCount(), 0u);
 	CHECK(SUBSYSTEM(engine, Level)->change.b_emptied);
-	CHECK_EQ(engine->selected_entity_id, (u32)ENTITY_ID_NONE);
+	CHECK_EQ(engine->view.selected_entity_id, (u32)ENTITY_ID_NONE);
 	Frame();
 	CHECK_EQ(ActorCount(), 0u); // the render thread may still read the old components
 	Finish();

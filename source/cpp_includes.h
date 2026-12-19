@@ -30,6 +30,9 @@
 #include "renderer.cpp"
 #include "window.cpp"
 #include "engine.cpp"
+#include "engine_hotkeys.cpp"
+#include "engine_screenshot.cpp"
+#include "engine_trace.cpp"
 
 #include "actor.cpp"
 #include "actor_manager.cpp"
