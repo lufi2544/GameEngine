@@ -100,6 +100,8 @@ EngineInit(engine_t *engine)
 	engine->view.isolated_entity_id = ENTITY_ID_NONE;
 	engine->view.render_view = RenderView_Normal;
 	RenderViewFindByName(CommandLineGet("view"), &engine->view.render_view); // the command line only accepts valid names
+	engine->perf = {};
+	engine->perf.b_open = cstr_compare(CommandLineGet("perf"), (char*)"on");
 
 	// Before the level: its components name assets, and what they come from is in the registry.
 	EngineScanAssets(engine);
@@ -107,9 +109,12 @@ EngineInit(engine_t *engine)
 	engine->quit.b_armed = false;
 	engine->quit.b_keyboard_captured = false;
 
-	// Init owns the mailbox like a frame: the editor (UI atlas) and the level (meshes, sprites) send render commands.
+	// Init owns the mailbox like a frame: the UI atlas and the level (meshes, sprites) send render commands. The atlas is the
+	// engine's: the editor adds its fonts to it, and then it goes up, once.
 	RenderMailBoxAsignReserver(g_engine_reserver);
+	EngineUIInit(&engine->ui);
 	EditorInit(engine);
+	EngineUIUpload(&engine->ui);
 	if(!EngineLoadLevel(engine, CommandLineGet("level")))
 	{
 		engine->exit_code = EngineExitCode_LevelLoadFailed;
@@ -186,9 +191,12 @@ RenderThreadLoop(void* data)
 		frame_pipeline_t *pipeline = g_engine->frame_pipeline;
 		TRACE_FRAME(pipeline->buffers[pipeline->render_index].frame_number);
 
+		// What this thread works, without the waits (the engine before, the screen inside EngineRender): the overlay's Render.
+		f64 work_begin = PlatformNow();
 		RenderMailBoxProcessCommands();
 		
 		EngineRender(g_engine);
+		PerfOverlayRenderWork(&g_engine->perf, (f32)(PlatformNow() - work_begin) - RendererFrameWaitMs());
 		
 		++render_frame;
 		g_engine->frame_pipeline->render_index ^= 1;
@@ -721,8 +729,18 @@ EngineCloseFrame(engine_t *engine)
 	write->view = engine->view.render_view;
 	write->selected_entity_id = engine->view.selected_entity_id;
 	write->isolated_entity_id = engine->view.isolated_entity_id;
+	write->b_measure_gpu = engine->perf.b_open;
+	if(engine->perf.b_open && engine->ui.b_ready)
+	{
+		// Last: on top of the editor's UI.
+		u32 width = 0;
+		u32 height = 0;
+		WindowGetClientSize(&engine->main_window, &width, &height);
+		PerfOverlayDraw(&engine->perf, &write->ui_draw, &engine->ui.fonts[EngineFont_Mono], width, height);
+	}
 
 	RenderMailBoxReturnReserver(g_engine_reserver);
+	PerfOverlayFrameEnd(&engine->perf, PlatformNow(), RendererGPUFrameMs()); // before waiting for the render thread: not work
 	SyncWithRenderThread(engine->frame_pipeline);
 }
 
@@ -731,6 +749,7 @@ EngineCloseFrame(engine_t *engine)
 internal_f void
 EngineBeginFrame(engine_t *engine)
 {
+	PerfOverlayFrameBegin(&engine->perf, PlatformNow());
 	TRACE(EngineBeginFrame);
 	// The engine thread owns the geometry arena, so the reset happens here and never while the
 	// render thread could still read a mesh being imported.

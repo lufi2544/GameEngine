@@ -15,7 +15,7 @@ setlocal EnableDelayedExpansion
 :: Runs from bin/ like the game, so ../data paths resolve the same way. Returns 0 only if everything passed.
 ::
 :: Categories: one line per category, the suites it runs (TEST_SUITE_BEGIN names). A new suite goes in one of them.
-set CATEGORY_core=smoke,log,memory,subsystem,math,light,string_table,platform,window,input,camera,debug_draw,picking,image_writer,image_reader,command_line,ui,assets,asset_file,addon,animation
+set CATEGORY_core=smoke,log,memory,subsystem,perf,math,light,string_table,platform,window,input,camera,debug_draw,picking,image_writer,image_reader,command_line,ui,assets,asset_file,addon,animation
 set CATEGORY_threading=trace,mailbox,actors,game_module
 set CATEGORY_data=text,reflection,serializer,level_file,level_change
 :: editor: the editor logic, with simulated mouse, keys and pick answers (engine_tests is built with the editor).
@@ -117,6 +117,11 @@ exit /b %TESTS_RESULT%
 call :boot_one engine
 if errorlevel 1 exit /b 1
 call :boot_one editor
+if errorlevel 1 exit /b 1
+:: The performance overlay (F3) open, in both builds: it draws with the engine's UI.
+call :boot_one engine --perf on
+if errorlevel 1 exit /b 1
+call :boot_one editor --perf on
 if errorlevel 1 exit /b 1
 :: The editor's tools, each in a window of its own.
 call :boot_one editor --tool telemetry

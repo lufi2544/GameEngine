@@ -12,10 +12,11 @@ static const asset_type_desc_t k_asset_types[] =
 };
 static_assert((ArrayCount(k_asset_types)) == AssetType_Num, "k_asset_types needs one entry per enum_asset_type");
 
-/** Folders under the root that are not the project's assets (the editor's own fonts). */
+/** Folders under the root that are not the project's assets (the editor's and the engine's own fonts). */
 static const char *k_assets_skipped_folders[] =
 {
 	"editor",
+	"engine",
 };
 
 global_f asset_type_desc_t*

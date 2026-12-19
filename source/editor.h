@@ -148,8 +148,8 @@ struct editor_frame_t
 };
 
 /* The editor's fonts, like RAD Debugger: a proportional one for the UI and a monospaced one for numbers. Both free
- * (SIL OFL, licenses next to them in data/editor/fonts/) and shipped with the editor, so it looks the same on every
- * machine and OS. The game picks its own fonts. */
+ * (SIL OFL, licenses next to them), shipped, so it looks the same on every machine and OS. The proportional one is the
+ * editor's (data/editor/fonts/); the monospaced one is the engine's (EngineFont_Mono, engine_ui.h), in the same atlas. */
 enum enum_editor_font
 {
 	EditorFont_UI,
@@ -158,10 +158,9 @@ enum enum_editor_font
 	EditorFont_Num
 };
 
-/** What the editor draws its UI with: its atlas (uploaded once at init) and its fonts in it. */
+/** What the editor draws its UI with: its fonts, in the engine's atlas (engine_ui.h). */
 struct editor_ui_resources_t
 {
-	ui_atlas_t atlas;
 	font_t fonts[EditorFont_Num];
 };
 

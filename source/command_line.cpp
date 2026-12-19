@@ -19,6 +19,7 @@ static const command_line_option_desc_t k_command_line_options[] =
 	{ "height",     CommandLineKind_U32,  0, 0, "see --width" },
 	{ "window",     CommandLineKind_Text, "normal", "normal|minimized", "normal, or minimized: opened minimized without taking the focus (the tests, out of the way of whoever works)" },
 	{ "view",       CommandLineKind_Text, "normal", "normal|ids", "what the screen shows: normal, or ids (a flat colour per entity: the picking ID buffer)" },
+	{ "perf",       CommandLineKind_Text, "off", "off|on", "on: the performance overlay (F3) starts open" },
 };
 
 internal_f command_line_option_desc_t*

@@ -99,6 +99,7 @@ TestsInitPlatform()
 #include "test_subsystem.cpp"
 #include "test_log.cpp"
 #include "test_trace.cpp"
+#include "test_perf_overlay.cpp"
 #include "test_math.cpp"
 #include "test_window.cpp"
 #include "test_input.cpp"

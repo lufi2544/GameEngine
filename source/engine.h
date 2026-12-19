@@ -25,6 +25,8 @@
 #include "engine_hotkeys.h"
 #include "engine_screenshot.h"
 #include "engine_trace.h"
+#include "perf_overlay.h"
+#include "engine_ui.h"
 
 ////////// Main Engine API //////////
 
@@ -77,6 +79,8 @@ struct engine_t
 	engine_quit_t quit;             // Esc, unsaved changes and the keyboard (engine_hotkeys.h)
 	engine_screenshot_t screenshot; // engine_screenshot.h
 	engine_trace_t trace;           // recording telemetry (engine_trace.h)
+	perf_overlay_t perf;            // the performance overlay, F3 (perf_overlay.h)
+	engine_ui_t ui;                 // the UI atlas and the engine's fonts, in both builds (engine_ui.h)
 
 	b32 b_game_reloaded;     // new code came in and the game stopped: whoever runs it (editor or engine) puts the level back
 	game_build_t game_build; // building game.dll from the editor (EngineBuildGame). Engine thread only

@@ -33,6 +33,8 @@
 #include "engine_hotkeys.cpp"
 #include "engine_screenshot.cpp"
 #include "engine_trace.cpp"
+#include "perf_overlay.cpp"
+#include "engine_ui.cpp"
 
 #include "actor.cpp"
 #include "actor_manager.cpp"

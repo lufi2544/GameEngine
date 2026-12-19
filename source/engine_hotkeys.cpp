@@ -46,6 +46,12 @@ EngineHotkeys(engine_t *engine)
 		}
 	}
 
+	// F3: the performance overlay (perf_overlay.h). Not text: also while typing.
+	if(IsKeyJustPressed(InputKey_F3))
+	{
+		engine->perf.b_open = !engine->perf.b_open;
+	}
+
 	// F2: next render view (normal -> ids -> normal).
 	if(IsKeyJustPressed(InputKey_F2))
 	{

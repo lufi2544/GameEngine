@@ -16,8 +16,8 @@ struct editor_font_desc_t
 
 static const editor_font_desc_t k_editor_fonts[] =
 {
-	{ EditorFont_UI,   "../data/editor/fonts/Inter-Regular.ttf",         "Inter",          15 },
-	{ EditorFont_Mono, "../data/editor/fonts/JetBrainsMono-Regular.ttf", "JetBrains Mono", 14 },
+	{ EditorFont_UI,   "../data/editor/fonts/Inter-Regular.ttf", "Inter", 15 },
+	{ EditorFont_Mono, 0,                                         0,       0  }, // the engine's: EngineFont_Mono
 };
 static_assert((ArrayCount(k_editor_fonts)) == EditorFont_Num, "Every editor font needs an entry in k_editor_fonts");
 
@@ -3016,10 +3016,10 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 /** The UI: atlas, fonts into it, then one upload. A font that fails falls back to the built in one (logged). False: no
  * memory for it. */
 internal_f b32
-EditorInitUI(editor_ui_resources_t *resources, ui_state_t *ui)
+EditorInitUI(engine_ui_t *engine_ui, editor_ui_resources_t *resources, ui_state_t *ui)
 {
 	arena_t *ui_memory = EngineRequestMemory(enum_memory_sandbox_ui);
-	if(!UIAtlasInit(&resources->atlas, ui_memory))
+	if(!engine_ui->b_ready)
 	{
 		return false;
 	}
@@ -3028,10 +3028,14 @@ EditorInitUI(editor_ui_resources_t *resources, ui_state_t *ui)
 		++idx)
 	{
 		editor_font_desc_t *desc = (editor_font_desc_t*)&k_editor_fonts[idx];
-		FontLoad(&resources->fonts[desc->font], &resources->atlas, ui_memory, desc->path, desc->family_name,
+		if(!desc->path)
+		{
+			resources->fonts[desc->font] = engine_ui->fonts[EngineFont_Mono];
+			continue;
+		}
+		FontLoad(&resources->fonts[desc->font], &engine_ui->atlas, ui_memory, desc->path, desc->family_name,
 		         desc->pixel_size);
 	}
-	UIAtlasUpload(&resources->atlas);
 	return UIInit(ui, ui_memory);
 }
 
@@ -3133,7 +3137,7 @@ global_f EDITOR_INIT(EditorInit)
 	editor_command_t *history = push_array(memory, EDITOR_UNDO_MAX, editor_command_t);
 	editor_command_t *type_history = push_array(memory, EDITOR_UNDO_MAX, editor_command_t);
 	EditorStateInit(&g_editor, snapshot, history, type_history);
-	g_editor.b_ui_ready = EditorInitUI(&g_editor_ui, &g_editor.ui);
+	g_editor.b_ui_ready = EditorInitUI(&engine->ui, &g_editor_ui, &g_editor.ui);
 }
 
 global_f EDITOR_LEVEL_CHANGING(EditorLevelChanging)

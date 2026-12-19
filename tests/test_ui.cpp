@@ -604,7 +604,7 @@ TEST_SUITE("ui")
 		font_t inter = {};
 		font_t mono = {};
 		REQUIRE(FontLoad(&inter, &t.atlas, &g_tests_ui_memory, "../data/editor/fonts/Inter-Regular.ttf", "Inter", 15));
-		REQUIRE(FontLoad(&mono, &t.atlas, &g_tests_ui_memory, "../data/editor/fonts/JetBrainsMono-Regular.ttf", "JetBrains Mono", 14));
+		REQUIRE(FontLoad(&mono, &t.atlas, &g_tests_ui_memory, "../data/engine/fonts/JetBrainsMono-Regular.ttf", "JetBrains Mono", 14));
 		CHECK_FALSE(inter.b_fallback);
 		CHECK_FALSE(mono.b_fallback);
 		// Proportional vs monospaced.

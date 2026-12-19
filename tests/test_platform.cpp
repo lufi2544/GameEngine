@@ -347,6 +347,16 @@ TEST_CASE("PlatformProcessStart: runs a command in a folder, its output goes to 
 	CHECK_EQ(untouched, 7u);
 }
 
+TEST_CASE("PlatformProcessStart: a relative program with a folder is found in the folder it runs in (like the game's build)")
+{
+	// From bin/, the script is in ../tests/data/process: "./exit_7.sh" means that folder's, as "./build.sh" means engine/'s.
+	platform_process_t *process = PlatformProcessStart((char*)TESTS_RELATIVE_SCRIPT, (char*)"../tests/data/process", TESTS_FILE_PATH);
+	REQUIRE(process != nullptr);
+	CHECK_EQ(TestsWaitProcess(process), 7u);
+	PlatformProcessClose(process);
+	PlatformDeleteFile(TESTS_FILE_PATH);
+}
+
 TEST_CASE("PlatformProcessPoll does not wait: a process still running is not finished (slow)")
 {
 	platform_process_t *process = PlatformProcessStart((char*)TESTS_SHELL_ONE_SECOND, (char*)".", TESTS_FILE_PATH);
