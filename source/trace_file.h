@@ -14,7 +14,6 @@
 #define TRACE_FILE_OLDEST     1
 #define TRACE_FILE_MAGIC      0x45434152545F594Dull // "MY_TRACE"
 #define TRACE_FILE_EXTENSION  ".trace"
-#define TRACE_FOLDER          "../traces" // relative to bin/
 #define TRACE_PATH_MAX        260
 
 struct trace_file_header_t

@@ -364,6 +364,17 @@ PlatformLibraryUnload(platform_library_t *library)
 }
 
 global_f b32
+PlatformSetWorkingDirectory(char *path)
+{
+	if(!SetCurrentDirectoryA(path))
+	{
+		LOG(LogPlatform, Error, "PlatformSetWorkingDirectory: could not go to %s (error %u)", path, (u32)GetLastError());
+		return false;
+	}
+	return true;
+}
+
+global_f b32
 PlatformExecutablePath(char *out_path, u32 capacity)
 {
 	DWORD length = GetModuleFileNameA(0, out_path, capacity);

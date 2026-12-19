@@ -25,6 +25,7 @@ struct command_line_option_desc_t
 	char *default_value; // what CommandLineGet returns when the option is not given; 0 = nothing
 	char *choices;       // Text only: the valid values separated by '|' ("hardware|warp"); 0 = any value
 	char *description;
+	char *(*default_dir)(); // with default_value: it is a file of this folder (paths.h), joined when asked; 0 = as it is
 };
 
 struct command_line_value_t

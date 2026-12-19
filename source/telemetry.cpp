@@ -97,7 +97,7 @@ TelemetryFindFiles(telemetry_t *telemetry, char *folder)
 			continue;
 		}
 		char path[PLATFORM_MAX_PATH];
-		text_format(path, sizeof(path), "%s/%s", folder, name);
+		PathsJoin(path, sizeof(path), folder, name);
 		u64 write_time = 0;
 		PlatformFileWriteTime(path, &write_time);
 
@@ -702,7 +702,7 @@ TelemetryOpen(telemetry_t *telemetry, char *folder, char *name)
 	reset_arena(telemetry->file_memory);
 
 	char path[PLATFORM_MAX_PATH];
-	text_format(path, sizeof(path), "%s/%s", folder, name);
+	PathsJoin(path, sizeof(path), folder, name);
 	char *reason = 0;
 	if(!TraceFileRead(telemetry->file_memory, path, &telemetry->trace, &reason))
 	{
@@ -1361,7 +1361,7 @@ TelemetryBuildFilePanel(telemetry_t *telemetry, ui_state_t *ui, f32 width)
 
 	if(b_refresh)
 	{
-		TelemetryFindFiles(telemetry, (char*)TRACE_FOLDER);
+		TelemetryFindFiles(telemetry, TracesDir());
 		if(!telemetry->b_loaded && (telemetry->file_count > 0))
 		{
 			text_format(open_name, sizeof(open_name), "%s", telemetry->files[0].name);
@@ -1369,7 +1369,7 @@ TelemetryBuildFilePanel(telemetry_t *telemetry, ui_state_t *ui, f32 width)
 	}
 	if(open_name[0])
 	{
-		TelemetryOpen(telemetry, (char*)TRACE_FOLDER, open_name);
+		TelemetryOpen(telemetry, TracesDir(), open_name);
 	}
 }
 
@@ -1736,10 +1736,10 @@ TelemetryToolInit(engine_t *engine, memory_manager_t *memory)
 {
 	TelemetryInit(&g_telemetry, MemoryManagerRequest(memory, TelemetrySandbox_Frames),
 	              MemoryManagerRequest(memory, TelemetrySandbox_File), &g_memory.transient);
-	TelemetryFindFiles(&g_telemetry, (char*)TRACE_FOLDER);
+	TelemetryFindFiles(&g_telemetry, TracesDir());
 	if(g_telemetry.file_count > 0)
 	{
-		TelemetryOpen(&g_telemetry, (char*)TRACE_FOLDER, g_telemetry.files[0].name);
+		TelemetryOpen(&g_telemetry, TracesDir(), g_telemetry.files[0].name);
 	}
 }
 

@@ -15,6 +15,7 @@
 #include "addon_shape.cpp"
 #include "input.cpp"
 #include "platform.cpp"
+#include "paths.cpp"
 
 #include "image_writer.cpp"
 #include "image_reader.cpp"
@@ -33,6 +34,8 @@
 #include "engine_hotkeys.cpp"
 #include "engine_screenshot.cpp"
 #include "engine_trace.cpp"
+#include "perf_overlay.cpp"
+#include "engine_ui.cpp"
 
 #include "actor.cpp"
 #include "actor_manager.cpp"
@@ -48,6 +51,7 @@
 #include "telemetry.cpp"
 #include "animation_tool.cpp"
 #include "editor_tool.cpp"
+#include "engine_main.cpp" // how it starts, for every platform's main
 
 TRACE_CHECK_NAMES();
 

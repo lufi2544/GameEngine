@@ -43,11 +43,7 @@ struct asset_type_desc_t
 };
 
 #define ASSETS_MAX  512
-#define ASSETS_ROOT "../data" // relative to bin/, like every asset path in the levels
-#define ASSETS_LEVELS_FOLDER ASSETS_ROOT "/levels" // where the editor saves new levels
-#define ASSETS_ACTORS_FOLDER ASSETS_ROOT "/actors" // where the editor saves new actor assets
-#define ASSETS_ADDONS_FOLDER ASSETS_ROOT "/addons" // where the editor saves what is painted
-#define ASSETS_ANIMATIONS_FOLDER ASSETS_ROOT "/animations" // where the animation tool saves new ones
+// Where they are, and where new ones go: AssetsDir(), LevelsDir(), ActorsDir(), AddonsDir(), AnimationsDir() (paths.h).
 
 struct asset_t
 {

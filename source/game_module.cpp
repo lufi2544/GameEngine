@@ -129,7 +129,7 @@ GameModuleDeleteOldCopies()
 	SCRATCH_ARENA(&g_memory.transient);
 
 	platform_directory_list_t list = {};
-	if(!PlatformListDirectory(temp_arena, (char*)GAME_LOADED_FOLDER, &list))
+	if(!PlatformListDirectory(temp_arena, LoadedDir(), &list))
 	{
 		return;
 	}
@@ -146,7 +146,7 @@ GameModuleDeleteOldCopies()
 			continue;
 		}
 		char path[GAME_PATH_MAX];
-		text_format(path, sizeof(path), (char*)"%s/%s", GAME_LOADED_FOLDER, name);
+		text_format(path, sizeof(path), (char*)"%s%s", LoadedDir(), name);
 		PlatformDeleteFile(path);
 	}
 }
@@ -203,7 +203,7 @@ GameModuleUnload(game_module_t *game_module)
 internal_f void
 GameModuleCopyPath(char *out_path, u32 copy_index)
 {
-	text_format(out_path, GAME_PATH_MAX, (char*)"%s/game_%u_%u" PLATFORM_LIBRARY_EXTENSION, GAME_LOADED_FOLDER, PlatformProcessId(),
+	text_format(out_path, GAME_PATH_MAX, (char*)"%sgame_%u_%u" PLATFORM_LIBRARY_EXTENSION, LoadedDir(), PlatformProcessId(),
 	            copy_index);
 }
 
@@ -228,7 +228,7 @@ GameModuleLoad(game_module_t *game_module, char *path)
 	bytes_copy(game_module->path, path, length + 1);
 	text_format(game_module->lock_path, sizeof(game_module->lock_path), (char*)"%s.lock", path);
 
-	PlatformCreateDirectory(GAME_LOADED_FOLDER);
+	PlatformCreateDirectory(LoadedDir());
 	GameModuleDeleteOldCopies();
 
 	// The date before the copy: a build that ends in between is seen as new, and loaded again next frame.

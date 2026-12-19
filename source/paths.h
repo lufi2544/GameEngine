@@ -1,0 +1,38 @@
+/* date = December 19th 2026 */
+
+/* Where things are, like Unreal's FPaths: a function per folder (AssetsDir(), LogsDir()...) instead of paths written by hand.
+ * Each one gives its path relative to bin/, ending in '/'. They hold because PathsInit puts the working folder in the
+ * executable's at start, wherever the engine was opened from (Finder, another terminal, a debugger). The same on every
+ * platform: from the OS only PlatformExecutablePath, PlatformSetWorkingDirectory and PLATFORM_SHADERS_FOLDER (platform.h).
+ * No memory: literals and the caller's buffers. Works from the first line of main, before there is any. Plan:
+ * ../plans/paths.md. */
+
+/** First in main: the working folder is the executable's (bin/). False (logged) if it could not be: relative paths then start
+ * where the process was opened. */
+global_f b32
+PathsInit();
+
+global_f char* EngineDir();        // engine/: the build scripts
+global_f char* BinDir();           // the executables: the working folder
+global_f char* AssetsDir();        // data/: the content (with the project pipeline, the project's)
+global_f char* LevelsDir();        // where new levels go
+global_f char* ActorsDir();        // where new actor types go
+global_f char* AddonsDir();        // where what is painted goes
+global_f char* AnimationsDir();    // where new animations go
+global_f char* ShadersDir();       // this renderer's shaders
+global_f char* EngineContentDir(); // the engine's own files (its fonts, its icon)
+global_f char* EditorContentDir(); // the editor's own files (its fonts)
+global_f char* LogsDir();
+global_f char* ScreenshotsDir();
+global_f char* TracesDir();
+global_f char* LoadedDir();        // the copies of the game's library that are loaded (hot reload)
+
+/** dir + relative into out ("../data/" + "textures/crate.png"), with a '/' between them if dir does not end with one ("" stays
+ * ""): out, or 0 (logged) if it does not fit. */
+global_f char*
+PathsJoin(char *out, u32 capacity, char *dir, char *relative);
+
+/** The whole path of a relative one (from bin/), with its "." and ".." resolved: to start a process or to show it. An absolute
+ * one stays as it is. out, or 0 (logged) if it does not fit or the executable's folder is not known. */
+global_f char*
+PathsAbsolute(char *out, u32 capacity, char *path);

@@ -130,6 +130,26 @@ struct renderer_gpu_timer_t
 	u32 last_session;
 };
 
+/* The GPU's time of a whole frame for the performance overlay (perf_overlay.h): two timestamps around it, read frames later
+ * without waiting, like the telemetry's. Not while recording: then the telemetry's frames say it (RendererGPUFrameToTrace). */
+#define RENDERER_GPU_WHOLE_FRAMES 4
+
+struct renderer_gpu_whole_frame_t
+{
+	ID3D11Query *disjoint;
+	ID3D11Query *begin;
+	ID3D11Query *end;
+	b32 b_pending; // the GPU has not answered yet
+};
+
+struct renderer_gpu_whole_timer_t
+{
+	b32 b_ready;
+	renderer_gpu_whole_frame_t frames[RENDERER_GPU_WHOLE_FRAMES];
+	u32 next;                            // the one the next frame takes = the oldest
+	renderer_gpu_whole_frame_t *current; // the one being drawn, 0 = it is not measured
+};
+
 struct renderer_t
 {
 	arena_t *memory;	
@@ -294,10 +314,15 @@ struct renderer_t
 	volatile s64 pick_result;     // (frame_number << 32) | entity_id, 0 = no answer yet. Written by the render thread.
 
 	renderer_gpu_timer_t gpu_timer;
+	renderer_gpu_whole_timer_t gpu_whole_timer;
 
 	// Of the frame being drawn, for the telemetry.
 	u32 draw_calls;
 	u32 triangles;
+
+	// For the performance overlay (perf_overlay.h).
+	f32 frame_wait_ms;         // render thread: what this frame waited, Present (RendererFrameWaitMs)
+	volatile u32 gpu_frame_us; // the GPU's time of the last whole frame, µs + 1 (0 = none)
 };
 
 // buffer model - view - projection
@@ -780,24 +805,33 @@ RendererRequestScreenshot(screenshot_callback_t callback, void *user_data)
 	RenderMailBoxCommitCommand(g_engine_reserver, &render_command);
 }
 
-/** Compiles a shader from data/, logging the compiler errors. Returns 0 on failure. */
+/** Compiles a shader of ShadersDir() by its file name ("blit_vs.hlsl"), logging the compiler errors. Returns 0 on failure. */
 internal_f ID3DBlob*
-RendererCompileShader(const wchar_t *path, const char *target)
+RendererCompileShader(char *file_name, char *target)
 {
+	char path[PLATFORM_MAX_PATH];
+	wchar_t wide_path[PLATFORM_MAX_PATH]; // D3DCompileFromFile only takes them wide
+	if(!PathsJoin(path, sizeof(path), ShadersDir(), file_name) ||
+	   !MultiByteToWideChar(CP_UTF8, 0, path, -1, wide_path, PLATFORM_MAX_PATH))
+	{
+		LOG(LogRenderer, Error, "Shader %s: its path does not fit", file_name);
+		return 0;
+	}
+
 	ID3DBlob *blob = 0;
 	ID3DBlob *errors = 0;
-	HRESULT hr = D3DCompileFromFile(path, 0, D3D_COMPILE_STANDARD_FILE_INCLUDE, "main", target, 0, 0, &blob, &errors);
+	HRESULT hr = D3DCompileFromFile(wide_path, 0, D3D_COMPILE_STANDARD_FILE_INCLUDE, "main", target, 0, 0, &blob, &errors);
 	if(errors)
 	{
 		// With text but compiled: only warnings.
 		u32 verbosity = FAILED(hr) ? LogVerbosity_Error : LogVerbosity_Warning;
-		LogWrite(LogRenderer, verbosity, "Shader %ls: %s", path, (char*)errors->GetBufferPointer());
+		LogWrite(LogRenderer, verbosity, "Shader %s: %s", path, (char*)errors->GetBufferPointer());
 		errors->Release();
 	}
 
 	if(FAILED(hr))
 	{
-		LOG(LogRenderer, Error, "Shader %ls failed to compile (0x%08lx)", path, (unsigned long)hr);
+		LOG(LogRenderer, Error, "Shader %s failed to compile (0x%08lx)", path, (unsigned long)hr);
 		if(blob)
 		{
 			blob->Release();
@@ -812,8 +846,8 @@ RendererCompileShader(const wchar_t *path, const char *target)
 internal_f bool
 RendererCreateBlitResources(renderer_t *renderer)
 {
-	ID3DBlob *vs_blob = RendererCompileShader(L"../data/blit_vs.hlsl", "vs_5_0");
-	ID3DBlob *ps_blob = RendererCompileShader(L"../data/blit_ps.hlsl", "ps_5_0");
+	ID3DBlob *vs_blob = RendererCompileShader("blit_vs.hlsl", "vs_5_0");
+	ID3DBlob *ps_blob = RendererCompileShader("blit_ps.hlsl", "ps_5_0");
 
 	bool b_ok = vs_blob && ps_blob;
 	if(b_ok)
@@ -853,8 +887,8 @@ RendererCreateBlitResources(renderer_t *renderer)
 internal_f bool
 RendererCreateBloomResources(renderer_t *renderer)
 {
-	ID3DBlob *bloom_blob = RendererCompileShader(L"../data/bloom_ps.hlsl", "ps_5_0");
-	ID3DBlob *compose_blob = RendererCompileShader(L"../data/compose_ps.hlsl", "ps_5_0");
+	ID3DBlob *bloom_blob = RendererCompileShader("bloom_ps.hlsl", "ps_5_0");
+	ID3DBlob *compose_blob = RendererCompileShader("compose_ps.hlsl", "ps_5_0");
 	bool b_ok = bloom_blob && compose_blob;
 	if(b_ok)
 	{
@@ -988,8 +1022,8 @@ RendererCreateTextureFromPNG(renderer_t *r, arena_t *scratch, char *path, u32 *o
 internal_f void
 RendererCreateSpriteResources(renderer_t *renderer)
 {
-	ID3DBlob *vs_blob = RendererCompileShader(L"../data/sprite_vs.hlsl", "vs_5_0");
-	ID3DBlob *ps_blob = RendererCompileShader(L"../data/sprite_ps.hlsl", "ps_5_0");
+	ID3DBlob *vs_blob = RendererCompileShader("sprite_vs.hlsl", "vs_5_0");
+	ID3DBlob *ps_blob = RendererCompileShader("sprite_ps.hlsl", "ps_5_0");
 
 	if(vs_blob)
 	{
@@ -1015,8 +1049,8 @@ RendererCreateSpriteResources(renderer_t *renderer)
 internal_f void
 RendererCreateDebugDrawResources(renderer_t *renderer)
 {
-	ID3DBlob *vs_blob = RendererCompileShader(L"../data/debug_vs.hlsl", "vs_5_0");
-	ID3DBlob *ps_blob = RendererCompileShader(L"../data/debug_ps.hlsl", "ps_5_0");
+	ID3DBlob *vs_blob = RendererCompileShader("debug_vs.hlsl", "vs_5_0");
+	ID3DBlob *ps_blob = RendererCompileShader("debug_ps.hlsl", "ps_5_0");
 
 	if(vs_blob)
 	{
@@ -1066,8 +1100,8 @@ RendererCreateDebugDrawResources(renderer_t *renderer)
 internal_f void
 RendererCreateUIResources(renderer_t *renderer)
 {
-	ID3DBlob *vs_blob = RendererCompileShader(L"../data/ui_vs.hlsl", "vs_5_0");
-	ID3DBlob *ps_blob = RendererCompileShader(L"../data/ui_ps.hlsl", "ps_5_0");
+	ID3DBlob *vs_blob = RendererCompileShader("ui_vs.hlsl", "vs_5_0");
+	ID3DBlob *ps_blob = RendererCompileShader("ui_ps.hlsl", "ps_5_0");
 
 	if(vs_blob)
 	{
@@ -1118,7 +1152,7 @@ RendererCreateUIResources(renderer_t *renderer)
 internal_f void
 RendererCreateIdResources(renderer_t *renderer)
 {
-	ID3DBlob *vs_blob = RendererCompileShader(L"../data/id_vs.hlsl", "vs_5_0");
+	ID3DBlob *vs_blob = RendererCompileShader("id_vs.hlsl", "vs_5_0");
 	if(vs_blob)
 	{
 		renderer->device->CreateVertexShader(vs_blob->GetBufferPointer(), vs_blob->GetBufferSize(), 0, &renderer->id_vs);
@@ -1127,22 +1161,22 @@ RendererCreateIdResources(renderer_t *renderer)
 
 	struct id_pixel_shader_t
 	{
-		wchar_t *path;
+		char *file_name;
 		ID3D11PixelShader **shader;
 	};
 	id_pixel_shader_t pixel_shaders[] =
 	{
-		{ L"../data/id_ps.hlsl",        &renderer->id_ps        },
-		{ L"../data/sprite_id_ps.hlsl", &renderer->sprite_id_ps },
-		{ L"../data/debug_id_ps.hlsl",  &renderer->debug_id_ps  },
-		{ L"../data/outline_ps.hlsl",   &renderer->outline_ps   },
-		{ L"../data/id_view_ps.hlsl",   &renderer->id_view_ps   },
+		{ "id_ps.hlsl",        &renderer->id_ps        },
+		{ "sprite_id_ps.hlsl", &renderer->sprite_id_ps },
+		{ "debug_id_ps.hlsl",  &renderer->debug_id_ps  },
+		{ "outline_ps.hlsl",   &renderer->outline_ps   },
+		{ "id_view_ps.hlsl",   &renderer->id_view_ps   },
 	};
 	for(u32 idx = 0;
 		idx < ArrayCount(pixel_shaders);
 		++idx)
 	{
-		ID3DBlob *ps_blob = RendererCompileShader(pixel_shaders[idx].path, "ps_5_0");
+		ID3DBlob *ps_blob = RendererCompileShader(pixel_shaders[idx].file_name, "ps_5_0");
 		if(ps_blob)
 		{
 			renderer->device->CreatePixelShader(ps_blob->GetBufferPointer(), ps_blob->GetBufferSize(), 0, pixel_shaders[idx].shader);
@@ -1215,6 +1249,100 @@ RendererGPUTimerInit(renderer_t *renderer)
 	if(!b_ok)
 	{
 		LOG(LogRenderer, Warning, "This GPU cannot measure its times: the telemetry goes without them");
+	}
+
+	renderer_gpu_whole_timer_t *whole = &renderer->gpu_whole_timer;
+	*whole = {};
+	b32 b_whole_ok = true;
+	for(u32 idx = 0;
+		b_whole_ok && (idx < RENDERER_GPU_WHOLE_FRAMES);
+		++idx)
+	{
+		renderer_gpu_whole_frame_t *frame = &whole->frames[idx];
+		b_whole_ok = SUCCEEDED(renderer->device->CreateQuery(&disjoint, &frame->disjoint)) &&
+			SUCCEEDED(renderer->device->CreateQuery(&timestamp, &frame->begin)) &&
+			SUCCEEDED(renderer->device->CreateQuery(&timestamp, &frame->end));
+	}
+	whole->b_ready = b_whole_ok;
+}
+
+/** The GPU's time of a whole frame, for the overlay (RendererGPUFrameMs). */
+internal_f void
+RendererGPUPublishFrame(renderer_t *renderer, f64 ms)
+{
+	PlatformStoreRelease(&renderer->gpu_frame_us, (u32)(((ms > 0.0) ? ms : 0.0) * 1000.0) + 1);
+}
+
+/** At the start of a frame the overlay wants measured (and nobody records: then the telemetry measures it). */
+internal_f void
+RendererGPUWholeFrameBegin(renderer_t *renderer, b32 b_wanted)
+{
+	renderer_gpu_whole_timer_t *timer = &renderer->gpu_whole_timer;
+	timer->current = 0;
+	renderer_gpu_whole_frame_t *frame = &timer->frames[timer->next];
+	if(!b_wanted || g_trace.recording || !timer->b_ready || frame->b_pending)
+	{
+		return;
+	}
+	renderer->context->Begin(frame->disjoint);
+	// As RendererGPUFrameBegin: the wait for the window to give back an image stays out of the measure.
+	float black[4] = {};
+	renderer->context->ClearRenderTargetView(renderer->target_view, black);
+	renderer->context->End(frame->begin); // a timestamp has no Begin
+	timer->current = frame;
+	timer->next = (timer->next + 1) % RENDERER_GPU_WHOLE_FRAMES;
+}
+
+/** Before Present: what goes after is waiting for the screen. */
+internal_f void
+RendererGPUWholeFrameEnd(renderer_t *renderer)
+{
+	renderer_gpu_whole_frame_t *frame = renderer->gpu_whole_timer.current;
+	if(!frame)
+	{
+		return;
+	}
+	renderer->context->End(frame->end);
+	renderer->context->End(frame->disjoint);
+	frame->b_pending = true;
+	renderer->gpu_whole_timer.current = 0;
+}
+
+/** Render thread, every frame: the whole frames the GPU has finished, the oldest first. Never waits. */
+internal_f void
+RendererGPUWholeTimerRead(renderer_t *renderer)
+{
+	renderer_gpu_whole_timer_t *timer = &renderer->gpu_whole_timer;
+	for(u32 step = 0;
+		step < RENDERER_GPU_WHOLE_FRAMES;
+		++step)
+	{
+		renderer_gpu_whole_frame_t *frame = &timer->frames[(timer->next + step) % RENDERER_GPU_WHOLE_FRAMES];
+		if(!frame->b_pending)
+		{
+			continue;
+		}
+		D3D11_QUERY_DATA_TIMESTAMP_DISJOINT disjoint = {};
+		u64 begin = 0;
+		u64 end = 0;
+		HRESULT hr = renderer->context->GetData(frame->disjoint, &disjoint, sizeof(disjoint), D3D11_ASYNC_GETDATA_DONOTFLUSH);
+		if(hr == S_OK)
+		{
+			hr = renderer->context->GetData(frame->begin, &begin, sizeof(begin), D3D11_ASYNC_GETDATA_DONOTFLUSH);
+		}
+		if(hr == S_OK)
+		{
+			hr = renderer->context->GetData(frame->end, &end, sizeof(end), D3D11_ASYNC_GETDATA_DONOTFLUSH);
+		}
+		if(hr == S_FALSE)
+		{
+			return; // not yet, and the newer ones neither: the GPU works in order
+		}
+		frame->b_pending = false;
+		if((hr == S_OK) && !disjoint.Disjoint && (disjoint.Frequency > 0) && (end >= begin))
+		{
+			RendererGPUPublishFrame(renderer, (f64)(end - begin) * 1000.0 / (f64)disjoint.Frequency);
+		}
 	}
 }
 
@@ -1350,6 +1478,7 @@ RendererGPUFrameToTrace(renderer_gpu_timer_t *timer, renderer_gpu_frame_t *frame
 	trace_event_t whole = {};
 	whole.begin = begin;
 	whole.end = begin + (u64)((f64)times[frame->time_count - 1] * scale);
+	RendererGPUPublishFrame(&g_renderer, (f64)times[frame->time_count - 1] * 1000.0 / (f64)gpu_frequency); // the overlay's too
 	whole.value = frame->frame_number;
 	whole.kind = TraceKind_Frame;
 	TraceAddEvent(TRACE_THREAD_GPU_ID, (char*)TRACE_THREAD_GPU, frame->session, TRACE_NAME("Frame"), whole);
@@ -1787,8 +1916,8 @@ bool RenderInitWindows(renderer_t *_renderer, renderer_init_params _params)
 	
 	
 	
-	ID3DBlob *vs_blob = RendererCompileShader(L"../data/triangle_vs.hlsl", "vs_5_0");
-	ID3DBlob *ps_blob = RendererCompileShader(L"../data/triangle_ps.hlsl", "ps_5_0");
+	ID3DBlob *vs_blob = RendererCompileShader("triangle_vs.hlsl", "vs_5_0");
+	ID3DBlob *ps_blob = RendererCompileShader("triangle_ps.hlsl", "ps_5_0");
 	if(!vs_blob || !ps_blob)
 	{
 		return false; // it says why; without them there is no world to draw
@@ -1858,34 +1987,19 @@ bool RenderInitWindows(renderer_t *_renderer, renderer_init_params _params)
 
 	// Grid shaders
 	{
-		ID3DBlob *vs_blob = 0, *ps_blob = 0, *err = 0;
+		ID3DBlob *vs_blob = RendererCompileShader("grid_vs.hlsl", "vs_5_0");
+		ID3DBlob *ps_blob = RendererCompileShader("grid_ps.hlsl", "ps_5_0");
 
-		HRESULT hr_vs = D3DCompileFromFile(L"../data/grid_vs.hlsl", 0, 0, "main", "vs_5_0", 0, 0, &vs_blob, &err);
-		if(FAILED(hr_vs))
+		if(vs_blob)
 		{
-			LOG(LogRenderer, Error, "Shader grid_vs failed to compile (0x%08lx)", hr_vs);
+			_renderer->device->CreateVertexShader(vs_blob->GetBufferPointer(), vs_blob->GetBufferSize(), 0, &_renderer->grid_vs);
+			vs_blob->Release();
 		}
-		if(err)
+		if(ps_blob)
 		{
-			LOG(LogRenderer, Error, "Shader grid_vs: %s", (char*)err->GetBufferPointer());
-			err->Release();
-			err = 0;
+			_renderer->device->CreatePixelShader(ps_blob->GetBufferPointer(), ps_blob->GetBufferSize(), 0, &_renderer->grid_ps);
+			ps_blob->Release();
 		}
-
-		HRESULT hr_ps = D3DCompileFromFile(L"../data/grid_ps.hlsl", 0, 0, "main", "ps_5_0", 0, 0, &ps_blob, &err);
-		if(FAILED(hr_ps))
-		{
-			LOG(LogRenderer, Error, "Shader grid_ps failed to compile (0x%08lx)", hr_ps);
-		}
-		if(err)
-		{
-			LOG(LogRenderer, Error, "Shader grid_ps: %s", (char*)err->GetBufferPointer());
-			err->Release();
-			err = 0;
-		}
-
-		if (vs_blob) { _renderer->device->CreateVertexShader(vs_blob->GetBufferPointer(), vs_blob->GetBufferSize(), 0, &_renderer->grid_vs); vs_blob->Release(); }
-		if (ps_blob) { _renderer->device->CreatePixelShader( ps_blob->GetBufferPointer(), ps_blob->GetBufferSize(), 0, &_renderer->grid_ps); ps_blob->Release(); }
 	}
 
 	// Alpha blend state for transparent grid
@@ -2716,11 +2830,14 @@ EndFrame(renderer_t *_renderer, frame_data_t *frame)
 
 	BlitSceneToBackBuffer(_renderer);
 	RendererGPUFrameEnd(_renderer);
+	RendererGPUWholeFrameEnd(_renderer);
 	RendererTraceCounters(_renderer);
 	{
 		// Until the screen is ready for another image: the GPU still drawing the last ones is in here too.
 		TRACE_WAIT(Present);
+		f64 wait_begin = PlatformNow();
 		_renderer->swap_chain->Present(1, 0);
+		_renderer->frame_wait_ms = (f32)(PlatformNow() - wait_begin);
 	}
 }
 
@@ -3618,7 +3735,9 @@ RendererUpdate(engine_shared_data_t *engine_data)
 	g_renderer.draw_calls = 0;
 	g_renderer.triangles = 0;
 	RendererGPUTimerRead(&g_renderer);
+	RendererGPUWholeTimerRead(&g_renderer);
 	RendererGPUFrameBegin(&g_renderer, frame->frame_number);
+	RendererGPUWholeFrameBegin(&g_renderer, frame->b_measure_gpu);
 
 	RenderShadowMaps(&g_renderer, frame);
 	RenderReflection(&g_renderer, frame);
@@ -3669,4 +3788,17 @@ RendererUpdate(engine_shared_data_t *engine_data)
 	}
 	
 	EndFrame(&g_renderer, frame);
+}
+
+global_f f32
+RendererFrameWaitMs()
+{
+	return g_renderer.frame_wait_ms;
+}
+
+global_f f32
+RendererGPUFrameMs()
+{
+	u32 us = PlatformLoadAcquire(&g_renderer.gpu_frame_us);
+	return us ? ((f32)(us - 1) / 1000.0f) : -1.0f;
 }

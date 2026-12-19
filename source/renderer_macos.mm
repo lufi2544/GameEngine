@@ -175,7 +175,6 @@ static const renderer_shader_desc_t k_renderer_shaders[] =
 };
 static_assert((ArrayCount(k_renderer_shaders)) == RendererShader_Num, "One row per shader, in enum order");
 
-#define RENDERER_SHADER_FOLDER     "../data/metal/"
 #define RENDERER_SHADER_SOURCE_MAX Kilobyte(256) // a shader with its includes
 
 enum enum_renderer_vertex_layout
@@ -442,10 +441,15 @@ struct renderer_t
 	volatile s64 pick_result;     // (frame_number << 32) | entity_id, 0 = no answer yet. Written by the render thread.
 
 	renderer_gpu_timer_t gpu_timer;
+	b32 b_frame_split;            // the telemetry split this frame in several command buffers (RendererSplit)
 
 	// Of the frame being drawn, for the telemetry.
 	u32 draw_calls;
 	u32 triangles;
+
+	// For the performance overlay (perf_overlay.h).
+	f32 frame_wait_ms;            // render thread: what this frame waited (RendererFrameWaitMs)
+	volatile u32 gpu_frame_us;    // the GPU's time of the last whole frame, µs + 1 (0 = none). Written by Metal's thread too
 };
 
 // buffer model - view - projection
@@ -688,7 +692,7 @@ RendererShaderExpand(arena_t *scratch, char *file, char *out, u32 capacity, u32 
 		return 0;
 	}
 	char path[PLATFORM_MAX_PATH];
-	text_format(path, sizeof(path), "%s%s", RENDERER_SHADER_FOLDER, file);
+	PathsJoin(path, sizeof(path), ShadersDir(), file);
 	buffer_t source = {};
 	if(!PlatformReadFile(scratch, path, &source))
 	{
@@ -1279,12 +1283,14 @@ RendererGPUFrameBegin(renderer_t *renderer, u32 frame_number)
 	renderer_gpu_timer_t *timer = &renderer->gpu_timer;
 	timer->current = 0;
 	timer->open_count = 0;
+	renderer->b_frame_split = false;
 	u32 session = g_trace.recording;
 	renderer_gpu_frame_t *frame = &timer->frames[timer->next];
 	if((session == 0) || frame->b_pending)
 	{
 		return;
 	}
+	renderer->b_frame_split = true;
 	frame->buffer_count = 0;
 	frame->completed = 0;
 	frame->scope_count = 0;
@@ -1363,6 +1369,7 @@ RendererGPUFrameToTrace(renderer_gpu_timer_t *timer, renderer_gpu_frame_t *frame
 	}
 	trace_event_t whole = {};
 	f64 length = frame->ends[frame->buffer_count - 1] - first;
+	PlatformStoreRelease(&g_renderer.gpu_frame_us, (u32)(((length > 0.0) ? length : 0.0) * 1000000.0) + 1); // the overlay's too
 	whole.begin = begin;
 	whole.end = begin + (u64)(((length > 0.0) ? length : 0.0) * ticks_per_second);
 	whole.value = frame->frame_number;
@@ -2255,7 +2262,9 @@ BlitSceneToBackBuffer(renderer_t *renderer)
 	{
 		// Until the window gives back an image: the GPU still showing the last ones is in here too.
 		TRACE_WAIT(Next drawable);
+		f64 wait_begin = PlatformNow();
 		drawable = [renderer->layer nextDrawable];
+		renderer->frame_wait_ms += (f32)(PlatformNow() - wait_begin);
 	}
 	if(!drawable)
 	{
@@ -2450,13 +2459,20 @@ EndFrame(renderer_t *renderer, frame_data_t *frame)
 	RendererTraceCounters(renderer);
 
 	// The last command buffer of the frame: when the GPU finishes it, its copies of the per frame buffers are free again and
-	// its picks can be read.
+	// its picks can be read. Not split (not recording), it is the whole frame: its GPU time is the frame's, for the overlay.
 	id<MTLCommandBuffer> command_buffer = RendererCommandBuffer(renderer);
 	u32 serial = ++renderer->frame_serial;
 	dispatch_semaphore_t semaphore = renderer->frames_semaphore;
 	volatile u32 *completed = &renderer->completed_serial;
+	volatile u32 *gpu_frame_us = &renderer->gpu_frame_us;
+	b32 b_whole_frame = frame->b_measure_gpu && !renderer->b_frame_split;
 	[command_buffer addCompletedHandler:^(id<MTLCommandBuffer> done)
 	{
+		if(b_whole_frame)
+		{
+			f64 seconds = done.GPUEndTime - done.GPUStartTime;
+			PlatformStoreRelease(gpu_frame_us, (u32)(((seconds > 0.0) ? seconds : 0.0) * 1000000.0) + 1);
+		}
 		PlatformStoreRelease(completed, serial);
 		dispatch_semaphore_signal(semaphore);
 	}];
@@ -3228,7 +3244,9 @@ RendererUpdate(engine_shared_data_t *engine_data)
 		// A frame waits until the GPU has finished the one that used the same copies of the per frame buffers.
 		{
 			TRACE_WAIT(WaitForGPU);
+			f64 wait_begin = PlatformNow();
 			dispatch_semaphore_wait(renderer->frames_semaphore, DISPATCH_TIME_FOREVER);
+			renderer->frame_wait_ms = (f32)(PlatformNow() - wait_begin);
 		}
 		renderer->frame_slot = (renderer->frame_slot + 1) % RENDERER_FRAMES_IN_FLIGHT;
 		renderer->b_debug_vertices_written = false;
@@ -3296,4 +3314,17 @@ RendererUpdate(engine_shared_data_t *engine_data)
 
 		EndFrame(renderer, frame);
 	}
+}
+
+global_f f32
+RendererFrameWaitMs()
+{
+	return g_renderer.frame_wait_ms;
+}
+
+global_f f32
+RendererGPUFrameMs()
+{
+	u32 us = PlatformLoadAcquire(&g_renderer.gpu_frame_us);
+	return us ? ((f32)(us - 1) / 1000.0f) : -1.0f;
 }

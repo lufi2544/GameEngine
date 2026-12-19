@@ -1,7 +1,7 @@
 /* date = December 19th 2026 */
 
 /* The keys that belong to the engine, the same in the game and the editor: Esc quits (twice with unsaved changes), F12
- * screenshot, F9 telemetry, F2 render view, G debug grid. */
+ * screenshot, F9 telemetry, F2 render view, F3 performance overlay, G debug grid. */
 
 struct engine_quit_t
 {

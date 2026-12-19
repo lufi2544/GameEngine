@@ -100,6 +100,8 @@ EngineInit(engine_t *engine)
 	engine->view.isolated_entity_id = ENTITY_ID_NONE;
 	engine->view.render_view = RenderView_Normal;
 	RenderViewFindByName(CommandLineGet("view"), &engine->view.render_view); // the command line only accepts valid names
+	engine->perf = {};
+	engine->perf.b_open = cstr_compare(CommandLineGet("perf"), (char*)"on");
 
 	// Before the level: its components name assets, and what they come from is in the registry.
 	EngineScanAssets(engine);
@@ -107,9 +109,12 @@ EngineInit(engine_t *engine)
 	engine->quit.b_armed = false;
 	engine->quit.b_keyboard_captured = false;
 
-	// Init owns the mailbox like a frame: the editor (UI atlas) and the level (meshes, sprites) send render commands.
+	// Init owns the mailbox like a frame: the UI atlas and the level (meshes, sprites) send render commands. The atlas is the
+	// engine's: the editor adds its fonts to it, and then it goes up, once.
 	RenderMailBoxAsignReserver(g_engine_reserver);
+	EngineUIInit(&engine->ui);
 	EditorInit(engine);
+	EngineUIUpload(&engine->ui);
 	if(!EngineLoadLevel(engine, CommandLineGet("level")))
 	{
 		engine->exit_code = EngineExitCode_LevelLoadFailed;
@@ -186,9 +191,12 @@ RenderThreadLoop(void* data)
 		frame_pipeline_t *pipeline = g_engine->frame_pipeline;
 		TRACE_FRAME(pipeline->buffers[pipeline->render_index].frame_number);
 
+		// What this thread works, without the waits (the engine before, the screen inside EngineRender): the overlay's Render.
+		f64 work_begin = PlatformNow();
 		RenderMailBoxProcessCommands();
 		
 		EngineRender(g_engine);
+		PerfOverlayRenderWork(&g_engine->perf, (f32)(PlatformNow() - work_begin) - RendererFrameWaitMs());
 		
 		++render_frame;
 		g_engine->frame_pipeline->render_index ^= 1;
@@ -340,8 +348,8 @@ EngineSaveLevelAs(engine_t *engine, char *name, char **reason)
 	}
 	else
 	{
-		text_format(path, sizeof(path), "%s/%s.level", ASSETS_LEVELS_FOLDER, name);
-		char *file_name = path + cstr_size(ASSETS_LEVELS_FOLDER) + 1;
+		text_format(path, sizeof(path), "%s%s.level", LevelsDir(), name);
+		char *file_name = path + cstr_size(LevelsDir());
 		for(u32 idx = 0;
 			idx < name_length;
 			++idx)
@@ -352,7 +360,7 @@ EngineSaveLevelAs(engine_t *engine, char *name, char **reason)
 		{
 			*reason = "there is already a level with that name";
 		}
-		else if(!PlatformCreateDirectory(ASSETS_LEVELS_FOLDER))
+		else if(!PlatformCreateDirectory(LevelsDir()))
 		{
 			*reason = "the folder could not be made";
 		}
@@ -386,7 +394,7 @@ global_f b32
 EngineScanAssets(engine_t *engine)
 {
 	TRACE(EngineScanAssets);
-	return AssetRegistryScan(SUBSYSTEM(&engine->shared_data, AssetRegistry), ASSETS_ROOT, SUBSYSTEM(&engine->shared_data, StringTable),
+	return AssetRegistryScan(SUBSYSTEM(&engine->shared_data, AssetRegistry), AssetsDir(), SUBSYSTEM(&engine->shared_data, StringTable),
 	                         &g_memory.transient);
 }
 
@@ -406,7 +414,7 @@ EngineReloadAnimations(engine_t *engine, u32 *failed)
 global_f u32
 EngineImportAssets(engine_t *engine)
 {
-	return AssetRegistryImport(SUBSYSTEM(&engine->shared_data, AssetRegistry), ASSETS_ROOT, SUBSYSTEM(&engine->shared_data, StringTable),
+	return AssetRegistryImport(SUBSYSTEM(&engine->shared_data, AssetRegistry), AssetsDir(), SUBSYSTEM(&engine->shared_data, StringTable),
 	                           &g_memory.transient);
 }
 
@@ -427,7 +435,7 @@ EngineSaveAddonShapes(engine_t *engine, char **reason)
 global_f string_t*
 EngineNewAddonShape(engine_t *engine, char *name, addon_shape_t *copy_from, char **reason)
 {
-	string_t *file = AddonShapesNew(SUBSYSTEM(&engine->shared_data, AddonShapes), (char*)ASSETS_ADDONS_FOLDER, name, copy_from, reason);
+	string_t *file = AddonShapesNew(SUBSYSTEM(&engine->shared_data, AddonShapes), AddonsDir(), name, copy_from, reason);
 	if(file)
 	{
 		EngineScanAssets(engine);
@@ -447,7 +455,7 @@ EngineSaveActorAsset(engine_t *engine, actor_t *actor, char **reason)
 		}
 		return 0; // it says why
 	}
-	string_t *path = ActorAssetSaveNew(&g_memory.transient, (char*)ASSETS_ACTORS_FOLDER,
+	string_t *path = ActorAssetSaveNew(&g_memory.transient, ActorsDir(),
 	                                   SUBSYSTEM(&engine->shared_data, StringTable), &desc, reason);
 	if(path)
 	{
@@ -585,9 +593,11 @@ EngineBuildGame(engine_t *engine)
 		return false;
 	}
 
-	PlatformCreateDirectory(GAME_BUILD_LOGS_FOLDER);
+	PlatformCreateDirectory(LogsDir());
+	char output_path[PLATFORM_MAX_PATH];
+	PathsJoin(output_path, sizeof(output_path), LogsDir(), (char*)GAME_BUILD_OUTPUT_FILE);
 	char *command = (char*)PLATFORM_BUILD_GAME_COMMAND(GAME_BUILD_MODE);
-	build->process = PlatformProcessStart(command, (char*)GAME_BUILD_FOLDER, (char*)GAME_BUILD_OUTPUT_PATH);
+	build->process = PlatformProcessStart(command, EngineDir(), output_path);
 	if(!build->process)
 	{
 		build->result = GameBuild_Failed;
@@ -621,9 +631,11 @@ EngineLogGameBuildOutput()
 {
 	SCRATCH_ARENA(&g_memory.transient);
 	buffer_t output = {};
-	if(!PlatformReadFile(temp_arena, (char*)GAME_BUILD_OUTPUT_PATH, &output))
+	char output_path[PLATFORM_MAX_PATH];
+	PathsJoin(output_path, sizeof(output_path), LogsDir(), (char*)GAME_BUILD_OUTPUT_FILE);
+	if(!PlatformReadFile(temp_arena, output_path, &output))
 	{
-		LOG(LogBuild, Warning, "could not read %s", GAME_BUILD_OUTPUT_PATH);
+		LOG(LogBuild, Warning, "could not read %s", output_path);
 		return;
 	}
 
@@ -721,8 +733,18 @@ EngineCloseFrame(engine_t *engine)
 	write->view = engine->view.render_view;
 	write->selected_entity_id = engine->view.selected_entity_id;
 	write->isolated_entity_id = engine->view.isolated_entity_id;
+	write->b_measure_gpu = engine->perf.b_open;
+	if(engine->perf.b_open && engine->ui.b_ready)
+	{
+		// Last: on top of the editor's UI.
+		u32 width = 0;
+		u32 height = 0;
+		WindowGetClientSize(&engine->main_window, &width, &height);
+		PerfOverlayDraw(&engine->perf, &write->ui_draw, &engine->ui.fonts[EngineFont_Mono], width, height);
+	}
 
 	RenderMailBoxReturnReserver(g_engine_reserver);
+	PerfOverlayFrameEnd(&engine->perf, PlatformNow(), RendererGPUFrameMs()); // before waiting for the render thread: not work
 	SyncWithRenderThread(engine->frame_pipeline);
 }
 
@@ -731,6 +753,7 @@ EngineCloseFrame(engine_t *engine)
 internal_f void
 EngineBeginFrame(engine_t *engine)
 {
+	PerfOverlayFrameBegin(&engine->perf, PlatformNow());
 	TRACE(EngineBeginFrame);
 	// The engine thread owns the geometry arena, so the reset happens here and never while the
 	// render thread could still read a mesh being imported.

@@ -2,11 +2,11 @@
 
 static const command_line_option_desc_t k_command_line_options[] =
 {
-	{ "level",      CommandLineKind_Text, "../data/levels/test_alley.level", 0, "starting level (.level file, relative to bin/)" },
+	{ "level",      CommandLineKind_Text, "test_alley.level", 0, "starting level (.level file, relative to bin/)", LevelsDir },
 	{ "frames",     CommandLineKind_U32,  0, 0, "quit after N frames (with --screenshot: take it at frame N, once every mesh is loaded)" },
 	{ "screenshot", CommandLineKind_Text, 0, 0, "save a frame as PNG at this path and quit" },
 	{ "dump",       CommandLineKind_Text, 0, 0, "on quit, save the live actors and camera as a .level at this path" },
-	{ "log",        CommandLineKind_Text, WITH_EDITOR ? (char*)"../logs/editor.log" : (char*)"../logs/engine.log", 0, "file the log goes to; the last run's is kept as *_prev.log" },
+	{ "log",        CommandLineKind_Text, WITH_EDITOR ? (char*)"editor.log" : (char*)"engine.log", 0, "file the log goes to; the last run's is kept as *_prev.log", LogsDir },
 	{ "trace",      CommandLineKind_Text, 0, 0, "record telemetry (trace.h) from the start, to this .trace" },
 #if WITH_EDITOR
 	{ "tool",       CommandLineKind_Text, 0, 0, "open a tool in this window, instead of the editor (telemetry, animation: editor_tool.cpp)" },
@@ -19,7 +19,11 @@ static const command_line_option_desc_t k_command_line_options[] =
 	{ "height",     CommandLineKind_U32,  0, 0, "see --width" },
 	{ "window",     CommandLineKind_Text, "normal", "normal|minimized", "normal, or minimized: opened minimized without taking the focus (the tests, out of the way of whoever works)" },
 	{ "view",       CommandLineKind_Text, "normal", "normal|ids", "what the screen shows: normal, or ids (a flat colour per entity: the picking ID buffer)" },
+	{ "perf",       CommandLineKind_Text, "off", "off|on", "on: the performance overlay (F3) starts open" },
 };
+
+// The defaults with a folder, joined: one per option, so what CommandLineGet returns lives as long as the program.
+global char g_command_line_default_paths[ArrayCount(k_command_line_options)][PLATFORM_MAX_PATH];
 
 internal_f command_line_option_desc_t*
 CommandLineFindOption(char *name)
@@ -242,6 +246,12 @@ CommandLineGet(char *name)
 	if(entry)
 	{
 		return entry->value;
+	}
+	if(option->default_dir && option->default_value)
+	{
+		// Every time the same text in the same place: harmless if two threads ask at once.
+		u32 option_index = (u32)(option - (command_line_option_desc_t*)k_command_line_options);
+		return PathsJoin(g_command_line_default_paths[option_index], PLATFORM_MAX_PATH, option->default_dir(), option->default_value);
 	}
 	return option->default_value;
 }

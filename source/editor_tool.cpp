@@ -79,7 +79,8 @@ EditorAsToolInit(engine_t *engine, editor_tool_window_t *window, editor_tool_des
 	// buffers at the start (this one and the first frame's) left the second frame without one while the render thread
 	// was still on them (seen on macOS, where its first frame takes longer).
 	RenderMailBoxAsignReserver(g_engine_reserver);
-	b32 b_ui = EditorInitUI(&window->resources, &window->ui);
+	b32 b_ui = EngineUIInit(&engine->ui) && EditorInitUI(&engine->ui, &window->resources, &window->ui);
+	EngineUIUpload(&engine->ui);
 	if(!b_ui)
 	{
 		LOG(LogEditor, Error, "The tool has no UI: nothing to show");

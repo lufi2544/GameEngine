@@ -217,6 +217,17 @@ typedef void (*screenshot_callback_t)(image_t *image, void *user_data);
 global_f void
 RendererRequestScreenshot(screenshot_callback_t callback, void *user_data);
 
+/** Render thread, after RendererUpdate: how long that frame waited (for the screen, or for the GPU to be done with an older one).
+ * Not work: the performance overlay takes it out of the render thread's time. */
+global_f f32
+RendererFrameWaitMs();
+
+/** Any thread: how long the GPU took for the last whole frame it measured, in ms; < 0 if none. Measured while
+ * frame_data_t::b_measure_gpu (the performance overlay is open) and while the telemetry records. On a software device (warp) it
+ * is that device's time. */
+global_f f32
+RendererGPUFrameMs();
+
 global_f arena_t* 
 RendererGetMemory();
 

@@ -1,7 +1,6 @@
 /* date = December 19th 2026 */
 
 #define SCREENSHOT_PATH_MAX 260
-#define SCREENSHOT_FOLDER   "../screenshots" // relative to bin/, the working directory
 #define ENGINE_AUTO_SCREENSHOT_FRAME 60 // without --frames: enough for the meshes to be imported and on screen
 
 /** Screenshots to PNG: F12 while playing, or automatic from the command line

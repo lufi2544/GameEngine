@@ -410,6 +410,17 @@ PlatformLibraryUnload(platform_library_t *library)
 }
 
 global_f b32
+PlatformSetWorkingDirectory(char *path)
+{
+	if(chdir(path) != 0)
+	{
+		LOG(LogPlatform, Error, "PlatformSetWorkingDirectory: could not go to %s (error %d)", path, errno);
+		return false;
+	}
+	return true;
+}
+
+global_f b32
 PlatformExecutablePath(char *out_path, u32 capacity)
 {
 	// The path it was started with (it can be relative to where): made whole, so it works from any folder.
@@ -480,8 +491,15 @@ PlatformProcessStart(char *command_line, char *working_dir, char *output_path)
 		return 0;
 	}
 
-	// A relative program with a folder ("./build.sh", "../bin/editor") is relative to working_dir: the path is made from
-	// here, before the new process changes folder.
+	// A relative program with a folder ("./build.sh", "../bin/editor") is relative to working_dir, as in a shell started there
+	// (cmd on Windows). The path is made absolute: the new process changes folder before it looks for its program, so a path
+	// made relative to here would be looked for from there (it was: "../build.sh" from engine/, error 2).
+	char folder_path[PATH_MAX];
+	if(!realpath(working_dir, folder_path))
+	{
+		LOG(LogPlatform, Error, "PlatformProcessStart: %s is not a folder", working_dir);
+		return 0;
+	}
 	char program[PLATFORM_MAX_PATH];
 	char *program_path = args[0];
 	b32 b_has_folder = false;
@@ -496,7 +514,7 @@ PlatformProcessStart(char *command_line, char *working_dir, char *output_path)
 	}
 	if(b_has_folder && (args[0][0] != '/'))
 	{
-		text_format(program, sizeof(program), "%s/%s", working_dir, args[0]);
+		text_format(program, sizeof(program), "%s/%s", folder_path, args[0]);
 		program_path = program;
 	}
 

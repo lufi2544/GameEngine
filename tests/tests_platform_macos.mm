@@ -11,6 +11,8 @@
 // A command that writes to its output and to its errors, says which folder it runs in, and ends with 3.
 #define TESTS_SHELL_ECHO "/bin/sh -c \"echo hello from $(pwd); echo to stderr 1>&2; exit 3\""
 #define TESTS_SHELL_EXIT_0 "/bin/sh -c \"exit 0\""
+// A relative program with a folder, run in its own folder (like the game's build: "./build.sh" from engine/). Exits with 7.
+#define TESTS_RELATIVE_SCRIPT "./exit_7.sh"
 #define TESTS_BIN_IN_PATH "/bin\n" // how bin/ ends a folder in what that command writes
 #define TESTS_SHELL_ONE_SECOND "/bin/sleep 1" // ends with 0 after a second
 

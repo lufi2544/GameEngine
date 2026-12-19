@@ -4,7 +4,7 @@
  * (renderer_macos.mm). One pixel per point (decided): on a Retina screen the image is made at the size of the window in
  * points and the screen doubles it, so the UI and the window look as on Windows at 100 %. */
 
-#define WINDOW_ICON_PATH "../data/engine.ico" // relative to bin/, like all the data
+#define WINDOW_ICON_FILE "engine.ico" // in EngineContentDir()
 
 #define WINDOW_STYLE (NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | \
                       NSWindowStyleMaskResizable)
@@ -97,7 +97,9 @@ WindowMacOSInitApplication()
 	[g_app finishLaunching];
 
 	// The Dock's icon. Without the file the program has the system's.
-	NSString *icon_path = [NSString stringWithUTF8String:WINDOW_ICON_PATH];
+	char path[PLATFORM_MAX_PATH];
+	PathsJoin(path, sizeof(path), EngineContentDir(), (char*)WINDOW_ICON_FILE);
+	NSString *icon_path = [NSString stringWithUTF8String:path];
 	NSImage *icon = [[NSImage alloc] initWithContentsOfFile:icon_path];
 	if(icon)
 	{

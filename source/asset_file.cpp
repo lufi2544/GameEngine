@@ -381,9 +381,13 @@ AssetFileNewPath(char *path, char *folder, char *name, char **reason)
 		return false;
 	}
 
+	// A folder ending in '/' (ActorsDir()) gets no other: the path is the one the scan writes.
 	bytes_copy(path, folder, folder_length);
-	path[folder_length] = '/';
-	char *base = path + folder_length + 1;
+	if((folder_length == 0) || (folder[folder_length - 1] != '/'))
+	{
+		path[folder_length++] = '/';
+	}
+	char *base = path + folder_length;
 	for(u32 idx = 0;
 		idx < name_length;
 		++idx)

@@ -87,7 +87,7 @@ struct telemetry_t
 	arena_t *file_memory;  // the file shown, whole
 	arena_t *scratch;
 
-	telemetry_file_t files[TELEMETRY_MAX_FILES]; // of TRACE_FOLDER, the newest first
+	telemetry_file_t files[TELEMETRY_MAX_FILES]; // of TracesDir(), the newest first
 	u32 file_count;
 
 	trace_file_t trace;

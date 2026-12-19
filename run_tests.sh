@@ -16,7 +16,7 @@
 #
 # Categories: one line per category, the suites it runs (TEST_SUITE_BEGIN names). A new suite goes in one of them,
 # here and in run_tests.bat.
-CATEGORY_core=smoke,log,memory,subsystem,math,light,string_table,platform,window,input,camera,debug_draw,picking,image_writer,image_reader,command_line,ui,assets,asset_file,addon,animation
+CATEGORY_core=smoke,log,memory,subsystem,perf,math,light,string_table,platform,window,input,paths,camera,debug_draw,picking,image_writer,image_reader,command_line,ui,assets,asset_file,addon,animation
 CATEGORY_threading=trace,mailbox,actors,game_module
 CATEGORY_data=text,reflection,serializer,level_file,level_change
 # editor: the editor logic, with simulated mouse, keys and pick answers (engine_tests is built with the editor).
@@ -116,6 +116,9 @@ boot()
 {
 	boot_one engine || return 1
 	boot_one editor || return 1
+	# The performance overlay (F3) open, in both builds: it draws with the engine's UI.
+	boot_one engine --perf on || return 1
+	boot_one editor --perf on || return 1
 	# The editor's tools, each in a window of its own.
 	boot_one editor --tool telemetry || return 1
 	boot_one editor --tool animation || return 1

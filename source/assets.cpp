@@ -12,10 +12,11 @@ static const asset_type_desc_t k_asset_types[] =
 };
 static_assert((ArrayCount(k_asset_types)) == AssetType_Num, "k_asset_types needs one entry per enum_asset_type");
 
-/** Folders under the root that are not the project's assets (the editor's own fonts). */
+/** Folders under the root that are not the project's assets (the editor's and the engine's own fonts). */
 static const char *k_assets_skipped_folders[] =
 {
 	"editor",
+	"engine",
 };
 
 global_f asset_type_desc_t*
@@ -110,15 +111,21 @@ AssetsLess(asset_t *a, asset_t *b)
 internal_f b32
 AssetsJoinPath(char *dest, char *folder, char *name)
 {
+	// PathsJoin without its log: the caller says what was left out. A folder ending in '/' (AssetsDir()) gets no other, so
+	// the paths are written as the components keep them ("../data/textures/crate.asset").
 	u32 folder_length = cstr_size(folder);
 	u32 name_length = cstr_size(name);
-	if(folder_length + 1 + name_length + 1 > PLATFORM_MAX_PATH)
+	u32 separator = ((folder_length > 0) && (folder[folder_length - 1] != '/')) ? 1 : 0;
+	if(folder_length + separator + name_length + 1 > PLATFORM_MAX_PATH)
 	{
 		return false;
 	}
 	bytes_copy(dest, folder, folder_length);
-	dest[folder_length] = '/';
-	bytes_copy(dest + folder_length + 1, name, name_length + 1);
+	if(separator)
+	{
+		dest[folder_length] = '/';
+	}
+	bytes_copy(dest + folder_length + separator, name, name_length + 1);
 	return true;
 }
 
