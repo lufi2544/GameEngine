@@ -9,7 +9,7 @@ static string_table_t*
 TestsLevelStrings()
 {
 	TestsInitEngineMemory();
-	return SUBSYSTEM(g_tests_engine, StringTable); // the tests engine's: what the subsystems use too
+	return SUBSYSTEM(&g_tests_engine->shared_data, StringTable); // the tests engine's: what the subsystems use too
 }
 
 static arena_t*
@@ -432,7 +432,7 @@ struct tests_live_level_fixture_t
 	{
 		TestsInitEngineMemory();
 		actors_sandbox_before = *EngineRequestMemory(enum_memory_sandbox_actor_manager);
-		ActorManagerInit(&actors, EngineRequestMemory(enum_memory_sandbox_actor_manager), 0);
+		ActorManagerInit(&actors, EngineRequestMemory(enum_memory_sandbox_actor_manager), &g_engine->shared_data);
 		live = {};
 	}
 
@@ -543,14 +543,14 @@ TEST_CASE_FIXTURE(tests_live_level_fixture_t, "live level: load, move, save, loa
 	actor_t *second = ActorManagerLiveActor(&actors, 1);
 	transform_t moved = second->transform;
 	moved.position = { -3.5f, 0.25f, 5.0f };
-	ActorSetTransform(second, &moved);
+	ActorManagerActorSetTransform(&actors, second->handle, &moved);
 	REQUIRE(Save());
 	CHECK(reason == nullptr);
 	CHECK_FALSE(PlatformFileExists((char*)TESTS_LIVE_LEVEL ".tmp"));
 
 	// "Restart": a fresh world from the saved file.
 	*EngineRequestMemory(enum_memory_sandbox_actor_manager) = actors_sandbox_before;
-	ActorManagerInit(&actors, EngineRequestMemory(enum_memory_sandbox_actor_manager), 0);
+	ActorManagerInit(&actors, EngineRequestMemory(enum_memory_sandbox_actor_manager), &g_engine->shared_data);
 	REQUIRE(Load());
 	REQUIRE_EQ(ActorManagerLiveCount(&actors), 2);
 	CHECK_VEC3(ActorManagerLiveActor(&actors, 0)->transform.position, 1.0f, 0.0f, 0.0f);
@@ -611,7 +611,7 @@ TEST_CASE("an actor's type goes through the file, the live actor and back; witho
 	arena_t *sandbox = EngineRequestMemory(enum_memory_sandbox_actor_manager);
 	arena_t sandbox_before = *sandbox;
 	static actor_manager_t manager;
-	ActorManagerInit(&manager, EngineRequestMemory(enum_memory_sandbox_actor_manager), 0);
+	ActorManagerInit(&manager, EngineRequestMemory(enum_memory_sandbox_actor_manager), &g_engine->shared_data);
 	camera_t camera = {};
 	lighting_t lighting = {};
 	REQUIRE(LevelInstantiate(level, &manager, &camera, &lighting));
@@ -625,7 +625,7 @@ TEST_CASE("an actor's type goes through the file, the live actor and back; witho
 	REQUIRE(LevelActorCapture(first, &desc));
 	CHECK(desc.type == type);
 	desc.type = 0;
-	LevelActorApply(first, &desc); // what undo does
+	LevelActorApply(&manager, first->handle, &desc); // what undo does
 	CHECK(first->type == nullptr);
 	*sandbox = sandbox_before;
 }

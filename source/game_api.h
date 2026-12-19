@@ -4,9 +4,11 @@
  *
  * The game is a DLL the engine loads (game_module.h). It does not include the engine: global_f is static and everything
  * is one translation unit, so a DLL that included it would get its own copy of every global (g_engine, g_log,
- * g_memory...), empty. What it can do is in two things the engine hands over on every call:
+ * g_memory...), empty. What it can do is in three things the engine hands over on every call:
  *   - game_memory_t: the only memory the game has. Its state goes at the start of `permanent`;
- *   - engine_api_t (engine_api.h): the engine functions it may call.
+ *   - engine_shared_data_t: the engine's subsystems (the actors, the animations...), the data the game works on, read
+ *     directly (option E);
+ *   - engine_api_t (engine_api.h): the engine's own functions it may call, by their own names (engine_api_game.h).
  *
  * A game starts (GameInit) and stops (GameShutdown) as many times as the engine wants: Play and Stop in the editor, and
  * new code (a reload stops the game, it never goes on with the memory of the old code). Every start finds its memory
@@ -17,12 +19,19 @@
  *   - no state in globals of the DLL: a start does not set them back. It goes in game_memory_t;
  *   - the input only through the input_t of GameUpdate (InputIsKeyPressed(input, key)...): g_input and its wrappers
  *     (IsKeyPressed(key)) are in input.h, which the DLL does not include;
- *   - the engine's functions only through engine_api_t.
+ *   - the engine's functions only through engine_api_t;
+ *   - it reads the engine's structs, but changes them only through engine functions (actor->transform written by hand would
+ *     not move what is drawn), and never pushes into the engine's memory;
+ *   - an actor_t* is good during the call only: between frames it keeps an actor_handle_t and asks again with
+ *     ActorManagerFindActor, which says 0 if that actor is gone (even if another one has its slot now). After GameLevelLoaded
+ *     the handles from before name nobody: it looks for its actors again.
  *
- * Whoever includes this has included mayorana.h, math_lib.h, input_keys.h and engine_api.h before. */
+ * Whoever includes this has included mayorana.h, math_lib.h, input_keys.h, engine_config.h, actor_types.h,
+ * engine_shared_data.h and engine_api.h before. */
 
-// Of both sides: what the DLL exports here and engine_api_t. A DLL built against another version is refused.
-#define GAME_API_VERSION 6
+// Of both sides: what the DLL exports here, engine_api_t and the structs the game reads (actor_t, shared_data...). A DLL built
+// against another version is refused.
+#define GAME_API_VERSION 7
 
 struct game_memory_t
 {
@@ -58,15 +67,18 @@ GameApiInfoOfThisBuild()
 
 // GameApiInfoOfThisBuild(), from the DLL's side.
 #define GAME_API_INFO(name) void name(game_api_info_t *info)
+// Each one gets: its memory, the engine's shared_data (the subsystems: SUBSYSTEM(shared_data, ActorManager)) and the engine
+// functions (api; the DLL sets g_engine_api with it first thing: GAME_ENTRY(api), engine_api_game.h).
 // The game starts: the level is loaded, its actors are there and can be moved.
-#define GAME_INIT(name) void name(game_memory_t *memory, engine_api_t *api)
+#define GAME_INIT(name) void name(game_memory_t *memory, engine_shared_data_t *shared_data, engine_api_t *api)
 // One frame of the game. input = this frame's input (input_keys.h), only to read.
-#define GAME_UPDATE(name) void name(game_memory_t *memory, engine_api_t *api, input_t *input, f32 dt)
-// Another level took the place of the one on screen while the game runs: the actors it knew are gone, the new ones are
-// there. Not for the level the game starts with (GameInit).
-#define GAME_LEVEL_LOADED(name) void name(game_memory_t *memory, engine_api_t *api)
-// The game stops (only if it had started). The actors are no longer the game's: engine_api_t refuses to touch them.
-#define GAME_SHUTDOWN(name) void name(game_memory_t *memory, engine_api_t *api)
+#define GAME_UPDATE(name) void name(game_memory_t *memory, engine_shared_data_t *shared_data, engine_api_t *api, input_t *input, f32 dt)
+// Another level took the place of the one on screen while the game runs: the actors it knew are gone (their handles name
+// nobody), the new ones are there. Not for the level the game starts with (GameInit).
+#define GAME_LEVEL_LOADED(name) void name(game_memory_t *memory, engine_shared_data_t *shared_data, engine_api_t *api)
+// The game stops (only if it had started). The actors are no longer the game's: shared_data is 0, it reaches no subsystem
+// (the log and the telemetry still work).
+#define GAME_SHUTDOWN(name) void name(game_memory_t *memory, engine_shared_data_t *shared_data, engine_api_t *api)
 
 typedef GAME_API_INFO(game_api_info_function_t);
 typedef GAME_INIT(game_init_t);

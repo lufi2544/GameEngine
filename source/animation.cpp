@@ -300,11 +300,11 @@ AnimationWriteMembers(serializer_writer_t *writer, animation_t *animation)
 /// ALL OF THEM
 
 global_f b32
-AnimationsManagerInit(animations_manager_t *animations, arena_t *memory, engine_t *engine)
+AnimationsManagerInit(animations_manager_t *animations, arena_t *memory, engine_shared_data_t *shared_data)
 {
 	*animations = {};
 	animations->scratch = &g_memory.transient;
-	animations->strings = SUBSYSTEM(engine, StringTable);
+	animations->strings = SUBSYSTEM(shared_data, StringTable);
 	u32 needed = (u32)sizeof(animation_t) * (ANIMATIONS_MAX + 1);
 	if(memory->used + needed > memory->size)
 	{
@@ -454,10 +454,10 @@ AnimationComponentInit(void *component)
 }
 
 global_f b32
-AnimationActorDrawing(actor_t *actor, string_t **out_source, animation_cell_t *out_cell)
+AnimationsManagerActorDrawing(animations_manager_t *animations, actor_t *actor, string_t **out_source, animation_cell_t *out_cell)
 {
 	animation_component_t *component = ACTOR_FIND_COMPONENT(actor, Animation);
-	animation_t *animation = component ? AnimationsManagerAnimationOf(SUBSYSTEM(g_engine, AnimationsManager), component->handle) : 0;
+	animation_t *animation = (component && animations) ? AnimationsManagerAnimationOf(animations, component->handle) : 0;
 	animation_state_t *state = animation ? AnimationFindState(animation, component->player.state) : 0;
 	if(!state || !state->source)
 	{
@@ -470,47 +470,53 @@ AnimationActorDrawing(actor_t *actor, string_t **out_source, animation_cell_t *o
 
 /** The asset the component names, from its start. */
 internal_f void
-AnimationComponentSend(actor_t *actor, animation_component_t *component)
+AnimationComponentSend(engine_shared_data_t *shared_data, actor_t *actor, animation_component_t *component)
 {
 	component->handle = 0;
 	component->player = {};
 	if(component->animation)
 	{
-		asset_t *asset = SUBSYSTEM(g_engine, AssetRegistry) ? AssetRegistryFind(SUBSYSTEM(g_engine, AssetRegistry), component->animation) : 0;
+		asset_t *asset = SUBSYSTEM(shared_data, AssetRegistry) ? AssetRegistryFind(SUBSYSTEM(shared_data, AssetRegistry), component->animation) : 0;
 		if(asset && (asset->type == AssetType_Animation))
 		{
-			component->handle = AnimationsManagerGet(SUBSYSTEM(g_engine, AnimationsManager), SUBSYSTEM(g_engine, AssetRegistry), component->animation);
+			component->handle = AnimationsManagerGet(SUBSYSTEM(shared_data, AnimationsManager), SUBSYSTEM(shared_data, AssetRegistry), component->animation);
 		}
 		else
 		{
 			LOG(LogAnimation, Warning, "%s is not an animation: it is not played", component->animation->to_cstr());
 		}
 	}
-	animation_t *animation = AnimationsManagerAnimationOf(SUBSYSTEM(g_engine, AnimationsManager), component->handle);
+	animation_t *animation = AnimationsManagerAnimationOf(SUBSYSTEM(shared_data, AnimationsManager), component->handle);
 	if(animation)
 	{
 		AnimationPlayerReset(animation, &component->player);
 	}
-	SpritesRefresh(actor);
+	SpritesRefresh(shared_data, actor);
 }
 
 callback_f void
-animation_component_t_OnAttached(actor_t *actor, void *component)
+animation_component_t_OnAttached(engine_shared_data_t *shared_data, actor_t *actor, void *component)
 {
-	AnimationComponentSend(actor, (animation_component_t*)component);
+	AnimationComponentSend(shared_data, actor, (animation_component_t*)component);
 }
 
 callback_f void
-animation_component_t_OnChanged(actor_t *actor, void *component)
+animation_component_t_OnChanged(engine_shared_data_t *shared_data, actor_t *actor, void *component)
 {
-	AnimationComponentSend(actor, (animation_component_t*)component);
+	AnimationComponentSend(shared_data, actor, (animation_component_t*)component);
 }
 
 global_f b32
-AnimationActorSetState(actor_t *actor, u32 state)
+AnimationsManagerActorSetState(animations_manager_t *animations, actor_manager_t *actors, actor_handle_t handle, u32 state)
 {
+	actor_t *actor = actors ? ActorManagerFindActor(actors, handle) : 0;
+	if(!actor)
+	{
+		LOG(LogAnimation, Warning, "AnimationsManagerActorSetState: the handle names no actor (0x%08x)", handle.value);
+		return false;
+	}
 	animation_component_t *component = ACTOR_FIND_COMPONENT(actor, Animation);
-	animation_t *animation = component ? AnimationsManagerAnimationOf(SUBSYSTEM(g_engine, AnimationsManager), component->handle) : 0;
+	animation_t *animation = (component && animations) ? AnimationsManagerAnimationOf(animations, component->handle) : 0;
 	if(!animation)
 	{
 		return false;
@@ -523,7 +529,28 @@ AnimationActorSetState(actor_t *actor, u32 state)
 	{
 		return false;
 	}
-	SpritesRefresh(actor);
+	SpritesRefresh(actors->shared_data, actor);
+	return true;
+}
+
+global_f b32
+AnimationsManagerActorState(animations_manager_t *animations, actor_manager_t *actors, actor_handle_t handle, u32 *out_state,
+                            b32 *out_finished)
+{
+	actor_t *actor = actors ? ActorManagerFindActor(actors, handle) : 0;
+	animation_component_t *component = actor ? ACTOR_FIND_COMPONENT(actor, Animation) : 0;
+	if(!component || !animations || !AnimationsManagerAnimationOf(animations, component->handle))
+	{
+		return false; // not logged: it is how the caller knows who has one
+	}
+	if(out_state)
+	{
+		*out_state = component->player.state;
+	}
+	if(out_finished)
+	{
+		*out_finished = component->player.b_finished;
+	}
 	return true;
 }
 
@@ -542,7 +569,7 @@ AnimationsManagerUpdate(animations_manager_t *animations, actor_manager_t *actor
 		// Most frames nothing changes: the renderer is only told when there is another drawing to show.
 		if(animation && AnimationPlayerAdvance(animation, &component->player, dt))
 		{
-			SpritesRefresh(actor);
+			SpritesRefresh(actors->shared_data, actor);
 		}
 	}
 }
@@ -561,7 +588,7 @@ AnimationsManagerRestart(animations_manager_t *animations, actor_manager_t *acto
 		if(animation)
 		{
 			AnimationPlayerReset(animation, &component->player);
-			SpritesRefresh(actor);
+			SpritesRefresh(actors->shared_data, actor);
 		}
 	}
 }
@@ -614,7 +641,7 @@ AnimationRefreshActors(animation_t *animation, u32 handle, actor_manager_t *acto
 		{
 			AnimationPlayerReset(animation, &component->player);
 		}
-		SpritesRefresh(actor);
+		SpritesRefresh(actors->shared_data, actor);
 	}
 }
 

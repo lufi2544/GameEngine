@@ -197,7 +197,7 @@ static const memory_sandbox_desc_t k_telemetry_sandboxes[] =
 static_assert((ArrayCount(k_telemetry_sandboxes)) == TelemetrySandbox_Num, "One row per telemetry sandbox, in enum order");
 
 global_f void
-TelemetryToolInit(memory_manager_t *memory);
+TelemetryToolInit(engine_t *engine, memory_manager_t *memory);
 
 global_f void
 TelemetryToolUpdate(editor_tool_frame_t *frame);

@@ -1,12 +1,14 @@
 /* date = December 19th 2026 */
 
 /* Subsystems: the engine's modules with state (string table, actors, assets...). Each one lives in its own sandbox
- * (memory_manager.h): its struct at the start, the rest for it. They are reached through the engine:
+ * (memory_manager.h): its struct at the start, the rest for it. Their collection is in engine_shared_data_t, and they are
+ * reached through it:
  *
- *     asset_manager_t *manager = SUBSYSTEM(engine, AssetManager);
+ *     asset_manager_t *manager = SUBSYSTEM(shared_data, AssetManager);
  *
- * and the code that has no engine at hand (the components) uses g_engine. There is no other way to reach them: no global
- * pointers. Asking for one with the wrong type does not compile (each one has its typedef).
+ * No function looks for one in a global: it gets the subsystem it uses as a parameter, or shared_data if it uses several (the
+ * components' callbacks). The game gets shared_data too. Asking for one with the wrong type does not compile (each one has
+ * its typedef).
  *
  * A new subsystem = its enum + its typedef here + its row in k_subsystems (subsystem.cpp) + its sandbox + its init.
  * Only types here: game.dll may include it one day (it would not get the table, which points to engine code).
@@ -15,7 +17,7 @@
  * trace (they use their sandbox), the editor (g_editor: it does not exist in engine.exe) and g_log / g_trace (they work
  * from the first line of main, before there is any memory). */
 
-struct engine_t;
+struct engine_shared_data_t;
 struct string_table_t;
 struct actor_manager_t;
 struct asset_registry_t;
@@ -55,18 +57,16 @@ struct subsystem_collection_t
 	void *subsystems[Subsystem_Num];
 };
 
-/** Every subsystem's init has this shape, with its own type first: XInit(x_t *x, arena_t *memory, engine_t *engine). Its
- * struct (zero, at the start of its sandbox), the rest of its sandbox, and the engine, to ask for the subsystems it uses
- * (SUBSYSTEM). False (logged): it cannot work. The table calls them through this type (the cast is in k_subsystems). */
-typedef b32 subsystem_init_t(void *subsystem, arena_t *memory, engine_t *engine);
+/** Every subsystem's init has this shape, with its own type first: XInit(x_t *x, arena_t *memory, engine_shared_data_t
+ * *shared_data). Its struct (zero, at the start of its sandbox), the rest of its sandbox, and shared_data, to ask for the
+ * subsystems it uses (SUBSYSTEM). False (logged): it cannot work. The table calls them through this type (the cast is in
+ * k_subsystems). */
+typedef b32 subsystem_init_t(void *subsystem, arena_t *memory, engine_shared_data_t *shared_data);
 
-/** The subsystem with its type; 0 if engine is 0 or it was not started. */
-#define SUBSYSTEM(engine, name) ((subsystem_##name##_t*)SubsystemGet((engine), Subsystem_##name))
-
-global_f void*
-SubsystemGet(engine_t *engine, u32 type);
+/** The subsystem with its type; 0 if shared_data is 0 or it was not started. SubsystemGet: engine_shared_data.h. */
+#define SUBSYSTEM(shared_data, name) ((subsystem_##name##_t*)SubsystemGet((shared_data), Subsystem_##name))
 
 /** Starts the subsystems in table order (a tool, only those it uses), each struct at the start of its sandbox. False
  * (logged) if one does not fit or its init fails: it stays 0 and the others go on. */
 global_f b32
-SubsystemCollectionInit(engine_t *engine, b32 b_tool);
+SubsystemCollectionInit(engine_shared_data_t *shared_data, b32 b_tool);

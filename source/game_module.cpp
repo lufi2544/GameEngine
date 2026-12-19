@@ -33,113 +33,6 @@ static const game_function_desc_t k_game_functions[] =
 static_assert((ArrayCount(k_game_functions)) == GameFunction_Num, "Every game function has its row");
 
 /////////////
-/// engine_api_t: the actors
-
-// The actors the game may touch: only while it runs, 0 otherwise. A global because the game calls these functions
-// without saying who it is (there is one game).
-global actor_manager_t *g_game_actors;
-
-/** The live actor with this id, 0 (logged) if there is none or the game is not running. */
-internal_f actor_t*
-GameApiFindActor(u32 actor)
-{
-	if(!g_game_actors)
-	{
-		LOG(LogGameModule, Warning, "The game asked for actor %u while stopping: the actors are no longer its own", actor);
-		return 0;
-	}
-	if((actor >= g_game_actors->max_actors) || !(g_game_actors->slots[actor].flags & ActorFlag_Alive))
-	{
-		LOG(LogGameModule, Warning, "The game asked for actor %u: there is none", actor);
-		return 0;
-	}
-	return &g_game_actors->actors[actor];
-}
-
-internal_f u32
-GameApiActorCount()
-{
-	return g_game_actors ? ActorManagerLiveCount(g_game_actors) : 0;
-}
-
-internal_f b32
-GameApiActorAt(u32 index, u32 *out_actor)
-{
-	if(index >= GameApiActorCount())
-	{
-		return false;
-	}
-	*out_actor = ActorManagerLiveActor(g_game_actors, index)->id;
-	return true;
-}
-
-internal_f b32
-GameApiActorTransform(u32 actor, transform_t *out)
-{
-	actor_t *found = GameApiFindActor(actor);
-	if(!found)
-	{
-		return false;
-	}
-	*out = found->transform;
-	return true;
-}
-
-internal_f b32
-GameApiActorSetTransform(u32 actor, transform_t *transform)
-{
-	actor_t *found = GameApiFindActor(actor);
-	if(!found)
-	{
-		return false;
-	}
-	ActorSetTransform(found, transform);
-	return true;
-}
-
-internal_f b32
-GameApiActorSetAnimationState(u32 actor, u32 state)
-{
-	actor_t *found = GameApiFindActor(actor);
-	if(!found)
-	{
-		return false;
-	}
-	if(!AnimationActorSetState(found, state))
-	{
-		LOG(LogGameModule, Warning, "The game asked for the animation state %u of actor %u: it has none", state, actor);
-		return false;
-	}
-	return true;
-}
-
-internal_f b32
-GameApiActorAnimationState(u32 actor, u32 *out_state, b32 *out_finished)
-{
-	actor_t *found = GameApiFindActor(actor);
-	animation_component_t *component = found ? ACTOR_FIND_COMPONENT(found, Animation) : 0;
-	if(!component || !AnimationsManagerAnimationOf(SUBSYSTEM(g_engine, AnimationsManager), component->handle))
-	{
-		return false; // not logged: it is how the game knows who has one
-	}
-	if(out_state)
-	{
-		*out_state = component->player.state;
-	}
-	if(out_finished)
-	{
-		*out_finished = component->player.b_finished;
-	}
-	return true;
-}
-
-internal_f f32
-GameApiAddonAt(vec3_t position, u32 effect)
-{
-	return g_game_actors ? AddonAt(SUBSYSTEM(g_engine, AddonShapes), g_game_actors, position, effect) : 0.0f;
-}
-
-/////////////
 /// The code: copies of the DLL
 
 internal_f void
@@ -262,10 +155,10 @@ GameModuleDeleteOldCopies()
 /// The game_module
 
 global_f b32
-GameModuleInit(game_module_t *game_module, arena_t *own_memory, engine_t *engine)
+GameModuleInit(game_module_t *game_module, arena_t *own_memory, engine_shared_data_t *shared_data)
 {
 	*game_module = {};
-	game_module->actors = SUBSYSTEM(engine, ActorManager);
+	game_module->shared_data = shared_data;
 	arena_t *memory = EngineRequestMemory(enum_memory_sandbox_game);
 	GameCodeUseStubs(&game_module->code);
 
@@ -284,19 +177,12 @@ GameModuleInit(game_module_t *game_module, arena_t *own_memory, engine_t *engine
 		    (u32)GAME_TRANSIENT_SIZE);
 	}
 
+	// The engine's own functions (engine_api_functions.h): a signature there that is not the function's does not compile here.
 	engine_api_t *api = &game_module->api;
-	api->LogIsEnabled = LogIsEnabled;
-	api->LogWrite = LogWrite;
-	api->ActorCount = GameApiActorCount;
-	api->ActorAt = GameApiActorAt;
-	api->ActorTransform = GameApiActorTransform;
-	api->ActorSetTransform = GameApiActorSetTransform;
-	api->ActorSetAnimationState = GameApiActorSetAnimationState;
-	api->ActorAnimationState = GameApiActorAnimationState;
-	api->AddonAt = GameApiAddonAt;
+#define ENGINE_API(type, name, parameters) api->name = name;
+#include "engine_api_functions.h"
+#undef ENGINE_API
 	api->trace_recording = &g_trace.recording;
-	api->TraceBegin = TraceBegin;
-	api->TraceEnd = TraceEnd;
 	return true;
 }
 
@@ -438,8 +324,7 @@ GameModuleStart(game_module_t *game_module)
 	reset_arena(&memory->transient);
 
 	game_module->b_running = true;
-	g_game_actors = game_module->actors;
-	((game_init_t*)game_module->code.functions[GameFunction_Init])(memory, &game_module->api);
+	((game_init_t*)game_module->code.functions[GameFunction_Init])(memory, game_module->shared_data, &game_module->api);
 }
 
 global_f void
@@ -449,7 +334,8 @@ GameModuleUpdate(game_module_t *game_module, input_t *input, f32 dt)
 	{
 		GameModuleStart(game_module);
 	}
-	((game_update_t*)game_module->code.functions[GameFunction_Update])(&game_module->memory, &game_module->api, input, dt);
+	((game_update_t*)game_module->code.functions[GameFunction_Update])(&game_module->memory, game_module->shared_data,
+	                                                                 &game_module->api, input, dt);
 }
 
 global_f void
@@ -459,7 +345,8 @@ GameModuleLevelLoaded(game_module_t *game_module)
 	{
 		return;
 	}
-	((game_level_loaded_t*)game_module->code.functions[GameFunction_LevelLoaded])(&game_module->memory, &game_module->api);
+	((game_level_loaded_t*)game_module->code.functions[GameFunction_LevelLoaded])(&game_module->memory, game_module->shared_data,
+	                                                                             &game_module->api);
 }
 
 global_f void
@@ -470,6 +357,6 @@ GameModuleStop(game_module_t *game_module)
 		return;
 	}
 	game_module->b_running = false;
-	g_game_actors = 0; // the level may already be the editor's again
-	((game_shutdown_t*)game_module->code.functions[GameFunction_Shutdown])(&game_module->memory, &game_module->api);
+	// shared_data 0: the actors are no longer the game's (the level may already be the editor's again).
+	((game_shutdown_t*)game_module->code.functions[GameFunction_Shutdown])(&game_module->memory, 0, &game_module->api);
 }

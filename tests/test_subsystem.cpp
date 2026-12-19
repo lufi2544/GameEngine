@@ -21,7 +21,6 @@ struct tests_subsystem_fixture_t
 		static engine_t the_engine; // big: not on the stack
 		engine = &the_engine;
 		bytes_set(engine, 0, sizeof(engine_t));
-		engine->shared_data.memory = &g_memory;
 	}
 
 	~tests_subsystem_fixture_t()
@@ -43,38 +42,38 @@ struct tests_subsystem_fixture_t
 
 TEST_CASE_FIXTURE(tests_subsystem_fixture_t, "every subsystem starts, its struct at the start of its own sandbox")
 {
-	REQUIRE(SubsystemCollectionInit(engine, false));
+	REQUIRE(SubsystemCollectionInit(&engine->shared_data, false));
 
-	CHECK_EQ((void*)SUBSYSTEM(engine, StringTable), SandboxStart(enum_memory_sandbox_string_table));
-	CHECK_EQ((void*)SUBSYSTEM(engine, ActorManager), SandboxStart(enum_memory_sandbox_actor_manager));
-	CHECK_EQ((void*)SUBSYSTEM(engine, AssetRegistry), SandboxStart(enum_memory_sandbox_asset_registry));
-	CHECK_EQ((void*)SUBSYSTEM(engine, AssetManager), SandboxStart(enum_memory_sandbox_asset_manager));
-	CHECK_EQ((void*)SUBSYSTEM(engine, AddonShapes), SandboxStart(enum_memory_sandbox_addon_shapes));
-	CHECK_EQ((void*)SUBSYSTEM(engine, AnimationsManager), SandboxStart(enum_memory_sandbox_animations_manager));
-	CHECK_EQ((void*)SUBSYSTEM(engine, GameModule), SandboxStart(enum_memory_sandbox_game_module));
-	CHECK_EQ((void*)SUBSYSTEM(engine, Level), SandboxStart(enum_memory_sandbox_level));
+	CHECK_EQ((void*)SUBSYSTEM(&engine->shared_data, StringTable), SandboxStart(enum_memory_sandbox_string_table));
+	CHECK_EQ((void*)SUBSYSTEM(&engine->shared_data, ActorManager), SandboxStart(enum_memory_sandbox_actor_manager));
+	CHECK_EQ((void*)SUBSYSTEM(&engine->shared_data, AssetRegistry), SandboxStart(enum_memory_sandbox_asset_registry));
+	CHECK_EQ((void*)SUBSYSTEM(&engine->shared_data, AssetManager), SandboxStart(enum_memory_sandbox_asset_manager));
+	CHECK_EQ((void*)SUBSYSTEM(&engine->shared_data, AddonShapes), SandboxStart(enum_memory_sandbox_addon_shapes));
+	CHECK_EQ((void*)SUBSYSTEM(&engine->shared_data, AnimationsManager), SandboxStart(enum_memory_sandbox_animations_manager));
+	CHECK_EQ((void*)SUBSYSTEM(&engine->shared_data, GameModule), SandboxStart(enum_memory_sandbox_game_module));
+	CHECK_EQ((void*)SUBSYSTEM(&engine->shared_data, Level), SandboxStart(enum_memory_sandbox_level));
 	for(u32 type = 0;
 		type < Subsystem_Num;
 		++type)
 	{
-		CHECK_NE(engine->subsystems.subsystems[type], nullptr);
+		CHECK_NE(engine->shared_data.subsystems.subsystems[type], nullptr);
 	}
 }
 
 TEST_CASE_FIXTURE(tests_subsystem_fixture_t, "a subsystem gets the ones above it in its init")
 {
-	REQUIRE(SubsystemCollectionInit(engine, false));
-	CHECK_EQ(SUBSYSTEM(engine, AnimationsManager)->strings, SUBSYSTEM(engine, StringTable));
-	CHECK_EQ(SUBSYSTEM(engine, AddonShapes)->strings, SUBSYSTEM(engine, StringTable));
-	CHECK_EQ(SUBSYSTEM(engine, GameModule)->actors, SUBSYSTEM(engine, ActorManager));
-	CHECK_EQ(SUBSYSTEM(engine, AssetManager)->shared_data, &engine->shared_data);
+	REQUIRE(SubsystemCollectionInit(&engine->shared_data, false));
+	CHECK_EQ(SUBSYSTEM(&engine->shared_data, AnimationsManager)->strings, SUBSYSTEM(&engine->shared_data, StringTable));
+	CHECK_EQ(SUBSYSTEM(&engine->shared_data, AddonShapes)->strings, SUBSYSTEM(&engine->shared_data, StringTable));
+	CHECK_EQ(SUBSYSTEM(&engine->shared_data, GameModule)->shared_data, &engine->shared_data);
+	CHECK_EQ(SUBSYSTEM(&engine->shared_data, AssetManager)->shared_data, &engine->shared_data);
 	// The game's memory is the game sandbox, not the module's.
 	arena_t *game_sandbox = EngineRequestMemory(enum_memory_sandbox_game);
-	u8 *permanent = SUBSYSTEM(engine, GameModule)->memory.permanent.data;
+	u8 *permanent = SUBSYSTEM(&engine->shared_data, GameModule)->memory.permanent.data;
 	CHECK(permanent >= game_sandbox->data);
 	CHECK(permanent < game_sandbox->data + game_sandbox->size);
 	// The level: no file, the default light, and the level_desc_t of a change in its own sandbox.
-	level_t *level = SUBSYSTEM(engine, Level);
+	level_t *level = SUBSYSTEM(&engine->shared_data, Level);
 	arena_t *level_sandbox = EngineRequestMemory(enum_memory_sandbox_level);
 	CHECK_EQ(level->live.path, nullptr);
 	lighting_t lighting = LightingDefault();
@@ -87,32 +86,32 @@ TEST_CASE_FIXTURE(tests_subsystem_fixture_t, "a subsystem gets the ones above it
 
 TEST_CASE_FIXTURE(tests_subsystem_fixture_t, "a tool starts only the subsystems it uses")
 {
-	REQUIRE(SubsystemCollectionInit(engine, true));
-	CHECK_NE(SUBSYSTEM(engine, StringTable), nullptr);
-	CHECK_NE(SUBSYSTEM(engine, AssetRegistry), nullptr);
-	CHECK_NE(SUBSYSTEM(engine, AssetManager), nullptr);
-	CHECK_NE(SUBSYSTEM(engine, Level), nullptr); // its frame takes the light from it
-	CHECK_EQ(SUBSYSTEM(engine, ActorManager), nullptr);
-	CHECK_EQ(SUBSYSTEM(engine, AddonShapes), nullptr);
-	CHECK_EQ(SUBSYSTEM(engine, AnimationsManager), nullptr);
-	CHECK_EQ(SUBSYSTEM(engine, GameModule), nullptr);
+	REQUIRE(SubsystemCollectionInit(&engine->shared_data, true));
+	CHECK_NE(SUBSYSTEM(&engine->shared_data, StringTable), nullptr);
+	CHECK_NE(SUBSYSTEM(&engine->shared_data, AssetRegistry), nullptr);
+	CHECK_NE(SUBSYSTEM(&engine->shared_data, AssetManager), nullptr);
+	CHECK_NE(SUBSYSTEM(&engine->shared_data, Level), nullptr); // its frame takes the light from it
+	CHECK_EQ(SUBSYSTEM(&engine->shared_data, ActorManager), nullptr);
+	CHECK_EQ(SUBSYSTEM(&engine->shared_data, AddonShapes), nullptr);
+	CHECK_EQ(SUBSYSTEM(&engine->shared_data, AnimationsManager), nullptr);
+	CHECK_EQ(SUBSYSTEM(&engine->shared_data, GameModule), nullptr);
 }
 
 TEST_CASE_FIXTURE(tests_subsystem_fixture_t, "a sandbox without room: that one stays 0, the others start")
 {
 	arena_t *sandbox = EngineRequestMemory(enum_memory_sandbox_animations_manager);
 	sandbox->used = sandbox->size; // full
-	CHECK_FALSE(SubsystemCollectionInit(engine, false));
-	CHECK_EQ(SUBSYSTEM(engine, AnimationsManager), nullptr);
-	CHECK_NE(SUBSYSTEM(engine, AddonShapes), nullptr);
-	CHECK_NE(SUBSYSTEM(engine, GameModule), nullptr); // the ones after it too
+	CHECK_FALSE(SubsystemCollectionInit(&engine->shared_data, false));
+	CHECK_EQ(SUBSYSTEM(&engine->shared_data, AnimationsManager), nullptr);
+	CHECK_NE(SUBSYSTEM(&engine->shared_data, AddonShapes), nullptr);
+	CHECK_NE(SUBSYSTEM(&engine->shared_data, GameModule), nullptr); // the ones after it too
 }
 
 TEST_CASE("no engine, or a subsystem out of range: 0")
 {
-	CHECK_EQ(SUBSYSTEM((engine_t*)0, AssetManager), nullptr);
+	CHECK_EQ(SUBSYSTEM((engine_shared_data_t*)0, AssetManager), nullptr);
 	TestsInitEngineMemory();
-	CHECK_EQ(SubsystemGet(g_engine, Subsystem_Num), nullptr);
+	CHECK_EQ(SubsystemGet(&g_engine->shared_data, Subsystem_Num), nullptr);
 }
 
 TEST_SUITE_END();

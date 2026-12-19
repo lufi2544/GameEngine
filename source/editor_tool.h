@@ -29,8 +29,9 @@ struct editor_tool_frame_t
 	f32 dt; // seconds the last frame lasted
 };
 
-/** Once, before the first frame. memory: the editor sandbox divided with the tool's table (its sandboxes in the row). */
-typedef void editor_tool_init_t(memory_manager_t *memory);
+/** Once, before the first frame. engine: the subsystems a tool has (b_tools), never from a global. memory: the editor
+ * sandbox divided with the tool's table (its sandboxes in the row). */
+typedef void editor_tool_init_t(engine_t *engine, memory_manager_t *memory);
 
 /** A frame of the tool: builds its UI and does what it asks. */
 typedef void editor_tool_update_t(editor_tool_frame_t *frame);

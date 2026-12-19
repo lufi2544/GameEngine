@@ -78,6 +78,7 @@ global_f EDITOR_LEVEL_CHANGING(EditorLevelChanging);
 struct editor_frame_t
 {
 	// In.
+	engine_shared_data_t *shared_data; // the subsystems (the addon shapes, the animations...): never from a global
 	actor_manager_t *actors;
 	camera_t *camera;
 	lighting_t *lighting;  // the ambient light of the level, edited with nothing selected
@@ -273,6 +274,7 @@ struct editor_t
 	                           // in progress)
 	b32 b_changed;             // the selected actor was edited and the command is not recorded yet (it is when
 	                           // nothing is in progress: no gizmo drag, no value being dragged)
+	engine_shared_data_t *shared_data; // the frame's, for the commands
 	actor_manager_t *actors;   // the frame's, for the commands
 	lighting_t *lighting;      // the frame's, for the commands
 	b32 b_lighting_changed;    // as b_changed, for the level's light: edited and not recorded yet

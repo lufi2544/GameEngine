@@ -21,7 +21,7 @@ struct tests_game_module_fixture_t
 	{
 		TestsInitPlatform();
 		actors_sandbox_before = *EngineRequestMemory(enum_memory_sandbox_actor_manager);
-		ActorManagerInit(&actors, EngineRequestMemory(enum_memory_sandbox_actor_manager), 0);
+		ActorManagerInit(&actors, EngineRequestMemory(enum_memory_sandbox_actor_manager), &g_engine->shared_data);
 
 		// The game's memory is the game sandbox, all of it: given back at the end. The engine's is zero the first time
 		// (VirtualAlloc), and so is this one for every test.
@@ -31,7 +31,7 @@ struct tests_game_module_fixture_t
 
 		input = {};
 		PlatformDeleteFile((char*)TESTS_GAME_DLL ".lock");
-		GameModuleInit(&game_module, 0, g_engine);
+		GameModuleInit(&game_module, 0, &g_engine->shared_data);
 	}
 
 	~tests_game_module_fixture_t()
@@ -238,19 +238,21 @@ TEST_CASE_FIXTURE(tests_game_module_fixture_t, "actors: the game moves them whil
 	Update();
 	CHECK_VEC3(actor->transform.position, TEST_GAME_MOVE_X, TEST_GAME_MOVE_Y, TEST_GAME_MOVE_Z);
 
+	// What the game calls are the engine's own functions, with the engine's shared_data.
 	engine_api_t *api = &game_module.api;
-	u32 id = 99;
-	CHECK_EQ(api->ActorCount(), 1u);
-	CHECK(api->ActorAt(0, &id));
-	CHECK_EQ(id, actor->id);
-	CHECK_FALSE(api->ActorAt(1, &id));
-	CHECK_FALSE(api->ActorTransform(id + 1, &transform)); // free id
-	CHECK_FALSE(api->ActorTransform(0xFFFFFFFF, &transform));
+	actor_manager_t *game_actors = SUBSYSTEM(game_module.shared_data, ActorManager);
+	CHECK_EQ(game_actors, &actors);
+	CHECK_EQ(api->ActorManagerLiveCount(game_actors), 1u);
+	CHECK_EQ(api->ActorManagerLiveActor(game_actors, 0), actor);
+	CHECK_EQ(api->ActorManagerLiveActor(game_actors, 1), nullptr);
+	CHECK_EQ(api->ActorManagerFindActor(game_actors, ActorHandleOf(actor)), actor);
+	CHECK_EQ(api->ActorManagerFindActor(game_actors, ACTOR_HANDLE_NONE), nullptr);
 
 	GameModuleStop(&game_module);
 	CHECK_FALSE(State()->b_moved_while_stopping);
 	CHECK_EQ(State()->actors_while_stopping, 0u);
-	CHECK_EQ(api->AddonAt(transform.position, AddonEffect_Water), 0.0f); // nothing is there for it either
+	// Without actors (shared_data 0 while it stops) nothing is anywhere.
+	CHECK_EQ(api->AddonAt(0, 0, transform.position, AddonEffect_Water), 0.0f);
 	CHECK_VEC3(actor->transform.position, TEST_GAME_MOVE_X, TEST_GAME_MOVE_Y, TEST_GAME_MOVE_Z);
 }
 
@@ -263,7 +265,7 @@ TEST_CASE_FIXTURE(tests_game_module_fixture_t, "actors: the game puts them in a 
 	transform_t transform = TransformIdentity();
 	actor_t *actor = ActorManagerFindActor(&actors, ActorManagerCreateActor(&actors, &transform));
 	actor_t *other = ActorManagerFindActor(&actors, ActorManagerCreateActor(&actors, &transform));
-	REQUIRE(ATTACH_COMPONENT(actor, animation_component_t, component, ComponentType_Animation));
+	REQUIRE(ATTACH_COMPONENT(&actors, ActorHandleOf(actor), animation_component_t, component, ComponentType_Animation));
 
 	Build(TESTS_LIBRARY("test_game_animate"));
 	REQUIRE(GameModuleLoad(&game_module, (char*)TESTS_GAME_DLL));
@@ -280,9 +282,10 @@ TEST_CASE_FIXTURE(tests_game_module_fixture_t, "actors: the game puts them in a 
 	CHECK(State()->b_animation_finished);
 
 	engine_api_t *api = &game_module.api;
-	CHECK_FALSE(api->ActorAnimationState(other->id, 0, 0)); // it plays nothing
-	CHECK_FALSE(api->ActorSetAnimationState(other->id, 1));
-	CHECK(api->ActorAnimationState(actor->id, 0, 0));
+	animations_manager_t *animations = SUBSYSTEM(game_module.shared_data, AnimationsManager);
+	CHECK_FALSE(api->AnimationsManagerActorState(animations, &actors, ActorHandleOf(other), 0, 0)); // it plays nothing
+	CHECK_FALSE(api->AnimationsManagerActorSetState(animations, &actors, ActorHandleOf(other), 1));
+	CHECK(api->AnimationsManagerActorState(animations, &actors, ActorHandleOf(actor), 0, 0));
 	GameModuleStop(&game_module);
 	CHECK_FALSE(State()->b_animated_while_stopping);
 }

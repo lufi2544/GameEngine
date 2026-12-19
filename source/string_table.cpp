@@ -1,7 +1,7 @@
 
 
 global_f b32
-StringTableInit(string_table_t *table, arena_t *memory, engine_t *engine)
+StringTableInit(string_table_t *table, arena_t *memory, engine_shared_data_t *shared_data)
 {
 	table->memory = memory;
 	table->string_map = HASH_MAP(memory, STRING_TABLE_MAX_STRINGS, u32, string_t, hash_function_u32);

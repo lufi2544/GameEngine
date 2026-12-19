@@ -17,6 +17,8 @@ struct string_table_t;
 struct asset_registry_t;
 struct actor_t;
 struct actor_manager_t;
+struct actor_handle_t;
+struct engine_shared_data_t;
 
 #define ANIMATIONS_MAX        64 // in use at once. Handles 1..64: 0 is "none"
 #define ANIMATION_MAX_STATES  32
@@ -122,12 +124,12 @@ struct animations_manager_t
 	string_table_t *strings;
 };
 
-struct engine_t;
+struct engine_shared_data_t;
 
 /** A subsystem (subsystem.h). memory: what it all takes, at once; its file names go in the engine's string table. False
  * (logged) if there is not enough. */
 global_f b32
-AnimationsManagerInit(animations_manager_t *animations, arena_t *memory, engine_t *engine);
+AnimationsManagerInit(animations_manager_t *animations, arena_t *memory, engine_shared_data_t *shared_data);
 
 /** The handle of the animation in this asset file, read the first time. 0, with a log, if it cannot be read, its drawings
  * are not in their sheets, or there is no room for more. */
@@ -214,12 +216,19 @@ AnimationComponentInit(void *component);
 /** What the actor's Sprite has to show. False if its animation says nothing (there is none, or its state has no drawings):
  * the Sprite shows its own texture. */
 global_f b32
-AnimationActorDrawing(actor_t *actor, string_t **out_source, animation_cell_t *out_cell);
+AnimationsManagerActorDrawing(animations_manager_t *animations, actor_t *actor, string_t **out_source, animation_cell_t *out_cell);
 
 /** Engine thread, while it owns the mailbox: to this state, from its first drawing. One that is already in it goes on as it
- * was. False if the actor plays nothing or there is no such state. */
+ * was. False if the handle names nobody (logged), the actor plays nothing or there is no such state. The engine and the game
+ * use this one. */
 global_f b32
-AnimationActorSetState(actor_t *actor, u32 state);
+AnimationsManagerActorSetState(animations_manager_t *animations, actor_manager_t *actors, actor_handle_t handle, u32 state);
+
+/** The state the actor is in (which may be the one after the last one set) and if it ended (it does not loop and nothing comes
+ * after it). Either can be 0. False if it plays nothing (not logged: it is how the caller knows who has an animation). */
+global_f b32
+AnimationsManagerActorState(animations_manager_t *animations, actor_manager_t *actors, actor_handle_t handle, u32 *out_state,
+                            b32 *out_finished);
 
 /** Engine thread, while it owns the mailbox, every frame of play: dt more for every actor. */
 global_f void
@@ -244,7 +253,7 @@ global_f void
 AnimationsManagerUnloadUnused(animations_manager_t *animations, actor_manager_t *actors);
 
 callback_f void
-animation_component_t_OnAttached(actor_t *actor, void *component);
+animation_component_t_OnAttached(engine_shared_data_t *shared_data, actor_t *actor, void *component);
 
 callback_f void
-animation_component_t_OnChanged(actor_t *actor, void *component);
+animation_component_t_OnChanged(engine_shared_data_t *shared_data, actor_t *actor, void *component);

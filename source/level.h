@@ -29,9 +29,9 @@ struct level_t
 	lighting_t lighting;     // its ambient light, copied into every frame
 };
 
-struct engine_t;
+struct engine_shared_data_t;
 
 /** A subsystem (subsystem.h): no level, the default light; the level_desc_t of a change, from memory. False (logged) if
- * it does not fit. engine: not used. */
+ * it does not fit. shared_data: not used. */
 global_f b32
-LevelInit(level_t *level, arena_t *memory, engine_t *engine);
+LevelInit(level_t *level, arena_t *memory, engine_shared_data_t *shared_data);

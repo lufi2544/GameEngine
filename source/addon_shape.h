@@ -87,12 +87,12 @@ struct addon_shapes_t
 	string_table_t *strings;
 };
 
-struct engine_t;
+struct engine_shared_data_t;
 
 /** A subsystem (subsystem.h). memory: what it all takes, at once; its file names go in the engine's string table. False
  * (logged) if there is not enough. */
 global_f b32
-AddonShapesInit(addon_shapes_t *shapes, arena_t *memory, engine_t *engine);
+AddonShapesInit(addon_shapes_t *shapes, arena_t *memory, engine_shared_data_t *shared_data);
 
 /** The handle of the shape in this asset file, read the first time. 0, with a log, if it cannot be read (tried again the
  * next time) or there is no room for more. */

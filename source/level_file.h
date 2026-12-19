@@ -97,11 +97,11 @@ global_f b32
 LevelActorCapture(actor_t *actor, level_actor_desc_t *desc);
 
 /** Makes a live actor what desc says, touching only what differs (the editor's undo / redo): name; transform (with
- * ActorSetTransform); components of the same type in the same place stay and get the saved values that changed
+ * ActorManagerActorSetTransform); components of the same type in the same place stay and get the saved values that changed
  * (with their on_changed); from the first that differs on, the actor's go and desc's are attached. Engine thread,
- * with the mailbox. */
+ * with the mailbox. A handle that names nobody: logged, nothing. */
 global_f void
-LevelActorApply(actor_t *actor, level_actor_desc_t *desc);
+LevelActorApply(actor_manager_t *manager, actor_handle_t handle, level_actor_desc_t *desc);
 
 /** Level data -> actors in the actor manager, and the level's camera and ambient light into camera and lighting. Returns false if the actor manager
  * runs out of actors (the actors created until then stay). */

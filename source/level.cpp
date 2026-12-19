@@ -3,7 +3,7 @@
 /* level.h. */
 
 global_f b32
-LevelInit(level_t *level, arena_t *memory, engine_t *engine)
+LevelInit(level_t *level, arena_t *memory, engine_shared_data_t *shared_data)
 {
 	*level = {};
 	level->lighting = LightingDefault();

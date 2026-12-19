@@ -281,7 +281,7 @@ LevelInstantiate(level_desc_t *level, actor_manager_t *manager, camera_t *camera
 		{
 			level_component_desc_t *component = &desc->components[component_idx];
 			component_type_desc_t *type = ComponentFindType(component->type);
-			ActorAttachComponent(actor, component->data, type->size, type->type, type->on_attached);
+			ActorManagerActorAttachComponent(manager, actor->handle, component->data, type->size, type->type, type->on_attached);
 		}
 	}
 
@@ -347,13 +347,19 @@ LevelCapture(actor_manager_t *manager, camera_t *camera, lighting_t *lighting, l
 }
 
 global_f void
-LevelActorApply(actor_t *actor, level_actor_desc_t *desc)
+LevelActorApply(actor_manager_t *manager, actor_handle_t handle, level_actor_desc_t *desc)
 {
+	actor_t *actor = ActorManagerFindActor(manager, handle);
+	if(!actor)
+	{
+		LOG(LogLevel, Warning, "LevelActorApply: the handle names no actor (0x%08x)", handle.value);
+		return;
+	}
 	actor->name = desc->name;
 	actor->type = desc->type;
 	if(!bytes_compare(&actor->transform, &desc->transform, sizeof(transform_t)))
 	{
-		ActorSetTransform(actor, &desc->transform);
+		ActorManagerActorSetTransform(manager, handle, &desc->transform);
 	}
 
 	// The components that are still the same type in the same place.
@@ -366,7 +372,7 @@ LevelActorApply(actor_t *actor, level_actor_desc_t *desc)
 
 	while(actor->components_num > keep)
 	{
-		ActorRemoveComponent(actor, actor->components_num - 1);
+		ActorManagerActorRemoveComponent(manager, handle, actor->components_num - 1);
 	}
 
 	for(u32 idx = 0;
@@ -383,7 +389,7 @@ LevelActorApply(actor_t *actor, level_actor_desc_t *desc)
 		SerializerCopyMembers(type->meta_type, live, desc->components[idx].data);
 		if(type->on_changed)
 		{
-			type->on_changed(actor, live);
+			type->on_changed(manager->shared_data, actor, live);
 		}
 	}
 
@@ -395,7 +401,7 @@ LevelActorApply(actor_t *actor, level_actor_desc_t *desc)
 		component_type_desc_t *type = ComponentFindType(component->type);
 		if(type)
 		{
-			ActorAttachComponent(actor, component->data, type->size, type->type, type->on_attached);
+			ActorManagerActorAttachComponent(manager, handle, component->data, type->size, type->type, type->on_attached);
 		}
 	}
 }

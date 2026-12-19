@@ -47,7 +47,7 @@ struct game_module_t
 	f64 lock_seen_ms;              // since when a new DLL waits for its lock to go (0 = it does not)
 	b32 b_lock_warned;
 	b32 b_copy_warned;             // the new DLL can not be copied yet, already logged: tried again every frame
-	actor_manager_t *actors;       // what engine_api_t moves while the game runs
+	engine_shared_data_t *shared_data; // what the game gets on every call (the subsystems), 0 while it stops
 	game_memory_t memory;
 	engine_api_t api;
 };
@@ -55,7 +55,7 @@ struct game_module_t
 /** A subsystem (subsystem.h): takes the game's memory (the game sandbox, all of it, for good) and fills the engine_api_t
  * for the engine's actor manager. The stubs until a load. memory (its own sandbox): not used. */
 global_f b32
-GameModuleInit(game_module_t *game_module, arena_t *memory, engine_t *engine);
+GameModuleInit(game_module_t *game_module, arena_t *memory, engine_shared_data_t *shared_data);
 
 /** The first load: the DLL at `path` from now on (a copy of it). It does not start the game. Deletes the copies that
  * engines no longer running left behind. False (logged): it could not, and the game is the stubs. */

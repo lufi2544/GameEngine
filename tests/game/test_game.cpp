@@ -16,8 +16,12 @@
 #include "log_categories.h"
 #include "trace_scope.h"
 #include "addon_effects.h"
+#include "engine_config.h"      // MAX_ACTORS...: what actor_t is made of
+#include "actor_types.h"        // handles, actor_t (read during a call)
+#include "engine_shared_data.h" // the subsystems: SUBSYSTEM(shared_data, ActorManager)
 #include "engine_api.h"
 #include "game_api.h"
+#include "engine_api_game.h"    // the engine's functions by their own names, LOG and TRACE
 
 #include "game/test_game.h"
 
@@ -42,55 +46,74 @@ GAME_EXPORT GAME_API_INFO(GameApiInfo)
 #endif
 }
 
+/** The level's first actor, ACTOR_HANDLE_NONE if there is none (or no actors: while stopping). */
+internal_f actor_handle_t
+TestGameFirstActor(engine_shared_data_t *shared_data)
+{
+	return ActorHandleOf(ActorManagerLiveActor(SUBSYSTEM(shared_data, ActorManager), 0));
+}
+
 GAME_EXPORT GAME_INIT(GameInit)
 {
+	GAME_ENTRY(api);
 	test_game_state_t *state = push_struct(&memory->permanent, test_game_state_t);
 	// What it finds, before writing: the engine promises zero.
 	state->b_dirty_start = (state->code != 0) || (state->updates != 0) || (state->b_stopped != 0);
 	state->code = TEST_GAME_CODE;
 
 #ifdef TEST_GAME_MOVE
-	u32 actor = 0;
-	transform_t transform;
-	if(api->ActorAt(0, &actor) && api->ActorTransform(actor, &transform))
+	actor_manager_t *actors = SUBSYSTEM(shared_data, ActorManager);
+	actor_t *first = ActorManagerFindActor(actors, TestGameFirstActor(shared_data)); // good during this call only
+	if(first)
 	{
+		transform_t transform = first->transform;
 		transform.position = { TEST_GAME_MOVE_X, TEST_GAME_MOVE_Y, TEST_GAME_MOVE_Z };
-		api->ActorSetTransform(actor, &transform);
+		ActorManagerActorSetTransform(actors, first->handle, &transform);
 	}
 #endif
 #ifdef TEST_GAME_ANIMATE
-	state->b_animation_set = api->ActorSetAnimationState(0, TEST_GAME_ANIMATION_STATE);
-	state->b_animation_missing = !api->ActorSetAnimationState(0, 99);
+	actor_manager_t *actors = SUBSYSTEM(shared_data, ActorManager);
+	animations_manager_t *animations = SUBSYSTEM(shared_data, AnimationsManager);
+	actor_handle_t first = TestGameFirstActor(shared_data);
+	state->b_animation_set = AnimationsManagerActorSetState(animations, actors, first, TEST_GAME_ANIMATION_STATE);
+	state->b_animation_missing = !AnimationsManagerActorSetState(animations, actors, first, 99);
 #endif
 }
 
 #ifndef TEST_GAME_INCOMPLETE
 GAME_EXPORT GAME_UPDATE(GameUpdate)
 {
-	GAME_TRACE(api, TestGameUpdate);
+	GAME_ENTRY(api);
+	TRACE(TestGameUpdate);
 	++TestGameState(memory)->updates;
 #ifdef TEST_GAME_ANIMATE
-	api->ActorAnimationState(0, &TestGameState(memory)->animation_state, &TestGameState(memory)->b_animation_finished);
+	AnimationsManagerActorState(SUBSYSTEM(shared_data, AnimationsManager), SUBSYSTEM(shared_data, ActorManager),
+	                            TestGameFirstActor(shared_data), &TestGameState(memory)->animation_state,
+	                            &TestGameState(memory)->b_animation_finished);
 #endif
 }
 #endif
 
 GAME_EXPORT GAME_LEVEL_LOADED(GameLevelLoaded)
 {
+	GAME_ENTRY(api);
 	++TestGameState(memory)->levels_loaded;
 }
 
 GAME_EXPORT GAME_SHUTDOWN(GameShutdown)
 {
+	GAME_ENTRY(api);
 	test_game_state_t *state = TestGameState(memory);
 	state->b_stopped = true;
 	state->stopped_by = TEST_GAME_CODE;
-	// The engine must refuse: the actors are not the game's any more.
+	// shared_data is 0: the actors are not the game's any more, it reaches none.
+	actor_manager_t *actors = SUBSYSTEM(shared_data, ActorManager);
 	transform_t transform = {};
-	state->b_moved_while_stopping = api->ActorSetTransform(0, &transform);
-	state->actors_while_stopping = api->ActorCount();
+	state->b_moved_while_stopping = ActorManagerActorSetTransform(actors, TestGameFirstActor(shared_data), &transform);
+	state->actors_while_stopping = ActorManagerLiveCount(actors);
 #ifdef TEST_GAME_ANIMATE
-	state->b_animated_while_stopping = api->ActorSetAnimationState(0, TEST_GAME_ANIMATION_STATE);
+	state->b_animated_while_stopping = AnimationsManagerActorSetState(SUBSYSTEM(shared_data, AnimationsManager), actors,
+	                                                                  TestGameFirstActor(shared_data), TEST_GAME_ANIMATION_STATE);
 #endif
 }
 

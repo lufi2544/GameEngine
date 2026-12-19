@@ -157,7 +157,7 @@ static const memory_sandbox_desc_t k_animation_tool_sandboxes[] =
 static_assert((ArrayCount(k_animation_tool_sandboxes)) == AnimationToolSandbox_Num, "One row per sandbox of the animation tool, in enum order");
 
 global_f void
-AnimationToolStart(memory_manager_t *memory);
+AnimationToolStart(engine_t *engine, memory_manager_t *memory);
 
 global_f void
 AnimationToolRun(editor_tool_frame_t *frame);

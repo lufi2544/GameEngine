@@ -8,17 +8,15 @@
 
 struct actor_t;
 
-struct component_memory_t
-{
-	void* component;
-	u8 type;
-};
 
-typedef void (*component_attached_callback_t)(actor_t*, void*);
+/* The callbacks get the engine's shared_data: the subsystems they use (the asset manager, the animations...), never from a
+ * global. The actor manager passes its own (actor_manager_t::shared_data). */
+struct engine_shared_data_t;
+typedef void (*component_attached_callback_t)(engine_shared_data_t *shared_data, actor_t*, void*);
 typedef void (*component_init_t)(void *component);
-typedef void (*component_transform_callback_t)(actor_t*, void*); // the actor moved (ActorSetTransform)
-typedef void (*component_changed_callback_t)(actor_t*, void*);   // its saved properties were edited (the editor)
-typedef void (*component_destroy_callback_t)(actor_t*, void*);   // its actor is destroyed: let go of what it made
+typedef void (*component_transform_callback_t)(engine_shared_data_t *shared_data, actor_t*, void*); // the actor moved
+typedef void (*component_changed_callback_t)(engine_shared_data_t *shared_data, actor_t*, void*);   // its saved properties were edited
+typedef void (*component_destroy_callback_t)(engine_shared_data_t *shared_data, actor_t*, void*);   // its actor is destroyed: let go of what it made
 
 /* Everything needed to create a component from data (level files) without knowing its type: one entry per
  * enum_game_components in k_component_types (component.cpp). */
@@ -111,5 +109,5 @@ CreateComponent(arena_t *arena, u32 size);
 (type*)push_size(arena, sizeof(type)) \
   
 
-#define ATTACH_COMPONENT(actor, compo_type, compo, compo_enum_type)\
-ActorAttachComponent(actor, &compo, sizeof(compo_type), compo_enum_type, &GLUE(compo_type, _OnAttached))
+#define ATTACH_COMPONENT(manager, handle, compo_type, compo, compo_enum_type)\
+ActorManagerActorAttachComponent(manager, handle, &compo, sizeof(compo_type), compo_enum_type, &GLUE(compo_type, _OnAttached))

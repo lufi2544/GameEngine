@@ -71,7 +71,7 @@ struct tests_editor_fixture_t
 	{
 		TestsInitEngineMemory();
 		actors_sandbox_before = *EngineRequestMemory(enum_memory_sandbox_actor_manager);
-		ActorManagerInit(&actors, EngineRequestMemory(enum_memory_sandbox_actor_manager), 0);
+		ActorManagerInit(&actors, EngineRequestMemory(enum_memory_sandbox_actor_manager), &g_engine->shared_data);
 		first = TestsEditorActor(0.0f, 0.0f, 0.0f);
 		second = TestsEditorActor(3.0f, 0.0f, 1.0f);
 		third = TestsEditorActor(-2.0f, 1.0f, 4.0f);
@@ -144,7 +144,7 @@ struct tests_editor_fixture_t
 				asset->desc.texture.source = StringTableRequestString(TestsLevelStrings(), (char*)"tests_source");
 			}
 		}
-		g_engine->subsystems.subsystems[Subsystem_AssetRegistry] = &registry; // assets_scope puts the one before back
+		g_engine->shared_data.subsystems.subsystems[Subsystem_AssetRegistry] = &registry; // assets_scope puts the one before back
 		return &registry;
 	}
 
@@ -168,7 +168,8 @@ struct tests_editor_fixture_t
 		DebugDrawClear(&debug_draw);
 
 		frame = {};
-		frame.actors = &actors;
+		frame.shared_data = &g_engine->shared_data;
+	frame.actors = &actors;
 		frame.camera = &camera;
 		frame.lighting = &lighting;
 		frame.window_width = TESTS_EDITOR_WIDTH;
@@ -380,7 +381,7 @@ TestsEditorListRow(ui_state_t *ui, actor_t *actor)
 }
 
 static void
-TestsEditorNoAttach(actor_t *actor, void *component)
+TestsEditorNoAttach(engine_shared_data_t *shared_data, actor_t *actor, void *component)
 {
 }
 
@@ -935,6 +936,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "minimized window (0 x 0): no picking,
 	frame = {};
 	static debug_draw_list_t debug_draw;
 	DebugDrawClear(&debug_draw);
+	frame.shared_data = &g_engine->shared_data;
 	frame.actors = &actors;
 	frame.camera = &camera;
 	frame.lighting = &lighting;
@@ -1059,7 +1061,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "components are shown without keys: tw
 	{
 		sprite_component_t sprite = {};
 		SpriteComponentInit(&sprite);
-		ActorAttachComponent(actor, &sprite, sizeof(sprite), ComponentType_Sprite, TestsEditorNoAttach);
+		ActorManagerActorAttachComponent(&actors, ActorHandleOf(actor), &sprite, sizeof(sprite), ComponentType_Sprite, TestsEditorNoAttach);
 	}
 	REQUIRE_EQ(actor->components_num, 2u);
 
@@ -1150,7 +1152,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "a sprite's height is edited in the in
 	sprite_component_t sprite = SpriteComponent();
 	TestsAssets({ { AssetType_Texture, "../data/tests_old.png" } });
 	sprite.texture_name = StringTableRequestString(strings, (char*)"../data/tests_old.png");
-	ActorAttachComponent(actor, &sprite, sizeof(sprite), ComponentType_Sprite, TestsEditorNoAttach);
+	ActorManagerActorAttachComponent(&actors, ActorHandleOf(actor), &sprite, sizeof(sprite), ComponentType_Sprite, TestsEditorNoAttach);
 	sprite_component_t *attached = (sprite_component_t*)actor->components[0].component;
 
 	tests_editor_ui_t ui(&editor);
@@ -1205,7 +1207,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "rotation is shown and typed in degree
 {
 	transform_t transform = first->transform;
 	transform.rotation = { 0.1234567f, 1.5707964f, 0.0f }; // y = pi / 2
-	ActorSetTransform(first, &transform);
+	ActorManagerActorSetTransform(&actors, ActorHandleOf(first), &transform);
 	u32 x_bits_before;
 	bytes_copy(&x_bits_before, &first->transform.rotation.x, sizeof(u32));
 
@@ -1325,7 +1327,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "asset properties are dropdowns of the
 	REQUIRE(actor != nullptr);
 	sprite_component_t sprite = SpriteComponent();
 	sprite.texture_name = assets->assets[1].path;
-	ActorAttachComponent(actor, &sprite, sizeof(sprite), ComponentType_Sprite, TestsEditorNoAttach);
+	ActorManagerActorAttachComponent(&actors, ActorHandleOf(actor), &sprite, sizeof(sprite), ComponentType_Sprite, TestsEditorNoAttach);
 	sprite_component_t *attached = (sprite_component_t*)actor->components[0].component;
 
 	tests_editor_ui_t ui(&editor);
@@ -1402,7 +1404,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "a mesh's file and texture are dropdow
 	actor_t *actor = ActorManagerFindActor(&actors, ActorManagerCreateActor(&actors, &transform));
 	REQUIRE(actor != nullptr);
 	mesh_component_t mesh = MeshComponent();
-	ActorAttachComponent(actor, &mesh, sizeof(mesh), ComponentType_Mesh, TestsEditorNoAttach);
+	ActorManagerActorAttachComponent(&actors, ActorHandleOf(actor), &mesh, sizeof(mesh), ComponentType_Mesh, TestsEditorNoAttach);
 	strings = TestsLevelStrings();
 	assets = TestsAssets({ { AssetType_Mesh, "../data/tests_pick.obj" } });
 
@@ -1474,7 +1476,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Backspace removes the selected actor;
 	REQUIRE(EditorSelectedActor(&editor) == first);
 	transform_t moved = first->transform;
 	moved.position = { 1.5f, 0.0f, -2.0f };
-	ActorSetTransform(first, &moved);
+	ActorManagerActorSetTransform(&actors, ActorHandleOf(first), &moved);
 	BeginFrame();
 	SetKeyState(InputKey_Ctrl, true);
 	SetKeyState(InputKey_D, true);
@@ -2006,7 +2008,7 @@ struct tests_editor_type_fixture_t : tests_editor_place_fixture_t
 	{
 		transform_t transform = EditorSelectedActor(&editor)->transform;
 		transform.position.y = y;
-		ActorSetTransform(EditorSelectedActor(&editor), &transform);
+		ActorManagerActorSetTransform(&actors, ActorHandleOf(EditorSelectedActor(&editor)), &transform);
 		editor.b_changed = true;
 		Step();
 	}
@@ -2133,7 +2135,7 @@ TEST_CASE_FIXTURE(tests_editor_type_fixture_t, "editing a type: nothing of the l
 	transform_t moved = temporary->transform;
 	moved.position.x = 3.0f;
 	moved.position.z = -2.0f;
-	ActorSetTransform(temporary, &moved);
+	ActorManagerActorSetTransform(&actors, ActorHandleOf(temporary), &moved);
 	editor.b_changed = true;
 	Step();
 	CHECK_VEC3(temporary->transform.position, 0.0f, 0.45f, 0.0f);
@@ -2304,7 +2306,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Add component stops at what a level f
 	for(u32 idx = 0; idx < LEVEL_MAX_COMPONENTS_PER_ACTOR; ++idx)
 	{
 		sprite_component_t sprite = SpriteComponent();
-		REQUIRE(ActorAttachComponent(first, &sprite, sizeof(sprite), ComponentType_Sprite, TestsEditorNoAttach));
+		REQUIRE(ActorManagerActorAttachComponent(&actors, ActorHandleOf(first), &sprite, sizeof(sprite), ComponentType_Sprite, TestsEditorNoAttach));
 	}
 	tests_editor_ui_t ui(&editor);
 	editor_ui = &ui;
@@ -2482,7 +2484,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "undo / redo: the record keeps the las
 	{
 		transform_t transform = first->transform;
 		transform.position.x = (f32)idx;
-		ActorSetTransform(first, &transform);
+		ActorManagerActorSetTransform(&actors, ActorHandleOf(first), &transform);
 		editor.b_changed = true;
 		Step();
 	}
@@ -2624,7 +2626,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "the < button of an asset property ass
 	REQUIRE(actor != nullptr);
 	sprite_component_t sprite = SpriteComponent();
 	sprite.texture_name = StringTableRequestString(strings, (char*)"../data/tests_old.png");
-	ActorAttachComponent(actor, &sprite, sizeof(sprite), ComponentType_Sprite, TestsEditorNoAttach);
+	ActorManagerActorAttachComponent(&actors, ActorHandleOf(actor), &sprite, sizeof(sprite), ComponentType_Sprite, TestsEditorNoAttach);
 	sprite_component_t *attached = (sprite_component_t*)actor->components[0].component;
 	string_t *old_texture = attached->texture_name;
 
@@ -2696,7 +2698,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "the UI Play and Stop buttons use the 
 
 	transform_t moved = second->transform;
 	moved.position = { 9.0f, 2.0f, -3.0f };
-	ActorSetTransform(second, &moved);
+	ActorManagerActorSetTransform(&actors, ActorHandleOf(second), &moved);
 	Step();
 	ui_box_t *stop = TestsEditorFindUIBox(&editor.ui, "Stop", true);
 	REQUIRE(stop);
@@ -2800,7 +2802,7 @@ TEST_CASE_FIXTURE(tests_editor_level_fixture_t, "another level: the editor lets 
 	SelectFirst();
 	transform_t transform = first->transform;
 	transform.position.y = 4.0f;
-	ActorSetTransform(first, &transform);
+	ActorManagerActorSetTransform(&actors, ActorHandleOf(first), &transform);
 	editor.b_changed = true;
 	Step();
 	REQUIRE_EQ(editor.history.count, 1u);
@@ -2820,7 +2822,7 @@ TEST_CASE_FIXTURE(tests_editor_level_fixture_t, "the game changes level in Play:
 	SelectFirst();
 	transform_t transform = first->transform;
 	transform.position.y = 4.0f;
-	ActorSetTransform(first, &transform);
+	ActorManagerActorSetTransform(&actors, ActorHandleOf(first), &transform);
 	editor.b_changed = true;
 	Step();
 	REQUIRE_EQ(editor.history.count, 1u);
@@ -2894,7 +2896,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Stop: actors and camera back to how t
 	transform_t moved = second->transform;
 	moved.position = { 9.0f, 2.0f, -3.0f };
 	moved.scale = { 2.0f, 2.0f, 2.0f };
-	ActorSetTransform(second, &moved);
+	ActorManagerActorSetTransform(&actors, ActorHandleOf(second), &moved);
 	CameraPan(&camera, 4.0f, -2.0f);
 	CameraZoom(&camera, 1.5f);
 
@@ -2970,7 +2972,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "a light's shadows: a checkbox in the 
 	reserver.id = -1;
 	g_engine_reserver = &reserver;
 	light_component_t light = LightComponent();
-	ActorAttachComponent(second, &light, sizeof(light), ComponentType_Light, TestsEditorNoAttach);
+	ActorManagerActorAttachComponent(&actors, ActorHandleOf(second), &light, sizeof(light), ComponentType_Light, TestsEditorNoAttach);
 	light_component_t *attached = (light_component_t*)second->components[second->components_num - 1].component;
 
 	tests_editor_ui_t ui(&editor);
@@ -2995,7 +2997,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "a light's shadows: a checkbox in the 
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "a light has a mark that selects its actor, and the selected one shows its reach; not in Play")
 {
 	light_component_t light = LightComponent();
-	ActorAttachComponent(second, &light, sizeof(light), ComponentType_Light, TestsEditorNoAttach);
+	ActorManagerActorAttachComponent(&actors, ActorHandleOf(second), &light, sizeof(light), ComponentType_Light, TestsEditorNoAttach);
 	Step();
 	u32 marker_vertices = frame.debug_draw->vertex_count;
 	REQUIRE_GT(marker_vertices, 0u); // nothing is selected: no gizmo, only the mark
@@ -3040,7 +3042,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "new game code while playing is a Stop
 	REQUIRE(editor.b_playing);
 	transform_t moved = second->transform;
 	moved.position = { 9.0f, 2.0f, -3.0f };
-	ActorSetTransform(second, &moved);
+	ActorManagerActorSetTransform(&actors, ActorHandleOf(second), &moved);
 
 	b_game_reloaded = true;
 	Step();
@@ -3115,7 +3117,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "notices: undo and redo say what they 
 
 	transform_t transform = first->transform;
 	transform.position.x += 1.0f;
-	ActorSetTransform(first, &transform);
+	ActorManagerActorSetTransform(&actors, ActorHandleOf(first), &transform);
 	editor.b_changed = true;
 	Step();
 	PressCtrlKey(InputKey_Z);
@@ -3123,7 +3125,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "notices: undo and redo say what they 
 
 	transform = first->transform;
 	transform.rotation.y += 1.0f;
-	ActorSetTransform(first, &transform);
+	ActorManagerActorSetTransform(&actors, ActorHandleOf(first), &transform);
 	editor.b_changed = true;
 	Step();
 	PressCtrlKey(InputKey_Z);
@@ -3132,7 +3134,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "notices: undo and redo say what they 
 	transform = first->transform;
 	transform.scale.y = 3.0f;
 	transform.position.z = 3.0f;
-	ActorSetTransform(first, &transform);
+	ActorManagerActorSetTransform(&actors, ActorHandleOf(first), &transform);
 	editor.b_changed = true;
 	Step();
 	PressCtrlKey(InputKey_Z);
@@ -3376,7 +3378,7 @@ struct tests_brush_fixture_t : tests_editor_fixture_t
 		mesh_component_t mesh = {};
 		mesh.min = { -1.0f, -1.0f, -1.0f };
 		mesh.max = { 1.0f, 1.0f, 1.0f };
-		REQUIRE(ActorAttachComponent(actor, &mesh, sizeof(mesh), ComponentType_Mesh, TestsEditorNoAttach));
+		REQUIRE(ActorManagerActorAttachComponent(&actors, ActorHandleOf(actor), &mesh, sizeof(mesh), ComponentType_Mesh, TestsEditorNoAttach));
 	}
 
 	// The pixel where this point of the world is seen.

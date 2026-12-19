@@ -504,7 +504,7 @@ struct tests_save_cycle_fixture_t : tests_editor_fixture_t
 			"actor { transform { position { x -2 y 0 z 3 } } }\n");
 
 		*EngineRequestMemory(enum_memory_sandbox_actor_manager) = actors_sandbox_before;
-		ActorManagerInit(&actors, EngineRequestMemory(enum_memory_sandbox_actor_manager), 0);
+		ActorManagerInit(&actors, EngineRequestMemory(enum_memory_sandbox_actor_manager), &g_engine->shared_data);
 		live = {};
 		REQUIRE(LiveLevelLoad(&live, (char*)TESTS_SAVE_CYCLE_LEVEL, TestsLevelArena(), TestsLevelStrings(), &actors,
 							  &camera, &lighting));
@@ -636,7 +636,7 @@ TEST_CASE_FIXTURE(tests_save_cycle_fixture_t, "actor types: make one, place it, 
 	sprite.texture_name = StringTableRequestString(strings, texture);
 	sprite.height = 2.5f;
 	component_type_desc_t *sprite_type = ComponentFindType(ComponentType_Sprite);
-	REQUIRE(ActorAttachComponent(first, &sprite, sprite_type->size, sprite_type->type, sprite_type->on_attached));
+	REQUIRE(ActorManagerActorAttachComponent(&actors, ActorHandleOf(first), &sprite, sprite_type->size, sprite_type->type, sprite_type->on_attached));
 	first->name = StringTableRequestString(strings, (char*)"guard");
 
 	// Save as type, with the button. The file is what EngineSaveActorAsset writes, in a folder of the test.

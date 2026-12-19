@@ -14,6 +14,7 @@
 
 struct asset_registry_t;
 struct actor_manager_t;
+struct animations_manager_t;
 
 #define ASSET_MANAGER_MAX_MESHES   256 // handles 1..255: 0 is "none" (nothing is drawn)
 #define ASSET_MANAGER_MAX_TEXTURES 256
@@ -44,12 +45,12 @@ struct asset_manager_t
 	u32 texture_count;
 };
 
-struct engine_t;
+struct engine_shared_data_t;
 
 /** A subsystem (subsystem.h): nothing loaded. The list is in its struct; the meshes are read into the geometry sandbox
  * (engine->shared_data). memory: not used. */
 global_f b32
-AssetManagerInit(asset_manager_t *manager, arena_t *memory, engine_t *engine);
+AssetManagerInit(asset_manager_t *manager, arena_t *memory, engine_shared_data_t *shared_data);
 
 /** Engine thread, while it owns the mailbox: the handle of the mesh in this file (.obj), imported the first time. 0,
  * with a log, if the file does not exist or has no faces (tried again the next time it is asked for), or if there are
@@ -63,7 +64,8 @@ AssetManagerMesh(asset_manager_t *manager, string_t *file);
 global_f u32
 AssetManagerTexture(asset_manager_t *manager, string_t *file);
 
-/** Engine thread, while it owns the mailbox: unloads the meshes and textures that no live actor's component names.
- * Returns how many. registry: where the files of the components' assets are. */
+/** Engine thread, while it owns the mailbox: unloads the meshes and textures that no live actor's component names (an
+ * Animation uses the textures of all its states). Returns how many. From shared_data: the actors, the registry (a component
+ * names an asset, what is loaded is its file) and the animations. */
 global_f u32
-AssetManagerUnloadUnused(asset_manager_t *manager, asset_registry_t *registry, actor_manager_t *actors);
+AssetManagerUnloadUnused(asset_manager_t *manager, engine_shared_data_t *shared_data);

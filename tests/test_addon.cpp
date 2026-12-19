@@ -18,7 +18,7 @@ struct tests_addon_shapes_t
 		scope(Subsystem_AddonShapes, &shapes)
 	{
 		sandbox_before = *EngineRequestMemory(enum_memory_sandbox_addon_shapes);
-		REQUIRE(AddonShapesInit(&shapes, EngineRequestMemory(enum_memory_sandbox_addon_shapes), g_engine));
+		REQUIRE(AddonShapesInit(&shapes, EngineRequestMemory(enum_memory_sandbox_addon_shapes), &g_engine->shared_data));
 	}
 
 	~tests_addon_shapes_t()
@@ -301,10 +301,10 @@ TEST_CASE_FIXTURE(tests_addon_actor_fixture_t, "an addon component gives the ren
 	actor.transform = TransformIdentity();
 
 	REQUIRE(RenderMailBoxAsignReserver(&reserver));
-	ActorAttachComponent(&actor, &component, sizeof(component), ComponentType_Addon, type->on_attached);
+	ActorManagerActorAttachComponent(&manager, actor.handle, &component, sizeof(component), ComponentType_Addon, type->on_attached);
 	transform_t moved = TransformIdentity();
 	moved.position = { 3.0f, 0.0f, 4.0f };
-	ActorSetTransform(&actor, &moved);
+	ActorManagerActorSetTransform(&manager, actor.handle, &moved);
 	RenderMailBoxReturnReserver(&reserver);
 	RenderMailBoxProcessCommands();
 
@@ -321,7 +321,7 @@ TEST_CASE_FIXTURE(tests_addon_actor_fixture_t, "an addon component gives the ren
 	// A file that is not an asset: it is not drawn, and it can come back.
 	REQUIRE(RenderMailBoxAsignReserver(&reserver));
 	attached->shape = StringTableRequestString(TestsLevelStrings(), (char*)"../data/addons/none.asset");
-	type->on_changed(&actor, attached);
+	type->on_changed(&g_engine->shared_data, &actor, attached);
 	RenderMailBoxReturnReserver(&reserver);
 	RenderMailBoxProcessCommands();
 	CHECK(attached->proxy == nullptr);
@@ -329,8 +329,8 @@ TEST_CASE_FIXTURE(tests_addon_actor_fixture_t, "an addon component gives the ren
 
 	REQUIRE(RenderMailBoxAsignReserver(&reserver));
 	attached->shape = painted.file;
-	type->on_changed(&actor, attached);
-	type->on_destroy(&actor, attached);
+	type->on_changed(&g_engine->shared_data, &actor, attached);
+	type->on_destroy(&g_engine->shared_data, &actor, attached);
 	RenderMailBoxReturnReserver(&reserver);
 	RenderMailBoxProcessCommands();
 	CHECK(attached->proxy == nullptr);
@@ -342,7 +342,7 @@ TEST_CASE_FIXTURE(tests_addon_actor_fixture_t, "asking what is painted where som
 {
 	arena_t actors_before = *EngineRequestMemory(enum_memory_sandbox_actor_manager);
 	actor_manager_t actors;
-	ActorManagerInit(&actors, EngineRequestMemory(enum_memory_sandbox_actor_manager), 0);
+	ActorManagerInit(&actors, EngineRequestMemory(enum_memory_sandbox_actor_manager), &g_engine->shared_data);
 	transform_t transform = TransformIdentity();
 	transform.position = { 10.0f, 0.9f, 0.0f };
 	transform.rotation = { 0.0f, 1.5707964f, 0.0f };
@@ -354,14 +354,14 @@ TEST_CASE_FIXTURE(tests_addon_actor_fixture_t, "asking what is painted where som
 	mesh_component_t mesh = {};
 	mesh.min = { -1.0f, -1.0f, -1.0f };
 	mesh.max = { 1.0f, 1.0f, 1.0f };
-	REQUIRE(ActorAttachComponent(floor, &mesh, sizeof(mesh), ComponentType_Mesh, 0));
+	REQUIRE(ActorManagerActorAttachComponent(&actors, ActorHandleOf(floor), &mesh, sizeof(mesh), ComponentType_Mesh, 0));
 	painted.Line(painted.Brush(0.5f, 1.0f, 1.0f, false), 3.0f, 0.0f, 3.1f, 0.0f);
 	painted.Line(painted.Brush(0.5f, 1.0f, 1.0f, false), 5.0f, 0.0f, 5.1f, 0.0f); // out of the floor: not seen
 	addon_component_t addon = AddonComponent();
 	addon.shape = painted.file;
 	addon.shape_handle = AddonShapesGet(painted.shapes, painted.file);
 	addon.strength = 0.5f;
-	REQUIRE(ActorAttachComponent(floor, &addon, sizeof(addon), ComponentType_Addon, 0));
+	REQUIRE(ActorManagerActorAttachComponent(&actors, ActorHandleOf(floor), &addon, sizeof(addon), ComponentType_Addon, 0));
 
 	addon_surface_t surface;
 	REQUIRE(AddonActorSurface(floor, &surface));

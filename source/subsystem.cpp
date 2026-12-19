@@ -35,21 +35,11 @@ static const subsystem_desc_t k_subsystems[] =
 };
 static_assert((ArrayCount(k_subsystems)) == Subsystem_Num, "Every subsystem needs its row in k_subsystems, in enum order");
 
-global_f void*
-SubsystemGet(engine_t *engine, u32 type)
-{
-	if(!engine || (type >= Subsystem_Num))
-	{
-		return 0;
-	}
-	return engine->subsystems.subsystems[type];
-}
-
 global_f b32
-SubsystemCollectionInit(engine_t *engine, b32 b_tool)
+SubsystemCollectionInit(engine_shared_data_t *shared_data, b32 b_tool)
 {
 	b32 b_ok = true;
-	engine->subsystems = {};
+	shared_data->subsystems = {};
 	for(u32 idx = 0;
 		idx < ArrayCount(k_subsystems);
 		++idx)
@@ -68,13 +58,13 @@ SubsystemCollectionInit(engine_t *engine, b32 b_tool)
 		}
 		void *subsystem = push_size(memory, desc->size);
 		bytes_set(subsystem, 0, desc->size);
-		if(!desc->init(subsystem, memory, engine))
+		if(!desc->init(subsystem, memory, shared_data))
 		{
 			LOG(LogEngine, Error, "The %s could not start", desc->name);
 			b_ok = false;
 			continue;
 		}
-		engine->subsystems.subsystems[desc->type] = subsystem;
+		shared_data->subsystems.subsystems[desc->type] = subsystem;
 	}
 	return b_ok;
 }

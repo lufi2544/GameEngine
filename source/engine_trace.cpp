@@ -78,8 +78,8 @@ EngineTraceCounters(engine_t *engine)
 	{
 		return;
 	}
-	TRACE_COUNTER(Actors, ActorManagerLiveCount(SUBSYSTEM(engine, ActorManager)));
-	TRACE_COUNTER(Memory game KB, (SUBSYSTEM(engine, GameModule)->memory.permanent.used + SUBSYSTEM(engine, GameModule)->memory.transient.used) / Kilobyte(1));
+	TRACE_COUNTER(Actors, ActorManagerLiveCount(SUBSYSTEM(&engine->shared_data, ActorManager)));
+	TRACE_COUNTER(Memory game KB, (SUBSYSTEM(&engine->shared_data, GameModule)->memory.permanent.used + SUBSYSTEM(&engine->shared_data, GameModule)->memory.transient.used) / Kilobyte(1));
 	for(u32 idx = 0;
 		idx < g_engine_memory.count;
 		++idx)

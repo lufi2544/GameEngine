@@ -96,7 +96,7 @@ EngineUpdateAutoScreenshot(engine_t *engine)
 
 		// Meshes are imported in the background: an image taken before they are all in would miss some, and the
 		// same scene would not always give the same image.
-		b32 b_meshes_loaded = !SUBSYSTEM(engine, Level)->change.b_active &&
+		b32 b_meshes_loaded = !SUBSYSTEM(&engine->shared_data, Level)->change.b_active &&
 			(PlatformAtomicLoad(&engine->shared_data.mesh_import_data.pending_importing_meshes) == 0);
 		if((engine_frame >= frame) && b_meshes_loaded)
 		{

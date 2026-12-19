@@ -322,7 +322,7 @@ EditorCreateActorAt(editor_t *editor, u32 live_index, level_actor_desc_t *desc)
 		LOG(LogEditor, Warning, "Undo / redo has no free actor (MAX_ACTORS %u)", MAX_ACTORS);
 		return;
 	}
-	LevelActorApply(actor, desc);
+	LevelActorApply(editor->actors, ActorHandleOf(actor), desc);
 	ActorManagerMoveLive(editor->actors, actor, live_index);
 }
 
@@ -343,7 +343,7 @@ EditorCommandActorModifyUndo(editor_t *editor, void *payload)
 	actor_t *actor = EditorLiveActorAt(editor, command->live_index);
 	if(actor)
 	{
-		LevelActorApply(actor, &command->before);
+		LevelActorApply(editor->actors, ActorHandleOf(actor), &command->before);
 	}
 }
 
@@ -354,7 +354,7 @@ EditorCommandActorModifyRedo(editor_t *editor, void *payload)
 	actor_t *actor = EditorLiveActorAt(editor, command->live_index);
 	if(actor)
 	{
-		LevelActorApply(actor, &command->after);
+		LevelActorApply(editor->actors, ActorHandleOf(actor), &command->after);
 	}
 }
 
@@ -670,6 +670,7 @@ global_f void
 EditorStateInit(editor_t *editor, level_desc_t *snapshot, editor_command_t *history, editor_command_t *type_history)
 {
 	editor->b_changed = false;
+	editor->shared_data = 0;
 	editor->actors = 0;
 	editor->lighting = 0;
 	editor->b_lighting_changed = false;
@@ -782,11 +783,11 @@ EditorTogglePlay(editor_t *editor, editor_frame_t *frame)
 		idx < count;
 		++idx)
 	{
-		LevelActorApply(ActorManagerLiveActor(frame->actors, idx), &editor->snapshot->actors[idx]);
+		LevelActorApply(frame->actors, ActorHandleOf(ActorManagerLiveActor(frame->actors, idx)), &editor->snapshot->actors[idx]);
 	}
-	if(SUBSYSTEM(g_engine, AnimationsManager))
+	if(SUBSYSTEM(frame->shared_data, AnimationsManager))
 	{
-		AnimationsManagerRestart(SUBSYSTEM(g_engine, AnimationsManager), frame->actors); // the state is not in the level: the snapshot does not have it
+		AnimationsManagerRestart(SUBSYSTEM(frame->shared_data, AnimationsManager), frame->actors); // the state is not in the level: the snapshot does not have it
 	}
 	*frame->camera = editor->snapshot->camera;
 	*frame->lighting = editor->snapshot->lighting;
@@ -1397,9 +1398,9 @@ EditorForgetLevel(editor_t *editor)
 		editor_command_t *entries = editor->history.entries;
 		editor->history = {};
 		editor->history.entries = entries;
-		if(SUBSYSTEM(g_engine, AddonShapes))
+		if(SUBSYSTEM(editor->shared_data, AddonShapes))
 		{
-			AddonShapesForgetChanges(SUBSYSTEM(g_engine, AddonShapes)); // what was painted and not saved goes with the level
+			AddonShapesForgetChanges(SUBSYSTEM(editor->shared_data, AddonShapes)); // what was painted and not saved goes with the level
 		}
 	}
 	editor->b_level_restoring = false;
@@ -2109,7 +2110,7 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 			transform_t edited_transform = EditorSelectedActor(editor)->transform;
 			if(EditorDrawTransform(ui, &edited_transform, mono_font))
 			{
-				ActorSetTransform(EditorSelectedActor(editor), &edited_transform);
+				ActorManagerActorSetTransform(editor->actors, editor->selected, &edited_transform);
 				editor->b_changed = true;
 			}
 
@@ -2149,7 +2150,7 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 					if(EditorDrawEditableProperties(ui, component_type->meta_type, component->component, mono_font,
 					                                &context))
 					{
-						component_type->on_changed(EditorSelectedActor(editor), component->component);
+						component_type->on_changed(editor->shared_data, EditorSelectedActor(editor), component->component);
 						editor->b_changed = true;
 					}
 				}
@@ -2444,7 +2445,7 @@ EditorAddComponent(editor_t *editor, u32 type)
 	{
 		desc->init(data);
 	}
-	if(ActorAttachComponent(actor, data, desc->size, desc->type, desc->on_attached))
+	if(ActorManagerActorAttachComponent(editor->actors, ActorHandleOf(actor), data, desc->size, desc->type, desc->on_attached))
 	{
 		LOG(LogEditor, Log, "%s added to actor %u", desc->name, actor->id);
 		editor->b_changed = true;
@@ -2525,7 +2526,7 @@ EditorTypeBegin(editor_t *editor, editor_frame_t *frame)
 		EditorNotify(editor, LogVerbosity_Warning, "The level is full: %u actors at most", MAX_ACTORS);
 		return;
 	}
-	LevelActorApply(actor, &desc);
+	LevelActorApply(frame->actors, ActorHandleOf(actor), &desc);
 
 	EditorHistoryFlush(editor); // the edit in progress is the level's
 	EditorIsolate(editor, frame, false);
@@ -2640,7 +2641,7 @@ EditorPlaceMove(editor_t *editor, editor_frame_t *frame)
 
 	if(EditorPlaceActor(editor))
 	{
-		ActorSetTransform(EditorPlaceActor(editor), transform);
+		ActorManagerActorSetTransform(frame->actors, editor->place_actor, transform);
 		return;
 	}
 	editor->place_actor = ActorManagerCreateActor(frame->actors, transform);
@@ -2650,7 +2651,7 @@ EditorPlaceMove(editor_t *editor, editor_frame_t *frame)
 		editor->place_state = EditorPlace_Cancelled;
 		return;
 	}
-	LevelActorApply(EditorPlaceActor(editor), &editor->place_desc);
+	LevelActorApply(frame->actors, editor->place_actor, &editor->place_desc);
 }
 
 /** One frame of placing. False if nothing is being placed: the frame is the rest of the editor's. */
@@ -2745,6 +2746,7 @@ global_f void
 EditorUpdate(editor_t *editor, editor_frame_t *frame)
 {
 	TRACE(EditorUpdate);
+	editor->shared_data = frame->shared_data;
 	editor->actors = frame->actors;
 	editor->lighting = frame->lighting;
 	frame->b_run_game = false;
@@ -2851,7 +2853,7 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 		{
 			LOG(LogEditor, Log, "Component %u of actor %u removed", frame->remove_component_plus_one - 1,
 			             EditorSelectedActor(editor)->id);
-			ActorRemoveComponent(EditorSelectedActor(editor), frame->remove_component_plus_one - 1);
+			ActorManagerActorRemoveComponent(editor->actors, editor->selected, frame->remove_component_plus_one - 1);
 			editor->b_changed = true;
 		}
 		if(EditorSelectedActor(editor) && (frame->add_component_type != ComponentType_None))
@@ -2985,7 +2987,7 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 		transform_t transform = EditorTypeActor(editor)->transform;
 		transform.position.x = 0.0f;
 		transform.position.z = 0.0f;
-		ActorSetTransform(EditorTypeActor(editor), &transform);
+		ActorManagerActorSetTransform(frame->actors, editor->type_actor, &transform);
 	}
 
 	// An edit that is over becomes a command.
@@ -3083,7 +3085,7 @@ EditorReloadAnimations(editor_t *editor, engine_t *engine, f32 dt)
 	u32 reloaded = EngineReloadAnimations(engine, &failed);
 	if((reloaded > 0) && !editor->b_playing)
 	{
-		AnimationsManagerRestart(SUBSYSTEM(engine, AnimationsManager), SUBSYSTEM(engine, ActorManager)); // editing, they are in their initial state
+		AnimationsManagerRestart(SUBSYSTEM(&engine->shared_data, AnimationsManager), SUBSYSTEM(&engine->shared_data, ActorManager)); // editing, they are in their initial state
 	}
 	if(failed > 0)
 	{
@@ -3141,11 +3143,12 @@ global_f EDITOR_LEVEL_CHANGING(EditorLevelChanging)
 
 global_f EDITOR_RUN_FRAME(EditorRunFrame)
 {
-	level_t *screen_level = SUBSYSTEM(engine, Level);
+	level_t *screen_level = SUBSYSTEM(&engine->shared_data, Level);
 	editor_t *editor = &g_editor;
 
 	editor_frame_t frame = {};
-	frame.actors = SUBSYSTEM(engine, ActorManager);
+	frame.shared_data = &engine->shared_data;
+	frame.actors = SUBSYSTEM(&engine->shared_data, ActorManager);
 	frame.camera = g_engine_camera;
 	frame.lighting = &screen_level->lighting;
 	WindowGetClientSize(&engine->main_window, &frame.window_width, &frame.window_height);
@@ -3153,8 +3156,8 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 	frame.b_pick_answer = RendererGetPickResult(&frame.picked_id, &frame.picked_frame);
 	frame.debug_draw = EngineDebugDraw(engine);
 	frame.dt = dt;
-	frame.strings = SUBSYSTEM(engine, StringTable);
-	frame.assets = SUBSYSTEM(engine, AssetRegistry);
+	frame.strings = SUBSYSTEM(&engine->shared_data, StringTable);
+	frame.assets = SUBSYSTEM(&engine->shared_data, AssetRegistry);
 	frame.level = &screen_level->live;
 	frame.b_level_changing = screen_level->change.b_emptied;
 	frame.b_game_reloaded = engine->b_game_reloaded;
@@ -3178,9 +3181,9 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 		engine->b_game_reloaded = false;
 		EditorNotify(editor, LogVerbosity_Log, b_was_playing ? (char*)"Game reloaded: press Play" : (char*)"Game reloaded");
 	}
-	if(editor->game_failed_seen != SUBSYSTEM(engine, GameModule)->failed_count)
+	if(editor->game_failed_seen != SUBSYSTEM(&engine->shared_data, GameModule)->failed_count)
 	{
-		editor->game_failed_seen = SUBSYSTEM(engine, GameModule)->failed_count;
+		editor->game_failed_seen = SUBSYSTEM(&engine->shared_data, GameModule)->failed_count;
 		EditorNotify(editor, LogVerbosity_Error, "New game code NOT loaded: see Log (F1)");
 	}
 	char *reason = 0;

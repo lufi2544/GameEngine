@@ -8,6 +8,7 @@
 
 
 
+#include "actor_types.h" // handles, actor_t: apart, for game.dll
 #include "component.h"
 #include "mesh.h"
 #include "sprite.h"
@@ -19,7 +20,6 @@
 #include "engine_api.h"
 #include "game_api.h"
 #include "game_module.h"
-#include "subsystem.h"
 #include "level.h"
 #include "engine_view.h"
 #include "engine_hotkeys.h"
@@ -70,8 +70,6 @@ struct engine_t
 	engine_shared_data_t shared_data;
 
 	frame_pipeline_t *frame_pipeline;
-
-	subsystem_collection_t subsystems; // SUBSYSTEM(engine, X): actors, assets, the game module... (subsystem.h)
 
 	s32 exit_code; // enum_engine_exit_code, returned by EngineRun
 

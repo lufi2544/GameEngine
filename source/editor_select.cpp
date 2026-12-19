@@ -231,7 +231,7 @@ EditorUpdateDrag(editor_t *editor, editor_frame_t *frame, ray_t mouse_ray, s32 m
 
 	if(!bytes_compare(&transform, &actor->transform, sizeof(transform_t)))
 	{
-		ActorSetTransform(actor, &transform);
+		ActorManagerActorSetTransform(frame->actors, editor->selected, &transform);
 		editor->b_changed = true;
 	}
 }

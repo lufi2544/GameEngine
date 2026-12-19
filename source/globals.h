@@ -22,9 +22,4 @@ global reserver_t *g_engine_reserver;
 global reserver_t *g_render_reserver;
 
 
-#define MAX_FPS 120
-
-// COMPONENTS
-#define MAX_COMPONENTS_PER_ACTOR 15
-#define MAX_ACTORS 128
-#define MAX_COMPONENT_SIZE 128
+#include "engine_config.h" // the limits (MAX_ACTORS...): apart, for game.dll

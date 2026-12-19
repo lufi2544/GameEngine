@@ -53,10 +53,9 @@ TestsInitEngineMemory()
 
 		g_tests_engine = push_struct(&g_memory.permanent, engine_t); // big: not on the stack
 		bytes_set(g_tests_engine, 0, sizeof(engine_t));
-		g_tests_engine->shared_data.memory = &g_memory;
 		static string_table_t strings;
-		StringTableInit(&strings, EngineRequestMemory(enum_memory_sandbox_string_table), g_tests_engine);
-		g_tests_engine->subsystems.subsystems[Subsystem_StringTable] = &strings;
+		StringTableInit(&strings, EngineRequestMemory(enum_memory_sandbox_string_table), &g_tests_engine->shared_data);
+		g_tests_engine->shared_data.subsystems.subsystems[Subsystem_StringTable] = &strings;
 		g_engine = g_tests_engine;
 		b_initialized = true;
 	}
@@ -72,13 +71,13 @@ struct tests_subsystem_scope_t
 	{
 		TestsInitEngineMemory();
 		type = subsystem_type;
-		previous = g_engine->subsystems.subsystems[type];
-		g_engine->subsystems.subsystems[type] = subsystem;
+		previous = g_engine->shared_data.subsystems.subsystems[type];
+		g_engine->shared_data.subsystems.subsystems[type] = subsystem;
 	}
 
 	~tests_subsystem_scope_t()
 	{
-		g_engine->subsystems.subsystems[type] = previous;
+		g_engine->shared_data.subsystems.subsystems[type] = previous;
 	}
 };
 

@@ -1,10 +1,10 @@
 /* date = December 18th 2026 */
 
 global_f b32
-AssetManagerInit(asset_manager_t *manager, arena_t *memory, engine_t *engine)
+AssetManagerInit(asset_manager_t *manager, arena_t *memory, engine_shared_data_t *shared_data)
 {
 	*manager = {};
-	manager->shared_data = &engine->shared_data;
+	manager->shared_data = shared_data;
 	manager->mesh_count = 1; // 0 is "none"
 	manager->texture_count = 1;
 	return true;
@@ -113,8 +113,11 @@ AssetManagerTexture(asset_manager_t *manager, string_t *file)
 }
 
 global_f u32
-AssetManagerUnloadUnused(asset_manager_t *manager, asset_registry_t *registry, actor_manager_t *actors)
+AssetManagerUnloadUnused(asset_manager_t *manager, engine_shared_data_t *shared_data)
 {
+	asset_registry_t *registry = SUBSYSTEM(shared_data, AssetRegistry);
+	actor_manager_t *actors = SUBSYSTEM(shared_data, ActorManager);
+	animations_manager_t *animations = SUBSYSTEM(shared_data, AnimationsManager);
 	b32 mesh_used[ASSET_MANAGER_MAX_MESHES] = {};
 	b32 texture_used[ASSET_MANAGER_MAX_TEXTURES] = {};
 
@@ -125,7 +128,7 @@ AssetManagerUnloadUnused(asset_manager_t *manager, asset_registry_t *registry, a
 	{
 		actor_t *actor = ActorManagerLiveActor(actors, actor_idx);
 		animation_component_t *playing = ACTOR_FIND_COMPONENT(actor, Animation);
-		animation_t *animation = playing ? AnimationsManagerAnimationOf(SUBSYSTEM(g_engine, AnimationsManager), playing->handle) : 0;
+		animation_t *animation = playing ? AnimationsManagerAnimationOf(animations, playing->handle) : 0;
 		for(u32 state_idx = 0;
 			animation && (state_idx < animation->state_count);
 			++state_idx)

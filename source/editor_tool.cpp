@@ -87,7 +87,7 @@ EditorAsToolInit(engine_t *engine, editor_tool_window_t *window, editor_tool_des
 	}
 
 	engine->main_window.b_asks_to_close = (tool->can_close != 0);
-	tool->init(&window->memory);
+	tool->init(engine, &window->memory);
 	return true;
 }
 

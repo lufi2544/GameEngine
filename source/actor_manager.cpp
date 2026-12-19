@@ -12,8 +12,9 @@ ActorManagerSortFreeIds(actor_manager_t *manager)
 }
 
 global_f b32
-ActorManagerInit(actor_manager_t *manager, arena_t *memory, engine_t *engine)
+ActorManagerInit(actor_manager_t *manager, arena_t *memory, engine_shared_data_t *shared_data)
 {
+	manager->shared_data = shared_data;
 	arena_t *actors_memory = memory;
 	manager->max_actors = MAX_ACTORS;
 	manager->actors = (actor_t*)push_size(actors_memory, sizeof(actor_t) * MAX_ACTORS);
@@ -46,6 +47,11 @@ ActorManagerInit(actor_manager_t *manager, arena_t *memory, engine_t *engine)
 global_f actor_handle_t
 ActorManagerCreateActor(actor_manager_t *manager, transform_t *transform)
 {
+	if(!manager)
+	{
+		LOG(LogActor, Warning, "ActorManagerCreateActor: no actor manager");
+		return ACTOR_HANDLE_NONE;
+	}
 	if(manager->current_free_actors == 0)
 	{
 		LOG(LogActor, Warning, "ActorManagerCreateActor: no free actor (%u alive, %u waiting to be reused)", manager->live_count,
@@ -78,7 +84,7 @@ internal_f actor_slot_t*
 ActorManagerSlotOf(actor_manager_t *manager, actor_handle_t handle)
 {
 	u32 index = ActorHandleSlot(handle);
-	if((ActorHandleKind(handle) != HandleKind_Actor) || (index >= manager->max_actors))
+	if(!manager || (ActorHandleKind(handle) != HandleKind_Actor) || (index >= manager->max_actors))
 	{
 		return 0;
 	}
@@ -132,7 +138,7 @@ ActorManagerDestroyActor(actor_manager_t *manager, actor_handle_t handle)
 		component_type_desc_t *desc = ComponentFindType(component->type);
 		if(desc && desc->on_destroy)
 		{
-			desc->on_destroy(actor, component->component);
+			desc->on_destroy(manager->shared_data, actor, component->component);
 		}
 	}
 	// Its handles name nobody from now on, also while its id waits.
@@ -193,7 +199,7 @@ ActorManagerDuplicateActor(actor_manager_t *manager, actor_handle_t source_handl
 
 		u8 data[MAX_COMPONENT_SIZE];
 		ComponentCopySaved(type, data, component->component);
-		ActorAttachComponent(actor, data, type->size, type->type, type->on_attached);
+		ActorManagerActorAttachComponent(manager, actor->handle, data, type->size, type->type, type->on_attached);
 	}
 	return actor->handle;
 }
@@ -238,7 +244,7 @@ ActorManagerBeginFrame(actor_manager_t *manager)
 global_f u32
 ActorManagerLiveCount(actor_manager_t *manager)
 {
-	return manager->live_count;
+	return manager ? manager->live_count : 0;
 }
 
 global_f u32
@@ -280,5 +286,125 @@ ActorManagerMoveLive(actor_manager_t *manager, actor_t *actor, u32 index)
 global_f actor_t*
 ActorManagerLiveActor(actor_manager_t *manager, u32 idx)
 {
+	if(!manager || (idx >= manager->live_count))
+	{
+		return 0;
+	}
 	return &manager->actors[manager->live_ids[idx]];
+}
+
+global_f b32
+ActorManagerActorSetTransform(actor_manager_t *manager, actor_handle_t handle, transform_t *transform)
+{
+	actor_t *actor = manager ? ActorManagerFindActor(manager, handle) : 0;
+	if(!actor)
+	{
+		LOG(LogActor, Warning, "ActorManagerActorSetTransform: the handle names no actor (0x%08x)", handle.value);
+		return false;
+	}
+	actor->transform = *transform;
+	
+	for(u32 idx = 0;
+		idx < actor->components_num;
+		++idx)
+	{
+		component_memory_t *component = &actor->components[idx];
+		component_type_desc_t *desc = ComponentFindType(component->type);
+		if(desc && desc->on_transform)
+		{
+			desc->on_transform(manager->shared_data, actor, component->component);
+		}
+	}
+	return true;
+}
+
+global_f b32
+ActorManagerActorAttachComponent(actor_manager_t *manager, actor_handle_t handle, void *to_add_component, u32 size, u8 type,
+                                 component_attached_callback_t callback)
+{
+	actor_t *actor = manager ? ActorManagerFindActor(manager, handle) : 0;
+	if(!actor)
+	{
+		LOG(LogActor, Warning, "ActorManagerActorAttachComponent: the handle names no actor (0x%08x)", handle.value);
+		return false;
+	}
+	if(size > MAX_COMPONENT_SIZE)
+	{
+		LOG(LogActor, Warning, "ActorManagerActorAttachComponent: component of %u bytes, MAX_COMPONENT_SIZE is %u", size, MAX_COMPONENT_SIZE);
+		return false;
+	}
+
+	u32 slot = MAX_COMPONENTS_PER_ACTOR;
+	for(u32 idx = 0;
+		idx < MAX_COMPONENTS_PER_ACTOR;
+		++idx)
+	{
+		if(actor->component_slot_state[idx] == ACTOR_COMPONENT_SLOT_FREE)
+		{
+			slot = idx;
+			break;
+		}
+	}
+	if((slot == MAX_COMPONENTS_PER_ACTOR) || (actor->components_num >= MAX_COMPONENTS_PER_ACTOR))
+	{
+		LOG(LogActor, Warning, "ActorManagerActorAttachComponent: actor %u has no free component slot (type %u not attached)", actor->id, type);
+		return false;
+	}
+
+	actor->component_slot_state[slot] = ACTOR_COMPONENT_SLOT_USED;
+	void *component = actor->component_slots + slot * MAX_COMPONENT_SIZE;
+	bytes_set(component, 0, MAX_COMPONENT_SIZE);
+	bytes_copy(component, to_add_component, size);
+
+	component_memory_t *component_memory = actor->components + actor->components_num++;
+	component_memory->component = component;
+	component_memory->type = type;
+
+	if(callback)
+	{
+		callback(manager->shared_data, actor, component);
+	}
+	return true;
+}
+
+global_f b32
+ActorManagerActorRemoveComponent(actor_manager_t *manager, actor_handle_t handle, u32 idx)
+{
+	actor_t *actor = manager ? ActorManagerFindActor(manager, handle) : 0;
+	if(!actor)
+	{
+		LOG(LogActor, Warning, "ActorManagerActorRemoveComponent: the handle names no actor (0x%08x)", handle.value);
+		return false;
+	}
+	if(idx >= actor->components_num)
+	{
+		return false;
+	}
+
+	component_memory_t *component = &actor->components[idx];
+	component_type_desc_t *desc = ComponentFindType(component->type);
+	if(desc && desc->on_destroy)
+	{
+		desc->on_destroy(manager->shared_data, actor, component->component);
+	}
+
+	b32 b_animation = (component->type == ComponentType_Animation);
+	u32 slot = (u32)(((u8*)component->component - actor->component_slots) / MAX_COMPONENT_SIZE);
+	actor->component_slot_state[slot] = ACTOR_REUSE_DELAY_FRAMES;
+
+	for(u32 move = idx;
+		move + 1 < actor->components_num;
+		++move)
+	{
+		actor->components[move] = actor->components[move + 1];
+	}
+	--actor->components_num;
+
+	// The sprite goes back to its own texture. Not in the animation's on_destroy: there it is still in the actor, and when
+	// the whole actor is destroyed its sprite may be gone already, and would come back.
+	if(b_animation)
+	{
+		SpritesRefresh(manager->shared_data, actor);
+	}
+	return true;
 }

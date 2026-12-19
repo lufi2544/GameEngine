@@ -402,11 +402,11 @@ AddonShapeWriteMembers(serializer_writer_t *writer, addon_shape_t *shape)
 /// ALL OF THEM
 
 global_f b32
-AddonShapesInit(addon_shapes_t *shapes, arena_t *memory, engine_t *engine)
+AddonShapesInit(addon_shapes_t *shapes, arena_t *memory, engine_shared_data_t *shared_data)
 {
 	*shapes = {};
 	shapes->scratch = &g_memory.transient;
-	shapes->strings = SUBSYSTEM(engine, StringTable);
+	shapes->strings = SUBSYSTEM(shared_data, StringTable);
 	u64 needed = (u64)sizeof(addon_shape_t) * (ADDON_SHAPES_MAX + 1) +
 		(u64)ADDON_MASK_BYTES * (ADDON_SHAPES_MAX + ADDON_UPLOADS_MAX);
 	if(memory->used + needed > memory->size)

@@ -1732,7 +1732,7 @@ TelemetryUpdate(telemetry_t *telemetry, ui_state_t *ui, ui_input_t *input, ui_dr
 global telemetry_t g_telemetry;
 
 global_f void
-TelemetryToolInit(memory_manager_t *memory)
+TelemetryToolInit(engine_t *engine, memory_manager_t *memory)
 {
 	TelemetryInit(&g_telemetry, MemoryManagerRequest(memory, TelemetrySandbox_Frames),
 	              MemoryManagerRequest(memory, TelemetrySandbox_File), &g_memory.transient);

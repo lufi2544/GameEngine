@@ -1435,27 +1435,26 @@ AnimationToolUpdate(animation_tool_t *tool, ui_state_t *ui, ui_input_t *input, u
 global animation_tool_t g_animation_tool;
 
 global_f void
-AnimationToolStart(memory_manager_t *memory)
+AnimationToolStart(engine_t *engine, memory_manager_t *memory)
 {
 	// The assets' subsystems a tool also has (b_tools): empty until scanned.
-	engine_t *engine = g_engine;
 	EngineScanAssets(engine);
 
 	animation_tool_t *tool = &g_animation_tool;
-	AnimationToolInit(tool, MemoryManagerRequest(memory, AnimationToolSandbox_History), SUBSYSTEM(engine, AssetRegistry),
-	                  SUBSYSTEM(engine, AssetManager), SUBSYSTEM(engine, StringTable), &g_memory.transient);
+	AnimationToolInit(tool, MemoryManagerRequest(memory, AnimationToolSandbox_History), SUBSYSTEM(&engine->shared_data, AssetRegistry),
+	                  SUBSYSTEM(&engine->shared_data, AssetManager), SUBSYSTEM(&engine->shared_data, StringTable), &g_memory.transient);
 	if(CommandLineHas("asset"))
 	{
 		AnimationToolOpen(tool, StringTableRequestString(tool->strings, CommandLineGet("asset")));
 		return;
 	}
 	for(u32 idx = 0;
-		idx < SUBSYSTEM(engine, AssetRegistry)->count;
+		idx < SUBSYSTEM(&engine->shared_data, AssetRegistry)->count;
 		++idx)
 	{
-		if(SUBSYSTEM(engine, AssetRegistry)->assets[idx].type == AssetType_Animation)
+		if(SUBSYSTEM(&engine->shared_data, AssetRegistry)->assets[idx].type == AssetType_Animation)
 		{
-			AnimationToolOpen(tool, SUBSYSTEM(engine, AssetRegistry)->assets[idx].path);
+			AnimationToolOpen(tool, SUBSYSTEM(&engine->shared_data, AssetRegistry)->assets[idx].path);
 			return;
 		}
 	}

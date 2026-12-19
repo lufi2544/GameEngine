@@ -39,16 +39,17 @@ struct actor_manager_t
 	u32 *quarantine_frames;          // frames still to wait, per entry
 	u32 quarantine_count;
 
+	engine_shared_data_t *shared_data; // what its components' callbacks get (the subsystems), from its init
 	component_memory_t *components;  // MAX_COMPONENTS_PER_ACTOR slots per id
 	u8 *components_memory;           // MAX_COMPONENTS_PER_ACTOR * MAX_COMPONENT_SIZE bytes per id
 };
 
 
-struct engine_t;
+struct engine_shared_data_t;
 
-/** A subsystem (subsystem.h): the actors and their components go in memory. engine: not used. */
+/** A subsystem (subsystem.h): the actors and their components go in memory. shared_data: what the components' callbacks get. */
 global_f b32
-ActorManagerInit(actor_manager_t *manager, arena_t *memory, engine_t *engine);
+ActorManagerInit(actor_manager_t *manager, arena_t *memory, engine_shared_data_t *shared_data);
 
 /** A new actor at transform, without components, with all its component slots (MAX_COMPONENTS_PER_ACTOR). Its handle;
  * ACTOR_HANDLE_NONE if every id is alive or waiting to be reused. */
@@ -96,6 +97,26 @@ ActorManagerMoveLive(actor_manager_t *manager, actor_t *actor, u32 index);
 global_f u32
 ActorManagerLiveIndex(actor_manager_t *manager, actor_t *actor);
 
-/** The idx-th alive actor in creation order (0 = the oldest), idx < ActorManagerLiveCount. */
+/** The idx-th alive actor in creation order (0 = the oldest); 0 if idx is not < ActorManagerLiveCount. A manager of 0 (the
+ * game while it stops) has no actors: every function here says 0, false or nothing. */
 global_f actor_t*
 ActorManagerLiveActor(actor_manager_t *manager, u32 idx);
+
+/** Moves the actor and everything drawn for it: each component reacts through its on_transform (k_component_types), e.g.
+ * the mesh and sprite proxies of the render thread follow. Engine thread, while it owns the mailbox. False (logged) if the
+ * handle names nobody. The engine and the game move actors with this one. */
+global_f b32
+ActorManagerActorSetTransform(actor_manager_t *manager, actor_handle_t handle, transform_t *transform);
+
+/** Copies the component into a free slot, adds it at the end and calls callback (its on_attached). False (logged) if the
+ * handle names nobody, it is too big or the actor has no free slot (MAX_COMPONENTS_PER_ACTOR, or slots still waiting after a
+ * remove). */
+global_f b32
+ActorManagerActorAttachComponent(actor_manager_t *manager, actor_handle_t handle, void *to_add_component, u32 size, u8 type,
+                                 component_attached_callback_t callback);
+
+/** Engine thread, while it owns the mailbox: the component at idx lets go of what it made (on_destroy) and leaves the
+ * actor; the ones after it move up one (their data does not move). Its slot waits ACTOR_REUSE_DELAY_FRAMES. False if the
+ * handle names nobody (logged) or there is no such component. */
+global_f b32
+ActorManagerActorRemoveComponent(actor_manager_t *manager, actor_handle_t handle, u32 idx);

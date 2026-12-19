@@ -30,7 +30,7 @@ AssetTypeDesc(u32 type)
 }
 
 global_f b32
-AssetRegistryInit(asset_registry_t *registry, arena_t *memory, engine_t *engine)
+AssetRegistryInit(asset_registry_t *registry, arena_t *memory, engine_shared_data_t *shared_data)
 {
 	registry->count = 0;
 	registry->capacity = ASSETS_MAX;
@@ -432,6 +432,11 @@ AssetRegistryImport(asset_registry_t *registry, char *root, string_table_t *stri
 global_f string_t*
 AssetRegistrySource(asset_registry_t *registry, string_t *path, u32 type)
 {
+	if(!registry)
+	{
+		LOG(LogAssetRegistry, Warning, "Asked for %s before the assets were scanned", path ? path->to_cstr() : "(none)");
+		return 0;
+	}
 	asset_t *asset = AssetRegistryFind(registry, path);
 	if(!asset)
 	{
@@ -447,13 +452,3 @@ AssetRegistrySource(asset_registry_t *registry, string_t *path, u32 type)
 	return AssetFileSource(&asset->desc);
 }
 
-global_f string_t*
-AssetSource(string_t *path, u32 type)
-{
-	if(!SUBSYSTEM(g_engine, AssetRegistry))
-	{
-		LOG(LogAssetRegistry, Warning, "Asked for %s before the assets were scanned", path ? path->to_cstr() : "(none)");
-		return 0;
-	}
-	return AssetRegistrySource(SUBSYSTEM(g_engine, AssetRegistry), path, type);
-}

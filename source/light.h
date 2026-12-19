@@ -119,13 +119,13 @@ global_f void
 LightComponentInit(void *component);
 
 callback_f void
-light_component_t_OnAttached(actor_t *actor, void *component);
+light_component_t_OnAttached(engine_shared_data_t *shared_data, actor_t *actor, void *component);
 
 callback_f void
-light_component_t_OnTransform(actor_t *actor, void *component);
+light_component_t_OnTransform(engine_shared_data_t *shared_data, actor_t *actor, void *component);
 
 callback_f void
-light_component_t_OnChanged(actor_t *actor, void *component);
+light_component_t_OnChanged(engine_shared_data_t *shared_data, actor_t *actor, void *component);
 
 callback_f void
-light_component_t_OnDestroy(actor_t *actor, void *component);
+light_component_t_OnDestroy(engine_shared_data_t *shared_data, actor_t *actor, void *component);
