@@ -26,14 +26,6 @@ TestsLevelArena()
 	return &arena;
 }
 
-/** level_desc_t is big (every actor slot): one static instance per need instead of the stack. */
-static level_desc_t*
-TestsLevel(u32 slot)
-{
-	static level_desc_t levels[2];
-	bytes_set(&levels[slot], 0xCD, sizeof(level_desc_t)); // garbage: reading must set everything it uses
-	return &levels[slot];
-}
 
 static b32
 TestsReadLevel(char *text, level_desc_t *level, serializer_reader_t *out_reader = 0)
@@ -367,11 +359,47 @@ TEST_CASE("broken levels fail as a whole, with the line")
 	}
 }
 
-TEST_CASE("more actors than LEVEL_MAX_ACTORS is an error, not an overflow")
+TEST_CASE("a level_desc_t has room for as many actors as it was made with; a copy to one with less room is not made")
+{
+	SCRATCH_ARENA(&g_memory.transient);
+	level_desc_t *big = LevelDescCreate(temp_arena, 300);
+	REQUIRE(big != nullptr);
+	CHECK_EQ(big->actor_capacity, 300u);
+	CHECK_EQ(big->actor_count, 0u);
+	string_t text = TestsText("");
+	for(u32 idx = 0;
+		idx < 200;
+		++idx)
+	{
+		TestsAppend(&text, "actor { }\n");
+	}
+	serializer_reader_t reader = SerializerReaderBegin(TestsText(text.to_cstr()).buffer, TestsLevelStrings());
+	reader.size = text.size;
+	REQUIRE(LevelFileRead(&reader, big));
+	CHECK_EQ(big->actor_count, 200u);
+
+	level_desc_t *small = LevelDescCreate(temp_arena, 100);
+	REQUIRE(small != nullptr);
+	small->actor_count = 7;
+	CHECK_FALSE(LevelDescCopy(small, big));
+	CHECK_EQ(small->actor_count, 7u); // not changed
+	level_desc_t *copy = LevelDescCreate(temp_arena, 200);
+	REQUIRE(LevelDescCopy(copy, big));
+	CHECK_EQ(copy->actor_count, 200u);
+	CHECK(copy->actors != big->actors);
+
+	arena_t tiny = {};
+	u8 bytes[64];
+	tiny.data = bytes;
+	tiny.size = sizeof(bytes);
+	CHECK(LevelDescCreate(&tiny, 10) == nullptr); // no room: said, not an assert
+}
+
+TEST_CASE("more actors than the level has room for (limits.max_actors) is an error, not an overflow")
 {
 	string_t text = TestsText("");
 	for(u32 idx = 0;
-		idx < LEVEL_MAX_ACTORS + 1;
+		idx < TESTS_MAX_ACTORS + 1;
 		++idx)
 	{
 		TestsAppend(&text, "actor { }\n");
@@ -379,7 +407,7 @@ TEST_CASE("more actors than LEVEL_MAX_ACTORS is an error, not an overflow")
 
 	serializer_reader_t reader;
 	CHECK_FALSE(TestsReadLevel(text.to_cstr(), TestsLevel(0), &reader));
-	CHECK(TestsText(reader.error) == TestsFormat("line %u: too many actors (LEVEL_MAX_ACTORS) 'actor'", LEVEL_MAX_ACTORS + 1));
+	CHECK(TestsText(reader.error) == TestsFormat("line %u: too many actors (limits.max_actors of the configuration) 'actor'", TESTS_MAX_ACTORS + 1));
 }
 
 TEST_CASE("every level the game ships loads without errors or warnings")
@@ -646,7 +674,7 @@ TEST_CASE("an actor's type goes through the file, the live actor and back; witho
 	REQUIRE(LevelInstantiate(level, &actor_manager, &camera, &lighting, 0));
 	actor_t *first = TestsAliveActor(&actor_manager, 0);
 	CHECK(first->type == type);
-	CHECK_EQ(first->id, 0u); // ids go from 0 up, whatever MAX_ACTORS is
+	CHECK_EQ(first->id, 0u); // ids go from 0 up, whatever TESTS_MAX_ACTORS is
 	CHECK_EQ(TestsAliveActor(&actor_manager, 1)->id, 1u);
 	CHECK(ActorManagerFindActor(&actor_manager, ActorManagerDuplicateActor(&actor_manager, ActorHandleOf(first)))->type == type);
 
@@ -711,7 +739,7 @@ TEST_CASE_FIXTURE(tests_spawn_fixture_t, "spawning: an asset that cannot be read
 	CHECK(ActorHandleIsNone(ActorManagerSpawnActor(actor_manager, TestsLevelStrings(), 0, &place)));
 	CHECK_EQ(ActorManagerLiveCount(actor_manager), 0u);
 	for(u32 idx = 0;
-		idx < MAX_ACTORS;
+		idx < TESTS_MAX_ACTORS;
 		++idx)
 	{
 		REQUIRE_FALSE(ActorHandleIsNone(ActorManagerCreateActor(actor_manager, &place)));

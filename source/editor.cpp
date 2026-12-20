@@ -333,7 +333,7 @@ EditorCreateActorAt(editor_t *editor, u32 live_index, level_actor_desc_t *desc)
 	actor_t *actor = ActorManagerFindActor(editor->actor_manager, ActorManagerCreateActor(editor->actor_manager, &desc->transform));
 	if(!actor)
 	{
-		LOG(LogEditor, Warning, "Undo / redo has no free actor (MAX_ACTORS %u)", MAX_ACTORS);
+		LOG(LogEditor, Warning, "Undo / redo has no free actor (limits.max_actors %u)", editor->actor_manager->max_actors);
 		return;
 	}
 	LevelActorApply(editor->actor_manager, ActorHandleOf(actor), desc);
@@ -720,6 +720,9 @@ EditorStateInit(editor_t *editor, level_desc_t *snapshot, editor_command_t *hist
 	editor->notice = {};
 	editor->b_quit_warned = false;
 	editor->b_log_open = false;
+	editor->b_settings_open = false;
+	editor->settings_category = ConfigCategory_Engine;
+	editor->b_settings_dirty = false;
 	editor->b_log_follow = true;
 	editor->log_last_line = 0;
 	editor->log_first_line = 0;
@@ -1574,6 +1577,101 @@ EditorForgetLevel(editor_t *editor)
 	editor->b_level_keeps_unsaved = false;
 }
 
+/* The Settings panel (config.h): a tab per category, its file copy edited with its reflection (in its range), what waits for a
+ * restart, and Save (the file, and its Live fields at once). */
+internal_f void
+EditorBuildSettings(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, font_t *mono_font)
+{
+	config_t *config = SUBSYSTEM(frame->shared_data, Config);
+	if(!config)
+	{
+		UILabel(ui, "No configuration");
+		return;
+	}
+	UIRowBegin(ui, "");
+	for(u32 category = 0;
+		category < ConfigCategory_Num;
+		++category)
+	{
+		char key[48];
+		text_format(key, sizeof(key), (char*)"%s###settings_tab_%u", config->categories[category].name, category);
+		ui_signal_t tab = UIButton(ui, key);
+		if(category == editor->settings_category)
+		{
+			tab.box->text_color = ui->theme.accent;
+		}
+		if(tab.b_clicked && (category != editor->settings_category))
+		{
+			editor->settings_category = category;
+			editor->b_settings_dirty = false;
+		}
+	}
+	UIRowEnd(ui);
+
+	config_category_t *it = &config->categories[editor->settings_category];
+	if(!it->running || !it->file)
+	{
+		UILabel(ui, "The game declares no settings (GameConfig)");
+		return;
+	}
+	// Save and what waits for a restart first: seen without scrolling down the fields.
+	b32 b_can_save = editor->b_settings_dirty && (it->path[0] != 0);
+	UIRowBegin(ui, "");
+	ui_signal_t save = UIButton(ui, "Save###settings_save");
+	if(!b_can_save)
+	{
+		save.box->text_color = ui->theme.text_weak;
+	}
+	UISpacer(ui, 8.0f);
+	if(it->path[0] == 0)
+	{
+		UILabel(ui, "No file (--config none)");
+	}
+	else if(editor->b_settings_dirty)
+	{
+		UILabel(ui, "Not saved");
+	}
+	UIRowEnd(ui);
+	for(u32 idx = 0;
+		idx < it->field_count;
+		++idx)
+	{
+		if((it->fields[idx].desc->apply == ConfigApply_Restart) && ConfigFieldPending(config, editor->settings_category, idx))
+		{
+			char text[96];
+			text_format(text, sizeof(text), (char*)"%s: at the next start", it->fields[idx].desc->path);
+			ui_box_t *row = UIBuildBox(ui, UIBoxFlag_DrawText, "");
+			UIBoxSetText(ui, row, text, cstr_size(text));
+			row->text_color = ui->theme.text_weak;
+		}
+	}
+	UISeparator(ui);
+	char column[32];
+	text_format(column, sizeof(column), (char*)"###settings_%u", editor->settings_category);
+	UIColumnBegin(ui, column);
+	editor_property_context_t context = {};
+	context.string_table = &config->string_table; // its texts are the config's
+	if(EditorDrawEditableProperties(ui, it->meta_type, it->file, mono_font, &context))
+	{
+		ConfigClamp(config, editor->settings_category, it->file);
+		editor->b_settings_dirty = true;
+	}
+	UIColumnEnd(ui);
+	if(save.b_clicked && b_can_save)
+	{
+		if(ConfigSave(config, editor->settings_category, &g_memory.transient))
+		{
+			ConfigApplyLive(config, editor->settings_category);
+			editor->b_settings_dirty = false;
+			EditorNotify(editor, LogVerbosity_Log, "Saved %s", it->path);
+		}
+		else
+		{
+			EditorNotify(editor, LogVerbosity_Error, "NOT saved: %s could not be written", it->path);
+		}
+	}
+}
+
 /** The Assets panel, below the Actors one (top = where that one ended last frame): one foldable header per asset type
  * ("> Meshes (12)"), its assets by file name; a click selects one. Refresh scans again. What
  * does not fit scrolls. Returns the panel box. */
@@ -2229,6 +2327,11 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 	tools_anchor.x0 = tools_anchor.x1 - EDITOR_UI_TOOLS_WIDTH;
 	if(UIPopupBegin(ui, tools.box->key, tools_anchor))
 	{
+		// The configuration, here in the editor (it changes the engine that runs); the tools below, each a window of its own.
+		if(UIDropdownItem(ui, editor->b_settings_open ? (char*)"Close settings###settings" : (char*)"Settings###settings", false))
+		{
+			editor->b_settings_open = !editor->b_settings_open;
+		}
 		for(u32 tool = EditorTool_None + 1;
 			tool < EditorTool_Num;
 			++tool)
@@ -2241,7 +2344,12 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 		UIDropdownEnd(ui);
 	}
 
-	if(!editor->b_playing)
+	if(editor->b_settings_open)
+	{
+		UISeparator(ui);
+		EditorBuildSettings(editor, frame, ui, mono_font);
+	}
+	else if(!editor->b_playing)
 	{
 		UISeparator(ui);
 		if(!editor->type_path)
@@ -2695,8 +2803,8 @@ EditorNewActor(editor_t *editor, editor_frame_t *frame, u32 component_type)
 	actor_t *actor = ActorManagerFindActor(frame->actor_manager, ActorManagerCreateActor(frame->actor_manager, &transform));
 	if(!actor)
 	{
-		LOG(LogEditor, Warning, "No free actor for a new one (MAX_ACTORS %u)", MAX_ACTORS);
-		EditorNotify(editor, LogVerbosity_Warning, "The level is full: %u actors at most", MAX_ACTORS);
+		LOG(LogEditor, Warning, "No free actor for a new one (limits.max_actors %u)", frame->actor_manager->max_actors);
+		EditorNotify(editor, LogVerbosity_Warning, "The level is full: %u actors at most", frame->actor_manager->max_actors);
 		return;
 	}
 	if(component_type != ComponentType_None)
@@ -2742,8 +2850,8 @@ EditorDuplicateSelected(editor_t *editor, editor_frame_t *frame)
 	actor_t *copy = ActorManagerFindActor(frame->actor_manager, ActorManagerDuplicateActor(frame->actor_manager, editor->selected));
 	if(!copy)
 	{
-		LOG(LogEditor, Warning, "No free actor to duplicate into (MAX_ACTORS %u)", MAX_ACTORS);
-		EditorNotify(editor, LogVerbosity_Warning, "The level is full: %u actors at most", MAX_ACTORS);
+		LOG(LogEditor, Warning, "No free actor to duplicate into (limits.max_actors %u)", frame->actor_manager->max_actors);
+		EditorNotify(editor, LogVerbosity_Warning, "The level is full: %u actors at most", frame->actor_manager->max_actors);
 		return;
 	}
 	LOG(LogEditor, Log, "Actor %u duplicated as %u", EditorSelectedActor(editor)->id, copy->id);
@@ -2801,8 +2909,8 @@ EditorTypeBegin(editor_t *editor, editor_frame_t *frame)
 	actor_t *actor = ActorManagerFindActor(frame->actor_manager, ActorManagerCreateActor(frame->actor_manager, &desc.transform));
 	if(!actor)
 	{
-		LOG(LogEditor, Warning, "No free actor to edit a type with (MAX_ACTORS %u)", MAX_ACTORS);
-		EditorNotify(editor, LogVerbosity_Warning, "The level is full: %u actors at most", MAX_ACTORS);
+		LOG(LogEditor, Warning, "No free actor to edit a type with (limits.max_actors %u)", frame->actor_manager->max_actors);
+		EditorNotify(editor, LogVerbosity_Warning, "The level is full: %u actors at most", frame->actor_manager->max_actors);
 		return;
 	}
 	LevelActorApply(frame->actor_manager, ActorHandleOf(actor), &desc);
@@ -2926,7 +3034,7 @@ EditorPlaceMove(editor_t *editor, editor_frame_t *frame)
 	editor->place_actor = ActorManagerCreateActor(frame->actor_manager, transform);
 	if(!EditorPlaceActor(editor))
 	{
-		LOG(LogEditor, Warning, "No free actor to place (MAX_ACTORS %u)", MAX_ACTORS);
+		LOG(LogEditor, Warning, "No free actor to place (limits.max_actors %u)", frame->actor_manager->max_actors);
 		editor->place_state = EditorPlace_Cancelled;
 		return;
 	}
@@ -3418,7 +3526,7 @@ EditorNotifyTrace(editor_t *editor, engine_trace_t *trace)
 global_f EDITOR_INIT(EditorInit)
 {
 	arena_t *memory = EngineRequestMemory(enum_memory_sandbox_editor);
-	level_desc_t *snapshot = push_struct(memory, level_desc_t);
+	level_desc_t *snapshot = LevelDescCreate(memory, CONFIG(&engine->shared_data, Engine)->limits.max_actors);
 	editor_command_t *history = push_array(memory, EDITOR_UNDO_MAX, editor_command_t);
 	editor_command_t *type_history = push_array(memory, EDITOR_UNDO_MAX, editor_command_t);
 	EditorStateInit(&g_editor, snapshot, history, type_history);
@@ -3529,8 +3637,15 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 		live_level_t live = editor->play_level;
 		if(!frame.b_restore_level_request)
 		{
-			level = push_struct_zeroed(temp_arena, level_desc_t);
-			LevelCapture(frame.actor_manager, g_engine_camera, &screen_level->lighting, screen_level->game_mode, level);
+			level = LevelDescCreate(temp_arena, frame.actor_manager->max_actors);
+			if(level)
+			{
+				LevelCapture(frame.actor_manager, g_engine_camera, &screen_level->lighting, screen_level->game_mode, level);
+			}
+			else
+			{
+				level = editor->snapshot; // no room: the one of Play
+			}
 			live = screen_level->live;
 		}
 		editor->b_level_restoring = false;

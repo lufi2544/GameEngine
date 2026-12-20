@@ -9,6 +9,9 @@
 
 
 #include "actor_types.h" // handles, actor_t: apart, for game.dll
+#include "config_types.h"  // the configuration's categories and CONFIG(shared_data, Engine): game.dll includes it too
+#include "engine_config.h" // engine_config_t: what data/engine.config says
+#include "config.h"
 #include "component.h"
 #include "mesh.h"
 #include "sprite.h"
@@ -70,6 +73,7 @@ struct game_build_t
 
 struct engine_t
 {
+	config_t *config;         // read first (ConfigBoot, config.h): what it gives the subsystems
 	window_t main_window;
 	volatile bool is_running; // written by the engine thread, read by the render thread
 	engine_shared_data_t shared_data;

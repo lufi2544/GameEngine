@@ -110,14 +110,14 @@ TEST_CASE_FIXTURE(tests_game_types_fixture_t, "an actor gets it by its number li
 	REQUIRE_EQ(actor->components_num, 1u);
 	CHECK_EQ(((test_stats_component_t*)actor->components[0].component)->lives, 3);
 
-	static level_desc_t captured;
+	static level_desc_t *captured = TestsNewLevel();
 	camera_t camera = {};
 	CameraIsometricInit(&camera, { 0.0f, 0.0f, 0.0f });
 	lighting_t lighting = LightingDefault();
-	REQUIRE(LevelCapture(&actor_manager, &camera, &lighting, 0, &captured));
-	REQUIRE_EQ(captured.actors[0].component_count, 1u);
-	CHECK_EQ(captured.actors[0].components[0].type, (u8)TEST_GAME_STATS_TYPE);
-	CHECK_EQ(((test_stats_component_t*)captured.actors[0].components[0].data)->speed, 1.5f);
+	REQUIRE(LevelCapture(&actor_manager, &camera, &lighting, 0, captured));
+	REQUIRE_EQ(captured->actors[0].component_count, 1u);
+	CHECK_EQ(captured->actors[0].components[0].type, (u8)TEST_GAME_STATS_TYPE);
+	CHECK_EQ(((test_stats_component_t*)captured->actors[0].components[0].data)->speed, 1.5f);
 	ActorManagerDestroyActor(&actor_manager, handle);
 }
 
@@ -338,8 +338,8 @@ TEST_CASE_FIXTURE(tests_game_types_fixture_t, "new code with other types: the le
 	// Where the engine leaves the level to restore: a Level of the test's own.
 	static level_t screen_level;
 	screen_level = {};
-	static level_desc_t restored;
-	screen_level.change.level = &restored;
+	static level_desc_t *restored = TestsNewLevel();
+	screen_level.change.level = restored;
 	tests_subsystem_scope_t level_scope(Subsystem_Level, &screen_level);
 	live_level_t live = {};
 	live.path = (char*)"boss.level";
@@ -348,18 +348,18 @@ TEST_CASE_FIXTURE(tests_game_types_fixture_t, "new code with other types: the le
 	CHECK_FALSE(GameTypesHasPending());
 	CHECK(screen_level.change.b_active);
 	CHECK(TestsText(screen_level.change.live.path) == "boss.level");
-	REQUIRE_EQ(restored.actor_count, 1u);
-	REQUIRE(restored.actors[0].name != nullptr);
-	CHECK(TestsText(restored.actors[0].name->to_cstr()) == "boss");
-	REQUIRE_EQ(restored.actors[0].component_count, 1u);
-	CHECK_EQ(restored.actors[0].components[0].type, (u8)TEST_GAME_STATS_TYPE);
-	test_stats_component_b_t *stats = (test_stats_component_b_t*)restored.actors[0].components[0].data;
+	REQUIRE_EQ(restored->actor_count, 1u);
+	REQUIRE(restored->actors[0].name != nullptr);
+	CHECK(TestsText(restored->actors[0].name->to_cstr()) == "boss");
+	REQUIRE_EQ(restored->actors[0].component_count, 1u);
+	CHECK_EQ(restored->actors[0].components[0].type, (u8)TEST_GAME_STATS_TYPE);
+	test_stats_component_b_t *stats = (test_stats_component_b_t*)restored->actors[0].components[0].data;
 	CHECK_EQ(stats->lives, 7);              // by name, though it moved
 	CHECK_EQ(stats->shield, 5);             // new: its default
 	CHECK_EQ(stats->team, (u32)TestTeam_Red);
 	REQUIRE(stats->label != nullptr);
 	CHECK(TestsText(stats->label->to_cstr()) == "big");
-	CHECK_EQ(restored.warning_count, 1u);   // speed is gone
+	CHECK_EQ(restored->warning_count, 1u);   // speed is gone
 }
 
 TEST_SUITE_END();

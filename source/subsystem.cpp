@@ -8,7 +8,7 @@ struct subsystem_desc_t
 	char *name;             // for the log
 	u32 size;               // of its struct
 	u32 sandbox;            // enum_memory_sandbox: its own
-	subsystem_init_t *init;
+	subsystem_init_t *init; // 0: not started here, the engine gives it (SubsystemCollectionInit)
 	b32 b_tools;            // a tool (editor_tool.h) starts it too
 };
 
@@ -44,20 +44,24 @@ static const subsystem_desc_t k_subsystems[] =
 	  (subsystem_init_t*)GameModeManagerInit,   false },
 	{ Subsystem_WidgetManager,     "widget manager",     sizeof(subsystem_WidgetManager_t),     enum_memory_sandbox_widget_manager,
 	  (subsystem_init_t*)WidgetManagerInit,     false },
+	// Read before the memory of the others (it says how big it is), with memory of its own: ConfigBoot.
+	{ Subsystem_Config,            "config",             sizeof(subsystem_Config_t),            enum_memory_sandbox_num,
+	  0,                                        true  },
 };
 static_assert((ArrayCount(k_subsystems)) == Subsystem_Num, "Every subsystem needs its row in k_subsystems, in enum order");
 
 global_f b32
-SubsystemCollectionInit(engine_shared_data_t *shared_data, b32 b_tool)
+SubsystemCollectionInit(engine_shared_data_t *shared_data, b32 b_tool, config_t *config)
 {
 	b32 b_ok = true;
 	shared_data->subsystems = {};
+	shared_data->subsystems.subsystems[Subsystem_Config] = config;
 	for(u32 idx = 0;
 		idx < ArrayCount(k_subsystems);
 		++idx)
 	{
 		subsystem_desc_t *desc = (subsystem_desc_t*)&k_subsystems[idx]; // k_ tables are the only const
-		if(b_tool && !desc->b_tools)
+		if((b_tool && !desc->b_tools) || !desc->init)
 		{
 			continue;
 		}

@@ -32,7 +32,6 @@
  *
  * (scene.h is the renderer's scene: its proxies, what is drawn. A level is the file and its data.) */
 
-#define LEVEL_MAX_ACTORS               MAX_ACTORS
 #define LEVEL_MAX_COMPONENTS_PER_ACTOR 8
 
 #define LEVEL_FILE_MAX_SIZE Kilobyte(256) // text of the biggest level we write
@@ -57,10 +56,25 @@ struct level_desc_t
 	camera_t camera; // isometric defaults + the values in the file, ready to use (CameraUpdate done)
 	lighting_t lighting; // light.h: full ambient if the file says nothing
 	string_t *game_mode; // the game mode it is played with (game_mode.h), by name; 0 = the game's default
-	level_actor_desc_t actors[LEVEL_MAX_ACTORS];
+	level_actor_desc_t *actors; // actor_capacity of them (LevelDescCreate): limits.max_actors of the configuration
+	u32 actor_capacity;
 	u32 actor_count;
 	u32 warning_count; // unknown keys skipped while reading (LevelFileRead): saving this level would lose them
 };
+
+/** The memory of a level_desc_t with room for that many actors. */
+global_f u64
+LevelDescMemoryFor(u32 actor_capacity);
+
+/** A level_desc_t with room for that many actors (limits.max_actors: as many as can live), empty, in arena. 0 (logged) if there is no
+ * room. Never by value: its actors are an array of their own. */
+global_f level_desc_t*
+LevelDescCreate(arena_t *arena, u32 actor_capacity);
+
+/** dest becomes a copy of src (its camera, light, mode and actors), in dest's own array. False (logged) if src has more actors than
+ * dest has room for: dest is not changed. */
+global_f b32
+LevelDescCopy(level_desc_t *dest, level_desc_t *src);
 
 /** One actor's block: { name, type, transform, components }, after the word "actor" in a level or "asset Actor" in an
  * actor asset (asset_file.h). Unknown keys are skipped with a warning. */

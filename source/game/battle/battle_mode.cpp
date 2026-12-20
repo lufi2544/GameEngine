@@ -26,7 +26,8 @@ BattleModeBegin(void *context, game_mode_frame_t *frame)
 		return;
 	}
 	BattleTurnsBegin(&battle->turns, &battle->units);
-	BattleHandBegin(&battle->hand, &battle->units, BATTLE_HAND_SEED);
+	game_config_t *game_config = GameConfig(frame->shared_data);
+	BattleHandBegin(&battle->hand, &battle->units, game_config->battle.hand_seed, game_config->battle.plays_per_turn);
 	BattleHandBeginTurn(&battle->hand, &battle->units);
 	BattleSelectionClear(&battle->selection);
 	BattleHudBegin(&battle->hud, frame->shared_data, &battle->units);

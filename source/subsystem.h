@@ -32,6 +32,7 @@ struct action_manager_t;
 struct player_controller_t;
 struct game_mode_manager_t;
 struct widget_manager_t;
+struct config_t;
 
 /* In the order they start: one may use those above it in its init. */
 enum enum_subsystem
@@ -51,6 +52,7 @@ enum enum_subsystem
 	Subsystem_PlayerController,
 	Subsystem_GameModeManager, // game_mode.h
 	Subsystem_WidgetManager,   // widget_manager.h
+	Subsystem_Config,          // config.h: read before the rest, the engine gives it
 
 	Subsystem_Num
 };
@@ -69,6 +71,7 @@ typedef action_manager_t     subsystem_ActionManager_t;
 typedef player_controller_t  subsystem_PlayerController_t;
 typedef game_mode_manager_t  subsystem_GameModeManager_t;
 typedef widget_manager_t     subsystem_WidgetManager_t;
+typedef config_t             subsystem_Config_t;
 
 /** Each subsystem's struct, indexed by enum_subsystem; 0 = not started (a tool starts only some of them). */
 struct subsystem_collection_t
@@ -85,7 +88,8 @@ typedef b32 subsystem_init_t(void *subsystem, arena_t *memory, engine_shared_dat
 /** The subsystem with its type; 0 if shared_data is 0 or it was not started. SubsystemGet: engine_shared_data.h. */
 #define SUBSYSTEM(shared_data, name) ((subsystem_##name##_t*)SubsystemGet((shared_data), Subsystem_##name))
 
-/** Starts the subsystems in table order (a tool, only those it uses), each struct at the start of its sandbox. False
- * (logged) if one does not fit or its init fails: it stays 0 and the others go on. */
+/** Starts the subsystems in table order (a tool, only those it uses), each struct at the start of its sandbox. config: the one
+ * read first (ConfigBoot), given before the rest start (they may read it). False (logged) if one does not fit or its init fails:
+ * it stays 0 and the others go on. */
 global_f b32
-SubsystemCollectionInit(engine_shared_data_t *shared_data, b32 b_tool);
+SubsystemCollectionInit(engine_shared_data_t *shared_data, b32 b_tool, config_t *config);

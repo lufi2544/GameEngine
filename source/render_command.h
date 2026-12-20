@@ -20,7 +20,6 @@ struct render_command_t
 };
 
 // Loading a full level goes in one frame: a command per component (128 actors x 4), its meshes and its textures.
-#define MAX_RENDER_COMMANDS_PER_FRAME 2048
 #define RENDER_COMMAND_BUFFER_NUM 2
 
 /*
@@ -61,10 +60,11 @@ struct reserver_t
 	s32 id;
 };
 
+/** command_max: commands a frame (limits.max_render_commands of the configuration). */
 global_f void
-RenderMailBoxInit(render_mailbox_t *mailbox, arena_t *arena)
+RenderMailBoxInit(render_mailbox_t *mailbox, arena_t *arena, u32 command_max)
 {
-	mailbox->command_max = MAX_RENDER_COMMANDS_PER_FRAME;
+	mailbox->command_max = command_max;
 	mailbox->next_sequence = 0;
 	mailbox->next_sequence_to_process = 0;
 	
@@ -73,8 +73,8 @@ RenderMailBoxInit(render_mailbox_t *mailbox, arena_t *arena)
 		mailbox->command_current[idx] = 0;
 		mailbox->buffer_state[idx] = MailboxBufferState_Free;
 		mailbox->buffer_sequence[idx] = 0;
-		mailbox->command_buffer[idx] = (render_command_t*)push_size(arena, sizeof(render_command_t) * MAX_RENDER_COMMANDS_PER_FRAME);
-		mailbox->buffer_memory[idx] = push_arena(arena, MAX_RENDER_COMMANDS_PER_FRAME * RENDER_COMMAND_ARGS_MAX_SIZE);
+		mailbox->command_buffer[idx] = (render_command_t*)push_size(arena, sizeof(render_command_t) * command_max);
+		mailbox->buffer_memory[idx] = push_arena(arena, command_max * RENDER_COMMAND_ARGS_MAX_SIZE);
 	}
 }
 

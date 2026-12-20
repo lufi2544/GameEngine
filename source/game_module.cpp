@@ -45,6 +45,7 @@ GameCodeUseStubs(game_code_t *code)
 		code->functions[k_game_functions[idx].function] = k_game_functions[idx].stub;
 	}
 	code->perf_budgets = {};
+	code->config_function = 0;
 }
 
 internal_f void
@@ -147,6 +148,7 @@ GameCodeLoad(game_code_t *code, char *path)
 			budgets_function(&budgets);
 		}
 		PerfBudgetTableRead(&code->perf_budgets, &budgets, path);
+		code->config_function = (game_config_function_t*)PlatformLibraryFunction(code->library, (char*)"GameConfig");
 	}
 
 	if(!b_ok)
@@ -197,10 +199,11 @@ GameModuleInit(game_module_t *game_module, arena_t *own_memory, engine_shared_da
 	arena_t *memory = EngineRequestMemory(enum_memory_sandbox_game);
 	GameCodeUseStubs(&game_module->code);
 
+	u64 transient_size = Megabyte(CONFIG(shared_data, Engine)->memory.game_transient);
 	u64 available = memory->size - memory->used;
-	if(available > GAME_TRANSIENT_SIZE)
+	if(available > transient_size)
 	{
-		game_module->memory.transient = push_arena(memory, GAME_TRANSIENT_SIZE);
+		game_module->memory.transient = push_arena(memory, transient_size);
 		// The rest, all of it: push_size and not push_arena, which never gives the last byte (it asks for used + size < size).
 		u64 permanent_size = memory->size - memory->used;
 		game_module->memory.permanent.data = (u8*)push_size(memory, permanent_size);
@@ -208,8 +211,8 @@ GameModuleInit(game_module_t *game_module, arena_t *own_memory, engine_shared_da
 	}
 	else
 	{
-		LOG(LogGameModule, Error, "The game's sandbox has %llu bytes: it needs more than %u", available,
-		    (u32)GAME_TRANSIENT_SIZE);
+		LOG(LogGameModule, Error, "The game's sandbox has %llu bytes: it needs more than %llu (memory.game_transient)", available,
+		    transient_size);
 	}
 
 	// The engine's own functions (engine_api_functions.h): a signature there that is not the function's does not compile here.
@@ -225,6 +228,22 @@ global_f b32
 GameModuleIsLoaded(game_module_t *game_module)
 {
 	return game_module->code.library != 0;
+}
+
+global_f b32
+GameModuleDeclareConfig(game_module_t *game_module)
+{
+	config_t *config = SUBSYSTEM(game_module->shared_data, Config);
+	if(!config)
+	{
+		return false;
+	}
+	game_config_desc_t desc = {};
+	if(game_module->code.config_function)
+	{
+		game_module->code.config_function(&desc);
+	}
+	return ConfigDeclareGame(config, game_module->code.config_function ? &desc : 0, &g_memory.transient);
 }
 
 global_f perf_budget_table_t*
@@ -288,6 +307,7 @@ GameModuleLoad(game_module_t *game_module, char *path)
 	}
 	GameTypesApplyPending(); // the first load: no level has been read with other ones
 	LOG(LogGameModule, Log, "%s loaded", path);
+	GameModuleDeclareConfig(game_module); // its types are in use: the editor shows its settings before Play
 	return true;
 }
 
@@ -421,6 +441,7 @@ GameModuleStart(game_module_t *game_module)
 	}
 	game_module->b_running = true;
 	actor_handle_t player = GameModuleSpawnPlayer(game_module); // before: the game sees it in GameInit
+	GameModuleDeclareConfig(game_module); // before: the game reads it in GameInit
 	((game_init_t*)game_module->code.functions[GameFunction_Init])(memory, game_module->shared_data, &game_module->api);
 	GameModulePossess(game_module, player); // after: the game is listening
 	GameModuleStartGameMode(game_module);  // the last: what it registered in GameInit, with the player there

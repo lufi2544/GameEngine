@@ -100,9 +100,9 @@ LevelActorRead(serializer_reader_t *reader, level_actor_desc_t *actor)
 internal_f b32
 LevelFileReadActor(serializer_reader_t *reader, level_desc_t *level, serializer_token_t actor_key)
 {
-	if(level->actor_count >= LEVEL_MAX_ACTORS)
+	if(level->actor_count >= level->actor_capacity)
 	{
-		SerializerReaderFail(reader, "too many actors (LEVEL_MAX_ACTORS)", actor_key);
+		SerializerReaderFail(reader, "too many actors (limits.max_actors of the configuration)", actor_key);
 		return false;
 	}
 	if(!LevelActorRead(reader, &level->actors[level->actor_count]))
@@ -110,6 +110,46 @@ LevelFileReadActor(serializer_reader_t *reader, level_desc_t *level, serializer_
 		return false;
 	}
 	level->actor_count += 1;
+	return true;
+}
+
+global_f u64
+LevelDescMemoryFor(u32 actor_capacity)
+{
+	return sizeof(level_desc_t) + (u64)actor_capacity * sizeof(level_actor_desc_t) + 64; // and what aligning may take
+}
+
+global_f level_desc_t*
+LevelDescCreate(arena_t *arena, u32 actor_capacity)
+{
+	// push_size asserts when the arena is full: checked first, it fails softly.
+	if(arena->used + LevelDescMemoryFor(actor_capacity) > arena->size)
+	{
+		LOG(LogLevel, Error, "No room for a level of %u actors (%llu bytes)", actor_capacity, LevelDescMemoryFor(actor_capacity));
+		return 0;
+	}
+	level_desc_t *level = push_struct_zeroed(arena, level_desc_t);
+	level->actors = push_array(arena, actor_capacity, level_actor_desc_t);
+	level->actor_capacity = actor_capacity;
+	CameraIsometricInit(&level->camera, { 0.0f, 0.0f, 0.0f });
+	level->lighting = LightingDefault();
+	return level;
+}
+
+global_f b32
+LevelDescCopy(level_desc_t *dest, level_desc_t *src)
+{
+	if(src->actor_count > dest->actor_capacity)
+	{
+		LOG(LogLevel, Error, "LevelDescCopy: %u actors and room for %u", src->actor_count, dest->actor_capacity);
+		return false;
+	}
+	dest->camera = src->camera;
+	dest->lighting = src->lighting;
+	dest->game_mode = src->game_mode;
+	dest->actor_count = src->actor_count;
+	dest->warning_count = src->warning_count;
+	bytes_copy(dest->actors, src->actors, (u32)(sizeof(level_actor_desc_t) * src->actor_count));
 	return true;
 }
 
@@ -359,6 +399,11 @@ LevelCapture(actor_manager_t *actor_manager, camera_t *camera, lighting_t *light
 		{
 			continue; // the game's: made again each time
 		}
+		if(level->actor_count >= level->actor_capacity)
+		{
+			LOG(LogLevel, Error, "LevelCapture: more actors than the level has room for (%u)", level->actor_capacity);
+			return false;
+		}
 		if(!LevelActorCapture(actor, &level->actors[level->actor_count++]))
 		{
 			return false;
@@ -388,7 +433,7 @@ ActorManagerSpawnActor(actor_manager_t *actor_manager, string_table_t *string_ta
 	actor_handle_t handle = ActorManagerCreateActor(actor_manager, &desc.transform);
 	if(ActorHandleIsNone(handle))
 	{
-		LOG(LogActor, Error, "Could not spawn %s: no free actor (MAX_ACTORS %u)", asset, MAX_ACTORS);
+		LOG(LogActor, Error, "Could not spawn %s: no free actor (limits.max_actors %u)", asset, actor_manager->max_actors);
 		return ACTOR_HANDLE_NONE;
 	}
 	LevelActorApply(actor_manager, handle, &desc);
@@ -471,7 +516,11 @@ LiveLevelLoad(live_level_t *live, char *path, arena_t *scratch_arena, string_tab
 
 	// level_desc_t holds every actor slot: too big for the stack, and only needed until the actors exist.
 	SCRATCH_ARENA(scratch_arena);
-	level_desc_t *level = push_struct(temp_arena, level_desc_t);
+	level_desc_t *level = LevelDescCreate(temp_arena, actor_manager->max_actors);
+	if(!level)
+	{
+		return false;
+	}
 
 	char error[SERIALIZER_ERROR_MAX];
 	if(!LevelFileLoad(temp_arena, path, string_table, level, error))
@@ -536,8 +585,8 @@ LiveLevelSave(live_level_t *live, arena_t *scratch_arena, actor_manager_t *actor
 	}
 
 	SCRATCH_ARENA(scratch_arena);
-	level_desc_t *level = push_struct(temp_arena, level_desc_t);
-	if(!LevelCapture(actor_manager, camera, lighting, game_mode, level) || !LevelFileSave(temp_arena, live->path, level))
+	level_desc_t *level = LevelDescCreate(temp_arena, actor_manager->max_actors);
+	if(!level || !LevelCapture(actor_manager, camera, lighting, game_mode, level) || !LevelFileSave(temp_arena, live->path, level))
 	{
 		*reason = "the file could not be written";
 		LOG(LogLevel, Error, "Could NOT save %s", live->path);

@@ -2679,6 +2679,11 @@ EndFrame(renderer_t *renderer, frame_data_t *frame)
 		RendererCopyScreenshot(renderer);
 	}
 
+	BOOL b_vsync = frame->b_vsync ? YES : NO;
+	if(renderer->layer.displaySyncEnabled != b_vsync)
+	{
+		renderer->layer.displaySyncEnabled = b_vsync; // like Present(1) or Present(0)
+	}
 	id<CAMetalDrawable> drawable = BlitSceneToBackBuffer(renderer);
 	RendererGPUFrameEnd(renderer);
 	RendererTraceCounters(renderer);

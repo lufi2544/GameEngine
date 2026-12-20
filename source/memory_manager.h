@@ -75,7 +75,7 @@ static const memory_sandbox_desc_t k_memory_sandboxes[] =
 	{ enum_memory_sandbox_ui,                 Megabyte(8),  TRACE_NAME("Memory ui KB")                 },
 	// The engine's side of game.dll (game_module.h): only its struct.
 	{ enum_memory_sandbox_game_module,        Kilobyte(64), TRACE_NAME("Memory game module KB")        },
-	// game.dll's only memory (game_memory_t: GAME_TRANSIENT_SIZE transient, the rest permanent). The game module gives it.
+	// game.dll's only memory (game_memory_t: memory.game_transient of the configuration transient, the rest permanent). The game module gives it.
 	{ enum_memory_sandbox_game,               Megabyte(64) },
 	// Telemetry: the calls of each thread while it records (trace.h).
 	{ enum_memory_sandbox_trace,              Megabyte(64) },

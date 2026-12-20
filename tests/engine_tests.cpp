@@ -85,6 +85,9 @@ struct tests_game_types_scope_t
 	}
 };
 
+/* How many actors the tests' engine has: the configuration's default (ConfigEngineDefaults; a test checks they are the same). */
+#define TESTS_MAX_ACTORS 128
+
 static void
 TestsInitEngineMemory()
 {
@@ -99,6 +102,9 @@ TestsInitEngineMemory()
 		GameTypesInit(EngineRequestMemory(enum_memory_sandbox_game_types));
 
 		g_tests_engine = push_struct_zeroed(&g_memory.permanent, engine_t); // big: not on the stack
+		// Its configuration: the defaults, never the project's file (what somebody has in theirs does not change the tests).
+		g_tests_engine->config = ConfigBoot(&g_memory.permanent, (char*)"none");
+		g_tests_engine->shared_data.subsystems.subsystems[Subsystem_Config] = g_tests_engine->config;
 		static string_table_t string_table;
 		StringTableInit(&string_table, EngineRequestMemory(enum_memory_sandbox_string_table), &g_tests_engine->shared_data);
 		g_tests_engine->shared_data.subsystems.subsystems[Subsystem_StringTable] = &string_table;
@@ -117,7 +123,7 @@ TestsInitEngineMemory()
 static actor_t*
 TestsAliveActor(actor_manager_t *actor_manager, u32 idx)
 {
-	static u8 memory[sizeof(actor_handle_t) * MAX_ACTORS];
+	static u8 memory[sizeof(actor_handle_t) * TESTS_MAX_ACTORS];
 	arena_t arena = {};
 	arena.data = memory;
 	arena.size = sizeof(memory);
@@ -158,6 +164,32 @@ TestsInitPlatform()
 }
 
 // 5. Tests.
+/** A level_desc_t with room for every actor (TESTS_MAX_ACTORS): two, made once, filled with garbage each time (reading must set
+ * everything it uses; its array and its room stay). */
+static level_desc_t*
+TestsLevel(u32 slot)
+{
+	static level_desc_t *levels[2];
+	if(!levels[slot])
+	{
+		levels[slot] = LevelDescCreate(&g_memory.permanent, TESTS_MAX_ACTORS);
+	}
+	level_desc_t *level = levels[slot];
+	level_actor_desc_t *actors = level->actors;
+	bytes_set(level, 0xCD, sizeof(level_desc_t));
+	bytes_set(actors, 0xCD, (u32)(sizeof(level_actor_desc_t) * TESTS_MAX_ACTORS));
+	level->actors = actors;
+	level->actor_capacity = TESTS_MAX_ACTORS;
+	return level;
+}
+
+/** Another level_desc_t of its own for a test (static: one per place that asks), with room for every actor. */
+static level_desc_t*
+TestsNewLevel()
+{
+	return LevelDescCreate(&g_memory.permanent, TESTS_MAX_ACTORS);
+}
+
 #include "game/test_game.h" // the state and the components of the test games (game_module, game_types, editor)
 
 #include "test_smoke.cpp"
@@ -205,6 +237,7 @@ TestsInitPlatform()
 #include "test_widgets.cpp"
 #include "test_widget_tool.cpp"
 #include "test_battle.cpp"
+#include "test_config.cpp" // after the game's headers (test_battle) and the game module's fixture
 #include "test_perf_budget.cpp"
 #include "test_functional.cpp"
 #include "test_perf.cpp" // run_tests performance only

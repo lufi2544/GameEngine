@@ -4,6 +4,7 @@
 
 #include "game/game_components.h"
 #include "game/game.h"
+#include "game/game_config.h"
 #include "game/battle/battle_mode.h"
 #include "game/battle/battle_mode.cpp"
 
@@ -320,15 +321,15 @@ TEST_CASE_FIXTURE(tests_battle_t, "the hand: the heroes' cards, drawn in the sam
 	Add(UnitTeam_Enemy, 5, 5); // enemies bring none
 	units.units[first].cards[2] = Card_Strike;
 
-	BattleHandBegin(&hand, &units, 1234);
+	BattleHandBegin(&hand, &units, 1234, 3);
 	CHECK_EQ(hand.deck_count, 7u);
 	BattleHandBeginTurn(&hand, &units);
 	REQUIRE_EQ(hand.count, (u32)BATTLE_HAND_MAX);
 	CHECK_EQ(hand.deck_count, 2u);
-	CHECK_EQ(hand.plays_left, (u32)BATTLE_PLAYS_PER_TURN);
+	CHECK_EQ(hand.plays_left, 3u);
 
 	static battle_hand_t again;
-	BattleHandBegin(&again, &units, 1234);
+	BattleHandBegin(&again, &units, 1234, 3);
 	BattleHandBeginTurn(&again, &units);
 	b32 b_same = true;
 	for(u32 idx = 0;
@@ -356,7 +357,7 @@ TEST_CASE_FIXTURE(tests_battle_t, "the hand: the heroes' cards, drawn in the sam
 	// Next turn: plays back, the hand full again (the deck runs out: the played ones come back).
 	BattleHandBeginTurn(&hand, &units);
 	CHECK_EQ(hand.count, (u32)BATTLE_HAND_MAX);
-	CHECK_EQ(hand.plays_left, (u32)BATTLE_PLAYS_PER_TURN);
+	CHECK_EQ(hand.plays_left, 3u);
 
 	// A fallen hero's cards leave the hand and the deck.
 	BattleUnitsDamage(&units, &board, third, 100);
@@ -374,7 +375,7 @@ TEST_CASE_FIXTURE(tests_battle_t, "a card picked: a click on a tile it can aim a
 {
 	u32 hero = Hero(1, 1, Card_Snipe);
 	u32 enemy = Add(UnitTeam_Enemy, 5, 1);
-	BattleHandBegin(&hand, &units, 7);
+	BattleHandBegin(&hand, &units, 7, 3);
 	BattleHandBeginTurn(&hand, &units);
 	REQUIRE_EQ(hand.count, 1u);
 	battle_selection_t selection;
@@ -457,7 +458,7 @@ struct tests_battle_mode_t
 	{
 		*TestsWidgetEventManager() = {};
 		REQUIRE(EventManagerInit(TestsWidgetEventManager(), 0, 0));
-		REQUIRE(WidgetManagerInit(TestsWidgetManager(), 0, &g_engine->shared_data));
+		REQUIRE(WidgetManagerInit(TestsWidgetManager(), TestsWidgetMemory(), &g_engine->shared_data));
 		player_controller = {};
 		CameraIsometricInit(&camera, vec3_t{ 0.0f, 0.0f, 0.0f });
 		static debug_draw_list_t static_world_overlay; // big: not on the stack
@@ -630,7 +631,7 @@ TEST_CASE_FIXTURE(tests_battle_mode_t, "cards in a battle: a widget per card of 
 	Click(4, 1);
 	CHECK(battle.action.b_running);
 	CHECK_EQ(battle.hand.count, 1u);
-	CHECK_EQ(battle.hand.plays_left, (u32)BATTLE_PLAYS_PER_TURN - 1);
+	CHECK_EQ(battle.hand.plays_left, k_game_config_default.battle.plays_per_turn - 1);
 	Wait(1.0f);
 	CHECK_EQ(battle.units.units[1].health, 16);
 	Update();

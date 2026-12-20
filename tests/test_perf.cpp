@@ -6,7 +6,7 @@
  * build is measured (build.sh|bat all release first). The window is a normal one at 1920 x 1080: the GPU presents as in the game. The
  * recordings stay in traces/perf/<scenario>.trace (open them in Tools > Telemetry) with their report next to them (.txt).
  *
- * The scenarios are written here, from the engine's limits (MAX_ACTORS, MAX_LIGHTS, MAX_SHADOW_LIGHTS): they load it as far as it goes
+ * The scenarios are written here, from the engine's limits (TESTS_MAX_ACTORS, MAX_LIGHTS, MAX_SHADOW_LIGHTS): they load it as far as it goes
  * today, and grow with it. The battle is the real level. */
 
 TEST_SUITE_BEGIN("performance"); // not "perf": that one is the performance overlay's (core)
@@ -43,16 +43,16 @@ struct tests_perf_scenario_desc_t
 static const tests_perf_scenario_desc_t k_tests_perf_scenarios[] =
 {
 	{ TestsPerfScenario_Empty,           "empty",            0,                                  0,              0,              0,          0                 },
-	{ TestsPerfScenario_Meshes,          "meshes",           0,                                  MAX_ACTORS - 1, 0,              0,          0                 },
-	{ TestsPerfScenario_SpritesAnimated, "sprites_animated", 0,                                  0,              MAX_ACTORS - 1, 0,          0                 },
+	{ TestsPerfScenario_Meshes,          "meshes",           0,                                  TESTS_MAX_ACTORS - 1, 0,              0,          0                 },
+	{ TestsPerfScenario_SpritesAnimated, "sprites_animated", 0,                                  0,              TESTS_MAX_ACTORS - 1, 0,          0                 },
 	{ TestsPerfScenario_LightsShadows,   "lights_shadows",   0,                                  40,             0,              MAX_LIGHTS, MAX_SHADOW_LIGHTS },
 	{ TestsPerfScenario_Battle,          "battle",           "../data/levels/city_battle.level", 0,              0,              0,          0                 },
 	{ TestsPerfScenario_Everything,      "everything",       0,                                  40,             40,             40,         MAX_SHADOW_LIGHTS },
 };
 static_assert((ArrayCount(k_tests_perf_scenarios)) == TestsPerfScenario_Num, "A row per performance scenario, in enum order");
-static_assert(1 + MAX_ACTORS - 1 <= MAX_ACTORS, "A written scenario fits in the level");
-static_assert(1 + 40 + MAX_LIGHTS <= MAX_ACTORS, "lights_shadows fits in the level");
-static_assert(1 + 40 + 40 + 40 <= MAX_ACTORS, "everything fits in the level");
+static_assert(1 + TESTS_MAX_ACTORS - 1 <= TESTS_MAX_ACTORS, "A written scenario fits in the level");
+static_assert(1 + 40 + MAX_LIGHTS <= TESTS_MAX_ACTORS, "lights_shadows fits in the level");
+static_assert(1 + 40 + 40 + 40 <= TESTS_MAX_ACTORS, "everything fits in the level");
 
 static arena_t*
 TestsPerfArena()

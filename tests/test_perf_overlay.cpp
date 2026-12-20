@@ -70,9 +70,12 @@ TEST_CASE("perf: the scale is twice the budget, more for a slower frame, but nev
 {
 	static perf_overlay_t overlay;
 	overlay = {};
-	CHECK_EQ(PerfOverlayScaleMs(&overlay), PERF_OVERLAY_MIN_SCALE_MS);
+	CHECK_EQ(PerfOverlayScaleMs(&overlay), 2.0f * PERF_OVERLAY_DEFAULT_BUDGET_MS); // no budget set yet
+	overlay.budget_ms = 1000.0f / 120.0f; // the target fps of the configuration
+	CHECK(PerfOverlayScaleMs(&overlay) == doctest::Approx(2000.0f / 120.0f));
+	overlay.budget_ms = 1000.0f / 60.0f;
 	TestsPerfPush(&overlay, 8.0f, 1.0f, 1.0f, 1.0f);
-	CHECK_EQ(PerfOverlayScaleMs(&overlay), PERF_OVERLAY_MIN_SCALE_MS);
+	CHECK(PerfOverlayScaleMs(&overlay) == doctest::Approx(2000.0f / 60.0f));
 	TestsPerfPush(&overlay, 40.0f, 1.0f, 1.0f, 1.0f);
 	CHECK(PerfOverlayScaleMs(&overlay) == doctest::Approx(44.0f));
 	TestsPerfPush(&overlay, 700.0f, 1.0f, 1.0f, 1.0f); // loading a level

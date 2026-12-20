@@ -18,6 +18,12 @@ static const perf_line_desc_t k_perf_lines[] =
 };
 static_assert((ArrayCount(k_perf_lines)) == PerfLine_Num, "Every line of the overlay needs its row, in enum order");
 
+global_f f32
+PerfOverlayBudgetMs(perf_overlay_t *overlay)
+{
+	return (overlay->budget_ms > 0.0f) ? overlay->budget_ms : PERF_OVERLAY_DEFAULT_BUDGET_MS;
+}
+
 global_f void
 PerfOverlayFrameBegin(perf_overlay_t *overlay, f64 now_ms)
 {
@@ -115,7 +121,8 @@ PerfOverlayScaleMs(perf_overlay_t *overlay)
 		}
 	}
 	f32 scale = highest * 1.1f;
-	scale = (scale > PERF_OVERLAY_MIN_SCALE_MS) ? scale : PERF_OVERLAY_MIN_SCALE_MS;
+	f32 min_scale = 2.0f * PerfOverlayBudgetMs(overlay);
+	scale = (scale > min_scale) ? scale : min_scale;
 	return (scale < PERF_OVERLAY_MAX_SCALE_MS) ? scale : PERF_OVERLAY_MAX_SCALE_MS;
 }
 
@@ -173,7 +180,7 @@ PerfOverlayDraw(perf_overlay_t *overlay, ui_draw_list_t *list, font_t *font, u32
 	UIDrawRect(list, graph, UI_COLOR(255, 255, 255, 15));
 	f32 scale_ms = PerfOverlayScaleMs(overlay);
 	f32 graph_height = graph.y1 - graph.y0;
-	f32 budget_y = graph.y1 - graph_height * ((1000.0f / (f32)MAX_FPS) / scale_ms);
+	f32 budget_y = graph.y1 - graph_height * (PerfOverlayBudgetMs(overlay) / scale_ms);
 	UIDrawRect(list, { graph.x0, F32Floor(budget_y), graph.x1, F32Floor(budget_y) + 1.0f }, UI_COLOR(255, 90, 90, 160));
 	char scale_text[16];
 	u32 scale_length = text_format(scale_text, sizeof(scale_text), "%u", (u32)(scale_ms + 0.5f));

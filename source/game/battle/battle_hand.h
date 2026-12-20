@@ -1,13 +1,12 @@
 /* date = December 20th 2026 */
 
 /* The heroes' shared hand: a deck made of the cards every hero brings (its Unit), drawn in an order that is the same every time for
- * the same seed (a battle can be played again, and tested), a hand of BATTLE_HAND_MAX, and BATTLE_PLAYS_PER_TURN plays a turn. A
+ * the same seed (a battle can be played again, and tested), a hand of BATTLE_HAND_MAX, and so many plays a turn (the seed and the
+ * plays: the game's configuration, game_config.h). A
  * card is played by the hero who brought it: a fallen hero's cards leave the deck. Only rules. */
 
 #define BATTLE_HAND_MAX        5
-#define BATTLE_PLAYS_PER_TURN  3
 #define BATTLE_DECK_MAX        (BATTLE_UNITS_MAX * UNIT_CARDS_MAX)
-#define BATTLE_HAND_SEED       0x9E3779B9u
 #define BATTLE_NO_CARD         0xFFFFFFFF
 
 struct battle_card_t
@@ -25,12 +24,13 @@ struct battle_hand_t
 	battle_card_t cards[BATTLE_HAND_MAX];   // in the hand, in order
 	u32 count;
 	u32 plays_left;
+	u32 plays_per_turn;                     // battle.plays_per_turn of the game's configuration
 	u32 random;                             // the draw's state (xorshift)
 };
 
-/** The deck from the heroes' cards, shuffled from seed; the hand empty. */
+/** The deck from the heroes' cards, shuffled from seed; the hand empty; plays_per_turn plays a turn (both: the game's configuration). */
 global_f void
-BattleHandBegin(battle_hand_t *hand, battle_units_t *units, u32 seed);
+BattleHandBegin(battle_hand_t *hand, battle_units_t *units, u32 seed, u32 plays_per_turn);
 
 /** The player's turn begins: its plays back, and the hand filled up. */
 global_f void

@@ -2,6 +2,7 @@
 
 static const command_line_option_desc_t k_command_line_options[] =
 {
+	{ "config",     CommandLineKind_Text, CONFIG_ENGINE_FILE, 0, "the engine's configuration (config.h), or none: its defaults (the tests)", AssetsDir },
 	{ "level",      CommandLineKind_Text, "test_alley.level", 0, "starting level (.level file, relative to bin/)", LevelsDir },
 	{ "frames",     CommandLineKind_U32,  0, 0, "quit after N frames (with --screenshot: take it at frame N, once every mesh is loaded)" },
 	{ "seconds",    CommandLineKind_U32,  0, 0, "quit after N seconds from the first frame (a time, whatever the frames take: the performance tests)" },

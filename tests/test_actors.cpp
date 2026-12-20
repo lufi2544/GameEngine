@@ -181,11 +181,11 @@ TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "destroying an actor keeps the 
 	camera_t camera = {};
 	lighting_t lighting = LightingDefault();
 	CameraIsometricInit(&camera, { 0.0f, 0.0f, 0.0f });
-	static level_desc_t captured;
-	REQUIRE(LevelCapture(&actor_manager, &camera, &lighting, 0, &captured));
-	REQUIRE_EQ(captured.actor_count, 2u);
-	CHECK_EQ(captured.actors[0].transform.position.x, 1.0f);
-	CHECK_EQ(captured.actors[1].transform.position.x, 3.0f);
+	static level_desc_t *captured = TestsNewLevel();
+	REQUIRE(LevelCapture(&actor_manager, &camera, &lighting, 0, captured));
+	REQUIRE_EQ(captured->actor_count, 2u);
+	CHECK_EQ(captured->actors[0].transform.position.x, 1.0f);
+	CHECK_EQ(captured->actors[1].transform.position.x, 3.0f);
 
 	// A new one goes at the end.
 	actor_t *d = Create(4.0f);
@@ -199,9 +199,9 @@ TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "destroying an actor keeps the 
 
 TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "a destroyed id is reused only after ACTOR_REUSE_DELAY_FRAMES frames")
 {
-	actor_t *actors[MAX_ACTORS];
+	actor_t *actors[TESTS_MAX_ACTORS];
 	for(u32 idx = 0;
-		idx < MAX_ACTORS;
+		idx < TESTS_MAX_ACTORS;
 		++idx)
 	{
 		actors[idx] = Create((f32)idx);
@@ -338,7 +338,7 @@ TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "handle: 0 names nobody, nor a 
 	actor_handle_t handle = ActorHandleOf(actor);
 	actor_handle_t pick = ActorHandleMake(HandleKind_EditorPick, ActorHandleVersion(handle), ActorHandleSlot(handle));
 	CHECK_EQ(ActorManagerFindActor(&actor_manager, pick), nullptr);
-	actor_handle_t out_of_range = ActorHandleMake(HandleKind_Actor, 1, MAX_ACTORS);
+	actor_handle_t out_of_range = ActorHandleMake(HandleKind_Actor, 1, TESTS_MAX_ACTORS);
 	CHECK_EQ(ActorManagerFindActor(&actor_manager, out_of_range), nullptr);
 }
 
@@ -857,7 +857,7 @@ TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "a full level of crates imports
 	REQUIRE(RenderMailBoxAsignReserver(&reserver));
 	u64 geometry_after_first = 0;
 	for(u32 idx = 0;
-		idx < MAX_ACTORS;
+		idx < TESTS_MAX_ACTORS;
 		++idx)
 	{
 		actor_t *actor = Create((f32)idx);
@@ -871,7 +871,7 @@ TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "a full level of crates imports
 	}
 	u32 commands = g_render_mailbox->command_current[reserver.id]; // not run: they need the GPU
 
-	CHECK_EQ(commands, MAX_ACTORS + 2u); // each one's proxy + one mesh + one texture
+	CHECK_EQ(commands, TESTS_MAX_ACTORS + 2u); // each one's proxy + one mesh + one texture
 	CHECK_EQ(SUBSYSTEM(&g_engine->shared_data, AssetManager)->mesh_count, 2u); // entry 0 is "none"
 	CHECK_EQ(SUBSYSTEM(&g_engine->shared_data, AssetManager)->texture_count, 2u);
 	CHECK_EQ((s32)SUBSYSTEM(&g_engine->shared_data, AssetManager)->shared_data->mesh_import_data.pending_importing_meshes, 1);
@@ -993,10 +993,10 @@ TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "duplicating copies what is sav
 	camera_t camera = {};
 	lighting_t lighting = LightingDefault();
 	CameraIsometricInit(&camera, { 0.0f, 0.0f, 0.0f });
-	static level_desc_t captured;
-	REQUIRE(LevelCapture(&actor_manager, &camera, &lighting, 0, &captured));
-	CHECK(((sprite_component_t*)captured.actors[0].components[0].data)->proxy == nullptr);
-	CHECK_EQ(((sprite_component_t*)captured.actors[0].components[0].data)->height, 2.25f);
+	static level_desc_t *captured = TestsNewLevel();
+	REQUIRE(LevelCapture(&actor_manager, &camera, &lighting, 0, captured));
+	CHECK(((sprite_component_t*)captured->actors[0].components[0].data)->proxy == nullptr);
+	CHECK_EQ(((sprite_component_t*)captured->actors[0].components[0].data)->height, 2.25f);
 
 	g_engine_reserver = previous_reserver;
 }

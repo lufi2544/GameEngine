@@ -437,6 +437,22 @@ GameTypesFindType(u32 meta_type)
 	return GameTypesTableType(table, meta_type);
 }
 
+global_f u32
+GameTypesFindTypeByName(char *name)
+{
+	game_types_table_t *table = GameTypesCurrent();
+	for(u32 idx = 0;
+		table && name && (idx < table->type_count);
+		++idx)
+	{
+		if(table->types[idx].name && cstr_compare(table->types[idx].name, name))
+		{
+			return MetaType_num + idx;
+		}
+	}
+	return MetaType_none;
+}
+
 global_f component_type_desc_t*
 GameTypesFindComponent(u32 type)
 {

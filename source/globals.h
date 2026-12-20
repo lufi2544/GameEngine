@@ -22,4 +22,4 @@ global reserver_t *g_engine_reserver;
 global reserver_t *g_render_reserver;
 
 
-#include "engine_config.h" // the limits (MAX_ACTORS...): apart, for game.dll
+#include "engine_limits.h" // the limits (MAX_ACTORS...): apart, for game.dll

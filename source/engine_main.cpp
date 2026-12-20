@@ -31,6 +31,7 @@ EngineMain(int arg_num, char **args)
 		return EngineExitCode_BadCommandLine;
 	}
 	LogOpenFile(CommandLineGet("log"));
+	g_engine->config = ConfigBoot(&g_memory.permanent, CommandLineGet("config")); // before any memory of the engine: it says how big it is (config.h)
 #if WITH_EDITOR
 	if(CommandLineHas("tool"))
 	{

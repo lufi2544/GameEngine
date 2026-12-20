@@ -2847,7 +2847,7 @@ EndFrame(renderer_t *_renderer, frame_data_t *frame)
 		// Until the screen is ready for another image: the GPU still drawing the last ones is in here too.
 		TRACE_WAIT(Present);
 		f64 wait_begin = PlatformNow();
-		_renderer->swap_chain->Present(1, 0);
+		_renderer->swap_chain->Present(frame->b_vsync ? 1 : 0, 0);
 		_renderer->frame_wait_ms = (f32)(PlatformNow() - wait_begin);
 	}
 }
