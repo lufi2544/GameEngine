@@ -9,6 +9,7 @@ struct engine_quit_t
 	b32 b_armed;             // the first Esc with unsaved changes was pressed
 	b32 b_keyboard_captured; // written by whoever types (the editor's UI) at the end of its frame: the next frame the
 	                         // engine keys that are text or editing (Esc, G) are not the engine's
+	f64 seconds_since_ms;    // --seconds: when the first frame ended (0 = not yet)
 };
 
 struct engine_t;

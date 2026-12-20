@@ -283,28 +283,39 @@ enum enum_renderer_depth_state
 /////////////////////
 //// GPU times (TRACE_GPU)
 
-/* What the GPU takes. Metal says when each command buffer began and ended on the GPU, not points inside one: while somebody
- * records, every TRACE_GPU boundary ends the command buffer and starts another (RendererSplit). Nothing changes on screen
- * (the pass goes on in the next one); it only costs while recording. They are read some frames later, never waiting. */
-#define RENDERER_GPU_TIMER_FRAMES 8
-#define RENDERER_GPU_TIMER_SCOPES 32 // TRACE_GPUs in a frame
-#define RENDERER_GPU_TIMER_DEPTH  8
-#define RENDERER_GPU_TIMER_BUFFERS ((RENDERER_GPU_TIMER_SCOPES + 1) * 2) // command buffers of a frame being recorded
+/* What the GPU takes, only while somebody records. A frame is measured in units, each one with its begin and end on the GPU:
+ *  - Counters (decided 2026-12-20; Apple GPUs: MTLCounterSamplingPointAtStageBoundary): the GPU writes the time at the start and
+ *    the end of the vertex and fragment work of every pass (a blit: of its encoder) into a sample buffer. A unit is a pass; a
+ *    TRACE_GPU boundary only ends the pass's encoder (the pass goes on in a new one). The frame stays ONE command buffer: nothing
+ *    in it waits for the CPU or the screen.
+ *  - Split (a GPU without them: AMD or Intel Macs): Metal only says when each command buffer began and ended, so every TRACE_GPU
+ *    boundary ends the command buffer and starts another (RendererSplit). A unit is a command buffer.
+ * Either way the GPU row of the trace is what the GPU WORKED: where it waited between units (the CPU asking the window for an
+ * image, the screen) is left out. Nothing changes on screen; it only costs while recording. Read some frames later, never
+ * waiting. */
+#define RENDERER_GPU_TIMER_FRAMES     8
+#define RENDERER_GPU_TIMER_SCOPES     32  // TRACE_GPUs in a frame
+#define RENDERER_GPU_TIMER_DEPTH      8
+#define RENDERER_GPU_TIMER_UNITS      256 // passes (or command buffers) of a frame: the shadows are a pass per face of each light
+#define RENDERER_GPU_SAMPLES_PER_UNIT 4   // start and end of the vertex work, start and end of the fragment work (a blit: 2)
+#define RENDERER_GPU_CALIBRATION_MS   20.0 // the first measure of the GPU's clock against the CPU's, when the renderer starts
 
 struct renderer_gpu_scope_times_t
 {
 	u32 name;
 	char *text;
 	u32 depth;
-	u32 begin; // the command buffer it begins with (renderer_gpu_frame_t::begins)
-	u32 end;   // the one it ends with
+	u32 begin; // the unit it begins with (renderer_gpu_frame_t::begins)
+	u32 end;   // the one it ends with (before begin: none, it did no work on the GPU)
 };
 
 struct renderer_gpu_frame_t
 {
-	f64 begins[RENDERER_GPU_TIMER_BUFFERS]; // seconds of the GPU, written when each command buffer completes
-	f64 ends[RENDERER_GPU_TIMER_BUFFERS];
-	u32 buffer_count;            // committed
+	f64 begins[RENDERER_GPU_TIMER_UNITS]; // seconds of the GPU, of each unit, written when the GPU is done
+	f64 ends[RENDERER_GPU_TIMER_UNITS];
+	u8 b_blit[RENDERER_GPU_TIMER_UNITS];  // counters: the unit is a blit (2 samples, not 4)
+	u32 buffer_count;            // units
+	u32 needed;                  // completions it waits for: its command buffers (split), or 1 (counters)
 	volatile s32 completed;      // of them, done (written by Metal's thread)
 	renderer_gpu_scope_times_t scopes[RENDERER_GPU_TIMER_SCOPES]; // in the order they ended
 	u32 scope_count;
@@ -312,6 +323,8 @@ struct renderer_gpu_frame_t
 	u32 session;   // trace_t::recording when it was drawn
 	u64 cpu_begin; // when the CPU began to send it
 	b32 b_pending; // the GPU has not finished it yet
+	id<MTLCounterSampleBuffer> samples; // counters: where the GPU writes the times of its passes
+	u64 gpu_floor; // counters: the GPU's clock when the CPU began it; a sample before it is one of another frame, never written now
 };
 
 struct renderer_gpu_timer_t
@@ -323,6 +336,10 @@ struct renderer_gpu_timer_t
 	u32 open_count;                            // also the ones that did not fit
 	u64 last_end;                              // in CPU ticks: where the last frame was put
 	u32 last_session;
+	b32 b_counters;                            // the GPU writes the times of its passes (see above); if not, split
+	u64 anchor_gpu;                            // counters: the GPU's clock against the CPU's, measured from the start
+	f64 anchor_ms;
+	f64 ns_per_tick;                           // of the GPU's clock
 };
 
 /////////////////////
@@ -445,7 +462,7 @@ struct renderer_t
 	volatile s64 pick_result;     // (frame_number << 32) | entity_id, 0 = no answer yet. Written by the render thread.
 
 	renderer_gpu_timer_t gpu_timer;
-	b32 b_frame_split;            // the telemetry split this frame in several command buffers (RendererSplit)
+	b32 b_frame_split;            // the telemetry measures this frame (counters, or split in several command buffers)
 
 	// Of the frame being drawn, for the telemetry.
 	u32 draw_calls;
@@ -627,6 +644,22 @@ RendererEndPass(renderer_t *renderer)
 	renderer->pass = {};
 }
 
+/** Counters: the next unit of the frame being measured, the index of its first sample; MTLCounterDontSample if it is not measured
+ * (nobody records, or no more room). */
+internal_f NSUInteger
+RendererGPUNextUnit(renderer_t *renderer, b32 b_blit)
+{
+	renderer_gpu_timer_t *timer = &renderer->gpu_timer;
+	renderer_gpu_frame_t *frame = timer->current;
+	if(!timer->b_counters || !frame || (frame->buffer_count >= RENDERER_GPU_TIMER_UNITS))
+	{
+		return MTLCounterDontSample;
+	}
+	u32 unit = frame->buffer_count++;
+	frame->b_blit[unit] = b_blit ? 1 : 0;
+	return (NSUInteger)unit * RENDERER_GPU_SAMPLES_PER_UNIT;
+}
+
 /** The encoder of the pass that is set, made when the first draw needs it. Opened again after a split, it keeps what the pass
  * already drew: the clears happen once. */
 internal_f id<MTLRenderCommandEncoder>
@@ -661,6 +694,16 @@ RendererEncoder(renderer_t *renderer)
 		depth.clearDepth = 1.0;
 		depth.storeAction = MTLStoreActionStore;
 	}
+	NSUInteger sample = RendererGPUNextUnit(renderer, false);
+	if(sample != MTLCounterDontSample)
+	{
+		MTLRenderPassSampleBufferAttachmentDescriptor *samples = descriptor.sampleBufferAttachments[0];
+		samples.sampleBuffer = renderer->gpu_timer.current->samples;
+		samples.startOfVertexSampleIndex = sample;
+		samples.endOfVertexSampleIndex = sample + 1;
+		samples.startOfFragmentSampleIndex = sample + 2;
+		samples.endOfFragmentSampleIndex = sample + 3;
+	}
 	renderer->encoder = [RendererCommandBuffer(renderer) renderCommandEncoderWithDescriptor:descriptor];
 	pass->b_clear_color = false;
 	pass->b_clear_depth = false;
@@ -672,7 +715,17 @@ internal_f id<MTLBlitCommandEncoder>
 RendererBlitEncoder(renderer_t *renderer)
 {
 	RendererEndPass(renderer);
-	return [RendererCommandBuffer(renderer) blitCommandEncoder];
+	NSUInteger sample = RendererGPUNextUnit(renderer, true);
+	if(sample == MTLCounterDontSample)
+	{
+		return [RendererCommandBuffer(renderer) blitCommandEncoder];
+	}
+	MTLBlitPassDescriptor *descriptor = [MTLBlitPassDescriptor blitPassDescriptor];
+	MTLBlitPassSampleBufferAttachmentDescriptor *samples = descriptor.sampleBufferAttachments[0];
+	samples.sampleBuffer = renderer->gpu_timer.current->samples;
+	samples.startOfEncoderSampleIndex = sample;
+	samples.endOfEncoderSampleIndex = sample + 1;
+	return [RendererCommandBuffer(renderer) blitCommandEncoderWithDescriptor:descriptor];
 }
 
 internal_f void
@@ -1215,6 +1268,19 @@ RendererCreateFrameBuffers(renderer_t *renderer)
 /////////////////////
 //// GPU times
 
+/* Where a TRACE_GPU begins or ends: the next work is another unit. Counters: the encoder ends (the pass goes on in a new one, its
+ * own unit); split: the command buffer goes. */
+internal_f void
+RendererGPUBoundary(renderer_t *renderer)
+{
+	if(renderer->gpu_timer.b_counters)
+	{
+		RendererEndEncoder(renderer);
+		return;
+	}
+	RendererSplit(renderer);
+}
+
 global_f void
 RendererGPUScopeBegin(u32 name, char *text)
 {
@@ -1229,12 +1295,12 @@ RendererGPUScopeBegin(u32 name, char *text)
 	{
 		return;
 	}
-	// Room for its command buffers and for the ends of the ones that are open, the frame's too.
+	// Room for its units and for the ends of the ones that are open, the frame's too.
 	renderer_gpu_scope_times_t *scope = &timer->open[depth];
 	*scope = {};
-	if((frame->buffer_count + 2 + depth + 1 <= RENDERER_GPU_TIMER_BUFFERS) && (frame->scope_count < RENDERER_GPU_TIMER_SCOPES))
+	if((frame->buffer_count + 2 + depth + 1 <= RENDERER_GPU_TIMER_UNITS) && (frame->scope_count < RENDERER_GPU_TIMER_SCOPES))
 	{
-		RendererSplit(&g_renderer);
+		RendererGPUBoundary(&g_renderer);
 		scope->name = name;
 		scope->text = text;
 		scope->depth = depth + 1; // inside the frame
@@ -1256,7 +1322,7 @@ RendererGPUScopeEnd()
 	{
 		return; // it did not fit
 	}
-	RendererSplit(&g_renderer);
+	RendererGPUBoundary(&g_renderer);
 	renderer_gpu_scope_times_t *scope = &frame->scopes[frame->scope_count++];
 	*scope = timer->open[depth];
 	scope->end = frame->buffer_count - 1; // the one that just went
@@ -1268,7 +1334,7 @@ internal_f void
 RendererSplit(renderer_t *renderer)
 {
 	renderer_gpu_frame_t *frame = renderer->gpu_timer.current;
-	if(!frame || (frame->buffer_count >= RENDERER_GPU_TIMER_BUFFERS))
+	if(!frame || (frame->buffer_count >= RENDERER_GPU_TIMER_UNITS))
 	{
 		return;
 	}
@@ -1305,22 +1371,157 @@ RendererGPUFrameBegin(renderer_t *renderer, u32 frame_number)
 	frame->frame_number = frame_number;
 	frame->session = session;
 	frame->cpu_begin = PlatformCPUTimer();
+	if(timer->b_counters)
+	{
+		// Where the GPU's clock is now (nothing of this frame can be before it), and its speed again: the longer from the start,
+		// the more exact.
+		MTLTimestamp cpu = 0;
+		MTLTimestamp gpu = 0;
+		[renderer->device sampleTimestamps:&cpu gpuTimestamp:&gpu];
+		frame->gpu_floor = gpu;
+		f64 elapsed_ms = PlatformNow() - timer->anchor_ms;
+		if((gpu > timer->anchor_gpu) && (elapsed_ms > RENDERER_GPU_CALIBRATION_MS))
+		{
+			timer->ns_per_tick = (elapsed_ms * 1000000.0) / (f64)(gpu - timer->anchor_gpu);
+		}
+	}
 	timer->current = frame;
 	timer->next = (timer->next + 1) % RENDERER_GPU_TIMER_FRAMES;
 }
 
-/** Before the copy to the window: what goes after is waiting for the screen. */
+/* Counters, on Metal's thread once the frame's command buffer is done: the times of each unit from its samples, in seconds. A sample
+ * that was not taken (an error, 0, or one of another frame: before its floor) does not count; a unit with none says 0. */
+internal_f void
+RendererGPUResolve(renderer_gpu_frame_t *frame, u32 units, f64 ns_per_tick)
+{
+	@autoreleasepool
+	{
+		NSData *data = [frame->samples resolveCounterRange:NSMakeRange(0, (NSUInteger)units * RENDERER_GPU_SAMPLES_PER_UNIT)];
+		u32 count = data ? (u32)(data.length / sizeof(MTLCounterResultTimestamp)) : 0;
+		MTLCounterResultTimestamp *stamps = data ? (MTLCounterResultTimestamp*)data.bytes : 0;
+		f64 seconds_per_tick = ns_per_tick * 1e-9;
+		for(u32 unit = 0;
+			unit < units;
+			++unit)
+		{
+			u64 begin = 0;
+			u64 end = 0;
+			u32 samples = frame->b_blit[unit] ? 2 : RENDERER_GPU_SAMPLES_PER_UNIT;
+			for(u32 idx = 0;
+				idx < samples;
+				++idx)
+			{
+				u32 at = unit * RENDERER_GPU_SAMPLES_PER_UNIT + idx;
+				u64 stamp = (at < count) ? stamps[at].timestamp : 0;
+				if((stamp == MTLCounterErrorValue) || (stamp == 0) || (stamp < frame->gpu_floor))
+				{
+					continue;
+				}
+				b32 b_start = ((idx % 2) == 0); // start, end, start, end
+				if(b_start && ((begin == 0) || (stamp < begin)))
+				{
+					begin = stamp;
+				}
+				if(!b_start && (stamp > end))
+				{
+					end = stamp;
+				}
+			}
+			b32 b_valid = (begin != 0) && (end >= begin);
+			frame->begins[unit] = b_valid ? ((f64)begin * seconds_per_tick) : 0.0;
+			frame->ends[unit] = b_valid ? ((f64)end * seconds_per_tick) : 0.0;
+		}
+	}
+}
+
+/** After the copy to the window, before the frame's command buffer goes. Split: its last command buffer goes now (what is after,
+ * presenting, waits for the screen). Counters: it is all in the frame's one command buffer; when it is done its samples are read. */
 internal_f void
 RendererGPUFrameEnd(renderer_t *renderer)
 {
-	renderer_gpu_frame_t *frame = renderer->gpu_timer.current;
+	renderer_gpu_timer_t *timer = &renderer->gpu_timer;
+	renderer_gpu_frame_t *frame = timer->current;
 	if(!frame)
 	{
 		return;
 	}
-	RendererSplit(renderer); // the last one of the frame that is measured
+	if(timer->b_counters)
+	{
+		RendererEndEncoder(renderer);
+		u32 units = frame->buffer_count;
+		f64 ns_per_tick = timer->ns_per_tick;
+		frame->needed = 1;
+		[RendererCommandBuffer(renderer) addCompletedHandler:^(id<MTLCommandBuffer> done)
+		{
+			RendererGPUResolve(frame, units, ns_per_tick);
+			PlatformAtomicIncrement(&frame->completed);
+		}];
+	}
+	else
+	{
+		RendererSplit(renderer); // the last one of the frame that is measured
+		frame->needed = frame->buffer_count;
+	}
 	frame->b_pending = true;
-	renderer->gpu_timer.current = 0;
+	timer->current = 0;
+}
+
+/** At the start: whether the GPU writes the times of its passes (counters), a sample buffer for each frame that is measured, and the
+ * speed of its clock. Without them, the split. */
+internal_f void
+RendererGPUTimerInit(renderer_t *renderer)
+{
+	renderer_gpu_timer_t *timer = &renderer->gpu_timer;
+	*timer = {};
+	if(![renderer->device supportsCounterSampling:MTLCounterSamplingPointAtStageBoundary])
+	{
+		LOG(LogRenderer, Log, "GPU times: this GPU does not time its passes, every TRACE_GPU splits the command buffer while recording");
+		return;
+	}
+	id<MTLCounterSet> timestamps = nil;
+	for(id<MTLCounterSet> set in renderer->device.counterSets)
+	{
+		if([set.name isEqualToString:MTLCommonCounterSetTimestamp])
+		{
+			timestamps = set;
+		}
+	}
+	if(!timestamps)
+	{
+		LOG(LogRenderer, Warning, "GPU times: no timestamp counters, every TRACE_GPU splits the command buffer while recording");
+		return;
+	}
+	MTLCounterSampleBufferDescriptor *descriptor = [[MTLCounterSampleBufferDescriptor alloc] init];
+	descriptor.counterSet = timestamps;
+	descriptor.storageMode = MTLStorageModeShared;
+	descriptor.sampleCount = RENDERER_GPU_TIMER_UNITS * RENDERER_GPU_SAMPLES_PER_UNIT;
+	for(u32 idx = 0;
+		idx < RENDERER_GPU_TIMER_FRAMES;
+		++idx)
+	{
+		NSError *error = nil;
+		timer->frames[idx].samples = [renderer->device newCounterSampleBufferWithDescriptor:descriptor error:&error];
+		if(!timer->frames[idx].samples)
+		{
+			LOG(LogRenderer, Warning, "GPU times: no sample buffer (%s), every TRACE_GPU splits the command buffer while recording",
+			    error ? error.localizedDescription.UTF8String : "no reason");
+			*timer = {};
+			return;
+		}
+	}
+	// The speed of the GPU's clock against the CPU's: a first measure now, better every frame that is measured (the longer, the
+	// more exact). Not assumed: the unit is the GPU's.
+	MTLTimestamp cpu = 0;
+	MTLTimestamp gpu = 0;
+	[renderer->device sampleTimestamps:&cpu gpuTimestamp:&gpu];
+	timer->anchor_gpu = gpu;
+	timer->anchor_ms = PlatformNow();
+	PlatformSleep(RENDERER_GPU_CALIBRATION_MS);
+	[renderer->device sampleTimestamps:&cpu gpuTimestamp:&gpu];
+	f64 elapsed_ms = PlatformNow() - timer->anchor_ms;
+	timer->ns_per_tick = (gpu > timer->anchor_gpu) ? ((elapsed_ms * 1000000.0) / (f64)(gpu - timer->anchor_gpu)) : 1.0;
+	timer->b_counters = true;
+	LOG(LogRenderer, Log, "GPU times: the GPU times its passes (%.3f ns per tick)", timer->ns_per_tick);
 }
 
 /** A frame the GPU has measured goes to the trace, in the clock of the CPU. How long things took is what the GPU says; the
@@ -1336,9 +1537,9 @@ RendererGPUFrameToTrace(renderer_gpu_timer_t *timer, renderer_gpu_frame_t *frame
 	}
 	u64 begin = (frame->cpu_begin > timer->last_end) ? frame->cpu_begin : timer->last_end;
 
-	// One after the other, as the scopes are: Apple's GPUs start a command buffer while the one before still ends (its
-	// vertices with the other's pixels), and the overlap would be counted twice (a scope longer than the one it is in). A
-	// command buffer with nothing in it may say 0: it takes the end of the one before.
+	// One after the other, as the scopes are: Apple's GPUs start a unit while the one before still ends (its vertices with the
+	// other's pixels), and the overlap would be counted twice (a scope longer than the one it is in). A unit with nothing in it
+	// may say 0: it takes the end of the one before.
 	f64 previous_end = 0.0;
 	for(u32 idx = 0;
 		idx < frame->buffer_count;
@@ -1359,15 +1560,29 @@ RendererGPUFrameToTrace(renderer_gpu_timer_t *timer, renderer_gpu_frame_t *frame
 		}
 		previous_end = frame->ends[idx];
 	}
-	f64 first = frame->begins[0];
+	// What it WORKED: each unit right after the one before, the time between them (the GPU waiting for the CPU or the screen) out.
+	f64 busy = 0.0;
+	for(u32 idx = 0;
+		idx < frame->buffer_count;
+		++idx)
+	{
+		f64 length = frame->ends[idx] - frame->begins[idx];
+		frame->begins[idx] = busy;
+		busy += length;
+		frame->ends[idx] = busy;
+	}
+	f64 first = 0.0;
 
 	for(u32 idx = 0;
 		idx < frame->scope_count;
 		++idx)
 	{
 		renderer_gpu_scope_times_t *scope = &frame->scopes[idx];
-		f64 scope_begin = frame->begins[scope->begin] - first;
-		f64 scope_end = frame->ends[scope->end] - first;
+		// One that did no work on the GPU (no unit in it): nothing long, where it was.
+		b32 b_empty = (scope->end < scope->begin) || (scope->begin >= frame->buffer_count);
+		f64 at = (scope->begin == 0) ? 0.0 : frame->ends[((scope->begin <= frame->buffer_count) ? scope->begin : frame->buffer_count) - 1];
+		f64 scope_begin = b_empty ? at : (frame->begins[scope->begin] - first);
+		f64 scope_end = b_empty ? at : (frame->ends[(scope->end < frame->buffer_count) ? scope->end : (frame->buffer_count - 1)] - first);
 		trace_event_t event = {};
 		event.begin = begin + (u64)(((scope_begin > 0.0) ? scope_begin : 0.0) * ticks_per_second);
 		event.end = begin + (u64)(((scope_end > 0.0) ? scope_end : 0.0) * ticks_per_second);
@@ -1400,7 +1615,7 @@ RendererGPUTimerRead(renderer_t *renderer)
 		{
 			continue;
 		}
-		if((u32)PlatformAtomicLoad(&frame->completed) < frame->buffer_count)
+		if((u32)PlatformAtomicLoad(&frame->completed) < frame->needed)
 		{
 			return; // not yet, and the newer ones neither: the GPU works in order
 		}
@@ -1843,7 +2058,7 @@ RenderInitMacOS(renderer_t *renderer, u32 width, u32 height)
 	RendererCreateShadowResources(renderer);
 	RendererCreateAddonResources(renderer);
 	RendererCreateFrameBuffers(renderer);
-	renderer->gpu_timer = {};
+	RendererGPUTimerInit(renderer);
 	return true;
 }
 

@@ -8,7 +8,9 @@
 #   run_tests.sh boot            only launches bin/engine and bin/editor: each has to render 30 frames, save a
 #                                screenshot and exit with 0
 #   run_tests.sh slow            only the slow tests (name ending in "(slow)")
-#   run_tests.sh all             everything: every suite, the slow tests and boot
+#   run_tests.sh all             everything: every suite, the slow tests and boot (not performance)
+#   run_tests.sh performance     only the performance tests: the real game in scenarios against its budgets (release build;
+#                                never in the quick check nor in all). One: run_tests.sh performance -tc="perf: meshes"
 #   run_tests.sh data -s         options starting with - go to doctest as they are
 #
 # Runs from bin/ like the game, so ../data paths resolve the same way. Returns 0 only if everything passed.
@@ -16,7 +18,7 @@
 #
 # Categories: one line per category, the suites it runs (TEST_SUITE_BEGIN names). A new suite goes in one of them,
 # here and in run_tests.bat.
-CATEGORY_core=smoke,log,memory,subsystem,perf,math,light,string_table,platform,window,input,paths,events,input_manager,actions,player_controller,player_start,camera,debug_draw,picking,image_writer,image_reader,command_line,ui,assets,asset_file,addon,animation,widgets
+CATEGORY_core=smoke,log,memory,subsystem,perf,math,light,string_table,platform,window,input,paths,events,input_manager,actions,player_controller,player_start,camera,debug_draw,picking,image_writer,image_reader,command_line,ui,assets,asset_file,addon,animation,widgets,perf_budget
 CATEGORY_threading=trace,mailbox,actors,game_module,game_types,game_mode
 CATEGORY_data=text,reflection,serializer,level_file,level_change
 # editor: the editor logic, with simulated mouse, keys and pick answers (engine_tests is built with the editor).
@@ -29,6 +31,8 @@ BOOT_IN_functional=1
 # render: levels rendered on the GPU and compared with golden images (tests/data/render/macos/), plus boot.
 CATEGORY_render=render
 BOOT_IN_render=1
+# performance: the performance tests (context/perf_budgets.md). Only when asked: left out of the quick check and of all.
+CATEGORY_performance=performance
 
 THIS_DIR="$(cd "$(dirname "$0")" && pwd)"
 
@@ -39,6 +43,7 @@ B_ALL=0
 B_SLOW_ONLY=0
 B_BOOT=0
 B_RUN_DOCTEST=0
+B_PERF=0
 
 for argument in "$@"; do
 	category_variable="CATEGORY_$argument"
@@ -55,6 +60,9 @@ for argument in "$@"; do
 		B_ANY_SELECTION=1
 		B_BOOT=1
 	elif [ -n "${!category_variable}" ]; then
+		if [ "$argument" = "performance" ]; then
+			B_PERF=1
+		fi
 		B_ANY_SELECTION=1
 		B_RUN_DOCTEST=1
 		SUITES="$SUITES,${!category_variable}"
@@ -76,6 +84,12 @@ fi
 
 cd "$THIS_DIR/bin" || exit 1
 TESTS_RESULT=0
+
+# The performance tests only when asked for.
+PERF_FILTER=("-tse=performance")
+if [ "$B_PERF" = "1" ]; then
+	PERF_FILTER=()
+fi
 
 # boot_one <engine|editor> [option value]: bin/<name> with the start level, minimized and without taking the focus. Launches
 # the game like a player would and checks it renders and quits cleanly. A crash gives a non zero exit code; a hang is killed
@@ -129,7 +143,7 @@ boot()
 }
 
 if [ "$B_ALL" = "1" ]; then
-	./engine_tests "${DOCTEST_OPTIONS[@]}" || TESTS_RESULT=1
+	./engine_tests "${PERF_FILTER[@]}" "${DOCTEST_OPTIONS[@]}" || TESTS_RESULT=1
 	B_BOOT=1
 else
 	if [ "$B_RUN_DOCTEST" = "1" ]; then
@@ -137,10 +151,10 @@ else
 		if [ -n "$SUITES" ]; then
 			SUITE_FILTER=("-ts=${SUITES:1}")
 		fi
-		./engine_tests "${SUITE_FILTER[@]}" "-tce=*(slow)" "${DOCTEST_OPTIONS[@]}" || TESTS_RESULT=1
+		./engine_tests "${SUITE_FILTER[@]}" "${PERF_FILTER[@]}" "-tce=*(slow)" "${DOCTEST_OPTIONS[@]}" || TESTS_RESULT=1
 	fi
 	if [ "$B_SLOW_ONLY" = "1" ]; then
-		./engine_tests "-tc=*(slow)" "${DOCTEST_OPTIONS[@]}" || TESTS_RESULT=1
+		./engine_tests "-tc=*(slow)" "${PERF_FILTER[@]}" "${DOCTEST_OPTIONS[@]}" || TESTS_RESULT=1
 	fi
 fi
 

@@ -17,14 +17,16 @@ TEST_SUITE_BEGIN("functional");
 /** Launches bin/<executable> with these arguments and does not wait: TestsWaitEngine does. Minimized and without the focus
  * (--window minimized), so it does not get in the way of whoever is working; starting minimized used to crash the game, and
  * this also keeps checking it. */
+/** Launches bin/<executable> (the engine by default) with these arguments, its own log, and its window minimized (out of the way of whoever
+ * works) or "normal" (the performance tests: a GPU that presents as in the game). */
 static platform_process_t*
-TestsStartEngine(char *arguments, const char *executable = TESTS_ENGINE_EXE)
+TestsStartEngine(char *arguments, const char *executable = TESTS_ENGINE_EXE, const char *window = "minimized")
 {
 	TestsInitPlatform();
 	REQUIRE_MESSAGE(PlatformFileExists((char*)executable), "bin/" << executable << " does not exist: build it with build.bat / build.sh");
 
 	// Its own log file: the last session's of whoever is working stays.
-	string_t command_line = TestsFormat("%s --window minimized --log " TESTS_FUNCTIONAL_LOG " %s", executable, arguments);
+	string_t command_line = TestsFormat("%s --window %s --log " TESTS_FUNCTIONAL_LOG " %s", executable, window, arguments);
 	platform_process_t *process = PlatformProcessStart(command_line.to_cstr(), (char*)".", (char*)TESTS_FUNCTIONAL_OUTPUT);
 	REQUIRE_MESSAGE(process != nullptr, "could not launch " << command_line);
 	return process;
@@ -306,15 +308,36 @@ TEST_CASE("the default level: the player is born at its player start and possess
 	CHECK_FALSE(TestsContains(text.to_cstr(), "component Controllable")); // the one born is the game's
 }
 
-TEST_CASE("the battle level: its mode begins with its board and units read from the level, and its unit assets are in the registry")
+/* The game's battle levels and what each one has to start with. */
+struct tests_battle_level_desc_t
 {
-	REQUIRE(TestsRunEngine("--level ../data/levels/battle.level --frames " TESTS_FUNCTIONAL_FRAMES) == EngineExitCode_Ok);
-	string_t log = TestsReadTextFile(TESTS_FUNCTIONAL_LOG);
-	CHECK(TestsContains(log.to_cstr(), "Game mode Battle begins"));
-	CHECK(TestsContains(log.to_cstr(), "Battle on 10 x 8 tiles: 2 heroes, 3 enemies"));
-	CHECK_FALSE(TestsContains(log.to_cstr(), "left out"));     // an actor asset with the game's components is read (they are known)
-	CHECK_FALSE(TestsContains(log.to_cstr(), "does not fight")); // every unit on the board
-	CHECK(TestsContains(log.to_cstr(), "The battle ends"));
+	const char *level;
+	const char *battle; // what the game says when it reads the board and the units
+};
+
+static const tests_battle_level_desc_t k_tests_battle_levels[] =
+{
+	{ "../data/levels/battle.level",      "Battle on 10 x 8 tiles: 2 heroes, 3 enemies"  },
+	{ "../data/levels/city_battle.level", "Battle on 13 x 13 tiles: 2 heroes, 4 enemies" },
+};
+
+TEST_CASE("the battle levels: their mode begins with its board and units read from the level, and its unit assets are in the registry")
+{
+	for(u32 idx = 0;
+		idx < (ArrayCount(k_tests_battle_levels));
+		++idx)
+	{
+		tests_battle_level_desc_t *desc = (tests_battle_level_desc_t*)&k_tests_battle_levels[idx];
+		CAPTURE(desc->level);
+		string_t arguments = TestsFormat("--level %s --frames " TESTS_FUNCTIONAL_FRAMES, desc->level);
+		REQUIRE(TestsRunEngine(arguments.to_cstr()) == EngineExitCode_Ok);
+		string_t log = TestsReadTextFile(TESTS_FUNCTIONAL_LOG);
+		CHECK(TestsContains(log.to_cstr(), "Game mode Battle begins"));
+		CHECK(TestsContains(log.to_cstr(), (char*)desc->battle));
+		CHECK_FALSE(TestsContains(log.to_cstr(), "left out"));       // an actor asset with the game's components is read (they are known)
+		CHECK_FALSE(TestsContains(log.to_cstr(), "does not fight")); // every unit on the board
+		CHECK(TestsContains(log.to_cstr(), "The battle ends"));
+	}
 }
 
 TEST_CASE("the game moves the level's actors in engine.exe, and never in the editor before Play")

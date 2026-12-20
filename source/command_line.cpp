@@ -4,6 +4,7 @@ static const command_line_option_desc_t k_command_line_options[] =
 {
 	{ "level",      CommandLineKind_Text, "test_alley.level", 0, "starting level (.level file, relative to bin/)", LevelsDir },
 	{ "frames",     CommandLineKind_U32,  0, 0, "quit after N frames (with --screenshot: take it at frame N, once every mesh is loaded)" },
+	{ "seconds",    CommandLineKind_U32,  0, 0, "quit after N seconds from the first frame (a time, whatever the frames take: the performance tests)" },
 	{ "screenshot", CommandLineKind_Text, 0, 0, "save a frame as PNG at this path and quit" },
 	{ "dump",       CommandLineKind_Text, 0, 0, "on quit, save the live actors and camera as a .level at this path" },
 	{ "log",        CommandLineKind_Text, WITH_EDITOR ? (char*)"editor.log" : (char*)"engine.log", 0, "file the log goes to; the last run's is kept as *_prev.log", LogsDir },

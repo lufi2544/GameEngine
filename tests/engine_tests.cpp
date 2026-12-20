@@ -205,7 +205,9 @@ TestsInitPlatform()
 #include "test_widgets.cpp"
 #include "test_widget_tool.cpp"
 #include "test_battle.cpp"
+#include "test_perf_budget.cpp"
 #include "test_functional.cpp"
+#include "test_perf.cpp" // run_tests performance only
 #include "test_render.cpp"
 
 int main(int arg_num, char** args)

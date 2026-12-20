@@ -44,6 +44,7 @@ GameCodeUseStubs(game_code_t *code)
 	{
 		code->functions[k_game_functions[idx].function] = k_game_functions[idx].stub;
 	}
+	code->perf_budgets = {};
 }
 
 internal_f void
@@ -135,6 +136,19 @@ GameCodeLoad(game_code_t *code, char *path)
 		}
 	}
 
+	// Its budgets, if it has them: wrong ones are said, and it plays without them.
+	if(b_ok)
+	{
+		game_perf_budgets_function_t *budgets_function =
+			(game_perf_budgets_function_t*)PlatformLibraryFunction(code->library, (char*)"GamePerfBudgets");
+		perf_budgets_t budgets = {};
+		if(budgets_function)
+		{
+			budgets_function(&budgets);
+		}
+		PerfBudgetTableRead(&code->perf_budgets, &budgets, path);
+	}
+
 	if(!b_ok)
 	{
 		GameCodeUnload(code);
@@ -211,6 +225,12 @@ global_f b32
 GameModuleIsLoaded(game_module_t *game_module)
 {
 	return game_module->code.library != 0;
+}
+
+global_f perf_budget_table_t*
+GameModulePerfBudgets(game_module_t *game_module)
+{
+	return &game_module->code.perf_budgets;
 }
 
 global_f void

@@ -28,6 +28,7 @@
 #include "input_types.h"
 #include "action_types.h"
 #include "game_mode_types.h"
+#include "perf_budget_types.h"
 #include "debug_draw_types.h"
 #include "widget_types.h"
 #include "component_types.h"

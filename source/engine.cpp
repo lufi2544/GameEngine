@@ -118,6 +118,7 @@ EngineInit(engine_t *engine)
 	engine->quit.b_unsaved_changes = false;
 	engine->quit.b_armed = false;
 	engine->quit.b_keyboard_captured = false;
+	engine->quit.seconds_since_ms = 0.0;
 
 	// Init owns the mailbox like a frame: the UI atlas and the level (meshes, sprites) send render commands. The atlas is the
 	// engine's: the editor adds its fonts to it, and then it goes up, once.
@@ -564,14 +565,32 @@ EngineRequestPick(engine_t *engine, s32 x, s32 y)
 	pick->y = y;
 }
 
-/** Command line mode without screenshot: quits at --frames. (With a screenshot it quits once the image is written.) */
+/** Command line mode without screenshot: quits at --frames, or --seconds after the first frame. (With a screenshot it quits once the
+ * image is written.) */
 internal_f void
 EngineUpdateAutoQuit(engine_t *engine)
 {
+	if(CommandLineHas("screenshot"))
+	{
+		return;
+	}
 	u32 quit_frame = 0;
-	if(!CommandLineHas("screenshot") && CommandLineGetU32("frames", &quit_frame) && (engine_frame >= quit_frame))
+	if(CommandLineGetU32("frames", &quit_frame) && (engine_frame >= quit_frame))
 	{
 		engine->is_running = false;
+	}
+	u32 seconds = 0;
+	if(CommandLineGetU32("seconds", &seconds))
+	{
+		f64 now = PlatformNow();
+		if(engine->quit.seconds_since_ms == 0.0)
+		{
+			engine->quit.seconds_since_ms = now;
+		}
+		if(now - engine->quit.seconds_since_ms >= (f64)seconds * 1000.0)
+		{
+			engine->is_running = false;
+		}
 	}
 }
 
