@@ -53,6 +53,15 @@ GAME_EXPORT GAME_TYPES(GameTypes)
 }
 
 /////////////
+/// Its performance budgets (game_perf_budgets.h): only data, asked when the DLL is loaded
+
+GAME_EXPORT GAME_PERF_BUDGETS(GamePerfBudgets)
+{
+	budgets->budgets = (perf_budget_desc_t*)k_game_perf_budgets; // the k_ table's const: cast here, at the border
+	budgets->count = ArrayCount(k_game_perf_budgets);
+}
+
+/////////////
 /// What each action does: the callbacks only write what it said in the controls (context: the game's state); the mode in use does it
 
 internal_f void

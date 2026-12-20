@@ -32,6 +32,7 @@ struct game_code_t
 	platform_library_t *library;       // 0: the stubs
 	char path[GAME_PATH_MAX];          // loaded/game_<pid>_<0 or 1>.dll
 	void *functions[GameFunction_Num]; // enum_game_function: the DLL's, or the stubs
+	perf_budget_table_t perf_budgets;  // what it declares (GamePerfBudgets), copied: none for the stubs
 };
 
 struct game_module_t
@@ -77,6 +78,10 @@ GameModuleUnload(game_module_t *game_module);
 
 global_f b32
 GameModuleIsLoaded(game_module_t *game_module);
+
+/** The performance budgets the loaded game declares (perf_budget.h): b_declared false if it has none (or the stubs run). */
+global_f perf_budget_table_t*
+GameModulePerfBudgets(game_module_t *game_module);
 
 /** A frame of the game, while the engine owns the mailbox. The first one after a stop starts it before: its memory
  * emptied and GameInit. */

@@ -28,6 +28,8 @@
 #include "input_types.h" // devices, their codes and what happened to them: the game names them in its actions
 #include "action_types.h" // action sets, actions and bindings: the game declares its own
 #include "game_mode_types.h" // game modes: the game declares them (GameTypes) and registers what each one does
+#include "perf_budget_types.h" // performance budgets: the game declares them (GamePerfBudgets)
+#include "perf_budget.h" // ... checked and copied in the loaded code (game_module.h)
 
 #include "light.h"  // lighting_t goes in the frame and in the level, light_t in the renderer's scene
 #include "addon.h"  // addon_proxy_t goes in the renderer's scene

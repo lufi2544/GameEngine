@@ -18,6 +18,7 @@
 #include "input_types.h"        // devices and their codes: the bindings of its actions
 #include "action_types.h"       // its action sets, and the registered ones it reads
 #include "game_mode_types.h"    // its game modes: declared in GameTypes, what each one does registered in GameInit
+#include "perf_budget_types.h"  // its performance budgets (GamePerfBudgets)
 #include "debug_draw_types.h"   // what it paints on the world (DEBUG_COLOR, the lists of a game mode's frame)
 #include "widget_types.h"       // its widgets: handles, the names of their elements, their events
 #include "component_types.h"    // component types by number (ActorManagerActorAddComponent)
@@ -26,6 +27,7 @@
 #include "engine_api_game.h"    // the engine's functions by their own names, LOG and TRACE
 
 #include "game/game_components.h"
+#include "game/game_perf_budgets.h"
 #include "game/game.h"
 #include "game/explore/explore_mode.h"
 #include "game/battle/battle_mode.h"

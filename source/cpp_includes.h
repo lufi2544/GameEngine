@@ -49,6 +49,7 @@
 #include "addon.cpp"
 #include "level_file.cpp"
 #include "level.cpp"
+#include "perf_budget.cpp"
 #include "game_module.cpp"
 #include "event_manager.cpp"
 #include "input_manager.cpp"

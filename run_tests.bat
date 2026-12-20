@@ -9,13 +9,15 @@ setlocal EnableDelayedExpansion
 ::   run_tests.bat boot            only launches bin/engine.exe and bin/editor.exe: each has to render 30 frames, save a
 ::                                 screenshot and exit with 0
 ::   run_tests.bat slow            only the slow tests (name ending in "(slow)")
-::   run_tests.bat all             everything: every suite, the slow tests and boot
+::   run_tests.bat all             everything: every suite, the slow tests and boot (not performance)
+::   run_tests.bat performance     only the performance tests: the real game in scenarios against its budgets (release build;
+::                                 never in the quick check nor in all). One: run_tests.bat performance -tc="perf: meshes"
 ::   run_tests.bat data -s         options starting with - go to doctest as they are
 ::
 :: Runs from bin/ like the game, so ../data paths resolve the same way. Returns 0 only if everything passed.
 ::
 :: Categories: one line per category, the suites it runs (TEST_SUITE_BEGIN names). A new suite goes in one of them.
-set CATEGORY_core=smoke,log,memory,subsystem,perf,math,light,string_table,platform,window,input,paths,events,input_manager,actions,player_controller,player_start,camera,debug_draw,picking,image_writer,image_reader,command_line,ui,assets,asset_file,addon,animation,widgets
+set CATEGORY_core=smoke,log,memory,subsystem,perf,math,light,string_table,platform,window,input,paths,events,input_manager,actions,player_controller,player_start,camera,debug_draw,picking,image_writer,image_reader,command_line,ui,assets,asset_file,addon,animation,widgets,perf_budget
 set CATEGORY_threading=trace,mailbox,actors,game_module,game_types,game_mode
 set CATEGORY_data=text,reflection,serializer,level_file,level_change
 :: editor: the editor logic, with simulated mouse, keys and pick answers (engine_tests is built with the editor).
@@ -28,6 +30,8 @@ set BOOT_IN_functional=1
 :: render: levels rendered with WARP and compared with golden images (tests/data/render/), plus boot.
 set CATEGORY_render=render
 set BOOT_IN_render=1
+:: performance: the performance tests (context/perf_budgets.md). Only when asked: left out of the quick check and of all.
+set CATEGORY_performance=performance
 
 set SUITES=
 set DOCTEST_OPTIONS=
@@ -36,6 +40,7 @@ set B_ALL=0
 set B_SLOW_ONLY=0
 set B_BOOT=0
 set B_RUN_DOCTEST=0
+set B_PERF=0
 
 :parse_args
 if "%~1"=="" goto args_done
@@ -60,6 +65,7 @@ if "!ARG:~0,1!"=="-" (
 	set B_ANY_SELECTION=1
 	set B_BOOT=1
 ) else if defined CATEGORY_!ARG! (
+	if /i "!ARG!"=="performance" set B_PERF=1
 	set B_ANY_SELECTION=1
 	set B_RUN_DOCTEST=1
 	set SUITES=!SUITES!,!CATEGORY_%ARG%!
@@ -82,19 +88,23 @@ if "%B_ANY_SELECTION%"=="0" (
 cd /d %~dp0bin
 set TESTS_RESULT=0
 
+:: The performance tests only when asked for.
+set PERF_FILTER="-tse=performance"
+if "%B_PERF%"=="1" set PERF_FILTER=
+
 if "%B_ALL%"=="1" (
-	.\engine_tests.exe %DOCTEST_OPTIONS%
+	.\engine_tests.exe !PERF_FILTER! %DOCTEST_OPTIONS%
 	if errorlevel 1 set TESTS_RESULT=1
 	set B_BOOT=1
 ) else (
 	if "%B_RUN_DOCTEST%"=="1" (
 		set SUITE_FILTER=
 		if defined SUITES set SUITE_FILTER=-ts=!SUITES:~1!
-		.\engine_tests.exe !SUITE_FILTER! "-tce=*(slow)" %DOCTEST_OPTIONS%
+		.\engine_tests.exe !SUITE_FILTER! !PERF_FILTER! "-tce=*(slow)" %DOCTEST_OPTIONS%
 		if errorlevel 1 set TESTS_RESULT=1
 	)
 	if "%B_SLOW_ONLY%"=="1" (
-		.\engine_tests.exe "-tc=*(slow)" %DOCTEST_OPTIONS%
+		.\engine_tests.exe "-tc=*(slow)" !PERF_FILTER! %DOCTEST_OPTIONS%
 		if errorlevel 1 set TESTS_RESULT=1
 	)
 )
