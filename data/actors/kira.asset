@@ -16,4 +16,7 @@ asset Actor
 	{
 		animation "../data/animations/kira.asset"
 	}
+	component Controllable
+	{
+	}
 }

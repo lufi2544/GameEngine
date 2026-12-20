@@ -68,6 +68,15 @@ ActorManagerActorFlags(actor_manager_t *manager, actor_handle_t handle);
 global_f b32
 ActorManagerActorIsAlive(actor_manager_t *manager, actor_handle_t handle);
 
+/** Destroys every live actor spawned while the game ran (ActorFlag_Spawned): they go with the game (GameModuleStop). How many.
+ * Engine thread, with the mailbox. */
+global_f u32
+ActorManagerDestroySpawned(actor_manager_t *manager);
+
+/** These flags (enum_actor_flag) added to the live actor's. False if the handle names nobody. */
+global_f b32
+ActorManagerActorAddFlags(actor_manager_t *manager, actor_handle_t handle, u32 flags);
+
 /** Engine thread, while it owns the mailbox: each component lets go of what it made (on_destroy: proxies, GPU
  * meshes), the actor stops being alive, its handles stop naming it and its id waits ACTOR_REUSE_DELAY_FRAMES to be
  * reused. A handle that names nobody: logged, nothing. */

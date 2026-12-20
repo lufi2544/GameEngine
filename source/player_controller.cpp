@@ -65,24 +65,6 @@ PlayerControllerPossessed(player_controller_t *player_controller)
 	return player_controller ? player_controller->possessed : ACTOR_HANDLE_NONE;
 }
 
-global_f b32
-PlayerControllerPossessAtStart(player_controller_t *player_controller, event_manager_t *event_manager, actor_manager_t *actors)
-{
-	u32 count = ActorManagerLiveCount(actors);
-	for(u32 idx = 0;
-		idx < count;
-		++idx)
-	{
-		actor_t *actor = ActorManagerLiveActor(actors, idx);
-		controllable_component_t *controllable = ACTOR_FIND_COMPONENT(actor, Controllable);
-		if(controllable && controllable->b_possess_at_start)
-		{
-			return PlayerControllerPossess(player_controller, event_manager, actors, ActorHandleOf(actor));
-		}
-	}
-	return false;
-}
-
 global_f void
 PlayerControllerSetActionSet(player_controller_t *player_controller, action_manager_t *action_manager, event_manager_t *event_manager,
                              input_manager_t *input_manager, action_set_t *set)

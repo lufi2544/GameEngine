@@ -338,12 +338,45 @@ LevelCapture(actor_manager_t *manager, camera_t *camera, lighting_t *lighting, l
 		++actor_idx)
 	{
 		actor_t *actor = ActorManagerLiveActor(manager, actor_idx);
+		if(ActorManagerActorFlags(manager, ActorHandleOf(actor)) & ActorFlag_Spawned)
+		{
+			continue; // the game's: made again each time
+		}
 		if(!LevelActorCapture(actor, &level->actors[level->actor_count++]))
 		{
 			return false;
 		}
 	}
 	return true;
+}
+
+global_f actor_handle_t
+ActorManagerSpawnActor(actor_manager_t *actors, string_table_t *strings, char *asset, transform_t *transform)
+{
+	static level_actor_desc_t desc; // big for the stack; engine thread only
+	char error[SERIALIZER_ERROR_MAX];
+	b32 b_read = false;
+	{
+		SCRATCH_ARENA(&g_memory.transient);
+		b_read = asset && ActorAssetLoad(temp_arena, asset, strings, &desc, error);
+	}
+	if(!b_read)
+	{
+		LOG(LogActor, Error, "Could not spawn %s: %s", asset ? asset : "(no asset)", asset ? error : "");
+		return ACTOR_HANDLE_NONE;
+	}
+	Vec3Add(desc.transform.position, transform->position, &desc.transform.position);
+	Vec3Add(desc.transform.rotation, transform->rotation, &desc.transform.rotation);
+	desc.type = StringTableRequestString(strings, asset);
+	actor_handle_t handle = ActorManagerCreateActor(actors, &desc.transform);
+	if(ActorHandleIsNone(handle))
+	{
+		LOG(LogActor, Error, "Could not spawn %s: no free actor (MAX_ACTORS %u)", asset, MAX_ACTORS);
+		return ACTOR_HANDLE_NONE;
+	}
+	LevelActorApply(actors, handle, &desc);
+	ActorManagerActorAddFlags(actors, handle, ActorFlag_Spawned);
+	return handle;
 }
 
 global_f void

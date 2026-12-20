@@ -9,6 +9,7 @@ static const component_type_desc_t k_component_types[] =
 	{ ComponentType_Addon,  "Addon",  MetaType_addon_component_t,  sizeof(addon_component_t),  AddonComponentInit,  addon_component_t_OnAttached,  addon_component_t_OnTransform,  addon_component_t_OnChanged,  addon_component_t_OnDestroy  },
 	{ ComponentType_Animation, "Animation", MetaType_animation_component_t, sizeof(animation_component_t), AnimationComponentInit, animation_component_t_OnAttached, 0, animation_component_t_OnChanged, animation_component_t_OnDestroy }, // its Sprite is what is drawn
 	{ ComponentType_Controllable, "Controllable", MetaType_controllable_component_t, sizeof(controllable_component_t), ControllableComponentInit, controllable_component_t_OnAttached, 0, controllable_component_t_OnChanged, controllable_component_t_OnDestroy }, // the player may possess it
+	{ ComponentType_PlayerStart, "PlayerStart", MetaType_player_start_component_t, sizeof(player_start_component_t), PlayerStartComponentInit, player_start_component_t_OnAttached, 0, player_start_component_t_OnChanged, 0 }, // where the player is born
 };
 static_assert(sizeof(animation_component_t) <= MAX_COMPONENT_SIZE, "animation_component_t does not fit in a component slot");
 static_assert(sizeof(addon_component_t) <= MAX_COMPONENT_SIZE, "addon_component_t does not fit in a component slot");
@@ -51,6 +52,7 @@ static const component_asset_property_desc_t k_component_asset_properties[] =
 	{ ComponentType_Sprite, "texture_name", AssetType_Texture },
 	{ ComponentType_Addon,  "shape",        AssetType_AddonShape },
 	{ ComponentType_Animation, "animation", AssetType_Animation },
+	{ ComponentType_PlayerStart, "actor_type", AssetType_Actor },
 };
 
 global_f u32

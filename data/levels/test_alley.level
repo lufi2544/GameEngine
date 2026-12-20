@@ -151,18 +151,9 @@ actor
 		rotation { x 0 y 0 z 0 }
 		scale { x 1 y 1 z 1 }
 	}
-	component Sprite
+	component PlayerStart
 	{
-		texture_name "../data/textures/kira.asset"
-		height 1.8
-	}
-	component Animation
-	{
-		animation "../data/animations/kira.asset"
-	}
-	component Controllable
-	{
-		b_possess_at_start true
+		actor_type "../data/actors/kira.asset"
 	}
 }
 actor

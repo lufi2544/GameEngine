@@ -109,16 +109,13 @@ struct tests_player_controller_t
 	}
 
 	/* An actor; with Controllable, its two events are listened to (whoever drives it). */
-	actor_handle_t Actor(b32 b_controllable, b32 b_possess_at_start = false)
+	actor_handle_t Actor(b32 b_controllable)
 	{
 		transform_t transform = TransformIdentity();
 		actor_handle_t actor = ActorManagerCreateActor(actors, &transform);
 		if(b_controllable)
 		{
-			controllable_component_t controllable;
-			ControllableComponentInit(&controllable);
-			controllable.b_possess_at_start = b_possess_at_start;
-			REQUIRE(ActorManagerActorAddComponent(actors, actor, ComponentType_Controllable, &controllable));
+			REQUIRE(ActorManagerActorAddComponent(actors, actor, ComponentType_Controllable, 0));
 			u32 on_possessed = 0;
 			u32 on_unpossessed = 0;
 			REQUIRE(ActorManagerActorPossessionEvents(actors, actor, &on_possessed, &on_unpossessed));
@@ -224,17 +221,6 @@ TEST_CASE_FIXTURE(tests_player_controller_t, "the actor destroyed, or its Contro
 	CHECK_EQ(heard.count, before);
 }
 
-TEST_CASE_FIXTURE(tests_player_controller_t, "at start: the first live actor whose Controllable says so")
-{
-	CHECK_FALSE(PlayerControllerPossessAtStart(&player_controller, event_manager, actors)); // nobody
-	Actor(false);
-	Actor(true, false);
-	actor_handle_t first = Actor(true, true);
-	Actor(true, true);
-	REQUIRE(PlayerControllerPossessAtStart(&player_controller, event_manager, actors));
-	CHECK_EQ(PlayerControllerPossessed(&player_controller).value, first.value);
-}
-
 TEST_CASE_FIXTURE(tests_player_controller_t, "its action set is the active one; its view is the screen on the ground")
 {
 	static const action_set_desc_t k_set = { "walking", { { "jump", ActionType_Button, ActionTrigger_Pressed,
@@ -271,7 +257,6 @@ TEST_CASE_FIXTURE(tests_player_controller_t, "a component by its type: its defau
 	actor_t *found = ActorManagerFindActor(actors, actor);
 	controllable_component_t *controllable = ACTOR_FIND_COMPONENT(found, Controllable);
 	REQUIRE(controllable);
-	CHECK_FALSE(controllable->b_possess_at_start);
 	CHECK(controllable->on_possessed != 0); // its on_attached ran
 	CHECK_FALSE(ActorManagerActorAddComponent(actors, actor, ComponentType_None, 0));
 	CHECK_FALSE(ActorManagerActorAddComponent(actors, actor, ComponentType_Num, 0));
@@ -378,21 +363,18 @@ TEST_CASE_FIXTURE(tests_player_controller_t, "when the game stops: its listeners
 	CHECK(ActorManagerActorPossessionEvents(actors, actor, &on_possessed, &on_unpossessed));
 }
 
-TEST_CASE("the Controllable component is written in a level and read back the same; its events are not written")
+TEST_CASE("the Controllable component is written in a level and read back; its events are not written")
 {
 	level_desc_t *original = TestsLevel(0);
-	REQUIRE(TestsReadLevel((char*)"actor { component Controllable { b_possess_at_start true } }", original));
+	REQUIRE(TestsReadLevel((char*)"actor { component Controllable { } }", original));
 	REQUIRE_EQ(original->actors[0].component_count, 1u);
 	CHECK_EQ(original->actors[0].components[0].type, (u8)ComponentType_Controllable);
 	string_t text = TestsWriteLevel(original);
 	CHECK(TestsContains(text.to_cstr(), "component Controllable"));
-	CHECK(TestsContains(text.to_cstr(), "b_possess_at_start true"));
 	CHECK_FALSE(TestsContains(text.to_cstr(), "on_possessed"));
-
 	level_desc_t *read = TestsLevel(1);
 	REQUIRE(TestsReadLevel(text.to_cstr(), read));
-	controllable_component_t *controllable = (controllable_component_t*)read->actors[0].components[0].data;
-	CHECK(controllable->b_possess_at_start);
+	CHECK_EQ(read->actors[0].components[0].type, (u8)ComponentType_Controllable);
 }
 
 TEST_SUITE_END();

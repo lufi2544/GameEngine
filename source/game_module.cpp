@@ -315,15 +315,23 @@ GameModuleHotReload(game_module_t *game_module)
 /////////////
 /// The game
 
-/** PROVISIONAL (until the player start, ROADMAP): nobody possessed yet, the first one that asks for it. */
-internal_f void
-GameModulePossessAtStart(game_module_t *game_module)
+/** The player is born at the level's player start (player_start.h). ACTOR_HANDLE_NONE if the level has none. */
+internal_f actor_handle_t
+GameModuleSpawnPlayer(game_module_t *game_module)
 {
 	engine_shared_data_t *shared_data = game_module->shared_data;
-	player_controller_t *player_controller = SUBSYSTEM(shared_data, PlayerController);
-	if(player_controller && ActorHandleIsNone(PlayerControllerPossessed(player_controller)))
+	return ActorManagerSpawnAtPlayerStart(SUBSYSTEM(shared_data, ActorManager), SUBSYSTEM(shared_data, StringTable));
+}
+
+/** The player controller possesses the one just born (logged if it has no Controllable: born, not possessed). */
+internal_f void
+GameModulePossess(game_module_t *game_module, actor_handle_t player)
+{
+	engine_shared_data_t *shared_data = game_module->shared_data;
+	if(!ActorHandleIsNone(player))
 	{
-		PlayerControllerPossessAtStart(player_controller, SUBSYSTEM(shared_data, EventManager), SUBSYSTEM(shared_data, ActorManager));
+		PlayerControllerPossess(SUBSYSTEM(shared_data, PlayerController), SUBSYSTEM(shared_data, EventManager),
+		                        SUBSYSTEM(shared_data, ActorManager), player);
 	}
 }
 
@@ -351,9 +359,9 @@ GameModuleStart(game_module_t *game_module)
 	reset_arena(&memory->transient);
 
 	game_module->b_running = true;
+	actor_handle_t player = GameModuleSpawnPlayer(game_module); // before: the game sees it in GameInit
 	((game_init_t*)game_module->code.functions[GameFunction_Init])(memory, game_module->shared_data, &game_module->api);
-	// After: the game is listening (it may have possessed somebody itself).
-	GameModulePossessAtStart(game_module);
+	GameModulePossess(game_module, player); // after: the game is listening
 }
 
 global_f void
@@ -374,9 +382,10 @@ GameModuleLevelLoaded(game_module_t *game_module)
 	{
 		return;
 	}
+	actor_handle_t player = GameModuleSpawnPlayer(game_module); // the last one went with the last level
 	((game_level_loaded_t*)game_module->code.functions[GameFunction_LevelLoaded])(&game_module->memory, game_module->shared_data,
 	                                                                             &game_module->api);
-	GameModulePossessAtStart(game_module); // the one possessed went with the last level
+	GameModulePossess(game_module, player);
 }
 
 global_f void
@@ -394,4 +403,5 @@ GameModuleStop(game_module_t *game_module)
 	// shared_data 0: the actors are no longer the game's (the level may already be the editor's again).
 	((game_shutdown_t*)game_module->code.functions[GameFunction_Shutdown])(&game_module->memory, 0, &game_module->api);
 	GameModuleForgetInput(shared_data);
+	ActorManagerDestroySpawned(SUBSYSTEM(shared_data, ActorManager)); // what was born for the game goes with it
 }

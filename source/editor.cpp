@@ -770,7 +770,16 @@ EditorTogglePlay(editor_t *editor, editor_frame_t *frame)
 	}
 
 	editor->b_playing = false;
-	u32 count = ActorManagerLiveCount(frame->actors);
+	// The ones the game spawned are not the level's: not in the copy, and destroyed when the game stops, right after this.
+	u32 live_count = ActorManagerLiveCount(frame->actors);
+	u32 count = 0;
+	for(u32 idx = 0;
+		idx < live_count;
+		++idx)
+	{
+		actor_handle_t handle = ActorHandleOf(ActorManagerLiveActor(frame->actors, idx));
+		count += (ActorManagerActorFlags(frame->actors, handle) & ActorFlag_Spawned) ? 0 : 1;
+	}
 	if(editor->b_level_changed_in_play || (count != editor->snapshot->actor_count))
 	{
 		editor->b_level_changed_in_play = false;
@@ -779,11 +788,16 @@ EditorTogglePlay(editor_t *editor, editor_frame_t *frame)
 		LOG(LogEditor, Log, "Stop, going back to the level");
 		return;
 	}
+	u32 level_idx = 0;
 	for(u32 idx = 0;
-		idx < count;
+		idx < live_count;
 		++idx)
 	{
-		LevelActorApply(frame->actors, ActorHandleOf(ActorManagerLiveActor(frame->actors, idx)), &editor->snapshot->actors[idx]);
+		actor_handle_t handle = ActorHandleOf(ActorManagerLiveActor(frame->actors, idx));
+		if(!(ActorManagerActorFlags(frame->actors, handle) & ActorFlag_Spawned))
+		{
+			LevelActorApply(frame->actors, handle, &editor->snapshot->actors[level_idx++]);
+		}
 	}
 	if(SUBSYSTEM(frame->shared_data, AnimationsManager))
 	{
@@ -1331,6 +1345,9 @@ EditorBuildActorList(editor_t *editor, editor_frame_t *frame, ui_state_t *ui)
 	}
 	frame->b_duplicate_clicked = duplicate.b_clicked && (EditorSelectedActor(editor) != 0);
 	frame->b_delete_clicked = destroy.b_clicked && (EditorSelectedActor(editor) != 0);
+	UIRowEnd(ui);
+	UIRowBegin(ui, "");
+	frame->b_new_player_start_clicked = UIButton(ui, "Player start").b_clicked;
 	UIRowEnd(ui);
 	UISeparator(ui);
 
@@ -1928,6 +1945,7 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 	frame->b_refresh_assets = false;
 	frame->b_import_assets = false;
 	frame->b_new_clicked = false;
+	frame->b_new_player_start_clicked = false;
 	frame->remove_component_plus_one = 0;
 	frame->add_component_type = ComponentType_None;
 	frame->mode_clicked_plus_one = 0;
@@ -2387,6 +2405,47 @@ EditorDrawLights(editor_t *editor, editor_frame_t *frame)
 	}
 }
 
+/** Where each player start is: in the game there is nothing to see, in the editor a mark that selects its actor. A circle on the
+ * ground, a post as tall as a character, and an arrow on the ground towards where the one born looks (the actor's +Z turned by
+ * its rotation). White when selected. In the isolated view, only that actor's. */
+internal_f void
+EditorDrawPlayerStarts(editor_t *editor, editor_frame_t *frame)
+{
+	if((frame->window_width == 0) || (frame->window_height == 0))
+	{
+		return;
+	}
+	f32 thickness = CameraWorldUnitsPerPixel(frame->camera, frame->window_height) * EDITOR_PLAYER_START_PIXELS;
+	for(u32 idx = 0;
+		idx < ActorManagerLiveCount(frame->actors);
+		++idx)
+	{
+		actor_t *actor = ActorManagerLiveActor(frame->actors, idx);
+		if(!ACTOR_FIND_COMPONENT(actor, PlayerStart) || (EditorIsolatedActor(editor) && (actor != EditorIsolatedActor(editor))))
+		{
+			continue;
+		}
+		b32 b_selected = (actor == EditorSelectedActor(editor)) || (actor == EditorPlaceActor(editor));
+		debug_color_t color = b_selected ? DebugColor(255, 255, 255, 255) : DebugColor(80, 220, 120, 255);
+		u32 pick_id = ActorEntityId(actor);
+		vec3_t feet = actor->transform.position;
+		vec3_t head = { feet.x, feet.y + EDITOR_PLAYER_START_HEIGHT, feet.z };
+		EditorDrawRing(frame, feet, { 1.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 1.0f }, EDITOR_PLAYER_START_RADIUS, thickness, color, pick_id);
+		DebugDrawLine(frame->debug_draw, frame->camera, feet, head, thickness, color, pick_id);
+		f32 yaw = actor->transform.rotation.y;
+		vec3_t facing = { F32Sin(yaw), 0.0f, F32Cos(yaw) };
+		DebugDrawArrow(frame->debug_draw, frame->camera, feet, facing, EDITOR_PLAYER_START_ARROW, thickness, color, pick_id);
+	}
+}
+
+/** The marks of what cannot be seen by itself: lights and player starts. */
+internal_f void
+EditorDrawMarks(editor_t *editor, editor_frame_t *frame)
+{
+	EditorDrawLights(editor, frame);
+	EditorDrawPlayerStarts(editor, frame);
+}
+
 /** Delete: the selected actor is destroyed (its meshes and sprites go with it) and nothing is selected. */
 internal_f void
 EditorDeleteSelected(editor_t *editor, editor_frame_t *frame)
@@ -2409,9 +2468,11 @@ EditorDeleteSelected(editor_t *editor, editor_frame_t *frame)
 	}
 }
 
-/** New: an empty actor where the camera looks (on the floor), selected: components are added in the Inspector. */
+/** New: an actor where the camera looks (on the floor), selected: empty (ComponentType_None; components are added in the
+ * Inspector) or with one component of this type and its defaults (Player start: its actor_type is chosen in the Inspector). One
+ * step of undo. */
 internal_f void
-EditorNewActor(editor_t *editor, editor_frame_t *frame)
+EditorNewActor(editor_t *editor, editor_frame_t *frame, u32 component_type)
 {
 	transform_t transform = TransformIdentity();
 	transform.position = frame->camera->target;
@@ -2421,6 +2482,10 @@ EditorNewActor(editor_t *editor, editor_frame_t *frame)
 		LOG(LogEditor, Warning, "No free actor for a new one (MAX_ACTORS %u)", MAX_ACTORS);
 		EditorNotify(editor, LogVerbosity_Warning, "The level is full: %u actors at most", MAX_ACTORS);
 		return;
+	}
+	if(component_type != ComponentType_None)
+	{
+		ActorManagerActorAddComponent(frame->actors, ActorHandleOf(actor), component_type, 0); // before it is recorded: undo / redo keep it
 	}
 	LOG(LogEditor, Log, "New actor %u", actor->id);
 	EditorHistoryFlush(editor);
@@ -2791,7 +2856,7 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 			busy_ray = EditorMouseRay(frame);
 		}
 		busy_mode->update(editor, frame, busy_ray);
-		EditorDrawLights(editor, frame);
+		EditorDrawMarks(editor, frame);
 		busy_mode->draw(editor, frame);
 		EditorUpdateOutput(editor, frame);
 		return;
@@ -2803,7 +2868,7 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 		if(EditorUpdatePlacing(editor, frame))
 		{
 			EditorUpdateCamera(frame);
-			EditorDrawLights(editor, frame);
+			EditorDrawMarks(editor, frame);
 			EditorUpdateOutput(editor, frame);
 			return;
 		}
@@ -2847,7 +2912,11 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 	{
 		if(frame->b_new_clicked && !b_editing_type)
 		{
-			EditorNewActor(editor, frame);
+			EditorNewActor(editor, frame, ComponentType_None);
+		}
+		if(frame->b_new_player_start_clicked && !b_editing_type)
+		{
+			EditorNewActor(editor, frame, ComponentType_PlayerStart);
 		}
 		if(EditorSelectedActor(editor) && frame->remove_component_plus_one)
 		{
@@ -2932,7 +3001,7 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 	// history.
 	if(mode->update(editor, frame, mouse_ray))
 	{
-		EditorDrawLights(editor, frame);
+		EditorDrawMarks(editor, frame);
 		mode->draw(editor, frame);
 		EditorUpdateOutput(editor, frame);
 		return;
@@ -2997,7 +3066,7 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 		EditorHistoryFlush(editor);
 	}
 
-	EditorDrawLights(editor, frame); // before the mode's (the gizmo), which goes on top
+	EditorDrawMarks(editor, frame); // before the mode's (the gizmo), which goes on top
 	mode->draw(editor, frame);
 	// Another selection, or the actor gone (deleted, undone): the isolated view is over.
 	if(!ActorHandleIsNone(editor->isolated) &&

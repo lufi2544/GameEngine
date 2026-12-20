@@ -35,11 +35,6 @@ PlayerControllerUnpossess(player_controller_t *player_controller, event_manager_
 global_f actor_handle_t
 PlayerControllerPossessed(player_controller_t *player_controller);
 
-/** PROVISIONAL (until the player start): possesses the first live actor whose Controllable has b_possess_at_start. False if
- * there is none. */
-global_f b32
-PlayerControllerPossessAtStart(player_controller_t *player_controller, event_manager_t *event_manager, actor_manager_t *actors);
-
 /** Its action set from now on, the active one of the action manager (0 = none). */
 global_f void
 PlayerControllerSetActionSet(player_controller_t *player_controller, action_manager_t *action_manager, event_manager_t *event_manager,

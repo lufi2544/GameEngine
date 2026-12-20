@@ -13,9 +13,6 @@
 MY_STRUCT()
 struct controllable_component_t
 {
-	MY_PROPERTY()
-	bool b_possess_at_start; // PROVISIONAL (until the player start, ROADMAP): at start, the first one with it is possessed
-
 	u32 on_possessed;        // its events (event_manager.h); 0 = none (a tool has no event manager)
 	u32 on_unpossessed;
 };

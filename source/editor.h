@@ -58,6 +58,10 @@ global_f EDITOR_LEVEL_CHANGING(EditorLevelChanging);
 #define EDITOR_LIGHT_MARKER_PIXELS    11.0f // centre to corner of the diamond that shows where a light is
 #define EDITOR_RING_SEGMENTS          48    // lines in a circle (gizmo rings, lights, brush)
 #define EDITOR_LIGHT_RING_PIXELS      1.5f  // thickness of the selected light's radius
+#define EDITOR_PLAYER_START_RADIUS    0.4f  // world units: the circle on the ground that marks a player start
+#define EDITOR_PLAYER_START_HEIGHT    1.8f  // world units: its post, a character's height
+#define EDITOR_PLAYER_START_ARROW     0.8f  // world units: the arrow on the ground, where the one born looks
+#define EDITOR_PLAYER_START_PIXELS    3.0f  // thickness of its lines
 #define EDITOR_UI_TOOLS_WIDTH         140.0f // the Tools list
 #define EDITOR_UI_PANEL_WIDTH         320.0f
 #define EDITOR_UI_LIST_MAX_SHARE 0.4f // the Actors panel: at most this much of the window's height (then it scrolls)
@@ -100,6 +104,7 @@ struct editor_frame_t
 	b32 b_duplicate_clicked; // the Actors panel's Duplicate / Delete buttons (EditorUpdate applies them, as the keys)
 	b32 b_delete_clicked;
 	b32 b_new_clicked;           // the Actors panel's New: an empty actor
+	b32 b_new_player_start_clicked; // the Actors panel's Player start: an actor with a PlayerStart
 	u32 remove_component_plus_one; // the Inspector's x of the selected actor's component (index + 1), 0 = none
 	u32 add_component_type;      // the Inspector's Add component (enum_game_components), ComponentType_None = none
 	asset_registry_t *assets; // the project's assets (the Assets panel); 0 = no panel

@@ -290,6 +290,22 @@ TEST_CASE("opened from another folder, the engine finds everything: it starts by
 	CHECK(TestsWriteLevel(dump) == TestsWriteLevel(expected));
 }
 
+TEST_CASE("the default level: the player is born at its player start and possessed, and not saved in the --dump")
+{
+	PlatformDeleteFile((char*)TESTS_FUNCTIONAL_DUMP);
+	REQUIRE(TestsRunEngine("--frames " TESTS_FUNCTIONAL_FRAMES " --dump " TESTS_FUNCTIONAL_DUMP) == EngineExitCode_Ok);
+	string_t log = TestsReadTextFile(TESTS_FUNCTIONAL_LOG);
+	CHECK(TestsContains(log.to_cstr(), "possessed")); // the game heard its player's on_possessed
+	level_desc_t *dump = TestsLevel(1);
+	char error[SERIALIZER_ERROR_MAX];
+	b32 b_loaded = LevelFileLoad(TestsLevelArena(), (char*)TESTS_FUNCTIONAL_DUMP, TestsLevelStrings(), dump, error);
+	PlatformDeleteFile((char*)TESTS_FUNCTIONAL_DUMP);
+	REQUIRE(b_loaded);
+	string_t text = TestsWriteLevel(dump);
+	CHECK(TestsContains(text.to_cstr(), "component PlayerStart"));
+	CHECK_FALSE(TestsContains(text.to_cstr(), "component Controllable")); // the one born is the game's
+}
+
 TEST_CASE("the game moves the level's actors in engine.exe, and never in the editor before Play")
 {
 	vec3_t played = TestsRunMoveGame(TESTS_ENGINE_EXE);

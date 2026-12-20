@@ -86,8 +86,9 @@ global_f b32
 LevelFileSave(arena_t *scratch_arena, char *path, level_desc_t *level);
 
 /** Live actors (transform + components with a level file name), camera and ambient light -> level data: the inverse of
- * LevelInstantiate, for saving the current state (--dump, save games, the editor). Returns false if an actor has more
- * components than LEVEL_MAX_COMPONENTS_PER_ACTOR (the level is then incomplete). */
+ * LevelInstantiate, for saving the current state (--dump, save games, the editor). The spawned ones (ActorFlag_Spawned) are
+ * left out: they are the game's, made again each time. Returns false if an actor has more components than
+ * LEVEL_MAX_COMPONENTS_PER_ACTOR (the level is then incomplete). */
 global_f b32
 LevelCapture(actor_manager_t *manager, camera_t *camera, lighting_t *lighting, level_desc_t *level);
 
@@ -102,6 +103,13 @@ LevelActorCapture(actor_t *actor, level_actor_desc_t *desc);
  * with the mailbox. A handle that names nobody: logged, nothing. */
 global_f void
 LevelActorApply(actor_manager_t *manager, actor_handle_t handle, level_actor_desc_t *desc);
+
+/** A new actor as an actor asset says ("../data/actors/kira.asset": its components, asset_file.h), at transform: its position
+ * and rotation are transform's plus the asset's (the asset's place the actor on the ground, like a crate's 0.45 up), its scale the
+ * asset's. Its type is the asset; it is ActorFlag_Spawned: the game's, never saved. Engine thread, with the mailbox (its
+ * components may tell the renderer). ACTOR_HANDLE_NONE (logged) if the asset cannot be read or there is no free actor. */
+global_f actor_handle_t
+ActorManagerSpawnActor(actor_manager_t *actors, string_table_t *strings, char *asset, transform_t *transform);
 
 /** Level data -> actors in the actor manager, and the level's camera and ambient light into camera and lighting. Returns false if the actor manager
  * runs out of actors (the actors created until then stay). */
