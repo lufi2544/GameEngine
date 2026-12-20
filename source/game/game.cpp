@@ -15,132 +15,47 @@ GAME_EXPORT GAME_API_INFO(GameApiInfo)
 }
 
 /////////////
-/// The player: what drives a Controllable actor
+/// What each action does: the callbacks only write what it said (context: the game's state); GameUpdate does it
 
 internal_f void
 PlayerOnMoveX(void *context, void *payload)
 {
-	((player_t*)context)->move_x = ((action_value_t*)payload)->value;
+	((game_state_t*)context)->player.move_x = ((action_value_t*)payload)->value;
 }
 
 internal_f void
 PlayerOnMoveY(void *context, void *payload)
 {
-	((player_t*)context)->move_y = ((action_value_t*)payload)->value;
+	((game_state_t*)context)->player.move_y = ((action_value_t*)payload)->value;
 }
 
 internal_f void
 PlayerOnJump(void *context, void *payload)
 {
-	player_t *player = (player_t*)context;
-	if(player->jump_time > 0.0f)
-	{
-		return; // already in the air
-	}
-	actor_t *actor = ActorManagerFindActor(SUBSYSTEM(player->game->shared_data, ActorManager), player->actor);
-	if(actor)
-	{
-		player->ground_y = actor->transform.position.y;
-		player->jump_time = 0.0001f;
-	}
+	((game_state_t*)context)->player.b_jump = true;
 }
 
 internal_f void
 PlayerOnShoot(void *context, void *payload)
 {
-	((player_t*)context)->b_shoot = true;
+	((game_state_t*)context)->player.b_shoot = true;
 }
 
-struct player_action_desc_t
+static const action_callback_desc_t k_player_actions[] =
 {
-	u32 action;               // enum_player_action
-	char *name;               // in k_character_set
-	event_callback_t *callback;
+	{ GameAction_MoveX, PlayerOnMoveX },
+	{ GameAction_MoveY, PlayerOnMoveY },
+	{ GameAction_Jump,  PlayerOnJump  },
+	{ GameAction_Shoot, PlayerOnShoot },
 };
 
-static const player_action_desc_t k_player_actions[] =
-{
-	{ PlayerAction_MoveX, "move_x", PlayerOnMoveX },
-	{ PlayerAction_MoveY, "move_y", PlayerOnMoveY },
-	{ PlayerAction_Jump,  "jump",   PlayerOnJump  },
-	{ PlayerAction_Shoot, "shoot",  PlayerOnShoot },
-};
-static_assert((ArrayCount(k_player_actions)) == PlayerAction_Num, "Every player action needs its row, in enum order");
+/////////////
+/// The player
 
-/** Its actor is possessed: it binds to the actions, the only one that does. */
+/** The possessed actor's frame: moves "as the screen" (W up the screen), jumps, shoots, and its animation says so. */
 internal_f void
-PlayerOnPossessed(void *context, void *payload)
+PlayerUpdate(engine_shared_data_t *shared_data, player_t *player, f32 dt)
 {
-	player_t *player = (player_t*)context;
-	event_manager_t *event_manager = SUBSYSTEM(player->game->shared_data, EventManager);
-	player->b_possessed = true;
-	for(u32 idx = 0;
-		idx < ArrayCount(k_player_actions);
-		++idx)
-	{
-		player_action_desc_t *desc = (player_action_desc_t*)&k_player_actions[idx]; // k_ tables are the only const
-		action_t *action = ActionSetFindAction(player->game->character, desc->name);
-		if(action)
-		{
-			player->action_binds[desc->action] = EventManagerBind(event_manager, action->on_action, desc->callback, player,
-			                                                      EventOwner_Game);
-		}
-	}
-	LOG(LogGame, Log, "Player %08x possessed", player->actor.value);
-}
-
-/** Not possessed any more: it lets go of the actions and stops. */
-internal_f void
-PlayerOnUnpossessed(void *context, void *payload)
-{
-	player_t *player = (player_t*)context;
-	event_manager_t *event_manager = SUBSYSTEM(player->game->shared_data, EventManager);
-	for(u32 idx = 0;
-		idx < PlayerAction_Num;
-		++idx)
-	{
-		EventManagerUnbind(event_manager, player->action_binds[idx]);
-		player->action_binds[idx] = EVENT_HANDLE_NONE;
-	}
-	player->b_possessed = false;
-	player->move_x = 0.0f;
-	player->move_y = 0.0f;
-	player->b_shoot = false;
-}
-
-/** A player for each Controllable actor, listening to its actor's possession. */
-internal_f void
-GameMakePlayers(game_state_t *state)
-{
-	actor_manager_t *actors = SUBSYSTEM(state->shared_data, ActorManager);
-	event_manager_t *event_manager = SUBSYSTEM(state->shared_data, EventManager);
-	state->player_count = 0;
-	u32 count = ActorManagerLiveCount(actors);
-	for(u32 idx = 0;
-		(idx < count) && (state->player_count < GAME_MAX_PLAYERS);
-		++idx)
-	{
-		actor_handle_t actor = ActorHandleOf(ActorManagerLiveActor(actors, idx));
-		u32 on_possessed = 0;
-		u32 on_unpossessed = 0;
-		if(!ActorManagerActorPossessionEvents(actors, actor, &on_possessed, &on_unpossessed))
-		{
-			continue;
-		}
-		player_t *player = &state->players[state->player_count++];
-		*player = {};
-		player->game = state;
-		player->actor = actor;
-		EventManagerBind(event_manager, on_possessed, PlayerOnPossessed, player, EventOwner_Game);
-		EventManagerBind(event_manager, on_unpossessed, PlayerOnUnpossessed, player, EventOwner_Game);
-	}
-}
-
-/** The possessed player's frame: moves "as the screen" (W up the screen), jumps, shoots, and its animation says so. */
-internal_f void
-PlayerUpdate(game_state_t *state, player_t *player, f32 dt)
-{
-	engine_shared_data_t *shared_data = state->shared_data;
 	actor_manager_t *actors = SUBSYSTEM(shared_data, ActorManager);
 	animations_manager_t *animations = SUBSYSTEM(shared_data, AnimationsManager);
 	actor_t *actor = ActorManagerFindActor(actors, player->actor);
@@ -164,6 +79,12 @@ PlayerUpdate(game_state_t *state, player_t *player, f32 dt)
 	transform.position.x += direction.x * PLAYER_SPEED * dt;
 	transform.position.z += direction.z * PLAYER_SPEED * dt;
 
+	if(player->b_jump && (player->jump_time == 0.0f))
+	{
+		player->ground_y = transform.position.y;
+		player->jump_time = 0.0001f;
+	}
+	player->b_jump = false;
 	if(player->jump_time > 0.0f)
 	{
 		player->jump_time += dt;
@@ -175,7 +96,7 @@ PlayerUpdate(game_state_t *state, player_t *player, f32 dt)
 			player->jump_time = 0.0f;
 		}
 	}
-	if(b_moving || (player->jump_time > 0.0f) || (transform.position.y != actor->transform.position.y))
+	if(b_moving || (transform.position.y != actor->transform.position.y))
 	{
 		ActorManagerActorSetTransform(actors, player->actor, &transform);
 	}
@@ -202,13 +123,13 @@ GAME_EXPORT GAME_INIT(GameInit)
 {
 	GAME_ENTRY(api);
 	game_state_t *state = push_struct(&memory->permanent, game_state_t); // already zero
-	state->shared_data = shared_data;
 	event_manager_t *event_manager = SUBSYSTEM(shared_data, EventManager);
 	action_manager_t *action_manager = SUBSYSTEM(shared_data, ActionManager);
-	state->character = ActionManagerRegisterSet(action_manager, event_manager, (action_set_desc_t*)&k_character_set);
+	action_set_t *character = ActionManagerRegisterSet(action_manager, event_manager, (action_set_desc_t*)&k_character_set);
 	PlayerControllerSetActionSet(SUBSYSTEM(shared_data, PlayerController), action_manager, event_manager,
-	                             SUBSYSTEM(shared_data, InputManager), state->character);
-	GameMakePlayers(state); // the engine spawned the player at the player start; it possesses it right after this
+	                             SUBSYSTEM(shared_data, InputManager), character);
+	ActionSetBindActions(character, event_manager, (action_callback_desc_t*)k_player_actions, ArrayCount(k_player_actions), state,
+	                     EventOwner_Game);
 	LOG(LogGame, Log, "Game started");
 }
 
@@ -217,26 +138,33 @@ GAME_EXPORT GAME_UPDATE(GameUpdate)
 	GAME_ENTRY(api);
 	TRACE(UpdateGameState);
 	game_state_t *state = GameState(memory);
-	state->shared_data = shared_data;
 	state->seconds_played += dt;
-	for(u32 idx = 0;
-		idx < state->player_count;
-		++idx)
+
+	// Who to move is the engine's: the one the player controller possesses.
+	actor_handle_t possessed = PlayerControllerPossessed(SUBSYSTEM(shared_data, PlayerController));
+	if(ActorHandleIsNone(possessed))
 	{
-		if(state->players[idx].b_possessed)
-		{
-			PlayerUpdate(state, &state->players[idx], dt);
-		}
+		return;
 	}
+	player_t *player = &state->player;
+	if(player->actor.value != possessed.value)
+	{
+		// Another one (or the first): what the last one was doing (a jump) is not this one's. What the axes say still holds.
+		f32 move_x = player->move_x;
+		f32 move_y = player->move_y;
+		*player = {};
+		player->actor = possessed;
+		player->move_x = move_x;
+		player->move_y = move_y;
+		LOG(LogGame, Log, "Moving the possessed actor %08x", possessed.value);
+	}
+	PlayerUpdate(shared_data, player, dt);
 }
 
 GAME_EXPORT GAME_LEVEL_LOADED(GameLevelLoaded)
 {
 	GAME_ENTRY(api);
-	game_state_t *state = GameState(memory);
-	state->shared_data = shared_data;
-	// The actors of before are gone, and their listeners with their events: new players for the new level.
-	GameMakePlayers(state);
+	// The actors of before are gone: the engine possesses the new player right after this, GameUpdate sees it.
 }
 
 GAME_EXPORT GAME_SHUTDOWN(GameShutdown)

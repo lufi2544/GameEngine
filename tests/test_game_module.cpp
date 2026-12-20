@@ -247,8 +247,14 @@ TEST_CASE_FIXTURE(tests_game_module_fixture_t, "actors: the game moves them whil
 	actor_manager_t *game_actors = SUBSYSTEM(game_module.shared_data, ActorManager);
 	CHECK_EQ(game_actors, &actors);
 	CHECK_EQ(api->ActorManagerLiveCount(game_actors), 1u);
-	CHECK_EQ(api->ActorManagerLiveActor(game_actors, 0), actor);
-	CHECK_EQ(api->ActorManagerLiveActor(game_actors, 1), nullptr);
+	static u8 handles_memory[sizeof(actor_handle_t) * 4];
+	arena_t handles_arena = {};
+	handles_arena.data = handles_memory;
+	handles_arena.size = sizeof(handles_memory);
+	u32 alive_count = 0;
+	actor_handle_t *alive = api->ActorManagerAliveActors(&handles_arena, game_actors, &alive_count);
+	REQUIRE_EQ(alive_count, 1u);
+	CHECK_EQ(alive[0].value, ActorHandleOf(actor).value);
 	CHECK_EQ(api->ActorManagerFindActor(game_actors, ActorHandleOf(actor)), actor);
 	CHECK_EQ(api->ActorManagerFindActor(game_actors, ACTOR_HANDLE_NONE), nullptr);
 

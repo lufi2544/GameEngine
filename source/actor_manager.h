@@ -106,10 +106,12 @@ ActorManagerMoveLive(actor_manager_t *manager, actor_t *actor, u32 index);
 global_f u32
 ActorManagerLiveIndex(actor_manager_t *manager, actor_t *actor);
 
-/** The idx-th alive actor in creation order (0 = the oldest); 0 if idx is not < ActorManagerLiveCount. A manager of 0 (the
- * game while it stops) has no actors: every function here says 0, false or nothing. */
-global_f actor_t*
-ActorManagerLiveActor(actor_manager_t *manager, u32 idx);
+/** The live actors, in creation order (the oldest first), as handles: an array of exactly count in the arena (the scratch one,
+ * usually). Destroying some while going through it is safe (a handle of one destroyed names nobody). 0 (count 0) if there are
+ * none, or no room in the arena (logged). A manager of 0 (the game while it stops) has no actors: every function here says 0,
+ * false or nothing. */
+global_f actor_handle_t*
+ActorManagerAliveActors(arena_t *arena, actor_manager_t *manager, u32 *out_count);
 
 /** Moves the actor and everything drawn for it: each component reacts through its on_transform (k_component_types), e.g.
  * the mesh and sprite proxies of the render thread follow. Engine thread, while it owns the mailbox. False (logged) if the

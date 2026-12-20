@@ -13,7 +13,7 @@
  * broadcast. Engine thread only. Without a manager (0: a tool does not start one) every function does nothing. Types the game
  * sees: event_types.h. */
 
-#define EVENT_MANAGER_MAX_EVENTS 512 // the devices, the actions, and 2 for each Controllable actor
+#define EVENT_MANAGER_MAX_EVENTS 512 // one per device, one per registered action...
 #define EVENT_MAX_LISTENERS      16
 #define EVENT_NAME_MAX           32
 

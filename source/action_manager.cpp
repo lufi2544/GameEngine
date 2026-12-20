@@ -36,18 +36,56 @@ ActionManagerFindSet(action_manager_t *action_manager, char *name)
 }
 
 global_f action_t*
-ActionSetFindAction(action_set_t *set, char *name)
+ActionSetFindAction(action_set_t *set, u32 action)
 {
 	for(u32 idx = 0;
 		set && (idx < set->count);
 		++idx)
 	{
-		if(ActionManagerNameIs(set->actions[idx].name, name))
+		if(set->actions[idx].action == action)
 		{
 			return &set->actions[idx];
 		}
 	}
 	return 0;
+}
+
+global_f u32
+ActionSetBindActions(action_set_t *set, event_manager_t *event_manager, action_callback_desc_t *callbacks, u32 count, void *context,
+                     u32 owner)
+{
+	u32 bound = 0;
+	for(u32 idx = 0;
+		idx < count;
+		++idx)
+	{
+		action_t *action = ActionSetFindAction(set, callbacks[idx].action);
+		if(!action)
+		{
+			LOG(LogInput, Warning, "ActionSetBindActions: the set %s has no action %u", (set && set->name) ? set->name->to_cstr() : "(none)",
+			    callbacks[idx].action);
+			continue;
+		}
+		bound += EventManagerBind(event_manager, action->on_action, callbacks[idx].callback, context, owner).value ? 1 : 0;
+	}
+	return bound;
+}
+
+/** The name the set's table gives this action; "action <n>" if it has none. */
+internal_f char*
+ActionManagerActionName(action_set_desc_t *desc, u32 action, char *buffer, u32 capacity)
+{
+	for(u32 idx = 0;
+		desc->action_names && (idx < desc->action_name_count);
+		++idx)
+	{
+		if((desc->action_names[idx].action == action) && desc->action_names[idx].name)
+		{
+			return desc->action_names[idx].name;
+		}
+	}
+	text_format(buffer, capacity, "action %u", action);
+	return buffer;
 }
 
 /** Its events gone, and the set empty. */
@@ -85,13 +123,16 @@ ActionManagerRegisterSet(action_manager_t *action_manager, event_manager_t *even
 	*set = {};
 	set->name = StringTableRequestString(action_manager->strings, desc->name);
 	for(u32 idx = 0;
-		(idx < ACTION_SET_MAX_ACTIONS) && desc->actions[idx].name;
+		(idx < ACTION_SET_MAX_ACTIONS) && desc->actions[idx].action;
 		++idx)
 	{
 		action_desc_t *action_desc = &desc->actions[idx];
 		action_t *action = &set->actions[set->count];
 		*action = {};
-		action->name = StringTableRequestString(action_manager->strings, action_desc->name);
+		char unnamed[24];
+		char *action_name = ActionManagerActionName(desc, action_desc->action, unnamed, sizeof(unnamed));
+		action->action = action_desc->action;
+		action->name = StringTableRequestString(action_manager->strings, action_name);
 		action->type = action_desc->type;
 		action->trigger = action_desc->trigger;
 		for(u32 binding = 0;
@@ -103,7 +144,7 @@ ActionManagerRegisterSet(action_manager_t *action_manager, event_manager_t *even
 			copy->scale = (copy->scale != 0.0f) ? copy->scale : 1.0f;
 		}
 		char event_name[EVENT_NAME_MAX];
-		text_format(event_name, sizeof(event_name), "%s.%s", desc->name, action_desc->name);
+		text_format(event_name, sizeof(event_name), "%s.%s", desc->name, action_name);
 		action->on_action = EventManagerCreateEvent(event_manager, event_name);
 		++set->count; // counted before the check: freeing it destroys the events made so far
 		if(!action->on_action || !set->name || !action->name)

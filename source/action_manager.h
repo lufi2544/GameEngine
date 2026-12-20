@@ -4,8 +4,7 @@
  * its own event, on_action, when its bindings say so:
  *
  *     action_set_t *set = ActionManagerRegisterSet(action_manager, event_manager, &k_character_set);
- *     action_t *jump = ActionSetFindAction(set, (char*)"jump");
- *     EventManagerBind(event_manager, jump->on_action, GameOnJump, player, EventOwner_Game);
+ *     ActionSetBindActions(set, event_manager, k_player_actions, ArrayCount(k_player_actions), state, EventOwner_Game);
  *     ActionManagerActivateSet(action_manager, event_manager, input_manager, set);   // the player controller does it (its set)
  *
  * Only the active set listens to the input manager, and only to the devices its bindings use. A device's event comes
@@ -35,9 +34,15 @@ ActionManagerRegisterSet(action_manager_t *action_manager, event_manager_t *even
 global_f action_set_t*
 ActionManagerFindSet(action_manager_t *action_manager, char *name);
 
-/** The action of the set with that name, 0 if none. */
+/** The action of the set with that number (the game's enum), 0 if none. */
 global_f action_t*
-ActionSetFindAction(action_set_t *set, char *name);
+ActionSetFindAction(action_set_t *set, u32 action);
+
+/** Each row's callback bound to its action's on_action, with this context: what the game does with each. How many were bound;
+ * an action the set does not have, logged (the others go on). */
+global_f u32
+ActionSetBindActions(action_set_t *set, event_manager_t *event_manager, action_callback_desc_t *callbacks, u32 count, void *context,
+                     u32 owner);
 
 /** Only this set's actions happen from now on (0 = none): it listens to the devices its bindings use, and lets go of the
  * last set's. Whoever is bound to any set's actions stays bound. */

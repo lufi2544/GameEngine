@@ -50,11 +50,17 @@ GAME_EXPORT GAME_API_INFO(GameApiInfo)
 #endif
 }
 
-/** The level's first actor, ACTOR_HANDLE_NONE if there is none (or no actors: while stopping). */
+/** The level's first actor, ACTOR_HANDLE_NONE if there is none (or no actors: while stopping). The handles go in the transient
+ * memory, given back at once. */
 internal_f actor_handle_t
-TestGameFirstActor(engine_shared_data_t *shared_data)
+TestGameFirstActor(game_memory_t *memory, engine_shared_data_t *shared_data)
 {
-	return ActorHandleOf(ActorManagerLiveActor(SUBSYSTEM(shared_data, ActorManager), 0));
+	u64 used_before = memory->transient.used;
+	u32 count = 0;
+	actor_handle_t *alive = ActorManagerAliveActors(&memory->transient, SUBSYSTEM(shared_data, ActorManager), &count);
+	actor_handle_t first = (count > 0) ? alive[0] : ACTOR_HANDLE_NONE;
+	memory->transient.used = used_before;
+	return first;
 }
 
 GAME_EXPORT GAME_INIT(GameInit)
@@ -67,7 +73,7 @@ GAME_EXPORT GAME_INIT(GameInit)
 
 #ifdef TEST_GAME_MOVE
 	actor_manager_t *actors = SUBSYSTEM(shared_data, ActorManager);
-	actor_t *first = ActorManagerFindActor(actors, TestGameFirstActor(shared_data)); // good during this call only
+	actor_t *first = ActorManagerFindActor(actors, TestGameFirstActor(memory, shared_data)); // good during this call only
 	if(first)
 	{
 		transform_t transform = first->transform;
@@ -78,7 +84,7 @@ GAME_EXPORT GAME_INIT(GameInit)
 #ifdef TEST_GAME_ANIMATE
 	actor_manager_t *actors = SUBSYSTEM(shared_data, ActorManager);
 	animations_manager_t *animations = SUBSYSTEM(shared_data, AnimationsManager);
-	actor_handle_t first = TestGameFirstActor(shared_data);
+	actor_handle_t first = TestGameFirstActor(memory, shared_data);
 	state->b_animation_set = AnimationsManagerActorSetState(animations, actors, first, TEST_GAME_ANIMATION_STATE);
 	state->b_animation_missing = !AnimationsManagerActorSetState(animations, actors, first, 99);
 #endif
@@ -92,7 +98,7 @@ GAME_EXPORT GAME_UPDATE(GameUpdate)
 	++TestGameState(memory)->updates;
 #ifdef TEST_GAME_ANIMATE
 	AnimationsManagerActorState(SUBSYSTEM(shared_data, AnimationsManager), SUBSYSTEM(shared_data, ActorManager),
-	                            TestGameFirstActor(shared_data), &TestGameState(memory)->animation_state,
+	                            TestGameFirstActor(memory, shared_data), &TestGameState(memory)->animation_state,
 	                            &TestGameState(memory)->b_animation_finished);
 #endif
 }
@@ -113,11 +119,11 @@ GAME_EXPORT GAME_SHUTDOWN(GameShutdown)
 	// shared_data is 0: the actors are not the game's any more, it reaches none.
 	actor_manager_t *actors = SUBSYSTEM(shared_data, ActorManager);
 	transform_t transform = {};
-	state->b_moved_while_stopping = ActorManagerActorSetTransform(actors, TestGameFirstActor(shared_data), &transform);
+	state->b_moved_while_stopping = ActorManagerActorSetTransform(actors, TestGameFirstActor(memory, shared_data), &transform);
 	state->actors_while_stopping = ActorManagerLiveCount(actors);
 #ifdef TEST_GAME_ANIMATE
 	state->b_animated_while_stopping = AnimationsManagerActorSetState(SUBSYSTEM(shared_data, AnimationsManager), actors,
-	                                                                  TestGameFirstActor(shared_data), TEST_GAME_ANIMATION_STATE);
+	                                                                  TestGameFirstActor(memory, shared_data), TEST_GAME_ANIMATION_STATE);
 #endif
 }
 

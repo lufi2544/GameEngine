@@ -62,6 +62,20 @@ TestsInitEngineMemory()
 }
 
 /** While it lives, the subsystem `type` of g_engine is this one; the one before comes back at the end. */
+/** The idx-th live actor in creation order: the tests name "the fourth one made". Through ActorManagerAliveActors, like the
+ * engine; 0 if there are not that many. */
+static actor_t*
+TestsAliveActor(actor_manager_t *actors, u32 idx)
+{
+	static u8 memory[sizeof(actor_handle_t) * MAX_ACTORS];
+	arena_t arena = {};
+	arena.data = memory;
+	arena.size = sizeof(memory);
+	u32 count = 0;
+	actor_handle_t *alive = ActorManagerAliveActors(&arena, actors, &count);
+	return (idx < count) ? ActorManagerFindActor(actors, alive[idx]) : 0;
+}
+
 struct tests_subsystem_scope_t
 {
 	u32 type;

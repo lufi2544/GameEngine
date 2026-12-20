@@ -124,15 +124,16 @@ global_f u32
 ActorManagerDestroySpawned(actor_manager_t *manager)
 {
 	u32 count = 0;
-	// From the end: destroying takes the actor out of the live list, the ones before stay where they are.
-	for(u32 idx = ActorManagerLiveCount(manager);
-		idx > 0;
-		--idx)
+	SCRATCH_ARENA(&g_memory.transient);
+	u32 alive_count = 0;
+	actor_handle_t *alive = ActorManagerAliveActors(temp_arena, manager, &alive_count);
+	for(u32 idx = 0;
+		idx < alive_count;
+		++idx)
 	{
-		actor_handle_t handle = ActorHandleOf(ActorManagerLiveActor(manager, idx - 1));
-		if(ActorManagerActorFlags(manager, handle) & ActorFlag_Spawned)
+		if(ActorManagerActorFlags(manager, alive[idx]) & ActorFlag_Spawned)
 		{
-			ActorManagerDestroyActor(manager, handle);
+			ActorManagerDestroyActor(manager, alive[idx]);
 			++count;
 		}
 	}
@@ -314,14 +315,31 @@ ActorManagerMoveLive(actor_manager_t *manager, actor_t *actor, u32 index)
 	manager->live_ids[index] = actor->id;
 }
 
-global_f actor_t*
-ActorManagerLiveActor(actor_manager_t *manager, u32 idx)
+global_f actor_handle_t*
+ActorManagerAliveActors(arena_t *arena, actor_manager_t *manager, u32 *out_count)
 {
-	if(!manager || (idx >= manager->live_count))
+	*out_count = 0;
+	u32 count = ActorManagerLiveCount(manager);
+	if(count == 0)
 	{
 		return 0;
 	}
-	return &manager->actors[manager->live_ids[idx]];
+	// push_size asserts when the arena is full: checked first, it fails softly.
+	u64 size = (u64)count * sizeof(actor_handle_t);
+	if(arena->used + size > arena->size)
+	{
+		LOG(LogActor, Error, "ActorManagerAliveActors: no room in the arena for the %u live actors", count);
+		return 0;
+	}
+	actor_handle_t *alive = (actor_handle_t*)push_size(arena, size);
+	for(u32 idx = 0;
+		idx < count;
+		++idx)
+	{
+		alive[idx] = manager->actors[manager->live_ids[idx]].handle;
+	}
+	*out_count = count;
+	return alive;
 }
 
 global_f b32

@@ -174,8 +174,8 @@ TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "destroying an actor keeps the 
 	ActorManagerDestroyActor(&manager, ActorHandleOf(b));
 	CHECK_FALSE(ActorManagerActorIsAlive(&manager, ActorHandleOf(b)));
 	REQUIRE_EQ(ActorManagerLiveCount(&manager), 2u);
-	CHECK(ActorManagerLiveActor(&manager, 0) == a);
-	CHECK(ActorManagerLiveActor(&manager, 1) == c);
+	CHECK(TestsAliveActor(&manager, 0) == a);
+	CHECK(TestsAliveActor(&manager, 1) == c);
 
 	// What is saved: the two that are alive, in order.
 	camera_t camera = {};
@@ -190,7 +190,7 @@ TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "destroying an actor keeps the 
 	// A new one goes at the end.
 	actor_t *d = Create(4.0f);
 	REQUIRE(d != nullptr);
-	CHECK(ActorManagerLiveActor(&manager, 2) == d);
+	CHECK(TestsAliveActor(&manager, 2) == d);
 
 	// Destroying what is not alive does nothing.
 	ActorManagerDestroyActor(&manager, ActorHandleOf(b));
@@ -611,6 +611,40 @@ TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "adding and removing components
 	CHECK_FALSE(ActorManagerActorAttachComponent(&manager, ActorHandleOf(actor), big, sizeof(big), ComponentType_None, 0)); // too big
 }
 
+TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "the live actors as handles: in creation order, the destroyed ones out, in the arena given")
+{
+	actor_t *a = Create(0.0f);
+	actor_t *b = Create(1.0f);
+	actor_t *c = Create(2.0f);
+	REQUIRE(a);
+	REQUIRE(b);
+	REQUIRE(c);
+	actor_handle_t b_handle = ActorHandleOf(b);
+	ActorManagerDestroyActor(&manager, b_handle);
+
+	static u8 memory[sizeof(actor_handle_t) * 4];
+	arena_t arena = {};
+	arena.data = memory;
+	arena.size = sizeof(memory);
+	u32 count = 99;
+	actor_handle_t *alive = ActorManagerAliveActors(&arena, &manager, &count);
+	REQUIRE_EQ(count, 2u);
+	CHECK_EQ(alive[0].value, ActorHandleOf(a).value);
+	CHECK_EQ(alive[1].value, ActorHandleOf(c).value);
+	CHECK_EQ(arena.used, 2u * sizeof(actor_handle_t)); // exactly what it needs
+
+	// No room: nothing, and nothing taken.
+	arena.used = arena.size - sizeof(actor_handle_t);
+	CHECK(ActorManagerAliveActors(&arena, &manager, &count) == nullptr);
+	CHECK_EQ(count, 0u);
+	CHECK_EQ(arena.used, arena.size - sizeof(actor_handle_t));
+
+	// None alive, or no manager: nothing.
+	arena.used = 0;
+	CHECK(ActorManagerAliveActors(&arena, 0, &count) == nullptr);
+	CHECK_EQ(count, 0u);
+}
+
 TEST_CASE("each component_<Type>_t is the struct of its enum: the size k_component_types has for that type")
 {
 	// What ACTOR_FIND_COMPONENT casts to has to be what is really in the slot.
@@ -945,7 +979,7 @@ TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "duplicating copies what is sav
 
 	REQUIRE(copy != nullptr);
 	CHECK(copy != source);
-	CHECK(ActorManagerLiveActor(&manager, 1) == copy);
+	CHECK(TestsAliveActor(&manager, 1) == copy);
 	CHECK_VEC3(copy->transform.position, 2.0f, 0.0f, 0.0f);
 	REQUIRE_EQ(copy->components_num, 1u);
 	sprite_component_t *copied = (sprite_component_t*)copy->components[0].component;

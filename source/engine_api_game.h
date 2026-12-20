@@ -18,7 +18,7 @@ global engine_api_t *g_engine_api;
 // A macro cannot write #defines: each name is here by hand. The check below goes through the list, so one missing does not
 // compile (the name would not exist).
 #define ActorManagerLiveCount          g_engine_api->ActorManagerLiveCount
-#define ActorManagerLiveActor          g_engine_api->ActorManagerLiveActor
+#define ActorManagerAliveActors        g_engine_api->ActorManagerAliveActors
 #define ActorManagerFindActor          g_engine_api->ActorManagerFindActor
 #define ActorManagerCreateActor        g_engine_api->ActorManagerCreateActor
 #define ActorManagerDestroyActor       g_engine_api->ActorManagerDestroyActor
@@ -30,12 +30,13 @@ global engine_api_t *g_engine_api;
 #define ActionManagerRegisterSet       g_engine_api->ActionManagerRegisterSet
 #define ActionManagerFindSet           g_engine_api->ActionManagerFindSet
 #define ActionSetFindAction            g_engine_api->ActionSetFindAction
+#define ActionSetBindActions           g_engine_api->ActionSetBindActions
 #define PlayerControllerPossess        g_engine_api->PlayerControllerPossess
 #define PlayerControllerUnpossess      g_engine_api->PlayerControllerUnpossess
 #define PlayerControllerPossessed      g_engine_api->PlayerControllerPossessed
 #define PlayerControllerSetActionSet   g_engine_api->PlayerControllerSetActionSet
 #define PlayerControllerScreenAxes     g_engine_api->PlayerControllerScreenAxes
-#define ActorManagerActorPossessionEvents g_engine_api->ActorManagerActorPossessionEvents
+
 #define AnimationsManagerActorSetState g_engine_api->AnimationsManagerActorSetState
 #define AnimationsManagerActorState    g_engine_api->AnimationsManagerActorState
 #define AddonAt                        g_engine_api->AddonAt

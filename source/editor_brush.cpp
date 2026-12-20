@@ -333,11 +333,14 @@ internal_f u32
 EditorCountShapeUsers(editor_frame_t *frame, string_t *shape)
 {
 	u32 users = 0;
+	SCRATCH_ARENA(&g_memory.transient);
+	u32 alive_count = 0;
+	actor_handle_t *alive = ActorManagerAliveActors(temp_arena, frame->actors, &alive_count);
 	for(u32 actor_idx = 0;
-		actor_idx < ActorManagerLiveCount(frame->actors);
+		actor_idx < alive_count;
 		++actor_idx)
 	{
-		actor_t *actor = ActorManagerLiveActor(frame->actors, actor_idx);
+		actor_t *actor = ActorManagerFindActor(frame->actors, alive[actor_idx]);
 		SCRATCH_ARENA(&g_memory.transient);
 		u32 addon_count = 0;
 		addon_component_t **addons = ACTOR_FIND_COMPONENTS(temp_arena, actor, Addon, &addon_count);

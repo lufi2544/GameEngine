@@ -304,9 +304,14 @@ EngineUpdateLevelChange(engine_t *engine)
 	if(!change->b_emptied)
 	{
 		EditorLevelChanging(engine); // it lets go of the actors it points to
-		while(ActorManagerLiveCount(actors) > 0)
+		SCRATCH_ARENA(&g_memory.transient);
+		u32 alive_count = 0;
+		actor_handle_t *alive = ActorManagerAliveActors(temp_arena, actors, &alive_count);
+		for(u32 idx = alive_count; // the newest first, as it was
+			idx > 0;
+			--idx)
 		{
-			ActorManagerDestroyActor(actors, ActorHandleOf(ActorManagerLiveActor(actors, ActorManagerLiveCount(actors) - 1)));
+			ActorManagerDestroyActor(actors, alive[idx - 1]);
 		}
 		screen_level->live = {};
 		engine->view.selected_entity_id = ENTITY_ID_NONE;

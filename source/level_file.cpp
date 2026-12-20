@@ -332,13 +332,15 @@ LevelCapture(actor_manager_t *manager, camera_t *camera, lighting_t *lighting, l
 	level->lighting = *lighting;
 	level->actor_count = 0;
 
-	u32 live_count = ActorManagerLiveCount(manager);
+	SCRATCH_ARENA(&g_memory.transient);
+	u32 live_count = 0;
+	actor_handle_t *alive = ActorManagerAliveActors(temp_arena, manager, &live_count);
 	for(u32 actor_idx = 0;
 		actor_idx < live_count;
 		++actor_idx)
 	{
-		actor_t *actor = ActorManagerLiveActor(manager, actor_idx);
-		if(ActorManagerActorFlags(manager, ActorHandleOf(actor)) & ActorFlag_Spawned)
+		actor_t *actor = ActorManagerFindActor(manager, alive[actor_idx]);
+		if(ActorManagerActorFlags(manager, alive[actor_idx]) & ActorFlag_Spawned)
 		{
 			continue; // the game's: made again each time
 		}

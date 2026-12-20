@@ -609,12 +609,14 @@ global_f void
 AnimationsManagerUpdate(animations_manager_t *animations, actor_manager_t *actors, f32 dt)
 {
 	TRACE(AnimationsManagerUpdate);
-	u32 actor_count = ActorManagerLiveCount(actors);
+	SCRATCH_ARENA(&g_memory.transient);
+	u32 actor_count = 0;
+	actor_handle_t *alive = ActorManagerAliveActors(temp_arena, actors, &actor_count);
 	for(u32 idx = 0;
 		idx < actor_count;
 		++idx)
 	{
-		actor_t *actor = ActorManagerLiveActor(actors, idx);
+		actor_t *actor = ActorManagerFindActor(actors, alive[idx]);
 		animation_component_t *component = ACTOR_FIND_COMPONENT(actor, Animation);
 		animation_t *animation = component ? AnimationsManagerAnimationOf(animations, component->handle) : 0;
 		// Most frames nothing changes: the renderer is only told when there is another drawing to show.
@@ -628,12 +630,14 @@ AnimationsManagerUpdate(animations_manager_t *animations, actor_manager_t *actor
 global_f void
 AnimationsManagerRestart(animations_manager_t *animations, actor_manager_t *actors)
 {
-	u32 actor_count = ActorManagerLiveCount(actors);
+	SCRATCH_ARENA(&g_memory.transient);
+	u32 actor_count = 0;
+	actor_handle_t *alive = ActorManagerAliveActors(temp_arena, actors, &actor_count);
 	for(u32 idx = 0;
 		idx < actor_count;
 		++idx)
 	{
-		actor_t *actor = ActorManagerLiveActor(actors, idx);
+		actor_t *actor = ActorManagerFindActor(actors, alive[idx]);
 		animation_component_t *component = ACTOR_FIND_COMPONENT(actor, Animation);
 		animation_t *animation = component ? AnimationsManagerAnimationOf(animations, component->handle) : 0;
 		if(animation)
@@ -672,12 +676,14 @@ AnimationsManagerChanged(animations_manager_t *animations)
 internal_f void
 AnimationRefreshActors(animation_t *animation, u32 handle, actor_manager_t *actors)
 {
-	u32 actor_count = ActorManagerLiveCount(actors);
+	SCRATCH_ARENA(&g_memory.transient);
+	u32 actor_count = 0;
+	actor_handle_t *alive = ActorManagerAliveActors(temp_arena, actors, &actor_count);
 	for(u32 idx = 0;
 		idx < actor_count;
 		++idx)
 	{
-		actor_t *actor = ActorManagerLiveActor(actors, idx);
+		actor_t *actor = ActorManagerFindActor(actors, alive[idx]);
 		animation_component_t *component = ACTOR_FIND_COMPONENT(actor, Animation);
 		if(!component || (component->handle != handle))
 		{
