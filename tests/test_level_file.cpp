@@ -540,7 +540,7 @@ TEST_CASE_FIXTURE(tests_live_level_fixture_t, "live level: load, move, save, loa
 	REQUIRE_EQ(ActorManagerLiveCount(&actors), 2);
 	CHECK_VEC3(camera.target, 1.0f, 0.0f, 2.0f);
 
-	actor_t *second = ActorManagerLiveActor(&actors, 1);
+	actor_t *second = TestsAliveActor(&actors, 1);
 	transform_t moved = second->transform;
 	moved.position = { -3.5f, 0.25f, 5.0f };
 	ActorManagerActorSetTransform(&actors, second->handle, &moved);
@@ -553,8 +553,8 @@ TEST_CASE_FIXTURE(tests_live_level_fixture_t, "live level: load, move, save, loa
 	ActorManagerInit(&actors, EngineRequestMemory(enum_memory_sandbox_actor_manager), &g_engine->shared_data);
 	REQUIRE(Load());
 	REQUIRE_EQ(ActorManagerLiveCount(&actors), 2);
-	CHECK_VEC3(ActorManagerLiveActor(&actors, 0)->transform.position, 1.0f, 0.0f, 0.0f);
-	CHECK_VEC3(ActorManagerLiveActor(&actors, 1)->transform.position, -3.5f, 0.25f, 5.0f);
+	CHECK_VEC3(TestsAliveActor(&actors, 0)->transform.position, 1.0f, 0.0f, 0.0f);
+	CHECK_VEC3(TestsAliveActor(&actors, 1)->transform.position, -3.5f, 0.25f, 5.0f);
 	CHECK_VEC3(camera.target, 1.0f, 0.0f, 2.0f);
 	CHECK_EQ(camera.view_height, 20.0f);
 }
@@ -615,10 +615,10 @@ TEST_CASE("an actor's type goes through the file, the live actor and back; witho
 	camera_t camera = {};
 	lighting_t lighting = {};
 	REQUIRE(LevelInstantiate(level, &manager, &camera, &lighting));
-	actor_t *first = ActorManagerLiveActor(&manager, 0);
+	actor_t *first = TestsAliveActor(&manager, 0);
 	CHECK(first->type == type);
 	CHECK_EQ(first->id, 0u); // ids go from 0 up, whatever MAX_ACTORS is
-	CHECK_EQ(ActorManagerLiveActor(&manager, 1)->id, 1u);
+	CHECK_EQ(TestsAliveActor(&manager, 1)->id, 1u);
 	CHECK(ActorManagerFindActor(&manager, ActorManagerDuplicateActor(&manager, ActorHandleOf(first)))->type == type);
 
 	level_actor_desc_t desc;

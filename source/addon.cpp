@@ -107,11 +107,14 @@ AddonAt(addon_shapes_t *shapes, actor_manager_t *actors, vec3_t position, u32 ef
 	{
 		return most; // nothing to ask (the game while it stops)
 	}
+	SCRATCH_ARENA(&g_memory.transient);
+	u32 alive_count = 0;
+	actor_handle_t *alive = ActorManagerAliveActors(temp_arena, actors, &alive_count);
 	for(u32 actor_idx = 0;
-		actor_idx < ActorManagerLiveCount(actors);
+		actor_idx < alive_count;
 		++actor_idx)
 	{
-		actor_t *actor = ActorManagerLiveActor(actors, actor_idx);
+		actor_t *actor = ActorManagerFindActor(actors, alive[actor_idx]);
 		SCRATCH_ARENA(&g_memory.transient);
 		u32 addon_count = 0;
 		addon_component_t **addons = ACTOR_FIND_COMPONENTS(temp_arena, actor, Addon, &addon_count);

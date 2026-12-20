@@ -553,8 +553,8 @@ struct tests_save_cycle_fixture_t : tests_editor_fixture_t
 		REQUIRE(LiveLevelLoad(&live, (char*)TESTS_SAVE_CYCLE_LEVEL, TestsLevelArena(), TestsLevelStrings(), &actors,
 							  &camera, &lighting));
 		REQUIRE_EQ(ActorManagerLiveCount(&actors), 2);
-		first = ActorManagerLiveActor(&actors, 0);
-		second = ActorManagerLiveActor(&actors, 1);
+		first = TestsAliveActor(&actors, 0);
+		second = TestsAliveActor(&actors, 1);
 		third = 0;
 	}
 

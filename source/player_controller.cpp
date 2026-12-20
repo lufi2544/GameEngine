@@ -11,51 +11,29 @@ PlayerControllerInit(player_controller_t *player_controller, arena_t *memory, en
 	return true;
 }
 
-/** The possessed actor's Controllable, 0 if nobody or it is gone. */
-internal_f controllable_component_t*
-PlayerControllerControllable(actor_manager_t *actors, actor_handle_t actor)
-{
-	actor_t *found = ActorManagerFindActor(actors, actor);
-	return found ? ACTOR_FIND_COMPONENT(found, Controllable) : 0;
-}
-
 global_f void
-PlayerControllerUnpossess(player_controller_t *player_controller, event_manager_t *event_manager, actor_manager_t *actors)
+PlayerControllerUnpossess(player_controller_t *player_controller)
 {
-	if(!player_controller || ActorHandleIsNone(player_controller->possessed))
+	if(player_controller)
 	{
-		return;
-	}
-	// Nobody first: whoever listens may ask, and must hear the truth.
-	controllable_component_t *controllable = PlayerControllerControllable(actors, player_controller->possessed);
-	player_controller->possessed = ACTOR_HANDLE_NONE;
-	if(controllable)
-	{
-		EventManagerBroadcast(event_manager, controllable->on_unpossessed, player_controller);
+		player_controller->possessed = ACTOR_HANDLE_NONE;
 	}
 }
 
 global_f b32
-PlayerControllerPossess(player_controller_t *player_controller, event_manager_t *event_manager, actor_manager_t *actors, actor_handle_t actor)
+PlayerControllerPossess(player_controller_t *player_controller, actor_manager_t *actors, actor_handle_t actor)
 {
 	if(!player_controller)
 	{
 		return false;
 	}
-	controllable_component_t *controllable = PlayerControllerControllable(actors, actor);
-	if(!controllable)
+	actor_t *found = ActorManagerFindActor(actors, actor);
+	if(!found || !ACTOR_FIND_COMPONENT(found, Controllable))
 	{
-		LOG(LogInput, Error, "PlayerControllerPossess: actor %08x %s", actor.value,
-		    ActorManagerFindActor(actors, actor) ? "has no Controllable" : "does not exist");
+		LOG(LogInput, Error, "PlayerControllerPossess: actor %08x %s", actor.value, found ? "has no Controllable" : "does not exist");
 		return false;
 	}
-	if(player_controller->possessed.value == actor.value)
-	{
-		return true;
-	}
-	PlayerControllerUnpossess(player_controller, event_manager, actors);
 	player_controller->possessed = actor;
-	EventManagerBroadcast(event_manager, controllable->on_possessed, player_controller);
 	return true;
 }
 
@@ -94,13 +72,10 @@ PlayerControllerScreenAxes(player_controller_t *player_controller, vec3_t *out_r
 }
 
 global_f void
-PlayerControllerActorGone(player_controller_t *player_controller, event_manager_t *event_manager, actor_handle_t actor,
-                          controllable_component_t *controllable)
+PlayerControllerActorGone(player_controller_t *player_controller, actor_handle_t actor)
 {
-	if(!player_controller || (player_controller->possessed.value != actor.value))
+	if(player_controller && (player_controller->possessed.value == actor.value))
 	{
-		return;
+		player_controller->possessed = ACTOR_HANDLE_NONE;
 	}
-	player_controller->possessed = ACTOR_HANDLE_NONE;
-	EventManagerBroadcast(event_manager, controllable->on_unpossessed, player_controller);
 }

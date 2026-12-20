@@ -24,12 +24,14 @@ player_start_component_t_OnChanged(engine_shared_data_t *shared_data, actor_t *a
 global_f actor_handle_t
 ActorManagerSpawnAtPlayerStart(actor_manager_t *actors, string_table_t *strings)
 {
-	u32 count = ActorManagerLiveCount(actors);
+	SCRATCH_ARENA(&g_memory.transient);
+	u32 count = 0;
+	actor_handle_t *alive = ActorManagerAliveActors(temp_arena, actors, &count);
 	for(u32 idx = 0;
 		idx < count;
 		++idx)
 	{
-		actor_t *actor = ActorManagerLiveActor(actors, idx);
+		actor_t *actor = ActorManagerFindActor(actors, alive[idx]);
 		player_start_component_t *player_start = ACTOR_FIND_COMPONENT(actor, PlayerStart);
 		if(!player_start)
 		{

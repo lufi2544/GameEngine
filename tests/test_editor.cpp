@@ -1466,8 +1466,8 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Backspace removes the selected actor;
 	CHECK_FALSE(ActorManagerActorIsAlive(&actors, ActorHandleOf(second)));
 	CHECK(editor.b_dirty);
 	REQUIRE_EQ(ActorManagerLiveCount(&actors), 2u);
-	CHECK(ActorManagerLiveActor(&actors, 0) == first);
-	CHECK(ActorManagerLiveActor(&actors, 1) == third);
+	CHECK(TestsAliveActor(&actors, 0) == first);
+	CHECK(TestsAliveActor(&actors, 1) == third);
 	Step();
 	CHECK(TestsEditorListRow(&editor.ui, second) == nullptr);
 
@@ -1486,7 +1486,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Backspace removes the selected actor;
 	SetKeyState(InputKey_Ctrl, false);
 	Update();
 	REQUIRE_EQ(ActorManagerLiveCount(&actors), 3u);
-	actor_t *copy = ActorManagerLiveActor(&actors, 2);
+	actor_t *copy = TestsAliveActor(&actors, 2);
 	CHECK(copy != first);
 	CHECK(EditorSelectedActor(&editor) == copy);
 	CHECK_VEC3(copy->transform.position, 1.5f, 0.0f, -2.0f);
@@ -1512,7 +1512,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "the Duplicate and Delete buttons act 
 	PressKey(InputKey_Tab);
 	Click(duplicate_x, duplicate_y);
 	REQUIRE_EQ(ActorManagerLiveCount(&actors), 4u);
-	actor_t *copy = ActorManagerLiveActor(&actors, 3);
+	actor_t *copy = TestsAliveActor(&actors, 3);
 	CHECK(EditorSelectedActor(&editor) == copy);
 
 	Click(destroy_x, destroy_y);
@@ -1663,7 +1663,7 @@ TEST_CASE_FIXTURE(tests_editor_place_fixture_t, "an actor type dragged to the le
 	CHECK_EQ(ActorManagerLiveCount(&actors), 3u); // still on the panel
 	MoveToFloor(1.2f, 2.1f);
 	REQUIRE_EQ(ActorManagerLiveCount(&actors), 4u);
-	actor_t *placed = ActorManagerLiveActor(&actors, 3);
+	actor_t *placed = TestsAliveActor(&actors, 3);
 	CHECK(placed->transform.position.x == doctest::Approx(1.2f).epsilon(0.03));
 	CHECK(placed->transform.position.z == doctest::Approx(2.1f).epsilon(0.03));
 	CHECK_EQ(placed->transform.position.y, 0.45f); // its type's height
@@ -1693,8 +1693,8 @@ TEST_CASE_FIXTURE(tests_editor_place_fixture_t, "an actor type dragged to the le
 	CHECK_EQ(ActorManagerLiveCount(&actors), 3u);
 	EditorRedo(&editor);
 	REQUIRE_EQ(ActorManagerLiveCount(&actors), 4u);
-	CHECK_VEC3(ActorManagerLiveActor(&actors, 3)->transform.position, 1.0f, 0.45f, 2.0f);
-	CHECK(TestsText(ActorManagerLiveActor(&actors, 3)->type->to_cstr()) == path);
+	CHECK_VEC3(TestsAliveActor(&actors, 3)->transform.position, 1.0f, 0.45f, 2.0f);
+	CHECK(TestsText(TestsAliveActor(&actors, 3)->type->to_cstr()) == path);
 }
 
 TEST_CASE_FIXTURE(tests_editor_place_fixture_t, "placing: Esc or dropping on a panel leaves everything as it was")
@@ -2252,7 +2252,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "New makes an empty actor where the ca
 	REQUIRE(new_button);
 	Click((s32)new_button->rect.x0 + 5, (s32)new_button->rect.y0 + 5);
 	REQUIRE_EQ(ActorManagerLiveCount(&actors), 4u);
-	actor_t *actor = ActorManagerLiveActor(&actors, 3);
+	actor_t *actor = TestsAliveActor(&actors, 3);
 	CHECK(EditorSelectedActor(&editor) == actor);
 	CHECK_EQ(actor->components_num, 0u);
 	CHECK_VEC3(actor->transform.position, 2.0f, 0.0f, -1.0f);
@@ -2385,15 +2385,15 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "undo / redo: a deleted actor comes ba
 
 	PressCtrlKey(InputKey_Z);
 	REQUIRE_EQ(ActorManagerLiveCount(&actors), 3u);
-	actor_t *back = ActorManagerLiveActor(&actors, 1);
-	CHECK(ActorManagerLiveActor(&actors, 0) == first);
-	CHECK(ActorManagerLiveActor(&actors, 2) == third);
+	actor_t *back = TestsAliveActor(&actors, 1);
+	CHECK(TestsAliveActor(&actors, 0) == first);
+	CHECK(TestsAliveActor(&actors, 2) == third);
 	CHECK_VEC3(back->transform.position, 3.0f, 0.0f, 1.0f);
 	CHECK_FALSE(editor.b_dirty);
 
 	PressCtrlKey(InputKey_Y);
 	REQUIRE_EQ(ActorManagerLiveCount(&actors), 2u);
-	CHECK(ActorManagerLiveActor(&actors, 1) == third);
+	CHECK(TestsAliveActor(&actors, 1) == third);
 }
 
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "undo / redo: duplicate and New are undone; the selection goes if its actor does")
@@ -2421,7 +2421,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "undo / redo: duplicate and New are un
 	PressCtrlKey(InputKey_Y);
 	PressCtrlKey(InputKey_Y);
 	REQUIRE_EQ(ActorManagerLiveCount(&actors), 4u);
-	CHECK(ActorManagerLiveActor(&actors, 3)->transform.position.x > 1.0f); // made again, and moved again
+	CHECK(TestsAliveActor(&actors, 3)->transform.position.x > 1.0f); // made again, and moved again
 }
 
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "undo / redo: adding a component and editing it, then removing it, step by step")
@@ -2470,8 +2470,8 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "undo / redo: a group is undone and re
 
 	PressCtrlKey(InputKey_Z);
 	REQUIRE_EQ(ActorManagerLiveCount(&actors), 3u);
-	CHECK_VEC3(ActorManagerLiveActor(&actors, 0)->transform.position, 0.0f, 0.0f, 0.0f);
-	CHECK_VEC3(ActorManagerLiveActor(&actors, 2)->transform.position, -2.0f, 1.0f, 4.0f);
+	CHECK_VEC3(TestsAliveActor(&actors, 0)->transform.position, 0.0f, 0.0f, 0.0f);
+	CHECK_VEC3(TestsAliveActor(&actors, 2)->transform.position, -2.0f, 1.0f, 4.0f);
 	CHECK_EQ(editor.history.position, 0u);
 	PressCtrlKey(InputKey_Y);
 	CHECK_EQ(ActorManagerLiveCount(&actors), 1u);
@@ -3022,7 +3022,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Player start: a new actor with a Play
 	REQUIRE(button);
 	Click((s32)button->rect.x0 + 5, (s32)button->rect.y0 + 5);
 	REQUIRE_EQ(ActorManagerLiveCount(&actors), 4u);
-	actor_t *actor = ActorManagerLiveActor(&actors, 3);
+	actor_t *actor = TestsAliveActor(&actors, 3);
 	CHECK(EditorSelectedActor(&editor) == actor);
 	player_start_component_t *player_start = ACTOR_FIND_COMPONENT(actor, PlayerStart);
 	REQUIRE(player_start);
@@ -3046,7 +3046,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Player start: a new actor with a Play
 	CHECK_EQ(ActorManagerLiveCount(&actors), 3u);
 	PressCtrlKey(InputKey_Y);
 	REQUIRE_EQ(ActorManagerLiveCount(&actors), 4u);
-	CHECK(ACTOR_FIND_COMPONENT(ActorManagerLiveActor(&actors, 3), PlayerStart) != nullptr); // redone with its component
+	CHECK(ACTOR_FIND_COMPONENT(TestsAliveActor(&actors, 3), PlayerStart) != nullptr); // redone with its component
 
 	EditorSelect(&editor, 0);
 	PressKey(InputKey_P);

@@ -1,23 +1,30 @@
 /* date = December 20th 2026 */
 
-/* Actions (action_manager.h): what the game does ("jump", "move_x"), and the inputs that do it. Only types: game.dll declares
- * its sets with them and reads the registered ones.
+/* Actions (action_manager.h): what the game does (jump, move_x), and the inputs that do it. Only types: game.dll declares its
+ * sets with them and binds to the registered ones.
  *
- * A set is a name and its actions; an action, a name, how it is read and its bindings, each one an (input type, key):
+ * An action is a number of the game's (its enum, never a string to compare); its name, only for the log and the debugger, comes from
+ * a little table enum -> name. A set is a name, that table and its actions; an action, its number, how it is read and its bindings,
+ * each one an (input type, key):
  *
+ *     enum enum_game_action { GameAction_None, GameAction_Jump, GameAction_MoveX, GameAction_Num };
+ *     static const action_name_desc_t k_game_action_names[] =
+ *     {
+ *         { GameAction_None, "none" }, { GameAction_Jump, "jump" }, { GameAction_MoveX, "move_x" },
+ *     };
  *     static const action_set_desc_t k_character_set =
  *     {
- *         "character",
+ *         "character", (action_name_desc_t*)k_game_action_names, GameAction_Num,
  *         {
- *             { "jump",   ActionType_Button, ActionTrigger_Pressed, { { InputDevice_Keyboard, InputKey_Space },
- *                                                                     { InputDevice_Mouse,    MouseInput_Right } } },
- *             { "move_x", ActionType_Axis,   ActionTrigger_Held,    { { InputDevice_Keyboard, InputKey_D,  1.0f },
- *                                                                     { InputDevice_Keyboard, InputKey_A, -1.0f } } },
+ *             { GameAction_Jump,  ActionType_Button, ActionTrigger_Pressed, { { InputDevice_Keyboard, InputKey_Space },
+ *                                                                             { InputDevice_Mouse,    MouseInput_Right } } },
+ *             { GameAction_MoveX, ActionType_Axis,   ActionTrigger_Held,    { { InputDevice_Keyboard, InputKey_D,  1.0f },
+ *                                                                             { InputDevice_Keyboard, InputKey_A, -1.0f } } },
  *         },
  *     };
  *
- * The lists end at the first empty one (an action without a name, a binding without a device): nothing to count. One day the
- * sets come from a file, through the same RegisterSet. */
+ * The lists end at the first empty one (action 0, a binding without a device): nothing to count. One day the sets come from a
+ * file, through the same RegisterSet. */
 
 #define ACTION_MAX_BINDINGS    4  // per action
 #define ACTION_SET_MAX_ACTIONS 16 // per set
@@ -48,9 +55,16 @@ struct action_binding_t
 	f32 scale;  // an axis: what this binding adds (a key: this; an axis: its value times this). 0 = 1
 };
 
+/* An action's name, for the log and the debugger: a row of the game's table enum -> name. */
+struct action_name_desc_t
+{
+	u32 action;   // the game's enum
+	char *name;
+};
+
 struct action_desc_t
 {
-	char *name;   // 0 ends the list
+	u32 action;   // the game's enum; 0 ends the list
 	u32 type;     // enum_action_type
 	u32 trigger;  // enum_action_trigger
 	action_binding_t bindings[ACTION_MAX_BINDINGS];
@@ -58,8 +72,17 @@ struct action_desc_t
 
 struct action_set_desc_t
 {
-	char *name;
+	char *name;                       // for the log and the debugger
+	action_name_desc_t *action_names; // the names of its actions (any order); copied when registered
+	u32 action_name_count;
 	action_desc_t actions[ACTION_SET_MAX_ACTIONS];
+};
+
+/* What the game does with an action: its callback, bound to the action's on_action (ActionSetBindActions). */
+struct action_callback_desc_t
+{
+	u32 action;                 // the game's enum
+	event_callback_t *callback; // gets the context given and an action_value_t
 };
 
 /* The payload of an action's on_action. */
@@ -72,7 +95,8 @@ struct action_value_t
 /* A registered action: a copy of its desc, with its event. Bind to on_action to know when it happens. */
 struct action_t
 {
-	string_t *name;
+	u32 action;         // the game's enum
+	string_t *name;     // for the log
 	u32 type;
 	u32 trigger;
 	action_binding_t bindings[ACTION_MAX_BINDINGS];

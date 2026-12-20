@@ -184,9 +184,9 @@ TEST_CASE_FIXTURE(tests_level_change_fixture_t, "another level: the old actors g
 		idx < 3;
 		++idx)
 	{
-		CHECK_EQ(ActorManagerLiveActor(SUBSYSTEM(&engine->shared_data, ActorManager), idx)->id, idx); // as if it was the first level
+		CHECK_EQ(TestsAliveActor(SUBSYSTEM(&engine->shared_data, ActorManager), idx)->id, idx); // as if it was the first level
 	}
-	CHECK(cstr_compare(ActorManagerLiveActor(SUBSYSTEM(&engine->shared_data, ActorManager), 0)->name->to_cstr(), "b"));
+	CHECK(cstr_compare(TestsAliveActor(SUBSYSTEM(&engine->shared_data, ActorManager), 0)->name->to_cstr(), "b"));
 	CHECK_VEC3(camera.target, 5.0f, 0.0f, 5.0f);
 	CHECK_EQ(camera.view_height, 10.0f);
 	CHECK_FALSE(SUBSYSTEM(&engine->shared_data, Level)->change.b_emptied);

@@ -11,7 +11,7 @@
 
 // The actors (actor_manager.h). An actor_t* is good during the call only: between frames, its handle.
 ENGINE_API(u32, ActorManagerLiveCount, (actor_manager_t *manager))
-ENGINE_API(actor_t*, ActorManagerLiveActor, (actor_manager_t *manager, u32 idx))
+ENGINE_API(actor_handle_t*, ActorManagerAliveActors, (arena_t *arena, actor_manager_t *manager, u32 *out_count))
 ENGINE_API(actor_t*, ActorManagerFindActor, (actor_manager_t *manager, actor_handle_t handle))
 ENGINE_API(actor_handle_t, ActorManagerCreateActor, (actor_manager_t *manager, transform_t *transform))
 ENGINE_API(void, ActorManagerDestroyActor, (actor_manager_t *manager, actor_handle_t handle))
@@ -30,16 +30,16 @@ ENGINE_API(b32, EventManagerUnbind, (event_manager_t *event_manager, event_handl
 // action by name and binds to its on_action.
 ENGINE_API(action_set_t*, ActionManagerRegisterSet, (action_manager_t *action_manager, event_manager_t *event_manager, action_set_desc_t *desc))
 ENGINE_API(action_set_t*, ActionManagerFindSet, (action_manager_t *action_manager, char *name))
-ENGINE_API(action_t*, ActionSetFindAction, (action_set_t *set, char *name))
+ENGINE_API(action_t*, ActionSetFindAction, (action_set_t *set, u32 action))
+ENGINE_API(u32, ActionSetBindActions, (action_set_t *set, event_manager_t *event_manager, action_callback_desc_t *callbacks, u32 count, void *context, u32 owner))
 
-// The player (player_controller.h): who it possesses (an actor with Controllable), its action set, its view; and the events an
-// actor's Controllable tells its possession with (controllable.h).
-ENGINE_API(b32, PlayerControllerPossess, (player_controller_t *player_controller, event_manager_t *event_manager, actor_manager_t *actors, actor_handle_t actor))
-ENGINE_API(void, PlayerControllerUnpossess, (player_controller_t *player_controller, event_manager_t *event_manager, actor_manager_t *actors))
+// The player (player_controller.h): who it possesses (an actor with Controllable: the game moves that one), its action set, its
+// view.
+ENGINE_API(b32, PlayerControllerPossess, (player_controller_t *player_controller, actor_manager_t *actors, actor_handle_t actor))
+ENGINE_API(void, PlayerControllerUnpossess, (player_controller_t *player_controller))
 ENGINE_API(actor_handle_t, PlayerControllerPossessed, (player_controller_t *player_controller))
 ENGINE_API(void, PlayerControllerSetActionSet, (player_controller_t *player_controller, action_manager_t *action_manager, event_manager_t *event_manager, input_manager_t *input_manager, action_set_t *set))
 ENGINE_API(void, PlayerControllerScreenAxes, (player_controller_t *player_controller, vec3_t *out_right, vec3_t *out_up))
-ENGINE_API(b32, ActorManagerActorPossessionEvents, (actor_manager_t *actors, actor_handle_t handle, u32 *out_on_possessed, u32 *out_on_unpossessed))
 
 // The actor's animation (animation.h): its states are the numbers its asset says.
 ENGINE_API(b32, AnimationsManagerActorSetState, (animations_manager_t *animations, actor_manager_t *actors, actor_handle_t handle, u32 state))

@@ -3,11 +3,11 @@
 /* The player (subsystem PlayerController): which actor it possesses, only one with a Controllable component (controllable.h),
  * its action set (the active one of the action manager) and its view (how the screen lies on the ground). One player today.
  *
- * Possessing is the controller's; whoever is possessed is told through the events of its own Controllable: on_unpossessed of
- * the one it had, then on_possessed of the new one. Whoever drives each actor listens only to its actor's: the other
- * Controllable actors hear nothing.
+ * Possessing is the engine's: the player start's actor when the game starts (player_start.h), or whom the game asks. The game
+ * moves whoever is possessed (PlayerControllerPossessed, in GameUpdate) with what its actions said: the other Controllable
+ * actors are never moved, and the game checks nothing.
  *
- * Keeps a handle: an actor destroyed, or its Controllable taken away, is not possessed any more (its on_unpossessed too). While
+ * Keeps a handle: an actor destroyed, or its Controllable taken away, is not possessed any more. While
  * somebody is possessed, the camera follows it (EngineGameUpdate; provisional until the camera refactor, ROADMAP). Engine thread
  * only. */
 
@@ -22,14 +22,13 @@ struct player_controller_t
 global_f b32
 PlayerControllerInit(player_controller_t *player_controller, arena_t *memory, engine_shared_data_t *shared_data);
 
-/** Possesses the actor: only one with Controllable (false, logged, if not). The one it had: on_unpossessed first; then the new
- * one's on_possessed. The same one again: nothing. */
+/** Possesses the actor: only one with Controllable (false, logged, if not). The one it had is not any more. */
 global_f b32
-PlayerControllerPossess(player_controller_t *player_controller, event_manager_t *event_manager, actor_manager_t *actors, actor_handle_t actor);
+PlayerControllerPossess(player_controller_t *player_controller, actor_manager_t *actors, actor_handle_t actor);
 
-/** Nobody possessed (its on_unpossessed, if there was somebody). */
+/** Nobody possessed. */
 global_f void
-PlayerControllerUnpossess(player_controller_t *player_controller, event_manager_t *event_manager, actor_manager_t *actors);
+PlayerControllerUnpossess(player_controller_t *player_controller);
 
 /** Who it possesses, ACTOR_HANDLE_NONE if nobody. */
 global_f actor_handle_t
@@ -48,8 +47,6 @@ PlayerControllerSetView(player_controller_t *player_controller, camera_t *camera
 global_f void
 PlayerControllerScreenAxes(player_controller_t *player_controller, vec3_t *out_right, vec3_t *out_up);
 
-/** The actor or its Controllable is going (controllable_component_t_OnDestroy): if it was possessed, it is not any more, and
- * controllable's on_unpossessed says so. */
+/** The actor or its Controllable is going (controllable_component_t_OnDestroy): if it was possessed, it is not any more. */
 global_f void
-PlayerControllerActorGone(player_controller_t *player_controller, event_manager_t *event_manager, actor_handle_t actor,
-                          controllable_component_t *controllable);
+PlayerControllerActorGone(player_controller_t *player_controller, actor_handle_t actor);

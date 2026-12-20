@@ -309,7 +309,10 @@ EditorLiveActorAt(editor_t *editor, u32 live_index)
 		LOG(LogEditor, Warning, "Undo / redo found no actor at %u", live_index);
 		return 0;
 	}
-	return ActorManagerLiveActor(editor->actors, live_index);
+	SCRATCH_ARENA(&g_memory.transient);
+	u32 alive_count = 0;
+	actor_handle_t *alive = ActorManagerAliveActors(temp_arena, editor->actors, &alive_count);
+	return (live_index < alive_count) ? ActorManagerFindActor(editor->actors, alive[live_index]) : 0;
 }
 
 /** An actor made from its level data, put at live_index of the creation order. */
@@ -610,18 +613,22 @@ EditorSelectNext(editor_t *editor, actor_manager_t *actors, b32 b_backwards)
 	}
 
 	// Nothing selected: Tab starts at the first actor, Shift+Tab at the last one.
+	SCRATCH_ARENA(&g_memory.transient);
+	u32 alive_count = 0;
+	actor_handle_t *alive = ActorManagerAliveActors(temp_arena, actors, &alive_count);
+	count = alive_count;
 	u32 next = b_backwards ? (count - 1) : 0;
 	for(u32 idx = 0;
 		idx < count;
 		++idx)
 	{
-		if(ActorManagerLiveActor(actors, idx) == EditorSelectedActor(editor))
+		if(alive[idx].value == editor->selected.value)
 		{
 			next = b_backwards ? ((idx + count - 1) % count) : ((idx + 1) % count);
 			break;
 		}
 	}
-	EditorSelect(editor, ActorManagerLiveActor(actors, next));
+	EditorSelect(editor, (count > 0) ? ActorManagerFindActor(actors, alive[next]) : 0);
 }
 
 global_f b32
@@ -771,14 +778,15 @@ EditorTogglePlay(editor_t *editor, editor_frame_t *frame)
 
 	editor->b_playing = false;
 	// The ones the game spawned are not the level's: not in the copy, and destroyed when the game stops, right after this.
-	u32 live_count = ActorManagerLiveCount(frame->actors);
+	SCRATCH_ARENA(&g_memory.transient);
+	u32 live_count = 0;
+	actor_handle_t *alive = ActorManagerAliveActors(temp_arena, frame->actors, &live_count);
 	u32 count = 0;
 	for(u32 idx = 0;
 		idx < live_count;
 		++idx)
 	{
-		actor_handle_t handle = ActorHandleOf(ActorManagerLiveActor(frame->actors, idx));
-		count += (ActorManagerActorFlags(frame->actors, handle) & ActorFlag_Spawned) ? 0 : 1;
+		count += (ActorManagerActorFlags(frame->actors, alive[idx]) & ActorFlag_Spawned) ? 0 : 1;
 	}
 	if(editor->b_level_changed_in_play || (count != editor->snapshot->actor_count))
 	{
@@ -793,10 +801,9 @@ EditorTogglePlay(editor_t *editor, editor_frame_t *frame)
 		idx < live_count;
 		++idx)
 	{
-		actor_handle_t handle = ActorHandleOf(ActorManagerLiveActor(frame->actors, idx));
-		if(!(ActorManagerActorFlags(frame->actors, handle) & ActorFlag_Spawned))
+		if(!(ActorManagerActorFlags(frame->actors, alive[idx]) & ActorFlag_Spawned))
 		{
-			LevelActorApply(frame->actors, handle, &editor->snapshot->actors[level_idx++]);
+			LevelActorApply(frame->actors, alive[idx], &editor->snapshot->actors[level_idx++]);
 		}
 	}
 	if(SUBSYSTEM(frame->shared_data, AnimationsManager))
@@ -1351,12 +1358,14 @@ EditorBuildActorList(editor_t *editor, editor_frame_t *frame, ui_state_t *ui)
 	UIRowEnd(ui);
 	UISeparator(ui);
 
-	u32 count = ActorManagerLiveCount(frame->actors);
+	SCRATCH_ARENA(&g_memory.transient);
+	u32 count = 0;
+	actor_handle_t *alive = ActorManagerAliveActors(temp_arena, frame->actors, &count);
 	for(u32 idx = 0;
 		idx < count;
 		++idx)
 	{
-		actor_t *actor = ActorManagerLiveActor(frame->actors, idx);
+		actor_t *actor = ActorManagerFindActor(frame->actors, alive[idx]);
 		char key[32];
 		EditorNumberedKey(key, sizeof(key), "list_actor_", actor->id);
 		u32 flags = UIBoxFlag_Clickable | UIBoxFlag_DrawBackground | UIBoxFlag_DrawText | UIBoxFlag_DrawHotEffects;
@@ -2368,11 +2377,14 @@ EditorDrawLights(editor_t *editor, editor_frame_t *frame)
 	vec3_t right = Vec3Normalize(Vec3Cross(frame->camera->up, forward));
 	vec3_t up = Vec3Cross(forward, right);
 
+	SCRATCH_ARENA(&g_memory.transient);
+	u32 alive_count = 0;
+	actor_handle_t *alive = ActorManagerAliveActors(temp_arena, frame->actors, &alive_count);
 	for(u32 idx = 0;
-		idx < ActorManagerLiveCount(frame->actors);
+		idx < alive_count;
 		++idx)
 	{
-		actor_t *actor = ActorManagerLiveActor(frame->actors, idx);
+		actor_t *actor = ActorManagerFindActor(frame->actors, alive[idx]);
 		if(EditorIsolatedActor(editor) && (actor != EditorIsolatedActor(editor)))
 		{
 			continue;
@@ -2416,11 +2428,14 @@ EditorDrawPlayerStarts(editor_t *editor, editor_frame_t *frame)
 		return;
 	}
 	f32 thickness = CameraWorldUnitsPerPixel(frame->camera, frame->window_height) * EDITOR_PLAYER_START_PIXELS;
+	SCRATCH_ARENA(&g_memory.transient);
+	u32 alive_count = 0;
+	actor_handle_t *alive = ActorManagerAliveActors(temp_arena, frame->actors, &alive_count);
 	for(u32 idx = 0;
-		idx < ActorManagerLiveCount(frame->actors);
+		idx < alive_count;
 		++idx)
 	{
-		actor_t *actor = ActorManagerLiveActor(frame->actors, idx);
+		actor_t *actor = ActorManagerFindActor(frame->actors, alive[idx]);
 		if(!ACTOR_FIND_COMPONENT(actor, PlayerStart) || (EditorIsolatedActor(editor) && (actor != EditorIsolatedActor(editor))))
 		{
 			continue;

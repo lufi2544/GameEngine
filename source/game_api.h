@@ -31,7 +31,7 @@
 
 // Of both sides: what the DLL exports here, engine_api_t and the structs the game reads (actor_t, shared_data...). A DLL built
 // against another version is refused.
-#define GAME_API_VERSION 9
+#define GAME_API_VERSION 11
 
 struct game_memory_t
 {

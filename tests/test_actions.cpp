@@ -1,30 +1,54 @@
 /* date = December 20th 2026 */
 
-/* action_manager.h: sets of actions, registered, found by name and activated; each action's on_action from the input. Its own
- * event, input and action managers; the strings every test shares. */
+/* action_manager.h: sets of actions, registered, found by their number and activated; each action's on_action from the input;
+ * a table of callbacks bound at once. Its own event, input and action managers; the strings every test shares. */
 
 TEST_SUITE_BEGIN("actions");
 
 static string_table_t* TestsLevelStrings(); // test_level_file.cpp: the strings every test shares
 
+enum enum_tests_action
+{
+	TestsAction_None,
+	TestsAction_Jump,
+	TestsAction_MoveX,
+	TestsAction_Charge,
+	TestsAction_Drop,
+	TestsAction_Accept,
+	TestsAction_Unnamed, // not in the names table
+
+	TestsAction_Num
+};
+
+static const action_name_desc_t k_tests_action_names[] =
+{
+	{ TestsAction_None,   "none"   },
+	{ TestsAction_Jump,   "jump"   },
+	{ TestsAction_MoveX,  "move_x" },
+	{ TestsAction_Charge, "charge" },
+	{ TestsAction_Drop,   "drop"   },
+	{ TestsAction_Accept, "accept" },
+};
+
 static const action_set_desc_t k_tests_character_set =
 {
-	"character",
+	"character", (action_name_desc_t*)k_tests_action_names, ArrayCount(k_tests_action_names),
 	{
-		{ "jump",   ActionType_Button, ActionTrigger_Pressed,  { { InputDevice_Keyboard, InputKey_Space },
-		                                                         { InputDevice_Mouse,    MouseInput_Right } } },
-		{ "move_x", ActionType_Axis,   ActionTrigger_Held,     { { InputDevice_Keyboard, InputKey_D,  1.0f },
-		                                                         { InputDevice_Keyboard, InputKey_A, -1.0f } } },
-		{ "charge", ActionType_Button, ActionTrigger_Held,     { { InputDevice_Keyboard, InputKey_C } } },
-		{ "drop",   ActionType_Button, ActionTrigger_Released, { { InputDevice_Keyboard, InputKey_Q } } },
+		{ TestsAction_Jump,    ActionType_Button, ActionTrigger_Pressed,  { { InputDevice_Keyboard, InputKey_Space },
+		                                                                    { InputDevice_Mouse,    MouseInput_Right } } },
+		{ TestsAction_MoveX,   ActionType_Axis,   ActionTrigger_Held,     { { InputDevice_Keyboard, InputKey_D,  1.0f },
+		                                                                    { InputDevice_Keyboard, InputKey_A, -1.0f } } },
+		{ TestsAction_Charge,  ActionType_Button, ActionTrigger_Held,     { { InputDevice_Keyboard, InputKey_C } } },
+		{ TestsAction_Drop,    ActionType_Button, ActionTrigger_Released, { { InputDevice_Keyboard, InputKey_Q } } },
+		{ TestsAction_Unnamed, ActionType_Button, ActionTrigger_Pressed,  { { InputDevice_Keyboard, InputKey_U } } },
 	},
 };
 
 static const action_set_desc_t k_tests_menu_set =
 {
-	"menu",
+	"menu", (action_name_desc_t*)k_tests_action_names, ArrayCount(k_tests_action_names),
 	{
-		{ "accept", ActionType_Button, ActionTrigger_Pressed, { { InputDevice_Keyboard, InputKey_Enter } } },
+		{ TestsAction_Accept, ActionType_Button, ActionTrigger_Pressed, { { InputDevice_Keyboard, InputKey_Enter } } },
 	},
 };
 
@@ -80,10 +104,10 @@ struct tests_actions_t
 	}
 
 	// Listens to an action of a set; what it hears goes to heard.
-	void Listen(action_set_t *set, char *name, tests_action_heard_t *heard)
+	void Listen(action_set_t *set, u32 action_number, tests_action_heard_t *heard)
 	{
-		action_t *action = ActionSetFindAction(set, name);
-		REQUIRE_MESSAGE(action, name);
+		action_t *action = ActionSetFindAction(set, action_number);
+		REQUIRE_MESSAGE(action, action_number);
 		*heard = {};
 		REQUIRE(EventManagerBind(event_manager, action->on_action, TestsOnAction, heard, EventOwner_Game).value != 0);
 	}
@@ -101,11 +125,11 @@ TEST_CASE_FIXTURE(tests_actions_t, "sets are registered and found by name, and s
 {
 	action_set_t *character = Register(&k_tests_character_set);
 	REQUIRE(character);
-	CHECK_EQ(character->count, 4u);
+	CHECK_EQ(character->count, 5u);
 	CHECK(ActionManagerFindSet(action_manager, (char*)"character") == character);
 	CHECK(ActionManagerFindSet(action_manager, (char*)"nope") == nullptr);
-	action_t *jump = ActionSetFindAction(character, (char*)"jump");
-	action_t *move_x = ActionSetFindAction(character, (char*)"move_x");
+	action_t *jump = ActionSetFindAction(character, TestsAction_Jump);
+	action_t *move_x = ActionSetFindAction(character, TestsAction_MoveX);
 	REQUIRE(jump);
 	REQUIRE(move_x);
 	CHECK_EQ(jump->binding_count, 2u);
@@ -113,8 +137,12 @@ TEST_CASE_FIXTURE(tests_actions_t, "sets are registered and found by name, and s
 	CHECK(jump->on_action != move_x->on_action);
 	CHECK_EQ(jump->bindings[0].scale, 1.0f); // 0 in the desc: 1
 	CHECK_EQ(move_x->bindings[1].scale, -1.0f);
-	CHECK(ActionSetFindAction(character, (char*)"fly") == nullptr);
-	CHECK(ActionSetFindAction(0, (char*)"jump") == nullptr);
+	CHECK(ActionSetFindAction(character, TestsAction_Num) == nullptr);
+	// Their names, from the table (copied): for the log, and their events' names.
+	CHECK(TestsText(jump->name->to_cstr()) == "jump");
+	CHECK_EQ(jump->action, (u32)TestsAction_Jump);
+	CHECK(TestsText(ActionSetFindAction(character, TestsAction_Unnamed)->name->to_cstr()) == "action 6"); // not in the table
+	CHECK(ActionSetFindAction(0, TestsAction_Jump) == nullptr);
 
 	CHECK(Register(&k_tests_character_set) == nullptr); // the name is taken
 	CHECK(Register(&k_tests_menu_set) != nullptr);
@@ -140,7 +168,7 @@ TEST_CASE_FIXTURE(tests_actions_t, "a button: jump when Space goes down, not whe
 {
 	action_set_t *character = Register(&k_tests_character_set);
 	tests_action_heard_t jump;
-	Listen(character, (char*)"jump", &jump);
+	Listen(character, TestsAction_Jump, &jump);
 	ActionManagerActivateSet(action_manager, event_manager, &input_manager, character);
 
 	SetKeyState(InputKey_W, true);
@@ -168,8 +196,8 @@ TEST_CASE_FIXTURE(tests_actions_t, "held every frame, released with b_pressed fa
 	action_set_t *character = Register(&k_tests_character_set);
 	tests_action_heard_t charge;
 	tests_action_heard_t drop;
-	Listen(character, (char*)"charge", &charge);
-	Listen(character, (char*)"drop", &drop);
+	Listen(character, TestsAction_Charge, &charge);
+	Listen(character, TestsAction_Drop, &drop);
 	ActionManagerActivateSet(action_manager, event_manager, &input_manager, character);
 
 	SetKeyState(InputKey_C, true);
@@ -194,7 +222,7 @@ TEST_CASE_FIXTURE(tests_actions_t, "an axis: D +1 and A -1 every frame, both 0; 
 {
 	action_set_t *character = Register(&k_tests_character_set);
 	tests_action_heard_t move_x;
-	Listen(character, (char*)"move_x", &move_x);
+	Listen(character, TestsAction_MoveX, &move_x);
 	ActionManagerActivateSet(action_manager, event_manager, &input_manager, character);
 
 	Frame();
@@ -227,8 +255,8 @@ TEST_CASE_FIXTURE(tests_actions_t, "only the active set: another one's actions d
 	action_set_t *menu = Register(&k_tests_menu_set);
 	tests_action_heard_t jump;
 	tests_action_heard_t accept;
-	Listen(character, (char*)"jump", &jump);
-	Listen(menu, (char*)"accept", &accept);
+	Listen(character, TestsAction_Jump, &jump);
+	Listen(menu, TestsAction_Accept, &accept);
 
 	SetKeyState(InputKey_Space, true);
 	Frame();
@@ -278,8 +306,8 @@ TEST_CASE_FIXTURE(tests_actions_t, "clear: no sets, their events gone with their
 {
 	action_set_t *character = Register(&k_tests_character_set);
 	tests_action_heard_t jump;
-	Listen(character, (char*)"jump", &jump);
-	u32 jump_event = ActionSetFindAction(character, (char*)"jump")->on_action;
+	Listen(character, TestsAction_Jump, &jump);
+	u32 jump_event = ActionSetFindAction(character, TestsAction_Jump)->on_action;
 	ActionManagerActivateSet(action_manager, event_manager, &input_manager, character);
 
 	ActionManagerClear(action_manager, event_manager);
@@ -291,6 +319,25 @@ TEST_CASE_FIXTURE(tests_actions_t, "clear: no sets, their events gone with their
 	Frame();
 	CHECK_EQ(jump.count, 0u);
 	CHECK(Register(&k_tests_character_set) != nullptr); // again, as the next time the game starts
+}
+
+TEST_CASE_FIXTURE(tests_actions_t, "a table of callbacks bound at once by the actions' numbers; one the set does not have is left out")
+{
+	action_set_t *character = Register(&k_tests_character_set);
+	ActionManagerActivateSet(action_manager, event_manager, &input_manager, character);
+	tests_action_heard_t heard = {};
+	action_callback_desc_t callbacks[] =
+	{
+		{ TestsAction_Jump,   TestsOnAction },
+		{ TestsAction_Accept, TestsOnAction }, // the menu's: not in this set
+		{ TestsAction_MoveX,  TestsOnAction },
+	};
+	CHECK_EQ(ActionSetBindActions(character, event_manager, callbacks, ArrayCount(callbacks), &heard, EventOwner_Game), 2u);
+	CHECK_EQ(EventManagerListenerCount(event_manager, ActionSetFindAction(character, TestsAction_Jump)->on_action), 1u);
+	SetKeyState(InputKey_Space, true);
+	SetKeyState(InputKey_D, true);
+	Frame();
+	CHECK_EQ(heard.count, 2u); // jump and move_x, with the context given
 }
 
 TEST_SUITE_END();

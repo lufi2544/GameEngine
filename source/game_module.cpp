@@ -330,8 +330,7 @@ GameModulePossess(game_module_t *game_module, actor_handle_t player)
 	engine_shared_data_t *shared_data = game_module->shared_data;
 	if(!ActorHandleIsNone(player))
 	{
-		PlayerControllerPossess(SUBSYSTEM(shared_data, PlayerController), SUBSYSTEM(shared_data, EventManager),
-		                        SUBSYSTEM(shared_data, ActorManager), player);
+		PlayerControllerPossess(SUBSYSTEM(shared_data, PlayerController), SUBSYSTEM(shared_data, ActorManager), player);
 	}
 }
 
@@ -396,10 +395,8 @@ GameModuleStop(game_module_t *game_module)
 		return;
 	}
 	game_module->b_running = false;
-	// Whoever is possessed hears it while the game's code is still there to unbind.
 	engine_shared_data_t *shared_data = game_module->shared_data;
-	PlayerControllerUnpossess(SUBSYSTEM(shared_data, PlayerController), SUBSYSTEM(shared_data, EventManager),
-	                          SUBSYSTEM(shared_data, ActorManager));
+	PlayerControllerUnpossess(SUBSYSTEM(shared_data, PlayerController));
 	// shared_data 0: the actors are no longer the game's (the level may already be the editor's again).
 	((game_shutdown_t*)game_module->code.functions[GameFunction_Shutdown])(&game_module->memory, 0, &game_module->api);
 	GameModuleForgetInput(shared_data);
