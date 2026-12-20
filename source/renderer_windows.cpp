@@ -276,6 +276,7 @@ struct renderer_t
 	ID3D11Buffer            *debug_vertex_buffer; // DEBUG_DRAW_MAX_VERTICES, rewritten every frame
 	ID3D11Buffer            *cb_debug_draw;
 	ID3D11DepthStencilState *ds_no_depth;         // no depth test and no depth write: always on top
+	ID3D11DepthStencilState *ds_overlay;          // the world overlay: depth tested (nearer or equal), not written
 
 	/* ID buffer (picking): a second, hidden image of the scene where every pixel stores the entity id drawn there.
 	 * R32_UINT and NO MSAA: anti aliasing blends neighbour samples, and the blend of ids 3 and 5 would be 4, another
@@ -1094,6 +1095,13 @@ RendererCreateDebugDrawResources(renderer_t *renderer)
 	ds.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO;
 	ds.DepthFunc = D3D11_COMPARISON_ALWAYS;
 	renderer->device->CreateDepthStencilState(&ds, &renderer->ds_no_depth);
+
+	// The world overlay (frame_data_t::world_overlay): behind what is nearer, and it never hides what comes after it.
+	D3D11_DEPTH_STENCIL_DESC overlay = {};
+	overlay.DepthEnable = TRUE;
+	overlay.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO;
+	overlay.DepthFunc = D3D11_COMPARISON_LESS_EQUAL;
+	renderer->device->CreateDepthStencilState(&overlay, &renderer->ds_overlay);
 }
 
 /** Shaders, buffers, atlas texture and states of the UI (ui_draw.h). On failure the UI is just not drawn. */
@@ -2609,7 +2617,8 @@ BlitSceneToBackBuffer(renderer_t *renderer)
 	context->PSSetShaderResources(0, 1, &null_srv);
 }
 
-/** The UI of the frame (ui_draw.h) on top of the resolved scene image, batch by batch with its scissor. */
+/** A UI list (ui_draw.h) on top of the resolved scene image, batch by batch with its scissor. Called once per list: the buffer is
+ * mapped with DISCARD, so the second one gets fresh memory while the GPU still reads the first. */
 internal_f void
 RenderUI(renderer_t *renderer, ui_draw_list_t *list)
 {
@@ -2820,7 +2829,9 @@ EndFrame(renderer_t *_renderer, frame_data_t *frame)
 	}
 	RenderBloomAndCompose(_renderer);
 
-	// UI after the resolve, straight on the 1-sample image: no MSAA averaging on text, and the screenshot has it.
+	// UI after the resolve, straight on the 1-sample image: no MSAA averaging on text, and the screenshot has it. The game's first:
+	// the editor's panels and the engine's overlay go on top of it.
+	RenderUI(_renderer, &frame->game_ui_draw);
 	RenderUI(_renderer, &frame->ui_draw);
 	
 	if(_renderer->screenshot_pending)
@@ -3359,20 +3370,16 @@ RenderSprites(renderer_t *renderer, frame_data_t *frame, enum_draw_pass pass, u3
 	}
 }
 
-/** Debug shapes of this frame (debug_draw.h), last, on top of everything: no depth test, so a gizmo is never hidden
- * behind a crate. Inside the MSAA image, so their edges are smoothed like the rest of the scene.
- * b_ids: ID buffer pass, shapes write their pick id (0 = not pickable, discarded), no blending. */
+/** A list of debug shapes (debug_draw.h) into the image bound now, with that depth state. b_ids: ID buffer pass, shapes write
+ * their pick id (0 = not pickable, discarded), no blending. */
 internal_f void
-RenderDebugDraw(renderer_t *renderer, frame_data_t *frame, b32 b_ids)
+RenderDebugList(renderer_t *renderer, frame_data_t *frame, debug_draw_list_t *list, b32 b_ids, ID3D11DepthStencilState *depth_state)
 {
-	TRACE(RenderDebugDraw);
-	debug_draw_list_t *list = &frame->debug_draw;
 	if((list->vertex_count == 0) || !renderer->debug_vs || !renderer->debug_ps || !renderer->debug_input_layout ||
-	   !renderer->debug_vertex_buffer || !renderer->cb_debug_draw)
+	   !renderer->debug_vertex_buffer || !renderer->cb_debug_draw || !depth_state)
 	{
 		return;
 	}
-	TRACE_GPU(Debug shapes);
 
 	ID3D11DeviceContext *context = renderer->context;
 
@@ -3396,7 +3403,7 @@ RenderDebugDraw(renderer_t *renderer, frame_data_t *frame, b32 b_ids)
 
 	float blend_factor[4] = {};
 	context->OMSetBlendState(b_ids ? 0 : renderer->bs_alpha, blend_factor, 0xFFFFFFFF); // integers cannot be blended
-	context->OMSetDepthStencilState(renderer->ds_no_depth, 0);
+	context->OMSetDepthStencilState(depth_state, 0);
 	context->RSSetState(renderer->rs_solid); // no culling: the triangles face either way
 
 	UINT stride = sizeof(debug_vertex_t);
@@ -3413,6 +3420,37 @@ RenderDebugDraw(renderer_t *renderer, frame_data_t *frame, b32 b_ids)
 
 	context->OMSetBlendState(0, blend_factor, 0xFFFFFFFF);
 	context->OMSetDepthStencilState(0, 0);
+}
+
+/** Debug shapes of this frame (debug_draw.h), last, on top of everything: no depth test, so a gizmo is never hidden
+ * behind a crate. Inside the MSAA image, so their edges are smoothed like the rest of the scene.
+ * b_ids: ID buffer pass, shapes write their pick id (0 = not pickable, discarded), no blending. */
+internal_f void
+RenderDebugDraw(renderer_t *renderer, frame_data_t *frame, b32 b_ids)
+{
+	TRACE(RenderDebugDraw);
+	if(frame->debug_draw.vertex_count == 0)
+	{
+		return;
+	}
+	TRACE_GPU(Debug shapes);
+	RenderDebugList(renderer, frame, &frame->debug_draw, b_ids, renderer->ds_no_depth);
+}
+
+/** What the game painted on the world this frame (frame_data_t::world_overlay): the debug shapes' shaders, in the scene image with
+ * its depth, tested and not written. Drawn after the meshes and sprites, so whoever stands on a tile is in front of it (a sprite's
+ * depth is pulled toward the camera) and a crate hides what is behind it; with alpha, the floor shows through. Not in the ID image:
+ * it is not pickable. */
+internal_f void
+RenderWorldOverlay(renderer_t *renderer, frame_data_t *frame)
+{
+	TRACE(RenderWorldOverlay);
+	if(frame->world_overlay.vertex_count == 0)
+	{
+		return;
+	}
+	TRACE_GPU(World overlay);
+	RenderDebugList(renderer, frame, &frame->world_overlay, false, renderer->ds_overlay);
 }
 
 /** Render thread: makes an answer visible to the engine. Older than the last one published = dropped. */
@@ -3752,6 +3790,7 @@ RendererUpdate(engine_shared_data_t *engine_data)
 	// The isolated view (editor): only that entity, and the grid to see it against.
 	RenderMeshes(&g_renderer, &frame->camera, DrawPass_Screen, frame->isolated_entity_id);
 	RenderSprites(&g_renderer, frame, DrawPass_Screen, frame->isolated_entity_id);
+	RenderWorldOverlay(&g_renderer, frame); // after them: it uses their depth
 	
 	// Debug overlay, drawn on top of everything (no depth test).
 	if(frame->b_debug_grid || (frame->isolated_entity_id != ENTITY_ID_NONE))

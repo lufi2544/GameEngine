@@ -15,30 +15,86 @@ GAME_EXPORT GAME_API_INFO(GameApiInfo)
 }
 
 /////////////
-/// What each action does: the callbacks only write what it said (context: the game's state); GameUpdate does it
+/// Its types: what the engine copies when it loads the DLL (game_types.h)
+
+static const health_component_t      k_health_component_default      = { 10 };
+static const unit_component_t        k_unit_component_default        = { UnitTeam_Player, 4, 1, 3, Card_Strike, Card_Strike, Card_Dash, Card_None };
+static const battle_grid_component_t k_battle_grid_component_default = { 10, 8 };
+static const obstacle_component_t    k_obstacle_component_default    = { 1, 1 };
+
+static const game_component_type_desc_t k_game_component_types[] =
+{
+	{ GameComponentType_Health,     "Health",     MetaType_health_component_t,      sizeof(health_component_t),      (void*)&k_health_component_default      },
+	{ GameComponentType_Unit,       "Unit",       MetaType_unit_component_t,        sizeof(unit_component_t),        (void*)&k_unit_component_default        },
+	{ GameComponentType_BattleGrid, "BattleGrid", MetaType_battle_grid_component_t, sizeof(battle_grid_component_t), (void*)&k_battle_grid_component_default },
+	{ GameComponentType_Obstacle,   "Obstacle",   MetaType_obstacle_component_t,    sizeof(obstacle_component_t),    (void*)&k_obstacle_component_default    },
+};
+static_assert((ArrayCount(k_game_component_types)) == GameComponentType_End - GAME_COMPONENT_TYPE_FIRST,
+              "One row per game component, in enum order");
+
+// Its modes, by number and name: what a level names (game_mode "Battle") and the editor lists.
+static const game_mode_type_desc_t k_game_mode_types[] =
+{
+	{ GameModeType_Explore, "Explore" },
+	{ GameModeType_Battle,  "Battle"  },
+};
+static_assert((ArrayCount(k_game_mode_types)) == GameModeType_Num - 1, "One row per game mode (but None)");
+
+GAME_EXPORT GAME_TYPES(GameTypes)
+{
+	// k_ tables are the only const: the casts live here, at the border.
+	types->components = (game_component_type_desc_t*)k_game_component_types;
+	types->component_count = ArrayCount(k_game_component_types);
+	types->reflection = (type_definition**)all_type_definitions;
+	types->reflection_count = ArrayCount(all_type_definitions);
+	types->game_modes = (game_mode_type_desc_t*)k_game_mode_types;
+	types->game_mode_count = ArrayCount(k_game_mode_types);
+	types->game_mode_default = GameModeType_Explore;
+}
+
+/////////////
+/// What each action does: the callbacks only write what it said in the controls (context: the game's state); the mode in use does it
 
 internal_f void
 PlayerOnMoveX(void *context, void *payload)
 {
-	((game_state_t*)context)->player.move_x = ((action_value_t*)payload)->value;
+	((game_state_t*)context)->controls.move_x = ((action_value_t*)payload)->value;
 }
 
 internal_f void
 PlayerOnMoveY(void *context, void *payload)
 {
-	((game_state_t*)context)->player.move_y = ((action_value_t*)payload)->value;
+	((game_state_t*)context)->controls.move_y = ((action_value_t*)payload)->value;
 }
 
 internal_f void
 PlayerOnJump(void *context, void *payload)
 {
-	((game_state_t*)context)->player.b_jump = true;
+	((game_state_t*)context)->controls.b_jump = true;
 }
 
 internal_f void
 PlayerOnShoot(void *context, void *payload)
 {
-	((game_state_t*)context)->player.b_shoot = true;
+	((game_state_t*)context)->controls.b_shoot = true;
+}
+
+internal_f void
+PlayerOnSelect(void *context, void *payload)
+{
+	((game_state_t*)context)->controls.b_select = true;
+}
+
+internal_f void
+PlayerOnCancel(void *context, void *payload)
+{
+	((game_state_t*)context)->controls.b_cancel = true;
+}
+
+internal_f void
+PlayerOnEndTurn(void *context, void *payload)
+{
+	((game_state_t*)context)->controls.b_end_turn = true;
 }
 
 static const action_callback_desc_t k_player_actions[] =
@@ -47,74 +103,21 @@ static const action_callback_desc_t k_player_actions[] =
 	{ GameAction_MoveY, PlayerOnMoveY },
 	{ GameAction_Jump,  PlayerOnJump  },
 	{ GameAction_Shoot, PlayerOnShoot },
+	{ GameAction_Select, PlayerOnSelect },
+	{ GameAction_Cancel, PlayerOnCancel },
+	{ GameAction_EndTurn, PlayerOnEndTurn },
 };
 
 /////////////
-/// The player
+/// What each mode does (game_mode_types.h): the engine ticks the one in use
 
-/** The possessed actor's frame: moves "as the screen" (W up the screen), jumps, shoots, and its animation says so. */
-internal_f void
-PlayerUpdate(engine_shared_data_t *shared_data, player_t *player, f32 dt)
+static const game_mode_callbacks_desc_t k_game_mode_callbacks[] =
 {
-	actor_manager_t *actors = SUBSYSTEM(shared_data, ActorManager);
-	animations_manager_t *animations = SUBSYSTEM(shared_data, AnimationsManager);
-	actor_t *actor = ActorManagerFindActor(actors, player->actor);
-	if(!actor)
-	{
-		return;
-	}
-	transform_t transform = actor->transform;
-
-	vec3_t right = {};
-	vec3_t up = {};
-	PlayerControllerScreenAxes(SUBSYSTEM(shared_data, PlayerController), &right, &up);
-	vec3_t direction = { right.x * player->move_x + up.x * player->move_y, 0.0f, right.z * player->move_x + up.z * player->move_y };
-	f32 length = F32Sqrt(direction.x * direction.x + direction.z * direction.z);
-	b32 b_moving = (length > 0.0f);
-	if(length > 1.0f)
-	{
-		direction.x /= length; // diagonals as fast as the rest
-		direction.z /= length;
-	}
-	transform.position.x += direction.x * PLAYER_SPEED * dt;
-	transform.position.z += direction.z * PLAYER_SPEED * dt;
-
-	if(player->b_jump && (player->jump_time == 0.0f))
-	{
-		player->ground_y = transform.position.y;
-		player->jump_time = 0.0001f;
-	}
-	player->b_jump = false;
-	if(player->jump_time > 0.0f)
-	{
-		player->jump_time += dt;
-		f32 t = player->jump_time / PLAYER_JUMP_TIME;
-		t = (t < 1.0f) ? t : 1.0f;
-		transform.position.y = player->ground_y + F32Sin(t * PI) * PLAYER_JUMP_HEIGHT;
-		if(t >= 1.0f)
-		{
-			player->jump_time = 0.0f;
-		}
-	}
-	if(b_moving || (transform.position.y != actor->transform.position.y))
-	{
-		ActorManagerActorSetTransform(actors, player->actor, &transform);
-	}
-
-	// The animation: shooting until it ends (it goes back to idle by itself), then walking or standing.
-	u32 state_now = 0;
-	b32 b_finished = false;
-	AnimationsManagerActorState(animations, actors, player->actor, &state_now, &b_finished);
-	if(player->b_shoot)
-	{
-		AnimationsManagerActorSetState(animations, actors, player->actor, CharacterState_Shoot);
-		player->b_shoot = false;
-	}
-	else if((state_now != CharacterState_Shoot) || b_finished)
-	{
-		AnimationsManagerActorSetState(animations, actors, player->actor, b_moving ? CharacterState_Walk : CharacterState_Idle);
-	}
-}
+	{ GameModeType_Explore, sizeof(explore_state_t), ExploreModeBegin, ExploreModeUpdate, 0             },
+	{ GameModeType_Battle,  sizeof(battle_state_t),  BattleModeBegin,  BattleModeUpdate,  BattleModeEnd },
+};
+static_assert(sizeof(explore_state_t) <= GAME_MODE_STATE_MAX_SIZE, "explore_state_t does not fit in the game mode block");
+static_assert(sizeof(battle_state_t) <= GAME_MODE_STATE_MAX_SIZE, "battle_state_t does not fit in the game mode block");
 
 /////////////
 /// The game
@@ -130,6 +133,12 @@ GAME_EXPORT GAME_INIT(GameInit)
 	                             SUBSYSTEM(shared_data, InputManager), character);
 	ActionSetBindActions(character, event_manager, (action_callback_desc_t*)k_player_actions, ArrayCount(k_player_actions), state,
 	                     EventOwner_Game);
+
+	// The modes' states share one block, from the permanent memory: the manager zeroes it for each one. Their temporary memory: the
+	// game's.
+	void *mode_memory = push_size(&memory->permanent, GAME_MODE_STATE_MAX_SIZE);
+	GameModeManagerRegister(SUBSYSTEM(shared_data, GameModeManager), (game_mode_callbacks_desc_t*)k_game_mode_callbacks,
+	                        ArrayCount(k_game_mode_callbacks), mode_memory, GAME_MODE_STATE_MAX_SIZE, &memory->transient, state);
 	LOG(LogGame, Log, "Game started");
 }
 
@@ -139,32 +148,13 @@ GAME_EXPORT GAME_UPDATE(GameUpdate)
 	TRACE(UpdateGameState);
 	game_state_t *state = GameState(memory);
 	state->seconds_played += dt;
-
-	// Who to move is the engine's: the one the player controller possesses.
-	actor_handle_t possessed = PlayerControllerPossessed(SUBSYSTEM(shared_data, PlayerController));
-	if(ActorHandleIsNone(possessed))
-	{
-		return;
-	}
-	player_t *player = &state->player;
-	if(player->actor.value != possessed.value)
-	{
-		// Another one (or the first): what the last one was doing (a jump) is not this one's. What the axes say still holds.
-		f32 move_x = player->move_x;
-		f32 move_y = player->move_y;
-		*player = {};
-		player->actor = possessed;
-		player->move_x = move_x;
-		player->move_y = move_y;
-		LOG(LogGame, Log, "Moving the possessed actor %08x", possessed.value);
-	}
-	PlayerUpdate(shared_data, player, dt);
+	// What the level is played with is in its mode, which the engine ticks right after this.
 }
 
 GAME_EXPORT GAME_LEVEL_LOADED(GameLevelLoaded)
 {
 	GAME_ENTRY(api);
-	// The actors of before are gone: the engine possesses the new player right after this, GameUpdate sees it.
+	// The actors of before are gone: the engine possesses the new player and begins the new level's mode right after this.
 }
 
 GAME_EXPORT GAME_SHUTDOWN(GameShutdown)

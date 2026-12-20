@@ -3,25 +3,23 @@
 
 TEST_SUITE_BEGIN("game_module");
 
-#include "game/test_game.h"
-
 #define TESTS_GAME_DLL TESTS_LIBRARY("engine_tests_game") // what the game_module watches: the tests put one game or another there
 
 struct tests_game_module_fixture_t
 {
 	arena_t actors_sandbox_before;
 	arena_t game_sandbox_before;
-	actor_manager_t actors;
+	actor_manager_t actor_manager;
 	tests_subsystem_scope_t actors_scope; // the game module moves these
 	game_module_t game_module;
 	input_t input;
 
 	tests_game_module_fixture_t() :
-		actors_scope(Subsystem_ActorManager, &actors)
+		actors_scope(Subsystem_ActorManager, &actor_manager)
 	{
 		TestsInitPlatform();
 		actors_sandbox_before = *EngineRequestMemory(enum_memory_sandbox_actor_manager);
-		ActorManagerInit(&actors, EngineRequestMemory(enum_memory_sandbox_actor_manager), &g_engine->shared_data);
+		ActorManagerInit(&actor_manager, EngineRequestMemory(enum_memory_sandbox_actor_manager), &g_engine->shared_data);
 
 		// The game's memory is the game sandbox, all of it: given back at the end. The engine's is zero the first time
 		// (VirtualAlloc), and so is this one for every test.
@@ -37,6 +35,7 @@ struct tests_game_module_fixture_t
 	~tests_game_module_fixture_t()
 	{
 		GameModuleUnload(&game_module);
+		TestsUseRealGameTypes(); // a test game's types (none, or Stats) are in use now
 		PlatformDeleteFile((char*)TESTS_GAME_DLL);
 		PlatformDeleteFile((char*)TESTS_GAME_DLL ".lock");
 		*EngineRequestMemory(enum_memory_sandbox_game) = game_sandbox_before;
@@ -233,7 +232,7 @@ TEST_CASE_FIXTURE(tests_game_module_fixture_t, "actors: the game moves them whil
 {
 	transform_t transform = TransformIdentity();
 	transform.position = { 1.0f, 0.0f, 1.0f };
-	actor_t *actor = ActorManagerFindActor(&actors, ActorManagerCreateActor(&actors, &transform));
+	actor_t *actor = ActorManagerFindActor(&actor_manager, ActorManagerCreateActor(&actor_manager, &transform));
 	REQUIRE(actor != nullptr);
 
 	Build(TESTS_LIBRARY("test_game_move"));
@@ -244,19 +243,19 @@ TEST_CASE_FIXTURE(tests_game_module_fixture_t, "actors: the game moves them whil
 
 	// What the game calls are the engine's own functions, with the engine's shared_data.
 	engine_api_t *api = &game_module.api;
-	actor_manager_t *game_actors = SUBSYSTEM(game_module.shared_data, ActorManager);
-	CHECK_EQ(game_actors, &actors);
-	CHECK_EQ(api->ActorManagerLiveCount(game_actors), 1u);
+	actor_manager_t *game_actor_manager = SUBSYSTEM(game_module.shared_data, ActorManager);
+	CHECK_EQ(game_actor_manager, &actor_manager);
+	CHECK_EQ(api->ActorManagerLiveCount(game_actor_manager), 1u);
 	static u8 handles_memory[sizeof(actor_handle_t) * 4];
 	arena_t handles_arena = {};
 	handles_arena.data = handles_memory;
 	handles_arena.size = sizeof(handles_memory);
 	u32 alive_count = 0;
-	actor_handle_t *alive = api->ActorManagerAliveActors(&handles_arena, game_actors, &alive_count);
+	actor_handle_t *alive = api->ActorManagerAliveActors(&handles_arena, game_actor_manager, &alive_count);
 	REQUIRE_EQ(alive_count, 1u);
 	CHECK_EQ(alive[0].value, ActorHandleOf(actor).value);
-	CHECK_EQ(api->ActorManagerFindActor(game_actors, ActorHandleOf(actor)), actor);
-	CHECK_EQ(api->ActorManagerFindActor(game_actors, ACTOR_HANDLE_NONE), nullptr);
+	CHECK_EQ(api->ActorManagerFindActor(game_actor_manager, ActorHandleOf(actor)), actor);
+	CHECK_EQ(api->ActorManagerFindActor(game_actor_manager, ACTOR_HANDLE_NONE), nullptr);
 
 	GameModuleStop(&game_module);
 	CHECK_FALSE(State()->b_moved_while_stopping);
@@ -273,9 +272,9 @@ TEST_CASE_FIXTURE(tests_game_module_fixture_t, "actors: the game puts them in a 
 	component.animation = animated.Write("initial 1 state { id 1 } state { id 2 b_loop false frame_count 2 fps 100 }");
 	animated.assets.Add(AssetType_Animation, TESTS_ANIMATION_FILE, "");
 	transform_t transform = TransformIdentity();
-	actor_t *actor = ActorManagerFindActor(&actors, ActorManagerCreateActor(&actors, &transform));
-	actor_t *other = ActorManagerFindActor(&actors, ActorManagerCreateActor(&actors, &transform));
-	REQUIRE(ATTACH_COMPONENT(&actors, ActorHandleOf(actor), animation_component_t, component, ComponentType_Animation));
+	actor_t *actor = ActorManagerFindActor(&actor_manager, ActorManagerCreateActor(&actor_manager, &transform));
+	actor_t *other = ActorManagerFindActor(&actor_manager, ActorManagerCreateActor(&actor_manager, &transform));
+	REQUIRE(ATTACH_COMPONENT(&actor_manager, ActorHandleOf(actor), animation_component_t, component, ComponentType_Animation));
 
 	Build(TESTS_LIBRARY("test_game_animate"));
 	REQUIRE(GameModuleLoad(&game_module, (char*)TESTS_GAME_DLL));
@@ -287,15 +286,15 @@ TEST_CASE_FIXTURE(tests_game_module_fixture_t, "actors: the game puts them in a 
 	CHECK_FALSE(State()->b_animation_finished);
 	CHECK_EQ(ACTOR_FIND_COMPONENT(actor, Animation)->player.state, 2u);
 
-	AnimationsManagerUpdate(&animated.animations, &actors, 1.0f);
+	AnimationsManagerUpdate(&animated.animations_manager, &actor_manager, 1.0f);
 	Update();
 	CHECK(State()->b_animation_finished);
 
 	engine_api_t *api = &game_module.api;
-	animations_manager_t *animations = SUBSYSTEM(game_module.shared_data, AnimationsManager);
-	CHECK_FALSE(api->AnimationsManagerActorState(animations, &actors, ActorHandleOf(other), 0, 0)); // it plays nothing
-	CHECK_FALSE(api->AnimationsManagerActorSetState(animations, &actors, ActorHandleOf(other), 1));
-	CHECK(api->AnimationsManagerActorState(animations, &actors, ActorHandleOf(actor), 0, 0));
+	animations_manager_t *animations_manager = SUBSYSTEM(game_module.shared_data, AnimationsManager);
+	CHECK_FALSE(api->AnimationsManagerActorState(animations_manager, &actor_manager, ActorHandleOf(other), 0, 0)); // it plays nothing
+	CHECK_FALSE(api->AnimationsManagerActorSetState(animations_manager, &actor_manager, ActorHandleOf(other), 1));
+	CHECK(api->AnimationsManagerActorState(animations_manager, &actor_manager, ActorHandleOf(actor), 0, 0));
 	GameModuleStop(&game_module);
 	CHECK_FALSE(State()->b_animated_while_stopping);
 }

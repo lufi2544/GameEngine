@@ -40,6 +40,10 @@ static const subsystem_desc_t k_subsystems[] =
 	  (subsystem_init_t*)ActionManagerInit,     false },
 	{ Subsystem_PlayerController,  "player controller",  sizeof(subsystem_PlayerController_t),  enum_memory_sandbox_player_controller,
 	  (subsystem_init_t*)PlayerControllerInit,  false },
+	{ Subsystem_GameModeManager,   "game mode manager",  sizeof(subsystem_GameModeManager_t),   enum_memory_sandbox_game_mode_manager,
+	  (subsystem_init_t*)GameModeManagerInit,   false },
+	{ Subsystem_WidgetManager,     "widget manager",     sizeof(subsystem_WidgetManager_t),     enum_memory_sandbox_widget_manager,
+	  (subsystem_init_t*)WidgetManagerInit,     false },
 };
 static_assert((ArrayCount(k_subsystems)) == Subsystem_Num, "Every subsystem needs its row in k_subsystems, in enum order");
 
@@ -64,8 +68,7 @@ SubsystemCollectionInit(engine_shared_data_t *shared_data, b32 b_tool)
 			b_ok = false;
 			continue;
 		}
-		void *subsystem = push_size(memory, desc->size);
-		bytes_set(subsystem, 0, desc->size);
+		void *subsystem = push_size_zeroed(memory, desc->size);
 		if(!desc->init(subsystem, memory, shared_data))
 		{
 			LOG(LogEngine, Error, "The %s could not start", desc->name);

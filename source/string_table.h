@@ -20,12 +20,12 @@ struct engine_shared_data_t;
 
 /** A subsystem (subsystem.h): its strings go in memory. shared_data: not used. */
 global_f b32
-StringTableInit(string_table_t *table, arena_t *memory, engine_shared_data_t *shared_data);
+StringTableInit(string_table_t *string_table, arena_t *memory, engine_shared_data_t *shared_data);
 
 global_f string_t* 
-StringTableAddString(string_table_t *table, char* string);
+StringTableAddString(string_table_t *string_table, char* string);
 
 
 
 global_f string_t*
-StringTableRequestString(string_table_t* table, char* string);
+StringTableRequestString(string_table_t* string_table, char* string);

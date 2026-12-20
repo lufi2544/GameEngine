@@ -1,7 +1,5 @@
 /* date = December 17th 2026 */
 
-#define LEVEL_FILE_MAX_SIZE Kilobyte(256) // text of the biggest level we write
-
 internal_f void
 LevelFileWarnUnknownKey(serializer_reader_t *reader, serializer_token_t key, char *where)
 {
@@ -35,7 +33,7 @@ LevelFileReadComponent(serializer_reader_t *reader, level_actor_desc_t *actor)
 	// Defaults first: whatever the file does not say keeps the value the component starts with.
 	level_component_desc_t *component = &actor->components[actor->component_count];
 	component->type = type->type;
-	type->init(component->data);
+	ComponentTypeInit(type, component->data);
 
 	if(!SerializerReadValue(reader, type->meta_type, component->data))
 	{
@@ -120,6 +118,7 @@ LevelFileRead(serializer_reader_t *reader, level_desc_t *level)
 {
 	CameraIsometricInit(&level->camera, { 0.0f, 0.0f, 0.0f });
 	level->lighting = LightingDefault();
+	level->game_mode = 0;
 	level->actor_count = 0;
 
 	serializer_token_t key;
@@ -139,6 +138,13 @@ LevelFileRead(serializer_reader_t *reader, level_desc_t *level)
 				return false;
 			}
 			LightingClamp(&level->lighting);
+		}
+		else if(SerializerTokenEquals(key, "game_mode"))
+		{
+			if(!SerializerReadStringValue(reader, &level->game_mode))
+			{
+				return false;
+			}
 		}
 		else if(SerializerTokenEquals(key, "actor"))
 		{
@@ -206,6 +212,10 @@ LevelFileWrite(serializer_writer_t *writer, level_desc_t *level)
 	{
 		SerializerWriteValue(writer, "lighting", MetaType_lighting_t, &level->lighting);
 	}
+	if(level->game_mode)
+	{
+		SerializerWriteStringValue(writer, "game_mode", level->game_mode);
+	}
 
 	for(u32 actor_idx = 0;
 		actor_idx < level->actor_count;
@@ -218,7 +228,7 @@ LevelFileWrite(serializer_writer_t *writer, level_desc_t *level)
 }
 
 global_f b32
-LevelFileLoad(arena_t *scratch_arena, char *path, string_table_t *strings, level_desc_t *level, char *error)
+LevelFileLoad(arena_t *scratch_arena, char *path, string_table_t *string_table, level_desc_t *level, char *error)
 {
 	error[0] = 0;
 
@@ -232,7 +242,7 @@ LevelFileLoad(arena_t *scratch_arena, char *path, string_table_t *strings, level
 		return false;
 	}
 
-	serializer_reader_t reader = SerializerReaderBegin(file, strings);
+	serializer_reader_t reader = SerializerReaderBegin(file, string_table);
 	if(!LevelFileRead(&reader, level))
 	{
 		SerializerCopyError(error, reader.error);
@@ -258,7 +268,7 @@ LevelFileSave(arena_t *scratch_arena, char *path, level_desc_t *level)
 }
 
 global_f b32
-LevelInstantiate(level_desc_t *level, actor_manager_t *manager, camera_t *camera, lighting_t *lighting)
+LevelInstantiate(level_desc_t *level, actor_manager_t *actor_manager, camera_t *camera, lighting_t *lighting, string_t **game_mode)
 {
 	for(u32 actor_idx = 0;
 		actor_idx < level->actor_count;
@@ -266,7 +276,7 @@ LevelInstantiate(level_desc_t *level, actor_manager_t *manager, camera_t *camera
 	{
 		level_actor_desc_t *desc = &level->actors[actor_idx];
 
-		actor_t *actor = ActorManagerFindActor(manager, ActorManagerCreateActor(manager, &desc->transform));
+		actor_t *actor = ActorManagerFindActor(actor_manager, ActorManagerCreateActor(actor_manager, &desc->transform));
 		if(!actor)
 		{
 			LOG(LogLevel, Error, "LevelInstantiate: out of actors at actor %u", actor_idx);
@@ -281,12 +291,16 @@ LevelInstantiate(level_desc_t *level, actor_manager_t *manager, camera_t *camera
 		{
 			level_component_desc_t *component = &desc->components[component_idx];
 			component_type_desc_t *type = ComponentFindType(component->type);
-			ActorManagerActorAttachComponent(manager, actor->handle, component->data, type->size, type->type, type->on_attached);
+			ActorManagerActorAttachComponent(actor_manager, actor->handle, component->data, type->size, type->type, type->on_attached);
 		}
 	}
 
 	*camera = level->camera;
 	*lighting = level->lighting;
+	if(game_mode)
+	{
+		*game_mode = level->game_mode;
+	}
 	return true;
 }
 
@@ -326,21 +340,22 @@ LevelActorCapture(actor_t *actor, level_actor_desc_t *desc)
 }
 
 global_f b32
-LevelCapture(actor_manager_t *manager, camera_t *camera, lighting_t *lighting, level_desc_t *level)
+LevelCapture(actor_manager_t *actor_manager, camera_t *camera, lighting_t *lighting, string_t *game_mode, level_desc_t *level)
 {
 	level->camera = *camera;
 	level->lighting = *lighting;
+	level->game_mode = game_mode;
 	level->actor_count = 0;
 
 	SCRATCH_ARENA(&g_memory.transient);
 	u32 live_count = 0;
-	actor_handle_t *alive = ActorManagerAliveActors(temp_arena, manager, &live_count);
+	actor_handle_t *alive = ActorManagerAliveActors(temp_arena, actor_manager, &live_count);
 	for(u32 actor_idx = 0;
 		actor_idx < live_count;
 		++actor_idx)
 	{
-		actor_t *actor = ActorManagerFindActor(manager, alive[actor_idx]);
-		if(ActorManagerActorFlags(manager, alive[actor_idx]) & ActorFlag_Spawned)
+		actor_t *actor = ActorManagerFindActor(actor_manager, alive[actor_idx]);
+		if(ActorManagerActorFlags(actor_manager, alive[actor_idx]) & ActorFlag_Spawned)
 		{
 			continue; // the game's: made again each time
 		}
@@ -353,14 +368,14 @@ LevelCapture(actor_manager_t *manager, camera_t *camera, lighting_t *lighting, l
 }
 
 global_f actor_handle_t
-ActorManagerSpawnActor(actor_manager_t *actors, string_table_t *strings, char *asset, transform_t *transform)
+ActorManagerSpawnActor(actor_manager_t *actor_manager, string_table_t *string_table, char *asset, transform_t *transform)
 {
 	static level_actor_desc_t desc; // big for the stack; engine thread only
 	char error[SERIALIZER_ERROR_MAX];
 	b32 b_read = false;
 	{
 		SCRATCH_ARENA(&g_memory.transient);
-		b_read = asset && ActorAssetLoad(temp_arena, asset, strings, &desc, error);
+		b_read = asset && ActorAssetLoad(temp_arena, asset, string_table, &desc, error);
 	}
 	if(!b_read)
 	{
@@ -369,22 +384,22 @@ ActorManagerSpawnActor(actor_manager_t *actors, string_table_t *strings, char *a
 	}
 	Vec3Add(desc.transform.position, transform->position, &desc.transform.position);
 	Vec3Add(desc.transform.rotation, transform->rotation, &desc.transform.rotation);
-	desc.type = StringTableRequestString(strings, asset);
-	actor_handle_t handle = ActorManagerCreateActor(actors, &desc.transform);
+	desc.type = StringTableRequestString(string_table, asset);
+	actor_handle_t handle = ActorManagerCreateActor(actor_manager, &desc.transform);
 	if(ActorHandleIsNone(handle))
 	{
 		LOG(LogActor, Error, "Could not spawn %s: no free actor (MAX_ACTORS %u)", asset, MAX_ACTORS);
 		return ACTOR_HANDLE_NONE;
 	}
-	LevelActorApply(actors, handle, &desc);
-	ActorManagerActorAddFlags(actors, handle, ActorFlag_Spawned);
+	LevelActorApply(actor_manager, handle, &desc);
+	ActorManagerActorAddFlags(actor_manager, handle, ActorFlag_Spawned);
 	return handle;
 }
 
 global_f void
-LevelActorApply(actor_manager_t *manager, actor_handle_t handle, level_actor_desc_t *desc)
+LevelActorApply(actor_manager_t *actor_manager, actor_handle_t handle, level_actor_desc_t *desc)
 {
-	actor_t *actor = ActorManagerFindActor(manager, handle);
+	actor_t *actor = ActorManagerFindActor(actor_manager, handle);
 	if(!actor)
 	{
 		LOG(LogLevel, Warning, "LevelActorApply: the handle names no actor (0x%08x)", handle.value);
@@ -394,7 +409,7 @@ LevelActorApply(actor_manager_t *manager, actor_handle_t handle, level_actor_des
 	actor->type = desc->type;
 	if(!bytes_compare(&actor->transform, &desc->transform, sizeof(transform_t)))
 	{
-		ActorManagerActorSetTransform(manager, handle, &desc->transform);
+		ActorManagerActorSetTransform(actor_manager, handle, &desc->transform);
 	}
 
 	// The components that are still the same type in the same place.
@@ -407,7 +422,7 @@ LevelActorApply(actor_manager_t *manager, actor_handle_t handle, level_actor_des
 
 	while(actor->components_num > keep)
 	{
-		ActorManagerActorRemoveComponent(manager, handle, actor->components_num - 1);
+		ActorManagerActorRemoveComponent(actor_manager, handle, actor->components_num - 1);
 	}
 
 	for(u32 idx = 0;
@@ -424,7 +439,7 @@ LevelActorApply(actor_manager_t *manager, actor_handle_t handle, level_actor_des
 		SerializerCopyMembers(type->meta_type, live, desc->components[idx].data);
 		if(type->on_changed)
 		{
-			type->on_changed(manager->shared_data, actor, live);
+			type->on_changed(actor_manager->shared_data, actor, live);
 		}
 	}
 
@@ -436,42 +451,46 @@ LevelActorApply(actor_manager_t *manager, actor_handle_t handle, level_actor_des
 		component_type_desc_t *type = ComponentFindType(component->type);
 		if(type)
 		{
-			ActorManagerActorAttachComponent(manager, handle, component->data, type->size, type->type, type->on_attached);
+			ActorManagerActorAttachComponent(actor_manager, handle, component->data, type->size, type->type, type->on_attached);
 		}
 	}
 }
 
 global_f b32
-LiveLevelLoad(live_level_t *live, char *path, arena_t *scratch_arena, string_table_t *strings,
-			  actor_manager_t *actors, camera_t *camera, lighting_t *lighting)
+LiveLevelLoad(live_level_t *live, char *path, arena_t *scratch_arena, string_table_t *string_table,
+			  actor_manager_t *actor_manager, camera_t *camera, lighting_t *lighting, string_t **game_mode)
 {
 	live->path = path;
 	live->state = LiveLevel_Failed;
 	CameraIsometricInit(camera, { 0.0f, 0.0f, 0.0f });
 	*lighting = LightingDefault();
+	if(game_mode)
+	{
+		*game_mode = 0;
+	}
 
 	// level_desc_t holds every actor slot: too big for the stack, and only needed until the actors exist.
 	SCRATCH_ARENA(scratch_arena);
 	level_desc_t *level = push_struct(temp_arena, level_desc_t);
 
 	char error[SERIALIZER_ERROR_MAX];
-	if(!LevelFileLoad(temp_arena, path, strings, level, error))
+	if(!LevelFileLoad(temp_arena, path, string_table, level, error))
 	{
 		// Nothing was created: an empty map and the default camera, and the log says why.
 		LOG(LogLevel, Error, "Could not load %s: %s", path, error);
 		return false;
 	}
 
-	return LiveLevelMake(live, path, level, actors, camera, lighting);
+	return LiveLevelMake(live, path, level, actor_manager, camera, lighting, game_mode);
 }
 
 global_f b32
-LiveLevelMake(live_level_t *live, char *path, level_desc_t *level, actor_manager_t *actors, camera_t *camera,
-              lighting_t *lighting)
+LiveLevelMake(live_level_t *live, char *path, level_desc_t *level, actor_manager_t *actor_manager, camera_t *camera,
+              lighting_t *lighting, string_t **game_mode)
 {
 	live->path = path;
 	live->state = LiveLevel_Failed;
-	if(!LevelInstantiate(level, actors, camera, lighting))
+	if(!LevelInstantiate(level, actor_manager, camera, lighting, game_mode))
 	{
 		LOG(LogLevel, Error, "%s has more actors than fit, some are missing", path ? path : "The new level");
 		return false;
@@ -495,8 +514,8 @@ LiveLevelMake(live_level_t *live, char *path, level_desc_t *level, actor_manager
 }
 
 global_f b32
-LiveLevelSave(live_level_t *live, arena_t *scratch_arena, actor_manager_t *actors, camera_t *camera, lighting_t *lighting,
-              char **reason)
+LiveLevelSave(live_level_t *live, arena_t *scratch_arena, actor_manager_t *actor_manager, camera_t *camera, lighting_t *lighting,
+              string_t *game_mode, char **reason)
 {
 	char *unused_reason;
 	reason = reason ? reason : &unused_reason;
@@ -518,7 +537,7 @@ LiveLevelSave(live_level_t *live, arena_t *scratch_arena, actor_manager_t *actor
 
 	SCRATCH_ARENA(scratch_arena);
 	level_desc_t *level = push_struct(temp_arena, level_desc_t);
-	if(!LevelCapture(actors, camera, lighting, level) || !LevelFileSave(temp_arena, live->path, level))
+	if(!LevelCapture(actor_manager, camera, lighting, game_mode, level) || !LevelFileSave(temp_arena, live->path, level))
 	{
 		*reason = "the file could not be written";
 		LOG(LogLevel, Error, "Could NOT save %s", live->path);

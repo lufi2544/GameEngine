@@ -30,6 +30,8 @@ struct event_manager_t;
 struct input_manager_t;
 struct action_manager_t;
 struct player_controller_t;
+struct game_mode_manager_t;
+struct widget_manager_t;
 
 /* In the order they start: one may use those above it in its init. */
 enum enum_subsystem
@@ -47,6 +49,8 @@ enum enum_subsystem
 	Subsystem_InputManager,
 	Subsystem_ActionManager,
 	Subsystem_PlayerController,
+	Subsystem_GameModeManager, // game_mode.h
+	Subsystem_WidgetManager,   // widget_manager.h
 
 	Subsystem_Num
 };
@@ -63,6 +67,8 @@ typedef event_manager_t      subsystem_EventManager_t;
 typedef input_manager_t      subsystem_InputManager_t;
 typedef action_manager_t     subsystem_ActionManager_t;
 typedef player_controller_t  subsystem_PlayerController_t;
+typedef game_mode_manager_t  subsystem_GameModeManager_t;
+typedef widget_manager_t     subsystem_WidgetManager_t;
 
 /** Each subsystem's struct, indexed by enum_subsystem; 0 = not started (a tool starts only some of them). */
 struct subsystem_collection_t

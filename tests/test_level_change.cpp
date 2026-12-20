@@ -304,7 +304,7 @@ TEST_CASE_FIXTURE(tests_level_change_fixture_t, "a captured level comes back wit
 	REQUIRE(EngineRequestLevel(engine, (char*)TESTS_LEVEL_A));
 	Finish();
 	static level_desc_t captured;
-	REQUIRE(LevelCapture(SUBSYSTEM(&engine->shared_data, ActorManager), &camera, &SUBSYSTEM(&engine->shared_data, Level)->lighting, &captured));
+	REQUIRE(LevelCapture(SUBSYSTEM(&engine->shared_data, ActorManager), &camera, &SUBSYSTEM(&engine->shared_data, Level)->lighting, 0, &captured));
 	live_level_t live = SUBSYSTEM(&engine->shared_data, Level)->live;
 	live.state = LiveLevel_LoadedWithWarnings; // still refused by Ctrl+S afterwards
 

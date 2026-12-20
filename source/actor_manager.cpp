@@ -1,69 +1,69 @@
 /** With every id free: a stack, taken from the top, with the lowest ids on top, so they go 0, 1, 2... whatever MAX_ACTORS
  * is. */
 internal_f void
-ActorManagerSortFreeIds(actor_manager_t *manager)
+ActorManagerSortFreeIds(actor_manager_t *actor_manager)
 {
 	for(u32 idx = 0;
-		idx < manager->max_actors;
+		idx < actor_manager->max_actors;
 		++idx)
 	{
-		manager->free_actors[idx] = manager->max_actors - 1 - idx;
+		actor_manager->free_actors[idx] = actor_manager->max_actors - 1 - idx;
 	}
 }
 
 global_f b32
-ActorManagerInit(actor_manager_t *manager, arena_t *memory, engine_shared_data_t *shared_data)
+ActorManagerInit(actor_manager_t *actor_manager, arena_t *memory, engine_shared_data_t *shared_data)
 {
-	manager->shared_data = shared_data;
+	actor_manager->shared_data = shared_data;
 	arena_t *actors_memory = memory;
-	manager->max_actors = MAX_ACTORS;
-	manager->actors = (actor_t*)push_size(actors_memory, sizeof(actor_t) * MAX_ACTORS);
-	manager->slots = push_array(actors_memory, MAX_ACTORS, actor_slot_t);
-	manager->free_actors = (u32*)push_size(actors_memory, sizeof(u32) * MAX_ACTORS);
-	manager->live_ids = (u32*)push_size(actors_memory, sizeof(u32) * MAX_ACTORS);
-	manager->quarantine_ids = (u32*)push_size(actors_memory, sizeof(u32) * MAX_ACTORS);
-	manager->quarantine_frames = (u32*)push_size(actors_memory, sizeof(u32) * MAX_ACTORS);
-	manager->components = (component_memory_t*)push_size(actors_memory,
+	actor_manager->max_actors = MAX_ACTORS;
+	actor_manager->actors = (actor_t*)push_size(actors_memory, sizeof(actor_t) * MAX_ACTORS);
+	actor_manager->slots = push_array(actors_memory, MAX_ACTORS, actor_slot_t);
+	actor_manager->free_actors = (u32*)push_size(actors_memory, sizeof(u32) * MAX_ACTORS);
+	actor_manager->live_ids = (u32*)push_size(actors_memory, sizeof(u32) * MAX_ACTORS);
+	actor_manager->quarantine_ids = (u32*)push_size(actors_memory, sizeof(u32) * MAX_ACTORS);
+	actor_manager->quarantine_frames = (u32*)push_size(actors_memory, sizeof(u32) * MAX_ACTORS);
+	actor_manager->components = (component_memory_t*)push_size(actors_memory,
 	                                                     sizeof(component_memory_t) * MAX_COMPONENTS_PER_ACTOR * MAX_ACTORS);
-	manager->components_memory = (u8*)push_size(actors_memory, MAX_ACTORS * MAX_COMPONENTS_PER_ACTOR * MAX_COMPONENT_SIZE);
+	actor_manager->components_memory = (u8*)push_size(actors_memory, MAX_ACTORS * MAX_COMPONENTS_PER_ACTOR * MAX_COMPONENT_SIZE);
 
-	manager->current_free_actors = manager->max_actors;
-	manager->live_count = 0;
-	manager->quarantine_count = 0;
+	actor_manager->current_free_actors = actor_manager->max_actors;
+	actor_manager->live_count = 0;
+	actor_manager->quarantine_count = 0;
 	for(u32 idx = 0;
-		idx < manager->max_actors;
+		idx < actor_manager->max_actors;
 		++idx)
 	{
-		manager->actors[idx] = {};
-		manager->slots[idx] = {};
-		manager->slots[idx].actor = &manager->actors[idx];
-		manager->slots[idx].index = idx;
-		manager->slots[idx].version = 1;
+		actor_manager->actors[idx] = {};
+		actor_manager->slots[idx] = {};
+		actor_manager->slots[idx].actor = &actor_manager->actors[idx];
+		actor_manager->slots[idx].index = idx;
+		actor_manager->slots[idx].version = 1;
 	}
-	ActorManagerSortFreeIds(manager);
+	ActorManagerSortFreeIds(actor_manager);
 	return true;
 }
 
 global_f actor_handle_t
-ActorManagerCreateActor(actor_manager_t *manager, transform_t *transform)
+ActorManagerCreateActor(actor_manager_t *actor_manager, transform_t *transform)
 {
-	if(!manager)
+	if(!actor_manager)
 	{
 		LOG(LogActor, Warning, "ActorManagerCreateActor: no actor manager");
 		return ACTOR_HANDLE_NONE;
 	}
-	if(manager->current_free_actors == 0)
+	if(actor_manager->current_free_actors == 0)
 	{
-		LOG(LogActor, Warning, "ActorManagerCreateActor: no free actor (%u alive, %u waiting to be reused)", manager->live_count,
-		             manager->quarantine_count);
+		LOG(LogActor, Warning, "ActorManagerCreateActor: no free actor (%u alive, %u waiting to be reused)", actor_manager->live_count,
+		             actor_manager->quarantine_count);
 		return ACTOR_HANDLE_NONE;
 	}
 
 	// free_actors is a stack of unused ids: take the one on top.
-	u32 actor_id = manager->free_actors[--manager->current_free_actors];
-	actor_slot_t *slot = &manager->slots[actor_id];
+	u32 actor_id = actor_manager->free_actors[--actor_manager->current_free_actors];
+	actor_slot_t *slot = &actor_manager->slots[actor_id];
 	slot->flags = ActorFlag_Alive;
-	actor_t *actor = &manager->actors[actor_id];
+	actor_t *actor = &actor_manager->actors[actor_id];
 	*actor = {};
 	actor->id = actor_id;
 	actor->handle = ActorHandleMake(HandleKind_Actor, slot->version, actor_id);
@@ -72,23 +72,23 @@ ActorManagerCreateActor(actor_manager_t *manager, transform_t *transform)
 
 	// The id's own block: the same memory every time this id is created. Every slot is free (*actor = {}): the id
 	// itself waited ACTOR_REUSE_DELAY_FRAMES after being destroyed.
-	actor->components = manager->components + actor_id * MAX_COMPONENTS_PER_ACTOR;
-	actor->component_slots = manager->components_memory + actor_id * MAX_COMPONENTS_PER_ACTOR * MAX_COMPONENT_SIZE;
+	actor->components = actor_manager->components + actor_id * MAX_COMPONENTS_PER_ACTOR;
+	actor->component_slots = actor_manager->components_memory + actor_id * MAX_COMPONENTS_PER_ACTOR * MAX_COMPONENT_SIZE;
 
-	manager->live_ids[manager->live_count++] = actor_id;
+	actor_manager->live_ids[actor_manager->live_count++] = actor_id;
 	return actor->handle;
 }
 
 /** The slot the handle names now, 0 if none: another kind, out of range, or another version (its actor is gone). */
 internal_f actor_slot_t*
-ActorManagerSlotOf(actor_manager_t *manager, actor_handle_t handle)
+ActorManagerSlotOf(actor_manager_t *actor_manager, actor_handle_t handle)
 {
 	u32 index = ActorHandleSlot(handle);
-	if(!manager || (ActorHandleKind(handle) != HandleKind_Actor) || (index >= manager->max_actors))
+	if(!actor_manager || (ActorHandleKind(handle) != HandleKind_Actor) || (index >= actor_manager->max_actors))
 	{
 		return 0;
 	}
-	actor_slot_t *slot = &manager->slots[index];
+	actor_slot_t *slot = &actor_manager->slots[index];
 	if(slot->version != ActorHandleVersion(handle))
 	{
 		return 0;
@@ -97,9 +97,9 @@ ActorManagerSlotOf(actor_manager_t *manager, actor_handle_t handle)
 }
 
 global_f actor_t*
-ActorManagerFindActor(actor_manager_t *manager, actor_handle_t handle)
+ActorManagerFindActor(actor_manager_t *actor_manager, actor_handle_t handle)
 {
-	actor_slot_t *slot = ActorManagerSlotOf(manager, handle);
+	actor_slot_t *slot = ActorManagerSlotOf(actor_manager, handle);
 	if(!slot || !(slot->flags & ActorFlag_Alive))
 	{
 		return 0;
@@ -108,32 +108,32 @@ ActorManagerFindActor(actor_manager_t *manager, actor_handle_t handle)
 }
 
 global_f u32
-ActorManagerActorFlags(actor_manager_t *manager, actor_handle_t handle)
+ActorManagerActorFlags(actor_manager_t *actor_manager, actor_handle_t handle)
 {
-	actor_slot_t *slot = ActorManagerSlotOf(manager, handle);
+	actor_slot_t *slot = ActorManagerSlotOf(actor_manager, handle);
 	return slot ? slot->flags : 0;
 }
 
 global_f b32
-ActorManagerActorIsAlive(actor_manager_t *manager, actor_handle_t handle)
+ActorManagerActorIsAlive(actor_manager_t *actor_manager, actor_handle_t handle)
 {
-	return (ActorManagerActorFlags(manager, handle) & ActorFlag_Alive) != 0;
+	return (ActorManagerActorFlags(actor_manager, handle) & ActorFlag_Alive) != 0;
 }
 
 global_f u32
-ActorManagerDestroySpawned(actor_manager_t *manager)
+ActorManagerDestroySpawned(actor_manager_t *actor_manager)
 {
 	u32 count = 0;
 	SCRATCH_ARENA(&g_memory.transient);
 	u32 alive_count = 0;
-	actor_handle_t *alive = ActorManagerAliveActors(temp_arena, manager, &alive_count);
+	actor_handle_t *alive = ActorManagerAliveActors(temp_arena, actor_manager, &alive_count);
 	for(u32 idx = 0;
 		idx < alive_count;
 		++idx)
 	{
-		if(ActorManagerActorFlags(manager, alive[idx]) & ActorFlag_Spawned)
+		if(ActorManagerActorFlags(actor_manager, alive[idx]) & ActorFlag_Spawned)
 		{
-			ActorManagerDestroyActor(manager, alive[idx]);
+			ActorManagerDestroyActor(actor_manager, alive[idx]);
 			++count;
 		}
 	}
@@ -141,9 +141,9 @@ ActorManagerDestroySpawned(actor_manager_t *manager)
 }
 
 global_f b32
-ActorManagerActorAddFlags(actor_manager_t *manager, actor_handle_t handle, u32 flags)
+ActorManagerActorAddFlags(actor_manager_t *actor_manager, actor_handle_t handle, u32 flags)
 {
-	actor_slot_t *slot = ActorManagerSlotOf(manager, handle);
+	actor_slot_t *slot = ActorManagerSlotOf(actor_manager, handle);
 	if(!slot || !(slot->flags & ActorFlag_Alive))
 	{
 		return false;
@@ -153,9 +153,9 @@ ActorManagerActorAddFlags(actor_manager_t *manager, actor_handle_t handle, u32 f
 }
 
 global_f void
-ActorManagerDestroyActor(actor_manager_t *manager, actor_handle_t handle)
+ActorManagerDestroyActor(actor_manager_t *actor_manager, actor_handle_t handle)
 {
-	actor_t *actor = ActorManagerFindActor(manager, handle);
+	actor_t *actor = ActorManagerFindActor(actor_manager, handle);
 	if(!actor)
 	{
 		LOG(LogActor, Warning, "ActorManagerDestroyActor: the handle names no actor (0x%08x)", handle.value);
@@ -170,47 +170,47 @@ ActorManagerDestroyActor(actor_manager_t *manager, actor_handle_t handle)
 		component_type_desc_t *desc = ComponentFindType(component->type);
 		if(desc && desc->on_destroy)
 		{
-			desc->on_destroy(manager->shared_data, actor, component->component);
+			desc->on_destroy(actor_manager->shared_data, actor, component->component);
 		}
 	}
 	// Its handles name nobody from now on, also while its id waits.
-	actor_slot_t *slot = &manager->slots[actor->id];
+	actor_slot_t *slot = &actor_manager->slots[actor->id];
 	slot->flags = ActorFlag_Quarantined;
 	slot->version = (slot->version == ACTOR_HANDLE_VERSION_MAX) ? 1 : (slot->version + 1);
 
 	// Out of the creation order, keeping the order of the rest (the level file is saved in it).
 	for(u32 idx = 0;
-		idx < manager->live_count;
+		idx < actor_manager->live_count;
 		++idx)
 	{
-		if(manager->live_ids[idx] == actor->id)
+		if(actor_manager->live_ids[idx] == actor->id)
 		{
 			for(u32 move = idx;
-				move + 1 < manager->live_count;
+				move + 1 < actor_manager->live_count;
 				++move)
 			{
-				manager->live_ids[move] = manager->live_ids[move + 1];
+				actor_manager->live_ids[move] = actor_manager->live_ids[move + 1];
 			}
-			--manager->live_count;
+			--actor_manager->live_count;
 			break;
 		}
 	}
 
-	manager->quarantine_ids[manager->quarantine_count] = actor->id;
-	manager->quarantine_frames[manager->quarantine_count] = ACTOR_REUSE_DELAY_FRAMES;
-	++manager->quarantine_count;
+	actor_manager->quarantine_ids[actor_manager->quarantine_count] = actor->id;
+	actor_manager->quarantine_frames[actor_manager->quarantine_count] = ACTOR_REUSE_DELAY_FRAMES;
+	++actor_manager->quarantine_count;
 }
 
 global_f actor_handle_t
-ActorManagerDuplicateActor(actor_manager_t *manager, actor_handle_t source_handle)
+ActorManagerDuplicateActor(actor_manager_t *actor_manager, actor_handle_t source_handle)
 {
-	actor_t *source = ActorManagerFindActor(manager, source_handle);
+	actor_t *source = ActorManagerFindActor(actor_manager, source_handle);
 	if(!source)
 	{
 		return ACTOR_HANDLE_NONE;
 	}
 
-	actor_t *actor = ActorManagerFindActor(manager, ActorManagerCreateActor(manager, &source->transform));
+	actor_t *actor = ActorManagerFindActor(actor_manager, ActorManagerCreateActor(actor_manager, &source->transform));
 	if(!actor)
 	{
 		return ACTOR_HANDLE_NONE;
@@ -231,34 +231,34 @@ ActorManagerDuplicateActor(actor_manager_t *manager, actor_handle_t source_handl
 
 		u8 data[MAX_COMPONENT_SIZE];
 		ComponentCopySaved(type, data, component->component);
-		ActorManagerActorAttachComponent(manager, actor->handle, data, type->size, type->type, type->on_attached);
+		ActorManagerActorAttachComponent(actor_manager, actor->handle, data, type->size, type->type, type->on_attached);
 	}
 	return actor->handle;
 }
 
 global_f void
-ActorManagerBeginFrame(actor_manager_t *manager)
+ActorManagerBeginFrame(actor_manager_t *actor_manager)
 {
 	for(u32 live = 0;
-		live < manager->live_count;
+		live < actor_manager->live_count;
 		++live)
 	{
-		ActorComponentSlotsBeginFrame(&manager->actors[manager->live_ids[live]]);
+		ActorComponentSlotsBeginFrame(&actor_manager->actors[actor_manager->live_ids[live]]);
 	}
 
 	u32 idx = 0;
-	while(idx < manager->quarantine_count)
+	while(idx < actor_manager->quarantine_count)
 	{
-		--manager->quarantine_frames[idx];
-		if(manager->quarantine_frames[idx] == 0)
+		--actor_manager->quarantine_frames[idx];
+		if(actor_manager->quarantine_frames[idx] == 0)
 		{
-			manager->slots[manager->quarantine_ids[idx]].flags = 0;
-			manager->free_actors[manager->current_free_actors++] = manager->quarantine_ids[idx];
+			actor_manager->slots[actor_manager->quarantine_ids[idx]].flags = 0;
+			actor_manager->free_actors[actor_manager->current_free_actors++] = actor_manager->quarantine_ids[idx];
 
 			// The last entry takes its place: the order of the waiting ones does not matter.
-			--manager->quarantine_count;
-			manager->quarantine_ids[idx] = manager->quarantine_ids[manager->quarantine_count];
-			manager->quarantine_frames[idx] = manager->quarantine_frames[manager->quarantine_count];
+			--actor_manager->quarantine_count;
+			actor_manager->quarantine_ids[idx] = actor_manager->quarantine_ids[actor_manager->quarantine_count];
+			actor_manager->quarantine_frames[idx] = actor_manager->quarantine_frames[actor_manager->quarantine_count];
 		}
 		else
 		{
@@ -267,59 +267,59 @@ ActorManagerBeginFrame(actor_manager_t *manager)
 	}
 
 	// The world was emptied (another level is coming): its actors get the same ids as if it was the first one.
-	if((manager->current_free_actors == manager->max_actors) && (manager->live_count == 0))
+	if((actor_manager->current_free_actors == actor_manager->max_actors) && (actor_manager->live_count == 0))
 	{
-		ActorManagerSortFreeIds(manager);
+		ActorManagerSortFreeIds(actor_manager);
 	}
 }
 
 global_f u32
-ActorManagerLiveCount(actor_manager_t *manager)
+ActorManagerLiveCount(actor_manager_t *actor_manager)
 {
-	return manager ? manager->live_count : 0;
+	return actor_manager ? actor_manager->live_count : 0;
 }
 
 global_f u32
-ActorManagerLiveIndex(actor_manager_t *manager, actor_t *actor)
+ActorManagerLiveIndex(actor_manager_t *actor_manager, actor_t *actor)
 {
 	for(u32 idx = 0;
-		idx < manager->live_count;
+		idx < actor_manager->live_count;
 		++idx)
 	{
-		if(actor && (manager->live_ids[idx] == actor->id) && ActorManagerActorIsAlive(manager, actor->handle))
+		if(actor && (actor_manager->live_ids[idx] == actor->id) && ActorManagerActorIsAlive(actor_manager, actor->handle))
 		{
 			return idx;
 		}
 	}
-	return manager->live_count;
+	return actor_manager->live_count;
 }
 
 global_f void
-ActorManagerMoveLive(actor_manager_t *manager, actor_t *actor, u32 index)
+ActorManagerMoveLive(actor_manager_t *actor_manager, actor_t *actor, u32 index)
 {
-	u32 from = ActorManagerLiveIndex(manager, actor);
-	if((from >= manager->live_count) || (index >= manager->live_count))
+	u32 from = ActorManagerLiveIndex(actor_manager, actor);
+	if((from >= actor_manager->live_count) || (index >= actor_manager->live_count))
 	{
 		return;
 	}
 	while(from > index)
 	{
-		manager->live_ids[from] = manager->live_ids[from - 1];
+		actor_manager->live_ids[from] = actor_manager->live_ids[from - 1];
 		--from;
 	}
 	while(from < index)
 	{
-		manager->live_ids[from] = manager->live_ids[from + 1];
+		actor_manager->live_ids[from] = actor_manager->live_ids[from + 1];
 		++from;
 	}
-	manager->live_ids[index] = actor->id;
+	actor_manager->live_ids[index] = actor->id;
 }
 
 global_f actor_handle_t*
-ActorManagerAliveActors(arena_t *arena, actor_manager_t *manager, u32 *out_count)
+ActorManagerAliveActors(arena_t *arena, actor_manager_t *actor_manager, u32 *out_count)
 {
 	*out_count = 0;
-	u32 count = ActorManagerLiveCount(manager);
+	u32 count = ActorManagerLiveCount(actor_manager);
 	if(count == 0)
 	{
 		return 0;
@@ -336,16 +336,16 @@ ActorManagerAliveActors(arena_t *arena, actor_manager_t *manager, u32 *out_count
 		idx < count;
 		++idx)
 	{
-		alive[idx] = manager->actors[manager->live_ids[idx]].handle;
+		alive[idx] = actor_manager->actors[actor_manager->live_ids[idx]].handle;
 	}
 	*out_count = count;
 	return alive;
 }
 
 global_f b32
-ActorManagerActorSetTransform(actor_manager_t *manager, actor_handle_t handle, transform_t *transform)
+ActorManagerActorSetTransform(actor_manager_t *actor_manager, actor_handle_t handle, transform_t *transform)
 {
-	actor_t *actor = manager ? ActorManagerFindActor(manager, handle) : 0;
+	actor_t *actor = actor_manager ? ActorManagerFindActor(actor_manager, handle) : 0;
 	if(!actor)
 	{
 		LOG(LogActor, Warning, "ActorManagerActorSetTransform: the handle names no actor (0x%08x)", handle.value);
@@ -361,14 +361,14 @@ ActorManagerActorSetTransform(actor_manager_t *manager, actor_handle_t handle, t
 		component_type_desc_t *desc = ComponentFindType(component->type);
 		if(desc && desc->on_transform)
 		{
-			desc->on_transform(manager->shared_data, actor, component->component);
+			desc->on_transform(actor_manager->shared_data, actor, component->component);
 		}
 	}
 	return true;
 }
 
 global_f b32
-ActorManagerActorAddComponent(actor_manager_t *manager, actor_handle_t handle, u32 type, void *data)
+ActorManagerActorAddComponent(actor_manager_t *actor_manager, actor_handle_t handle, u32 type, void *data)
 {
 	component_type_desc_t *desc = (type < 256) ? ComponentFindType((u8)type) : 0;
 	if(!desc || (desc->type == ComponentType_None))
@@ -381,22 +381,18 @@ ActorManagerActorAddComponent(actor_manager_t *manager, actor_handle_t handle, u
 	{
 		bytes_copy(component, data, desc->size);
 	}
-	else if(desc->init)
-	{
-		desc->init(component);
-	}
 	else
 	{
-		bytes_set(component, 0, desc->size);
+		ComponentTypeInit(desc, component);
 	}
-	return ActorManagerActorAttachComponent(manager, handle, component, desc->size, desc->type, desc->on_attached);
+	return ActorManagerActorAttachComponent(actor_manager, handle, component, desc->size, desc->type, desc->on_attached);
 }
 
 global_f b32
-ActorManagerActorAttachComponent(actor_manager_t *manager, actor_handle_t handle, void *to_add_component, u32 size, u8 type,
+ActorManagerActorAttachComponent(actor_manager_t *actor_manager, actor_handle_t handle, void *to_add_component, u32 size, u8 type,
                                  component_attached_callback_t callback)
 {
-	actor_t *actor = manager ? ActorManagerFindActor(manager, handle) : 0;
+	actor_t *actor = actor_manager ? ActorManagerFindActor(actor_manager, handle) : 0;
 	if(!actor)
 	{
 		LOG(LogActor, Warning, "ActorManagerActorAttachComponent: the handle names no actor (0x%08x)", handle.value);
@@ -436,15 +432,15 @@ ActorManagerActorAttachComponent(actor_manager_t *manager, actor_handle_t handle
 
 	if(callback)
 	{
-		callback(manager->shared_data, actor, component);
+		callback(actor_manager->shared_data, actor, component);
 	}
 	return true;
 }
 
 global_f b32
-ActorManagerActorRemoveComponent(actor_manager_t *manager, actor_handle_t handle, u32 idx)
+ActorManagerActorRemoveComponent(actor_manager_t *actor_manager, actor_handle_t handle, u32 idx)
 {
-	actor_t *actor = manager ? ActorManagerFindActor(manager, handle) : 0;
+	actor_t *actor = actor_manager ? ActorManagerFindActor(actor_manager, handle) : 0;
 	if(!actor)
 	{
 		LOG(LogActor, Warning, "ActorManagerActorRemoveComponent: the handle names no actor (0x%08x)", handle.value);
@@ -459,7 +455,7 @@ ActorManagerActorRemoveComponent(actor_manager_t *manager, actor_handle_t handle
 	component_type_desc_t *desc = ComponentFindType(component->type);
 	if(desc && desc->on_destroy)
 	{
-		desc->on_destroy(manager->shared_data, actor, component->component);
+		desc->on_destroy(actor_manager->shared_data, actor, component->component);
 	}
 
 	b32 b_animation = (component->type == ComponentType_Animation);
@@ -478,7 +474,7 @@ ActorManagerActorRemoveComponent(actor_manager_t *manager, actor_handle_t handle
 	// the whole actor is destroyed its sprite may be gone already, and would come back.
 	if(b_animation)
 	{
-		SpritesRefresh(manager->shared_data, actor);
+		SpritesRefresh(actor_manager->shared_data, actor);
 	}
 	return true;
 }

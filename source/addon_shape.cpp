@@ -402,11 +402,11 @@ AddonShapeWriteMembers(serializer_writer_t *writer, addon_shape_t *shape)
 /// ALL OF THEM
 
 global_f b32
-AddonShapesInit(addon_shapes_t *shapes, arena_t *memory, engine_shared_data_t *shared_data)
+AddonShapesInit(addon_shapes_t *addon_shapes, arena_t *memory, engine_shared_data_t *shared_data)
 {
-	*shapes = {};
-	shapes->scratch = &g_memory.transient;
-	shapes->strings = SUBSYSTEM(shared_data, StringTable);
+	*addon_shapes = {};
+	addon_shapes->scratch = &g_memory.transient;
+	addon_shapes->string_table = SUBSYSTEM(shared_data, StringTable);
 	u64 needed = (u64)sizeof(addon_shape_t) * (ADDON_SHAPES_MAX + 1) +
 		(u64)ADDON_MASK_BYTES * (ADDON_SHAPES_MAX + ADDON_UPLOADS_MAX);
 	if(memory->used + needed > memory->size)
@@ -415,41 +415,40 @@ AddonShapesInit(addon_shapes_t *shapes, arena_t *memory, engine_shared_data_t *s
 		return false;
 	}
 
-	shapes->shapes = push_array(memory, ADDON_SHAPES_MAX + 1, addon_shape_t);
-	bytes_set(shapes->shapes, 0, sizeof(addon_shape_t) * (ADDON_SHAPES_MAX + 1));
+	addon_shapes->shapes = push_array_zeroed(memory, ADDON_SHAPES_MAX + 1, addon_shape_t);
 	for(u32 handle = 1;
 		handle <= ADDON_SHAPES_MAX;
 		++handle)
 	{
-		shapes->shapes[handle].mask = push_array(memory, ADDON_MASK_BYTES, u8);
+		addon_shapes->shapes[handle].mask = push_array(memory, ADDON_MASK_BYTES, u8);
 	}
 	for(u32 idx = 0;
 		idx < ADDON_UPLOADS_MAX;
 		++idx)
 	{
-		shapes->uploads[idx].pixels = push_array(memory, ADDON_MASK_BYTES, u8);
+		addon_shapes->uploads[idx].pixels = push_array(memory, ADDON_MASK_BYTES, u8);
 	}
 	return true;
 }
 
 global_f addon_shape_t*
-AddonShapesShapeOf(addon_shapes_t *shapes, u32 handle)
+AddonShapesShapeOf(addon_shapes_t *addon_shapes, u32 handle)
 {
-	if(!shapes || !shapes->shapes || (handle == 0) || (handle > ADDON_SHAPES_MAX) || !shapes->shapes[handle].file)
+	if(!addon_shapes || !addon_shapes->shapes || (handle == 0) || (handle > ADDON_SHAPES_MAX) || !addon_shapes->shapes[handle].file)
 	{
 		return 0;
 	}
-	return &shapes->shapes[handle];
+	return &addon_shapes->shapes[handle];
 }
 
 global_f u32
-AddonShapesFind(addon_shapes_t *shapes, string_t *file)
+AddonShapesFind(addon_shapes_t *addon_shapes, string_t *file)
 {
 	for(u32 handle = 1;
-		shapes && shapes->shapes && file && (handle <= ADDON_SHAPES_MAX);
+		addon_shapes && addon_shapes->shapes && file && (handle <= ADDON_SHAPES_MAX);
 		++handle)
 	{
-		if(shapes->shapes[handle].file == file)
+		if(addon_shapes->shapes[handle].file == file)
 		{
 			return handle;
 		}
@@ -458,9 +457,9 @@ AddonShapesFind(addon_shapes_t *shapes, string_t *file)
 }
 
 global_f u32
-AddonShapesGet(addon_shapes_t *shapes, string_t *file)
+AddonShapesGet(addon_shapes_t *addon_shapes, string_t *file)
 {
-	if(!shapes || !shapes->shapes || !file)
+	if(!addon_shapes || !addon_shapes->shapes || !file)
 	{
 		return 0;
 	}
@@ -469,12 +468,12 @@ AddonShapesGet(addon_shapes_t *shapes, string_t *file)
 		idx > 0;
 		--idx)
 	{
-		if(shapes->shapes[idx].file == file)
+		if(addon_shapes->shapes[idx].file == file)
 		{
-			++shapes->shapes[idx].ref_count;
+			++addon_shapes->shapes[idx].ref_count;
 			return idx;
 		}
-		if(!shapes->shapes[idx].file)
+		if(!addon_shapes->shapes[idx].file)
 		{
 			handle = idx; // the first free one, at the end
 		}
@@ -485,9 +484,9 @@ AddonShapesGet(addon_shapes_t *shapes, string_t *file)
 		return 0;
 	}
 
-	addon_shape_t *shape = &shapes->shapes[handle];
+	addon_shape_t *shape = &addon_shapes->shapes[handle];
 	char error[SERIALIZER_ERROR_MAX];
-	if(!AddonShapeAssetLoad(shapes->scratch, file->to_cstr(), shapes->strings, shape, error))
+	if(!AddonShapeAssetLoad(addon_shapes->scratch, file->to_cstr(), addon_shapes->string_table, shape, error))
 	{
 		LOG(LogAddon, Error, "%s could not be read: %s", file->to_cstr(), error);
 		return 0;
@@ -501,7 +500,7 @@ AddonShapesGet(addon_shapes_t *shapes, string_t *file)
 }
 
 global_f string_t*
-AddonShapesNew(addon_shapes_t *shapes, char *folder, char *name, addon_shape_t *copy_from, char **reason)
+AddonShapesNew(addon_shapes_t *addon_shapes, char *folder, char *name, addon_shape_t *copy_from, char **reason)
 {
 	char *unused_reason;
 	reason = reason ? reason : &unused_reason;
@@ -510,30 +509,30 @@ AddonShapesNew(addon_shapes_t *shapes, char *folder, char *name, addon_shape_t *
 	{
 		return 0;
 	}
-	if(!AddonShapeAssetSave(shapes->scratch, path, copy_from))
+	if(!AddonShapeAssetSave(addon_shapes->scratch, path, copy_from))
 	{
 		*reason = "the file could not be written";
 		LOG(LogAddon, Error, "Could NOT write %s", path);
 		return 0;
 	}
 	LOG(LogAddon, Log, "New addon shape %s", path);
-	return StringTableRequestString(shapes->strings, path);
+	return StringTableRequestString(addon_shapes->string_table, path);
 }
 
 global_f b32
-AddonShapesSave(addon_shapes_t *shapes)
+AddonShapesSave(addon_shapes_t *addon_shapes)
 {
 	b32 b_ok = true;
 	for(u32 handle = 1;
-		shapes->shapes && (handle <= ADDON_SHAPES_MAX);
+		addon_shapes->shapes && (handle <= ADDON_SHAPES_MAX);
 		++handle)
 	{
-		addon_shape_t *shape = &shapes->shapes[handle];
+		addon_shape_t *shape = &addon_shapes->shapes[handle];
 		if(!shape->file || !shape->b_changed)
 		{
 			continue;
 		}
-		if(!AddonShapeAssetSave(shapes->scratch, shape->file->to_cstr(), shape))
+		if(!AddonShapeAssetSave(addon_shapes->scratch, shape->file->to_cstr(), shape))
 		{
 			LOG(LogAddon, Error, "Could NOT save %s", shape->file->to_cstr());
 			b_ok = false;
@@ -546,13 +545,13 @@ AddonShapesSave(addon_shapes_t *shapes)
 }
 
 global_f void
-AddonShapesForgetChanges(addon_shapes_t *shapes)
+AddonShapesForgetChanges(addon_shapes_t *addon_shapes)
 {
 	for(u32 handle = 1;
-		shapes->shapes && (handle <= ADDON_SHAPES_MAX);
+		addon_shapes->shapes && (handle <= ADDON_SHAPES_MAX);
 		++handle)
 	{
-		addon_shape_t *shape = &shapes->shapes[handle];
+		addon_shape_t *shape = &addon_shapes->shapes[handle];
 		if(shape->b_changed)
 		{
 			shape->file = 0;
@@ -563,14 +562,14 @@ AddonShapesForgetChanges(addon_shapes_t *shapes)
 }
 
 global_f u32
-AddonShapesUnload(addon_shapes_t *shapes, b32 *used)
+AddonShapesUnload(addon_shapes_t *addon_shapes, b32 *used)
 {
 	u32 unloaded = 0;
 	for(u32 handle = 1;
-		shapes->shapes && (handle <= ADDON_SHAPES_MAX);
+		addon_shapes->shapes && (handle <= ADDON_SHAPES_MAX);
 		++handle)
 	{
-		addon_shape_t *shape = &shapes->shapes[handle];
+		addon_shape_t *shape = &addon_shapes->shapes[handle];
 		if(shape->file && !used[handle] && !shape->b_changed && !shape->b_edited)
 		{
 			shape->file = 0;
@@ -583,8 +582,8 @@ AddonShapesUnload(addon_shapes_t *shapes, b32 *used)
 global_f void
 AddonShapeAssetRelease(engine_shared_data_t *shared_data, u32 handle)
 {
-	addon_shapes_t *shapes = SUBSYSTEM(shared_data, AddonShapes);
-	addon_shape_t *shape = AddonShapesShapeOf(shapes, handle);
+	addon_shapes_t *addon_shapes = SUBSYSTEM(shared_data, AddonShapes);
+	addon_shape_t *shape = AddonShapesShapeOf(addon_shapes, handle);
 	if(!shape)
 	{
 		return;
@@ -600,8 +599,8 @@ AddonShapeAssetRelease(engine_shared_data_t *shared_data, u32 handle)
 global_f u32
 AddonShapeAssetUnloadUnused(engine_shared_data_t *shared_data)
 {
-	addon_shapes_t *shapes = SUBSYSTEM(shared_data, AddonShapes);
-	if(!shapes || !shapes->shapes)
+	addon_shapes_t *addon_shapes = SUBSYSTEM(shared_data, AddonShapes);
+	if(!addon_shapes || !addon_shapes->shapes)
 	{
 		return 0;
 	}
@@ -610,25 +609,25 @@ AddonShapeAssetUnloadUnused(engine_shared_data_t *shared_data)
 		handle <= ADDON_SHAPES_MAX;
 		++handle)
 	{
-		used[handle] = (shapes->shapes[handle].ref_count > 0);
+		used[handle] = (addon_shapes->shapes[handle].ref_count > 0);
 	}
-	return AddonShapesUnload(shapes, used);
+	return AddonShapesUnload(addon_shapes, used);
 }
 
 global_f void
-AddonShapesUpload(addon_shapes_t *shapes)
+AddonShapesUpload(addon_shapes_t *addon_shapes)
 {
 	u32 slot = 0;
 	for(u32 handle = 1;
-		shapes->shapes && (handle <= ADDON_SHAPES_MAX);
+		addon_shapes->shapes && (handle <= ADDON_SHAPES_MAX);
 		++handle)
 	{
-		addon_shape_t *shape = &shapes->shapes[handle];
+		addon_shape_t *shape = &addon_shapes->shapes[handle];
 		if(!shape->file || !shape->b_upload)
 		{
 			continue;
 		}
-		while((slot < ADDON_UPLOADS_MAX) && PlatformAtomicLoad(&shapes->uploads[slot].b_in_flight))
+		while((slot < ADDON_UPLOADS_MAX) && PlatformAtomicLoad(&addon_shapes->uploads[slot].b_in_flight))
 		{
 			++slot;
 		}
@@ -637,7 +636,7 @@ AddonShapesUpload(addon_shapes_t *shapes)
 			return; // the rest, when the render thread has read some
 		}
 		// A copy: the render thread reads it while the brush goes on painting in the mask.
-		addon_upload_t *upload = &shapes->uploads[slot++];
+		addon_upload_t *upload = &addon_shapes->uploads[slot++];
 		bytes_copy(upload->pixels, shape->mask, ADDON_MASK_BYTES);
 		PlatformAtomicExchange(&upload->b_in_flight, 1);
 		if(!RendererSetAddonMask(handle, upload->pixels, shape->half_size, &upload->b_in_flight))

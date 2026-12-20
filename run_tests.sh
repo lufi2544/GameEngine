@@ -16,11 +16,13 @@
 #
 # Categories: one line per category, the suites it runs (TEST_SUITE_BEGIN names). A new suite goes in one of them,
 # here and in run_tests.bat.
-CATEGORY_core=smoke,log,memory,subsystem,perf,math,light,string_table,platform,window,input,paths,events,input_manager,actions,player_controller,player_start,camera,debug_draw,picking,image_writer,image_reader,command_line,ui,assets,asset_file,addon,animation
-CATEGORY_threading=trace,mailbox,actors,game_module
+CATEGORY_core=smoke,log,memory,subsystem,perf,math,light,string_table,platform,window,input,paths,events,input_manager,actions,player_controller,player_start,camera,debug_draw,picking,image_writer,image_reader,command_line,ui,assets,asset_file,addon,animation,widgets
+CATEGORY_threading=trace,mailbox,actors,game_module,game_types,game_mode
 CATEGORY_data=text,reflection,serializer,level_file,level_change
 # editor: the editor logic, with simulated mouse, keys and pick answers (engine_tests is built with the editor).
-CATEGORY_editor=editor,telemetry,animation_tool
+CATEGORY_editor=editor,telemetry,animation_tool,widget_tool
+# game: the game's rules (source/game/battle/...), compiled into engine_tests as they are.
+CATEGORY_game=battle
 # functional: launches the real game (bin/engine + game.dylib, build.sh) with levels and checks exit code and --dump.
 CATEGORY_functional=functional
 BOOT_IN_functional=1
@@ -122,6 +124,7 @@ boot()
 	# The editor's tools, each in a window of its own.
 	boot_one editor --tool telemetry || return 1
 	boot_one editor --tool animation || return 1
+	boot_one editor --tool widget || return 1
 	return 0
 }
 

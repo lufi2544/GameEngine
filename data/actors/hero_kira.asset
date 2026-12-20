@@ -1,0 +1,34 @@
+version 1
+asset Actor
+{
+	transform
+	{
+		position { x 0 y 0 z 0 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Sprite
+	{
+		texture_name "../data/textures/kira.asset"
+		height 1.8
+	}
+	component Animation
+	{
+		animation "../data/animations/kira.asset"
+	}
+	component Health
+	{
+		max_health 10
+	}
+	component Unit
+	{
+		team UnitTeam_Player
+		move_range 4
+		attack_range 3
+		attack_damage 3
+		card_0 Card_Snipe
+		card_1 Card_Grenade
+		card_2 Card_Patch
+		card_3 Card_Dash
+	}
+}

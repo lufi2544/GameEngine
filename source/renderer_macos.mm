@@ -222,6 +222,7 @@ enum enum_renderer_pipeline
 	RendererPipeline_Grid,
 	RendererPipeline_DebugScreen,
 	RendererPipeline_DebugIds,
+	RendererPipeline_WorldOverlay,      // debug shapes with the scene's depth (frame_data_t::world_overlay)
 	RendererPipeline_OutlineOverScene,
 	RendererPipeline_IdViewOverScene,
 	RendererPipeline_Bloom,
@@ -259,6 +260,7 @@ static const renderer_pipeline_desc_t k_renderer_pipelines[] =
 	{ RendererPipeline_Grid,             RendererShader_GridVS,     RendererShader_GridPS,     RendererVertexLayout_None,  RendererColor_HDR,      true,  RendererDepth_Depth,  RendererBlend_Alpha },
 	{ RendererPipeline_DebugScreen,      RendererShader_DebugVS,    RendererShader_DebugPS,    RendererVertexLayout_Debug, RendererColor_HDR,      true,  RendererDepth_None,   RendererBlend_Alpha },
 	{ RendererPipeline_DebugIds,         RendererShader_DebugVS,    RendererShader_DebugIdPS,  RendererVertexLayout_Debug, RendererColor_Ids,      false, RendererDepth_Depth,  RendererBlend_None  },
+	{ RendererPipeline_WorldOverlay,     RendererShader_DebugVS,    RendererShader_DebugPS,    RendererVertexLayout_Debug, RendererColor_HDR,      true,  RendererDepth_Depth,  RendererBlend_Alpha },
 	{ RendererPipeline_OutlineOverScene, RendererShader_BlitVS,     RendererShader_OutlinePS,  RendererVertexLayout_None,  RendererColor_HDR,      true,  RendererDepth_None,   RendererBlend_None  },
 	{ RendererPipeline_IdViewOverScene,  RendererShader_BlitVS,     RendererShader_IdViewPS,   RendererVertexLayout_None,  RendererColor_HDR,      true,  RendererDepth_None,   RendererBlend_None  },
 	{ RendererPipeline_Bloom,            RendererShader_BlitVS,     RendererShader_BloomPS,    RendererVertexLayout_None,  RendererColor_HDR,      false, RendererDepth_None,   RendererBlend_None  },
@@ -422,8 +424,10 @@ struct renderer_t
 
 	// UI and debug shapes: rewritten every frame, a copy per frame in flight.
 	id<MTLBuffer> ui_vertex_buffers[RENDERER_FRAMES_IN_FLIGHT];
+	id<MTLBuffer> game_ui_vertex_buffers[RENDERER_FRAMES_IN_FLIGHT]; // the game's UI (frame_data_t::game_ui_draw)
 	id<MTLBuffer> debug_vertex_buffers[RENDERER_FRAMES_IN_FLIGHT];
 	b32 b_debug_vertices_written; // this frame
+	id<MTLBuffer> overlay_vertex_buffers[RENDERER_FRAMES_IN_FLIGHT]; // the world overlay's (frame_data_t::world_overlay)
 	id<MTLTexture> ui_atlas;
 
 	/* ID buffer (picking): a second, hidden image of the scene where every pixel stores the entity id drawn there.
@@ -1186,8 +1190,12 @@ RendererCreateFrameBuffers(renderer_t *renderer)
 	{
 		renderer->ui_vertex_buffers[idx] = [renderer->device newBufferWithLength:sizeof(ui_vertex_t) * UI_DRAW_MAX_VERTICES
 		                                                                 options:MTLResourceStorageModeShared];
+		renderer->game_ui_vertex_buffers[idx] = [renderer->device newBufferWithLength:sizeof(ui_vertex_t) * UI_DRAW_MAX_VERTICES
+		                                                                      options:MTLResourceStorageModeShared];
 		renderer->debug_vertex_buffers[idx] = [renderer->device newBufferWithLength:sizeof(debug_vertex_t) * DEBUG_DRAW_MAX_VERTICES
 		                                                                    options:MTLResourceStorageModeShared];
+		renderer->overlay_vertex_buffers[idx] = [renderer->device newBufferWithLength:sizeof(debug_vertex_t) * DEBUG_DRAW_MAX_VERTICES
+		                                                                      options:MTLResourceStorageModeShared];
 	}
 	for(u32 idx = 0;
 		idx < RENDERER_PICK_SLOTS;
@@ -2281,9 +2289,10 @@ BlitSceneToBackBuffer(renderer_t *renderer)
 	return drawable;
 }
 
-/** The UI of the frame (ui_draw.h) on top of the resolved scene image, batch by batch with its scissor. */
+/** A UI list (ui_draw.h) on top of the resolved scene image, batch by batch with its scissor. vertices: its own buffer of this frame
+ * (each list has its own: the GPU reads them later, both in the same frame). */
 internal_f void
-RenderUI(renderer_t *renderer, ui_draw_list_t *list)
+RenderUI(renderer_t *renderer, ui_draw_list_t *list, id<MTLBuffer> vertices)
 {
 	TRACE(RenderUI);
 	if((list->vertex_count == 0) || !renderer->pipelines[RendererPipeline_UI] || !renderer->ui_atlas)
@@ -2292,7 +2301,6 @@ RenderUI(renderer_t *renderer, ui_draw_list_t *list)
 	}
 	TRACE_GPU(UI);
 
-	id<MTLBuffer> vertices = renderer->ui_vertex_buffers[renderer->frame_slot];
 	bytes_copy([vertices contents], list->vertices, sizeof(ui_vertex_t) * list->vertex_count);
 
 	f32 width = (f32)renderer->backbuffer_width;
@@ -2445,8 +2453,10 @@ EndFrame(renderer_t *renderer, frame_data_t *frame)
 	}
 	RenderBloomAndCompose(renderer);
 
-	// UI after the resolve, straight on the 1-sample image: no MSAA averaging on text, and the screenshot has it.
-	RenderUI(renderer, &frame->ui_draw);
+	// UI after the resolve, straight on the 1-sample image: no MSAA averaging on text, and the screenshot has it. The game's first:
+	// the editor's panels and the engine's overlay go on top of it.
+	RenderUI(renderer, &frame->game_ui_draw, renderer->game_ui_vertex_buffers[renderer->frame_slot]);
+	RenderUI(renderer, &frame->ui_draw, renderer->ui_vertex_buffers[renderer->frame_slot]);
 
 	b32 b_screenshot = renderer->screenshot_pending;
 	if(b_screenshot)
@@ -2995,6 +3005,39 @@ RenderDebugDraw(renderer_t *renderer, frame_data_t *frame, b32 b_ids)
 	RendererCountDraw(renderer, list->vertex_count / 3);
 }
 
+/** What the game painted on the world this frame (frame_data_t::world_overlay): the debug shapes' shaders, in the scene's pass with
+ * its depth, tested and not written. Drawn after the meshes and sprites, so whoever stands on a tile is in front of it (a sprite's
+ * depth is pulled toward the camera) and a crate hides what is behind it; with alpha, the floor shows through. Not in the ID image:
+ * it is not pickable. */
+internal_f void
+RenderWorldOverlay(renderer_t *renderer, frame_data_t *frame)
+{
+	TRACE(RenderWorldOverlay);
+	debug_draw_list_t *list = &frame->world_overlay;
+	if((list->vertex_count == 0) || !renderer->pipelines[RendererPipeline_WorldOverlay])
+	{
+		return;
+	}
+	TRACE_GPU(World overlay);
+
+	id<MTLBuffer> vertices = renderer->overlay_vertex_buffers[renderer->frame_slot];
+	bytes_copy([vertices contents], list->vertices, sizeof(debug_vertex_t) * list->vertex_count);
+
+	f32 aspect = (f32)renderer->backbuffer_width / (f32)renderer->backbuffer_height;
+	mat4_t view_projection;
+	CameraComputeViewProjection(&frame->camera, aspect, &view_projection);
+	constant_buffer_debug_draw cb = {};
+	bytes_copy(cb.view_projection, view_projection.d, sizeof(view_projection.d));
+
+	id<MTLRenderCommandEncoder> encoder = RendererEncoder(renderer);
+	[encoder setRenderPipelineState:renderer->pipelines[RendererPipeline_WorldOverlay]];
+	[encoder setDepthStencilState:renderer->depth_states[RendererDepthState_WireframeOverlay]]; // nearer or equal, not written
+	[encoder setVertexBuffer:vertices offset:0 atIndex:0];
+	[encoder setVertexBytes:&cb length:sizeof(cb) atIndex:1];
+	[encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:list->vertex_count];
+	RendererCountDraw(renderer, list->vertex_count / 3);
+}
+
 /** Render thread: makes an answer visible to the engine. Older than the last one published = dropped. */
 internal_f void
 RendererPublishPick(renderer_t *renderer, u32 frame_number, u32 entity_id)
@@ -3274,6 +3317,7 @@ RendererUpdate(engine_shared_data_t *engine_data)
 		// The isolated view (editor): only that entity, and the grid to see it against.
 		RenderMeshes(renderer, &frame->camera, DrawPass_Screen, frame->isolated_entity_id);
 		RenderSprites(renderer, frame, DrawPass_Screen, frame->isolated_entity_id);
+		RenderWorldOverlay(renderer, frame); // after them: it uses their depth
 
 		// Debug overlay, drawn on top of everything (no depth test).
 		if(frame->b_debug_grid || (frame->isolated_entity_id != ENTITY_ID_NONE))

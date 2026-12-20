@@ -5,8 +5,8 @@
 global_f b32
 ActionManagerInit(action_manager_t *action_manager, arena_t *memory, engine_shared_data_t *shared_data)
 {
-	action_manager->strings = SUBSYSTEM(shared_data, StringTable);
-	if(!action_manager->strings)
+	action_manager->string_table = SUBSYSTEM(shared_data, StringTable);
+	if(!action_manager->string_table)
 	{
 		LOG(LogInput, Error, "The action manager needs the string table: the game gets no actions");
 		return false;
@@ -121,7 +121,7 @@ ActionManagerRegisterSet(action_manager_t *action_manager, event_manager_t *even
 	}
 	action_set_t *set = &action_manager->sets[action_manager->set_count];
 	*set = {};
-	set->name = StringTableRequestString(action_manager->strings, desc->name);
+	set->name = StringTableRequestString(action_manager->string_table, desc->name);
 	for(u32 idx = 0;
 		(idx < ACTION_SET_MAX_ACTIONS) && desc->actions[idx].action;
 		++idx)
@@ -132,7 +132,7 @@ ActionManagerRegisterSet(action_manager_t *action_manager, event_manager_t *even
 		char unnamed[24];
 		char *action_name = ActionManagerActionName(desc, action_desc->action, unnamed, sizeof(unnamed));
 		action->action = action_desc->action;
-		action->name = StringTableRequestString(action_manager->strings, action_name);
+		action->name = StringTableRequestString(action_manager->string_table, action_name);
 		action->type = action_desc->type;
 		action->trigger = action_desc->trigger;
 		for(u32 binding = 0;

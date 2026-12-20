@@ -8,26 +8,64 @@ enum enum_character_state
 	CharacterState_Shoot,
 };
 
-#define PLAYER_SPEED       3.0f  // world units per second
-#define PLAYER_JUMP_TIME   0.4f  // seconds in the air
-#define PLAYER_JUMP_HEIGHT 0.5f  // world units at the top
-
-/* What the game keeps of its player: what the actions said (their callbacks write it) and what its actor is doing. It moves the
- * actor the engine possesses (GameUpdate): which one is the engine's business. */
-struct player_t
+/* The game's modes (game_mode_types.h): the rules of each part of the game. A level says which one it is played with
+ * (game_mode "Battle"); what each one does is in its own folder (explore/, battle/) and its row in k_game_mode_callbacks. */
+enum enum_game_mode_type
 {
-	actor_handle_t actor; // the possessed one this is about; another one possessed starts it again
-	f32 move_x;           // what the axes said last (-1 .. 1)
-	f32 move_y;
-	b32 b_jump;           // asked this frame
-	b32 b_shoot;
-	f32 jump_time;        // in the air for this long; 0 = on the ground
-	f32 ground_y;         // where it jumped from
+	GameModeType_None,
+	GameModeType_Explore, // walking around with the possessed character: the default
+	GameModeType_Battle,  // the fight by turns
+
+	GameModeType_Num
 };
 
-/* The game's state: at the start of game_memory_t::permanent, all zero every time the game starts. */
+/* The block the modes' states share, one mode at a time (the game mode manager zeroes what a mode takes at its begin): from the
+ * permanent memory, once, when the game starts. */
+#define GAME_MODE_STATE_MAX_SIZE Megabyte(1)
+
+/* What the actions said (their callbacks write it): the player's controls, whatever the mode. The one-shot ones (jump, shoot, select...)
+ * are of this frame: the mode in use reads them and lets them go at the end of its frame (GameControlsEndFrame). */
+struct game_controls_t
+{
+	f32 move_x; // what the axes said last (-1 .. 1)
+	f32 move_y;
+	b32 b_jump; // asked this frame
+	b32 b_shoot;
+	b32 b_select;
+	b32 b_cancel;
+	b32 b_end_turn;
+};
+
+/** The one-shot controls go at the end of a mode's frame, used or not: one that this mode does not use is not the next one's. */
+internal_f void
+GameControlsEndFrame(game_controls_t *controls)
+{
+	controls->b_jump = false;
+	controls->b_shoot = false;
+	controls->b_select = false;
+	controls->b_cancel = false;
+	controls->b_end_turn = false;
+}
+
+/* The game's state: at the start of game_memory_t::permanent, all zero every time the game starts. Only what every mode shares:
+ * what is only of a mode is in that mode's state. */
 struct game_state_t
 {
 	f32 seconds_played; // since the game started (in the editor, since Play)
-	player_t player;
+	game_controls_t controls;
 };
+
+/** A mode's state, with its type: the block the manager gave it (game_mode_frame_t::state). 0 (logged) if the size is not the one the
+ * mode registered: the wrong type for this mode. */
+internal_f void*
+GameModeState(game_mode_frame_t *frame, u32 size)
+{
+	if(!frame->state || (frame->state_size != size))
+	{
+		LOG(LogGame, Error, "The state of game mode %u is %u bytes, not %u: asked with another type", frame->type, frame->state_size, size);
+		return 0;
+	}
+	return frame->state;
+}
+
+#define GAME_MODE_STATE(frame, type) ((type*)GameModeState((frame), sizeof(type)))

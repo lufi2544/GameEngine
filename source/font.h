@@ -50,3 +50,7 @@ FontTextWidth(font_t *font, char *text, u32 length);
  * land exactly on screen pixels, sharp). One quad per visible character. */
 global_f void
 FontEmit(ui_draw_list_t *list, font_t *font, f32 x, f32 y, char *text, u32 length, ui_color_t color);
+
+/** The same, every letter `scale` times its size (a whole number: each pixel of a letter is scale x scale pixels, sharp). */
+global_f void
+FontEmitScaled(ui_draw_list_t *list, font_t *font, f32 x, f32 y, char *text, u32 length, ui_color_t color, f32 scale);

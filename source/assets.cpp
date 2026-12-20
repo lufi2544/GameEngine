@@ -8,6 +8,7 @@ static const asset_type_desc_t k_asset_types[] =
 	{ AssetType_Texture,    "Textures",     0,        ".png", "Texture",    MetaType_texture_asset_t, TextureAssetRelease,    TextureAssetUnloadUnused  },
 	{ AssetType_AddonShape, "Addon shapes", 0,        0,      "AddonShape", MetaType_none,            AddonShapeAssetRelease, AddonShapeAssetUnloadUnused }, // its strokes
 	{ AssetType_Animation,  "Animations",   0,        0,      "Animation",  MetaType_none,            AnimationAssetRelease,  AnimationAssetUnloadUnused }, // its states
+	{ AssetType_Widget,     "Widgets",      0,        0,      "Widget",     MetaType_none,            WidgetAssetRelease,     WidgetAssetUnloadUnused }, // its elements
 	{ AssetType_Level,      "Levels",       ".level", 0,      0,            MetaType_none,            0,                      0                         },
 };
 static_assert((ArrayCount(k_asset_types)) == AssetType_Num, "k_asset_types needs one entry per enum_asset_type");
@@ -31,11 +32,11 @@ AssetTypeDesc(u32 type)
 }
 
 global_f b32
-AssetRegistryInit(asset_registry_t *registry, arena_t *memory, engine_shared_data_t *shared_data)
+AssetRegistryInit(asset_registry_t *asset_registry, arena_t *memory, engine_shared_data_t *shared_data)
 {
-	registry->count = 0;
-	registry->capacity = ASSETS_MAX;
-	registry->b_full = false;
+	asset_registry->count = 0;
+	asset_registry->capacity = ASSETS_MAX;
+	asset_registry->b_full = false;
 	return true;
 }
 
@@ -150,7 +151,7 @@ AssetsIsSkippedFolder(char *name, u32 depth)
 
 /** One folder and, below it, its folders. False if the registry filled up. */
 internal_f b32
-AssetsScanFolder(asset_registry_t *registry, char *folder, u32 depth, string_table_t *strings, arena_t *scratch_arena)
+AssetsScanFolder(asset_registry_t *asset_registry, char *folder, u32 depth, string_table_t *string_table, arena_t *scratch_arena)
 {
 	// The listing only lives while this folder is scanned (its sub folders use the arena after it).
 	u64 used_before = scratch_arena->used;
@@ -177,7 +178,7 @@ AssetsScanFolder(asset_registry_t *registry, char *folder, u32 depth, string_tab
 		{
 			if(!AssetsIsSkippedFolder(entry->name, depth))
 			{
-				b_ok = AssetsScanFolder(registry, path, depth + 1, strings, scratch_arena);
+				b_ok = AssetsScanFolder(asset_registry, path, depth + 1, string_table, scratch_arena);
 			}
 			continue;
 		}
@@ -188,7 +189,7 @@ AssetsScanFolder(asset_registry_t *registry, char *folder, u32 depth, string_tab
 		{
 			// Its type is inside. A broken one is left out, the rest goes on.
 			char error[SERIALIZER_ERROR_MAX];
-			if(!AssetFileLoad(scratch_arena, path, strings, &desc, error))
+			if(!AssetFileLoad(scratch_arena, path, string_table, &desc, error))
 			{
 				LOG(LogAssetRegistry, Error, "%s left out: %s", path, error);
 				continue;
@@ -199,18 +200,18 @@ AssetsScanFolder(asset_registry_t *registry, char *folder, u32 depth, string_tab
 		{
 			continue;
 		}
-		if(registry->count >= registry->capacity)
+		if(asset_registry->count >= asset_registry->capacity)
 		{
-			LOG(LogAssetRegistry, Warning, "More than %u assets, the rest are left out (ASSETS_MAX)", registry->capacity);
-			registry->b_full = true;
+			LOG(LogAssetRegistry, Warning, "More than %u assets, the rest are left out (ASSETS_MAX)", asset_registry->capacity);
+			asset_registry->b_full = true;
 			b_ok = false;
 			break;
 		}
 
-		asset_t *asset = &registry->assets[registry->count++];
+		asset_t *asset = &asset_registry->assets[asset_registry->count++];
 		asset->type = type;
 		asset->desc = desc;
-		asset->path = StringTableRequestString(strings, path);
+		asset->path = StringTableRequestString(string_table, path);
 		char *text = asset->path->to_cstr();
 		asset->name = text + cstr_size(folder) + 1;
 	}
@@ -220,10 +221,10 @@ AssetsScanFolder(asset_registry_t *registry, char *folder, u32 depth, string_tab
 }
 
 global_f b32
-AssetRegistryScan(asset_registry_t *registry, char *root, string_table_t *strings, arena_t *scratch_arena)
+AssetRegistryScan(asset_registry_t *asset_registry, char *root, string_table_t *string_table, arena_t *scratch_arena)
 {
-	registry->count = 0;
-	registry->b_full = false;
+	asset_registry->count = 0;
+	asset_registry->b_full = false;
 
 	platform_directory_list_t probe = {};
 	u64 used_before = scratch_arena->used;
@@ -235,39 +236,39 @@ AssetRegistryScan(asset_registry_t *registry, char *root, string_table_t *string
 		return false;
 	}
 
-	b32 b_ok = AssetsScanFolder(registry, root, 0, strings, scratch_arena);
+	b32 b_ok = AssetsScanFolder(asset_registry, root, 0, string_table, scratch_arena);
 
 	// Insertion sort: a few hundred assets, once per scan.
 	for(u32 idx = 1;
-		idx < registry->count;
+		idx < asset_registry->count;
 		++idx)
 	{
-		asset_t moving = registry->assets[idx];
+		asset_t moving = asset_registry->assets[idx];
 		u32 at = idx;
-		while((at > 0) && AssetsLess(&moving, &registry->assets[at - 1]))
+		while((at > 0) && AssetsLess(&moving, &asset_registry->assets[at - 1]))
 		{
-			registry->assets[at] = registry->assets[at - 1];
+			asset_registry->assets[at] = asset_registry->assets[at - 1];
 			--at;
 		}
-		registry->assets[at] = moving;
+		asset_registry->assets[at] = moving;
 	}
 	return b_ok;
 }
 
 global_f asset_t*
-AssetRegistryFind(asset_registry_t *registry, string_t *path)
+AssetRegistryFind(asset_registry_t *asset_registry, string_t *path)
 {
 	if(!path)
 	{
 		return 0;
 	}
 	for(u32 idx = 0;
-		idx < registry->count;
+		idx < asset_registry->count;
 		++idx)
 	{
-		if(registry->assets[idx].path == path)
+		if(asset_registry->assets[idx].path == path)
 		{
-			return &registry->assets[idx];
+			return &asset_registry->assets[idx];
 		}
 	}
 	return 0;
@@ -313,14 +314,14 @@ AssetsMakeAssetPath(char *dest, char *source_path, char *source_extension, char 
 
 /** One file: writes its .asset if no asset comes from it yet. True if it wrote one. */
 internal_f b32
-AssetsImportFile(asset_registry_t *registry, char *path, u32 type, string_table_t *strings, arena_t *scratch_arena)
+AssetsImportFile(asset_registry_t *asset_registry, char *path, u32 type, string_table_t *string_table, arena_t *scratch_arena)
 {
-	string_t *source = StringTableRequestString(strings, path);
+	string_t *source = StringTableRequestString(string_table, path);
 	for(u32 idx = 0;
-		idx < registry->count;
+		idx < asset_registry->count;
 		++idx)
 	{
-		if(AssetFileSource(&registry->assets[idx].desc) == source)
+		if(AssetFileSource(&asset_registry->assets[idx].desc) == source)
 		{
 			return false; // already imported, whatever its asset is called
 		}
@@ -337,7 +338,7 @@ AssetsImportFile(asset_registry_t *registry, char *path, u32 type, string_table_
 	{
 		// Another asset has the name (a mesh and its texture, crate.obj and crate.png): this one says its type. If it is
 		// not in the registry it is a broken file, maybe this one's: it is fixed by hand, not duplicated.
-		b32 b_other_asset = AssetRegistryFind(registry, StringTableRequestString(strings, asset_path)) != 0;
+		b32 b_other_asset = AssetRegistryFind(asset_registry, StringTableRequestString(string_table, asset_path)) != 0;
 		if(!b_other_asset ||
 		   !AssetsMakeAssetPath(asset_path, path, type_desc->source_extension, type_desc->file_name) ||
 		   PlatformFileExists(asset_path))
@@ -358,12 +359,12 @@ AssetsImportFile(asset_registry_t *registry, char *path, u32 type, string_table_
 	LOG(LogAssetRegistry, Log, "Imported %s as %s", path, asset_path);
 
 	// In the registry from now on (at the end, the scan after the import sorts it): the next file may want its name.
-	if(registry->count < registry->capacity)
+	if(asset_registry->count < asset_registry->capacity)
 	{
-		asset_t *added = &registry->assets[registry->count++];
+		asset_t *added = &asset_registry->assets[asset_registry->count++];
 		*added = {};
 		added->type = type;
-		added->path = StringTableRequestString(strings, asset_path);
+		added->path = StringTableRequestString(string_table, asset_path);
 		added->name = added->path->to_cstr();
 		added->desc = asset;
 	}
@@ -372,7 +373,7 @@ AssetsImportFile(asset_registry_t *registry, char *path, u32 type, string_table_
 
 /** One folder and, below it, its folders. Returns how many .asset files it wrote. */
 internal_f u32
-AssetsImportFolder(asset_registry_t *registry, char *folder, u32 depth, string_table_t *strings, arena_t *scratch_arena)
+AssetsImportFolder(asset_registry_t *asset_registry, char *folder, u32 depth, string_table_t *string_table, arena_t *scratch_arena)
 {
 	u64 used_before = scratch_arena->used;
 	platform_directory_list_t list = {};
@@ -398,7 +399,7 @@ AssetsImportFolder(asset_registry_t *registry, char *folder, u32 depth, string_t
 		{
 			if(!AssetsIsSkippedFolder(entry->name, depth))
 			{
-				imported += AssetsImportFolder(registry, path, depth + 1, strings, scratch_arena);
+				imported += AssetsImportFolder(asset_registry, path, depth + 1, string_table, scratch_arena);
 			}
 			continue;
 		}
@@ -408,7 +409,7 @@ AssetsImportFolder(asset_registry_t *registry, char *folder, u32 depth, string_t
 		{
 			continue;
 		}
-		if(AssetsImportFile(registry, path, type, strings, scratch_arena))
+		if(AssetsImportFile(asset_registry, path, type, string_table, scratch_arena))
 		{
 			++imported;
 		}
@@ -419,32 +420,32 @@ AssetsImportFolder(asset_registry_t *registry, char *folder, u32 depth, string_t
 }
 
 global_f u32
-AssetRegistryImport(asset_registry_t *registry, char *root, string_table_t *strings, arena_t *scratch_arena)
+AssetRegistryImport(asset_registry_t *asset_registry, char *root, string_table_t *string_table, arena_t *scratch_arena)
 {
 	// What is already imported has to be known for sure: with a half read registry it would write duplicates.
-	if(!AssetRegistryScan(registry, root, strings, scratch_arena))
+	if(!AssetRegistryScan(asset_registry, root, string_table, scratch_arena))
 	{
 		LOG(LogAssetRegistry, Error, "Nothing imported, the assets could not be read");
 		return 0;
 	}
-	u32 imported = AssetsImportFolder(registry, root, 0, strings, scratch_arena);
+	u32 imported = AssetsImportFolder(asset_registry, root, 0, string_table, scratch_arena);
 	if(imported > 0)
 	{
-		AssetRegistryScan(registry, root, strings, scratch_arena);
+		AssetRegistryScan(asset_registry, root, string_table, scratch_arena);
 	}
 	LOG(LogAssetRegistry, Log, "%u imported", imported);
 	return imported;
 }
 
 global_f string_t*
-AssetRegistrySource(asset_registry_t *registry, string_t *path, u32 type)
+AssetRegistrySource(asset_registry_t *asset_registry, string_t *path, u32 type)
 {
-	if(!registry)
+	if(!asset_registry)
 	{
 		LOG(LogAssetRegistry, Warning, "Asked for %s before the assets were scanned", path ? path->to_cstr() : "(none)");
 		return 0;
 	}
-	asset_t *asset = AssetRegistryFind(registry, path);
+	asset_t *asset = AssetRegistryFind(asset_registry, path);
 	if(!asset)
 	{
 		LOG(LogAssetRegistry, Warning, "%s is not an asset of the project", path ? path->to_cstr() : "(none)");

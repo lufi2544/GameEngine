@@ -138,6 +138,158 @@ TEST_SUITE("ui")
 		CHECK_EQ(list->batches[2].texture, 0u);
 	}
 
+	TEST_CASE("anchors: stretched, a point with a size, a corner; whole pixels; the offsets times the scale")
+	{
+		ui_rect_t parent = { 0.0f, 0.0f, 800.0f, 600.0f };
+		ui_rect_t stretched = UIRectFromAnchors(parent, ui_anchors_t{ 0.0f, 0.0f, 1.0f, 1.0f }, ui_rect_t{ 10.0f, 20.0f, -10.0f, -20.0f }, 1.0f);
+		CHECK_UI_RECT(stretched, 10.0f, 20.0f, 790.0f, 580.0f);
+		ui_rect_t centred = UIRectFromAnchors(parent, ui_anchors_t{ 0.5f, 0.5f, 0.5f, 0.5f }, ui_rect_t{ -50.0f, -25.0f, 50.0f, 25.0f }, 2.0f);
+		CHECK_UI_RECT(centred, 300.0f, 250.0f, 500.0f, 350.0f);
+		ui_rect_t corner = UIRectFromAnchors(parent, ui_anchors_t{ 1.0f, 1.0f, 1.0f, 1.0f }, ui_rect_t{ -100.0f, -40.0f, -10.0f, -10.0f }, 1.0f);
+		CHECK_UI_RECT(corner, 700.0f, 560.0f, 790.0f, 590.0f);
+		ui_rect_t inside = UIRectFromAnchors(ui_rect_t{ 100.0f, 50.0f, 301.0f, 151.0f }, ui_anchors_t{ 0.5f, 0.0f, 0.5f, 0.0f },
+		                                     ui_rect_t{ -10.0f, 0.0f, 10.0f, 5.0f }, 1.0f);
+		CHECK_UI_RECT(inside, 191.0f, 50.0f, 211.0f, 55.0f); // 200.5 rounds up: whole pixels
+
+		CHECK_EQ(UIScaleForHeight(1080.0f, 360.0f), 3u);
+		CHECK_EQ(UIScaleForHeight(719.0f, 360.0f), 1u);  // never 1.99: whole steps
+		CHECK_EQ(UIScaleForHeight(100.0f, 360.0f), 1u);  // at least 1
+		CHECK_EQ(UIScaleForHeight(1080.0f, 0.0f), 1u);
+	}
+
+	TEST_CASE_FIXTURE(tests_ui_t, "text scale: the letters, and the size they take, a whole number of times bigger")
+	{
+		Begin();
+		UIPushTextScale(&ui, 2.0f);
+		ui_box_t *label = UIBuildBox(&ui, UIBoxFlag_DrawText, "abc");
+		UIPopTextScale(&ui);
+		ui_box_t *normal = UIBuildBox(&ui, UIBoxFlag_DrawText, "abc");
+		End();
+		CHECK_EQ(label->size[UIAxis_X], 3.0f * 8.0f * 2.0f + 2.0f * 4.0f); // the padding is not scaled
+		CHECK_EQ(label->size[UIAxis_Y], 10.0f * 2.0f + 4.0f);
+		CHECK_EQ(normal->size[UIAxis_X], 3.0f * 8.0f + 2.0f * 4.0f);
+		// The first letter's quad is twice as big as the same letter unscaled.
+		ui_vertex_t *first = &g_tests_ui_draw.vertices[0];
+		u32 per_letter = 6;
+		ui_vertex_t *unscaled = &g_tests_ui_draw.vertices[3 * per_letter];
+		f32 scaled_width = first[1].x - first[0].x;
+		f32 unscaled_width = unscaled[1].x - unscaled[0].x;
+		CHECK(scaled_width != 0.0f);
+		CHECK_EQ(scaled_width, 2.0f * unscaled_width);
+	}
+
+	TEST_CASE_FIXTURE(tests_ui_t, "a box at a rect: where it says in its parent, of that size, taking no room in its layout")
+	{
+		Begin();
+		ui_box_t *parent = TestsUIFixedBox(&ui, 0, "parent", 300.0f, 200.0f);
+		parent->fixed_position[UIAxis_X] = 50.0f;
+		parent->fixed_position[UIAxis_Y] = 40.0f;
+		parent->flags |= UIBoxFlag_FloatingX | UIBoxFlag_FloatingY;
+		UIPushParent(&ui, parent);
+		ui_box_t *placed = UIBuildBoxAt(&ui, 0, "placed", ui_rect_t{ 10.0f, 20.0f, 60.0f, 50.0f });
+		ui_box_t *after = TestsUIFixedBox(&ui, 0, "after", 30.0f, 30.0f);
+		UIPopParent(&ui);
+		End();
+		CHECK_UI_RECT(placed->rect, 60.0f, 60.0f, 110.0f, 90.0f);
+		CHECK_UI_RECT(after->rect, 50.0f, 40.0f, 80.0f, 70.0f); // the first in the layout: the placed one took no room
+	}
+
+	TEST_CASE_FIXTURE(tests_ui_t, "an image: its texture and its rect of it, tinted; it takes no mouse")
+	{
+		MoveMouse(20.0f, 20.0f);
+		for(u32 frame = 0;
+			frame < 2;
+			++frame)
+		{
+			Begin();
+			UIImage(&ui, "###portrait", 9, ui_rect_t{ 0.5f, 0.0f, 1.0f, 0.5f }, UI_COLOR(255, 0, 0, 255), 64.0f, 32.0f);
+			End();
+		}
+		REQUIRE(g_tests_ui_draw.batch_count >= 1);
+		b32 b_found = false;
+		for(u32 idx = 0;
+			idx < g_tests_ui_draw.batch_count;
+			++idx)
+		{
+			ui_draw_batch_t *batch = &g_tests_ui_draw.batches[idx];
+			if((batch->texture == 9) && (batch->vertex_count == 6))
+			{
+				ui_vertex_t *vertex = &g_tests_ui_draw.vertices[batch->first_vertex];
+				CHECK_EQ(vertex[0].u, 0.5f);
+				CHECK_EQ(vertex[0].color, UI_COLOR(255, 0, 0, 255));
+				b_found = true;
+			}
+		}
+		CHECK(b_found);
+		Begin();
+		CHECK_FALSE(UIWantsMouse(&ui));
+		End();
+	}
+
+	TEST_CASE_FIXTURE(tests_ui_t, "an image button: a veil over it when hot, clicked when pressed and released on it; disabled, never clicked")
+	{
+		u32 vertices_alone = 0;
+		Begin();
+		UIImageButton(&ui, "###card", 3, ui_rect_t{ 0.0f, 0.0f, 1.0f, 1.0f }, 80.0f, 120.0f, false);
+		End();
+		vertices_alone = g_tests_ui_draw.vertex_count;
+
+		MoveMouse(40.0f, 60.0f);
+		Begin();
+		ui_signal_t hot = UIImageButton(&ui, "###card", 3, ui_rect_t{ 0.0f, 0.0f, 1.0f, 1.0f }, 80.0f, 120.0f, false);
+		End();
+		CHECK(hot.b_hovering);
+		CHECK_EQ(g_tests_ui_draw.vertex_count, vertices_alone + 6); // the veil
+
+		Press();
+		Begin();
+		UIImageButton(&ui, "###card", 3, ui_rect_t{ 0.0f, 0.0f, 1.0f, 1.0f }, 80.0f, 120.0f, false);
+		End();
+		Release();
+		Begin();
+		ui_signal_t clicked = UIImageButton(&ui, "###card", 3, ui_rect_t{ 0.0f, 0.0f, 1.0f, 1.0f }, 80.0f, 120.0f, false);
+		End();
+		CHECK(clicked.b_clicked);
+
+		Press();
+		Begin();
+		UIImageButton(&ui, "###card", 3, ui_rect_t{ 0.0f, 0.0f, 1.0f, 1.0f }, 80.0f, 120.0f, true);
+		End();
+		Release();
+		Begin();
+		CHECK(UIWantsMouse(&ui)); // disabled, it still takes the mouse: nothing behind gets the click
+		ui_signal_t disabled = UIImageButton(&ui, "###card", 3, ui_rect_t{ 0.0f, 0.0f, 1.0f, 1.0f }, 80.0f, 120.0f, true);
+		End();
+		CHECK_FALSE(disabled.b_clicked);
+		CHECK_EQ(disabled.box->image_color, UI_IMAGE_DISABLED_COLOR);
+	}
+
+	TEST_CASE_FIXTURE(tests_ui_t, "a progress bar: filled from the left in whole pixels, kept inside 0..1, and it takes no mouse")
+	{
+		MoveMouse(10.0f, 5.0f);
+		ui_box_t *bar = 0;
+		ui_box_t *full = 0;
+		for(u32 frame = 0;
+			frame < 2;
+			++frame)
+		{
+			Begin();
+			UIColumnBegin(&ui, "");
+			bar = UIProgressBar(&ui, "###health", 0.333f, 90.0f, 8.0f, UI_COLOR(0, 255, 0, 255), UI_COLOR(40, 0, 0, 255));
+			full = UIProgressBar(&ui, "###over", 7.0f, 90.0f, 8.0f, UI_COLOR(0, 255, 0, 255), UI_COLOR(40, 0, 0, 255));
+			UIColumnEnd(&ui);
+			End();
+		}
+		CHECK_EQ(bar->size[UIAxis_X], 90.0f);
+		REQUIRE(bar->first != nullptr);
+		CHECK_EQ(bar->first->size[UIAxis_X], 30.0f); // 29.97, whole
+		CHECK_EQ(bar->first->size[UIAxis_Y], 8.0f);
+		CHECK_EQ(full->first->size[UIAxis_X], 90.0f);
+		Begin();
+		CHECK_FALSE(UIWantsMouse(&ui));
+		End();
+	}
+
 	TEST_CASE("text: only the part before ## is shown")
 	{
 		tests_ui_t t;

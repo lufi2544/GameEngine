@@ -11,6 +11,7 @@ enum enum_engine_path
 	EnginePath_Actors,
 	EnginePath_Addons,
 	EnginePath_Animations,
+	EnginePath_Widgets,
 	EnginePath_Shaders,
 	EnginePath_EngineContent,
 	EnginePath_EditorContent,
@@ -37,6 +38,7 @@ static const engine_path_desc_t k_engine_paths[] =
 	{ EnginePath_Actors,        "../data/actors/"                    },
 	{ EnginePath_Addons,        "../data/addons/"                    },
 	{ EnginePath_Animations,    "../data/animations/"                },
+	{ EnginePath_Widgets,       "../data/widgets/"                   },
 	{ EnginePath_Shaders,       "../data/" PLATFORM_SHADERS_FOLDER   },
 	{ EnginePath_EngineContent, "../data/engine/"                    },
 	{ EnginePath_EditorContent, "../data/editor/"                    },
@@ -63,6 +65,7 @@ global_f char* LevelsDir()        { return PathsDir(EnginePath_Levels); }
 global_f char* ActorsDir()        { return PathsDir(EnginePath_Actors); }
 global_f char* AddonsDir()        { return PathsDir(EnginePath_Addons); }
 global_f char* AnimationsDir()    { return PathsDir(EnginePath_Animations); }
+global_f char* WidgetsDir()       { return PathsDir(EnginePath_Widgets); }
 global_f char* ShadersDir()       { return PathsDir(EnginePath_Shaders); }
 global_f char* EngineContentDir() { return PathsDir(EnginePath_EngineContent); }
 global_f char* EditorContentDir() { return PathsDir(EnginePath_EditorContent); }

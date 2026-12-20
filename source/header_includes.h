@@ -17,6 +17,8 @@
 #include "command_line.h"
 #include "serializer.h"
 #include "serializer_disk.h"
+#include "widget_types.h"  // widgets: what the game names and gets (handles, ids, events)
+#include "widget_asset.h"  // asset Widget: its elements (asset_file.h reads it)
 #include "asset_file.h"
 #include "addon_shape.h"
 #include "addon_effects.h"
@@ -25,20 +27,24 @@
 #include "event_types.h" // a listener and its handle: the game binds too
 #include "input_types.h" // devices, their codes and what happened to them: the game names them in its actions
 #include "action_types.h" // action sets, actions and bindings: the game declares its own
+#include "game_mode_types.h" // game modes: the game declares them (GameTypes) and registers what each one does
 
 #include "light.h"  // lighting_t goes in the frame and in the level, light_t in the renderer's scene
 #include "addon.h"  // addon_proxy_t goes in the renderer's scene
 #include "controllable.h" // component Controllable: in application_components.h's typedefs
 #include "player_start.h" // component PlayerStart: the same
 #include "engine.h"
-#include "ui.h"
 #include "ui_widgets.h"
 
 #include "application_components.h"
+#include "game_types.h" // the game's components and their reflection, copied from game.dll
+#include "game_mode.h"
+#include "widget_manager.h"
 #include "editor_tool.h"
 #include "editor.h"
 #include "telemetry.h"
 #include "animation_tool.h"
+#include "widget_tool.h"
 
 /// REFLECTION
 // Runtime side of the reflection system (type_definition, member_definition...), shared with the tool.

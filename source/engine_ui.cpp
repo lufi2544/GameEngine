@@ -28,6 +28,13 @@ EngineUIInit(engine_ui_t *ui)
 		FontLoad(&ui->fonts[desc->font], &ui->atlas, ui_memory, path, desc->family_name, desc->pixel_size);
 	}
 	ui->b_ready = true;
+
+	arena_t *game_memory = EngineRequestMemory(enum_memory_sandbox_game_ui);
+	ui->b_game_ready = game_memory && UIInit(&ui->game, game_memory);
+	if(!ui->b_game_ready)
+	{
+		LOG(LogEngine, Error, "No memory for the game's UI: it is not built");
+	}
 	return true;
 }
 

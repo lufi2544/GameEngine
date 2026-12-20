@@ -1,0 +1,5 @@
+version 1
+asset Texture
+{
+	source "../data/textures/cards/strike.png"
+}

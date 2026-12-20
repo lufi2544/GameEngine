@@ -1,7 +1,8 @@
 /* date = December 17th 2026 */
 
 /* Debug drawing: coloured shapes in the 3D world drawn ON TOP of the scene (no depth test), for editor gizmos and
- * debugging (where is this actor, which way does this point...).
+ * debugging (where is this actor, which way does this point...). The same lists, drawn with the depth of the scene, are the
+ * world overlay (frame_data_t::world_overlay): what the game paints on its board, behind what stands on it.
  *
  * The engine thread fills a list of triangles every frame; the list travels inside frame_data_t like the camera, so
  * the render thread draws its own copy while the engine already writes the next frame's.
@@ -11,37 +12,13 @@
  *
  * pick_id: what the ID buffer (editor picking) stores for these pixels. ENTITY_ID_NONE = not pickable. */
 
-#define DEBUG_DRAW_MAX_VERTICES 6144 // per frame: 1024 lines (6 vertices each)
-
-/* Colour as the bytes R, G, B, A in memory (the vertex format is R8G8B8A8). The values are the ones you see in a
- * screenshot / colour picker (sRGB): the shader converts them to the linear values the scene image expects. */
-typedef u32 debug_color_t;
-
-// The same as DebugColor, usable in k_ tables (a constant, no code runs to build it).
-#define DEBUG_COLOR(r, g, b, a) ((u32)(r) | ((u32)(g) << 8) | ((u32)(b) << 16) | ((u32)(a) << 24))
+#include "debug_draw_types.h"
 
 global_f debug_color_t
 DebugColor(u8 r, u8 g, u8 b, u8 a)
 {
 	return (u32)r | ((u32)g << 8) | ((u32)b << 16) | ((u32)a << 24);
 }
-
-struct debug_vertex_t
-{
-	f32 x;
-	f32 y;
-	f32 z;
-	debug_color_t color;
-	u32 pick_id;
-};
-static_assert(sizeof(debug_vertex_t) == 20, "debug_vertex_t has to match the input layout in renderer_windows.cpp");
-
-struct debug_draw_list_t
-{
-	debug_vertex_t vertices[DEBUG_DRAW_MAX_VERTICES]; // triangle list, 3 per triangle
-	u32 vertex_count;
-	b32 b_full; // something did not fit this frame (logged once per frame)
-};
 
 /** Empties the list: the engine does it at the start of every frame. */
 global_f void

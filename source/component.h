@@ -32,10 +32,24 @@ struct component_type_desc_t
 	component_changed_callback_t on_changed;     // makes an edit show (the renderer's copy); 0 = cannot be edited yet:
 	                                             // the editor shows its properties read only
 	component_destroy_callback_t on_destroy;     // lets go of what it made (proxies, GPU meshes); 0 = made nothing
+	void *defaults;                              // the game's components (game_types.h): what a new one has, in place of init
 };
 
+/** The engine's components (k_component_types) and the game's (game_types.h). 0 if there is no such type. */
 global_f component_type_desc_t*
 ComponentFindType(u8 type);
+
+/** dest = a new component of this type: its init, or its default values (the game's), or zeros. */
+global_f void
+ComponentTypeInit(component_type_desc_t *type, void *dest);
+
+/** Every component type, the engine's and then the game's: idx < ComponentTypeCount(). For lists (the editor's Add
+ * component). */
+global_f u32
+ComponentTypeCount();
+
+global_f component_type_desc_t*
+ComponentTypeAt(u32 idx);
 
 /** dest = a new component of this type with src's saved values: defaults (init: runtime fields at 0) + the reflected
  * members of src. For copies that will be attached again (duplicating, the level snapshot): a raw copy would share
@@ -43,7 +57,7 @@ ComponentFindType(u8 type);
 global_f void
 ComponentCopySaved(component_type_desc_t *type, void *dest, void *src);
 
-/** By level file name ("Mesh"). Returns 0 if there is no such component. */
+/** By level file name ("Mesh", or the game's "Health"). Returns 0 if there is no such component. */
 global_f component_type_desc_t*
 ComponentFindTypeByName(char *name, u32 length);
 

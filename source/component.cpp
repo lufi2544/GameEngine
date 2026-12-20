@@ -23,23 +23,51 @@ ComponentFindType(u8 type)
 {
 	if(type >= ArrayCount(k_component_types))
 	{
-		return 0;
+		return GameTypesFindComponent(type);
 	}
 	// k_ tables are the only const: the cast lives here.
 	return (component_type_desc_t*)&k_component_types[type];
 }
 
 global_f void
-ComponentCopySaved(component_type_desc_t *type, void *dest, void *src)
+ComponentTypeInit(component_type_desc_t *type, void *dest)
 {
 	if(type->init)
 	{
 		type->init(dest);
 	}
+	else if(type->defaults)
+	{
+		bytes_copy(dest, type->defaults, type->size);
+	}
 	else
 	{
 		bytes_set(dest, 0, type->size);
 	}
+}
+
+global_f u32
+ComponentTypeCount()
+{
+	// From 1: ComponentType_None is not a component.
+	return ((ArrayCount(k_component_types)) - 1) + GameTypesComponentCount();
+}
+
+global_f component_type_desc_t*
+ComponentTypeAt(u32 idx)
+{
+	u32 engine_count = (ArrayCount(k_component_types)) - 1;
+	if(idx < engine_count)
+	{
+		return (component_type_desc_t*)&k_component_types[idx + 1];
+	}
+	return GameTypesComponentAt(idx - engine_count);
+}
+
+global_f void
+ComponentCopySaved(component_type_desc_t *type, void *dest, void *src)
+{
+	ComponentTypeInit(type, dest);
 	SerializerCopyMembers(type->meta_type, dest, src);
 }
 
@@ -130,5 +158,5 @@ ComponentFindTypeByName(char *name, u32 length)
 			return (component_type_desc_t*)&k_component_types[idx];
 		}
 	}
-	return 0;
+	return GameTypesFindComponentByName(name, length);
 }

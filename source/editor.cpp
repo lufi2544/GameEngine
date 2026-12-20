@@ -24,18 +24,18 @@ static_assert((ArrayCount(k_editor_fonts)) == EditorFont_Num, "Every editor font
 /** The live actor the renderer knows by entity_id (its handle), 0 if none: also if it was destroyed after it was drawn,
  * even if another actor has its slot now. */
 internal_f actor_t*
-EditorFindActorByEntityId(actor_manager_t *actors, u32 entity_id)
+EditorFindActorByEntityId(actor_manager_t *actor_manager, u32 entity_id)
 {
 	actor_handle_t handle;
 	handle.value = entity_id;
-	return ActorManagerFindActor(actors, handle);
+	return ActorManagerFindActor(actor_manager, handle);
 }
 
 /** The actor a handle the editor keeps names, 0 if it is gone. What the editor keeps is always a handle. */
 internal_f actor_t*
 EditorActor(editor_t *editor, actor_handle_t handle)
 {
-	return editor->actors ? ActorManagerFindActor(editor->actors, handle) : 0;
+	return editor->actor_manager ? ActorManagerFindActor(editor->actor_manager, handle) : 0;
 }
 
 internal_f actor_t*
@@ -274,6 +274,17 @@ EditorHistoryFlush(editor_t *editor)
 			EditorHistoryPush(editor, EditorCommand_Lighting, &lighting, sizeof(lighting));
 		}
 	}
+	if(editor->b_game_mode_changed)
+	{
+		editor->b_game_mode_changed = false;
+		editor_command_game_mode_t game_mode = {};
+		game_mode.before = editor->game_mode_before;
+		game_mode.after = editor->game_mode ? *editor->game_mode : 0;
+		if(game_mode.before != game_mode.after)
+		{
+			EditorHistoryPush(editor, EditorCommand_GameMode, &game_mode, sizeof(game_mode));
+		}
+	}
 
 	if(!editor->b_changed)
 	{
@@ -281,13 +292,13 @@ EditorHistoryFlush(editor_t *editor)
 	}
 	editor->b_changed = false;
 	actor_t *actor = EditorSelectedActor(editor);
-	if(!editor->actors || !actor)
+	if(!editor->actor_manager || !actor)
 	{
 		return;
 	}
 
 	static editor_command_actor_modify_t payload; // big for the stack; engine thread only
-	payload.live_index = ActorManagerLiveIndex(editor->actors, actor);
+	payload.live_index = ActorManagerLiveIndex(editor->actor_manager, actor);
 	payload.before = editor->selected_before;
 	if(!LevelActorCapture(actor, &payload.after))
 	{
@@ -304,29 +315,29 @@ EditorHistoryFlush(editor_t *editor)
 internal_f actor_t*
 EditorLiveActorAt(editor_t *editor, u32 live_index)
 {
-	if(live_index >= ActorManagerLiveCount(editor->actors))
+	if(live_index >= ActorManagerLiveCount(editor->actor_manager))
 	{
 		LOG(LogEditor, Warning, "Undo / redo found no actor at %u", live_index);
 		return 0;
 	}
 	SCRATCH_ARENA(&g_memory.transient);
 	u32 alive_count = 0;
-	actor_handle_t *alive = ActorManagerAliveActors(temp_arena, editor->actors, &alive_count);
-	return (live_index < alive_count) ? ActorManagerFindActor(editor->actors, alive[live_index]) : 0;
+	actor_handle_t *alive = ActorManagerAliveActors(temp_arena, editor->actor_manager, &alive_count);
+	return (live_index < alive_count) ? ActorManagerFindActor(editor->actor_manager, alive[live_index]) : 0;
 }
 
 /** An actor made from its level data, put at live_index of the creation order. */
 internal_f void
 EditorCreateActorAt(editor_t *editor, u32 live_index, level_actor_desc_t *desc)
 {
-	actor_t *actor = ActorManagerFindActor(editor->actors, ActorManagerCreateActor(editor->actors, &desc->transform));
+	actor_t *actor = ActorManagerFindActor(editor->actor_manager, ActorManagerCreateActor(editor->actor_manager, &desc->transform));
 	if(!actor)
 	{
 		LOG(LogEditor, Warning, "Undo / redo has no free actor (MAX_ACTORS %u)", MAX_ACTORS);
 		return;
 	}
-	LevelActorApply(editor->actors, ActorHandleOf(actor), desc);
-	ActorManagerMoveLive(editor->actors, actor, live_index);
+	LevelActorApply(editor->actor_manager, ActorHandleOf(actor), desc);
+	ActorManagerMoveLive(editor->actor_manager, actor, live_index);
 }
 
 internal_f void
@@ -335,7 +346,7 @@ EditorDestroyActorAt(editor_t *editor, u32 live_index)
 	actor_t *actor = EditorLiveActorAt(editor, live_index);
 	if(actor)
 	{
-		ActorManagerDestroyActor(editor->actors, ActorHandleOf(actor));
+		ActorManagerDestroyActor(editor->actor_manager, ActorHandleOf(actor));
 	}
 }
 
@@ -346,7 +357,7 @@ EditorCommandActorModifyUndo(editor_t *editor, void *payload)
 	actor_t *actor = EditorLiveActorAt(editor, command->live_index);
 	if(actor)
 	{
-		LevelActorApply(editor->actors, ActorHandleOf(actor), &command->before);
+		LevelActorApply(editor->actor_manager, ActorHandleOf(actor), &command->before);
 	}
 }
 
@@ -357,7 +368,7 @@ EditorCommandActorModifyRedo(editor_t *editor, void *payload)
 	actor_t *actor = EditorLiveActorAt(editor, command->live_index);
 	if(actor)
 	{
-		LevelActorApply(editor->actors, ActorHandleOf(actor), &command->after);
+		LevelActorApply(editor->actor_manager, ActorHandleOf(actor), &command->after);
 	}
 }
 
@@ -387,6 +398,18 @@ EditorCommandLightingRedo(editor_t *editor, void *payload)
 	*editor->lighting = ((editor_command_lighting_t*)payload)->after;
 }
 
+callback_f void
+EditorCommandGameModeUndo(editor_t *editor, void *payload)
+{
+	*editor->game_mode = ((editor_command_game_mode_t*)payload)->before;
+}
+
+callback_f void
+EditorCommandGameModeRedo(editor_t *editor, void *payload)
+{
+	*editor->game_mode = ((editor_command_game_mode_t*)payload)->after;
+}
+
 static const editor_command_desc_t k_editor_command_types[] =
 {
 	{ EditorCommand_ActorModify,  "Edit",   sizeof(editor_command_actor_modify_t),
@@ -399,6 +422,8 @@ static const editor_command_desc_t k_editor_command_types[] =
 	  EditorCommandLightingUndo,    EditorCommandLightingRedo    },
 	{ EditorCommand_AddonStroke,  "Paint",  sizeof(editor_command_addon_stroke_t),
 	  EditorCommandAddonStrokeUndo, EditorCommandAddonStrokeRedo },
+	{ EditorCommand_GameMode,     "Game mode", sizeof(editor_command_game_mode_t),
+	  EditorCommandGameModeUndo,    EditorCommandGameModeRedo    },
 };
 static_assert((ArrayCount(k_editor_command_types)) == EditorCommand_Num, "One entry per editor command, in enum order");
 static_assert(sizeof(editor_command_actor_t) <= EDITOR_COMMAND_PAYLOAD_MAX, "Every payload fits in a command");
@@ -457,7 +482,7 @@ EditorCommandDescribe(editor_command_t *command, char *dest, u32 capacity)
 {
 	char *verb = k_editor_command_types[command->type].name;
 	string_t *name = 0;
-	if(command->type == EditorCommand_Lighting)
+	if((command->type == EditorCommand_Lighting) || (command->type == EditorCommand_GameMode))
 	{
 		text_format(dest, capacity, "%s", verb); // it is not about an actor
 		return;
@@ -572,7 +597,7 @@ internal_f void
 EditorHistoryPushActor(editor_t *editor, u32 type, actor_t *actor)
 {
 	static editor_command_actor_t payload; // big for the stack; engine thread only
-	payload.live_index = ActorManagerLiveIndex(editor->actors, actor);
+	payload.live_index = ActorManagerLiveIndex(editor->actor_manager, actor);
 	if(LevelActorCapture(actor, &payload.actor))
 	{
 		EditorHistoryPush(editor, type, &payload, sizeof(payload));
@@ -604,9 +629,9 @@ EditorSelect(editor_t *editor, actor_t *actor)
 
 /** Tab / Shift+Tab: the next / previous live actor in creation order, wrapping around. */
 internal_f void
-EditorSelectNext(editor_t *editor, actor_manager_t *actors, b32 b_backwards)
+EditorSelectNext(editor_t *editor, actor_manager_t *actor_manager, b32 b_backwards)
 {
-	u32 count = ActorManagerLiveCount(actors);
+	u32 count = ActorManagerLiveCount(actor_manager);
 	if(count == 0)
 	{
 		return;
@@ -615,7 +640,7 @@ EditorSelectNext(editor_t *editor, actor_manager_t *actors, b32 b_backwards)
 	// Nothing selected: Tab starts at the first actor, Shift+Tab at the last one.
 	SCRATCH_ARENA(&g_memory.transient);
 	u32 alive_count = 0;
-	actor_handle_t *alive = ActorManagerAliveActors(temp_arena, actors, &alive_count);
+	actor_handle_t *alive = ActorManagerAliveActors(temp_arena, actor_manager, &alive_count);
 	count = alive_count;
 	u32 next = b_backwards ? (count - 1) : 0;
 	for(u32 idx = 0;
@@ -628,7 +653,7 @@ EditorSelectNext(editor_t *editor, actor_manager_t *actors, b32 b_backwards)
 			break;
 		}
 	}
-	EditorSelect(editor, (count > 0) ? ActorManagerFindActor(actors, alive[next]) : 0);
+	EditorSelect(editor, (count > 0) ? ActorManagerFindActor(actor_manager, alive[next]) : 0);
 }
 
 global_f b32
@@ -678,10 +703,13 @@ EditorStateInit(editor_t *editor, level_desc_t *snapshot, editor_command_t *hist
 {
 	editor->b_changed = false;
 	editor->shared_data = 0;
-	editor->actors = 0;
+	editor->actor_manager = 0;
 	editor->lighting = 0;
 	editor->b_lighting_changed = false;
 	editor->lighting_before = LightingDefault();
+	editor->game_mode = 0;
+	editor->b_game_mode_changed = false;
+	editor->game_mode_before = 0;
 	editor->history = {};
 	editor->history.entries = history;
 	editor->level_history = {};
@@ -709,6 +737,7 @@ EditorStateInit(editor_t *editor, level_desc_t *snapshot, editor_command_t *hist
 	editor->play_level = {};
 	editor->b_level_changed_in_play = false;
 	editor->b_level_restoring = false;
+	editor->b_level_keeps_unsaved = false;
 	editor->level_name[0] = 0;
 	editor->selected = ACTOR_HANDLE_NONE;
 	editor->isolated = ACTOR_HANDLE_NONE;
@@ -760,7 +789,7 @@ EditorTogglePlay(editor_t *editor, editor_frame_t *frame)
 	{
 		EditorIsolate(editor, frame, false); // the game sees the whole level
 		EditorHistoryFlush(editor); // an edit in progress is recorded before the game runs
-		if(!LevelCapture(frame->actors, frame->camera, frame->lighting, editor->snapshot))
+		if(!LevelCapture(frame->actor_manager, frame->camera, frame->lighting, frame->game_mode ? *frame->game_mode : 0, editor->snapshot))
 		{
 			LOG(LogEditor, Error, "Could not save the level for Play, still editing");
 			EditorNotify(editor, LogVerbosity_Error, "Cannot play: the level could not be kept to restore it (see the log)");
@@ -780,13 +809,13 @@ EditorTogglePlay(editor_t *editor, editor_frame_t *frame)
 	// The ones the game spawned are not the level's: not in the copy, and destroyed when the game stops, right after this.
 	SCRATCH_ARENA(&g_memory.transient);
 	u32 live_count = 0;
-	actor_handle_t *alive = ActorManagerAliveActors(temp_arena, frame->actors, &live_count);
+	actor_handle_t *alive = ActorManagerAliveActors(temp_arena, frame->actor_manager, &live_count);
 	u32 count = 0;
 	for(u32 idx = 0;
 		idx < live_count;
 		++idx)
 	{
-		count += (ActorManagerActorFlags(frame->actors, alive[idx]) & ActorFlag_Spawned) ? 0 : 1;
+		count += (ActorManagerActorFlags(frame->actor_manager, alive[idx]) & ActorFlag_Spawned) ? 0 : 1;
 	}
 	if(editor->b_level_changed_in_play || (count != editor->snapshot->actor_count))
 	{
@@ -801,17 +830,21 @@ EditorTogglePlay(editor_t *editor, editor_frame_t *frame)
 		idx < live_count;
 		++idx)
 	{
-		if(!(ActorManagerActorFlags(frame->actors, alive[idx]) & ActorFlag_Spawned))
+		if(!(ActorManagerActorFlags(frame->actor_manager, alive[idx]) & ActorFlag_Spawned))
 		{
-			LevelActorApply(frame->actors, alive[idx], &editor->snapshot->actors[level_idx++]);
+			LevelActorApply(frame->actor_manager, alive[idx], &editor->snapshot->actors[level_idx++]);
 		}
 	}
 	if(SUBSYSTEM(frame->shared_data, AnimationsManager))
 	{
-		AnimationsManagerRestart(SUBSYSTEM(frame->shared_data, AnimationsManager), frame->actors); // the state is not in the level: the snapshot does not have it
+		AnimationsManagerRestart(SUBSYSTEM(frame->shared_data, AnimationsManager), frame->actor_manager); // the state is not in the level: the snapshot does not have it
 	}
 	*frame->camera = editor->snapshot->camera;
 	*frame->lighting = editor->snapshot->lighting;
+	if(frame->game_mode)
+	{
+		*frame->game_mode = editor->snapshot->game_mode;
+	}
 	if(EditorSelectedActor(editor))
 	{
 		LevelActorCapture(EditorSelectedActor(editor), &editor->selected_before);
@@ -941,10 +974,10 @@ EditorAppend(char *dest, u32 length, u32 capacity, char *text)
  * ComponentAssetPropertyType) and the asset selected in the Assets panel. */
 struct editor_property_context_t
 {
-	string_table_t *strings;  // 0: strings are not shown
+	string_table_t *string_table;  // 0: strings are not shown
 	u32 component_type;       // ComponentType_None: no asset properties
 	string_t *selected_asset; // 0 = none
-	asset_registry_t *assets; // 0 = none
+	asset_registry_t *asset_registry; // 0 = none
 };
 
 /** The "<" button next to an asset property: assigns the asset selected in the Assets panel, if it is of the type
@@ -954,9 +987,9 @@ EditorDrawUseAssetButton(ui_state_t *ui, char *member_name, u32 asset_type, edit
                          string_t **slot)
 {
 	asset_t *selected = 0;
-	if(context->assets)
+	if(context->asset_registry)
 	{
-		selected = AssetRegistryFind(context->assets, context->selected_asset);
+		selected = AssetRegistryFind(context->asset_registry, context->selected_asset);
 	}
 	b32 b_usable = selected && (selected->type == asset_type);
 
@@ -984,7 +1017,7 @@ internal_f b32
 EditorDrawAssetDropdown(ui_state_t *ui, char *member_name, u32 asset_type, editor_property_context_t *context,
                         string_t **slot)
 {
-	asset_t *current = context->assets ? AssetRegistryFind(context->assets, *slot) : 0;
+	asset_t *current = context->asset_registry ? AssetRegistryFind(context->asset_registry, *slot) : 0;
 	char *shown = current ? current->name : ((*slot && (*slot)->buffer.data) ? (*slot)->to_cstr() : (char*)"(none)");
 	if(!UIDropdownBegin(ui, member_name, shown, cstr_size(shown)))
 	{
@@ -993,13 +1026,13 @@ EditorDrawAssetDropdown(ui_state_t *ui, char *member_name, u32 asset_type, edito
 
 	b32 b_changed = false;
 	b32 b_any = false;
-	if(context->assets)
+	if(context->asset_registry)
 	{
 		for(u32 idx = 0;
-			idx < context->assets->count;
+			idx < context->asset_registry->count;
 			++idx)
 		{
-			asset_t *asset = &context->assets->assets[idx];
+			asset_t *asset = &context->asset_registry->assets[idx];
 			if(asset->type != asset_type)
 			{
 				continue;
@@ -1086,7 +1119,101 @@ EditorDrawEnumDropdown(ui_state_t *ui, char *member_name, type_definition *type,
 	return b_changed;
 }
 
-/** Edits the reflected properties of a struct in place: f32 with UIDragNumber (drag or type), string_t* with
+/* The integers the Inspector edits, with the values their type holds. */
+struct editor_integer_type_desc_t
+{
+	u32 meta_type;
+	u32 size;
+	b32 b_signed;
+	s64 min;
+	s64 max;
+};
+
+static const editor_integer_type_desc_t k_editor_integer_types[] =
+{
+	{ MetaType_u8,  1, false, 0,          255        },
+	{ MetaType_u16, 2, false, 0,          65535      },
+	{ MetaType_u32, 4, false, 0,          4294967295 },
+	{ MetaType_s8,  1, true,  -128,       127        },
+	{ MetaType_s16, 2, true,  -32768,     32767      },
+	{ MetaType_s32, 4, true,  -2147483647 - 1, 2147483647 },
+};
+
+internal_f editor_integer_type_desc_t*
+EditorFindIntegerType(u32 meta_type)
+{
+	for(u32 idx = 0;
+		idx < ArrayCount(k_editor_integer_types);
+		++idx)
+	{
+		if(k_editor_integer_types[idx].meta_type == meta_type)
+		{
+			return (editor_integer_type_desc_t*)&k_editor_integer_types[idx];
+		}
+	}
+	return 0;
+}
+
+internal_f s64
+EditorReadInteger(editor_integer_type_desc_t *type, void *value)
+{
+	if(type->size == 1)
+	{
+		return type->b_signed ? (s64)*(s8*)value : (s64)*(u8*)value;
+	}
+	if(type->size == 2)
+	{
+		return type->b_signed ? (s64)*(s16*)value : (s64)*(u16*)value;
+	}
+	return type->b_signed ? (s64)*(s32*)value : (s64)*(u32*)value;
+}
+
+/* integer is inside the type: the low bytes are the value, signed or not. */
+internal_f void
+EditorWriteInteger(editor_integer_type_desc_t *type, void *value, s64 integer)
+{
+	if(type->size == 1)
+	{
+		*(u8*)value = (u8)integer;
+	}
+	else if(type->size == 2)
+	{
+		*(u16*)value = (u16)integer;
+	}
+	else
+	{
+		*(u32*)value = (u32)integer;
+	}
+}
+
+/** An integer member, dragged or typed like an f32 (UIDragNumber, which keeps the value it had when pressed): whole and inside
+ * its type when it is written. Returns true if it changed. */
+internal_f b32
+EditorDragInteger(ui_state_t *ui, char *name, editor_integer_type_desc_t *type, void *value)
+{
+	s64 before = EditorReadInteger(type, value);
+	f32 shown = (f32)before;
+	UIDragNumber(ui, name, &shown, EDITOR_UI_INTEGER_PER_PIXEL, 1.0f);
+	f64 wanted = (f64)F32Floor(shown + 0.5f);
+	if(wanted < (f64)type->min)
+	{
+		wanted = (f64)type->min;
+	}
+	if(wanted > (f64)type->max)
+	{
+		wanted = (f64)type->max;
+	}
+	s64 after = (s64)wanted;
+	if(after == before)
+	{
+		return false;
+	}
+	EditorWriteInteger(type, value, after);
+	return true;
+}
+
+/** Edits the reflected properties of a struct in place: f32 with UIDragNumber (drag or type), integers the same way (kept
+ * whole and inside their type), string_t* with
  * UITextField (typed; the accepted text goes through the string table, empty is refused: every string property
  * today is a file) and, if the property is an asset, a "<" button that assigns the selected asset; nested structs
  * recursively. Returns true if something changed this frame. */
@@ -1094,7 +1221,7 @@ internal_f b32
 EditorDrawEditableProperties(ui_state_t *ui, u32 meta_type, void *data, font_t *mono_font,
                              editor_property_context_t *context)
 {
-	string_table_t *strings = context->strings;
+	string_table_t *string_table = context->string_table;
 	type_definition *type = SerializerFindType(meta_type);
 	if(!type || !(type->flags & TypeFlag_IsStruct))
 	{
@@ -1110,7 +1237,7 @@ EditorDrawEditableProperties(ui_state_t *ui, u32 meta_type, void *data, font_t *
 		void *value = (u8*)data + member->offset;
 		if(member->flags & MemberFlag_IsPointer)
 		{
-			if((member->meta_type == MetaType_string_t) && strings)
+			if((member->meta_type == MetaType_string_t) && string_table)
 			{
 				string_t **slot = (string_t**)value;
 				u32 asset_type = ComponentAssetPropertyType(context->component_type, member->name);
@@ -1142,7 +1269,7 @@ EditorDrawEditableProperties(ui_state_t *ui, u32 meta_type, void *data, font_t *
 						char typed_cstr[UI_EDIT_MAX + 1];
 						bytes_copy(typed_cstr, typed, typed_length);
 						typed_cstr[typed_length] = 0;
-						string_t *interned = StringTableRequestString(strings, typed_cstr);
+						string_t *interned = StringTableRequestString(string_table, typed_cstr);
 						if(interned != *slot)
 						{
 							*slot = interned;
@@ -1173,6 +1300,15 @@ EditorDrawEditableProperties(ui_state_t *ui, u32 meta_type, void *data, font_t *
 			{
 				b_changed = true;
 			}
+		}
+		else if(EditorFindIntegerType(member->meta_type))
+		{
+			UIPushFont(ui, mono_font);
+			if(EditorDragInteger(ui, member->name, EditorFindIntegerType(member->meta_type), value))
+			{
+				b_changed = true;
+			}
+			UIPopFont(ui);
 		}
 		else
 		{
@@ -1360,12 +1496,12 @@ EditorBuildActorList(editor_t *editor, editor_frame_t *frame, ui_state_t *ui)
 
 	SCRATCH_ARENA(&g_memory.transient);
 	u32 count = 0;
-	actor_handle_t *alive = ActorManagerAliveActors(temp_arena, frame->actors, &count);
+	actor_handle_t *alive = ActorManagerAliveActors(temp_arena, frame->actor_manager, &count);
 	for(u32 idx = 0;
 		idx < count;
 		++idx)
 	{
-		actor_t *actor = ActorManagerFindActor(frame->actors, alive[idx]);
+		actor_t *actor = ActorManagerFindActor(frame->actor_manager, alive[idx]);
 		char key[32];
 		EditorNumberedKey(key, sizeof(key), "list_actor_", actor->id);
 		u32 flags = UIBoxFlag_Clickable | UIBoxFlag_DrawBackground | UIBoxFlag_DrawText | UIBoxFlag_DrawHotEffects;
@@ -1413,6 +1549,7 @@ EditorForgetLevel(editor_t *editor)
 	editor->place_actor = ACTOR_HANDLE_NONE;
 	editor->b_changed = false;
 	editor->b_lighting_changed = false;
+	editor->b_game_mode_changed = false;
 	editor->b_mode_busy = false;
 
 	if(editor->b_playing)
@@ -1424,12 +1561,17 @@ EditorForgetLevel(editor_t *editor)
 		editor_command_t *entries = editor->history.entries;
 		editor->history = {};
 		editor->history.entries = entries;
+		if(editor->b_level_keeps_unsaved)
+		{
+			editor->history.saved = -1; // the saved state is not in the history any more
+		}
 		if(SUBSYSTEM(editor->shared_data, AddonShapes))
 		{
 			AddonShapesForgetChanges(SUBSYSTEM(editor->shared_data, AddonShapes)); // what was painted and not saved goes with the level
 		}
 	}
 	editor->b_level_restoring = false;
+	editor->b_level_keeps_unsaved = false;
 }
 
 /** The Assets panel, below the Actors one (top = where that one ended last frame): one foldable header per asset type
@@ -1458,12 +1600,13 @@ EditorBuildAssetsPanel(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, 
 		frame->b_import_assets = true;
 	}
 	UISpacer(ui, 4.0f);
-	asset_t *selected_asset = editor->selected_asset ? AssetRegistryFind(frame->assets, editor->selected_asset) : 0;
+	asset_t *selected_asset = editor->selected_asset ? AssetRegistryFind(frame->asset_registry, editor->selected_asset) : 0;
 	b32 b_can_edit = selected_asset && (selected_asset->type == AssetType_Actor) && !editor->type_path;
 	b32 b_can_open = selected_asset && (selected_asset->type == AssetType_Level) && !editor->type_path;
 	b32 b_can_animate = selected_asset && (selected_asset->type == AssetType_Animation);
+	b32 b_can_widget = selected_asset && (selected_asset->type == AssetType_Widget);
 	ui_signal_t edit = UIButton(ui, b_can_open ? (char*)"Open###asset_open" : (char*)"Edit###asset_open");
-	if(!b_can_edit && !b_can_open && !b_can_animate)
+	if(!b_can_edit && !b_can_open && !b_can_animate && !b_can_widget)
 	{
 		edit.box->text_color = ui->theme.text_weak;
 	}
@@ -1473,10 +1616,14 @@ EditorBuildAssetsPanel(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, 
 	{
 		frame->edit_animation = selected_asset->path;
 	}
+	if(edit.b_clicked && b_can_widget)
+	{
+		frame->edit_widget = selected_asset->path;
+	}
 	UIRowEnd(ui);
 	UISeparator(ui);
 
-	asset_registry_t *assets = frame->assets;
+	asset_registry_t *asset_registry = frame->asset_registry;
 	u32 first = 0;
 	for(u32 type = AssetType_None + 1;
 		type < AssetType_Num;
@@ -1484,7 +1631,7 @@ EditorBuildAssetsPanel(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, 
 	{
 		// The assets are sorted by type: this type's are [first, end).
 		u32 end = first;
-		while((end < assets->count) && (assets->assets[end].type == type))
+		while((end < asset_registry->count) && (asset_registry->assets[end].type == type))
 		{
 			++end;
 		}
@@ -1522,7 +1669,7 @@ EditorBuildAssetsPanel(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, 
 				idx < end;
 				++idx)
 			{
-				asset_t *asset = &assets->assets[idx];
+				asset_t *asset = &asset_registry->assets[idx];
 				// Keyed by the path: the same row after a Refresh, whatever its index.
 				char row_key[PLATFORM_MAX_PATH + 16];
 				u32 key_length = EditorAppend(row_key, 0, sizeof(row_key), "###asset_");
@@ -1848,6 +1995,56 @@ EditorBuildLogPanel(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, f32
 
 /** Builds this frame's editor panel. The UI owns input over its panel, so the world cannot also consume that mouse.
  * Only decides: what was clicked goes into the frame and EditorUpdate applies it. */
+/** The rules the level is played with: one of the game's modes (GameTypes, game_mode.h), by name, or the game's default. A name
+ * the game does not have (it was renamed) is shown as it is: Play uses the default then. */
+internal_f void
+EditorBuildGameModeDropdown(editor_t *editor, editor_frame_t *frame, ui_state_t *ui)
+{
+	if(!frame->game_mode)
+	{
+		return;
+	}
+	UISeparator(ui);
+	char *default_name = GameTypesGameModeName(GameTypesGameModeDefault());
+	char default_text[64];
+	text_format(default_text, sizeof(default_text), "Default (%s)", default_name ? default_name : "none");
+	string_t *now = *frame->game_mode;
+	char *shown = now ? now->to_cstr() : default_text;
+	if(!UIDropdownBegin(ui, "Game mode###level_game_mode", shown, cstr_size(shown)))
+	{
+		return;
+	}
+	b32 b_chosen = false;
+	string_t *chosen = now;
+	if(UIDropdownItem(ui, default_text, now == 0))
+	{
+		chosen = 0;
+		b_chosen = true;
+	}
+	for(u32 idx = 0;
+		idx < GameTypesGameModeCount();
+		++idx)
+	{
+		char *name = GameTypesGameModeName(GameTypesGameModeAt(idx));
+		b32 b_now = now && cstr_compare(now->to_cstr(), name);
+		if(UIDropdownItem(ui, name, b_now) && frame->string_table)
+		{
+			chosen = StringTableRequestString(frame->string_table, name);
+			b_chosen = true;
+		}
+	}
+	UIDropdownEnd(ui);
+	if(b_chosen && (chosen != now))
+	{
+		if(!editor->b_game_mode_changed)
+		{
+			editor->game_mode_before = now;
+			editor->b_game_mode_changed = true;
+		}
+		*frame->game_mode = chosen;
+	}
+}
+
 /** With nothing selected the Inspector shows the level: its file, New level, and a name to save it as another one. */
 internal_f void
 EditorBuildLevelInspector(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, font_t *mono_font)
@@ -1897,6 +2094,8 @@ EditorBuildLevelInspector(editor_t *editor, editor_frame_t *frame, ui_state_t *u
 		}
 	}
 	UIColumnEnd(ui);
+
+	EditorBuildGameModeDropdown(editor, frame, ui);
 }
 
 /** This frame's mouse, keys and text, for a UI. */
@@ -1939,6 +2138,7 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 	frame->b_log_clicked = false;
 	frame->open_tool = EditorTool_None;
 	frame->edit_animation = 0;
+	frame->edit_widget = 0;
 	frame->b_build_game_clicked = false;
 	frame->log_copy = 0;
 	frame->log_copy_length = 0;
@@ -2084,7 +2284,7 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 			}
 
 			// The name: typed, empty = no name.
-			if(frame->strings && !editor->type_path)
+			if(frame->string_table && !editor->type_path)
 			{
 				actor_t *selected = EditorSelectedActor(editor);
 				char *name = (selected->name && selected->name->buffer.data) ? selected->name->to_cstr() : (char*)"";
@@ -2099,7 +2299,7 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 						char typed_cstr[UI_EDIT_MAX + 1];
 						bytes_copy(typed_cstr, typed, typed_length);
 						typed_cstr[typed_length] = 0;
-						new_name = StringTableRequestString(frame->strings, typed_cstr);
+						new_name = StringTableRequestString(frame->string_table, typed_cstr);
 					}
 					if(new_name != selected->name)
 					{
@@ -2137,7 +2337,7 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 			transform_t edited_transform = EditorSelectedActor(editor)->transform;
 			if(EditorDrawTransform(ui, &edited_transform, mono_font))
 			{
-				ActorManagerActorSetTransform(editor->actors, editor->selected, &edited_transform);
+				ActorManagerActorSetTransform(editor->actor_manager, editor->selected, &edited_transform);
 				editor->b_changed = true;
 			}
 
@@ -2170,10 +2370,10 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 				{
 					// Edited in place; on_changed makes it show (the renderer's copy). Saved as it is (LevelCapture).
 					editor_property_context_t context = {};
-					context.strings = frame->strings;
+					context.string_table = frame->string_table;
 					context.component_type = component_type->type;
 					context.selected_asset = editor->selected_asset;
-					context.assets = frame->assets;
+					context.asset_registry = frame->asset_registry;
 					if(EditorDrawEditableProperties(ui, component_type->meta_type, component->component, mono_font,
 					                                &context))
 					{
@@ -2199,14 +2399,15 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 				char *add_text = "Choose...";
 				if(UIDropdownBegin(ui, "Add component###add_component", add_text, cstr_size(add_text)))
 				{
-					for(u32 type = ComponentType_None + 1;
-						type < ComponentType_Num;
-						++type)
+					// The engine's and the game's (game_types.h).
+					for(u32 idx = 0;
+						idx < ComponentTypeCount();
+						++idx)
 					{
-						component_type_desc_t *desc = ComponentFindType(type);
+						component_type_desc_t *desc = ComponentTypeAt(idx);
 						if(desc && UIDropdownItem(ui, desc->name, false))
 						{
-							frame->add_component_type = type;
+							frame->add_component_type = desc->type;
 						}
 					}
 					UIDropdownEnd(ui);
@@ -2236,7 +2437,7 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 		{
 			list_panel = EditorBuildActorList(editor, frame, ui);
 		}
-		if(frame->assets)
+		if(frame->asset_registry)
 		{
 			// Below the Actors panel as it was laid out last frame (its height changes with the actors).
 			f32 top = EDITOR_UI_MARGIN;
@@ -2379,12 +2580,12 @@ EditorDrawLights(editor_t *editor, editor_frame_t *frame)
 
 	SCRATCH_ARENA(&g_memory.transient);
 	u32 alive_count = 0;
-	actor_handle_t *alive = ActorManagerAliveActors(temp_arena, frame->actors, &alive_count);
+	actor_handle_t *alive = ActorManagerAliveActors(temp_arena, frame->actor_manager, &alive_count);
 	for(u32 idx = 0;
 		idx < alive_count;
 		++idx)
 	{
-		actor_t *actor = ActorManagerFindActor(frame->actors, alive[idx]);
+		actor_t *actor = ActorManagerFindActor(frame->actor_manager, alive[idx]);
 		if(EditorIsolatedActor(editor) && (actor != EditorIsolatedActor(editor)))
 		{
 			continue;
@@ -2430,12 +2631,12 @@ EditorDrawPlayerStarts(editor_t *editor, editor_frame_t *frame)
 	f32 thickness = CameraWorldUnitsPerPixel(frame->camera, frame->window_height) * EDITOR_PLAYER_START_PIXELS;
 	SCRATCH_ARENA(&g_memory.transient);
 	u32 alive_count = 0;
-	actor_handle_t *alive = ActorManagerAliveActors(temp_arena, frame->actors, &alive_count);
+	actor_handle_t *alive = ActorManagerAliveActors(temp_arena, frame->actor_manager, &alive_count);
 	for(u32 idx = 0;
 		idx < alive_count;
 		++idx)
 	{
-		actor_t *actor = ActorManagerFindActor(frame->actors, alive[idx]);
+		actor_t *actor = ActorManagerFindActor(frame->actor_manager, alive[idx]);
 		if(!ACTOR_FIND_COMPONENT(actor, PlayerStart) || (EditorIsolatedActor(editor) && (actor != EditorIsolatedActor(editor))))
 		{
 			continue;
@@ -2474,9 +2675,9 @@ EditorDeleteSelected(editor_t *editor, editor_frame_t *frame)
 	EditorSelect(editor, 0); // records its edit in progress first
 	editor->pending_click_frame = 0;
 	static editor_command_actor_t payload; // big for the stack; engine thread only
-	payload.live_index = ActorManagerLiveIndex(frame->actors, actor);
+	payload.live_index = ActorManagerLiveIndex(frame->actor_manager, actor);
 	b32 b_recorded = LevelActorCapture(actor, &payload.actor);
-	ActorManagerDestroyActor(frame->actors, ActorHandleOf(actor));
+	ActorManagerDestroyActor(frame->actor_manager, ActorHandleOf(actor));
 	if(b_recorded)
 	{
 		EditorHistoryPush(editor, EditorCommand_ActorDestroy, &payload, sizeof(payload));
@@ -2491,7 +2692,7 @@ EditorNewActor(editor_t *editor, editor_frame_t *frame, u32 component_type)
 {
 	transform_t transform = TransformIdentity();
 	transform.position = frame->camera->target;
-	actor_t *actor = ActorManagerFindActor(frame->actors, ActorManagerCreateActor(frame->actors, &transform));
+	actor_t *actor = ActorManagerFindActor(frame->actor_manager, ActorManagerCreateActor(frame->actor_manager, &transform));
 	if(!actor)
 	{
 		LOG(LogEditor, Warning, "No free actor for a new one (MAX_ACTORS %u)", MAX_ACTORS);
@@ -2500,7 +2701,7 @@ EditorNewActor(editor_t *editor, editor_frame_t *frame, u32 component_type)
 	}
 	if(component_type != ComponentType_None)
 	{
-		ActorManagerActorAddComponent(frame->actors, ActorHandleOf(actor), component_type, 0); // before it is recorded: undo / redo keep it
+		ActorManagerActorAddComponent(frame->actor_manager, ActorHandleOf(actor), component_type, 0); // before it is recorded: undo / redo keep it
 	}
 	LOG(LogEditor, Log, "New actor %u", actor->id);
 	EditorHistoryFlush(editor);
@@ -2521,11 +2722,8 @@ EditorAddComponent(editor_t *editor, u32 type)
 	}
 	u8 data[MAX_COMPONENT_SIZE];
 	bytes_set(data, 0, sizeof(data));
-	if(desc->init)
-	{
-		desc->init(data);
-	}
-	if(ActorManagerActorAttachComponent(editor->actors, ActorHandleOf(actor), data, desc->size, desc->type, desc->on_attached))
+	ComponentTypeInit(desc, data);
+	if(ActorManagerActorAttachComponent(editor->actor_manager, ActorHandleOf(actor), data, desc->size, desc->type, desc->on_attached))
 	{
 		LOG(LogEditor, Log, "%s added to actor %u", desc->name, actor->id);
 		editor->b_changed = true;
@@ -2541,7 +2739,7 @@ EditorDuplicateSelected(editor_t *editor, editor_frame_t *frame)
 		return;
 	}
 	EditorHistoryFlush(editor); // the original's edit in progress comes first
-	actor_t *copy = ActorManagerFindActor(frame->actors, ActorManagerDuplicateActor(frame->actors, editor->selected));
+	actor_t *copy = ActorManagerFindActor(frame->actor_manager, ActorManagerDuplicateActor(frame->actor_manager, editor->selected));
 	if(!copy)
 	{
 		LOG(LogEditor, Warning, "No free actor to duplicate into (MAX_ACTORS %u)", MAX_ACTORS);
@@ -2568,7 +2766,8 @@ EditorSetType(editor_t *editor, string_t *type)
 internal_f void
 EditorUpdateDirty(editor_t *editor)
 {
-	editor->b_dirty = editor->b_changed || editor->b_lighting_changed || (editor->history.saved != (s32)editor->history.position) ||
+	editor->b_dirty = editor->b_changed || editor->b_lighting_changed || editor->b_game_mode_changed ||
+		(editor->history.saved != (s32)editor->history.position) ||
 		(editor->type_path && (editor->level_history.saved != (s32)editor->level_history.position));
 }
 
@@ -2577,11 +2776,11 @@ internal_f b32
 EditorLoadType(editor_t *editor, editor_frame_t *frame, string_t *path, level_actor_desc_t *desc)
 {
 	char error[SERIALIZER_ERROR_MAX];
-	if(!frame->strings)
+	if(!frame->string_table)
 	{
 		return false;
 	}
-	if(!ActorAssetLoad(&g_memory.transient, path->to_cstr(), frame->strings, desc, error))
+	if(!ActorAssetLoad(&g_memory.transient, path->to_cstr(), frame->string_table, desc, error))
 	{
 		LOG(LogEditor, Error, "Could not read %s: %s", path->to_cstr(), error);
 		EditorNotify(editor, LogVerbosity_Error, "Could not read %s: %s", EditorFileName(path->to_cstr()), error);
@@ -2599,14 +2798,14 @@ EditorTypeBegin(editor_t *editor, editor_frame_t *frame)
 	{
 		return;
 	}
-	actor_t *actor = ActorManagerFindActor(frame->actors, ActorManagerCreateActor(frame->actors, &desc.transform));
+	actor_t *actor = ActorManagerFindActor(frame->actor_manager, ActorManagerCreateActor(frame->actor_manager, &desc.transform));
 	if(!actor)
 	{
 		LOG(LogEditor, Warning, "No free actor to edit a type with (MAX_ACTORS %u)", MAX_ACTORS);
 		EditorNotify(editor, LogVerbosity_Warning, "The level is full: %u actors at most", MAX_ACTORS);
 		return;
 	}
-	LevelActorApply(frame->actors, ActorHandleOf(actor), &desc);
+	LevelActorApply(frame->actor_manager, ActorHandleOf(actor), &desc);
 
 	EditorHistoryFlush(editor); // the edit in progress is the level's
 	EditorIsolate(editor, frame, false);
@@ -2640,7 +2839,7 @@ EditorTypeLeave(editor_t *editor, editor_frame_t *frame)
 	LOG(LogEditor, Log, "Done with the type %s", editor->type_path->to_cstr());
 	EditorIsolate(editor, frame, false);
 	EditorSelect(editor, 0);
-	ActorManagerDestroyActor(frame->actors, editor->type_actor);
+	ActorManagerDestroyActor(frame->actor_manager, editor->type_actor);
 	editor->history = editor->level_history;
 	editor->type_path = 0;
 	editor->type_actor = ACTOR_HANDLE_NONE;
@@ -2684,7 +2883,7 @@ EditorPlaceCancel(editor_t *editor, editor_frame_t *frame)
 {
 	if(EditorPlaceActor(editor))
 	{
-		ActorManagerDestroyActor(frame->actors, editor->place_actor);
+		ActorManagerDestroyActor(frame->actor_manager, editor->place_actor);
 		editor->place_actor = ACTOR_HANDLE_NONE;
 		LOG(LogEditor, Log, "Placing cancelled");
 	}
@@ -2721,17 +2920,17 @@ EditorPlaceMove(editor_t *editor, editor_frame_t *frame)
 
 	if(EditorPlaceActor(editor))
 	{
-		ActorManagerActorSetTransform(frame->actors, editor->place_actor, transform);
+		ActorManagerActorSetTransform(frame->actor_manager, editor->place_actor, transform);
 		return;
 	}
-	editor->place_actor = ActorManagerCreateActor(frame->actors, transform);
+	editor->place_actor = ActorManagerCreateActor(frame->actor_manager, transform);
 	if(!EditorPlaceActor(editor))
 	{
 		LOG(LogEditor, Warning, "No free actor to place (MAX_ACTORS %u)", MAX_ACTORS);
 		editor->place_state = EditorPlace_Cancelled;
 		return;
 	}
-	LevelActorApply(frame->actors, editor->place_actor, &editor->place_desc);
+	LevelActorApply(frame->actor_manager, editor->place_actor, &editor->place_desc);
 }
 
 /** One frame of placing. False if nothing is being placed: the frame is the rest of the editor's. */
@@ -2827,8 +3026,9 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 {
 	TRACE(EditorUpdate);
 	editor->shared_data = frame->shared_data;
-	editor->actors = frame->actors;
+	editor->actor_manager = frame->actor_manager;
 	editor->lighting = frame->lighting;
+	editor->game_mode = frame->game_mode;
 	frame->b_run_game = false;
 	frame->b_build_game_request = false;
 	frame->b_save_request = false;
@@ -2937,7 +3137,7 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 		{
 			LOG(LogEditor, Log, "Component %u of actor %u removed", frame->remove_component_plus_one - 1,
 			             EditorSelectedActor(editor)->id);
-			ActorManagerActorRemoveComponent(editor->actors, editor->selected, frame->remove_component_plus_one - 1);
+			ActorManagerActorRemoveComponent(editor->actor_manager, editor->selected, frame->remove_component_plus_one - 1);
 			editor->b_changed = true;
 		}
 		if(EditorSelectedActor(editor) && (frame->add_component_type != ComponentType_None))
@@ -3001,7 +3201,7 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 			editor->pending_click_frame = 0;
 			if(!EditorIsGizmoPickId(frame->picked_id) && !b_editing_type)
 			{
-				EditorSelect(editor, EditorFindActorByEntityId(frame->actors, frame->picked_id));
+				EditorSelect(editor, EditorFindActorByEntityId(frame->actor_manager, frame->picked_id));
 			}
 		}
 	}
@@ -3024,7 +3224,7 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 
 	if(!b_editing_type && b_keys && IsKeyJustPressed(InputKey_Tab) && (editor->select.drag_axis == GizmoAxis_None))
 	{
-		EditorSelectNext(editor, frame->actors, IsKeyPressed(InputKey_Shift));
+		EditorSelectNext(editor, frame->actor_manager, IsKeyPressed(InputKey_Shift));
 	}
 
 	b32 b_save = b_keys && IsKeyPressed(InputKey_Ctrl) && IsKeyJustPressed(InputKey_S); // not in Play: returned above
@@ -3071,7 +3271,7 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 		transform_t transform = EditorTypeActor(editor)->transform;
 		transform.position.x = 0.0f;
 		transform.position.z = 0.0f;
-		ActorManagerActorSetTransform(frame->actors, editor->type_actor, &transform);
+		ActorManagerActorSetTransform(frame->actor_manager, editor->type_actor, &transform);
 	}
 
 	// An edit that is over becomes a command.
@@ -3237,16 +3437,17 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 
 	editor_frame_t frame = {};
 	frame.shared_data = &engine->shared_data;
-	frame.actors = SUBSYSTEM(&engine->shared_data, ActorManager);
+	frame.actor_manager = SUBSYSTEM(&engine->shared_data, ActorManager);
 	frame.camera = g_engine_camera;
 	frame.lighting = &screen_level->lighting;
+	frame.game_mode = &screen_level->game_mode;
 	WindowGetClientSize(&engine->main_window, &frame.window_width, &frame.window_height);
 	frame.frame_number = EngineFrameNumber(engine);
 	frame.b_pick_answer = RendererGetPickResult(&frame.picked_id, &frame.picked_frame);
 	frame.debug_draw = EngineDebugDraw(engine);
 	frame.dt = dt;
-	frame.strings = SUBSYSTEM(&engine->shared_data, StringTable);
-	frame.assets = SUBSYSTEM(&engine->shared_data, AssetRegistry);
+	frame.string_table = SUBSYSTEM(&engine->shared_data, StringTable);
+	frame.asset_registry = SUBSYSTEM(&engine->shared_data, AssetRegistry);
 	frame.level = &screen_level->live;
 	frame.b_level_changing = screen_level->change.b_emptied;
 	frame.b_game_reloaded = engine->b_game_reloaded;
@@ -3259,6 +3460,8 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 
 	if(frame.b_run_game)
 	{
+		// The editor's panels are on top of the game's UI: where they have the mouse, the game does not.
+		engine->ui.b_game_mouse_blocked = frame.b_ui_wants_mouse;
 		EngineGameUpdate(engine, dt);
 	}
 	if(!editor->b_playing)
@@ -3315,7 +3518,35 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 			EditorNotify(editor, LogVerbosity_Error, "NOT saved: %s", reason);
 		}
 	}
-	if(frame.b_restore_level_request)
+	// New game code with other types: its components in memory are bytes laid out as the old ones say. The level that stays (what
+	// Stop puts back, or what is being edited) is read again with the new ones, and its history goes: its commands are bytes too.
+	// Between two levels it waits: the new one is still read with the old types.
+	b32 b_read_again = GameTypesHasPending() && !frame.b_level_changing && !screen_level->change.b_active;
+	if(b_read_again)
+	{
+		SCRATCH_ARENA(&g_memory.transient);
+		level_desc_t *level = editor->snapshot;
+		live_level_t live = editor->play_level;
+		if(!frame.b_restore_level_request)
+		{
+			level = push_struct_zeroed(temp_arena, level_desc_t);
+			LevelCapture(frame.actor_manager, g_engine_camera, &screen_level->lighting, screen_level->game_mode, level);
+			live = screen_level->live;
+		}
+		editor->b_level_restoring = false;
+		editor->b_level_keeps_unsaved = editor->b_dirty;
+		b32 b_read = EngineReadLevelWithNewGameTypes(engine, level, &live);
+		EngineScanAssets(engine); // the actor assets with the new types too
+		if(b_read)
+		{
+			EditorNotify(editor, LogVerbosity_Warning, "The game's components changed: the level was read again, undo history cleared");
+		}
+		else
+		{
+			EditorNotify(editor, LogVerbosity_Error, "The game's components changed and the level could NOT be read again (see the log)");
+		}
+	}
+	else if(frame.b_restore_level_request)
 	{
 		EngineRestoreLevel(engine, editor->snapshot, &editor->play_level);
 	}
@@ -3402,6 +3633,10 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 	if(frame.edit_animation)
 	{
 		EditorOpenTool(editor, EditorTool_Animation, frame.edit_animation);
+	}
+	if(frame.edit_widget)
+	{
+		EditorOpenTool(editor, EditorTool_Widget, frame.edit_widget);
 	}
 	EditorReloadAnimations(editor, engine, dt);
 	EditorNotifyTrace(editor, &engine->trace);

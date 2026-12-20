@@ -22,12 +22,10 @@ struct face_t
 };
 
 
-typedef u32 color_t;
-
 // We use the  UV coordinate method for mapping the texture to the faces.
 struct texture_t
 {
-	color_t *buffer;
+	u32 *buffer; // RGBA8 pixels
 	s32 w;
 	s32 h;	
 };

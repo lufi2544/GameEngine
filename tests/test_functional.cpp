@@ -306,6 +306,17 @@ TEST_CASE("the default level: the player is born at its player start and possess
 	CHECK_FALSE(TestsContains(text.to_cstr(), "component Controllable")); // the one born is the game's
 }
 
+TEST_CASE("the battle level: its mode begins with its board and units read from the level, and its unit assets are in the registry")
+{
+	REQUIRE(TestsRunEngine("--level ../data/levels/battle.level --frames " TESTS_FUNCTIONAL_FRAMES) == EngineExitCode_Ok);
+	string_t log = TestsReadTextFile(TESTS_FUNCTIONAL_LOG);
+	CHECK(TestsContains(log.to_cstr(), "Game mode Battle begins"));
+	CHECK(TestsContains(log.to_cstr(), "Battle on 10 x 8 tiles: 2 heroes, 3 enemies"));
+	CHECK_FALSE(TestsContains(log.to_cstr(), "left out"));     // an actor asset with the game's components is read (they are known)
+	CHECK_FALSE(TestsContains(log.to_cstr(), "does not fight")); // every unit on the board
+	CHECK(TestsContains(log.to_cstr(), "The battle ends"));
+}
+
 TEST_CASE("the game moves the level's actors in engine.exe, and never in the editor before Play")
 {
 	vec3_t played = TestsRunMoveGame(TESTS_ENGINE_EXE);
@@ -548,13 +559,13 @@ struct tests_save_cycle_fixture_t : tests_editor_fixture_t
 			"actor { transform { position { x -2 y 0 z 3 } } }\n");
 
 		*EngineRequestMemory(enum_memory_sandbox_actor_manager) = actors_sandbox_before;
-		ActorManagerInit(&actors, EngineRequestMemory(enum_memory_sandbox_actor_manager), &g_engine->shared_data);
+		ActorManagerInit(&actor_manager, EngineRequestMemory(enum_memory_sandbox_actor_manager), &g_engine->shared_data);
 		live = {};
-		REQUIRE(LiveLevelLoad(&live, (char*)TESTS_SAVE_CYCLE_LEVEL, TestsLevelArena(), TestsLevelStrings(), &actors,
-							  &camera, &lighting));
-		REQUIRE_EQ(ActorManagerLiveCount(&actors), 2);
-		first = TestsAliveActor(&actors, 0);
-		second = TestsAliveActor(&actors, 1);
+		REQUIRE(LiveLevelLoad(&live, (char*)TESTS_SAVE_CYCLE_LEVEL, TestsLevelArena(), TestsLevelStrings(), &actor_manager,
+							  &camera, &lighting, 0));
+		REQUIRE_EQ(ActorManagerLiveCount(&actor_manager), 2);
+		first = TestsAliveActor(&actor_manager, 0);
+		second = TestsAliveActor(&actor_manager, 1);
 		third = 0;
 	}
 
@@ -568,7 +579,7 @@ struct tests_save_cycle_fixture_t : tests_editor_fixture_t
 	{
 		if(frame.b_save_request)
 		{
-			REQUIRE(LiveLevelSave(&live, TestsLevelArena(), &actors, &camera, &lighting));
+			REQUIRE(LiveLevelSave(&live, TestsLevelArena(), &actor_manager, &camera, &lighting, 0));
 		}
 	}
 
@@ -583,7 +594,7 @@ struct tests_save_cycle_fixture_t : tests_editor_fixture_t
 TEST_CASE_FIXTURE(tests_save_cycle_fixture_t, "save cycle: move with the gizmo, Ctrl+S, the editor and the game start with it")
 {
 	// A first save writes the canonical text (what any later save diffs against).
-	REQUIRE(LiveLevelSave(&live, TestsLevelArena(), &actors, &camera, &lighting));
+	REQUIRE(LiveLevelSave(&live, TestsLevelArena(), &actor_manager, &camera, &lighting, 0));
 	string_t before = SavedText();
 
 	// Tab selects the crate; drag its X arrow with Ctrl (snap 0.5) from 1.5 to about 3.4: x = 1 + 1.9 -> 3.0.
@@ -671,17 +682,17 @@ TEST_CASE_FIXTURE(tests_save_cycle_fixture_t, "actor types: make one, place it, 
 	REQUIRE(RenderMailBoxAsignReserver(&reserver));
 	tests_editor_ui_t ui(&editor);
 	editor_ui = &ui;
-	strings = TestsLevelStrings();
+	string_table = TestsLevelStrings();
 	char *texture = (char*)"../data/textures/sprite_test.asset";
-	assets = TestsAssets({ { AssetType_Texture, texture } });
+	asset_registry = TestsAssets({ { AssetType_Texture, texture } });
 
 	// The first actor: a guard, 2.5 tall.
 	sprite_component_t sprite = SpriteComponent();
-	sprite.texture_name = StringTableRequestString(strings, texture);
+	sprite.texture_name = StringTableRequestString(string_table, texture);
 	sprite.height = 2.5f;
 	component_type_desc_t *sprite_type = ComponentFindType(ComponentType_Sprite);
-	REQUIRE(ActorManagerActorAttachComponent(&actors, ActorHandleOf(first), &sprite, sprite_type->size, sprite_type->type, sprite_type->on_attached));
-	first->name = StringTableRequestString(strings, (char*)"guard");
+	REQUIRE(ActorManagerActorAttachComponent(&actor_manager, ActorHandleOf(first), &sprite, sprite_type->size, sprite_type->type, sprite_type->on_attached));
+	first->name = StringTableRequestString(string_table, (char*)"guard");
 
 	// Save as type, with the button. The file is what EngineSaveActorAsset writes, in a folder of the test.
 	SelectFirst();
@@ -692,10 +703,10 @@ TEST_CASE_FIXTURE(tests_save_cycle_fixture_t, "actor types: make one, place it, 
 	REQUIRE(frame.b_save_type_request);
 	static level_actor_desc_t desc;
 	REQUIRE(LevelActorCapture(EditorSelectedActor(&editor), &desc));
-	string_t *type = ActorAssetSaveNew(TestsLevelArena(), (char*)TESTS_PREFAB_FOLDER, strings, &desc);
+	string_t *type = ActorAssetSaveNew(TestsLevelArena(), (char*)TESTS_PREFAB_FOLDER, string_table, &desc);
 	REQUIRE(type != nullptr);
 	EditorSetType(&editor, type);
-	assets = TestsAssets({ { AssetType_Actor, type->to_cstr() }, { AssetType_Texture, texture } });
+	asset_registry = TestsAssets({ { AssetType_Actor, type->to_cstr() }, { AssetType_Texture, texture } });
 	Step();
 	Step();
 
@@ -719,7 +730,7 @@ TEST_CASE_FIXTURE(tests_save_cycle_fixture_t, "actor types: make one, place it, 
 	BeginFrame();
 	SetMouseButtonState(MouseButton_Left, false);
 	Update();
-	REQUIRE_EQ(ActorManagerLiveCount(&actors), 3u);
+	REQUIRE_EQ(ActorManagerLiveCount(&actor_manager), 3u);
 
 	// Ctrl+S (Ctrl still held).
 	BeginFrame();
@@ -747,11 +758,11 @@ TEST_CASE_FIXTURE(tests_save_cycle_fixture_t, "actor types: make one, place it, 
 	EditorMarkSaved(&editor);
 	PressKey(InputKey_Escape);
 	REQUIRE(editor.type_path == nullptr);
-	REQUIRE(LiveLevelSave(&live, TestsLevelArena(), &actors, &camera, &lighting));
+	REQUIRE(LiveLevelSave(&live, TestsLevelArena(), &actor_manager, &camera, &lighting, 0));
 	CHECK(SavedText() == saved_text);
 
 	char error[SERIALIZER_ERROR_MAX];
-	b32 b_type_read = ActorAssetLoad(TestsLevelArena(), type->to_cstr(), strings, &desc, error);
+	b32 b_type_read = ActorAssetLoad(TestsLevelArena(), type->to_cstr(), string_table, &desc, error);
 	string_t type_path = TestsText(type->to_cstr());
 	PlatformDeleteFile((char*)type_path.to_cstr());
 	TestsRemoveDirectory((char*)TESTS_PREFAB_FOLDER);

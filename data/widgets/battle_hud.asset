@@ -1,0 +1,118 @@
+version 1
+asset Widget
+{
+	width 640
+	height 360
+	element
+	{
+		name "top"
+		parent ""
+		type WidgetElement_Panel
+		anchors { min_x 0.5 min_y 0 max_x 0.5 max_y 0 }
+		offsets { x0 -100 y0 6 x1 100 y1 24 }
+		color { r 0.06 g 0.07 b 0.12 a 0.85 }
+		back_color { r 0.1 g 0.1 b 0.12 a 1 }
+		texture ""
+		text ""
+		text_scale 1
+		b_center_text false
+		value 0
+		b_visible true
+	}
+	element
+	{
+		name "turn"
+		parent "top"
+		type WidgetElement_Label
+		anchors { min_x 0 min_y 0 max_x 1 max_y 1 }
+		offsets { x0 0 y0 0 x1 0 y1 0 }
+		color { r 1 g 1 b 1 a 1 }
+		back_color { r 0.1 g 0.1 b 0.12 a 1 }
+		texture ""
+		text "Turn 1: yours"
+		text_scale 1
+		b_center_text true
+		value 0
+		b_visible true
+	}
+	element
+	{
+		name "info_panel"
+		parent ""
+		type WidgetElement_Panel
+		anchors { min_x 0 min_y 1 max_x 0 max_y 1 }
+		offsets { x0 8 y0 -26 x1 312 y1 -8 }
+		color { r 0.06 g 0.07 b 0.12 a 0.85 }
+		back_color { r 0.1 g 0.1 b 0.12 a 1 }
+		texture ""
+		text ""
+		text_scale 1
+		b_center_text false
+		value 0
+		b_visible true
+	}
+	element
+	{
+		name "info"
+		parent "info_panel"
+		type WidgetElement_Label
+		anchors { min_x 0 min_y 0 max_x 1 max_y 1 }
+		offsets { x0 6 y0 0 x1 -6 y1 0 }
+		color { r 0.85 g 0.9 b 1 a 1 }
+		back_color { r 0.1 g 0.1 b 0.12 a 1 }
+		texture ""
+		text ""
+		text_scale 1
+		b_center_text false
+		value 0
+		b_visible true
+	}
+	element
+	{
+		name "end_turn"
+		parent ""
+		type WidgetElement_Button
+		anchors { min_x 1 min_y 1 max_x 1 max_y 1 }
+		offsets { x0 -92 y0 -30 x1 -8 y1 -8 }
+		color { r 0.32 g 0.26 b 0.58 a 1 }
+		back_color { r 0.1 g 0.1 b 0.12 a 1 }
+		texture ""
+		text "End turn"
+		text_scale 1
+		b_center_text false
+		value 0
+		b_visible true
+	}
+	element
+	{
+		name "result"
+		parent ""
+		type WidgetElement_Panel
+		anchors { min_x 0.5 min_y 0.5 max_x 0.5 max_y 0.5 }
+		offsets { x0 -90 y0 -24 x1 90 y1 24 }
+		color { r 0.06 g 0.07 b 0.12 a 0.85 }
+		back_color { r 0.1 g 0.1 b 0.12 a 1 }
+		texture ""
+		text ""
+		text_scale 1
+		b_center_text false
+		value 0
+		b_visible true
+	}
+	element
+	{
+		name "result_text"
+		parent "result"
+		type WidgetElement_Label
+		anchors { min_x 0 min_y 0 max_x 1 max_y 1 }
+		offsets { x0 0 y0 0 x1 0 y1 0 }
+		color { r 1 g 0.85 b 0.3 a 1 }
+		back_color { r 0.1 g 0.1 b 0.12 a 1 }
+		texture ""
+		text "Victory"
+		text_scale 2
+		b_center_text true
+		value 0
+		b_visible true
+	}
+}

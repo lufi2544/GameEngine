@@ -22,16 +22,16 @@ player_start_component_t_OnChanged(engine_shared_data_t *shared_data, actor_t *a
 }
 
 global_f actor_handle_t
-ActorManagerSpawnAtPlayerStart(actor_manager_t *actors, string_table_t *strings)
+ActorManagerSpawnAtPlayerStart(actor_manager_t *actor_manager, string_table_t *string_table)
 {
 	SCRATCH_ARENA(&g_memory.transient);
 	u32 count = 0;
-	actor_handle_t *alive = ActorManagerAliveActors(temp_arena, actors, &count);
+	actor_handle_t *alive = ActorManagerAliveActors(temp_arena, actor_manager, &count);
 	for(u32 idx = 0;
 		idx < count;
 		++idx)
 	{
-		actor_t *actor = ActorManagerFindActor(actors, alive[idx]);
+		actor_t *actor = ActorManagerFindActor(actor_manager, alive[idx]);
 		player_start_component_t *player_start = ACTOR_FIND_COMPONENT(actor, PlayerStart);
 		if(!player_start)
 		{
@@ -44,7 +44,7 @@ ActorManagerSpawnAtPlayerStart(actor_manager_t *actors, string_table_t *strings)
 		}
 		// Its place: position and rotation (the scale is the asset's).
 		transform_t place = actor->transform;
-		return ActorManagerSpawnActor(actors, strings, player_start->actor_type->to_cstr(), &place);
+		return ActorManagerSpawnActor(actor_manager, string_table, player_start->actor_type->to_cstr(), &place);
 	}
 	return ACTOR_HANDLE_NONE;
 }

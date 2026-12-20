@@ -12,6 +12,7 @@
 #include "serializer_disk.cpp"
 #include "assets.cpp"
 #include "asset_file.cpp"
+#include "widget_asset.cpp"
 #include "addon_shape.cpp"
 #include "input.cpp"
 #include "platform.cpp"
@@ -40,6 +41,9 @@
 #include "actor.cpp"
 #include "actor_manager.cpp"
 #include "component.cpp"
+#include "game_types.cpp"
+#include "game_mode.cpp"
+#include "widget_manager.cpp"
 #include "sprite.cpp"
 #include "light.cpp"
 #include "addon.cpp"
@@ -56,6 +60,7 @@
 #include "editor.cpp"
 #include "telemetry.cpp"
 #include "animation_tool.cpp"
+#include "widget_tool.cpp"
 #include "editor_tool.cpp"
 #include "engine_main.cpp" // how it starts, for every platform's main
 

@@ -11,14 +11,14 @@ TEST_SUITE_BEGIN("addon");
 struct tests_addon_shapes_t
 {
 	arena_t sandbox_before;
-	addon_shapes_t shapes;
+	addon_shapes_t addon_shapes;
 	tests_subsystem_scope_t scope;
 
 	tests_addon_shapes_t() :
-		scope(Subsystem_AddonShapes, &shapes)
+		scope(Subsystem_AddonShapes, &addon_shapes)
 	{
 		sandbox_before = *EngineRequestMemory(enum_memory_sandbox_addon_shapes);
-		REQUIRE(AddonShapesInit(&shapes, EngineRequestMemory(enum_memory_sandbox_addon_shapes), &g_engine->shared_data));
+		REQUIRE(AddonShapesInit(&addon_shapes, EngineRequestMemory(enum_memory_sandbox_addon_shapes), &g_engine->shared_data));
 	}
 
 	~tests_addon_shapes_t()
@@ -30,16 +30,16 @@ struct tests_addon_shapes_t
 struct tests_addon_fixture_t
 {
 	tests_addon_shapes_t all;
-	addon_shapes_t *shapes;
+	addon_shapes_t *addon_shapes;
 	addon_shape_t *shape; // an empty one, in a file of its own
 	string_t *file;
 
 	tests_addon_fixture_t()
 	{
-		shapes = &all.shapes;
-		file = AddonShapesNew(shapes, (char*)TESTS_ADDON_FOLDER, (char*)"wet", 0);
+		addon_shapes = &all.addon_shapes;
+		file = AddonShapesNew(addon_shapes, (char*)TESTS_ADDON_FOLDER, (char*)"wet", 0);
 		REQUIRE(file != nullptr);
-		shape = AddonShapesShapeOf(shapes, AddonShapesGet(shapes, file));
+		shape = AddonShapesShapeOf(addon_shapes, AddonShapesGet(addon_shapes, file));
 		REQUIRE(shape != nullptr);
 	}
 
@@ -167,7 +167,7 @@ TEST_CASE_FIXTURE(tests_addon_fixture_t, "a full shape paints no more, and what 
 	CHECK_EQ(shape->stroke_count, 1u);
 
 	// And it can be saved: the biggest file there is.
-	REQUIRE(AddonShapesSave(shapes));
+	REQUIRE(AddonShapesSave(addon_shapes));
 	static addon_shape_t read;
 	char error[SERIALIZER_ERROR_MAX];
 	CHECK(AddonShapeAssetLoad(&g_memory.transient, file->to_cstr(), TestsLevelStrings(), &read, error));
@@ -179,20 +179,20 @@ TEST_CASE_FIXTURE(tests_addon_fixture_t, "saved and read again it is the same, t
 	Line(Brush(0.7f, 0.3f, 0.9f, false), -1.2345f, 0.1f, 2.7183f, 1.5f);
 	Line(Brush(0.4f, 0.6f, 1.0f, true), 0.0f, 0.0f, 1.0f, 1.0f);
 	CHECK(shape->b_changed);
-	REQUIRE(AddonShapesSave(shapes));
+	REQUIRE(AddonShapesSave(addon_shapes));
 	CHECK_FALSE(shape->b_changed);
 	static u8 mask[ADDON_MASK_BYTES];
 	bytes_copy(mask, shape->mask, ADDON_MASK_BYTES);
 
 	// Painted ones stay for the undo; once the level goes they can be let go of.
 	b32 used[ADDON_SHAPES_MAX + 1] = {};
-	AddonShapesUnload(shapes, used);
+	AddonShapesUnload(addon_shapes, used);
 	CHECK(shape->file == file);
-	AddonShapesForgetChanges(shapes);
-	AddonShapesUnload(shapes, used);
+	AddonShapesForgetChanges(addon_shapes);
+	AddonShapesUnload(addon_shapes, used);
 	CHECK(shape->file == nullptr);
 
-	shape = AddonShapesShapeOf(shapes, AddonShapesGet(shapes, file));
+	shape = AddonShapesShapeOf(addon_shapes, AddonShapesGet(addon_shapes, file));
 	REQUIRE(shape != nullptr);
 	CHECK_EQ(shape->stroke_count, 2u);
 	CHECK(shape->strokes[1].brush.b_erase);
@@ -203,18 +203,18 @@ TEST_CASE_FIXTURE(tests_addon_fixture_t, "saved and read again it is the same, t
 TEST_CASE_FIXTURE(tests_addon_fixture_t, "changes that are not saved can be forgotten; a copy is another file")
 {
 	Line(Brush(1.0f, 1.0f, 1.0f, false), 0.0f, 0.0f, 1.0f, 0.0f);
-	string_t *copy_file = AddonShapesNew(shapes, (char*)TESTS_ADDON_FOLDER, (char*)"wet", shape);
+	string_t *copy_file = AddonShapesNew(addon_shapes, (char*)TESTS_ADDON_FOLDER, (char*)"wet", shape);
 	REQUIRE(copy_file != nullptr);
 	CHECK(TestsText(copy_file->to_cstr()) == TESTS_ADDON_FOLDER "/wet_2.asset"); // never over another one
-	u32 copy = AddonShapesGet(shapes, copy_file);
+	u32 copy = AddonShapesGet(addon_shapes, copy_file);
 	REQUIRE(copy != 0);
-	CHECK_EQ(AddonShapeSample(AddonShapesShapeOf(shapes, copy), 0.5f, 0.0f), 1.0f);
+	CHECK_EQ(AddonShapeSample(AddonShapesShapeOf(addon_shapes, copy), 0.5f, 0.0f), 1.0f);
 
-	AddonShapesForgetChanges(shapes);
-	shape = AddonShapesShapeOf(shapes, AddonShapesGet(shapes, file));
+	AddonShapesForgetChanges(addon_shapes);
+	shape = AddonShapesShapeOf(addon_shapes, AddonShapesGet(addon_shapes, file));
 	REQUIRE(shape != nullptr);
 	CHECK_EQ(shape->stroke_count, 0u); // as its file
-	CHECK_EQ(AddonShapesShapeOf(shapes, copy)->stroke_count, 1u);
+	CHECK_EQ(AddonShapesShapeOf(addon_shapes, copy)->stroke_count, 1u);
 }
 
 TEST_CASE_FIXTURE(tests_addon_fixture_t, "what cannot be read is not a shape")
@@ -237,11 +237,11 @@ TEST_CASE_FIXTURE(tests_addon_fixture_t, "what cannot be read is not a shape")
 		char error[SERIALIZER_ERROR_MAX];
 		CHECK_FALSE(AddonShapeAssetLoad(&g_memory.transient, path->to_cstr(), TestsLevelStrings(), &read, error));
 		CHECK(TestsContains(error, (char*)cases[idx].error));
-		CHECK_EQ(AddonShapesGet(shapes, path), 0u);
+		CHECK_EQ(AddonShapesGet(addon_shapes, path), 0u);
 	}
-	CHECK_EQ(AddonShapesGet(shapes, 0), 0u);
-	CHECK(AddonShapesShapeOf(shapes, 0) == nullptr);
-	CHECK(AddonShapesShapeOf(shapes, ADDON_SHAPES_MAX + 1) == nullptr);
+	CHECK_EQ(AddonShapesGet(addon_shapes, 0), 0u);
+	CHECK(AddonShapesShapeOf(addon_shapes, 0) == nullptr);
+	CHECK(AddonShapesShapeOf(addon_shapes, ADDON_SHAPES_MAX + 1) == nullptr);
 }
 
 TEST_CASE("the actor's axes: an addon moves and turns with it, and scaling it does not stretch what is painted")
@@ -301,10 +301,10 @@ TEST_CASE_FIXTURE(tests_addon_actor_fixture_t, "an addon component gives the ren
 	actor.transform = TransformIdentity();
 
 	REQUIRE(RenderMailBoxAsignReserver(&reserver));
-	ActorManagerActorAttachComponent(&manager, actor.handle, &component, sizeof(component), ComponentType_Addon, type->on_attached);
+	ActorManagerActorAttachComponent(&actor_manager, actor.handle, &component, sizeof(component), ComponentType_Addon, type->on_attached);
 	transform_t moved = TransformIdentity();
 	moved.position = { 3.0f, 0.0f, 4.0f };
-	ActorManagerActorSetTransform(&manager, actor.handle, &moved);
+	ActorManagerActorSetTransform(&actor_manager, actor.handle, &moved);
 	RenderMailBoxReturnReserver(&reserver);
 	RenderMailBoxProcessCommands();
 
@@ -341,27 +341,27 @@ TEST_CASE_FIXTURE(tests_addon_actor_fixture_t, "an addon component gives the ren
 TEST_CASE_FIXTURE(tests_addon_actor_fixture_t, "asking what is painted where something stands")
 {
 	arena_t actors_before = *EngineRequestMemory(enum_memory_sandbox_actor_manager);
-	actor_manager_t actors;
-	ActorManagerInit(&actors, EngineRequestMemory(enum_memory_sandbox_actor_manager), &g_engine->shared_data);
+	actor_manager_t actor_manager;
+	ActorManagerInit(&actor_manager, EngineRequestMemory(enum_memory_sandbox_actor_manager), &g_engine->shared_data);
 	transform_t transform = TransformIdentity();
 	transform.position = { 10.0f, 0.9f, 0.0f };
 	transform.rotation = { 0.0f, 1.5707964f, 0.0f };
 	transform.scale = { 4.0f, 0.1f, 2.0f };
-	actor_t *floor = ActorManagerFindActor(&actors, ActorManagerCreateActor(&actors, &transform));
+	actor_t *floor = ActorManagerFindActor(&actor_manager, ActorManagerCreateActor(&actor_manager, &transform));
 	REQUIRE(floor != nullptr);
 
 	// A floor with its top at y = 1, 8 x 4, a quarter turn around; painted at (3, 0) of its own axes.
 	mesh_component_t mesh = {};
 	mesh.min = { -1.0f, -1.0f, -1.0f };
 	mesh.max = { 1.0f, 1.0f, 1.0f };
-	REQUIRE(ActorManagerActorAttachComponent(&actors, ActorHandleOf(floor), &mesh, sizeof(mesh), ComponentType_Mesh, 0));
+	REQUIRE(ActorManagerActorAttachComponent(&actor_manager, ActorHandleOf(floor), &mesh, sizeof(mesh), ComponentType_Mesh, 0));
 	painted.Line(painted.Brush(0.5f, 1.0f, 1.0f, false), 3.0f, 0.0f, 3.1f, 0.0f);
 	painted.Line(painted.Brush(0.5f, 1.0f, 1.0f, false), 5.0f, 0.0f, 5.1f, 0.0f); // out of the floor: not seen
 	addon_component_t addon = AddonComponent();
 	addon.shape = painted.file;
-	addon.shape_handle = AddonShapesGet(painted.shapes, painted.file);
+	addon.shape_handle = AddonShapesGet(painted.addon_shapes, painted.file);
 	addon.strength = 0.5f;
-	REQUIRE(ActorManagerActorAttachComponent(&actors, ActorHandleOf(floor), &addon, sizeof(addon), ComponentType_Addon, 0));
+	REQUIRE(ActorManagerActorAttachComponent(&actor_manager, ActorHandleOf(floor), &addon, sizeof(addon), ComponentType_Addon, 0));
 
 	addon_surface_t surface;
 	REQUIRE(AddonActorSurface(floor, &surface));
@@ -374,13 +374,13 @@ TEST_CASE_FIXTURE(tests_addon_actor_fixture_t, "asking what is painted where som
 	unscaled.scale = { 1.0f, 1.0f, 1.0f };
 	on_floor.offset = { 3.0f, 0.2f, 0.0f };
 	vec3_t wet = LightWorldPosition(&on_floor, &unscaled);
-	CHECK(AddonAt(painted.shapes, &actors, wet, AddonEffect_Water) == doctest::Approx(0.5f));
-	CHECK_EQ(AddonAt(painted.shapes, &actors, wet, AddonEffect_Blood), 0.0f);
-	CHECK_EQ(AddonAt(painted.shapes, &actors, { wet.x, wet.y + 2.0f, wet.z }, AddonEffect_Water), 0.0f); // flying
+	CHECK(AddonAt(painted.addon_shapes, &actor_manager, wet, AddonEffect_Water) == doctest::Approx(0.5f));
+	CHECK_EQ(AddonAt(painted.addon_shapes, &actor_manager, wet, AddonEffect_Blood), 0.0f);
+	CHECK_EQ(AddonAt(painted.addon_shapes, &actor_manager, { wet.x, wet.y + 2.0f, wet.z }, AddonEffect_Water), 0.0f); // flying
 	on_floor.offset = { 0.0f, 0.2f, 0.0f };
-	CHECK_EQ(AddonAt(painted.shapes, &actors, LightWorldPosition(&on_floor, &unscaled), AddonEffect_Water), 0.0f);
+	CHECK_EQ(AddonAt(painted.addon_shapes, &actor_manager, LightWorldPosition(&on_floor, &unscaled), AddonEffect_Water), 0.0f);
 	on_floor.offset = { 5.0f, 0.2f, 0.0f };
-	CHECK_EQ(AddonAt(painted.shapes, &actors, LightWorldPosition(&on_floor, &unscaled), AddonEffect_Water), 0.0f);
+	CHECK_EQ(AddonAt(painted.addon_shapes, &actor_manager, LightWorldPosition(&on_floor, &unscaled), AddonEffect_Water), 0.0f);
 	*EngineRequestMemory(enum_memory_sandbox_actor_manager) = actors_before;
 }
 

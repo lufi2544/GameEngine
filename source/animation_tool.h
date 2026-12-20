@@ -67,9 +67,9 @@ struct animation_tool_sheet_t
 
 struct animation_tool_t
 {
-	asset_registry_t *registry;
+	asset_registry_t *asset_registry;
 	asset_manager_t *asset_manager;
-	string_table_t *strings;
+	string_table_t *string_table;
 	arena_t *scratch;
 
 	animation_t animation;  // what is being edited
@@ -135,8 +135,8 @@ struct animation_tool_t
 
 /** memory: ANIMATION_TOOL_MEMORY bytes. Nothing open. */
 global_f void
-AnimationToolInit(animation_tool_t *tool, arena_t *memory, asset_registry_t *registry, asset_manager_t *asset_manager,
-                  string_table_t *strings, arena_t *scratch_arena);
+AnimationToolInit(animation_tool_t *tool, arena_t *memory, asset_registry_t *asset_registry, asset_manager_t *asset_manager,
+                  string_table_t *string_table, arena_t *scratch_arena);
 
 /** Opens this asset. False, with a notice, if it cannot be read: the one there was stays. What was not saved is lost: who
  * asks has to look at AnimationToolIsDirty. */

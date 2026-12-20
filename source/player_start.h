@@ -25,4 +25,4 @@ player_start_component_t_OnChanged(engine_shared_data_t *shared_data, actor_t *a
 /** Spawns the actor_type of the first live player start (creation order) at its place. ACTOR_HANDLE_NONE if there is none, it
  * has no actor_type, or the spawn fails (logged). */
 global_f actor_handle_t
-ActorManagerSpawnAtPlayerStart(actor_manager_t *actors, string_table_t *strings);
+ActorManagerSpawnAtPlayerStart(actor_manager_t *actor_manager, string_table_t *string_table);

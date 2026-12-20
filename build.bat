@@ -77,15 +77,15 @@ cd %BIN_DIR%
 :: Set up MSVC environment (ensure it's the correct script)
 call %BUILD_DIR%/setup_cl_x64.bat
 
-:: The game's code first: it does not need the reflection, and the executables do not start without it.
+:: Type metadata for the reflection system, rebuilt every time so it never gets out of sync with the code. The engine's
+:: and the game's: game.dll needs its own too (its components, GameTypes).
+call "%THIS_DIR%generate_reflection.bat"
+if errorlevel 1 exit /b 1
+
+:: The game's code first: the executables do not start without it.
 call :compile_dll
 if errorlevel 1 exit /b 1
 if "%TARGET%"=="dll" exit /b 0
-
-:: Type metadata for the reflection system, rebuilt every time so it never gets out of sync with the code.
-:: Once for both executables: the same headers.
-call "%THIS_DIR%generate_reflection.bat"
-if errorlevel 1 exit /b 1
 
 if not "%TARGET%"=="engine" (
 	call :compile editor 1
@@ -105,7 +105,7 @@ exit /b 0
 echo Building game.dll (%MODE%)...
 echo building > game.dll.lock
 del game_link_*.pdb > NUL 2> NUL
-cl /LD /Fe:game.dll /Fo:game_dll.obj /Fd:game_dll_vc.pdb %CFLAGS% -I%SRC_DIR% -I%MAYORANA_DIR% %SRC_DIR%/game/game_main.cpp -D%FLAGS% /link /DLL /PDB:game_link_%random%.pdb %DLL_LINK_FLAGS% /nologo
+cl /LD /Fe:game.dll /Fo:game_dll.obj /Fd:game_dll_vc.pdb %CFLAGS% -I%SRC_DIR% -I%MAYORANA_DIR% -I%MAYORANA_REF% %SRC_DIR%/game/game_main.cpp -D%FLAGS% /link /DLL /PDB:game_link_%random%.pdb %DLL_LINK_FLAGS% /nologo
 set DLL_RESULT=%errorlevel%
 del game.dll.lock
 exit /b %DLL_RESULT%

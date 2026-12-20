@@ -77,6 +77,19 @@ InputManagerUpdateMouse(input_manager_t *input_manager, event_manager_t *event_m
 		button < MouseButton_Num;
 		++button)
 	{
+		// A press over a UI is the UI's: this button says nothing until it goes up (its release neither).
+		if(mouse->buttons_pressed_this_frame[button] && input_manager->b_mouse_captured)
+		{
+			input_manager->b_button_taken[button] = true;
+		}
+		if(input_manager->b_button_taken[button])
+		{
+			if(!mouse->buttons[button])
+			{
+				input_manager->b_button_taken[button] = false;
+			}
+			continue;
+		}
 		// enum_mouse_input starts with the buttons, in enum_mouse_button's order.
 		InputManagerBroadcastButton(event_manager, event, InputDevice_Mouse, MouseInput_Left + button, mouse->buttons[button],
 		                            mouse->buttons_pressed_this_frame[button], mouse->buttons_released_this_frame[button]);
@@ -86,7 +99,10 @@ InputManagerUpdateMouse(input_manager_t *input_manager, event_manager_t *event_m
 		InputManagerBroadcastAxis(event_manager, event, InputDevice_Mouse, MouseInput_MoveX, (f32)(mouse->x - input_manager->last_mouse_x));
 		InputManagerBroadcastAxis(event_manager, event, InputDevice_Mouse, MouseInput_MoveY, (f32)(mouse->y - input_manager->last_mouse_y));
 	}
-	InputManagerBroadcastAxis(event_manager, event, InputDevice_Mouse, MouseInput_Wheel, mouse->wheel);
+	if(!input_manager->b_mouse_captured)
+	{
+		InputManagerBroadcastAxis(event_manager, event, InputDevice_Mouse, MouseInput_Wheel, mouse->wheel);
+	}
 	input_manager->last_mouse_x = mouse->x;
 	input_manager->last_mouse_y = mouse->y;
 	input_manager->b_mouse_known = true;
@@ -141,12 +157,14 @@ InputManagerDeviceEvent(input_manager_t *input_manager, u32 device)
 }
 
 global_f void
-InputManagerUpdate(input_manager_t *input_manager, event_manager_t *event_manager, input_t *input, b32 b_keyboard_captured)
+InputManagerUpdate(input_manager_t *input_manager, event_manager_t *event_manager, input_t *input, b32 b_keyboard_captured,
+                   b32 b_mouse_captured)
 {
 	if(!input_manager || !event_manager)
 	{
 		return;
 	}
+	input_manager->b_mouse_captured = b_mouse_captured;
 	TRACE(InputManagerUpdate);
 	for(u32 idx = 0;
 		idx < ArrayCount(k_input_devices);

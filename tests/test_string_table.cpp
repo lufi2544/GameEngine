@@ -5,11 +5,11 @@ TEST_SUITE_BEGIN("string_table");
 TEST_CASE("requesting the same string twice returns the same entry")
 {
 	TestsInitEngineMemory();
-	string_table_t table = {};
-	StringTableInit(&table, EngineRequestMemory(enum_memory_sandbox_string_table), 0);
+	string_table_t string_table = {};
+	StringTableInit(&string_table, EngineRequestMemory(enum_memory_sandbox_string_table), 0);
 	
-	string_t *a = StringTableRequestString(&table, "../data/drone.obj");
-	string_t *b = StringTableRequestString(&table, "../data/drone.obj");
+	string_t *a = StringTableRequestString(&string_table, "../data/drone.obj");
+	string_t *b = StringTableRequestString(&string_table, "../data/drone.obj");
 	
 	REQUIRE_NE(a, nullptr);
 	CHECK_EQ(a, b);
@@ -19,11 +19,11 @@ TEST_CASE("requesting the same string twice returns the same entry")
 TEST_CASE("different strings return different entries with their own content")
 {
 	TestsInitEngineMemory();
-	string_table_t table = {};
-	StringTableInit(&table, EngineRequestMemory(enum_memory_sandbox_string_table), 0);
+	string_table_t string_table = {};
+	StringTableInit(&string_table, EngineRequestMemory(enum_memory_sandbox_string_table), 0);
 	
-	string_t *a = StringTableRequestString(&table, "../data/efa.obj");
-	string_t *b = StringTableRequestString(&table, "../data/efa.png");
+	string_t *a = StringTableRequestString(&string_table, "../data/efa.obj");
+	string_t *b = StringTableRequestString(&string_table, "../data/efa.png");
 	REQUIRE_NE(a, nullptr);
 	REQUIRE_NE(b, nullptr);
 	CHECK_NE(a, b);
@@ -34,11 +34,11 @@ TEST_CASE("different strings return different entries with their own content")
 TEST_CASE("strings with the same bytes in a different order are different entries")
 {
 	TestsInitEngineMemory();
-	string_table_t table = {};
-	StringTableInit(&table, EngineRequestMemory(enum_memory_sandbox_string_table), 0);
+	string_table_t string_table = {};
+	StringTableInit(&string_table, EngineRequestMemory(enum_memory_sandbox_string_table), 0);
 	
-	string_t *ab = StringTableRequestString(&table, "ab");
-	string_t *ba = StringTableRequestString(&table, "ba");
+	string_t *ab = StringTableRequestString(&string_table, "ab");
+	string_t *ba = StringTableRequestString(&string_table, "ba");
 	REQUIRE_NE(ab, nullptr);
 	REQUIRE_NE(ba, nullptr);
 	CHECK(cstr_compare(ab->to_cstr(), "ab"));
@@ -48,8 +48,8 @@ TEST_CASE("strings with the same bytes in a different order are different entrie
 TEST_CASE("many similar strings are all unique and found again")
 {
 	TestsInitEngineMemory();
-	string_table_t table = {};
-	StringTableInit(&table, EngineRequestMemory(enum_memory_sandbox_string_table), 0);
+	string_table_t string_table = {};
+	StringTableInit(&string_table, EngineRequestMemory(enum_memory_sandbox_string_table), 0);
 	
 	// NOTE: (const char*) casts: string_table.h declares the functions with `char*` but string_table.cpp
 	// defines them with `const char*`, so a non-const char* would pick the declared-but-undefined overload.
@@ -60,13 +60,13 @@ TEST_CASE("many similar strings are all unique and found again")
 	for(int i = 0; i < count; ++i)
 	{
 		text_format(name, sizeof(name), "asset_%d", i);
-		entries[i] = StringTableRequestString(&table, name);
+		entries[i] = StringTableRequestString(&string_table, name);
 		REQUIRE_NE(entries[i], nullptr);
 	}
 	
 	// Full: a new one is not added, and the log says it.
 	u32 line_number = LogLinesWritten();
-	CHECK_EQ(StringTableRequestString(&table, "one_too_many"), nullptr);
+	CHECK_EQ(StringTableRequestString(&string_table, "one_too_many"), nullptr);
 	log_line_t line;
 	REQUIRE(LogReadLine(LogLinesWritten() - 1, &line));
 	CHECK(LogLinesWritten() > line_number);
@@ -76,7 +76,7 @@ TEST_CASE("many similar strings are all unique and found again")
 	for(int i = 0; i < count; ++i)
 	{
 		text_format(name, sizeof(name), "asset_%d", i);
-		string_t *again = StringTableRequestString(&table, name);
+		string_t *again = StringTableRequestString(&string_table, name);
 		CHECK_EQ(again, entries[i]);
 		CHECK(cstr_compare(again->to_cstr(), (char*)name));
 	}

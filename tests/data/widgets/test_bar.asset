@@ -1,0 +1,7 @@
+version 1
+asset Widget
+{
+	width 32
+	height 8
+	element { name "health" type WidgetElement_ProgressBar offsets { x0 -12 y0 -5 x1 12 y1 -1 } value 1 color { r 0.9 g 0.2 b 0.2 a 1 } back_color { r 0.1 g 0.1 b 0.1 a 0.8 } }
+}

@@ -153,7 +153,7 @@ AnimationStateFit(animation_state_t *state, string_t *source, u32 width, u32 hei
 }
 
 global_f b32
-AnimationFindSheets(animation_t *animation, asset_registry_t *registry, arena_t *scratch_arena, char *error)
+AnimationFindSheets(animation_t *animation, asset_registry_t *asset_registry, arena_t *scratch_arena, char *error)
 {
 	string_t *measured = 0; // most of the time every state is in the same sheet: it is read once
 	u32 width = 0;
@@ -170,7 +170,7 @@ AnimationFindSheets(animation_t *animation, asset_registry_t *registry, arena_t 
 		{
 			continue;
 		}
-		string_t *source = AssetRegistrySource(registry, state->texture, AssetType_Texture);
+		string_t *source = AssetRegistrySource(asset_registry, state->texture, AssetType_Texture);
 		if(!source)
 		{
 			text_format(error, SERIALIZER_ERROR_MAX, "state %s: %s is not a texture", name, state->texture->to_cstr());
@@ -300,43 +300,42 @@ AnimationWriteMembers(serializer_writer_t *writer, animation_t *animation)
 /// ALL OF THEM
 
 global_f b32
-AnimationsManagerInit(animations_manager_t *animations, arena_t *memory, engine_shared_data_t *shared_data)
+AnimationsManagerInit(animations_manager_t *animations_manager, arena_t *memory, engine_shared_data_t *shared_data)
 {
-	*animations = {};
-	animations->scratch = &g_memory.transient;
-	animations->strings = SUBSYSTEM(shared_data, StringTable);
-	animations->shared_data = shared_data;
+	*animations_manager = {};
+	animations_manager->scratch = &g_memory.transient;
+	animations_manager->string_table = SUBSYSTEM(shared_data, StringTable);
+	animations_manager->shared_data = shared_data;
 	u32 needed = (u32)sizeof(animation_t) * (ANIMATIONS_MAX + 1);
 	if(memory->used + needed > memory->size)
 	{
 		LOG(LogAnimation, Error, "No memory for the animations: %u bytes needed", needed);
 		return false;
 	}
-	animations->animations = push_array(memory, ANIMATIONS_MAX + 1, animation_t);
-	bytes_set(animations->animations, 0, needed);
+	animations_manager->animations = push_array_zeroed(memory, ANIMATIONS_MAX + 1, animation_t);
 	return true;
 }
 
 global_f animation_t*
-AnimationsManagerAnimationOf(animations_manager_t *animations, u32 handle)
+AnimationsManagerAnimationOf(animations_manager_t *animations_manager, u32 handle)
 {
-	if(!animations || !animations->animations || (handle == 0) || (handle > ANIMATIONS_MAX) ||
-	   !animations->animations[handle].file)
+	if(!animations_manager || !animations_manager->animations || (handle == 0) || (handle > ANIMATIONS_MAX) ||
+	   !animations_manager->animations[handle].file)
 	{
 		return 0;
 	}
-	return &animations->animations[handle];
+	return &animations_manager->animations[handle];
 }
 
 /** The file, read and ready to play. False (logged): animation is then half written. */
 internal_f b32
-AnimationsManagerRead(animations_manager_t *animations, asset_registry_t *registry, string_t *file, animation_t *animation)
+AnimationsManagerRead(animations_manager_t *animations_manager, asset_registry_t *asset_registry, string_t *file, animation_t *animation)
 {
 	char error[SERIALIZER_ERROR_MAX];
 	u64 write_time = 0;
 	PlatformFileWriteTime(file->to_cstr(), &write_time); // before: if it is written while it is read, it is read again
-	if(!AnimationAssetLoad(animations->scratch, file->to_cstr(), animations->strings, animation, error) ||
-	   !AnimationFindSheets(animation, registry, animations->scratch, error))
+	if(!AnimationAssetLoad(animations_manager->scratch, file->to_cstr(), animations_manager->string_table, animation, error) ||
+	   !AnimationFindSheets(animation, asset_registry, animations_manager->scratch, error))
 	{
 		LOG(LogAnimation, Error, "%s cannot be played: %s", file->to_cstr(), error);
 		return false;
@@ -348,11 +347,11 @@ AnimationsManagerRead(animations_manager_t *animations, asset_registry_t *regist
 
 /** Its states' drawings, taken (b_take) or let go: they are held while somebody holds the animation. */
 internal_f void
-AnimationTakeSheets(animations_manager_t *animations, animation_t *animation, b32 b_take)
+AnimationTakeSheets(animations_manager_t *animations_manager, animation_t *animation, b32 b_take)
 {
-	asset_manager_t *manager = SUBSYSTEM(animations->shared_data, AssetManager);
+	asset_manager_t *asset_manager = SUBSYSTEM(animations_manager->shared_data, AssetManager);
 	for(u32 idx = 0;
-		manager && (idx < animation->state_count);
+		asset_manager && (idx < animation->state_count);
 		++idx)
 	{
 		string_t *source = animation->states[idx].source;
@@ -362,30 +361,30 @@ AnimationTakeSheets(animations_manager_t *animations, animation_t *animation, b3
 		}
 		if(b_take)
 		{
-			AssetManagerTexture(manager, source);
+			AssetManagerTexture(asset_manager, source);
 		}
 		else
 		{
-			AssetManagerRelease(animations->shared_data, AssetType_Texture, AssetManagerTextureFind(manager, source));
+			AssetManagerRelease(animations_manager->shared_data, AssetType_Texture, AssetManagerTextureFind(asset_manager, source));
 		}
 	}
 }
 
 /** One more who holds it: the first one takes its drawings. */
 internal_f void
-AnimationTake(animations_manager_t *animations, animation_t *animation)
+AnimationTake(animations_manager_t *animations_manager, animation_t *animation)
 {
 	if(animation->ref_count == 0)
 	{
-		AnimationTakeSheets(animations, animation, true);
+		AnimationTakeSheets(animations_manager, animation, true);
 	}
 	++animation->ref_count;
 }
 
 global_f u32
-AnimationsManagerGet(animations_manager_t *animations, asset_registry_t *registry, string_t *file)
+AnimationsManagerGet(animations_manager_t *animations_manager, asset_registry_t *asset_registry, string_t *file)
 {
-	if(!animations || !animations->animations || !file)
+	if(!animations_manager || !animations_manager->animations || !file)
 	{
 		return 0;
 	}
@@ -394,12 +393,12 @@ AnimationsManagerGet(animations_manager_t *animations, asset_registry_t *registr
 		idx > 0;
 		--idx)
 	{
-		if(animations->animations[idx].file == file)
+		if(animations_manager->animations[idx].file == file)
 		{
-			AnimationTake(animations, &animations->animations[idx]);
+			AnimationTake(animations_manager, &animations_manager->animations[idx]);
 			return idx;
 		}
-		if(!animations->animations[idx].file)
+		if(!animations_manager->animations[idx].file)
 		{
 			handle = idx; // the first free one, at the end
 		}
@@ -409,13 +408,13 @@ AnimationsManagerGet(animations_manager_t *animations, asset_registry_t *registr
 		LOG(LogAnimation, Error, "No room for another animation (%u at most), %s is not played", ANIMATIONS_MAX, file->to_cstr());
 		return 0;
 	}
-	if(!AnimationsManagerRead(animations, registry, file, &animations->animations[handle]))
+	if(!AnimationsManagerRead(animations_manager, asset_registry, file, &animations_manager->animations[handle]))
 	{
-		animations->animations[handle].file = 0;
+		animations_manager->animations[handle].file = 0;
 		return 0;
 	}
-	animations->animations[handle].ref_count = 0;
-	AnimationTake(animations, &animations->animations[handle]);
+	animations_manager->animations[handle].ref_count = 0;
+	AnimationTake(animations_manager, &animations_manager->animations[handle]);
 	return handle;
 }
 
@@ -494,10 +493,10 @@ AnimationComponentInit(void *component)
 }
 
 global_f b32
-AnimationsManagerActorDrawing(animations_manager_t *animations, actor_t *actor, string_t **out_source, animation_cell_t *out_cell)
+AnimationsManagerActorDrawing(animations_manager_t *animations_manager, actor_t *actor, string_t **out_source, animation_cell_t *out_cell)
 {
 	animation_component_t *component = ACTOR_FIND_COMPONENT(actor, Animation);
-	animation_t *animation = (component && animations) ? AnimationsManagerAnimationOf(animations, component->handle) : 0;
+	animation_t *animation = (component && animations_manager) ? AnimationsManagerAnimationOf(animations_manager, component->handle) : 0;
 	animation_state_t *state = animation ? AnimationFindState(animation, component->player.state) : 0;
 	if(!state || !state->source)
 	{
@@ -558,16 +557,16 @@ animation_component_t_OnDestroy(engine_shared_data_t *shared_data, actor_t *acto
 }
 
 global_f b32
-AnimationsManagerActorSetState(animations_manager_t *animations, actor_manager_t *actors, actor_handle_t handle, u32 state)
+AnimationsManagerActorSetState(animations_manager_t *animations_manager, actor_manager_t *actor_manager, actor_handle_t handle, u32 state)
 {
-	actor_t *actor = actors ? ActorManagerFindActor(actors, handle) : 0;
+	actor_t *actor = actor_manager ? ActorManagerFindActor(actor_manager, handle) : 0;
 	if(!actor)
 	{
 		LOG(LogAnimation, Warning, "AnimationsManagerActorSetState: the handle names no actor (0x%08x)", handle.value);
 		return false;
 	}
 	animation_component_t *component = ACTOR_FIND_COMPONENT(actor, Animation);
-	animation_t *animation = (component && animations) ? AnimationsManagerAnimationOf(animations, component->handle) : 0;
+	animation_t *animation = (component && animations_manager) ? AnimationsManagerAnimationOf(animations_manager, component->handle) : 0;
 	if(!animation)
 	{
 		return false;
@@ -580,17 +579,17 @@ AnimationsManagerActorSetState(animations_manager_t *animations, actor_manager_t
 	{
 		return false;
 	}
-	SpritesRefresh(actors->shared_data, actor);
+	SpritesRefresh(actor_manager->shared_data, actor);
 	return true;
 }
 
 global_f b32
-AnimationsManagerActorState(animations_manager_t *animations, actor_manager_t *actors, actor_handle_t handle, u32 *out_state,
+AnimationsManagerActorState(animations_manager_t *animations_manager, actor_manager_t *actor_manager, actor_handle_t handle, u32 *out_state,
                             b32 *out_finished)
 {
-	actor_t *actor = actors ? ActorManagerFindActor(actors, handle) : 0;
+	actor_t *actor = actor_manager ? ActorManagerFindActor(actor_manager, handle) : 0;
 	animation_component_t *component = actor ? ACTOR_FIND_COMPONENT(actor, Animation) : 0;
-	if(!component || !animations || !AnimationsManagerAnimationOf(animations, component->handle))
+	if(!component || !animations_manager || !AnimationsManagerAnimationOf(animations_manager, component->handle))
 	{
 		return false; // not logged: it is how the caller knows who has one
 	}
@@ -606,44 +605,44 @@ AnimationsManagerActorState(animations_manager_t *animations, actor_manager_t *a
 }
 
 global_f void
-AnimationsManagerUpdate(animations_manager_t *animations, actor_manager_t *actors, f32 dt)
+AnimationsManagerUpdate(animations_manager_t *animations_manager, actor_manager_t *actor_manager, f32 dt)
 {
 	TRACE(AnimationsManagerUpdate);
 	SCRATCH_ARENA(&g_memory.transient);
 	u32 actor_count = 0;
-	actor_handle_t *alive = ActorManagerAliveActors(temp_arena, actors, &actor_count);
+	actor_handle_t *alive = ActorManagerAliveActors(temp_arena, actor_manager, &actor_count);
 	for(u32 idx = 0;
 		idx < actor_count;
 		++idx)
 	{
-		actor_t *actor = ActorManagerFindActor(actors, alive[idx]);
+		actor_t *actor = ActorManagerFindActor(actor_manager, alive[idx]);
 		animation_component_t *component = ACTOR_FIND_COMPONENT(actor, Animation);
-		animation_t *animation = component ? AnimationsManagerAnimationOf(animations, component->handle) : 0;
+		animation_t *animation = component ? AnimationsManagerAnimationOf(animations_manager, component->handle) : 0;
 		// Most frames nothing changes: the renderer is only told when there is another drawing to show.
 		if(animation && AnimationPlayerAdvance(animation, &component->player, dt))
 		{
-			SpritesRefresh(actors->shared_data, actor);
+			SpritesRefresh(actor_manager->shared_data, actor);
 		}
 	}
 }
 
 global_f void
-AnimationsManagerRestart(animations_manager_t *animations, actor_manager_t *actors)
+AnimationsManagerRestart(animations_manager_t *animations_manager, actor_manager_t *actor_manager)
 {
 	SCRATCH_ARENA(&g_memory.transient);
 	u32 actor_count = 0;
-	actor_handle_t *alive = ActorManagerAliveActors(temp_arena, actors, &actor_count);
+	actor_handle_t *alive = ActorManagerAliveActors(temp_arena, actor_manager, &actor_count);
 	for(u32 idx = 0;
 		idx < actor_count;
 		++idx)
 	{
-		actor_t *actor = ActorManagerFindActor(actors, alive[idx]);
+		actor_t *actor = ActorManagerFindActor(actor_manager, alive[idx]);
 		animation_component_t *component = ACTOR_FIND_COMPONENT(actor, Animation);
-		animation_t *animation = component ? AnimationsManagerAnimationOf(animations, component->handle) : 0;
+		animation_t *animation = component ? AnimationsManagerAnimationOf(animations_manager, component->handle) : 0;
 		if(animation)
 		{
 			AnimationPlayerReset(animation, &component->player);
-			SpritesRefresh(actors->shared_data, actor);
+			SpritesRefresh(actor_manager->shared_data, actor);
 		}
 	}
 }
@@ -657,14 +656,14 @@ AnimationFileChanged(animation_t *animation, u64 *write_time)
 }
 
 global_f b32
-AnimationsManagerChanged(animations_manager_t *animations)
+AnimationsManagerChanged(animations_manager_t *animations_manager)
 {
 	for(u32 handle = 1;
-		animations->animations && (handle <= ANIMATIONS_MAX);
+		animations_manager->animations && (handle <= ANIMATIONS_MAX);
 		++handle)
 	{
 		u64 write_time = 0;
-		if(AnimationFileChanged(&animations->animations[handle], &write_time))
+		if(AnimationFileChanged(&animations_manager->animations[handle], &write_time))
 		{
 			return true;
 		}
@@ -674,16 +673,16 @@ AnimationsManagerChanged(animations_manager_t *animations)
 
 /** The actors that play it, after it changed: what they were doing may not be there any more. */
 internal_f void
-AnimationRefreshActors(animation_t *animation, u32 handle, actor_manager_t *actors)
+AnimationRefreshActors(animation_t *animation, u32 handle, actor_manager_t *actor_manager)
 {
 	SCRATCH_ARENA(&g_memory.transient);
 	u32 actor_count = 0;
-	actor_handle_t *alive = ActorManagerAliveActors(temp_arena, actors, &actor_count);
+	actor_handle_t *alive = ActorManagerAliveActors(temp_arena, actor_manager, &actor_count);
 	for(u32 idx = 0;
 		idx < actor_count;
 		++idx)
 	{
-		actor_t *actor = ActorManagerFindActor(actors, alive[idx]);
+		actor_t *actor = ActorManagerFindActor(actor_manager, alive[idx]);
 		animation_component_t *component = ACTOR_FIND_COMPONENT(actor, Animation);
 		if(!component || (component->handle != handle))
 		{
@@ -698,27 +697,27 @@ AnimationRefreshActors(animation_t *animation, u32 handle, actor_manager_t *acto
 		{
 			AnimationPlayerReset(animation, &component->player);
 		}
-		SpritesRefresh(actors->shared_data, actor);
+		SpritesRefresh(actor_manager->shared_data, actor);
 	}
 }
 
 global_f u32
-AnimationsManagerReload(animations_manager_t *animations, asset_registry_t *registry, actor_manager_t *actors, u32 *failed)
+AnimationsManagerReload(animations_manager_t *animations_manager, asset_registry_t *asset_registry, actor_manager_t *actor_manager, u32 *failed)
 {
 	u32 reloaded = 0;
 	*failed = 0;
 	for(u32 handle = 1;
-		animations->animations && (handle <= ANIMATIONS_MAX);
+		animations_manager->animations && (handle <= ANIMATIONS_MAX);
 		++handle)
 	{
-		animation_t *animation = &animations->animations[handle];
+		animation_t *animation = &animations_manager->animations[handle];
 		u64 write_time = 0;
 		if(!AnimationFileChanged(animation, &write_time))
 		{
 			continue;
 		}
 		animation_t read;
-		if(!AnimationsManagerRead(animations, registry, animation->file, &read))
+		if(!AnimationsManagerRead(animations_manager, asset_registry, animation->file, &read))
 		{
 			animation->write_time = write_time; // not again until it is written again
 			++*failed;
@@ -728,15 +727,15 @@ AnimationsManagerReload(animations_manager_t *animations, asset_registry_t *regi
 		u32 ref_count = animation->ref_count;
 		if(ref_count > 0)
 		{
-			AnimationTakeSheets(animations, animation, false);
+			AnimationTakeSheets(animations_manager, animation, false);
 		}
 		*animation = read;
 		animation->ref_count = ref_count;
 		if(ref_count > 0)
 		{
-			AnimationTakeSheets(animations, animation, true);
+			AnimationTakeSheets(animations_manager, animation, true);
 		}
-		AnimationRefreshActors(animation, handle, actors);
+		AnimationRefreshActors(animation, handle, actor_manager);
 		LOG(LogAnimation, Log, "%s changed: read again", animation->file->to_cstr());
 		++reloaded;
 	}
@@ -746,8 +745,8 @@ AnimationsManagerReload(animations_manager_t *animations, asset_registry_t *regi
 global_f void
 AnimationAssetRelease(engine_shared_data_t *shared_data, u32 handle)
 {
-	animations_manager_t *animations = SUBSYSTEM(shared_data, AnimationsManager);
-	animation_t *animation = AnimationsManagerAnimationOf(animations, handle);
+	animations_manager_t *animations_manager = SUBSYSTEM(shared_data, AnimationsManager);
+	animation_t *animation = AnimationsManagerAnimationOf(animations_manager, handle);
 	if(!animation)
 	{
 		return;
@@ -760,20 +759,20 @@ AnimationAssetRelease(engine_shared_data_t *shared_data, u32 handle)
 	--animation->ref_count;
 	if(animation->ref_count == 0)
 	{
-		AnimationTakeSheets(animations, animation, false); // its drawings go with the level change too, if nobody else holds them
+		AnimationTakeSheets(animations_manager, animation, false); // its drawings go with the level change too, if nobody else holds them
 	}
 }
 
 global_f u32
 AnimationAssetUnloadUnused(engine_shared_data_t *shared_data)
 {
-	animations_manager_t *animations = SUBSYSTEM(shared_data, AnimationsManager);
+	animations_manager_t *animations_manager = SUBSYSTEM(shared_data, AnimationsManager);
 	u32 unloaded = 0;
 	for(u32 handle = 1;
-		animations && animations->animations && (handle <= ANIMATIONS_MAX);
+		animations_manager && animations_manager->animations && (handle <= ANIMATIONS_MAX);
 		++handle)
 	{
-		animation_t *animation = &animations->animations[handle];
+		animation_t *animation = &animations_manager->animations[handle];
 		if(animation->file && (animation->ref_count == 0))
 		{
 			animation->file = 0;

@@ -19,6 +19,7 @@ global_f char* LevelsDir();        // where new levels go
 global_f char* ActorsDir();        // where new actor types go
 global_f char* AddonsDir();        // where what is painted goes
 global_f char* AnimationsDir();    // where new animations go
+global_f char* WidgetsDir();       // where new widgets go (the widget tool)
 global_f char* ShadersDir();       // this renderer's shaders
 global_f char* EngineContentDir(); // the engine's own files (its fonts, its icon)
 global_f char* EditorContentDir(); // the editor's own files (its fonts)

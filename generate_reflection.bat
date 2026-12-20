@@ -1,9 +1,12 @@
 @echo off
 
-:: Generates source/generated/reflection_generated.h (type metadata of everything marked MY_STRUCT / MY_ENUM).
+:: Generates the type metadata of everything marked MY_STRUCT / MY_ENUM, twice (the macOS twin: generate_reflection.sh):
+::   - source/generated/reflection_generated.h: the engine's (mayorana.h + every source/*.h);
+::   - source/game/generated/game_reflection_generated.h: the game's (mayorana.h + math_lib.h + every source/game/*.h and
+::     source/game/*/*.h), which game.dll compiles and hands to the engine (GameTypes, game_api.h).
 :: Called by build.bat and build_tests.bat after setup_cl (cl must be in PATH). Not meant to be run alone.
 ::   1. Builds the reflection tool into bin/, against the engine's own MayoranaFramework (one framework version).
-::   2. Runs it over mayorana.h + every source/*.h. Marking a type is enough, there is no list to update.
+::   2. Runs it over each list of headers. Marking a type is enough, there is no list to update.
 :: Sets errorlevel 1 on failure, so the caller stops the build.
 
 setlocal enabledelayedexpansion
@@ -16,9 +19,13 @@ set TOOL_DIR=%SRC_DIR%\mayorana-reflection\source
 set TOOL_EXE=%BIN_DIR%\mayorana-reflection.exe
 set OUT_DIR=%SRC_DIR%\generated
 set OUT_FILE=%OUT_DIR%\reflection_generated.h
+set GAME_DIR=%SRC_DIR%\game
+set GAME_OUT_DIR=%GAME_DIR%\generated
+set GAME_OUT_FILE=%GAME_OUT_DIR%\game_reflection_generated.h
 
 if not exist "%BIN_DIR%" mkdir "%BIN_DIR%"
 if not exist "%OUT_DIR%" mkdir "%OUT_DIR%"
+if not exist "%GAME_OUT_DIR%" mkdir "%GAME_OUT_DIR%"
 
 :: The tool is offline code (not the game) and still uses the CRT, which mayorana.h no longer brings: /FI includes it.
 :: Own .obj / .pdb names so it never mixes with the engine ones.
@@ -39,4 +46,21 @@ if errorlevel 1 (
 )
 
 echo Reflection: generated %OUT_FILE%
+
+:: The game's: the engine types it may use in its structs (vec3_t...) come with math_lib.h, under the game's own numbers.
+set GAME_HEADERS="%MAYORANA_DIR%\mayorana.h" "%SRC_DIR%\math_lib.h"
+for %%f in ("%GAME_DIR%\*.h") do set GAME_HEADERS=!GAME_HEADERS! "%%f"
+for /d %%d in ("%GAME_DIR%\*") do (
+	if /i not "%%~nxd"=="generated" (
+		for %%f in ("%%d\*.h") do set GAME_HEADERS=!GAME_HEADERS! "%%f"
+	)
+)
+
+"%TOOL_EXE%" -o "%GAME_OUT_FILE%" %GAME_HEADERS%
+if errorlevel 1 (
+	echo Reflection: generation of the game's FAILED
+	exit /b 1
+)
+
+echo Reflection: generated %GAME_OUT_FILE%
 exit /b 0

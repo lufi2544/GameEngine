@@ -79,6 +79,11 @@ struct ray_t
 global_f ray_t
 CameraScreenRay(camera_t *camera, s32 x, s32 y, u32 width, u32 height);
 
+/** Where a point of the world is on a width x height drawing area, in pixels (origin top left, y down): the inverse of
+ * CameraScreenRay. Orthographic: how far it is does not change where it is. */
+global_f void
+CameraWorldToScreen(camera_t *camera, vec3_t point, u32 width, u32 height, f32 *out_x, f32 *out_y);
+
 /** World units covered by one pixel of a drawing area `height` pixels tall (to size things in pixels: gizmo lines). */
 global_f f32
 CameraWorldUnitsPerPixel(camera_t *camera, u32 height);

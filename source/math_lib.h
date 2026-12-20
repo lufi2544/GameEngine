@@ -176,6 +176,15 @@ struct vec3_t
 	f32 x, y, z;
 };
 
+/* A colour as it is seen (sRGB, what a colour picker or a screenshot says), each channel 0..1, with its opacity. Whoever draws it turns it
+ * into what the GPU wants (the UI: ui_color_t bytes; the shaders: linear). */
+MY_STRUCT()
+struct color_t
+{
+	MY_PROPERTY()
+	f32 r, g, b, a;
+};
+
 MY_STRUCT()
 struct transform_t
 {

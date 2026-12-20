@@ -76,7 +76,7 @@ AddonSurfaceContains(addon_surface_t *surface, addon_point_t point, f32 margin);
 /** How much of this effect there is at a point of the world, 0..1: the most of the actors whose surface it is on. What was
  * painted, with its strength; not the noise that the shader breaks its edges with. */
 global_f f32
-AddonAt(addon_shapes_t *shapes, actor_manager_t *actors, vec3_t position, u32 effect);
+AddonAt(addon_shapes_t *addon_shapes, actor_manager_t *actor_manager, vec3_t position, u32 effect);
 
 
 global_f addon_component_t

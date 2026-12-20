@@ -181,6 +181,22 @@ CameraComputeBillboard(camera_t *camera, vec3_t feet, f32 width, f32 height, f32
 }
 
 global_f void
+CameraWorldToScreen(camera_t *camera, vec3_t point, u32 width, u32 height, f32 *out_x, f32 *out_y)
+{
+	// The same axes as CameraScreenRay, the other way round.
+	vec3_t forward = CameraViewDirection(camera);
+	vec3_t right = Vec3Normalize(Vec3Cross(camera->up, forward));
+	vec3_t up = Vec3Cross(forward, right);
+	vec3_t from_eye = { point.x - camera->position.x, point.y - camera->position.y, point.z - camera->position.z };
+	f32 half_height = camera->view_height * 0.5f;
+	f32 half_width = half_height * (f32)width / (f32)height;
+	f32 ndc_x = (from_eye.x * right.x + from_eye.y * right.y + from_eye.z * right.z) / half_width;
+	f32 ndc_y = (from_eye.x * up.x + from_eye.y * up.y + from_eye.z * up.z) / half_height;
+	*out_x = (ndc_x + 1.0f) * 0.5f * (f32)width;
+	*out_y = (1.0f - ndc_y) * 0.5f * (f32)height;
+}
+
+global_f void
 CameraComputeViewProjection(camera_t *camera, f32 aspect, mat4_t *out)
 {
 	mat4_t view;

@@ -40,7 +40,7 @@ static const char *k_tests_asset_folders[] =
 
 struct tests_assets_fixture_t
 {
-	asset_registry_t *registry;
+	asset_registry_t *asset_registry;
 	arena_t scratch;
 
 	tests_assets_fixture_t()
@@ -60,8 +60,8 @@ struct tests_assets_fixture_t
 			REQUIRE(PlatformWriteFile((char*)file->path, (void*)file->text, cstr_size(file->text)));
 		}
 		static asset_registry_t static_registry; // big: not on the stack
-		registry = &static_registry;
-		AssetRegistryInit(registry, 0, 0);
+		asset_registry = &static_registry;
+		AssetRegistryInit(asset_registry, 0, 0);
 
 		static u8 scratch_memory[Kilobyte(64)];
 		scratch = {};
@@ -87,24 +87,24 @@ struct tests_assets_fixture_t
 
 	string_t Path(u32 idx)
 	{
-		return TestsText(registry->assets[idx].path->to_cstr());
+		return TestsText(asset_registry->assets[idx].path->to_cstr());
 	}
 };
 
 TEST_CASE_FIXTURE(tests_assets_fixture_t, "a scan finds the assets in every folder, sorted by type and path, and skips the rest")
 {
-	REQUIRE(AssetRegistryScan(registry, TESTS_ASSETS_ROOT, TestsLevelStrings(), &scratch));
-	REQUIRE_EQ(registry->count, 5u);
+	REQUIRE(AssetRegistryScan(asset_registry, TESTS_ASSETS_ROOT, TestsLevelStrings(), &scratch));
+	REQUIRE_EQ(asset_registry->count, 5u);
 	CHECK(Path(0) == TESTS_ASSETS_ROOT "/crate.asset");
 	CHECK(Path(1) == TESTS_ASSETS_ROOT "/A.ASSET");
 	CHECK(Path(2) == TESTS_ASSETS_ROOT "/b.asset");
 	CHECK(Path(3) == TESTS_ASSETS_ROOT "/levels/alley.level");
 	CHECK(Path(4) == TESTS_ASSETS_ROOT "/levels/deep/old.level");
-	CHECK_EQ(registry->assets[0].type, (u32)AssetType_Mesh);
-	CHECK_EQ(registry->assets[1].type, (u32)AssetType_Texture);
-	CHECK_EQ(registry->assets[4].type, (u32)AssetType_Level);
-	CHECK(TestsText(registry->assets[4].name) == "old.level");
-	CHECK_FALSE(registry->b_full);
+	CHECK_EQ(asset_registry->assets[0].type, (u32)AssetType_Mesh);
+	CHECK_EQ(asset_registry->assets[1].type, (u32)AssetType_Texture);
+	CHECK_EQ(asset_registry->assets[4].type, (u32)AssetType_Level);
+	CHECK(TestsText(asset_registry->assets[4].name) == "old.level");
+	CHECK_FALSE(asset_registry->b_full);
 	CHECK_EQ(scratch.used, 0u); // the listings only live during the scan
 }
 
@@ -116,14 +116,14 @@ TEST_CASE_FIXTURE(tests_assets_fixture_t, "an .asset's type is the one inside it
 	REQUIRE(PlatformWriteFile((char*)texture_path, (void*)text, cstr_size(text)));
 	REQUIRE(PlatformWriteFile((char*)broken_path, (void*)"nope", 4));
 
-	b32 b_ok = AssetRegistryScan(registry, TESTS_ASSETS_ROOT, TestsLevelStrings(), &scratch);
+	b32 b_ok = AssetRegistryScan(asset_registry, TESTS_ASSETS_ROOT, TestsLevelStrings(), &scratch);
 	PlatformDeleteFile((char*)texture_path);
 	PlatformDeleteFile((char*)broken_path);
 
 	REQUIRE(b_ok);
-	CHECK_EQ(registry->count, 6u); // the fixture's 5 + thing.asset
+	CHECK_EQ(asset_registry->count, 6u); // the fixture's 5 + thing.asset
 	CHECK_EQ(scratch.used, 0u);
-	asset_t *asset = AssetRegistryFind(registry, StringTableRequestString(TestsLevelStrings(), (char*)texture_path));
+	asset_t *asset = AssetRegistryFind(asset_registry, StringTableRequestString(TestsLevelStrings(), (char*)texture_path));
 	REQUIRE(asset != nullptr);
 	CHECK_EQ(asset->type, (u32)AssetType_Texture);
 	CHECK_EQ(asset->desc.type, (u32)AssetType_Texture);
@@ -132,30 +132,30 @@ TEST_CASE_FIXTURE(tests_assets_fixture_t, "an .asset's type is the one inside it
 
 TEST_CASE_FIXTURE(tests_assets_fixture_t, "an asset's path is the same interned string a component would hold")
 {
-	REQUIRE(AssetRegistryScan(registry, TESTS_ASSETS_ROOT, TestsLevelStrings(), &scratch));
+	REQUIRE(AssetRegistryScan(asset_registry, TESTS_ASSETS_ROOT, TestsLevelStrings(), &scratch));
 	string_t *component_path = StringTableRequestString(TestsLevelStrings(), (char*)TESTS_ASSETS_ROOT "/b.asset");
-	asset_t *asset = AssetRegistryFind(registry, component_path);
+	asset_t *asset = AssetRegistryFind(asset_registry, component_path);
 	REQUIRE(asset != nullptr);
 	CHECK(asset->path == component_path);
-	CHECK(AssetRegistryFind(registry, 0) == nullptr);
+	CHECK(AssetRegistryFind(asset_registry, 0) == nullptr);
 
 	// A scan again (Refresh) gives the same pointers.
-	REQUIRE(AssetRegistryScan(registry, TESTS_ASSETS_ROOT, TestsLevelStrings(), &scratch));
-	CHECK_EQ(registry->count, 5u);
-	CHECK(AssetRegistryFind(registry, component_path) != nullptr);
+	REQUIRE(AssetRegistryScan(asset_registry, TESTS_ASSETS_ROOT, TestsLevelStrings(), &scratch));
+	CHECK_EQ(asset_registry->count, 5u);
+	CHECK(AssetRegistryFind(asset_registry, component_path) != nullptr);
 }
 
 TEST_CASE_FIXTURE(tests_assets_fixture_t, "a full registry keeps what fits and says so; a missing root fails")
 {
-	registry->capacity = 2;
-	CHECK_FALSE(AssetRegistryScan(registry, TESTS_ASSETS_ROOT, TestsLevelStrings(), &scratch));
-	CHECK_EQ(registry->count, 2u);
-	CHECK(registry->b_full);
+	asset_registry->capacity = 2;
+	CHECK_FALSE(AssetRegistryScan(asset_registry, TESTS_ASSETS_ROOT, TestsLevelStrings(), &scratch));
+	CHECK_EQ(asset_registry->count, 2u);
+	CHECK(asset_registry->b_full);
 	CHECK_EQ(scratch.used, 0u);
 
-	registry->capacity = ASSETS_MAX;
-	CHECK_FALSE(AssetRegistryScan(registry, (char*)"engine_tests_no_such_folder", TestsLevelStrings(), &scratch));
-	CHECK_EQ(registry->count, 0u);
+	asset_registry->capacity = ASSETS_MAX;
+	CHECK_FALSE(AssetRegistryScan(asset_registry, (char*)"engine_tests_no_such_folder", TestsLevelStrings(), &scratch));
+	CHECK_EQ(asset_registry->count, 0u);
 }
 
 TEST_CASE("every asset type has a category name; the game's data folder scans without filling up")
@@ -171,16 +171,16 @@ TEST_CASE("every asset type has a category name; the game's data folder scans wi
 	}
 
 	TestsInitEngineMemory();
-	static asset_registry_t registry;
-	AssetRegistryInit(&registry, 0, 0);
+	static asset_registry_t asset_registry;
+	AssetRegistryInit(&asset_registry, 0, 0);
 	static u8 scratch_memory[Kilobyte(256)];
 	arena_t scratch = {};
 	scratch.data = scratch_memory;
 	scratch.size = sizeof(scratch_memory);
-	REQUIRE(AssetRegistryScan(&registry, AssetsDir(), TestsLevelStrings(), &scratch));
-	CHECK(registry.count > 0);
+	REQUIRE(AssetRegistryScan(&asset_registry, AssetsDir(), TestsLevelStrings(), &scratch));
+	CHECK(asset_registry.count > 0);
 	string_t *crate = StringTableRequestString(TestsLevelStrings(), (char*)"../data/textures/crate.asset");
-	CHECK(AssetRegistryFind(&registry, crate) != nullptr);
+	CHECK(AssetRegistryFind(&asset_registry, crate) != nullptr);
 
 	// Every .asset of the game: the file it comes from is there, and it is written like the writer writes it (so
 	// saving one only changes what was edited). A broken one would be missing from the registry: see the log.
@@ -190,10 +190,10 @@ TEST_CASE("every asset type has a category name; the game's data folder scans wi
 	text_arena.size = sizeof(text_memory);
 	u32 files = 0;
 	for(u32 idx = 0;
-		idx < registry.count;
+		idx < asset_registry.count;
 		++idx)
 	{
-		asset_t *asset = &registry.assets[idx];
+		asset_t *asset = &asset_registry.assets[idx];
 		if(asset->desc.type == AssetType_None)
 		{
 			continue; // a level
@@ -242,7 +242,7 @@ TEST_CASE("every asset type has a category name; the game's data folder scans wi
 			char error[SERIALIZER_ERROR_MAX];
 			SCRATCH_ARENA(&g_memory.transient);
 			REQUIRE(AnimationAssetLoad(temp_arena, asset->path->to_cstr(), TestsLevelStrings(), &animation, error));
-			CHECK(AnimationFindSheets(&animation, &registry, temp_arena, error));
+			CHECK(AnimationFindSheets(&animation, &asset_registry, temp_arena, error));
 			REQUIRE(AnimationAssetSave(temp_arena, (char*)"engine_tests_canonical.tmp", &animation));
 			buffer_t original = {};
 			buffer_t saved = {};
@@ -252,6 +252,23 @@ TEST_CASE("every asset type has a category name; the game's data folder scans wi
 			CHECK(TestsText(original) == TestsText(saved));
 			continue;
 		}
+		if(asset->type == AssetType_Widget)
+		{
+			// The same: it is only data (no file it comes from), written as the widget tool writes it.
+			static widget_asset_t widget;
+			char error[SERIALIZER_ERROR_MAX];
+			SCRATCH_ARENA(&g_memory.transient);
+			REQUIRE(WidgetAssetLoad(temp_arena, asset->path->to_cstr(), TestsLevelStrings(), &widget, error));
+			REQUIRE(WidgetAssetSave(temp_arena, (char*)"engine_tests_canonical.tmp", &widget));
+			buffer_t original = {};
+			buffer_t saved = {};
+			REQUIRE(PlatformReadFile(temp_arena, asset->path->to_cstr(), &original));
+			REQUIRE(PlatformReadFile(temp_arena, (char*)"engine_tests_canonical.tmp", &saved));
+			PlatformDeleteFile((char*)"engine_tests_canonical.tmp");
+			CHECK(TestsText(original) == TestsText(saved));
+			continue;
+		}
+		REQUIRE(AssetFileSource(&asset->desc) != nullptr);
 		CHECK(PlatformFileExists(AssetFileSource(&asset->desc)->to_cstr()));
 		buffer_t file = {};
 		REQUIRE(PlatformReadFile(&text_arena, asset->path->to_cstr(), &file));
@@ -292,17 +309,17 @@ TEST_CASE_FIXTURE(tests_assets_fixture_t, "import writes an .asset for each file
 	}
 	REQUIRE(PlatformWriteFile((char*)TESTS_ASSETS_ROOT "/broken.asset", (void*)"nope", 4)); // not touched
 
-	u32 first = AssetRegistryImport(registry, (char*)TESTS_ASSETS_ROOT, TestsLevelStrings(), &scratch);
-	u32 count = registry->count;
-	u32 second = AssetRegistryImport(registry, (char*)TESTS_ASSETS_ROOT, TestsLevelStrings(), &scratch);
+	u32 first = AssetRegistryImport(asset_registry, (char*)TESTS_ASSETS_ROOT, TestsLevelStrings(), &scratch);
+	u32 count = asset_registry->count;
+	u32 second = AssetRegistryImport(asset_registry, (char*)TESTS_ASSETS_ROOT, TestsLevelStrings(), &scratch);
 
 	string_t existing = TestsText("");
 	for(const char *path : written)
 	{
 		TestsAppend(&existing, (char*)(PlatformFileExists(path) ? "1" : "0"));
 	}
-	asset_t *pair = AssetRegistryFind(registry, StringTableRequestString(TestsLevelStrings(), (char*)TESTS_ASSETS_ROOT "/pair_Texture.asset"));
-	asset_t *crate = AssetRegistryFind(registry, StringTableRequestString(TestsLevelStrings(), (char*)TESTS_ASSETS_ROOT "/crate.asset"));
+	asset_t *pair = AssetRegistryFind(asset_registry, StringTableRequestString(TestsLevelStrings(), (char*)TESTS_ASSETS_ROOT "/pair_Texture.asset"));
+	asset_t *crate = AssetRegistryFind(asset_registry, StringTableRequestString(TestsLevelStrings(), (char*)TESTS_ASSETS_ROOT "/crate.asset"));
 	string_t crate_source = TestsText(crate ? AssetFileSource(&crate->desc)->to_cstr() : (char*)"");
 	string_t pair_source = TestsText(pair ? AssetFileSource(&pair->desc)->to_cstr() : (char*)"");
 	u64 used = scratch.used;
@@ -326,16 +343,16 @@ TEST_CASE_FIXTURE(tests_assets_fixture_t, "import writes an .asset for each file
 
 TEST_CASE_FIXTURE(tests_assets_fixture_t, "the source of an asset: only for an asset of the type that is asked for")
 {
-	REQUIRE(AssetRegistryScan(registry, TESTS_ASSETS_ROOT, TestsLevelStrings(), &scratch));
+	REQUIRE(AssetRegistryScan(asset_registry, TESTS_ASSETS_ROOT, TestsLevelStrings(), &scratch));
 	string_t *texture = StringTableRequestString(TestsLevelStrings(), (char*)TESTS_ASSETS_ROOT "/b.asset");
 	string_t *raw = StringTableRequestString(TestsLevelStrings(), (char*)TESTS_ASSETS_ROOT "/crate.png");
 
-	string_t *source = AssetRegistrySource(registry, texture, AssetType_Texture);
+	string_t *source = AssetRegistrySource(asset_registry, texture, AssetType_Texture);
 	REQUIRE(source != nullptr);
 	CHECK(TestsText(source->to_cstr()) == "../data/a.png");
-	CHECK(AssetRegistrySource(registry, texture, AssetType_Mesh) == nullptr);
-	CHECK(AssetRegistrySource(registry, raw, AssetType_Texture) == nullptr);
-	CHECK(AssetRegistrySource(registry, 0, AssetType_Texture) == nullptr);
+	CHECK(AssetRegistrySource(asset_registry, texture, AssetType_Mesh) == nullptr);
+	CHECK(AssetRegistrySource(asset_registry, raw, AssetType_Texture) == nullptr);
+	CHECK(AssetRegistrySource(asset_registry, 0, AssetType_Texture) == nullptr);
 }
 
 TEST_SUITE_END();

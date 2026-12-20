@@ -52,24 +52,24 @@ struct engine_shared_data_t;
 /** A subsystem (subsystem.h): nothing loaded. The list is in its struct; the meshes are read into the geometry sandbox
  * (engine->shared_data). memory: not used. */
 global_f b32
-AssetManagerInit(asset_manager_t *manager, arena_t *memory, engine_shared_data_t *shared_data);
+AssetManagerInit(asset_manager_t *asset_manager, arena_t *memory, engine_shared_data_t *shared_data);
 
 /** Engine thread, while it owns the mailbox: takes the mesh in this file (.obj), imported the first time; its handle. Whoever
  * takes it lets it go with AssetManagerRelease. 0, with a log, if the file does not exist or has no faces (tried again the next
  * time it is asked for), or if there are no handles left: nothing taken. */
 global_f u32
-AssetManagerMesh(asset_manager_t *manager, string_t *file);
+AssetManagerMesh(asset_manager_t *asset_manager, string_t *file);
 
 /** Engine thread, while it owns the mailbox: takes the texture in this file (.png), loaded the first time by the render
  * thread; its handle. Let go with AssetManagerRelease. If it cannot be loaded (logged there) the handle has no texture: its
  * sprites are not drawn and its meshes are black. 0, with a log, if there are no handles left. */
 global_f u32
-AssetManagerTexture(asset_manager_t *manager, string_t *file);
+AssetManagerTexture(asset_manager_t *asset_manager, string_t *file);
 
 /** The handle of this texture if it is loaded, without taking it (0 if it is not): for who shows what another one took (a
  * sprite, the drawing of its animation). */
 global_f u32
-AssetManagerTextureFind(asset_manager_t *manager, string_t *file);
+AssetManagerTextureFind(asset_manager_t *asset_manager, string_t *file);
 
 /** Lets go of an asset that was taken: the handle that taking it gave, of its type (enum_asset_type). The release of its row
  * in k_asset_types (assets.cpp) does it. Handle 0: nothing. Let go more times than taken: logged, nothing. */
