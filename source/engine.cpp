@@ -784,12 +784,29 @@ global_f void
 EngineGameUpdate(engine_t *engine, f32 dt)
 {
 	TRACE(EngineGameUpdate);
+	// First: the game's input broadcasts (devices -> actions -> the game's listeners), then its frame.
+	InputManagerUpdate(SUBSYSTEM(&engine->shared_data, InputManager), SUBSYSTEM(&engine->shared_data, EventManager), &g_input,
+	                   engine->quit.b_keyboard_captured);
+	ActionManagerUpdate(SUBSYSTEM(&engine->shared_data, ActionManager), SUBSYSTEM(&engine->shared_data, EventManager));
+	player_controller_t *player_controller = SUBSYSTEM(&engine->shared_data, PlayerController);
+	PlayerControllerSetView(player_controller, g_engine_camera); // "up the screen", for the game
 	{
 		TRACE(GameUpdate);
 		GameModuleUpdate(SUBSYSTEM(&engine->shared_data, GameModule), &g_input, dt);
 	}
-	AnimationsManagerUpdate(SUBSYSTEM(&engine->shared_data, AnimationsManager), SUBSYSTEM(&engine->shared_data, ActorManager), dt); // after: what the game asks for is seen now
-	CameraControlUpdate(g_engine_camera, &g_input, dt);
+	actor_manager_t *actors = SUBSYSTEM(&engine->shared_data, ActorManager);
+	AnimationsManagerUpdate(SUBSYSTEM(&engine->shared_data, AnimationsManager), actors, dt); // after: what the game asks for is seen now
+	// PROVISIONAL (camera refactor, ROADMAP): whoever is possessed is followed, and WASD is theirs; nobody, WASD moves the camera.
+	actor_t *possessed = ActorManagerFindActor(actors, PlayerControllerPossessed(player_controller));
+	if(possessed)
+	{
+		CameraFollow(g_engine_camera, possessed->transform.position, dt);
+		CameraControlZoomUpdate(g_engine_camera, &g_input, dt, true);
+	}
+	else
+	{
+		CameraControlUpdate(g_engine_camera, &g_input, dt);
+	}
 }
 
 global_f void

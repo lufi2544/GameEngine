@@ -156,6 +156,14 @@ actor
 		texture_name "../data/textures/kira.asset"
 		height 1.8
 	}
+	component Animation
+	{
+		animation "../data/animations/kira.asset"
+	}
+	component Controllable
+	{
+		b_possess_at_start true
+	}
 }
 actor
 {

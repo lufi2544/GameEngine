@@ -92,10 +92,11 @@ GameCodeLoad(game_code_t *code, char *path)
 			b_ok = false;
 		}
 		else if((theirs.memory_size != ours.memory_size) || (theirs.api_size != ours.api_size) ||
-		        (theirs.input_size != ours.input_size) || (theirs.transform_size != ours.transform_size))
+		        (theirs.input_size != ours.input_size) || (theirs.transform_size != ours.transform_size) ||
+		        (theirs.action_set_size != ours.action_set_size))
 		{
 			LOG(LogGameModule, Error, "%s was built with other structs than the engine (game_api.h, engine_api.h, "
-			    "input_keys.h): build both again", path);
+			    "input_keys.h, action_types.h): build both again", path);
 			b_ok = false;
 		}
 	}
@@ -314,6 +315,32 @@ GameModuleHotReload(game_module_t *game_module)
 /////////////
 /// The game
 
+/** PROVISIONAL (until the player start, ROADMAP): nobody possessed yet, the first one that asks for it. */
+internal_f void
+GameModulePossessAtStart(game_module_t *game_module)
+{
+	engine_shared_data_t *shared_data = game_module->shared_data;
+	player_controller_t *player_controller = SUBSYSTEM(shared_data, PlayerController);
+	if(player_controller && ActorHandleIsNone(PlayerControllerPossessed(player_controller)))
+	{
+		PlayerControllerPossessAtStart(player_controller, SUBSYSTEM(shared_data, EventManager), SUBSYSTEM(shared_data, ActorManager));
+	}
+}
+
+global_f void
+GameModuleForgetInput(engine_shared_data_t *shared_data)
+{
+	// Its functions are in the DLL: after a reload they would point to code that is not there any more.
+	event_manager_t *event_manager = SUBSYSTEM(shared_data, EventManager);
+	EventManagerUnbindOwner(event_manager, EventOwner_Game);
+	ActionManagerClear(SUBSYSTEM(shared_data, ActionManager), event_manager);
+	player_controller_t *player_controller = SUBSYSTEM(shared_data, PlayerController);
+	if(player_controller)
+	{
+		player_controller->action_set = 0;
+	}
+}
+
 internal_f void
 GameModuleStart(game_module_t *game_module)
 {
@@ -325,6 +352,8 @@ GameModuleStart(game_module_t *game_module)
 
 	game_module->b_running = true;
 	((game_init_t*)game_module->code.functions[GameFunction_Init])(memory, game_module->shared_data, &game_module->api);
+	// After: the game is listening (it may have possessed somebody itself).
+	GameModulePossessAtStart(game_module);
 }
 
 global_f void
@@ -347,6 +376,7 @@ GameModuleLevelLoaded(game_module_t *game_module)
 	}
 	((game_level_loaded_t*)game_module->code.functions[GameFunction_LevelLoaded])(&game_module->memory, game_module->shared_data,
 	                                                                             &game_module->api);
+	GameModulePossessAtStart(game_module); // the one possessed went with the last level
 }
 
 global_f void
@@ -357,6 +387,11 @@ GameModuleStop(game_module_t *game_module)
 		return;
 	}
 	game_module->b_running = false;
+	// Whoever is possessed hears it while the game's code is still there to unbind.
+	engine_shared_data_t *shared_data = game_module->shared_data;
+	PlayerControllerUnpossess(SUBSYSTEM(shared_data, PlayerController), SUBSYSTEM(shared_data, EventManager),
+	                          SUBSYSTEM(shared_data, ActorManager));
 	// shared_data 0: the actors are no longer the game's (the level may already be the editor's again).
 	((game_shutdown_t*)game_module->code.functions[GameFunction_Shutdown])(&game_module->memory, 0, &game_module->api);
+	GameModuleForgetInput(shared_data);
 }

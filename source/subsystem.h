@@ -26,6 +26,10 @@ struct addon_shapes_t;
 struct animations_manager_t;
 struct game_module_t;
 struct level_t;
+struct event_manager_t;
+struct input_manager_t;
+struct action_manager_t;
+struct player_controller_t;
 
 /* In the order they start: one may use those above it in its init. */
 enum enum_subsystem
@@ -38,6 +42,11 @@ enum enum_subsystem
 	Subsystem_AnimationsManager,
 	Subsystem_GameModule,
 	Subsystem_Level,
+	// The game's input (input.md). At the end: the numbers of those above are the ones game.dll reads.
+	Subsystem_EventManager,
+	Subsystem_InputManager,
+	Subsystem_ActionManager,
+	Subsystem_PlayerController,
 
 	Subsystem_Num
 };
@@ -50,6 +59,10 @@ typedef addon_shapes_t       subsystem_AddonShapes_t;
 typedef animations_manager_t subsystem_AnimationsManager_t;
 typedef game_module_t        subsystem_GameModule_t;
 typedef level_t              subsystem_Level_t;
+typedef event_manager_t      subsystem_EventManager_t;
+typedef input_manager_t      subsystem_InputManager_t;
+typedef action_manager_t     subsystem_ActionManager_t;
+typedef player_controller_t  subsystem_PlayerController_t;
 
 /** Each subsystem's struct, indexed by enum_subsystem; 0 = not started (a tool starts only some of them). */
 struct subsystem_collection_t

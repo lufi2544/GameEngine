@@ -77,15 +77,45 @@ CameraIsometricInit(camera_t *camera, vec3_t target)
 }
 
 global_f void
-CameraPan(camera_t *camera, f32 right, f32 forward)
+CameraGroundAxes(camera_t *camera, vec3_t *out_right, vec3_t *out_forward)
 {
 	/* The screen directions flattened on the ground (y = 0), so panning never changes the height:
 	 * forward = from the eye towards the target, without the vertical part.
 	 * right   = perpendicular to forward on the ground, same convention Mat4LookAtLH uses for the screen x axis. */
 	vec3_t to_eye = CameraDirectionToEye(camera);
-	vec3_t ground_forward = Vec3Normalize({ -to_eye.x, 0.0f, -to_eye.z });
+	*out_forward = Vec3Normalize({ -to_eye.x, 0.0f, -to_eye.z });
 	vec3_t world_up = { 0.0f, 1.0f, 0.0f };
-	vec3_t ground_right = Vec3Normalize(Vec3Cross(world_up, ground_forward));
+	*out_right = Vec3Normalize(Vec3Cross(world_up, *out_forward));
+}
+
+global_f void
+CameraFollow(camera_t *camera, vec3_t point, f32 dt)
+{
+	// On the ground: a jump does not move the camera.
+	f32 dx = point.x - camera->target.x;
+	f32 dz = point.z - camera->target.z;
+	f32 distance = F32Sqrt(dx * dx + dz * dz);
+	f32 deadzone = CAMERA_FOLLOW_DEADZONE * camera->view_height;
+	if(distance <= deadzone)
+	{
+		return;
+	}
+	// Where the target should be for point to be at the edge, and a part of the way there each frame: fast when far, it slows
+	// down as it arrives, and never goes past.
+	f32 outside = (distance - deadzone) / distance;
+	f32 amount = CAMERA_FOLLOW_SPEED * dt;
+	amount = (amount < 1.0f) ? amount : 1.0f;
+	camera->target.x += dx * outside * amount;
+	camera->target.z += dz * outside * amount;
+	CameraUpdate(camera);
+}
+
+global_f void
+CameraPan(camera_t *camera, f32 right, f32 forward)
+{
+	vec3_t ground_right;
+	vec3_t ground_forward;
+	CameraGroundAxes(camera, &ground_right, &ground_forward);
 
 	Vec3MultiplyF32(&ground_forward, forward);
 	Vec3MultiplyF32(&ground_right, right);
@@ -216,7 +246,12 @@ CameraControlUpdateWithMouse(camera_t *camera, input_t *input, f32 dt, b32 b_all
 	
 	f32 pan = CAMERA_PAN_SPEED * camera->view_height * dt;
 	CameraPan(camera, right * pan, forward * pan);
-	
+	CameraControlZoomUpdate(camera, input, dt, b_allow_mouse);
+}
+
+global_f void
+CameraControlZoomUpdate(camera_t *camera, input_t *input, f32 dt, b32 b_allow_mouse)
+{
 	if(InputIsKeyPressed(input, InputKey_Q))
 	{
 		CameraZoom(camera, 1.0f + CAMERA_ZOOM_SPEED * dt);

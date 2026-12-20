@@ -319,6 +319,31 @@ ActorManagerActorSetTransform(actor_manager_t *manager, actor_handle_t handle, t
 }
 
 global_f b32
+ActorManagerActorAddComponent(actor_manager_t *manager, actor_handle_t handle, u32 type, void *data)
+{
+	component_type_desc_t *desc = (type < 256) ? ComponentFindType((u8)type) : 0;
+	if(!desc || (desc->type == ComponentType_None))
+	{
+		LOG(LogActor, Error, "ActorManagerActorAddComponent: there is no component type %u", type);
+		return false;
+	}
+	u8 component[MAX_COMPONENT_SIZE];
+	if(data)
+	{
+		bytes_copy(component, data, desc->size);
+	}
+	else if(desc->init)
+	{
+		desc->init(component);
+	}
+	else
+	{
+		bytes_set(component, 0, desc->size);
+	}
+	return ActorManagerActorAttachComponent(manager, handle, component, desc->size, desc->type, desc->on_attached);
+}
+
+global_f b32
 ActorManagerActorAttachComponent(actor_manager_t *manager, actor_handle_t handle, void *to_add_component, u32 size, u8 type,
                                  component_attached_callback_t callback)
 {

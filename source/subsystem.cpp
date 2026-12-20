@@ -32,6 +32,14 @@ static const subsystem_desc_t k_subsystems[] =
 	// A tool draws an empty world too: its frame takes the light from here.
 	{ Subsystem_Level,             "level",              sizeof(subsystem_Level_t),             enum_memory_sandbox_level,
 	  (subsystem_init_t*)LevelInit,             true  },
+	{ Subsystem_EventManager,      "event manager",      sizeof(subsystem_EventManager_t),      enum_memory_sandbox_event_manager,
+	  (subsystem_init_t*)EventManagerInit,      false },
+	{ Subsystem_InputManager,      "input manager",      sizeof(subsystem_InputManager_t),      enum_memory_sandbox_input_manager,
+	  (subsystem_init_t*)InputManagerInit,      false },
+	{ Subsystem_ActionManager,     "action manager",     sizeof(subsystem_ActionManager_t),     enum_memory_sandbox_action_manager,
+	  (subsystem_init_t*)ActionManagerInit,     false },
+	{ Subsystem_PlayerController,  "player controller",  sizeof(subsystem_PlayerController_t),  enum_memory_sandbox_player_controller,
+	  (subsystem_init_t*)PlayerControllerInit,  false },
 };
 static_assert((ArrayCount(k_subsystems)) == Subsystem_Num, "Every subsystem needs its row in k_subsystems, in enum order");
 

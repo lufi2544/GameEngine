@@ -24,6 +24,10 @@ enum enum_memory_sandbox
 	enum_memory_sandbox_addon_shapes,
 	enum_memory_sandbox_animations_manager,
 	enum_memory_sandbox_level,
+	enum_memory_sandbox_event_manager,
+	enum_memory_sandbox_input_manager,
+	enum_memory_sandbox_action_manager,
+	enum_memory_sandbox_player_controller,
 
 	enum_memory_sandbox_num
 };
@@ -77,6 +81,14 @@ static const memory_sandbox_desc_t k_memory_sandboxes[] =
 	{ enum_memory_sandbox_animations_manager, Megabyte(1),  TRACE_NAME("Memory animations manager KB") },
 	// The level on screen (level.h): the level_desc_t of a change of level (~60 KB).
 	{ enum_memory_sandbox_level,              Megabyte(1),  TRACE_NAME("Memory level KB")              },
+	// The events and their listeners (event_manager.h): all in its struct, ~220 KB.
+	{ enum_memory_sandbox_event_manager,      Kilobyte(512), TRACE_NAME("Memory event manager KB")     },
+	// The input manager (input_manager.h): only its struct.
+	{ enum_memory_sandbox_input_manager,      Kilobyte(4),  TRACE_NAME("Memory input manager KB")      },
+	// The registered action sets (action_manager.h): all in its struct, ~20 KB.
+	{ enum_memory_sandbox_action_manager,     Kilobyte(64), TRACE_NAME("Memory action manager KB")     },
+	// The player (player_controller.h): only its struct.
+	{ enum_memory_sandbox_player_controller,  Kilobyte(4),  TRACE_NAME("Memory player controller KB")  },
 };
 static_assert((ArrayCount(k_memory_sandboxes)) == enum_memory_sandbox_num, "Every sandbox needs an entry in k_memory_sandboxes");
 static_assert(enum_memory_sandbox_num <= MEMORY_MANAGER_MAX_SANDBOXES, "Raise MEMORY_MANAGER_MAX_SANDBOXES");

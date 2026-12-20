@@ -108,6 +108,12 @@ ActorManagerLiveActor(actor_manager_t *manager, u32 idx);
 global_f b32
 ActorManagerActorSetTransform(actor_manager_t *manager, actor_handle_t handle, transform_t *transform);
 
+/** A component of this type (enum_game_components) to the actor: data is the whole struct of that type, or 0 for its defaults.
+ * Its size and on_attached come from the component table: what the game calls (it knows neither). False (logged) as
+ * ActorManagerActorAttachComponent, or if the type does not exist. */
+global_f b32
+ActorManagerActorAddComponent(actor_manager_t *manager, actor_handle_t handle, u32 type, void *data);
+
 /** Copies the component into a free slot, adds it at the end and calls callback (its on_attached). False (logged) if the
  * handle names nobody, it is too big or the actor has no free slot (MAX_COMPONENTS_PER_ACTOR, or slots still waiting after a
  * remove). */

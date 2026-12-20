@@ -619,7 +619,8 @@ TEST_CASE("each component_<Type>_t is the struct of its enum: the size k_compone
 	CHECK_EQ(ComponentFindType(ComponentType_Light)->size, (u32)sizeof(component_Light_t));
 	CHECK_EQ(ComponentFindType(ComponentType_Addon)->size, (u32)sizeof(component_Addon_t));
 	CHECK_EQ(ComponentFindType(ComponentType_Animation)->size, (u32)sizeof(component_Animation_t));
-	CHECK_EQ((u32)ComponentType_Num, 6u); // a new component: its typedef in application_components.h and its line here
+	CHECK_EQ(ComponentFindType(ComponentType_Controllable)->size, (u32)sizeof(component_Controllable_t));
+	CHECK_EQ((u32)ComponentType_Num, 7u); // a new component: its typedef in application_components.h and its line here
 }
 
 TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "ACTOR_FIND_COMPONENT / ACTOR_FIND_COMPONENTS give the components as their own type")

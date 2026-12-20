@@ -19,6 +19,10 @@
 #include "engine_config.h"      // MAX_ACTORS...: what actor_t is made of
 #include "actor_types.h"        // handles, actor_t (read during a call)
 #include "engine_shared_data.h" // the subsystems: SUBSYSTEM(shared_data, ActorManager)
+#include "event_types.h"
+#include "input_types.h"
+#include "action_types.h"
+#include "component_types.h"
 #include "engine_api.h"
 #include "game_api.h"
 #include "engine_api_game.h"    // the engine's functions by their own names, LOG and TRACE
