@@ -630,4 +630,81 @@ TEST_CASE("an actor's type goes through the file, the live actor and back; witho
 	*sandbox = sandbox_before;
 }
 
+#define TESTS_SPAWN_ASSET "engine_tests_spawn.tmp"
+
+/* An actor manager of its own in the engine's sandbox (given back at the end), and an actor asset on disk to spawn. */
+struct tests_spawn_fixture_t
+{
+	arena_t sandbox_before;
+	actor_manager_t *actors;
+
+	tests_spawn_fixture_t()
+	{
+		TestsInitEngineMemory();
+		static actor_manager_t static_actors;
+		actors = &static_actors;
+		sandbox_before = *EngineRequestMemory(enum_memory_sandbox_actor_manager);
+		REQUIRE(ActorManagerInit(actors, EngineRequestMemory(enum_memory_sandbox_actor_manager), &g_engine->shared_data));
+		char *text = (char*)"version 1 asset Actor { transform { position { x 0 y 0.45 z 0 } rotation { x 0 y 10 z 0 }"
+			" scale { x 2 y 2 z 2 } } component Controllable { } }";
+		REQUIRE(PlatformWriteFile((char*)TESTS_SPAWN_ASSET, text, cstr_size(text)));
+	}
+
+	~tests_spawn_fixture_t()
+	{
+		PlatformDeleteFile((char*)TESTS_SPAWN_ASSET);
+		*EngineRequestMemory(enum_memory_sandbox_actor_manager) = sandbox_before;
+	}
+};
+
+TEST_CASE_FIXTURE(tests_spawn_fixture_t, "spawning from an actor asset: its components, the place's position and rotation plus its own, its scale")
+{
+	transform_t place = TransformIdentity();
+	place.position = { 1.0f, 0.0f, 2.0f };
+	place.rotation = { 0.0f, 90.0f, 0.0f };
+	actor_handle_t handle = ActorManagerSpawnActor(actors, TestsLevelStrings(), (char*)TESTS_SPAWN_ASSET, &place);
+	actor_t *actor = ActorManagerFindActor(actors, handle);
+	REQUIRE(actor);
+	CHECK(ACTOR_FIND_COMPONENT(actor, Controllable) != nullptr);
+	CHECK_EQ(actor->transform.position.x, 1.0f);
+	CHECK(actor->transform.position.y == doctest::Approx(0.45f));
+	CHECK_EQ(actor->transform.position.z, 2.0f);
+	CHECK(actor->transform.rotation.y == doctest::Approx(100.0f));
+	CHECK_EQ(actor->transform.scale.x, 2.0f);
+	CHECK(actor->type == StringTableRequestString(TestsLevelStrings(), (char*)TESTS_SPAWN_ASSET)); // where it came from
+	CHECK((ActorManagerActorFlags(actors, handle) & ActorFlag_Spawned) != 0);
+}
+
+TEST_CASE_FIXTURE(tests_spawn_fixture_t, "spawning: an asset that cannot be read, or no free actor, makes nothing")
+{
+	transform_t place = TransformIdentity();
+	CHECK(ActorHandleIsNone(ActorManagerSpawnActor(actors, TestsLevelStrings(), (char*)"engine_tests_no_such.asset", &place)));
+	CHECK(ActorHandleIsNone(ActorManagerSpawnActor(actors, TestsLevelStrings(), 0, &place)));
+	CHECK_EQ(ActorManagerLiveCount(actors), 0u);
+	for(u32 idx = 0;
+		idx < MAX_ACTORS;
+		++idx)
+	{
+		REQUIRE_FALSE(ActorHandleIsNone(ActorManagerCreateActor(actors, &place)));
+	}
+	CHECK(ActorHandleIsNone(ActorManagerSpawnActor(actors, TestsLevelStrings(), (char*)TESTS_SPAWN_ASSET, &place)));
+}
+
+TEST_CASE_FIXTURE(tests_spawn_fixture_t, "what is spawned is the game's: a capture of the level (save, --dump, Play) leaves it out")
+{
+	transform_t place = TransformIdentity();
+	actor_handle_t level_actor = ActorManagerCreateActor(actors, &place);
+	REQUIRE_FALSE(ActorHandleIsNone(level_actor));
+	REQUIRE_FALSE(ActorHandleIsNone(ActorManagerSpawnActor(actors, TestsLevelStrings(), (char*)TESTS_SPAWN_ASSET, &place)));
+	CHECK_EQ(ActorManagerLiveCount(actors), 2u);
+
+	camera_t camera = {};
+	CameraIsometricInit(&camera, vec3_t{ 0.0f, 0.0f, 0.0f });
+	lighting_t lighting = {};
+	level_desc_t *level = TestsLevel(0);
+	REQUIRE(LevelCapture(actors, &camera, &lighting, level));
+	CHECK_EQ(level->actor_count, 1u);
+	CHECK_FALSE(TestsContains(TestsWriteLevel(level).to_cstr(), "Controllable"));
+}
+
 TEST_SUITE_END();

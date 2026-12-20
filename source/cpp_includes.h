@@ -51,6 +51,7 @@
 #include "action_manager.cpp"
 #include "player_controller.cpp"
 #include "controllable.cpp"
+#include "player_start.cpp"
 #include "subsystem.cpp"
 #include "editor.cpp"
 #include "telemetry.cpp"

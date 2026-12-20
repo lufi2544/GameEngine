@@ -13,6 +13,7 @@ enum enum_game_components
 	ComponentType_Addon,
 	ComponentType_Animation,
 	ComponentType_Controllable,
+	ComponentType_PlayerStart,
 	
 	ComponentType_Num
 };

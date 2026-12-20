@@ -2952,6 +2952,23 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "the level's ambient light: edited wit
 	CHECK_EQ(lighting.ambient.r, 0.25f);
 }
 
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "Stop with an actor the game spawned: it is not the level's, the level is put back as always")
+{
+	PressKey(InputKey_P);
+	REQUIRE(editor.b_playing);
+	transform_t moved = second->transform;
+	moved.position = { 9.0f, 2.0f, -3.0f };
+	ActorManagerActorSetTransform(&actors, ActorHandleOf(second), &moved);
+	transform_t place = TransformIdentity();
+	actor_handle_t spawned = ActorManagerCreateActor(&actors, &place); // as ActorManagerSpawnActor leaves it
+	REQUIRE(ActorManagerActorAddFlags(&actors, spawned, ActorFlag_Spawned));
+
+	PressKey(InputKey_P);
+	CHECK_FALSE(editor.b_playing);
+	CHECK_FALSE(frame.b_restore_level_request); // not the whole level again: one actor more is not a change of the level
+	CHECK_VEC3(second->transform.position, 3.0f, 0.0f, 1.0f);
+}
+
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "Stop puts the level's ambient light back")
 {
 	lighting.ambient = { 0.1f, 0.2f, 0.3f };
@@ -2992,6 +3009,50 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "a light's shadows: a checkbox in the 
 	CHECK_FALSE(editor.b_dirty);
 	RenderMailBoxReturnReserver(&reserver);
 	g_engine_reserver = previous_reserver;
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "Player start: a new actor with a PlayerStart where the camera looks, selected, one undo; its mark selects it; nothing in Play")
+{
+	tests_editor_ui_t ui(&editor);
+	editor_ui = &ui;
+	strings = TestsLevelStrings();
+	camera.target = { 2.0f, 0.0f, -1.0f };
+	Step();
+	ui_box_t *button = TestsEditorFindUIBox(&editor.ui, "Player start", true);
+	REQUIRE(button);
+	Click((s32)button->rect.x0 + 5, (s32)button->rect.y0 + 5);
+	REQUIRE_EQ(ActorManagerLiveCount(&actors), 4u);
+	actor_t *actor = ActorManagerLiveActor(&actors, 3);
+	CHECK(EditorSelectedActor(&editor) == actor);
+	player_start_component_t *player_start = ACTOR_FIND_COMPONENT(actor, PlayerStart);
+	REQUIRE(player_start);
+	CHECK(player_start->actor_type == nullptr); // chosen in the Inspector
+	CHECK_VEC3(actor->transform.position, 2.0f, 0.0f, -1.0f);
+	CHECK(editor.b_dirty);
+
+	// Nothing selected: only its mark is drawn, and every piece of it selects its actor.
+	EditorSelect(&editor, 0);
+	Step();
+	u32 mark_vertices = frame.debug_draw->vertex_count;
+	REQUIRE_GT(mark_vertices, 0u);
+	for(u32 idx = 0;
+		idx < mark_vertices;
+		++idx)
+	{
+		CHECK_EQ(frame.debug_draw->vertices[idx].pick_id, ActorEntityId(actor));
+	}
+
+	PressCtrlKey(InputKey_Z);
+	CHECK_EQ(ActorManagerLiveCount(&actors), 3u);
+	PressCtrlKey(InputKey_Y);
+	REQUIRE_EQ(ActorManagerLiveCount(&actors), 4u);
+	CHECK(ACTOR_FIND_COMPONENT(ActorManagerLiveActor(&actors, 3), PlayerStart) != nullptr); // redone with its component
+
+	EditorSelect(&editor, 0);
+	PressKey(InputKey_P);
+	Step();
+	CHECK_EQ(frame.debug_draw->vertex_count, 0u); // in the game it is not there to see
+	PressKey(InputKey_P);
 }
 
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "a light has a mark that selects its actor, and the selected one shows its reach; not in Play")

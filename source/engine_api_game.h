@@ -24,6 +24,7 @@ global engine_api_t *g_engine_api;
 #define ActorManagerDestroyActor       g_engine_api->ActorManagerDestroyActor
 #define ActorManagerActorSetTransform  g_engine_api->ActorManagerActorSetTransform
 #define ActorManagerActorAddComponent  g_engine_api->ActorManagerActorAddComponent
+#define ActorManagerSpawnActor         g_engine_api->ActorManagerSpawnActor
 #define EventManagerBind               g_engine_api->EventManagerBind
 #define EventManagerUnbind             g_engine_api->EventManagerUnbind
 #define ActionManagerRegisterSet       g_engine_api->ActionManagerRegisterSet

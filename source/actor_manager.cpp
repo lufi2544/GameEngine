@@ -120,6 +120,37 @@ ActorManagerActorIsAlive(actor_manager_t *manager, actor_handle_t handle)
 	return (ActorManagerActorFlags(manager, handle) & ActorFlag_Alive) != 0;
 }
 
+global_f u32
+ActorManagerDestroySpawned(actor_manager_t *manager)
+{
+	u32 count = 0;
+	// From the end: destroying takes the actor out of the live list, the ones before stay where they are.
+	for(u32 idx = ActorManagerLiveCount(manager);
+		idx > 0;
+		--idx)
+	{
+		actor_handle_t handle = ActorHandleOf(ActorManagerLiveActor(manager, idx - 1));
+		if(ActorManagerActorFlags(manager, handle) & ActorFlag_Spawned)
+		{
+			ActorManagerDestroyActor(manager, handle);
+			++count;
+		}
+	}
+	return count;
+}
+
+global_f b32
+ActorManagerActorAddFlags(actor_manager_t *manager, actor_handle_t handle, u32 flags)
+{
+	actor_slot_t *slot = ActorManagerSlotOf(manager, handle);
+	if(!slot || !(slot->flags & ActorFlag_Alive))
+	{
+		return false;
+	}
+	slot->flags |= flags;
+	return true;
+}
+
 global_f void
 ActorManagerDestroyActor(actor_manager_t *manager, actor_handle_t handle)
 {

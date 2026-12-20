@@ -208,7 +208,7 @@ GAME_EXPORT GAME_INIT(GameInit)
 	state->character = ActionManagerRegisterSet(action_manager, event_manager, (action_set_desc_t*)&k_character_set);
 	PlayerControllerSetActionSet(SUBSYSTEM(shared_data, PlayerController), action_manager, event_manager,
 	                             SUBSYSTEM(shared_data, InputManager), state->character);
-	GameMakePlayers(state); // then the engine possesses the one the level says (b_possess_at_start)
+	GameMakePlayers(state); // the engine spawned the player at the player start; it possesses it right after this
 	LOG(LogGame, Log, "Game started");
 }
 

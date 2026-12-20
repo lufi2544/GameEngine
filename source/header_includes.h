@@ -29,6 +29,7 @@
 #include "light.h"  // lighting_t goes in the frame and in the level, light_t in the renderer's scene
 #include "addon.h"  // addon_proxy_t goes in the renderer's scene
 #include "controllable.h" // component Controllable: in application_components.h's typedefs
+#include "player_start.h" // component PlayerStart: the same
 #include "engine.h"
 #include "ui.h"
 #include "ui_widgets.h"

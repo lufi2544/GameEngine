@@ -131,6 +131,7 @@ TestsInitPlatform()
 #include "test_serializer.cpp"
 #include "test_level_file.cpp"
 #include "test_player_controller.cpp"
+#include "test_player_start.cpp"
 #include "test_level_change.cpp"
 #include "test_game_module.cpp"
 #include "test_functional.cpp"

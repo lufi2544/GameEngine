@@ -79,6 +79,8 @@ enum enum_actor_flag
 {
 	ActorFlag_Alive       = 1 << 0, // created and not destroyed
 	ActorFlag_Quarantined = 1 << 1, // destroyed, its slot waits ACTOR_REUSE_DELAY_FRAMES to be taken again
+	ActorFlag_Spawned     = 1 << 2, // made from an actor asset while the game runs (ActorManagerSpawnActor): the game's, not the
+	                                // level's. Never saved (LevelCapture leaves it out): it is made again each time
 };
 
 struct component_memory_t

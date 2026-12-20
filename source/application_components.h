@@ -14,6 +14,7 @@ typedef light_component_t     component_Light_t;
 typedef addon_component_t     component_Addon_t;
 typedef animation_component_t component_Animation_t;
 typedef controllable_component_t component_Controllable_t;
+typedef player_start_component_t component_PlayerStart_t;
 
 /* ActorFindComponent / ActorFindComponents with the type already cast: the enum and the struct come from the same name, so a
  * Light can not be taken for an Addon.
