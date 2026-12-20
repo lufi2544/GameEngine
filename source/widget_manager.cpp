@@ -34,7 +34,7 @@ WidgetManagerTakeAsset(widget_manager_t *widget_manager, string_t *file)
 {
 	u32 free_slot = 0;
 	for(u32 handle = 1;
-		handle <= WIDGET_ASSETS_MAX;
+		handle <= widget_manager->max_assets;
 		++handle)
 	{
 		widget_asset_slot_t *slot = &widget_manager->assets[handle];
@@ -54,7 +54,7 @@ WidgetManagerTakeAsset(widget_manager_t *widget_manager, string_t *file)
 	}
 	if(!free_slot)
 	{
-		LOG(LogWidget, Error, "No room for the widget %s (WIDGET_ASSETS_MAX)", file->to_cstr());
+		LOG(LogWidget, Error, "No room for the widget %s (limits.max_widget_assets)", file->to_cstr());
 		return 0;
 	}
 
@@ -78,7 +78,7 @@ global_f void
 WidgetAssetRelease(engine_shared_data_t *shared_data, u32 handle)
 {
 	widget_manager_t *widget_manager = SUBSYSTEM(shared_data, WidgetManager);
-	if(!widget_manager || (handle == 0) || (handle > WIDGET_ASSETS_MAX) || !widget_manager->assets[handle].file)
+	if(!widget_manager || (handle == 0) || (handle > widget_manager->max_assets) || !widget_manager->assets[handle].file)
 	{
 		return;
 	}
@@ -101,7 +101,7 @@ WidgetAssetUnloadUnused(engine_shared_data_t *shared_data)
 	widget_manager_t *widget_manager = SUBSYSTEM(shared_data, WidgetManager);
 	u32 unloaded = 0;
 	for(u32 handle = 1;
-		widget_manager && (handle <= WIDGET_ASSETS_MAX);
+		widget_manager && (handle <= widget_manager->max_assets);
 		++handle)
 	{
 		widget_asset_slot_t *slot = &widget_manager->assets[handle];
@@ -117,11 +117,37 @@ WidgetAssetUnloadUnused(engine_shared_data_t *shared_data)
 /////////////
 /// The widgets
 
+global_f u64
+WidgetManagerMemoryFor(u32 max_widgets, u32 max_assets)
+{
+	return (u64)(max_assets + 1) * sizeof(widget_asset_slot_t) + (u64)(max_widgets + 1) * sizeof(widget_t) +
+	       (u64)max_widgets * sizeof(u32) + Kilobyte(4); // and what aligning each array may take
+}
+
 global_f b32
 WidgetManagerInit(widget_manager_t *widget_manager, arena_t *memory, engine_shared_data_t *shared_data)
 {
 	*widget_manager = {};
 	widget_manager->shared_data = shared_data;
+	config_Engine_t *config = CONFIG(shared_data, Engine);
+	if(!config || !memory)
+	{
+		LOG(LogWidget, Error, "The widget manager has no configuration or no memory");
+		return false;
+	}
+	u32 max_widgets = config->limits.max_widgets;
+	u32 max_assets = config->limits.max_widget_assets;
+	// push_size asserts when the arena is full: checked first, it fails softly.
+	if(memory->used + WidgetManagerMemoryFor(max_widgets, max_assets) > memory->size)
+	{
+		LOG(LogWidget, Error, "The widget manager's sandbox has no room for %u widgets and %u assets", max_widgets, max_assets);
+		return false;
+	}
+	widget_manager->assets = push_array_zeroed(memory, max_assets + 1, widget_asset_slot_t);
+	widget_manager->widgets = push_array_zeroed(memory, max_widgets + 1, widget_t);
+	widget_manager->roots = push_array_zeroed(memory, max_widgets, u32);
+	widget_manager->max_widgets = max_widgets;
+	widget_manager->max_assets = max_assets;
 	widget_manager->event = EventManagerCreateEvent(SUBSYSTEM(shared_data, EventManager), (char*)"widget");
 	return true;
 }
@@ -139,7 +165,7 @@ internal_f u32
 WidgetManagerSlot(widget_manager_t *widget_manager, widget_handle_t handle)
 {
 	u32 slot = handle.value & 0xFFFF;
-	if(!widget_manager || (slot == 0) || (slot > WIDGETS_MAX))
+	if(!widget_manager || (slot == 0) || (slot > widget_manager->max_widgets))
 	{
 		return 0;
 	}
@@ -205,15 +231,15 @@ WidgetManagerSpawn(widget_manager_t *widget_manager, player_controller_t *owner,
 		}
 		parent_element = parent_widget->values[parent_id].element;
 	}
-	else if(widget_manager->root_count >= WIDGETS_MAX)
+	else if(widget_manager->root_count >= widget_manager->max_widgets)
 	{
-		LOG(LogWidget, Error, "WidgetManagerSpawn: no room for another widget (WIDGETS_MAX)");
+		LOG(LogWidget, Error, "WidgetManagerSpawn: no room for another widget (limits.max_widgets)");
 		return WIDGET_HANDLE_NONE;
 	}
 
 	u32 slot = 0;
 	for(u32 idx = 1;
-		idx <= WIDGETS_MAX;
+		idx <= widget_manager->max_widgets;
 		++idx)
 	{
 		if(!widget_manager->widgets[idx].b_alive)
@@ -224,7 +250,7 @@ WidgetManagerSpawn(widget_manager_t *widget_manager, player_controller_t *owner,
 	}
 	if(!slot)
 	{
-		LOG(LogWidget, Error, "WidgetManagerSpawn: no room for another widget (WIDGETS_MAX)");
+		LOG(LogWidget, Error, "WidgetManagerSpawn: no room for another widget (limits.max_widgets)");
 		return WIDGET_HANDLE_NONE;
 	}
 	string_t *file = StringTableRequestString(SUBSYSTEM(widget_manager->shared_data, StringTable), asset);
@@ -759,7 +785,7 @@ internal_f void
 WidgetManagerReload(widget_manager_t *widget_manager)
 {
 	for(u32 handle = 1;
-		handle <= WIDGET_ASSETS_MAX;
+		handle <= widget_manager->max_assets;
 		++handle)
 	{
 		widget_asset_slot_t *slot = &widget_manager->assets[handle];
@@ -792,7 +818,7 @@ WidgetManagerReload(widget_manager_t *widget_manager)
 			AssetManagerRelease(widget_manager->shared_data, AssetType_Texture, old_textures[idx]);
 		}
 		for(u32 idx = 1;
-			idx <= WIDGETS_MAX;
+			idx <= widget_manager->max_widgets;
 			++idx)
 		{
 			widget_t *widget = &widget_manager->widgets[idx];
@@ -830,8 +856,9 @@ WidgetManagerProcess(widget_manager_t *widget_manager, ui_state_t *ui, camera_t 
 	frame.scale = (f32)UIScaleForHeight((f32)view_height, WIDGET_UI_DESIGN_HEIGHT);
 	ui_rect_t screen = { 0.0f, 0.0f, (f32)view_width, (f32)view_height };
 	// A copy: a tick may not destroy, but the roots are walked by slot, not by pointer.
-	u32 roots[WIDGETS_MAX];
+	SCRATCH_ARENA(&g_memory.transient);
 	u32 root_count = widget_manager->root_count;
+	u32 *roots = push_array(temp_arena, root_count + 1, u32);
 	bytes_copy(roots, widget_manager->roots, sizeof(u32) * root_count);
 	for(u32 idx = 0;
 		idx < root_count;

@@ -17,8 +17,6 @@
  * the event manager (WidgetManagerEvent, payload widget_event_t). A widget asset saved while the game runs is read again (every
  * WIDGET_RELOAD_SECONDS): its widgets keep what the game set, by name. When the game stops, its widgets go. */
 
-#define WIDGETS_MAX             128
-#define WIDGET_ASSETS_MAX       32
 #define WIDGET_TEXT_MAX         64
 #define WIDGET_UI_DESIGN_HEIGHT 360.0f // design pixels of the screen's height: the UI's scale is the window's height over it, whole
 #define WIDGET_RELOAD_SECONDS   0.25f
@@ -71,16 +69,23 @@ struct widget_t
 
 struct widget_manager_t
 {
-	widget_asset_slot_t assets[WIDGET_ASSETS_MAX + 1]; // by handle; 0 = none
-	widget_t widgets[WIDGETS_MAX + 1];                 // by slot; 0 = none
-	u32 roots[WIDGETS_MAX];                            // slots of the roots, in the order they were made (the later ones on top)
+	widget_asset_slot_t *assets; // max_assets + 1, by handle; 0 = none
+	widget_t *widgets;           // max_widgets + 1, by slot; 0 = none
+	u32 *roots;                  // max_widgets: slots of the roots, in the order they were made (the later ones on top)
+	u32 max_widgets;             // limits.max_widgets of the configuration
+	u32 max_assets;              // limits.max_widget_assets
 	u32 root_count;
 	u32 event;                                         // its event in the event manager (widget_event_t)
 	f32 reload_seconds;                                // since the files were last looked at
 	engine_shared_data_t *shared_data;
 };
 
-/** A subsystem (subsystem.h): no widgets; its event made (the EventManager starts before). memory: not used. */
+/** The memory its arrays take for that many widgets and assets (its sandbox needs at least this: config.h, ConfigSandboxes). */
+global_f u64
+WidgetManagerMemoryFor(u32 max_widgets, u32 max_assets);
+
+/** A subsystem (subsystem.h): no widgets; its arrays in memory, as many as limits.max_widgets and limits.max_widget_assets of the
+ * configuration say (CONFIG); its event made (the EventManager starts before). False (logged) without a configuration or room. */
 global_f b32
 WidgetManagerInit(widget_manager_t *widget_manager, arena_t *memory, engine_shared_data_t *shared_data);
 

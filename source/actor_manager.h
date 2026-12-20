@@ -1,6 +1,6 @@
 /* date = May 14th 2026 7:02 pm */
 
-/* The actors of the world: at most MAX_ACTORS alive. Each actor id owns a fixed block of component slots and of
+/* The actors of the world: at most max_actors alive (limits.max_actors of the configuration, config.h). Each actor id owns a fixed block of component slots and of
  * component memory (MAX_COMPONENTS_PER_ACTOR of them), so destroying an actor and creating another one in its id
  * reuses that block: nothing grows.
  *
@@ -25,8 +25,8 @@ struct actor_slot_t
 
 struct actor_manager_t
 {
-	actor_t *actors;                 // MAX_ACTORS, indexed by id
-	actor_slot_t *slots;             // MAX_ACTORS, indexed by id: version and state
+	actor_t *actors;                 // max_actors, indexed by id
+	actor_slot_t *slots;             // max_actors, indexed by id: version and state
 
 	u32 *free_actors;                // stack of ids that can be created (the top one is taken)
 	u32 current_free_actors;
@@ -47,7 +47,12 @@ struct actor_manager_t
 
 struct engine_shared_data_t;
 
-/** A subsystem (subsystem.h): the actors and their components go in memory. shared_data: what the components' callbacks get. */
+/** The memory its arrays take for that many actors (its sandbox needs at least this: config.h, ConfigSandboxes). */
+global_f u64
+ActorManagerMemoryFor(u32 max_actors);
+
+/** A subsystem (subsystem.h): the actors and their components go in memory, as many as limits.max_actors of the configuration says
+ * (CONFIG). shared_data: what the components' callbacks get. False (logged) without a configuration or without room. */
 global_f b32
 ActorManagerInit(actor_manager_t *actor_manager, arena_t *memory, engine_shared_data_t *shared_data);
 

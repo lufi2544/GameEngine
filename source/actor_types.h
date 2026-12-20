@@ -18,7 +18,7 @@
 #define ACTOR_HANDLE_KIND_SHIFT   (ACTOR_HANDLE_SLOT_BITS + ACTOR_HANDLE_VERSION_BITS)
 #define ACTOR_HANDLE_SLOT_MASK    ((1u << ACTOR_HANDLE_SLOT_BITS) - 1u)
 #define ACTOR_HANDLE_VERSION_MAX  ((1u << ACTOR_HANDLE_VERSION_BITS) - 1u)
-static_assert(MAX_ACTORS <= (1u << ACTOR_HANDLE_SLOT_BITS), "MAX_ACTORS does not fit in the slot bits of a handle");
+// limits.max_actors of the configuration has to fit in the slot bits: its range says so (config.cpp, k_engine_config_fields).
 
 /* What a handle names. The same values for every kind of handle (lights, assets... one day): they never mix. */
 enum enum_handle_kind

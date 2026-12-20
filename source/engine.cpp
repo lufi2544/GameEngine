@@ -14,7 +14,8 @@ EngineInitFramePipeline(engine_t *engine)
 	engine->frame_pipeline->render_event = PlatformEventCreate(&g_memory.permanent);
 	
 	g_render_mailbox = (render_mailbox_t*)push_size(&g_memory.permanent, sizeof(render_mailbox_t));
-	RenderMailBoxInit(g_render_mailbox, &g_memory.permanent);
+	config_Engine_t *config = (config_Engine_t*)ConfigGet(engine->config, ConfigCategory_Engine);
+	RenderMailBoxInit(g_render_mailbox, &g_memory.permanent, config->limits.max_render_commands);
 	
 	g_engine_reserver = (reserver_t*)push_size(&g_memory.permanent, sizeof(reserver_t));
 	g_engine_reserver->id = -1;
@@ -55,15 +56,22 @@ EngineInitCore(engine_t *engine, memory_sandbox_desc_t *sandboxes, b32 b_tool)
 	PlatformInit();
 	EngineInitSharedData(engine);
 	EngineInitFramePipeline(engine);
-	EngineMemoryInit(&g_memory.permanent, sandboxes);
+	if(!EngineMemoryInit(&g_memory.permanent, sandboxes))
+	{
+		// The configuration asks for more than there is: the default sizes, which fit.
+		LOG(LogConfig, Error, "The memory the configuration asks for does not fit (see above): the default sizes");
+		EngineMemoryInit(&g_memory.permanent, (memory_sandbox_desc_t*)k_memory_sandboxes);
+	}
 	GameTypesInit(EngineRequestMemory(enum_memory_sandbox_game_types)); // before the subsystems: a level names them
-	SubsystemCollectionInit(&engine->shared_data, b_tool);
+	SubsystemCollectionInit(&engine->shared_data, b_tool, engine->config);
 }
 
 global_f void 
 EngineInit(engine_t *engine)
 {		
-	EngineInitCore(engine, (memory_sandbox_desc_t*)k_memory_sandboxes, false); // k_ tables are the only const
+	memory_sandbox_desc_t sandboxes[enum_memory_sandbox_num];
+	ConfigSandboxes(engine->config, sandboxes); // the sizes of the configuration
+	EngineInitCore(engine, sandboxes, false);
 
 	// Before all that takes time: with --trace the start of the engine is recorded too.
 	TraceInit(EngineRequestMemory(enum_memory_sandbox_trace));
@@ -159,13 +167,15 @@ RenderThreadLoop(void* data)
 	
 	TraceNameThread((char*)TRACE_THREAD_RENDER);
 	arena_t* renderer_memory = RendererGetMemory();
+	// A proxy per actor at most. The configuration is the engine thread's, but its Restart fields do not change while it runs.
+	u32 max_actors = ((config_Engine_t*)ConfigGet(g_engine->config, ConfigCategory_Engine))->limits.max_actors;
 	g_scene = (scene_t*)push_size(renderer_memory, sizeof(scene_t));
-	g_scene->scene_proxies = (scene_proxy_t*)push_size(renderer_memory, sizeof(scene_proxy_t) * MAX_ACTORS);
+	g_scene->scene_proxies = (scene_proxy_t*)push_size(renderer_memory, sizeof(scene_proxy_t) * max_actors);
 	g_scene->current_scene_proxies = 0;
-	g_scene->max_scene_proxies = MAX_ACTORS;
-	g_scene->sprite_proxies = (sprite_proxy_t*)push_size(renderer_memory, sizeof(sprite_proxy_t) * MAX_ACTORS);
+	g_scene->max_scene_proxies = max_actors;
+	g_scene->sprite_proxies = (sprite_proxy_t*)push_size(renderer_memory, sizeof(sprite_proxy_t) * max_actors);
 	g_scene->current_sprite_proxies = 0;
-	g_scene->max_sprite_proxies = MAX_ACTORS;
+	g_scene->max_sprite_proxies = max_actors;
 	g_scene->light_proxies = (light_proxy_t*)push_size(renderer_memory, sizeof(light_proxy_t) * MAX_LIGHTS);
 	g_scene->current_light_proxies = 0;
 	g_scene->max_light_proxies = MAX_LIGHTS;
@@ -246,12 +256,22 @@ EngineLoadLevel(engine_t *engine, char *path)
 						 SUBSYSTEM(&engine->shared_data, ActorManager), g_engine_camera, &screen_level->lighting, &screen_level->game_mode);
 }
 
+/** A level_desc_t with room for every actor that can live (limits.max_actors), in arena. 0 (logged) if there is no room. */
+internal_f level_desc_t*
+EngineLevelDesc(engine_t *engine, arena_t *arena)
+{
+	return LevelDescCreate(arena, CONFIG(&engine->shared_data, Engine)->limits.max_actors);
+}
+
 /** A change to this level starts (or replaces the one under way). */
 internal_f void
 EngineStartLevelChange(engine_t *engine, level_desc_t *level, live_level_t live)
 {
 	level_change_t *change = &SUBSYSTEM(&engine->shared_data, Level)->change;
-	bytes_copy(change->level, level, sizeof(level_desc_t));
+	if(!LevelDescCopy(change->level, level))
+	{
+		return; // it says why
+	}
 	change->live = live;
 	change->b_active = true;
 }
@@ -261,8 +281,12 @@ EngineRequestLevel(engine_t *engine, char *path, char **reason)
 {
 	// Read aside: a change under way keeps its level if this one is broken.
 	SCRATCH_ARENA(&g_memory.transient);
-	level_desc_t *level = push_struct(temp_arena, level_desc_t);
+	level_desc_t *level = EngineLevelDesc(engine, temp_arena);
 	char *error = SUBSYSTEM(&engine->shared_data, Level)->change.error;
+	if(!level)
+	{
+		return false; // it says why
+	}
 	if(!LevelFileLoad(temp_arena, path, SUBSYSTEM(&engine->shared_data, StringTable), level, error))
 	{
 		LOG(LogLevel, Error, "Could not load %s: %s. The level does not change", path, error);
@@ -284,10 +308,11 @@ global_f void
 EngineNewLevel(engine_t *engine)
 {
 	SCRATCH_ARENA(&g_memory.transient);
-	level_desc_t *level = push_struct(temp_arena, level_desc_t);
-	level->actor_count = 0;
-	level->warning_count = 0;
-	CameraIsometricInit(&level->camera, { 0.0f, 0.0f, 0.0f });
+	level_desc_t *level = EngineLevelDesc(engine, temp_arena);
+	if(!level)
+	{
+		return; // it says why
+	}
 	level->lighting = LightingDefault();
 	EngineStartLevelChange(engine, level, {});
 }
@@ -313,7 +338,12 @@ EngineReadLevelWithNewGameTypes(engine_t *engine, level_desc_t *level, live_leve
 		return false;
 	}
 
-	level_desc_t *again = push_struct_zeroed(temp_arena, level_desc_t);
+	level_desc_t *again = EngineLevelDesc(engine, temp_arena);
+	if(!again)
+	{
+		EngineRestoreLevel(engine, level, live);
+		return false; // it says why
+	}
 	serializer_reader_t reader = SerializerReaderBegin(SerializerWriterResult(&writer), SUBSYSTEM(&engine->shared_data, StringTable));
 	b32 b_read = LevelFileRead(&reader, again);
 	if(!b_read)
@@ -605,10 +635,10 @@ EngineDumpLevel(engine_t *engine)
 	}
 
 	SCRATCH_ARENA(&g_memory.transient);
-	level_desc_t *level = push_struct(temp_arena, level_desc_t);
+	level_desc_t *level = EngineLevelDesc(engine, temp_arena);
 	level_t *screen_level = SUBSYSTEM(&engine->shared_data, Level);
-	b32 b_ok = LevelCapture(SUBSYSTEM(&engine->shared_data, ActorManager), g_engine_camera, &screen_level->lighting, screen_level->game_mode,
-	                        level) &&
+	b32 b_ok = level && LevelCapture(SUBSYSTEM(&engine->shared_data, ActorManager), g_engine_camera, &screen_level->lighting,
+	                                 screen_level->game_mode, level) &&
 		LevelFileSave(temp_arena, path, level);
 	if(!b_ok)
 	{
@@ -810,6 +840,7 @@ EngineCloseFrame(engine_t *engine)
 	write->selected_entity_id = engine->view.selected_entity_id;
 	write->isolated_entity_id = engine->view.isolated_entity_id;
 	write->b_measure_gpu = engine->perf.b_open;
+	write->b_vsync = CONFIG(&engine->shared_data, Engine)->frame.b_vsync;
 	if(engine->perf.b_open && engine->ui.b_ready)
 	{
 		// Last: on top of the editor's UI.
@@ -829,6 +860,7 @@ EngineCloseFrame(engine_t *engine)
 internal_f void
 EngineBeginFrame(engine_t *engine)
 {
+	engine->perf.budget_ms = 1000.0f / (f32)CONFIG(&engine->shared_data, Engine)->frame.target_fps;
 	PerfOverlayFrameBegin(&engine->perf, PlatformNow());
 	TRACE(EngineBeginFrame);
 	// The engine thread owns the geometry arena, so the reset happens here and never while the
@@ -954,6 +986,7 @@ EngineUpdateFrame(engine_t *engine, f32 dt_seconds)
 {
 	level_t *screen_level = SUBSYSTEM(&engine->shared_data, Level);
 	TRACE(EngineUpdateFrame);
+	ConfigUpdate(engine->config, dt_seconds, &g_memory.transient); // a file that changed: its Live fields at once
 	if(EditorRunFrame(engine, dt_seconds))
 	{
 		return;
@@ -1022,8 +1055,8 @@ EngineRun(engine_t *engine)
 	CreateRenderThread(&engine->shared_data, &render_thread, engine);
 	
 	
-	f64 target_ms_frame = 1000.0 / (f64)MAX_FPS;
-	f32 dt_seconds = (f32)(target_ms_frame / 1000.0);
+	config_Engine_t *config = CONFIG(&engine->shared_data, Engine);
+	f32 dt_seconds = 1.0f / (f32)config->frame.target_fps;
 	
 	// dt is measured begin to begin, so it includes the wait. It is clamped so a breakpoint or a
 	// window drag (Windows stops the message loop) does not make the game jump a huge step.
@@ -1044,8 +1077,8 @@ EngineRun(engine_t *engine)
 			TRACE_FRAME(engine_frame + 1); // the number EngineBeginFrame gives it
 			EngineRunLoop(engine, dt_seconds);
 
-			TRACE_WAIT(WaitForFrameTime); // there are at most MAX_FPS frames in a second
-			PlatformWaitUntil(frame_begin + target_ms_frame);
+			TRACE_WAIT(WaitForFrameTime); // at most frame.target_fps frames a second (the configuration: it may change)
+			PlatformWaitUntil(frame_begin + 1000.0 / (f64)config->frame.target_fps);
 		}
 		
 		f64 frame_end = PlatformNow();

@@ -1,6 +1,8 @@
 /* render_command.h: engine -> render thread command mailbox. */
 
 // Each test gets its own mailbox; g_render_mailbox is the engine global the mailbox functions use.
+#define TESTS_MAILBOX_COMMANDS 2048 // what the tests' mailbox takes a frame (the engine's: limits.max_render_commands)
+
 struct tests_mailbox_fixture_t
 {
 	render_mailbox_t *previous;
@@ -11,7 +13,7 @@ struct tests_mailbox_fixture_t
 	{
 		previous = g_render_mailbox;
 		arena = push_arena(&g_memory.permanent, Megabyte(1));
-		RenderMailBoxInit(&mailbox, &arena);
+		RenderMailBoxInit(&mailbox, &arena, TESTS_MAILBOX_COMMANDS);
 		g_render_mailbox = &mailbox;
 	}
 	
@@ -22,7 +24,7 @@ struct tests_mailbox_fixture_t
 };
 
 // Commands used by the tests record the order in which they run.
-static u32 g_tests_executed[MAX_RENDER_COMMANDS_PER_FRAME];
+static u32 g_tests_executed[TESTS_MAILBOX_COMMANDS];
 static u32 g_tests_executed_num;
 
 static void
@@ -162,20 +164,20 @@ TEST_CASE_FIXTURE(tests_mailbox_fixture_t, "a full command buffer drops the extr
 	REQUIRE(RenderMailBoxAsignReserver(&reserver));
 	u32 idx = (u32)reserver.id;
 	
-	for(u32 i = 0; i < MAX_RENDER_COMMANDS_PER_FRAME; ++i)
+	for(u32 i = 0; i < TESTS_MAILBOX_COMMANDS; ++i)
 	{
 		TestsCommit(&reserver, i);
 	}
-	CHECK_EQ(mailbox.command_current[idx], MAX_RENDER_COMMANDS_PER_FRAME);
+	CHECK_EQ(mailbox.command_current[idx], TESTS_MAILBOX_COMMANDS);
 	
 	TestsCommit(&reserver, 9999); // dropped (and logged)
-	CHECK_EQ(mailbox.command_current[idx], MAX_RENDER_COMMANDS_PER_FRAME);
+	CHECK_EQ(mailbox.command_current[idx], TESTS_MAILBOX_COMMANDS);
 	
 	RenderMailBoxReturnReserver(&reserver);
 	RenderMailBoxProcessCommands();
 	
-	REQUIRE_EQ(g_tests_executed_num, MAX_RENDER_COMMANDS_PER_FRAME);
-	for(u32 i = 0; i < MAX_RENDER_COMMANDS_PER_FRAME; ++i)
+	REQUIRE_EQ(g_tests_executed_num, TESTS_MAILBOX_COMMANDS);
+	for(u32 i = 0; i < TESTS_MAILBOX_COMMANDS; ++i)
 	{
 		CHECK_EQ(g_tests_executed[i], i);
 	}

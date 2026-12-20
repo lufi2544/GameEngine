@@ -34,6 +34,21 @@ static widget_element_name_desc_t g_tests_badge_names[] =
 	{ 1, "count" },
 };
 
+/* The widget manager's memory for a test: whole again every time (push_arena cuts from the end: reset_arena does not give that back). */
+static arena_t*
+TestsWidgetMemory()
+{
+	static arena_t whole;
+	static arena_t arena;
+	if(!whole.data)
+	{
+		whole = push_arena(&g_memory.permanent, Megabyte(1));
+	}
+	arena = whole;
+	reset_arena(&arena);
+	return &arena;
+}
+
 static widget_manager_t*
 TestsWidgetManager()
 {
@@ -67,7 +82,7 @@ struct tests_widgets_t
 		*event_manager = {};
 		REQUIRE(EventManagerInit(event_manager, 0, 0));
 		widget_manager = TestsWidgetManager();
-		REQUIRE(WidgetManagerInit(widget_manager, 0, &g_engine->shared_data));
+		REQUIRE(WidgetManagerInit(widget_manager, TestsWidgetMemory(), &g_engine->shared_data));
 		REQUIRE(EventManagerBind(event_manager, WidgetManagerEvent(widget_manager), OnWidget, this, EventOwner_Engine).value != 0);
 		received_count = 0;
 		CameraIsometricInit(&camera, vec3_t{ 0.0f, 0.0f, 0.0f });

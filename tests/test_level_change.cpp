@@ -25,7 +25,7 @@ struct tests_level_change_fixture_t
 		TestsInitEngineMemory();
 		actors_sandbox_before = *EngineRequestMemory(enum_memory_sandbox_actor_manager);
 		static engine_t the_engine; // big: not on the stack
-		static level_desc_t coming;
+		static level_desc_t *coming = TestsNewLevel();
 		static actor_manager_t actors;
 		static asset_registry_t registry;
 		static asset_manager_t manager;
@@ -38,6 +38,8 @@ struct tests_level_change_fixture_t
 		// Its own subsystems; the strings, the ones every test shares. It is g_engine while it lives: the components look
 		// there.
 		engine->shared_data.subsystems.subsystems[Subsystem_StringTable] = TestsLevelStrings();
+		engine->config = g_tests_engine->config;
+		engine->shared_data.subsystems.subsystems[Subsystem_Config] = g_tests_engine->config;
 		engine->shared_data.subsystems.subsystems[Subsystem_ActorManager] = &actors;
 		engine->shared_data.subsystems.subsystems[Subsystem_AssetRegistry] = &registry;
 		engine->shared_data.subsystems.subsystems[Subsystem_AssetManager] = &manager;
@@ -49,7 +51,7 @@ struct tests_level_change_fixture_t
 		engine->shared_data.subsystems.subsystems[Subsystem_GameModule] = &game_module;
 		level = {};
 		level.lighting = LightingDefault();
-		level.change.level = &coming;
+		level.change.level = coming;
 		engine->shared_data.subsystems.subsystems[Subsystem_Level] = &level;
 		ActorManagerInit(&actors, EngineRequestMemory(enum_memory_sandbox_actor_manager), &engine->shared_data);
 		AssetRegistryInit(&registry, 0, &engine->shared_data);
@@ -303,14 +305,14 @@ TEST_CASE_FIXTURE(tests_level_change_fixture_t, "a captured level comes back wit
 {
 	REQUIRE(EngineRequestLevel(engine, (char*)TESTS_LEVEL_A));
 	Finish();
-	static level_desc_t captured;
-	REQUIRE(LevelCapture(SUBSYSTEM(&engine->shared_data, ActorManager), &camera, &SUBSYSTEM(&engine->shared_data, Level)->lighting, 0, &captured));
+	static level_desc_t *captured = TestsNewLevel();
+	REQUIRE(LevelCapture(SUBSYSTEM(&engine->shared_data, ActorManager), &camera, &SUBSYSTEM(&engine->shared_data, Level)->lighting, 0, captured));
 	live_level_t live = SUBSYSTEM(&engine->shared_data, Level)->live;
 	live.state = LiveLevel_LoadedWithWarnings; // still refused by Ctrl+S afterwards
 
 	REQUIRE(EngineRequestLevel(engine, (char*)TESTS_LEVEL_B));
 	Finish();
-	EngineRestoreLevel(engine, &captured, &live);
+	EngineRestoreLevel(engine, captured, &live);
 	Finish();
 	CHECK_EQ(ActorCount(), 2u);
 	CHECK(cstr_compare(SUBSYSTEM(&engine->shared_data, Level)->live.path, TESTS_LEVEL_A));

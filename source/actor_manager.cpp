@@ -1,4 +1,4 @@
-/** With every id free: a stack, taken from the top, with the lowest ids on top, so they go 0, 1, 2... whatever MAX_ACTORS
+/** With every id free: a stack, taken from the top, with the lowest ids on top, so they go 0, 1, 2... whatever max_actors
  * is. */
 internal_f void
 ActorManagerSortFreeIds(actor_manager_t *actor_manager)
@@ -11,21 +11,42 @@ ActorManagerSortFreeIds(actor_manager_t *actor_manager)
 	}
 }
 
+global_f u64
+ActorManagerMemoryFor(u32 max_actors)
+{
+	u64 per_actor = sizeof(actor_t) + sizeof(actor_slot_t) + 4 * sizeof(u32) +
+	                MAX_COMPONENTS_PER_ACTOR * (sizeof(component_memory_t) + MAX_COMPONENT_SIZE);
+	return (u64)max_actors * per_actor + Kilobyte(4); // and what aligning each array may take
+}
+
 global_f b32
 ActorManagerInit(actor_manager_t *actor_manager, arena_t *memory, engine_shared_data_t *shared_data)
 {
 	actor_manager->shared_data = shared_data;
+	config_Engine_t *config = CONFIG(shared_data, Engine);
+	u32 max_actors = config ? config->limits.max_actors : 0;
+	if(max_actors == 0)
+	{
+		LOG(LogActor, Error, "The actor manager has no configuration (limits.max_actors)");
+		return false;
+	}
+	// push_size asserts when the arena is full: checked first, it fails softly.
+	if(memory->used + ActorManagerMemoryFor(max_actors) > memory->size)
+	{
+		LOG(LogActor, Error, "The actor manager's sandbox has no room for %u actors (memory.actor_manager)", max_actors);
+		return false;
+	}
 	arena_t *actors_memory = memory;
-	actor_manager->max_actors = MAX_ACTORS;
-	actor_manager->actors = (actor_t*)push_size(actors_memory, sizeof(actor_t) * MAX_ACTORS);
-	actor_manager->slots = push_array(actors_memory, MAX_ACTORS, actor_slot_t);
-	actor_manager->free_actors = (u32*)push_size(actors_memory, sizeof(u32) * MAX_ACTORS);
-	actor_manager->live_ids = (u32*)push_size(actors_memory, sizeof(u32) * MAX_ACTORS);
-	actor_manager->quarantine_ids = (u32*)push_size(actors_memory, sizeof(u32) * MAX_ACTORS);
-	actor_manager->quarantine_frames = (u32*)push_size(actors_memory, sizeof(u32) * MAX_ACTORS);
+	actor_manager->max_actors = max_actors;
+	actor_manager->actors = (actor_t*)push_size(actors_memory, sizeof(actor_t) * max_actors);
+	actor_manager->slots = push_array(actors_memory, max_actors, actor_slot_t);
+	actor_manager->free_actors = (u32*)push_size(actors_memory, sizeof(u32) * max_actors);
+	actor_manager->live_ids = (u32*)push_size(actors_memory, sizeof(u32) * max_actors);
+	actor_manager->quarantine_ids = (u32*)push_size(actors_memory, sizeof(u32) * max_actors);
+	actor_manager->quarantine_frames = (u32*)push_size(actors_memory, sizeof(u32) * max_actors);
 	actor_manager->components = (component_memory_t*)push_size(actors_memory,
-	                                                     sizeof(component_memory_t) * MAX_COMPONENTS_PER_ACTOR * MAX_ACTORS);
-	actor_manager->components_memory = (u8*)push_size(actors_memory, MAX_ACTORS * MAX_COMPONENTS_PER_ACTOR * MAX_COMPONENT_SIZE);
+	                                                     sizeof(component_memory_t) * MAX_COMPONENTS_PER_ACTOR * max_actors);
+	actor_manager->components_memory = (u8*)push_size(actors_memory, (u64)max_actors * MAX_COMPONENTS_PER_ACTOR * MAX_COMPONENT_SIZE);
 
 	actor_manager->current_free_actors = actor_manager->max_actors;
 	actor_manager->live_count = 0;

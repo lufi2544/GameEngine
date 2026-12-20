@@ -16,8 +16,8 @@
 #define PERF_OVERLAY_MARGIN         8.0f    // from the top of the window
 #define PERF_OVERLAY_PADDING        6.0f
 #define PERF_OVERLAY_LINE_PIXELS    1.5f
-#define PERF_OVERLAY_MIN_SCALE_MS   (2000.0f / (f32)MAX_FPS) // the graph shows at least 0 .. twice the budget of a frame (the
-                                                             // budget in the middle); more if a sample is higher,
+#define PERF_OVERLAY_DEFAULT_BUDGET_MS (1000.0f / 60.0f) // budget_ms until somebody sets it
+// The graph shows at least 0 .. twice the budget of a frame (the budget in the middle); more if a sample is higher,
 #define PERF_OVERLAY_MAX_SCALE_MS   100.0f  // up to this: a longer frame (loading a level) is cut at the top, not the rest flat
 #define PERF_OVERLAY_AVERAGE_FRAMES 60      // the average next to each line
 
@@ -40,7 +40,12 @@ struct perf_overlay_t
 	u32 next;                        // where the next sample goes: the oldest one, once it is full
 	u32 count;
 	volatile u32 render_work_us;     // the render thread writes it every frame, in µs + 1 (0 = none yet)
+	f32 budget_ms;                   // a frame at the target fps (the configuration): the red line. 0 = PERF_OVERLAY_DEFAULT_BUDGET_MS
 };
+
+/** The budget of a frame it shows, ms. */
+global_f f32
+PerfOverlayBudgetMs(perf_overlay_t *overlay);
 
 /** Engine thread, at the start of a frame. */
 global_f void

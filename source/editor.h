@@ -324,6 +324,11 @@ struct editor_t
 	editor_brush_t brush;      // Brush mode
 	u32 pending_click_frame;   // a left click waiting for the answer of its own frame's pick, 0 = none
 
+	// The Settings panel (the configuration, config.h): in the Inspector's place while it is open.
+	b32 b_settings_open;
+	u32 settings_category;     // enum_config_category: the tab shown
+	b32 b_settings_dirty;      // edited and not saved (what is edited is the file copy)
+
 	// The Log panel (F1): the engine's log (log.h), read only. Only the rows on screen are built: a box per line of the
 	// log would use up the UI's.
 	b32 b_log_open;

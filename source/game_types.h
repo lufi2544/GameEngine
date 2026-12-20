@@ -48,6 +48,10 @@ GameTypesClear();
 global_f type_definition*
 GameTypesFindType(u32 meta_type);
 
+/** The engine's number of one of the game's own types in use, by its name; MetaType_none if it has none. */
+global_f u32
+GameTypesFindTypeByName(char *name);
+
 /** A component of the game, by its number. 0 if there is none. */
 global_f component_type_desc_t*
 GameTypesFindComponent(u32 type);

@@ -11,7 +11,7 @@
 #include "log_categories.h" // LogGame, LogVerbosity_*
 #include "trace_scope.h"    // TRACE (engine_api_game.h)
 #include "addon_effects.h"
-#include "engine_config.h"      // MAX_ACTORS...: what actor_t is made of
+#include "engine_limits.h"      // MAX_ACTORS...: what actor_t is made of
 #include "actor_types.h"        // handles, actor_t (read during a call)
 #include "engine_shared_data.h" // the subsystems: SUBSYSTEM(shared_data, ActorManager)
 #include "event_types.h"        // a listener and its handle (EventManagerBind)
@@ -19,6 +19,7 @@
 #include "action_types.h"       // its action sets, and the registered ones it reads
 #include "game_mode_types.h"    // its game modes: declared in GameTypes, what each one does registered in GameInit
 #include "perf_budget_types.h"  // its performance budgets (GamePerfBudgets)
+#include "config_types.h"       // the configuration: CONFIG(shared_data, Engine) (and its own, phase 4 of plans/engine_config.md)
 #include "debug_draw_types.h"   // what it paints on the world (DEBUG_COLOR, the lists of a game mode's frame)
 #include "widget_types.h"       // its widgets: handles, the names of their elements, their events
 #include "component_types.h"    // component types by number (ActorManagerActorAddComponent)
@@ -28,6 +29,7 @@
 
 #include "game/game_components.h"
 #include "game/game_perf_budgets.h"
+#include "game/game_config.h"
 #include "game/game.h"
 #include "game/explore/explore_mode.h"
 #include "game/battle/battle_mode.h"

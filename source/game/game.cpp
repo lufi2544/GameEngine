@@ -62,6 +62,19 @@ GAME_EXPORT GAME_PERF_BUDGETS(GamePerfBudgets)
 }
 
 /////////////
+/// Its configuration (game_config.h): which of its types, its defaults and its fields; asked when the game starts
+
+GAME_EXPORT GAME_CONFIG(GameConfig)
+{
+	// The k_ tables' const: cast here, at the border.
+	config->type_name = (char*)"game_config_t";
+	config->size = sizeof(game_config_t);
+	config->defaults = (void*)&k_game_config_default;
+	config->fields = (config_field_desc_t*)k_game_config_fields;
+	config->field_count = ArrayCount(k_game_config_fields);
+}
+
+/////////////
 /// What each action does: the callbacks only write what it said in the controls (context: the game's state); the mode in use does it
 
 internal_f void

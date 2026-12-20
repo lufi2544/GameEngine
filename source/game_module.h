@@ -13,7 +13,6 @@
  * Without code (GameModuleLoad failed) the game is stubs that do nothing. */
 
 #define GAME_PATH_MAX        260
-#define GAME_TRANSIENT_SIZE  Megabyte(16) // of the sandbox; the rest is the permanent memory
 #define GAME_LOCK_WARNING_MS 10000.0      // a lock that is there for longer is probably from a build that was killed
 
 enum enum_game_function
@@ -33,6 +32,7 @@ struct game_code_t
 	char path[GAME_PATH_MAX];          // loaded/game_<pid>_<0 or 1>.dll
 	void *functions[GameFunction_Num]; // enum_game_function: the DLL's, or the stubs
 	perf_budget_table_t perf_budgets;  // what it declares (GamePerfBudgets), copied: none for the stubs
+	game_config_function_t *config_function; // GameConfig: asked when the game starts. 0 = it has none (the stubs)
 };
 
 struct game_module_t
@@ -78,6 +78,11 @@ GameModuleUnload(game_module_t *game_module);
 
 global_f b32
 GameModuleIsLoaded(game_module_t *game_module);
+
+/** The game's configuration (config.h, category Game): what its GameConfig says, read from data/game.config. When the game starts,
+ * before GameInit (its types are in use then). False if it declares none, or it is wrong (logged): then CONFIG(shared_data, Game) is 0. */
+global_f b32
+GameModuleDeclareConfig(game_module_t *game_module);
 
 /** The performance budgets the loaded game declares (perf_budget.h): b_declared false if it has none (or the stubs run). */
 global_f perf_budget_table_t*

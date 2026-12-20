@@ -17,16 +17,18 @@ TEST_SUITE_BEGIN("functional");
 /** Launches bin/<executable> with these arguments and does not wait: TestsWaitEngine does. Minimized and without the focus
  * (--window minimized), so it does not get in the way of whoever is working; starting minimized used to crash the game, and
  * this also keeps checking it. */
-/** Launches bin/<executable> (the engine by default) with these arguments, its own log, and its window minimized (out of the way of whoever
- * works) or "normal" (the performance tests: a GPU that presents as in the game). */
+/** Launches bin/<executable> (the engine by default) with these arguments, its own log, the configuration's defaults (--config none), and
+ * its window minimized (out of the way of whoever works) or "normal" (the performance tests: a GPU that presents as in the game). */
 static platform_process_t*
 TestsStartEngine(char *arguments, const char *executable = TESTS_ENGINE_EXE, const char *window = "minimized")
 {
 	TestsInitPlatform();
 	REQUIRE_MESSAGE(PlatformFileExists((char*)executable), "bin/" << executable << " does not exist: build it with build.bat / build.sh");
 
-	// Its own log file: the last session's of whoever is working stays.
-	string_t command_line = TestsFormat("%s --window %s --log " TESTS_FUNCTIONAL_LOG " %s", executable, window, arguments);
+	// Its own log file: the last session's of whoever is working stays. Not the project's configuration (config.h): what somebody
+	// has in theirs does not change the tests.
+	char *config = TestsContains(arguments, "--config") ? (char*)"" : (char*)"--config none "; // unless the test gives its own
+	string_t command_line = TestsFormat("%s --window %s %s--log " TESTS_FUNCTIONAL_LOG " %s", executable, window, config, arguments);
 	platform_process_t *process = PlatformProcessStart(command_line.to_cstr(), (char*)".", (char*)TESTS_FUNCTIONAL_OUTPUT);
 	REQUIRE_MESSAGE(process != nullptr, "could not launch " << command_line);
 	return process;
@@ -478,7 +480,7 @@ TEST_CASE("the level can fill every actor slot")
 {
 	string_t level_text = TestsText("");
 	for(u32 idx = 0;
-		idx < MAX_ACTORS;
+		idx < TESTS_MAX_ACTORS;
 		++idx)
 	{
 		TestsAppend(&level_text, TestsCrateActorText({ (f32)(idx % 5), 0.45f, (f32)(idx / 5) }, { 0.0f, 0.0f, 0.0f }).to_cstr());
@@ -486,8 +488,43 @@ TEST_CASE("the level can fill every actor slot")
 
 	level_desc_t *dump = TestsLevel(0);
 	CHECK(TestsRunLevel(level_text.to_cstr(), dump) == EngineExitCode_Ok);
-	REQUIRE(dump->actor_count == MAX_ACTORS);
-	CHECK(dump->actors[MAX_ACTORS - 1].transform.position.x == (f32)((MAX_ACTORS - 1) % 5));
+	REQUIRE(dump->actor_count == TESTS_MAX_ACTORS);
+	CHECK(dump->actors[TESTS_MAX_ACTORS - 1].transform.position.x == (f32)((TESTS_MAX_ACTORS - 1) % 5));
+}
+
+TEST_CASE("the configuration's limits and memory: more actors than the default with limits.max_actors raised, and not without it")
+{
+	u32 count = TESTS_MAX_ACTORS + 72; // 200
+	string_t level_text = TestsText("");
+	for(u32 idx = 0;
+		idx < count;
+		++idx)
+	{
+		TestsAppend(&level_text, TestsCrateActorText({ (f32)(idx % 10), 0.45f, (f32)(idx / 10) }, { 0.0f, 0.0f, 0.0f }).to_cstr());
+	}
+	TestsWriteTextFile(TESTS_FUNCTIONAL_LEVEL, level_text.to_cstr());
+	TestsWriteTextFile("engine_tests_functional.config", (char*)"version 1 config Engine { limits { max_actors 300 } memory { game 96 } }");
+
+	// The default (128): the level does not fit.
+	PlatformDeleteFile((char*)TESTS_FUNCTIONAL_DUMP);
+	CHECK_EQ(TestsRunEngine("--level " TESTS_FUNCTIONAL_LEVEL " --frames " TESTS_FUNCTIONAL_FRAMES), EngineExitCode_LevelLoadFailed);
+	string_t log = TestsReadTextFile(TESTS_FUNCTIONAL_LOG);
+	CHECK(TestsContains(log.to_cstr(), "too many actors (limits.max_actors"));
+
+	// Raised to 300: every one of them starts, and is in the dump.
+	CHECK_EQ(TestsRunEngine("--config engine_tests_functional.config --level " TESTS_FUNCTIONAL_LEVEL " --frames " TESTS_FUNCTIONAL_FRAMES
+	                        " --dump " TESTS_FUNCTIONAL_DUMP), EngineExitCode_Ok);
+	log = TestsReadTextFile(TESTS_FUNCTIONAL_LOG);
+	CHECK(TestsContains(log.to_cstr(), "Engine config read from engine_tests_functional.config"));
+	static level_desc_t *dump = LevelDescCreate(&g_memory.permanent, 300); // not in TestsLevelArena: the file is read there
+	REQUIRE(dump != nullptr);
+	char error[SERIALIZER_ERROR_MAX];
+	b32 b_dump_loaded = LevelFileLoad(TestsLevelArena(), (char*)TESTS_FUNCTIONAL_DUMP, TestsLevelStrings(), dump, error);
+	PlatformDeleteFile((char*)TESTS_FUNCTIONAL_LEVEL);
+	PlatformDeleteFile((char*)TESTS_FUNCTIONAL_DUMP);
+	PlatformDeleteFile((char*)"engine_tests_functional.config");
+	REQUIRE_MESSAGE(b_dump_loaded, error);
+	CHECK_EQ(dump->actor_count, count);
 }
 
 TEST_CASE("an empty level runs with no actors and the default camera")

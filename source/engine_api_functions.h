@@ -76,6 +76,8 @@ ENGINE_API(b32, AnimationsManagerActorState, (animations_manager_t *animations_m
 // What is painted on the level (addon.h): how much of an effect there is where something stands, 0 .. 1.
 ENGINE_API(f32, AddonAt, (addon_shapes_t *addon_shapes, actor_manager_t *actor_manager, vec3_t position, u32 effect))
 
+// The configuration (config.h): the values in use of a category (CONFIG(shared_data, Engine), config_types.h).
+ENGINE_API(void*, ConfigGet, (config_t *config, u32 category))
 // log.h: what LOG calls.
 ENGINE_API(b32, LogIsEnabled, (u32 category, u32 verbosity))
 ENGINE_API(void, LogWrite, (u32 category, u32 verbosity, char *format, ...))

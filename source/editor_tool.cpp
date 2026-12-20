@@ -58,7 +58,7 @@ EditorAsToolInit(engine_t *engine, editor_tool_window_t *window, editor_tool_des
 {
 	// The editor sandbox, in this process, is what the tool asks for.
 	memory_sandbox_desc_t sandboxes[enum_memory_sandbox_num];
-	bytes_copy(sandboxes, (void*)k_memory_sandboxes, sizeof(sandboxes));
+	ConfigSandboxes(engine->config, sandboxes);
 	sandboxes[enum_memory_sandbox_editor].size = (u32)MemoryManagerSizeFor(tool->sandboxes, tool->sandbox_count);
 	EngineInitCore(engine, sandboxes, true);
 	if(!MemoryManagerInit(&window->memory, EngineRequestMemory(enum_memory_sandbox_editor), tool->sandboxes, tool->sandbox_count))
@@ -153,13 +153,13 @@ EditorAsToolRun(engine_t *engine)
 	mythread_t render_thread;
 	CreateRenderThread(&engine->shared_data, &render_thread, engine);
 
-	f64 frame_ms = 1000.0 / (f64)MAX_FPS;
-	f32 dt = (f32)(frame_ms / 1000.0);
+	config_Engine_t *config = CONFIG(&engine->shared_data, Engine);
+	f32 dt = 1.0f / (f32)config->frame.target_fps;
 	while(engine->is_running)
 	{
 		f64 frame_begin = PlatformNow();
 		EditorAsToolLoop(engine, &g_editor_tool_window, tool, dt);
-		PlatformWaitUntil(frame_begin + frame_ms);
+		PlatformWaitUntil(frame_begin + 1000.0 / (f64)config->frame.target_fps);
 		dt = (f32)((PlatformNow() - frame_begin) / 1000.0);
 		dt = (dt < 0.1f) ? dt : 0.1f; // a window being moved stops the loop
 	}

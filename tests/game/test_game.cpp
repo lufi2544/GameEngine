@@ -21,7 +21,7 @@
 #include "log_categories.h"
 #include "trace_scope.h"
 #include "addon_effects.h"
-#include "engine_config.h"      // MAX_ACTORS...: what actor_t is made of
+#include "engine_limits.h"      // MAX_ACTORS...: what actor_t is made of
 #include "actor_types.h"        // handles, actor_t (read during a call)
 #include "engine_shared_data.h" // the subsystems: SUBSYSTEM(shared_data, ActorManager)
 #include "event_types.h"
@@ -29,6 +29,7 @@
 #include "action_types.h"
 #include "game_mode_types.h"
 #include "perf_budget_types.h"
+#include "config_types.h"
 #include "debug_draw_types.h"
 #include "widget_types.h"
 #include "component_types.h"

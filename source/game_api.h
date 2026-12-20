@@ -32,7 +32,7 @@
 
 // Of both sides: what the DLL exports here, engine_api_t and the structs the game reads (actor_t, shared_data...). A DLL built
 // against another version is refused.
-#define GAME_API_VERSION 17
+#define GAME_API_VERSION 19
 
 struct game_memory_t
 {
@@ -106,6 +106,9 @@ GameApiInfoOfThisBuild()
 // Optional: how long each part of a frame is expected to take and may take at most (perf_budget_types.h). Only data, asked when the DLL
 // is loaded; a DLL without it has no budgets.
 #define GAME_PERF_BUDGETS(name) void name(perf_budgets_t *budgets)
+// Optional: its configuration (config.h, category Game): which of its types, its defaults and its fields. Asked when the game starts,
+// before GameInit; read from data/game.config and reached with CONFIG(shared_data, Game).
+#define GAME_CONFIG(name) void name(game_config_desc_t *config)
 // Each one gets: its memory, the engine's shared_data (the subsystems: SUBSYSTEM(shared_data, ActorManager)) and the engine
 // functions (api; the DLL sets g_engine_api with it first thing: GAME_ENTRY(api), engine_api_game.h).
 // The game starts: the level is loaded, its actors are there and can be moved.
@@ -122,6 +125,7 @@ GameApiInfoOfThisBuild()
 typedef GAME_API_INFO(game_api_info_function_t);
 typedef GAME_TYPES(game_types_function_t);
 typedef GAME_PERF_BUDGETS(game_perf_budgets_function_t);
+typedef GAME_CONFIG(game_config_function_t);
 typedef GAME_INIT(game_init_t);
 typedef GAME_UPDATE(game_update_t);
 typedef GAME_LEVEL_LOADED(game_level_loaded_t);

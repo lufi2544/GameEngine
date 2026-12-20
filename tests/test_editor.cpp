@@ -80,10 +80,10 @@ struct tests_editor_fixture_t
 		lighting = LightingDefault();
 		game_mode = 0;
 		CameraIsometricInit(&camera, { 0.0f, 0.0f, 0.0f });
-		static level_desc_t snapshot; // big: not on the stack
+		static level_desc_t *snapshot = TestsNewLevel(); // big: not on the stack
 		static editor_command_t history[EDITOR_UNDO_MAX];
 		static editor_command_t type_history[EDITOR_UNDO_MAX];
-		EditorStateInit(&editor, &snapshot, history, type_history);
+		EditorStateInit(&editor, snapshot, history, type_history);
 		frame_number = 0;
 		b_answer = false;
 		answer_id = 0;
@@ -274,6 +274,12 @@ struct tests_editor_fixture_t
 		Answer(ENTITY_ID_NONE, frame_number);
 	}
 
+	// Click on the clickable box that shows this text (a button).
+	void ClickText(const char *text);
+
+	// Tools > Settings (or Close settings): an item of the Tools list.
+	void OpenSettings();
+
 	// Click on a field (no drag: typing), type `text` and press Enter.
 	void TypeInto(ui_box_t *field, const char *text)
 	{
@@ -318,6 +324,7 @@ TestsEditorFindUIBox(ui_state_t *ui, char *text, b32 b_clickable)
 	return 0;
 }
 
+
 static ui_box_t*
 TestsEditorFindUIKey(ui_state_t *ui, u64 key)
 {
@@ -331,6 +338,26 @@ TestsEditorFindUIKey(ui_state_t *ui, u64 key)
 		}
 	}
 	return 0;
+}
+
+void
+tests_editor_fixture_t::OpenSettings()
+{
+	Step(); // the UI is built in a frame: the Tools button is there after one
+	ClickText("Tools");
+	Step();
+	ui_box_t *item = TestsEditorFindUIKey(&editor.ui, UIKeyFromString(UIKeyFromString(UIKeyFromString(0, "###ui_popup_root"),
+	                                                                                   "###ui_popup_box"), "###settings"));
+	REQUIRE(item);
+	Click((s32)item->rect.x0 + 5, (s32)item->rect.y0 + 3);
+}
+
+void
+tests_editor_fixture_t::ClickText(const char *text)
+{
+	ui_box_t *button = TestsEditorFindUIBox(&editor.ui, (char*)text, true);
+	REQUIRE(button);
+	Click((s32)button->rect.x0 + 5, (s32)button->rect.y0 + 5);
 }
 
 
@@ -983,9 +1010,9 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "the inspector edits reflected transfo
 	CHECK(editor.b_dirty);
 	CHECK(first->transform.position.x > 0.9f);
 	CHECK(frame.b_ui_wants_mouse);
-	static level_desc_t captured;
-	CHECK(LevelCapture(&actor_manager, &camera, &lighting, 0, &captured));
-	CHECK(captured.actors[0].transform.position.x > 0.9f);
+	static level_desc_t *captured = TestsNewLevel();
+	CHECK(LevelCapture(&actor_manager, &camera, &lighting, 0, captured));
+	CHECK(captured->actors[0].transform.position.x > 0.9f);
 	CHECK_EQ(editor.history.count, 0u); // still dragging: the command is not finished
 
 	// More drag, then let go: the whole drag is one command, undone at once.
@@ -1196,11 +1223,11 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "a sprite's height is edited in the in
 	RenderMailBoxReturnReserver(&reserver);
 
 	// Saved as edited.
-	static level_desc_t captured;
-	REQUIRE(LevelCapture(&actor_manager, &camera, &lighting, 0, &captured));
-	REQUIRE_EQ(captured.actor_count, 4u);
-	REQUIRE_EQ(captured.actors[3].component_count, 1u);
-	sprite_component_t *saved = (sprite_component_t*)captured.actors[3].components[0].data;
+	static level_desc_t *captured = TestsNewLevel();
+	REQUIRE(LevelCapture(&actor_manager, &camera, &lighting, 0, captured));
+	REQUIRE_EQ(captured->actor_count, 4u);
+	REQUIRE_EQ(captured->actors[3].component_count, 1u);
+	sprite_component_t *saved = (sprite_component_t*)captured->actors[3].components[0].data;
 	CHECK_EQ(saved->height, 2.5f);
 	CHECK(saved->texture_name == attached->texture_name);
 
@@ -1773,14 +1800,14 @@ TEST_CASE_FIXTURE(tests_editor_place_fixture_t, "placing: a type whose file is g
 	level_actor_desc_t desc = {};
 	desc.transform = TransformIdentity();
 	REQUIRE(ActorAssetSave(&g_memory.transient, path, &desc));
-	while(ActorManagerLiveCount(&actor_manager) < MAX_ACTORS)
+	while(ActorManagerLiveCount(&actor_manager) < TESTS_MAX_ACTORS)
 	{
 		TestsEditorActor(0.0f, 0.0f, 0.0f);
 	}
 	Grab();
 	MoveToFloor(1.0f, 1.0f);
 	Release();
-	CHECK_EQ(ActorManagerLiveCount(&actor_manager), MAX_ACTORS);
+	CHECK_EQ(ActorManagerLiveCount(&actor_manager), TESTS_MAX_ACTORS);
 	CHECK_EQ(editor.history.count, 0u);
 	CHECK(EditorSelectedActor(&editor) == nullptr);
 	CHECK_EQ(editor.place_state, (u32)EditorPlace_None);
@@ -2202,9 +2229,9 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "an actor's name is typed in the inspe
 	REQUIRE(row);
 	CHECK(TestsText(row->text, row->text_length) == "crate_01");
 
-	static level_desc_t captured;
-	REQUIRE(LevelCapture(&actor_manager, &camera, &lighting, 0, &captured));
-	CHECK(captured.actors[0].name == first->name);
+	static level_desc_t *captured = TestsNewLevel();
+	REQUIRE(LevelCapture(&actor_manager, &camera, &lighting, 0, captured));
+	CHECK(captured->actors[0].name == first->name);
 
 	// A duplicate keeps the label; an empty name removes it.
 	PressKey(InputKey_Tab); // second
@@ -2288,9 +2315,9 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "New makes an empty actor where the ca
 	CHECK(TestsText(texture->text, texture->text_length) == "(none)");
 
 	// It is saved as it is.
-	static level_desc_t captured;
-	REQUIRE(LevelCapture(&actor_manager, &camera, &lighting, 0, &captured));
-	REQUIRE_EQ(captured.actors[3].component_count, 1u);
+	static level_desc_t *captured = TestsNewLevel();
+	REQUIRE(LevelCapture(&actor_manager, &camera, &lighting, 0, captured));
+	REQUIRE_EQ(captured->actors[3].component_count, 1u);
 
 	// x removes it.
 	ui_box_t *remove = TestsEditorFindUIKey(&editor.ui, UIKeyFromString(component_key, "remove"));
@@ -2371,8 +2398,8 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Add component stops at what a level f
 	string_t actor_key_text = TestsFormat("###actor_%u", first->id);
 	u64 actor_key = UIKeyFromString(inspector_key, (char*)actor_key_text.to_cstr());
 	CHECK(TestsEditorFindUIKey(&editor.ui, UIKeyFromString(actor_key, "add_component")) == nullptr);
-	static level_desc_t captured;
-	CHECK(LevelCapture(&actor_manager, &camera, &lighting, 0, &captured));
+	static level_desc_t *captured = TestsNewLevel();
+	CHECK(LevelCapture(&actor_manager, &camera, &lighting, 0, captured));
 }
 
 /////////////
@@ -2994,9 +3021,9 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "the level's ambient light: edited wit
 	CHECK_EQ(lighting.ambient.b, 1.0f);      // 1 at most
 	CHECK_EQ(editor.history.count, 1u);      // so nothing changed
 
-	static level_desc_t captured;
-	REQUIRE(LevelCapture(&actor_manager, &camera, &lighting, 0, &captured));
-	CHECK_EQ(captured.lighting.ambient.r, 0.25f);
+	static level_desc_t *captured = TestsNewLevel();
+	REQUIRE(LevelCapture(&actor_manager, &camera, &lighting, 0, captured));
+	CHECK_EQ(captured->lighting.ambient.r, 0.25f);
 
 	// With an actor selected it is still the level's.
 	EditorSelect(&editor, first);
@@ -3032,9 +3059,9 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "the level's game mode: chosen with no
 	Step();
 	CHECK_EQ(editor.history.count, 1u);
 
-	static level_desc_t captured;
-	REQUIRE(LevelCapture(&actor_manager, &camera, &lighting, game_mode, &captured));
-	CHECK(captured.game_mode == game_mode);
+	static level_desc_t *captured = TestsNewLevel();
+	REQUIRE(LevelCapture(&actor_manager, &camera, &lighting, game_mode, captured));
+	CHECK(captured->game_mode == game_mode);
 
 	PressCtrlKey(InputKey_Z);
 	CHECK(game_mode == nullptr);
@@ -3797,6 +3824,61 @@ TEST_CASE_FIXTURE(tests_brush_fixture_t, "an addon's effect is picked from a lis
 	Step();
 	CHECK_EQ((u32)Addon(first)->effect, (u32)AddonEffect_Blood);
 	CHECK(editor.b_dirty);
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "Settings: the configuration in the Inspector's place; saved, a Live field is used at once and a Restart one waits")
+{
+	tests_editor_ui_t ui(&editor);
+	editor_ui = &ui;
+	config_t *config = g_tests_engine->config;
+	config_category_t *engine = &config->categories[ConfigCategory_Engine];
+	// The tests' config has no file: one for this test, and everything as it was at the end.
+	static engine_config_t running_before;
+	static engine_config_t file_before;
+	running_before = config->engine;
+	file_before = config->engine_file;
+	char path_before[PLATFORM_MAX_PATH];
+	bytes_copy(path_before, engine->path, sizeof(path_before));
+	text_format(engine->path, sizeof(engine->path), (char*)"engine_tests_settings.tmp");
+
+	OpenSettings();
+	REQUIRE(editor.b_settings_open);
+	Step();
+	u64 column = UIKeyFromString(TestsEditorPanelKey("Inspector"), "###settings_0");
+	ui_box_t *fps = TestsEditorFindUIKey(&editor.ui, UIKeyFromString(UIKeyFromString(column, "frame"), "target_fps"));
+	REQUIRE(fps != nullptr);
+	TypeInto(fps, "90");
+	CHECK_EQ(config->engine_file.frame.target_fps, 90u);
+	CHECK_EQ(config->engine.frame.target_fps, 60u); // not saved yet
+	CHECK(editor.b_settings_dirty);
+	TypeInto(TestsEditorFindUIKey(&editor.ui, UIKeyFromString(UIKeyFromString(column, "frame"), "target_fps")), "5");
+	CHECK_EQ(config->engine_file.frame.target_fps, 15u); // its least
+	TypeInto(TestsEditorFindUIKey(&editor.ui, UIKeyFromString(UIKeyFromString(column, "frame"), "target_fps")), "90");
+	TypeInto(TestsEditorFindUIKey(&editor.ui, UIKeyFromString(UIKeyFromString(column, "window"), "width")), "800");
+	Step();
+	u32 pending = 0;
+	u32 keyed = 0;
+	TestsEditorCountTreeText(editor.ui.root, (char*)"window.width: at the next start", &pending, &keyed); // keyless: only in the tree
+	CHECK_EQ(pending, 1u);
+
+	ClickText("Save");
+	CHECK_FALSE(editor.b_settings_dirty);
+	CHECK_EQ(config->engine.frame.target_fps, 90u);    // Live: at once
+	CHECK_EQ(config->engine.window.width, 0u); // Restart: the next start
+	SCRATCH_ARENA(&g_memory.transient);
+	buffer_t file = {};
+	REQUIRE(PlatformReadFile(temp_arena, (char*)"engine_tests_settings.tmp", &file));
+	string_t saved = TestsText(file);
+	CHECK(TestsContains(saved.to_cstr(), "target_fps 90"));
+	CHECK(TestsContains(saved.to_cstr(), "width 800"));
+
+	OpenSettings(); // again: closes it
+	CHECK_FALSE(editor.b_settings_open);
+
+	PlatformDeleteFile((char*)"engine_tests_settings.tmp");
+	bytes_copy(engine->path, path_before, sizeof(path_before));
+	config->engine = running_before;
+	config->engine_file = file_before;
 }
 
 TEST_SUITE_END();

@@ -28,10 +28,11 @@ BattleHandShuffle(battle_hand_t *hand)
 }
 
 global_f void
-BattleHandBegin(battle_hand_t *hand, battle_units_t *units, u32 seed)
+BattleHandBegin(battle_hand_t *hand, battle_units_t *units, u32 seed, u32 plays_per_turn)
 {
 	*hand = {};
-	hand->random = seed ? seed : BATTLE_HAND_SEED; // xorshift never leaves 0
+	hand->random = seed ? seed : k_game_config_default.battle.hand_seed; // xorshift never leaves 0
+	hand->plays_per_turn = plays_per_turn;
 	for(u32 unit = 0;
 		unit < units->count;
 		++unit)
@@ -101,7 +102,7 @@ BattleHandBeginTurn(battle_hand_t *hand, battle_units_t *units)
 		}
 	}
 	hand->count = kept;
-	hand->plays_left = BATTLE_PLAYS_PER_TURN;
+	hand->plays_left = hand->plays_per_turn;
 	BattleHandDraw(hand, units);
 }
 
