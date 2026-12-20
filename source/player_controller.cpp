@@ -21,13 +21,13 @@ PlayerControllerUnpossess(player_controller_t *player_controller)
 }
 
 global_f b32
-PlayerControllerPossess(player_controller_t *player_controller, actor_manager_t *actors, actor_handle_t actor)
+PlayerControllerPossess(player_controller_t *player_controller, actor_manager_t *actor_manager, actor_handle_t actor)
 {
 	if(!player_controller)
 	{
 		return false;
 	}
-	actor_t *found = ActorManagerFindActor(actors, actor);
+	actor_t *found = ActorManagerFindActor(actor_manager, actor);
 	if(!found || !ACTOR_FIND_COMPONENT(found, Controllable))
 	{
 		LOG(LogInput, Error, "PlayerControllerPossess: actor %08x %s", actor.value, found ? "has no Controllable" : "does not exist");
@@ -56,12 +56,48 @@ PlayerControllerSetActionSet(player_controller_t *player_controller, action_mana
 }
 
 global_f void
-PlayerControllerSetView(player_controller_t *player_controller, camera_t *camera)
+PlayerControllerSetView(player_controller_t *player_controller, camera_t *camera, u32 view_width, u32 view_height, s32 mouse_x,
+                        s32 mouse_y)
 {
 	if(player_controller && camera)
 	{
 		CameraGroundAxes(camera, &player_controller->view_right, &player_controller->view_up);
+		player_controller->b_has_view = true;
+		player_controller->view = *camera;
+		player_controller->view_width = view_width;
+		player_controller->view_height = view_height;
+		player_controller->mouse_x = mouse_x;
+		player_controller->mouse_y = mouse_y;
 	}
+}
+
+global_f b32
+PlayerControllerCursorGround(player_controller_t *player_controller, vec3_t *out_point)
+{
+	if(!player_controller || !player_controller->b_has_view)
+	{
+		return false;
+	}
+	s32 x = player_controller->mouse_x;
+	s32 y = player_controller->mouse_y;
+	if((x < 0) || (y < 0) || ((u32)x >= player_controller->view_width) || ((u32)y >= player_controller->view_height))
+	{
+		return false;
+	}
+	ray_t ray = CameraScreenRay(&player_controller->view, x, y, player_controller->view_width, player_controller->view_height);
+	if(ray.direction.y > -0.0001f)
+	{
+		return false; // it does not go down to the ground
+	}
+	f32 t = -ray.origin.y / ray.direction.y;
+	if(t < 0.0f)
+	{
+		return false; // the ground is behind the eye
+	}
+	out_point->x = ray.origin.x + ray.direction.x * t;
+	out_point->y = 0.0f;
+	out_point->z = ray.origin.z + ray.direction.z * t;
+	return true;
 }
 
 global_f void

@@ -20,6 +20,7 @@ static tests_engine_dir_t k_tests_engine_dirs[] =
 	{ ActorsDir,        "ActorsDir" },
 	{ AddonsDir,        "AddonsDir" },
 	{ AnimationsDir,    "AnimationsDir" },
+	{ WidgetsDir,       "WidgetsDir"    },
 	{ ShadersDir,       "ShadersDir" },
 	{ EngineContentDir, "EngineContentDir" },
 	{ EditorContentDir, "EditorContentDir" },

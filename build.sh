@@ -75,7 +75,7 @@ compile_dll()
 {
 	echo "Building game.dylib ($MODE)..."
 	echo building > game.dylib.lock
-	$CXX -dynamiclib -o game.dylib $CFLAGS $ENGINE_FLAGS -nostdlib++ -I"$SRC_DIR" -I"$MAYORANA_DIR" \
+	$CXX -dynamiclib -o game.dylib $CFLAGS $ENGINE_FLAGS -nostdlib++ -I"$SRC_DIR" -I"$MAYORANA_DIR" -I"$MAYORANA_REF" \
 		"$SRC_DIR/game/game_main.cpp" -D$FLAGS
 	local result=$?
 	rm -f game.dylib.lock
@@ -90,15 +90,15 @@ compile()
 		-fno-objc-exceptions "$MAIN_FILE" -D$FLAGS -DWITH_EDITOR=$2 $FRAMEWORKS
 }
 
-# The game's code first: it does not need the reflection, and the executables do not start without it.
+# Type metadata for the reflection system, rebuilt every time so it never gets out of sync with the code. The engine's
+# and the game's: game.dll needs its own too (its components, GameTypes).
+"$THIS_DIR/generate_reflection.sh" || exit 1
+
+# The game's code first: the executables do not start without it.
 compile_dll || exit 1
 if [ "$TARGET" = "dll" ]; then
 	exit 0
 fi
-
-# Type metadata for the reflection system, rebuilt every time so it never gets out of sync with the code.
-# Once for both executables: the same headers.
-"$THIS_DIR/generate_reflection.sh" || exit 1
 
 if [ "$TARGET" != "engine" ]; then
 	compile editor 1 || exit 1

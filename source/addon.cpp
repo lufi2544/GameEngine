@@ -100,21 +100,21 @@ AddonSurfaceContains(addon_surface_t *surface, addon_point_t point, f32 margin)
 }
 
 global_f f32
-AddonAt(addon_shapes_t *shapes, actor_manager_t *actors, vec3_t position, u32 effect)
+AddonAt(addon_shapes_t *addon_shapes, actor_manager_t *actor_manager, vec3_t position, u32 effect)
 {
 	f32 most = 0.0f;
-	if(!shapes || !actors)
+	if(!addon_shapes || !actor_manager)
 	{
 		return most; // nothing to ask (the game while it stops)
 	}
 	SCRATCH_ARENA(&g_memory.transient);
 	u32 alive_count = 0;
-	actor_handle_t *alive = ActorManagerAliveActors(temp_arena, actors, &alive_count);
+	actor_handle_t *alive = ActorManagerAliveActors(temp_arena, actor_manager, &alive_count);
 	for(u32 actor_idx = 0;
 		actor_idx < alive_count;
 		++actor_idx)
 	{
-		actor_t *actor = ActorManagerFindActor(actors, alive[actor_idx]);
+		actor_t *actor = ActorManagerFindActor(actor_manager, alive[actor_idx]);
 		SCRATCH_ARENA(&g_memory.transient);
 		u32 addon_count = 0;
 		addon_component_t **addons = ACTOR_FIND_COMPONENTS(temp_arena, actor, Addon, &addon_count);
@@ -123,7 +123,7 @@ AddonAt(addon_shapes_t *shapes, actor_manager_t *actors, vec3_t position, u32 ef
 			++addon_idx)
 		{
 			addon_component_t *addon = addons[addon_idx];
-			addon_shape_t *shape = AddonShapesShapeOf(shapes, addon->shape_handle);
+			addon_shape_t *shape = AddonShapesShapeOf(addon_shapes, addon->shape_handle);
 			addon_surface_t surface;
 			if(((u32)addon->effect != effect) || !shape || !AddonActorSurface(actor, &surface) ||
 			   (F32Abs(position.y - surface.y) > ADDON_AT_HEIGHT))

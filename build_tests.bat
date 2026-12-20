@@ -57,6 +57,24 @@ call :test_game other_structs "/DTEST_GAME_OTHER_STRUCTS"
 if errorlevel 1 exit /b 1
 call :test_game incomplete "/DTEST_GAME_INCOMPLETE"
 if errorlevel 1 exit /b 1
+call :test_game components "/DTEST_GAME_COMPONENTS=1"
+if errorlevel 1 exit /b 1
+call :test_game components_b "/DTEST_GAME_COMPONENTS=2"
+if errorlevel 1 exit /b 1
+call :test_game modes "/DTEST_GAME_MODES"
+if errorlevel 1 exit /b 1
+call :test_game overlay "/DTEST_GAME_OVERLAY"
+if errorlevel 1 exit /b 1
+call :test_game widgets "/DTEST_GAME_WIDGETS"
+if errorlevel 1 exit /b 1
+
+:: The real game too: the tests that read data/ know its components (game_types.h). In a cmd of its own: build.bat sets its own
+:: variables (CFLAGS...) and goes to its own folder.
+pushd "%THIS_DIR%"
+cmd /c build.bat dll %MODE%
+set GAME_RESULT=%errorlevel%
+popd
+if not "%GAME_RESULT%"=="0" exit /b 1
 
 echo Building tests %MODE%...
 
@@ -65,5 +83,5 @@ exit /b %errorlevel%
 
 :: :test_game <name> <its define> -> test_game_<name>.dll
 :test_game
-cl /LD /Fe:test_game_%1.dll /Fo:test_game_%1.obj /Fd:test_game_%1_vc.pdb %CFLAGS% /DWITH_CRT=1 %~2 -I%SRC_DIR% -I%TESTS_DIR% -I%MAYORANA_DIR% %TESTS_DIR%/game/test_game.cpp -D%FLAGS% /link /DLL /nologo
+cl /LD /Fe:test_game_%1.dll /Fo:test_game_%1.obj /Fd:test_game_%1_vc.pdb %CFLAGS% /DWITH_CRT=1 %~2 -I%SRC_DIR% -I%TESTS_DIR% -I%MAYORANA_DIR% -I%MAYORANA_REF% %TESTS_DIR%/game/test_game.cpp -D%FLAGS% /link /DLL /nologo
 exit /b %errorlevel%

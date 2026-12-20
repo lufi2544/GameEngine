@@ -282,10 +282,10 @@ FontTextWidth(font_t *font, char *text, u32 length)
 }
 
 global_f void
-FontEmit(ui_draw_list_t *list, font_t *font, f32 x, f32 y, char *text, u32 length, ui_color_t color)
+FontEmitScaled(ui_draw_list_t *list, font_t *font, f32 x, f32 y, char *text, u32 length, ui_color_t color, f32 scale)
 {
 	f32 pen = FontRound(x);
-	f32 baseline = FontRound(y) + font->ascent;
+	f32 baseline = FontRound(y) + font->ascent * scale;
 	for(u32 idx = 0;
 		idx < length;
 		++idx)
@@ -293,11 +293,17 @@ FontEmit(ui_draw_list_t *list, font_t *font, f32 x, f32 y, char *text, u32 lengt
 		font_glyph_t *glyph = &font->glyphs[FontGlyphIndex(text[idx])];
 		if(glyph->width > 0.0f)
 		{
-			f32 left = pen + glyph->offset_x;
-			f32 top = baseline + glyph->offset_y;
-			ui_rect_t rect = { left, top, left + glyph->width, top + glyph->height };
+			f32 left = pen + glyph->offset_x * scale;
+			f32 top = baseline + glyph->offset_y * scale;
+			ui_rect_t rect = { left, top, left + glyph->width * scale, top + glyph->height * scale };
 			UIDrawQuad(list, rect, glyph->uv, color);
 		}
-		pen += glyph->advance;
+		pen += glyph->advance * scale;
 	}
+}
+
+global_f void
+FontEmit(ui_draw_list_t *list, font_t *font, f32 x, f32 y, char *text, u32 length, ui_color_t color)
+{
+	FontEmitScaled(list, font, x, y, text, length, color, 1.0f);
 }

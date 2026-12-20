@@ -1,0 +1,11 @@
+version 1
+asset Widget
+{
+	width 640
+	height 360
+	element { name "panel" type WidgetElement_Panel anchors { min_x 0 min_y 0 max_x 0 max_y 0 } offsets { x0 8 y0 8 x1 128 y1 76 } color { r 0.08 g 0.1 b 0.22 a 0.9 } }
+	element { name "title" parent "panel" type WidgetElement_Label anchors { min_x 0 min_y 0 max_x 1 max_y 0 } offsets { x0 4 y0 4 x1 -4 y1 16 } text "HUD" b_center_text true }
+	element { name "bar" parent "panel" type WidgetElement_ProgressBar anchors { min_x 0 min_y 0 max_x 1 max_y 0 } offsets { x0 4 y0 22 x1 -4 y1 30 } value 0.5 color { r 0.2 g 0.9 b 0.3 a 1 } back_color { r 0.3 g 0.05 b 0.05 a 1 } }
+	element { name "button" parent "panel" type WidgetElement_Button anchors { min_x 0 min_y 1 max_x 1 max_y 1 } offsets { x0 4 y0 -22 x1 -4 y1 -4 } text "End turn" color { r 0.25 g 0.25 b 0.4 a 1 } }
+	element { name "slot" type WidgetElement_Panel anchors { min_x 1 min_y 0 max_x 1 max_y 0 } offsets { x0 -88 y0 8 x1 -8 y1 72 } color { r 0 g 0 b 0 a 0.4 } }
+}

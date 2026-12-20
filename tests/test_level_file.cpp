@@ -422,7 +422,7 @@ TEST_CASE("a missing file is reported, not a crash")
 struct tests_live_level_fixture_t
 {
 	arena_t actors_sandbox_before; // given back at the end (the memory test checks every sandbox is whole)
-	actor_manager_t actors;
+	actor_manager_t actor_manager;
 	camera_t camera;
 	lighting_t lighting;
 	char *reason = 0; // of the last Save
@@ -432,7 +432,7 @@ struct tests_live_level_fixture_t
 	{
 		TestsInitEngineMemory();
 		actors_sandbox_before = *EngineRequestMemory(enum_memory_sandbox_actor_manager);
-		ActorManagerInit(&actors, EngineRequestMemory(enum_memory_sandbox_actor_manager), &g_engine->shared_data);
+		ActorManagerInit(&actor_manager, EngineRequestMemory(enum_memory_sandbox_actor_manager), &g_engine->shared_data);
 		live = {};
 	}
 
@@ -456,12 +456,12 @@ struct tests_live_level_fixture_t
 
 	b32 Load()
 	{
-		return LiveLevelLoad(&live, (char*)TESTS_LIVE_LEVEL, TestsLevelArena(), TestsLevelStrings(), &actors, &camera, &lighting);
+		return LiveLevelLoad(&live, (char*)TESTS_LIVE_LEVEL, TestsLevelArena(), TestsLevelStrings(), &actor_manager, &camera, &lighting, 0);
 	}
 
 	b32 Save()
 	{
-		return LiveLevelSave(&live, TestsLevelArena(), &actors, &camera, &lighting, &reason);
+		return LiveLevelSave(&live, TestsLevelArena(), &actor_manager, &camera, &lighting, 0, &reason);
 	}
 };
 
@@ -487,6 +487,35 @@ TEST_CASE("the light of a level: white if the file says nothing, and then it is 
 	level_desc_t *again = TestsLevel(1);
 	REQUIRE(TestsReadLevel(text.to_cstr(), again));
 	CHECK(SerializerMembersEqual(MetaType_lighting_t, &level->lighting, &again->lighting));
+}
+
+TEST_CASE("the game mode of a level: by name, none if the file says nothing (then it is not written), kept by capture and instantiate")
+{
+	level_desc_t *level = TestsLevel(0);
+	REQUIRE(TestsReadLevel("actor { }", level));
+	CHECK(level->game_mode == nullptr);
+	CHECK_FALSE(TestsContains(TestsWriteLevel(level).to_cstr(), "game_mode"));
+
+	REQUIRE(TestsReadLevel("game_mode \"Battle\"\nactor { }", level));
+	REQUIRE(level->game_mode != nullptr);
+	CHECK(TestsText(level->game_mode->to_cstr()) == "Battle");
+	string_t text = TestsWriteLevel(level);
+	CHECK(TestsContains(text.to_cstr(), "game_mode \"Battle\""));
+	level_desc_t *again = TestsLevel(1);
+	REQUIRE(TestsReadLevel(text.to_cstr(), again));
+	CHECK(again->game_mode == level->game_mode); // interned: the same string
+
+	actor_manager_t actor_manager;
+	arena_t sandbox_before = *EngineRequestMemory(enum_memory_sandbox_actor_manager);
+	ActorManagerInit(&actor_manager, EngineRequestMemory(enum_memory_sandbox_actor_manager), &g_engine->shared_data);
+	camera_t camera = {};
+	lighting_t lighting = {};
+	string_t *game_mode = 0;
+	REQUIRE(LevelInstantiate(level, &actor_manager, &camera, &lighting, &game_mode));
+	CHECK(game_mode == level->game_mode);
+	REQUIRE(LevelCapture(&actor_manager, &camera, &lighting, game_mode, again));
+	CHECK(again->game_mode == level->game_mode);
+	*EngineRequestMemory(enum_memory_sandbox_actor_manager) = sandbox_before;
 }
 
 TEST_CASE("two lights are equal if their members are: not the bytes between them, also in a struct inside another")
@@ -537,24 +566,24 @@ TEST_CASE_FIXTURE(tests_live_level_fixture_t, "live level: load, move, save, loa
 	WriteFile(TESTS_LIVE_LEVEL_TEXT);
 	REQUIRE(Load());
 	CHECK_EQ(live.state, (u32)LiveLevel_Loaded);
-	REQUIRE_EQ(ActorManagerLiveCount(&actors), 2);
+	REQUIRE_EQ(ActorManagerLiveCount(&actor_manager), 2);
 	CHECK_VEC3(camera.target, 1.0f, 0.0f, 2.0f);
 
-	actor_t *second = TestsAliveActor(&actors, 1);
+	actor_t *second = TestsAliveActor(&actor_manager, 1);
 	transform_t moved = second->transform;
 	moved.position = { -3.5f, 0.25f, 5.0f };
-	ActorManagerActorSetTransform(&actors, second->handle, &moved);
+	ActorManagerActorSetTransform(&actor_manager, second->handle, &moved);
 	REQUIRE(Save());
 	CHECK(reason == nullptr);
 	CHECK_FALSE(PlatformFileExists((char*)TESTS_LIVE_LEVEL ".tmp"));
 
 	// "Restart": a fresh world from the saved file.
 	*EngineRequestMemory(enum_memory_sandbox_actor_manager) = actors_sandbox_before;
-	ActorManagerInit(&actors, EngineRequestMemory(enum_memory_sandbox_actor_manager), &g_engine->shared_data);
+	ActorManagerInit(&actor_manager, EngineRequestMemory(enum_memory_sandbox_actor_manager), &g_engine->shared_data);
 	REQUIRE(Load());
-	REQUIRE_EQ(ActorManagerLiveCount(&actors), 2);
-	CHECK_VEC3(TestsAliveActor(&actors, 0)->transform.position, 1.0f, 0.0f, 0.0f);
-	CHECK_VEC3(TestsAliveActor(&actors, 1)->transform.position, -3.5f, 0.25f, 5.0f);
+	REQUIRE_EQ(ActorManagerLiveCount(&actor_manager), 2);
+	CHECK_VEC3(TestsAliveActor(&actor_manager, 0)->transform.position, 1.0f, 0.0f, 0.0f);
+	CHECK_VEC3(TestsAliveActor(&actor_manager, 1)->transform.position, -3.5f, 0.25f, 5.0f);
 	CHECK_VEC3(camera.target, 1.0f, 0.0f, 2.0f);
 	CHECK_EQ(camera.view_height, 20.0f);
 }
@@ -565,7 +594,7 @@ TEST_CASE_FIXTURE(tests_live_level_fixture_t, "live level: unknown keys -> loads
 	WriteFile(text);
 	REQUIRE(Load());
 	CHECK_EQ(live.state, (u32)LiveLevel_LoadedWithWarnings);
-	CHECK_EQ(ActorManagerLiveCount(&actors), 2);
+	CHECK_EQ(ActorManagerLiveCount(&actor_manager), 2);
 
 	CHECK_FALSE(Save());
 	CHECK(TestsContains(reason, "unknown keys")); // what the editor shows
@@ -578,7 +607,7 @@ TEST_CASE_FIXTURE(tests_live_level_fixture_t, "live level: a broken file -> empt
 	WriteFile(text);
 	CHECK_FALSE(Load());
 	CHECK_EQ(live.state, (u32)LiveLevel_Failed);
-	CHECK_EQ(ActorManagerLiveCount(&actors), 0);
+	CHECK_EQ(ActorManagerLiveCount(&actor_manager), 0);
 
 	CHECK_FALSE(Save());
 	CHECK_EQ(ReadFile(), text);
@@ -610,22 +639,22 @@ TEST_CASE("an actor's type goes through the file, the live actor and back; witho
 
 	arena_t *sandbox = EngineRequestMemory(enum_memory_sandbox_actor_manager);
 	arena_t sandbox_before = *sandbox;
-	static actor_manager_t manager;
-	ActorManagerInit(&manager, EngineRequestMemory(enum_memory_sandbox_actor_manager), &g_engine->shared_data);
+	static actor_manager_t actor_manager;
+	ActorManagerInit(&actor_manager, EngineRequestMemory(enum_memory_sandbox_actor_manager), &g_engine->shared_data);
 	camera_t camera = {};
 	lighting_t lighting = {};
-	REQUIRE(LevelInstantiate(level, &manager, &camera, &lighting));
-	actor_t *first = TestsAliveActor(&manager, 0);
+	REQUIRE(LevelInstantiate(level, &actor_manager, &camera, &lighting, 0));
+	actor_t *first = TestsAliveActor(&actor_manager, 0);
 	CHECK(first->type == type);
 	CHECK_EQ(first->id, 0u); // ids go from 0 up, whatever MAX_ACTORS is
-	CHECK_EQ(TestsAliveActor(&manager, 1)->id, 1u);
-	CHECK(ActorManagerFindActor(&manager, ActorManagerDuplicateActor(&manager, ActorHandleOf(first)))->type == type);
+	CHECK_EQ(TestsAliveActor(&actor_manager, 1)->id, 1u);
+	CHECK(ActorManagerFindActor(&actor_manager, ActorManagerDuplicateActor(&actor_manager, ActorHandleOf(first)))->type == type);
 
 	level_actor_desc_t desc;
 	REQUIRE(LevelActorCapture(first, &desc));
 	CHECK(desc.type == type);
 	desc.type = 0;
-	LevelActorApply(&manager, first->handle, &desc); // what undo does
+	LevelActorApply(&actor_manager, first->handle, &desc); // what undo does
 	CHECK(first->type == nullptr);
 	*sandbox = sandbox_before;
 }
@@ -636,15 +665,15 @@ TEST_CASE("an actor's type goes through the file, the live actor and back; witho
 struct tests_spawn_fixture_t
 {
 	arena_t sandbox_before;
-	actor_manager_t *actors;
+	actor_manager_t *actor_manager;
 
 	tests_spawn_fixture_t()
 	{
 		TestsInitEngineMemory();
 		static actor_manager_t static_actors;
-		actors = &static_actors;
+		actor_manager = &static_actors;
 		sandbox_before = *EngineRequestMemory(enum_memory_sandbox_actor_manager);
-		REQUIRE(ActorManagerInit(actors, EngineRequestMemory(enum_memory_sandbox_actor_manager), &g_engine->shared_data));
+		REQUIRE(ActorManagerInit(actor_manager, EngineRequestMemory(enum_memory_sandbox_actor_manager), &g_engine->shared_data));
 		char *text = (char*)"version 1 asset Actor { transform { position { x 0 y 0.45 z 0 } rotation { x 0 y 10 z 0 }"
 			" scale { x 2 y 2 z 2 } } component Controllable { } }";
 		REQUIRE(PlatformWriteFile((char*)TESTS_SPAWN_ASSET, text, cstr_size(text)));
@@ -662,8 +691,8 @@ TEST_CASE_FIXTURE(tests_spawn_fixture_t, "spawning from an actor asset: its comp
 	transform_t place = TransformIdentity();
 	place.position = { 1.0f, 0.0f, 2.0f };
 	place.rotation = { 0.0f, 90.0f, 0.0f };
-	actor_handle_t handle = ActorManagerSpawnActor(actors, TestsLevelStrings(), (char*)TESTS_SPAWN_ASSET, &place);
-	actor_t *actor = ActorManagerFindActor(actors, handle);
+	actor_handle_t handle = ActorManagerSpawnActor(actor_manager, TestsLevelStrings(), (char*)TESTS_SPAWN_ASSET, &place);
+	actor_t *actor = ActorManagerFindActor(actor_manager, handle);
 	REQUIRE(actor);
 	CHECK(ACTOR_FIND_COMPONENT(actor, Controllable) != nullptr);
 	CHECK_EQ(actor->transform.position.x, 1.0f);
@@ -672,37 +701,37 @@ TEST_CASE_FIXTURE(tests_spawn_fixture_t, "spawning from an actor asset: its comp
 	CHECK(actor->transform.rotation.y == doctest::Approx(100.0f));
 	CHECK_EQ(actor->transform.scale.x, 2.0f);
 	CHECK(actor->type == StringTableRequestString(TestsLevelStrings(), (char*)TESTS_SPAWN_ASSET)); // where it came from
-	CHECK((ActorManagerActorFlags(actors, handle) & ActorFlag_Spawned) != 0);
+	CHECK((ActorManagerActorFlags(actor_manager, handle) & ActorFlag_Spawned) != 0);
 }
 
 TEST_CASE_FIXTURE(tests_spawn_fixture_t, "spawning: an asset that cannot be read, or no free actor, makes nothing")
 {
 	transform_t place = TransformIdentity();
-	CHECK(ActorHandleIsNone(ActorManagerSpawnActor(actors, TestsLevelStrings(), (char*)"engine_tests_no_such.asset", &place)));
-	CHECK(ActorHandleIsNone(ActorManagerSpawnActor(actors, TestsLevelStrings(), 0, &place)));
-	CHECK_EQ(ActorManagerLiveCount(actors), 0u);
+	CHECK(ActorHandleIsNone(ActorManagerSpawnActor(actor_manager, TestsLevelStrings(), (char*)"engine_tests_no_such.asset", &place)));
+	CHECK(ActorHandleIsNone(ActorManagerSpawnActor(actor_manager, TestsLevelStrings(), 0, &place)));
+	CHECK_EQ(ActorManagerLiveCount(actor_manager), 0u);
 	for(u32 idx = 0;
 		idx < MAX_ACTORS;
 		++idx)
 	{
-		REQUIRE_FALSE(ActorHandleIsNone(ActorManagerCreateActor(actors, &place)));
+		REQUIRE_FALSE(ActorHandleIsNone(ActorManagerCreateActor(actor_manager, &place)));
 	}
-	CHECK(ActorHandleIsNone(ActorManagerSpawnActor(actors, TestsLevelStrings(), (char*)TESTS_SPAWN_ASSET, &place)));
+	CHECK(ActorHandleIsNone(ActorManagerSpawnActor(actor_manager, TestsLevelStrings(), (char*)TESTS_SPAWN_ASSET, &place)));
 }
 
 TEST_CASE_FIXTURE(tests_spawn_fixture_t, "what is spawned is the game's: a capture of the level (save, --dump, Play) leaves it out")
 {
 	transform_t place = TransformIdentity();
-	actor_handle_t level_actor = ActorManagerCreateActor(actors, &place);
+	actor_handle_t level_actor = ActorManagerCreateActor(actor_manager, &place);
 	REQUIRE_FALSE(ActorHandleIsNone(level_actor));
-	REQUIRE_FALSE(ActorHandleIsNone(ActorManagerSpawnActor(actors, TestsLevelStrings(), (char*)TESTS_SPAWN_ASSET, &place)));
-	CHECK_EQ(ActorManagerLiveCount(actors), 2u);
+	REQUIRE_FALSE(ActorHandleIsNone(ActorManagerSpawnActor(actor_manager, TestsLevelStrings(), (char*)TESTS_SPAWN_ASSET, &place)));
+	CHECK_EQ(ActorManagerLiveCount(actor_manager), 2u);
 
 	camera_t camera = {};
 	CameraIsometricInit(&camera, vec3_t{ 0.0f, 0.0f, 0.0f });
 	lighting_t lighting = {};
 	level_desc_t *level = TestsLevel(0);
-	REQUIRE(LevelCapture(actors, &camera, &lighting, level));
+	REQUIRE(LevelCapture(actor_manager, &camera, &lighting, 0, level));
 	CHECK_EQ(level->actor_count, 1u);
 	CHECK_FALSE(TestsContains(TestsWriteLevel(level).to_cstr(), "Controllable"));
 }

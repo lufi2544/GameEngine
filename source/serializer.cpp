@@ -57,9 +57,14 @@ SerializerFindPrimitive(u32 meta_type)
 	return (serializer_primitive_desc_t*)&k_serializer_primitives[meta_type - 1];
 }
 
+/* The engine's types, and after them the game's (game_types.h). */
 internal_f type_definition*
 SerializerFindType(u32 meta_type)
 {
+	if(meta_type >= MetaType_num)
+	{
+		return GameTypesFindType(meta_type);
+	}
 	return (type_definition*)get_type_definition(all_type_definitions, ArrayCount(all_type_definitions), meta_type);
 }
 
@@ -508,13 +513,13 @@ SerializerWriteBlockEnd(serializer_writer_t *writer)
 /// READING
 
 global_f serializer_reader_t
-SerializerReaderBegin(buffer_t text, string_table_t *strings)
+SerializerReaderBegin(buffer_t text, string_table_t *string_table)
 {
 	serializer_reader_t reader = {};
 	reader.text = (char*)text.data;
 	reader.size = text.size;
 	reader.line = 1;
-	reader.strings = strings;
+	reader.string_table = string_table;
 	return reader;
 }
 
@@ -878,13 +883,13 @@ SerializerReadString(serializer_reader_t *reader, string_t **out)
 		return true;
 	}
 
-	if(!reader->strings)
+	if(!reader->string_table)
 	{
 		SerializerReaderFail(reader, "string found but the reader has no string table", token);
 		return false;
 	}
 
-	*out = StringTableRequestString(reader->strings, (char*)text);
+	*out = StringTableRequestString(reader->string_table, (char*)text);
 	return true;
 }
 

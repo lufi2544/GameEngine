@@ -25,6 +25,7 @@ global engine_api_t *g_engine_api;
 #define ActorManagerActorSetTransform  g_engine_api->ActorManagerActorSetTransform
 #define ActorManagerActorAddComponent  g_engine_api->ActorManagerActorAddComponent
 #define ActorManagerSpawnActor         g_engine_api->ActorManagerSpawnActor
+#define ActorFindComponent             g_engine_api->ActorFindComponent
 #define EventManagerBind               g_engine_api->EventManagerBind
 #define EventManagerUnbind             g_engine_api->EventManagerUnbind
 #define ActionManagerRegisterSet       g_engine_api->ActionManagerRegisterSet
@@ -36,6 +37,24 @@ global engine_api_t *g_engine_api;
 #define PlayerControllerPossessed      g_engine_api->PlayerControllerPossessed
 #define PlayerControllerSetActionSet   g_engine_api->PlayerControllerSetActionSet
 #define PlayerControllerScreenAxes     g_engine_api->PlayerControllerScreenAxes
+#define PlayerControllerCursorGround   g_engine_api->PlayerControllerCursorGround
+#define DebugDrawTriangle              g_engine_api->DebugDrawTriangle
+#define DebugDrawLine                  g_engine_api->DebugDrawLine
+#define GameModeManagerRegister        g_engine_api->GameModeManagerRegister
+#define GameModeManagerRequest         g_engine_api->GameModeManagerRequest
+#define GameModeManagerActive          g_engine_api->GameModeManagerActive
+#define WidgetManagerSpawn             g_engine_api->WidgetManagerSpawn
+#define WidgetManagerDestroy           g_engine_api->WidgetManagerDestroy
+#define WidgetManagerIsAlive           g_engine_api->WidgetManagerIsAlive
+#define WidgetManagerSetText           g_engine_api->WidgetManagerSetText
+#define WidgetManagerSetImage          g_engine_api->WidgetManagerSetImage
+#define WidgetManagerSetValue          g_engine_api->WidgetManagerSetValue
+#define WidgetManagerSetColor          g_engine_api->WidgetManagerSetColor
+#define WidgetManagerSetVisible        g_engine_api->WidgetManagerSetVisible
+#define WidgetManagerSetWidgetVisible  g_engine_api->WidgetManagerSetWidgetVisible
+#define WidgetManagerSetPosition       g_engine_api->WidgetManagerSetPosition
+#define WidgetManagerFollowActor       g_engine_api->WidgetManagerFollowActor
+#define WidgetManagerEvent             g_engine_api->WidgetManagerEvent
 
 #define AnimationsManagerActorSetState g_engine_api->AnimationsManagerActorSetState
 #define AnimationsManagerActorState    g_engine_api->AnimationsManagerActorState

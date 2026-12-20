@@ -98,7 +98,7 @@ struct serializer_reader_t
 	u64 at;
 	u32 line;
 
-	string_table_t *strings; // where string_t* members are created; 0 if the data has none
+	string_table_t *string_table; // where string_t* members are created; 0 if the data has none
 
 	b32 b_error;
 	char error[SERIALIZER_ERROR_MAX]; // first error, "line 12: ..."
@@ -106,7 +106,7 @@ struct serializer_reader_t
 };
 
 global_f serializer_reader_t
-SerializerReaderBegin(buffer_t text, string_table_t *strings);
+SerializerReaderBegin(buffer_t text, string_table_t *string_table);
 
 /** Next key at the current block level, e.g. "actor" or a member name. Returns false at the '}' that closes the block
  * (not consumed, see SerializerReadBlockEnd), at the end of the text, or on error. */

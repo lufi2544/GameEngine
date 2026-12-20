@@ -18,6 +18,7 @@ enum enum_asset_type
 	AssetType_Texture, // textures of meshes and of sprites alike (sprite sheets will have data of their own)
 	AssetType_AddonShape, // what was painted on an actor with the editor's brush (addon_shape.h)
 	AssetType_Animation, // the states of a character and their drawings (animation.h)
+	AssetType_Widget,    // a piece of the game's UI: a tree of elements (widget_asset.h)
 	AssetType_Level,
 
 	AssetType_Num
@@ -66,23 +67,23 @@ struct engine_shared_data_t;
 
 /** A subsystem (subsystem.h): empty, the list is in its struct (EngineScanAssets fills it). memory, shared_data: not used. */
 global_f b32
-AssetRegistryInit(asset_registry_t *registry, arena_t *memory, engine_shared_data_t *shared_data);
+AssetRegistryInit(asset_registry_t *asset_registry, arena_t *memory, engine_shared_data_t *shared_data);
 
 /** Finds the assets under root again (root's folders too, but not the ones in k_assets_skipped_folders). Paths are
  * "<root>/<folders>/<name>". scratch_arena: only during the call. False if root cannot be read or the registry
  * filled up (what fit is kept). */
 global_f b32
-AssetRegistryScan(asset_registry_t *registry, char *root, string_table_t *strings, arena_t *scratch_arena);
+AssetRegistryScan(asset_registry_t *asset_registry, char *root, string_table_t *string_table, arena_t *scratch_arena);
 
 /** Writes the .asset of every file under root that can be one (source_extension) and that no asset comes from yet, next
  * to it: "crate.png" -> "crate.asset", or "crate_Texture.asset" if another asset has that name (crate.obj's). Never
  * writes over a file. Scans before and after: the registry ends up with the new ones. Returns how many it wrote. */
 global_f u32
-AssetRegistryImport(asset_registry_t *registry, char *root, string_table_t *strings, arena_t *scratch_arena);
+AssetRegistryImport(asset_registry_t *asset_registry, char *root, string_table_t *string_table, arena_t *scratch_arena);
 
 /** The asset with this path (an interned string), or 0. */
 global_f asset_t*
-AssetRegistryFind(asset_registry_t *registry, string_t *path);
+AssetRegistryFind(asset_registry_t *asset_registry, string_t *path);
 
 global_f asset_type_desc_t*
 AssetTypeDesc(u32 type);
@@ -90,5 +91,5 @@ AssetTypeDesc(u32 type);
 /** The file an asset comes from (the .png of a texture, the .obj of a mesh), which is what the renderer and the mesh
  * importer load. 0, with a log, if path is not an asset of this type, or there is no registry yet. Engine thread. */
 global_f string_t*
-AssetRegistrySource(asset_registry_t *registry, string_t *path, u32 type);
+AssetRegistrySource(asset_registry_t *asset_registry, string_t *path, u32 type);
 

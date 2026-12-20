@@ -115,7 +115,7 @@ struct tests_actions_t
 	// The frame's input, as the engine does it: devices, then actions.
 	void Frame()
 	{
-		InputManagerUpdate(&input_manager, event_manager, &g_input, false);
+		InputManagerUpdate(&input_manager, event_manager, &g_input, false, false);
 		ActionManagerUpdate(action_manager, event_manager);
 		InputBeginFrame();
 	}

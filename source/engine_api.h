@@ -10,6 +10,10 @@
 struct actor_manager_t;
 struct animations_manager_t;
 struct addon_shapes_t;
+struct camera_t;
+struct debug_draw_list_t;
+struct widget_manager_t;
+typedef u32 debug_color_t; // debug_draw_types.h
 
 struct engine_api_t
 {

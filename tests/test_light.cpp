@@ -149,7 +149,7 @@ struct tests_light_fixture_t : tests_actor_fixture_t
 		light_component_t light = LightComponent();
 		light.light.offset = { 0.0f, 3.0f, 0.0f };
 		REQUIRE(RenderMailBoxAsignReserver(&reserver));
-		REQUIRE(ActorManagerActorAttachComponent(&manager, actor.handle, &light, sizeof(light), ComponentType_Light, type->on_attached));
+		REQUIRE(ActorManagerActorAttachComponent(&actor_manager, actor.handle, &light, sizeof(light), ComponentType_Light, type->on_attached));
 		Run();
 		return (light_component_t*)actor.components[actor.components_num - 1].component;
 	}

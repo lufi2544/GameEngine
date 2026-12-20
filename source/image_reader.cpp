@@ -697,8 +697,7 @@ ImageDecodePNGKeepMemory(arena_t *arena, u8 *file, u64 file_size, image_t *out)
 		return error;
 	}
 
-	u8 *above = (u8*)push_size(temp_arena, row_size);
-	bytes_set(above, 0, row_size);
+	u8 *above = (u8*)push_size_zeroed(temp_arena, row_size);
 	u8 *pixel = out->pixels;
 	for(u32 y = 0;
 		y < height;

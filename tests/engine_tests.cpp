@@ -39,6 +39,52 @@ static u64 g_tests_engine_memory_original_size;
 // string table every test shares; the rest, a test puts its own while it needs it (tests_subsystem_scope_t).
 static engine_t *g_tests_engine;
 
+/** The types of this game library in use (game_types.h), without loading it as the game: only its GameTypes, copied. False if
+ * it is not there or its types are not valid (then none are in use). */
+static b32
+TestsUseGameTypes(char *library_path)
+{
+	GameTypesClear();
+	platform_library_t *library = PlatformLibraryLoad(library_path);
+	if(!library)
+	{
+		return false;
+	}
+	game_types_function_t *types_function = (game_types_function_t*)PlatformLibraryFunction(library, (char*)"GameTypes");
+	game_types_t types = {};
+	b32 b_ok = false;
+	if(types_function)
+	{
+		types_function(&types);
+		b_ok = GameTypesRead(&types, library_path);
+	}
+	GameTypesApplyPending(); // copied: the library can go
+	PlatformLibraryUnload(library);
+	return b_ok;
+}
+
+/** The real game's types (bin/game, build_tests builds it): what data/ names (its components). In use from the start; the tests
+ * that use others put these back when they end. */
+static b32
+TestsUseRealGameTypes()
+{
+	return TestsUseGameTypes((char*)TESTS_LIBRARY("game"));
+}
+
+/** While it lives, the types of a test game are in use; the real game's come back at the end. */
+struct tests_game_types_scope_t
+{
+	tests_game_types_scope_t(const char *library_path)
+	{
+		REQUIRE_MESSAGE(TestsUseGameTypes((char*)library_path), "bin/" << library_path << ": build it with build_tests");
+	}
+
+	~tests_game_types_scope_t()
+	{
+		TestsUseRealGameTypes();
+	}
+};
+
 static void
 TestsInitEngineMemory()
 {
@@ -50,14 +96,18 @@ TestsInitEngineMemory()
 		g_tests_engine_memory = push_arena(&g_memory.permanent, (u32)size);
 		g_tests_engine_memory_original_size = g_tests_engine_memory.size;
 		EngineMemoryInit(&g_tests_engine_memory, (memory_sandbox_desc_t*)k_memory_sandboxes);
+		GameTypesInit(EngineRequestMemory(enum_memory_sandbox_game_types));
 
-		g_tests_engine = push_struct(&g_memory.permanent, engine_t); // big: not on the stack
-		bytes_set(g_tests_engine, 0, sizeof(engine_t));
-		static string_table_t strings;
-		StringTableInit(&strings, EngineRequestMemory(enum_memory_sandbox_string_table), &g_tests_engine->shared_data);
-		g_tests_engine->shared_data.subsystems.subsystems[Subsystem_StringTable] = &strings;
+		g_tests_engine = push_struct_zeroed(&g_memory.permanent, engine_t); // big: not on the stack
+		static string_table_t string_table;
+		StringTableInit(&string_table, EngineRequestMemory(enum_memory_sandbox_string_table), &g_tests_engine->shared_data);
+		g_tests_engine->shared_data.subsystems.subsystems[Subsystem_StringTable] = &string_table;
 		g_engine = g_tests_engine;
 		b_initialized = true;
+		if(!TestsUseRealGameTypes())
+		{
+			MESSAGE("bin/" TESTS_LIBRARY("game") " is not there or not valid: the tests that read data/ do not know the game's components");
+		}
 	}
 }
 
@@ -65,15 +115,15 @@ TestsInitEngineMemory()
 /** The idx-th live actor in creation order: the tests name "the fourth one made". Through ActorManagerAliveActors, like the
  * engine; 0 if there are not that many. */
 static actor_t*
-TestsAliveActor(actor_manager_t *actors, u32 idx)
+TestsAliveActor(actor_manager_t *actor_manager, u32 idx)
 {
 	static u8 memory[sizeof(actor_handle_t) * MAX_ACTORS];
 	arena_t arena = {};
 	arena.data = memory;
 	arena.size = sizeof(memory);
 	u32 count = 0;
-	actor_handle_t *alive = ActorManagerAliveActors(&arena, actors, &count);
-	return (idx < count) ? ActorManagerFindActor(actors, alive[idx]) : 0;
+	actor_handle_t *alive = ActorManagerAliveActors(&arena, actor_manager, &count);
+	return (idx < count) ? ActorManagerFindActor(actor_manager, alive[idx]) : 0;
 }
 
 struct tests_subsystem_scope_t
@@ -108,6 +158,8 @@ TestsInitPlatform()
 }
 
 // 5. Tests.
+#include "game/test_game.h" // the state and the components of the test games (game_module, game_types, editor)
+
 #include "test_smoke.cpp"
 #include "test_memory.cpp"
 #include "test_subsystem.cpp"
@@ -148,6 +200,11 @@ TestsInitPlatform()
 #include "test_player_start.cpp"
 #include "test_level_change.cpp"
 #include "test_game_module.cpp"
+#include "test_game_types.cpp"
+#include "test_game_mode.cpp"
+#include "test_widgets.cpp"
+#include "test_widget_tool.cpp"
+#include "test_battle.cpp"
 #include "test_functional.cpp"
 #include "test_render.cpp"
 

@@ -1,0 +1,845 @@
+/* date = December 20th 2026 */
+
+/////////////
+/// Its assets: one copy each, shared by its widgets
+
+/* The textures of an asset's elements: taken when somebody starts using it, let go when nobody does (as an animation's sheets). */
+internal_f void
+WidgetAssetTakeTextures(widget_manager_t *widget_manager, widget_asset_slot_t *slot, b32 b_take)
+{
+	engine_shared_data_t *shared_data = widget_manager->shared_data;
+	for(u32 idx = 0;
+		idx < slot->asset.element_count;
+		++idx)
+	{
+		if(!b_take)
+		{
+			AssetManagerRelease(shared_data, AssetType_Texture, slot->textures[idx]);
+			slot->textures[idx] = 0;
+			continue;
+		}
+		string_t *texture = slot->asset.elements[idx].texture;
+		if(!texture || (texture->size == 0))
+		{
+			continue;
+		}
+		string_t *file = AssetRegistrySource(SUBSYSTEM(shared_data, AssetRegistry), texture, AssetType_Texture); // 0: it says why
+		slot->textures[idx] = file ? AssetManagerTexture(SUBSYSTEM(shared_data, AssetManager), file) : 0;
+	}
+}
+
+/* The slot of this asset, read now if nobody had it: one more widget holds it. 0 (logged) if it can not be read or there is no room. */
+internal_f u32
+WidgetManagerTakeAsset(widget_manager_t *widget_manager, string_t *file)
+{
+	u32 free_slot = 0;
+	for(u32 handle = 1;
+		handle <= WIDGET_ASSETS_MAX;
+		++handle)
+	{
+		widget_asset_slot_t *slot = &widget_manager->assets[handle];
+		if(slot->file == file)
+		{
+			if(slot->ref_count == 0)
+			{
+				WidgetAssetTakeTextures(widget_manager, slot, true);
+			}
+			++slot->ref_count;
+			return handle;
+		}
+		if(!slot->file && !free_slot)
+		{
+			free_slot = handle;
+		}
+	}
+	if(!free_slot)
+	{
+		LOG(LogWidget, Error, "No room for the widget %s (WIDGET_ASSETS_MAX)", file->to_cstr());
+		return 0;
+	}
+
+	widget_asset_slot_t *slot = &widget_manager->assets[free_slot];
+	char error[SERIALIZER_ERROR_MAX];
+	SCRATCH_ARENA(&g_memory.transient);
+	if(!WidgetAssetLoad(temp_arena, file->to_cstr(), SUBSYSTEM(widget_manager->shared_data, StringTable), &slot->asset, error))
+	{
+		LOG(LogWidget, Error, "The widget %s could not be read: %s", file->to_cstr(), error);
+		*slot = {};
+		return 0;
+	}
+	slot->file = file;
+	slot->ref_count = 1;
+	PlatformFileWriteTime(file->to_cstr(), &slot->write_time);
+	WidgetAssetTakeTextures(widget_manager, slot, true);
+	return free_slot;
+}
+
+global_f void
+WidgetAssetRelease(engine_shared_data_t *shared_data, u32 handle)
+{
+	widget_manager_t *widget_manager = SUBSYSTEM(shared_data, WidgetManager);
+	if(!widget_manager || (handle == 0) || (handle > WIDGET_ASSETS_MAX) || !widget_manager->assets[handle].file)
+	{
+		return;
+	}
+	widget_asset_slot_t *slot = &widget_manager->assets[handle];
+	if(slot->ref_count == 0)
+	{
+		LOG(LogWidget, Warning, "Let go of %s more times than it was taken", slot->file->to_cstr());
+		return;
+	}
+	--slot->ref_count;
+	if(slot->ref_count == 0)
+	{
+		WidgetAssetTakeTextures(widget_manager, slot, false); // they go with the level change too, if nobody else holds them
+	}
+}
+
+global_f u32
+WidgetAssetUnloadUnused(engine_shared_data_t *shared_data)
+{
+	widget_manager_t *widget_manager = SUBSYSTEM(shared_data, WidgetManager);
+	u32 unloaded = 0;
+	for(u32 handle = 1;
+		widget_manager && (handle <= WIDGET_ASSETS_MAX);
+		++handle)
+	{
+		widget_asset_slot_t *slot = &widget_manager->assets[handle];
+		if(slot->file && (slot->ref_count == 0))
+		{
+			*slot = {};
+			++unloaded;
+		}
+	}
+	return unloaded;
+}
+
+/////////////
+/// The widgets
+
+global_f b32
+WidgetManagerInit(widget_manager_t *widget_manager, arena_t *memory, engine_shared_data_t *shared_data)
+{
+	*widget_manager = {};
+	widget_manager->shared_data = shared_data;
+	widget_manager->event = EventManagerCreateEvent(SUBSYSTEM(shared_data, EventManager), (char*)"widget");
+	return true;
+}
+
+internal_f widget_handle_t
+WidgetHandleOf(widget_manager_t *widget_manager, u32 slot)
+{
+	widget_handle_t handle = {};
+	handle.value = (widget_manager->widgets[slot].version << 16) | slot;
+	return handle;
+}
+
+/* Its slot, 0 if the handle names nobody (another version, out of range, gone). */
+internal_f u32
+WidgetManagerSlot(widget_manager_t *widget_manager, widget_handle_t handle)
+{
+	u32 slot = handle.value & 0xFFFF;
+	if(!widget_manager || (slot == 0) || (slot > WIDGETS_MAX))
+	{
+		return 0;
+	}
+	widget_t *widget = &widget_manager->widgets[slot];
+	return (widget->b_alive && (widget->version == (handle.value >> 16))) ? slot : 0;
+}
+
+global_f b32
+WidgetManagerIsAlive(widget_manager_t *widget_manager, widget_handle_t widget)
+{
+	return WidgetManagerSlot(widget_manager, widget) != 0;
+}
+
+/* The game's names -> its elements (when it is made, and when its asset is read again). */
+internal_f void
+WidgetResolveNames(widget_manager_t *widget_manager, widget_t *widget)
+{
+	widget_asset_t *asset = &widget_manager->assets[widget->asset].asset;
+	for(u32 id = 0;
+		id < WIDGET_IDS_MAX;
+		++id)
+	{
+		widget->values[id].element = WIDGET_ELEMENTS_MAX;
+	}
+	for(u32 idx = 0;
+		idx < widget->name_count;
+		++idx)
+	{
+		widget_element_name_desc_t *name = &widget->names[idx];
+		if(name->id >= WIDGET_IDS_MAX)
+		{
+			LOG(LogWidget, Error, "The id %u of %s is out of WIDGET_IDS_MAX", name->id, name->name);
+			continue;
+		}
+		u32 element = WidgetAssetFindElement(asset, name->name, cstr_size(name->name));
+		if(element == WIDGET_ELEMENTS_MAX)
+		{
+			LOG(LogWidget, Warning, "%s has no element %s", widget_manager->assets[widget->asset].file->to_cstr(), name->name);
+		}
+		widget->values[name->id].element = element;
+	}
+	widget->hovered = 0;
+}
+
+global_f widget_handle_t
+WidgetManagerSpawn(widget_manager_t *widget_manager, player_controller_t *owner, char *asset, widget_handle_t parent, u32 parent_id,
+                   widget_element_name_desc_t *names, u32 count)
+{
+	if(!widget_manager || !asset)
+	{
+		return WIDGET_HANDLE_NONE;
+	}
+	u32 parent_slot = 0;
+	u32 parent_element = 0;
+	if(parent.value != 0)
+	{
+		parent_slot = WidgetManagerSlot(widget_manager, parent);
+		widget_t *parent_widget = parent_slot ? &widget_manager->widgets[parent_slot] : 0;
+		if(!parent_widget || (parent_id >= WIDGET_IDS_MAX) || (parent_widget->values[parent_id].element == WIDGET_ELEMENTS_MAX))
+		{
+			LOG(LogWidget, Error, "WidgetManagerSpawn: %s has no parent there (gone, or an element it did not name)", asset);
+			return WIDGET_HANDLE_NONE;
+		}
+		parent_element = parent_widget->values[parent_id].element;
+	}
+	else if(widget_manager->root_count >= WIDGETS_MAX)
+	{
+		LOG(LogWidget, Error, "WidgetManagerSpawn: no room for another widget (WIDGETS_MAX)");
+		return WIDGET_HANDLE_NONE;
+	}
+
+	u32 slot = 0;
+	for(u32 idx = 1;
+		idx <= WIDGETS_MAX;
+		++idx)
+	{
+		if(!widget_manager->widgets[idx].b_alive)
+		{
+			slot = idx;
+			break;
+		}
+	}
+	if(!slot)
+	{
+		LOG(LogWidget, Error, "WidgetManagerSpawn: no room for another widget (WIDGETS_MAX)");
+		return WIDGET_HANDLE_NONE;
+	}
+	string_t *file = StringTableRequestString(SUBSYSTEM(widget_manager->shared_data, StringTable), asset);
+	u32 asset_handle = file ? WidgetManagerTakeAsset(widget_manager, file) : 0;
+	if(!asset_handle)
+	{
+		return WIDGET_HANDLE_NONE;
+	}
+
+	widget_t *widget = &widget_manager->widgets[slot];
+	u32 version = widget->version ? widget->version : 1;
+	*widget = {};
+	widget->b_alive = true;
+	widget->version = version;
+	widget->asset = asset_handle;
+	widget->owner = owner;
+	widget->names = names;
+	widget->name_count = names ? count : 0;
+	widget->b_visible = true;
+	widget->follow = ACTOR_HANDLE_NONE;
+	WidgetResolveNames(widget_manager, widget);
+
+	if(parent_slot)
+	{
+		// At the end of its parent's children: the later ones on top.
+		widget->parent = parent_slot;
+		widget->parent_element = parent_element;
+		u32 *link = &widget_manager->widgets[parent_slot].first_child;
+		while(*link)
+		{
+			link = &widget_manager->widgets[*link].next_sibling;
+		}
+		*link = slot;
+	}
+	else
+	{
+		widget_manager->roots[widget_manager->root_count++] = slot;
+	}
+	return WidgetHandleOf(widget_manager, slot);
+}
+
+internal_f void
+WidgetDestroySlot(widget_manager_t *widget_manager, u32 slot)
+{
+	widget_t *widget = &widget_manager->widgets[slot];
+	while(widget->first_child)
+	{
+		WidgetDestroySlot(widget_manager, widget->first_child); // it unlinks itself
+	}
+
+	if(widget->parent)
+	{
+		u32 *link = &widget_manager->widgets[widget->parent].first_child;
+		while(*link && (*link != slot))
+		{
+			link = &widget_manager->widgets[*link].next_sibling;
+		}
+		if(*link)
+		{
+			*link = widget->next_sibling;
+		}
+	}
+	else
+	{
+		for(u32 idx = 0;
+			idx < widget_manager->root_count;
+			++idx)
+		{
+			if(widget_manager->roots[idx] == slot)
+			{
+				for(u32 next = idx + 1;
+					next < widget_manager->root_count;
+					++next)
+				{
+					widget_manager->roots[next - 1] = widget_manager->roots[next];
+				}
+				--widget_manager->root_count;
+				break;
+			}
+		}
+	}
+
+	for(u32 id = 0;
+		id < WIDGET_IDS_MAX;
+		++id)
+	{
+		AssetManagerRelease(widget_manager->shared_data, AssetType_Texture, widget->values[id].texture);
+	}
+	AssetManagerRelease(widget_manager->shared_data, AssetType_Widget, widget->asset);
+	u32 version = widget->version + 1;
+	*widget = {};
+	widget->version = (version & 0xFFFF) ? (version & 0xFFFF) : 1; // a handle of before names nobody from now on
+}
+
+global_f void
+WidgetManagerDestroy(widget_manager_t *widget_manager, widget_handle_t widget)
+{
+	u32 slot = WidgetManagerSlot(widget_manager, widget);
+	if(slot)
+	{
+		WidgetDestroySlot(widget_manager, slot);
+	}
+}
+
+global_f void
+WidgetManagerClear(widget_manager_t *widget_manager)
+{
+	while(widget_manager && (widget_manager->root_count > 0))
+	{
+		WidgetDestroySlot(widget_manager, widget_manager->roots[widget_manager->root_count - 1]);
+	}
+}
+
+/* What the game set on its element id, 0 if the widget is gone or it named no element id. */
+internal_f widget_value_t*
+WidgetManagerValue(widget_manager_t *widget_manager, widget_handle_t handle, u32 id)
+{
+	u32 slot = WidgetManagerSlot(widget_manager, handle);
+	if(!slot || (id >= WIDGET_IDS_MAX))
+	{
+		return 0;
+	}
+	widget_value_t *value = &widget_manager->widgets[slot].values[id];
+	return (value->element != WIDGET_ELEMENTS_MAX) ? value : 0;
+}
+
+global_f b32
+WidgetManagerSetText(widget_manager_t *widget_manager, widget_handle_t widget, u32 id, char *text)
+{
+	widget_value_t *value = WidgetManagerValue(widget_manager, widget, id);
+	if(!value)
+	{
+		return false;
+	}
+	u32 length = text ? cstr_size(text) : 0;
+	length = (length < WIDGET_TEXT_MAX) ? length : (WIDGET_TEXT_MAX - 1);
+	bytes_copy(value->text, text, length);
+	value->text[length] = 0;
+	value->b_text = true;
+	return true;
+}
+
+global_f b32
+WidgetManagerSetImage(widget_manager_t *widget_manager, widget_handle_t widget, u32 id, char *texture)
+{
+	widget_value_t *value = WidgetManagerValue(widget_manager, widget, id);
+	if(!value)
+	{
+		return false;
+	}
+	engine_shared_data_t *shared_data = widget_manager->shared_data;
+	u32 taken = 0;
+	if(texture)
+	{
+		string_t *path = StringTableRequestString(SUBSYSTEM(shared_data, StringTable), texture);
+		string_t *file = path ? AssetRegistrySource(SUBSYSTEM(shared_data, AssetRegistry), path, AssetType_Texture) : 0;
+		taken = file ? AssetManagerTexture(SUBSYSTEM(shared_data, AssetManager), file) : 0;
+	}
+	// The new one before letting go of the old one: the same texture again is not unloaded in between.
+	AssetManagerRelease(shared_data, AssetType_Texture, value->texture);
+	value->texture = taken;
+	return true;
+}
+
+global_f b32
+WidgetManagerSetValue(widget_manager_t *widget_manager, widget_handle_t widget, u32 id, f32 to)
+{
+	widget_value_t *value = WidgetManagerValue(widget_manager, widget, id);
+	if(!value)
+	{
+		return false;
+	}
+	value->value = to;
+	value->b_value = true;
+	return true;
+}
+
+global_f b32
+WidgetManagerSetColor(widget_manager_t *widget_manager, widget_handle_t widget, u32 id, color_t color)
+{
+	widget_value_t *value = WidgetManagerValue(widget_manager, widget, id);
+	if(!value)
+	{
+		return false;
+	}
+	value->color = color;
+	value->b_color = true;
+	return true;
+}
+
+global_f b32
+WidgetManagerSetVisible(widget_manager_t *widget_manager, widget_handle_t widget, u32 id, b32 b_visible)
+{
+	widget_value_t *value = WidgetManagerValue(widget_manager, widget, id);
+	if(!value)
+	{
+		return false;
+	}
+	value->b_visible = b_visible;
+	value->b_visible_set = true;
+	return true;
+}
+
+global_f b32
+WidgetManagerSetWidgetVisible(widget_manager_t *widget_manager, widget_handle_t widget, b32 b_visible)
+{
+	u32 slot = WidgetManagerSlot(widget_manager, widget);
+	if(!slot)
+	{
+		return false;
+	}
+	widget_manager->widgets[slot].b_visible = b_visible;
+	return true;
+}
+
+global_f b32
+WidgetManagerSetPosition(widget_manager_t *widget_manager, widget_handle_t widget, f32 x, f32 y)
+{
+	u32 slot = WidgetManagerSlot(widget_manager, widget);
+	if(!slot)
+	{
+		return false;
+	}
+	widget_manager->widgets[slot].x = x;
+	widget_manager->widgets[slot].y = y;
+	return true;
+}
+
+global_f b32
+WidgetManagerFollowActor(widget_manager_t *widget_manager, widget_handle_t widget, actor_handle_t actor, vec3_t offset)
+{
+	u32 slot = WidgetManagerSlot(widget_manager, widget);
+	if(!slot)
+	{
+		return false;
+	}
+	widget_manager->widgets[slot].follow = actor;
+	widget_manager->widgets[slot].follow_offset = offset;
+	return true;
+}
+
+global_f u32
+WidgetManagerEvent(widget_manager_t *widget_manager)
+{
+	return widget_manager ? widget_manager->event : 0;
+}
+
+/////////////
+/// Building
+
+internal_f ui_color_t
+WidgetColorToUI(color_t color)
+{
+	f32 channels[4] = { color.r, color.g, color.b, color.a };
+	u32 bytes[4] = {};
+	for(u32 idx = 0;
+		idx < 4;
+		++idx)
+	{
+		f32 channel = (channels[idx] < 0.0f) ? 0.0f : ((channels[idx] > 1.0f) ? 1.0f : channels[idx]);
+		bytes[idx] = (u32)(channel * 255.0f + 0.5f);
+	}
+	return UI_COLOR(bytes[0], bytes[1], bytes[2], bytes[3]);
+}
+
+/* How an element is this frame: the asset's, with what the game set over it. */
+struct widget_element_look_t
+{
+	color_t color;
+	char *text;
+	u32 text_length;
+	u32 texture;
+	f32 value;
+	b32 b_visible;
+};
+
+/* Where the widget's events go, and what it set (0: the asset as it is, the tool's preview). */
+struct widget_build_target_t
+{
+	widget_manager_t *widget_manager;
+	widget_t *widget;
+	u32 slot;
+	u32 id_of_element[WIDGET_ELEMENTS_MAX]; // the game's id of each element, WIDGET_ID_NONE if it named it not
+};
+
+internal_f widget_element_look_t
+WidgetElementLook(widget_asset_t *asset, u32 *textures, u32 idx, widget_build_target_t *target)
+{
+	widget_element_t *element = &asset->elements[idx];
+	widget_element_look_t look = {};
+	look.color = element->color;
+	look.text = element->text ? element->text->to_cstr() : 0;
+	look.text_length = element->text ? element->text->size : 0;
+	look.texture = textures ? textures[idx] : 0;
+	look.value = element->value;
+	look.b_visible = element->b_visible;
+	u32 id = target ? target->id_of_element[idx] : WIDGET_ID_NONE;
+	if(id != WIDGET_ID_NONE)
+	{
+		widget_value_t *value = &target->widget->values[id];
+		if(value->b_color)
+		{
+			look.color = value->color;
+		}
+		if(value->b_text)
+		{
+			look.text = value->text;
+			look.text_length = cstr_size(value->text);
+		}
+		if(value->texture)
+		{
+			look.texture = value->texture;
+		}
+		if(value->b_value)
+		{
+			look.value = value->value;
+		}
+		if(value->b_visible_set)
+		{
+			look.b_visible = value->b_visible;
+		}
+	}
+	return look;
+}
+
+internal_f void
+WidgetSendEvent(widget_build_target_t *target, u32 element, u32 type)
+{
+	widget_event_t payload = {};
+	payload.widget = WidgetHandleOf(target->widget_manager, target->slot);
+	payload.id = target->id_of_element[element];
+	payload.type = type;
+	EventManagerBroadcast(SUBSYSTEM(target->widget_manager->shared_data, EventManager), target->widget_manager->event, &payload);
+}
+
+/* The elements of an asset laid out in area and, if b_build, built: rects and whether each one is shown. A button's mouse becomes the
+ * target's events. */
+internal_f void
+WidgetBuildElements(ui_state_t *ui, widget_asset_t *asset, u32 *textures, widget_build_target_t *target, u32 key_seed, ui_rect_t area,
+                    f32 scale, b32 b_build, u32 extra_flags, ui_rect_t *out_rects, b32 *out_shown)
+{
+	u32 hovered = 0;
+	for(u32 idx = 0;
+		idx < asset->element_count;
+		++idx)
+	{
+		widget_element_t *element = &asset->elements[idx];
+		widget_element_look_t look = WidgetElementLook(asset, textures, idx, target);
+		u32 parent = asset->parent_of[idx];
+		ui_rect_t parent_rect = (parent == WIDGET_NO_PARENT) ? area : out_rects[parent];
+		ui_anchors_t anchors = { element->anchors.min_x, element->anchors.min_y, element->anchors.max_x, element->anchors.max_y };
+		ui_rect_t offsets = { element->offsets.x0, element->offsets.y0, element->offsets.x1, element->offsets.y1 };
+		ui_rect_t rect = UIRectFromAnchors(parent_rect, anchors, offsets, scale);
+		b32 b_shown = look.b_visible && ((parent == WIDGET_NO_PARENT) || out_shown[parent]);
+		out_rects[idx] = rect;
+		out_shown[idx] = b_shown;
+		if(!b_build || !b_shown)
+		{
+			continue;
+		}
+
+		char key[48];
+		text_format(key, sizeof(key), (char*)"###widget_%u_%u", key_seed, idx);
+		ui_color_t color = WidgetColorToUI(look.color);
+		if(element->type == WidgetElement_Panel)
+		{
+			ui_box_t *box = UIBuildBoxAt(ui, UIBoxFlag_DrawBackground | extra_flags, key, rect);
+			box->background_color = color;
+		}
+		else if(element->type == WidgetElement_Image)
+		{
+			ui_box_t *box = UIBuildBoxAt(ui, UIBoxFlag_DrawImage | UIBoxFlag_NoMouse | extra_flags, key, rect);
+			UIBoxSetImage(box, look.texture, ui_rect_t{ 0.0f, 0.0f, 1.0f, 1.0f }, color);
+		}
+		else if(element->type == WidgetElement_Label)
+		{
+			u32 flags = UIBoxFlag_DrawText | UIBoxFlag_NoMouse | (element->b_center_text ? UIBoxFlag_TextCenterX : 0) | extra_flags;
+			ui_box_t *box = UIBuildBoxAt(ui, flags, key, rect);
+			box->text_color = color;
+			box->text_scale = (f32)element->text_scale * scale;
+			box->text_padding = 0.0f;
+			UIBoxSetText(ui, box, look.text, look.text_length);
+		}
+		else if(element->type == WidgetElement_Button)
+		{
+			u32 flags = UIBoxFlag_Clickable | UIBoxFlag_DrawHotEffects | UIBoxFlag_DrawText | UIBoxFlag_TextCenterX | extra_flags;
+			flags |= look.texture ? UIBoxFlag_DrawImage : UIBoxFlag_DrawBackground;
+			ui_box_t *box = UIBuildBoxAt(ui, flags, key, rect);
+			box->background_color = color;
+			UIBoxSetImage(box, look.texture, ui_rect_t{ 0.0f, 0.0f, 1.0f, 1.0f }, look.texture ? color : UI_COLOR(255, 255, 255, 255));
+			box->text_scale = (f32)element->text_scale * scale;
+			UIBoxSetText(ui, box, look.text, look.text_length);
+			ui_signal_t signal = UISignalFromBox(ui, box);
+			if(target && target->widget)
+			{
+				if(signal.b_hovering)
+				{
+					hovered |= (1u << idx);
+				}
+				if(signal.b_clicked)
+				{
+					WidgetSendEvent(target, idx, WidgetEvent_Clicked);
+				}
+			}
+		}
+		else if(element->type == WidgetElement_ProgressBar)
+		{
+			ui_box_t *back = UIBuildBoxAt(ui, UIBoxFlag_DrawBackground | UIBoxFlag_NoMouse | extra_flags, key, rect);
+			back->background_color = WidgetColorToUI(element->back_color);
+			f32 filled = (look.value < 0.0f) ? 0.0f : ((look.value > 1.0f) ? 1.0f : look.value);
+			ui_rect_t fill = rect;
+			fill.x1 = rect.x0 + F32Floor((rect.x1 - rect.x0) * filled + 0.5f); // whole pixels: no blurred edge
+			ui_box_t *bar = UIBuildBoxAt(ui, UIBoxFlag_DrawBackground | UIBoxFlag_NoMouse, (char*)"", fill);
+			bar->background_color = color;
+		}
+	}
+
+	// The mouse came over a button, or left it (also by it not being shown).
+	if(target && target->widget)
+	{
+		u32 before = target->widget->hovered;
+		for(u32 idx = 0;
+			idx < asset->element_count;
+			++idx)
+		{
+			u32 bit = 1u << idx;
+			if((hovered & bit) && !(before & bit))
+			{
+				WidgetSendEvent(target, idx, WidgetEvent_HoverBegin);
+			}
+			else if(!(hovered & bit) && (before & bit))
+			{
+				WidgetSendEvent(target, idx, WidgetEvent_HoverEnd);
+			}
+		}
+		target->widget->hovered = hovered;
+	}
+}
+
+global_f void
+WidgetAssetBuild(ui_state_t *ui, widget_asset_t *asset, u32 *textures, ui_rect_t area, f32 scale, u32 key_seed, u32 extra_flags,
+                 ui_rect_t *out_rects)
+{
+	ui_rect_t rects[WIDGET_ELEMENTS_MAX];
+	b32 shown[WIDGET_ELEMENTS_MAX];
+	WidgetBuildElements(ui, asset, textures, 0, key_seed, area, scale, true, extra_flags, rects, shown);
+	if(out_rects)
+	{
+		bytes_copy(out_rects, rects, sizeof(ui_rect_t) * asset->element_count);
+	}
+}
+
+/* What a widget needs from the frame to tick. */
+struct widget_frame_t
+{
+	ui_state_t *ui;
+	camera_t *camera;
+	actor_manager_t *actor_manager;
+	u32 view_width;
+	u32 view_height;
+	f32 scale;
+};
+
+/* One widget: where it is (its logic, always), then its elements built if it is shown, then its children in their elements. */
+internal_f void
+WidgetTick(widget_manager_t *widget_manager, u32 slot, widget_frame_t *frame, ui_rect_t area, b32 b_build)
+{
+	widget_t *widget = &widget_manager->widgets[slot];
+	widget_asset_slot_t *asset_slot = &widget_manager->assets[widget->asset];
+	if(!ActorHandleIsNone(widget->follow))
+	{
+		actor_t *actor = ActorManagerFindActor(frame->actor_manager, widget->follow);
+		if(actor && frame->camera && (frame->view_width > 0) && (frame->view_height > 0))
+		{
+			vec3_t point = actor->transform.position;
+			point.x += widget->follow_offset.x;
+			point.y += widget->follow_offset.y;
+			point.z += widget->follow_offset.z;
+			f32 x = 0.0f;
+			f32 y = 0.0f;
+			CameraWorldToScreen(frame->camera, point, frame->view_width, frame->view_height, &x, &y);
+			area = ui_rect_t{ F32Floor(x + 0.5f), F32Floor(y + 0.5f), F32Floor(x + 0.5f), F32Floor(y + 0.5f) };
+		}
+		else
+		{
+			b_build = false; // the actor is gone: nothing to show over
+		}
+	}
+	area.x0 += widget->x * frame->scale;
+	area.x1 += widget->x * frame->scale;
+	area.y0 += widget->y * frame->scale;
+	area.y1 += widget->y * frame->scale;
+	b_build = b_build && widget->b_visible;
+
+	widget_build_target_t target = {};
+	target.widget_manager = widget_manager;
+	target.widget = widget;
+	target.slot = slot;
+	for(u32 idx = 0;
+		idx < WIDGET_ELEMENTS_MAX;
+		++idx)
+	{
+		target.id_of_element[idx] = WIDGET_ID_NONE;
+	}
+	for(u32 id = 0;
+		id < WIDGET_IDS_MAX;
+		++id)
+	{
+		if(widget->values[id].element < WIDGET_ELEMENTS_MAX)
+		{
+			target.id_of_element[widget->values[id].element] = id;
+		}
+	}
+	ui_rect_t rects[WIDGET_ELEMENTS_MAX];
+	b32 shown[WIDGET_ELEMENTS_MAX];
+	WidgetBuildElements(frame->ui, &asset_slot->asset, asset_slot->textures, &target, slot, area, frame->scale, b_build, 0, rects, shown);
+
+	for(u32 child = widget->first_child;
+		child;
+		child = widget_manager->widgets[child].next_sibling)
+	{
+		u32 element = widget_manager->widgets[child].parent_element;
+		b32 b_child_build = b_build && (element < asset_slot->asset.element_count) && shown[element];
+		ui_rect_t child_area = (element < asset_slot->asset.element_count) ? rects[element] : area;
+		WidgetTick(widget_manager, child, frame, child_area, b_child_build);
+	}
+}
+
+/* The files of the assets in use: one saved again is read again (a broken one: the one there was goes on, logged). Its widgets keep
+ * what the game set, by name. */
+internal_f void
+WidgetManagerReload(widget_manager_t *widget_manager)
+{
+	for(u32 handle = 1;
+		handle <= WIDGET_ASSETS_MAX;
+		++handle)
+	{
+		widget_asset_slot_t *slot = &widget_manager->assets[handle];
+		u64 write_time = 0;
+		if(!slot->file || (slot->ref_count == 0) || !PlatformFileWriteTime(slot->file->to_cstr(), &write_time) ||
+		   (write_time == slot->write_time))
+		{
+			continue;
+		}
+		slot->write_time = write_time;
+		SCRATCH_ARENA(&g_memory.transient);
+		widget_asset_t *again = push_struct(temp_arena, widget_asset_t);
+		char error[SERIALIZER_ERROR_MAX];
+		if(!WidgetAssetLoad(temp_arena, slot->file->to_cstr(), SUBSYSTEM(widget_manager->shared_data, StringTable), again, error))
+		{
+			LOG(LogWidget, Warning, "%s was saved and could not be read: the one there was goes on (%s)", slot->file->to_cstr(), error);
+			continue;
+		}
+		// Its new textures before letting go of the old ones: the same ones are not unloaded in between.
+		u32 old_textures[WIDGET_ELEMENTS_MAX];
+		bytes_copy(old_textures, slot->textures, sizeof(old_textures));
+		u32 old_count = slot->asset.element_count;
+		bytes_set(slot->textures, 0, sizeof(slot->textures));
+		slot->asset = *again;
+		WidgetAssetTakeTextures(widget_manager, slot, true);
+		for(u32 idx = 0;
+			idx < old_count;
+			++idx)
+		{
+			AssetManagerRelease(widget_manager->shared_data, AssetType_Texture, old_textures[idx]);
+		}
+		for(u32 idx = 1;
+			idx <= WIDGETS_MAX;
+			++idx)
+		{
+			widget_t *widget = &widget_manager->widgets[idx];
+			if(widget->b_alive && (widget->asset == handle))
+			{
+				WidgetResolveNames(widget_manager, widget);
+			}
+		}
+		LOG(LogWidget, Log, "%s read again", slot->file->to_cstr());
+	}
+}
+
+global_f void
+WidgetManagerProcess(widget_manager_t *widget_manager, ui_state_t *ui, camera_t *camera, actor_manager_t *actor_manager, u32 view_width,
+                     u32 view_height, f32 dt)
+{
+	if(!widget_manager || !ui)
+	{
+		return;
+	}
+	TRACE(WidgetManagerProcess);
+	widget_manager->reload_seconds += dt;
+	if(widget_manager->reload_seconds >= WIDGET_RELOAD_SECONDS)
+	{
+		widget_manager->reload_seconds = 0.0f;
+		WidgetManagerReload(widget_manager);
+	}
+
+	widget_frame_t frame = {};
+	frame.ui = ui;
+	frame.camera = camera;
+	frame.actor_manager = actor_manager;
+	frame.view_width = view_width;
+	frame.view_height = view_height;
+	frame.scale = (f32)UIScaleForHeight((f32)view_height, WIDGET_UI_DESIGN_HEIGHT);
+	ui_rect_t screen = { 0.0f, 0.0f, (f32)view_width, (f32)view_height };
+	// A copy: a tick may not destroy, but the roots are walked by slot, not by pointer.
+	u32 roots[WIDGETS_MAX];
+	u32 root_count = widget_manager->root_count;
+	bytes_copy(roots, widget_manager->roots, sizeof(u32) * root_count);
+	for(u32 idx = 0;
+		idx < root_count;
+		++idx)
+	{
+		if(widget_manager->widgets[roots[idx]].b_alive)
+		{
+			WidgetTick(widget_manager, roots[idx], &frame, screen, true);
+		}
+	}
+}

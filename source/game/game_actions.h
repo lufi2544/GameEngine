@@ -11,6 +11,9 @@ enum enum_game_action
 	GameAction_MoveY,
 	GameAction_Jump,
 	GameAction_Shoot,
+	GameAction_Select,  // pick what is under the mouse (a battle's unit, a tile)
+	GameAction_Cancel,  // let it go
+	GameAction_EndTurn,
 
 	GameAction_Num
 };
@@ -23,6 +26,9 @@ static const action_name_desc_t k_game_action_names[] =
 	{ GameAction_MoveY, "move_y" },
 	{ GameAction_Jump,  "jump"   },
 	{ GameAction_Shoot, "shoot"  },
+	{ GameAction_Select, "select" },
+	{ GameAction_Cancel, "cancel" },
+	{ GameAction_EndTurn, "end_turn" },
 };
 static_assert((ArrayCount(k_game_action_names)) == GameAction_Num, "Every game action needs its name, in enum order");
 
@@ -36,5 +42,9 @@ static const action_set_desc_t k_character_set =
 		                                                                { InputDevice_Keyboard, InputKey_S, -1.0f } } },
 		{ GameAction_Jump,  ActionType_Button, ActionTrigger_Pressed, { { InputDevice_Keyboard, InputKey_Space } } },
 		{ GameAction_Shoot, ActionType_Button, ActionTrigger_Pressed, { { InputDevice_Mouse,    MouseInput_Left } } },
+		{ GameAction_Select, ActionType_Button, ActionTrigger_Pressed, { { InputDevice_Mouse,   MouseInput_Left } } },
+		{ GameAction_Cancel, ActionType_Button, ActionTrigger_Pressed, { { InputDevice_Mouse,   MouseInput_Right },
+		                                                                 { InputDevice_Keyboard, InputKey_Escape } } },
+		{ GameAction_EndTurn, ActionType_Button, ActionTrigger_Pressed, { { InputDevice_Keyboard, InputKey_Enter } } },
 	},
 };

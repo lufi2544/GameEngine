@@ -276,7 +276,7 @@ EditorBrushShapeReady(editor_t *editor, u32 request, string_t *file)
 		addon_component_t made = AddonComponent();
 		made.shape = file;
 		made.effect = (enum_addon_effect)editor->brush.effect;
-		if(!ActorManagerActorAttachComponent(editor->actors, ActorHandleOf(actor), &made, sizeof(made), ComponentType_Addon,
+		if(!ActorManagerActorAttachComponent(editor->actor_manager, ActorHandleOf(actor), &made, sizeof(made), ComponentType_Addon,
 		                                     type->on_attached))
 		{
 			EditorNotify(editor, LogVerbosity_Error, "The addon could not be added: see Log (F1)");
@@ -335,12 +335,12 @@ EditorCountShapeUsers(editor_frame_t *frame, string_t *shape)
 	u32 users = 0;
 	SCRATCH_ARENA(&g_memory.transient);
 	u32 alive_count = 0;
-	actor_handle_t *alive = ActorManagerAliveActors(temp_arena, frame->actors, &alive_count);
+	actor_handle_t *alive = ActorManagerAliveActors(temp_arena, frame->actor_manager, &alive_count);
 	for(u32 actor_idx = 0;
 		actor_idx < alive_count;
 		++actor_idx)
 	{
-		actor_t *actor = ActorManagerFindActor(frame->actors, alive[actor_idx]);
+		actor_t *actor = ActorManagerFindActor(frame->actor_manager, alive[actor_idx]);
 		SCRATCH_ARENA(&g_memory.transient);
 		u32 addon_count = 0;
 		addon_component_t **addons = ACTOR_FIND_COMPONENTS(temp_arena, actor, Addon, &addon_count);

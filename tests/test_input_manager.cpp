@@ -59,10 +59,10 @@ struct tests_input_manager_t
 	}
 
 	// What the input manager makes of this frame; the next frame starts.
-	void Frame(b32 b_keyboard_captured = false)
+	void Frame(b32 b_keyboard_captured = false, b32 b_mouse_captured = false)
 	{
 		received_count = 0;
-		InputManagerUpdate(&input_manager, event_manager, &g_input, b_keyboard_captured);
+		InputManagerUpdate(&input_manager, event_manager, &g_input, b_keyboard_captured, b_mouse_captured);
 		InputBeginFrame();
 	}
 };
@@ -158,6 +158,34 @@ TEST_CASE_FIXTURE(tests_input_manager_t, "while somebody types, the keyboard say
 	REQUIRE_EQ(received_count, 1u);
 	CHECK_EQ(received[0].device, (u32)InputDevice_Mouse);
 	CHECK_EQ(received[0].code, (u32)MouseInput_Right);
+}
+
+TEST_CASE_FIXTURE(tests_input_manager_t, "a press over a UI says nothing until it is released, nor the wheel; a press from before goes on")
+{
+	SetMousePosition(10, 10);
+	Frame();
+	SetMouseButtonState(MouseButton_Left, true);
+	AddMouseWheel(1.0f);
+	Frame(false, true); // over the UI
+	CHECK_EQ(received_count, 0u);
+	Frame(false, false); // still down, the mouse off the UI: it was the UI's press
+	CHECK_EQ(received_count, 0u);
+	SetMouseButtonState(MouseButton_Left, false);
+	Frame(false, false); // its release neither
+	CHECK_EQ(received_count, 0u);
+
+	// Pressed on the world, then over the UI: it goes on until it is released.
+	SetMouseButtonState(MouseButton_Left, true);
+	Frame(false, false);
+	REQUIRE_EQ(received_count, 1u);
+	CHECK_EQ(received[0].phase, (u32)InputPhase_Pressed);
+	Frame(false, true);
+	REQUIRE_EQ(received_count, 1u);
+	CHECK_EQ(received[0].phase, (u32)InputPhase_Held);
+	SetMouseButtonState(MouseButton_Left, false);
+	Frame(false, true);
+	REQUIRE_EQ(received_count, 1u);
+	CHECK_EQ(received[0].phase, (u32)InputPhase_Released);
 }
 
 TEST_SUITE_END();

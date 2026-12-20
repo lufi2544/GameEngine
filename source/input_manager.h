@@ -20,6 +20,8 @@ struct input_manager_t
 	s32 last_mouse_x;                   // where the mouse was last frame: it moved by the difference
 	s32 last_mouse_y;
 	b32 b_mouse_known;                  // false until the first frame: no difference to give
+	b32 b_mouse_captured;               // this frame's (InputManagerUpdate)
+	b32 b_button_taken[MouseButton_Num]; // pressed while the mouse was a UI's: says nothing until it is released
 };
 
 /** Makes an event per device: the EventManager starts first. False (logged) without it or without room. */
@@ -31,6 +33,9 @@ global_f u32
 InputManagerDeviceEvent(input_manager_t *input_manager, u32 device);
 
 /** Once per frame, before the game: every key, button and axis that did something this frame, broadcast on its device's
- * event. b_keyboard_captured: somebody is typing (the editor's UI), the keyboard says nothing. */
+ * event. b_keyboard_captured: somebody is typing (the editor's UI), the keyboard says nothing. b_mouse_captured: the mouse is over
+ * a UI (the game's or the editor's): a button pressed now says nothing until it is released (a click on a button of the UI is not
+ * a shot in the world), and the wheel neither; a button pressed before goes on as always. */
 global_f void
-InputManagerUpdate(input_manager_t *input_manager, event_manager_t *event_manager, input_t *input, b32 b_keyboard_captured);
+InputManagerUpdate(input_manager_t *input_manager, event_manager_t *event_manager, input_t *input, b32 b_keyboard_captured,
+                   b32 b_mouse_captured);

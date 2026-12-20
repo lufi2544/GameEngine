@@ -1,0 +1,8 @@
+version 1
+asset Widget
+{
+	width 80
+	height 64
+	element { name "icon" type WidgetElement_Image anchors { min_x 0 min_y 0 max_x 1 max_y 1 } offsets { x0 4 y0 4 x1 -4 y1 -4 } texture "../data/textures/sprite_test.asset" }
+	element { name "count" type WidgetElement_Label anchors { min_x 1 min_y 1 max_x 1 max_y 1 } offsets { x0 -20 y0 -12 x1 -2 y1 -2 } text "3" color { r 1 g 0.85 b 0.2 a 1 } }
+}

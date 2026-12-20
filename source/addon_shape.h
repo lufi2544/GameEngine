@@ -85,7 +85,7 @@ struct addon_shapes_t
 	addon_shape_t *shapes; // ADDON_SHAPES_MAX + 1, indexed by handle. Entry 0 is never used
 	addon_upload_t uploads[ADDON_UPLOADS_MAX];
 	arena_t *scratch;      // only while a file is read or written
-	string_table_t *strings;
+	string_table_t *string_table;
 };
 
 struct engine_shared_data_t;
@@ -93,38 +93,38 @@ struct engine_shared_data_t;
 /** A subsystem (subsystem.h). memory: what it all takes, at once; its file names go in the engine's string table. False
  * (logged) if there is not enough. */
 global_f b32
-AddonShapesInit(addon_shapes_t *shapes, arena_t *memory, engine_shared_data_t *shared_data);
+AddonShapesInit(addon_shapes_t *addon_shapes, arena_t *memory, engine_shared_data_t *shared_data);
 
 /** Takes the shape in this asset file, read the first time: its handle. Let go with AssetManagerRelease (AssetType_AddonShape).
  * 0, with a log, if it cannot be read (tried again the next time) or there is no room for more: nothing taken. */
 global_f u32
-AddonShapesGet(addon_shapes_t *shapes, string_t *file);
+AddonShapesGet(addon_shapes_t *addon_shapes, string_t *file);
 
 /** The handle of this shape if it is loaded, without taking it (0 if it is not): for who works on what a component holds (the
  * editor's brush). */
 global_f u32
-AddonShapesFind(addon_shapes_t *shapes, string_t *file);
+AddonShapesFind(addon_shapes_t *addon_shapes, string_t *file);
 
 /** 0 if there is none. */
 global_f addon_shape_t*
-AddonShapesShapeOf(addon_shapes_t *shapes, u32 handle);
+AddonShapesShapeOf(addon_shapes_t *addon_shapes, u32 handle);
 
 /** A new asset file in the folder, called like name (AssetFileNewPath: never over another one), with the strokes of
  * copy_from (0 = empty). Returns its path, 0 (logged) if it could not be written: then reason (optional) says why. */
 global_f string_t*
-AddonShapesNew(addon_shapes_t *shapes, char *folder, char *name, addon_shape_t *copy_from, char **reason = 0);
+AddonShapesNew(addon_shapes_t *addon_shapes, char *folder, char *name, addon_shape_t *copy_from, char **reason = 0);
 
 /** Writes the shapes that changed. False (logged) if one could not be written: it is still changed. */
 global_f b32
-AddonShapesSave(addon_shapes_t *shapes);
+AddonShapesSave(addon_shapes_t *addon_shapes);
 
 /** What was painted and not saved is lost: the next one that asks for those shapes gets them from their files. */
 global_f void
-AddonShapesForgetChanges(addon_shapes_t *shapes);
+AddonShapesForgetChanges(addon_shapes_t *addon_shapes);
 
 /** Lets go of the shapes nobody uses (used: one per handle, ADDON_SHAPES_MAX + 1), but not of the painted ones. Returns how many. */
 global_f u32
-AddonShapesUnload(addon_shapes_t *shapes, b32 *used);
+AddonShapesUnload(addon_shapes_t *addon_shapes, b32 *used);
 
 // Its row of k_asset_types (assets.cpp): let go of a handle that AddonShapesGet gave; unload what nobody holds.
 global_f void AddonShapeAssetRelease(engine_shared_data_t *shared_data, u32 handle);
@@ -133,7 +133,7 @@ global_f u32 AddonShapeAssetUnloadUnused(engine_shared_data_t *shared_data);
 /** Engine thread, while it owns the mailbox, once per frame: sends the masks that changed to the GPU. The ones there is
  * no room for go in the next frames. */
 global_f void
-AddonShapesUpload(addon_shapes_t *shapes);
+AddonShapesUpload(addon_shapes_t *addon_shapes);
 
 /////////////////////////////
 /// ONE SHAPE

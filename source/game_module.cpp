@@ -93,7 +93,8 @@ GameCodeLoad(game_code_t *code, char *path)
 		}
 		else if((theirs.memory_size != ours.memory_size) || (theirs.api_size != ours.api_size) ||
 		        (theirs.input_size != ours.input_size) || (theirs.transform_size != ours.transform_size) ||
-		        (theirs.action_set_size != ours.action_set_size))
+		        (theirs.action_set_size != ours.action_set_size) || (theirs.game_types_size != ours.game_types_size) ||
+		        (theirs.game_component_type_size != ours.game_component_type_size))
 		{
 			LOG(LogGameModule, Error, "%s was built with other structs than the engine (game_api.h, engine_api.h, "
 			    "input_keys.h, action_types.h): build both again", path);
@@ -113,6 +114,25 @@ GameCodeLoad(game_code_t *code, char *path)
 			b_ok = false;
 		}
 		code->functions[k_game_functions[idx].function] = function;
+	}
+
+	// Its types last: read aside (game_types.h), they are used only if the rest of it is good. A DLL whose types are not valid
+	// stays out too.
+	if(b_ok)
+	{
+		game_types_function_t *types_function =
+			(game_types_function_t*)PlatformLibraryFunction(code->library, (char*)"GameTypes");
+		game_types_t types = {};
+		if(!types_function)
+		{
+			LOG(LogGameModule, Error, "%s exports no GameTypes", path);
+			b_ok = false;
+		}
+		else
+		{
+			types_function(&types);
+			b_ok = GameTypesRead(&types, path);
+		}
 	}
 
 	if(!b_ok)
@@ -246,6 +266,7 @@ GameModuleLoad(game_module_t *game_module, char *path)
 	{
 		return false;
 	}
+	GameTypesApplyPending(); // the first load: no level has been read with other ones
 	LOG(LogGameModule, Log, "%s loaded", path);
 	return true;
 }
@@ -308,7 +329,13 @@ GameModuleHotReload(game_module_t *game_module)
 	GameCodeUnload(&game_module->code);
 	game_module->code = code;
 	game_module->copy_index = copy_index;
-	LOG(LogGameModule, Log, "%s reloaded", game_module->path);
+	// The same types: in use now. Other ones: the components in memory are laid out as the old ones say, so whoever runs the
+	// game reads its level again with the new ones first (GameTypesApplyPending, game_types.h).
+	if(GameTypesPendingIsSame())
+	{
+		GameTypesApplyPending();
+	}
+	LOG(LogGameModule, Log, "%s reloaded%s", game_module->path, GameTypesHasPending() ? " (its types changed)" : "");
 	return true;
 }
 
@@ -334,6 +361,15 @@ GameModulePossess(game_module_t *game_module, actor_handle_t player)
 	}
 }
 
+/** The level's game mode begins (game_mode.h): the one it names, or the game's default. */
+internal_f void
+GameModuleStartGameMode(game_module_t *game_module)
+{
+	engine_shared_data_t *shared_data = game_module->shared_data;
+	level_t *screen_level = SUBSYSTEM(shared_data, Level);
+	GameModeManagerStart(SUBSYSTEM(shared_data, GameModeManager), screen_level ? screen_level->game_mode : 0);
+}
+
 global_f void
 GameModuleForgetInput(engine_shared_data_t *shared_data)
 {
@@ -357,10 +393,17 @@ GameModuleStart(game_module_t *game_module)
 	reset_arena(&memory->permanent);
 	reset_arena(&memory->transient);
 
+	if(GameTypesHasPending())
+	{
+		// Whoever runs it should have read the level again with them (they changed): its game components may read wrong.
+		LOG(LogGameModule, Warning, "The game starts with types that changed and a level that was not read again with them");
+		GameTypesApplyPending();
+	}
 	game_module->b_running = true;
 	actor_handle_t player = GameModuleSpawnPlayer(game_module); // before: the game sees it in GameInit
 	((game_init_t*)game_module->code.functions[GameFunction_Init])(memory, game_module->shared_data, &game_module->api);
 	GameModulePossess(game_module, player); // after: the game is listening
+	GameModuleStartGameMode(game_module);  // the last: what it registered in GameInit, with the player there
 }
 
 global_f void
@@ -372,6 +415,7 @@ GameModuleUpdate(game_module_t *game_module, input_t *input, f32 dt)
 	}
 	((game_update_t*)game_module->code.functions[GameFunction_Update])(&game_module->memory, game_module->shared_data,
 	                                                                 &game_module->api, input, dt);
+	GameModeManagerUpdate(SUBSYSTEM(game_module->shared_data, GameModeManager), input, dt);
 }
 
 global_f void
@@ -381,10 +425,13 @@ GameModuleLevelLoaded(game_module_t *game_module)
 	{
 		return;
 	}
+	// The mode of the last level ends first: it was about its actors.
+	GameModeManagerStop(SUBSYSTEM(game_module->shared_data, GameModeManager));
 	actor_handle_t player = GameModuleSpawnPlayer(game_module); // the last one went with the last level
 	((game_level_loaded_t*)game_module->code.functions[GameFunction_LevelLoaded])(&game_module->memory, game_module->shared_data,
 	                                                                             &game_module->api);
 	GameModulePossess(game_module, player);
+	GameModuleStartGameMode(game_module);
 }
 
 global_f void
@@ -396,9 +443,14 @@ GameModuleStop(game_module_t *game_module)
 	}
 	game_module->b_running = false;
 	engine_shared_data_t *shared_data = game_module->shared_data;
+	// Its mode ends first, while the actors are still the game's.
+	game_mode_manager_t *game_mode_manager = SUBSYSTEM(shared_data, GameModeManager);
+	GameModeManagerStop(game_mode_manager);
 	PlayerControllerUnpossess(SUBSYSTEM(shared_data, PlayerController));
 	// shared_data 0: the actors are no longer the game's (the level may already be the editor's again).
 	((game_shutdown_t*)game_module->code.functions[GameFunction_Shutdown])(&game_module->memory, 0, &game_module->api);
 	GameModuleForgetInput(shared_data);
+	GameModeManagerForget(game_mode_manager); // its callbacks are code of the DLL, as its listeners
+	WidgetManagerClear(SUBSYSTEM(shared_data, WidgetManager)); // its widgets are the game's (their names tables, code of the DLL)
 	ActorManagerDestroySpawned(SUBSYSTEM(shared_data, ActorManager)); // what was born for the game goes with it
 }

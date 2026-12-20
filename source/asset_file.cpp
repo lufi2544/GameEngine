@@ -10,6 +10,7 @@ struct asset_file_blocks_t
 	level_actor_desc_t *actor;
 	addon_shape_t *shape;      // 0 = only checked
 	animation_t *animation;
+	widget_asset_t *widget;    // 0 = only checked
 };
 
 /** The type called this in asset files ("Texture"), 0 if there is none. */
@@ -132,6 +133,14 @@ AssetFileReadAll(serializer_reader_t *reader, asset_desc_t *asset, asset_file_bl
 			return false;
 		}
 	}
+	else if(type->type == AssetType_Widget)
+	{
+		static widget_asset_t checked; // big; engine thread only (scans and loads)
+		if(!WidgetRead(reader, blocks->widget ? blocks->widget : &checked))
+		{
+			return false;
+		}
+	}
 	else if(!SerializerReadValue(reader, type->meta_type, &asset->texture))
 	{
 		return false;
@@ -187,7 +196,7 @@ AssetFileWrite(serializer_writer_t *writer, asset_desc_t *asset)
 }
 
 internal_f b32
-AssetFileLoadAll(arena_t *scratch_arena, char *path, string_table_t *strings, asset_desc_t *asset,
+AssetFileLoadAll(arena_t *scratch_arena, char *path, string_table_t *string_table, asset_desc_t *asset,
                  asset_file_blocks_t *blocks, char *error)
 {
 	error[0] = 0;
@@ -202,7 +211,7 @@ AssetFileLoadAll(arena_t *scratch_arena, char *path, string_table_t *strings, as
 		return false;
 	}
 
-	serializer_reader_t reader = SerializerReaderBegin(file, strings);
+	serializer_reader_t reader = SerializerReaderBegin(file, string_table);
 	if(!AssetFileReadAll(&reader, asset, blocks))
 	{
 		SerializerCopyError(error, reader.error);
@@ -226,21 +235,21 @@ AssetFileSave(arena_t *scratch_arena, char *path, asset_desc_t *asset)
 }
 
 global_f b32
-AssetFileLoad(arena_t *scratch_arena, char *path, string_table_t *strings, asset_desc_t *asset, char *error)
+AssetFileLoad(arena_t *scratch_arena, char *path, string_table_t *string_table, asset_desc_t *asset, char *error)
 {
 	level_actor_desc_t actor; // both read to know the file is right, and dropped
 	animation_t animation;
 	asset_file_blocks_t blocks = { &actor, 0, &animation };
-	return AssetFileLoadAll(scratch_arena, path, strings, asset, &blocks, error);
+	return AssetFileLoadAll(scratch_arena, path, string_table, asset, &blocks, error);
 }
 
 global_f b32
-ActorAssetLoad(arena_t *scratch_arena, char *path, string_table_t *strings, level_actor_desc_t *actor, char *error)
+ActorAssetLoad(arena_t *scratch_arena, char *path, string_table_t *string_table, level_actor_desc_t *actor, char *error)
 {
 	asset_desc_t asset;
 	animation_t animation; // not its type: an error below
 	asset_file_blocks_t blocks = { actor, 0, &animation };
-	if(!AssetFileLoadAll(scratch_arena, path, strings, &asset, &blocks, error))
+	if(!AssetFileLoadAll(scratch_arena, path, string_table, &asset, &blocks, error))
 	{
 		return false;
 	}
@@ -275,13 +284,13 @@ ActorAssetSave(arena_t *scratch_arena, char *path, level_actor_desc_t *actor)
 }
 
 global_f b32
-AddonShapeAssetLoad(arena_t *scratch_arena, char *path, string_table_t *strings, addon_shape_t *shape, char *error)
+AddonShapeAssetLoad(arena_t *scratch_arena, char *path, string_table_t *string_table, addon_shape_t *shape, char *error)
 {
 	asset_desc_t asset;
 	level_actor_desc_t actor; // not its type: an error below, and the same with this one
 	animation_t animation;
 	asset_file_blocks_t blocks = { &actor, shape, &animation };
-	if(!AssetFileLoadAll(scratch_arena, path, strings, &asset, &blocks, error))
+	if(!AssetFileLoadAll(scratch_arena, path, string_table, &asset, &blocks, error))
 	{
 		return false;
 	}
@@ -313,13 +322,13 @@ AddonShapeAssetSave(arena_t *scratch_arena, char *path, addon_shape_t *shape)
 }
 
 global_f b32
-AnimationAssetLoad(arena_t *scratch_arena, char *path, string_table_t *strings, animation_t *animation, char *error,
+AnimationAssetLoad(arena_t *scratch_arena, char *path, string_table_t *string_table, animation_t *animation, char *error,
                    u32 *warning_count)
 {
 	asset_desc_t asset;
 	level_actor_desc_t actor; // not its type: an error below
 	asset_file_blocks_t blocks = { &actor, 0, animation };
-	if(!AssetFileLoadAll(scratch_arena, path, strings, &asset, &blocks, error))
+	if(!AssetFileLoadAll(scratch_arena, path, string_table, &asset, &blocks, error))
 	{
 		return false;
 	}
@@ -333,6 +342,45 @@ AnimationAssetLoad(arena_t *scratch_arena, char *path, string_table_t *strings, 
 		*warning_count = asset.warning_count;
 	}
 	return true;
+}
+
+global_f b32
+WidgetAssetLoad(arena_t *scratch_arena, char *path, string_table_t *string_table, widget_asset_t *widget, char *error,
+                u32 *warning_count)
+{
+	asset_desc_t asset;
+	level_actor_desc_t actor; // not its type: an error below
+	asset_file_blocks_t blocks = { &actor, 0, 0, widget };
+	if(!AssetFileLoadAll(scratch_arena, path, string_table, &asset, &blocks, error))
+	{
+		return false;
+	}
+	if(asset.type != AssetType_Widget)
+	{
+		SerializerCopyError(error, "it is not a widget");
+		return false;
+	}
+	if(warning_count)
+	{
+		*warning_count = asset.warning_count;
+	}
+	return true;
+}
+
+global_f b32
+WidgetAssetSave(arena_t *scratch_arena, char *path, widget_asset_t *widget)
+{
+	SCRATCH_ARENA(scratch_arena);
+
+	serializer_writer_t writer = SerializerWriterBegin(temp_arena, WIDGET_FILE_MAX_SIZE);
+	AssetFileWriteHeader(&writer, AssetTypeDesc(AssetType_Widget));
+	WidgetWriteMembers(&writer, widget);
+	SerializerWriteBlockEnd(&writer);
+	if(writer.b_error)
+	{
+		return false;
+	}
+	return SerializerDiskWrite(path, SerializerWriterResult(&writer));
 }
 
 global_f b32
@@ -418,7 +466,7 @@ AssetFileNewPath(char *path, char *folder, char *name, char **reason)
 }
 
 global_f string_t*
-ActorAssetSaveNew(arena_t *scratch_arena, char *folder, string_table_t *strings, level_actor_desc_t *actor,
+ActorAssetSaveNew(arena_t *scratch_arena, char *folder, string_table_t *string_table, level_actor_desc_t *actor,
                   char **reason)
 {
 	char *unused_reason;
@@ -443,5 +491,5 @@ ActorAssetSaveNew(arena_t *scratch_arena, char *folder, string_table_t *strings,
 		return 0;
 	}
 	LOG(LogAssetFile, Log, "Saved %s", path);
-	return StringTableRequestString(strings, path);
+	return StringTableRequestString(string_table, path);
 }

@@ -28,6 +28,10 @@ enum enum_memory_sandbox
 	enum_memory_sandbox_input_manager,
 	enum_memory_sandbox_action_manager,
 	enum_memory_sandbox_player_controller,
+	enum_memory_sandbox_game_types,
+	enum_memory_sandbox_game_mode_manager,
+	enum_memory_sandbox_game_ui,
+	enum_memory_sandbox_widget_manager,
 
 	enum_memory_sandbox_num
 };
@@ -89,6 +93,14 @@ static const memory_sandbox_desc_t k_memory_sandboxes[] =
 	{ enum_memory_sandbox_action_manager,     Kilobyte(64), TRACE_NAME("Memory action manager KB")     },
 	// The player (player_controller.h): only its struct.
 	{ enum_memory_sandbox_player_controller,  Kilobyte(4),  TRACE_NAME("Memory player controller KB")  },
+	// The game's own types, copied from game.dll (game_types.h): two copies, ~230 KB.
+	{ enum_memory_sandbox_game_types,         Kilobyte(512), TRACE_NAME("Memory game types KB")        },
+	// The game modes (game_mode.h): only its struct (their states are the game's memory).
+	{ enum_memory_sandbox_game_mode_manager,  Kilobyte(4),  TRACE_NAME("Memory game mode manager KB")  },
+	// The game's UI (engine_ui.h): its ui_state_t (box pool, hits, 1 MB of frame memory), ~1.7 MB.
+	{ enum_memory_sandbox_game_ui,            Megabyte(4),  TRACE_NAME("Memory game ui KB")            },
+	// The game's widgets and the widget assets they use (widget_manager.h): all in its struct, ~400 KB.
+	{ enum_memory_sandbox_widget_manager,     Megabyte(1),  TRACE_NAME("Memory widget manager KB")     },
 };
 static_assert((ArrayCount(k_memory_sandboxes)) == enum_memory_sandbox_num, "Every sandbox needs an entry in k_memory_sandboxes");
 static_assert(enum_memory_sandbox_num <= MEMORY_MANAGER_MAX_SANDBOXES, "Raise MEMORY_MANAGER_MAX_SANDBOXES");

@@ -21,6 +21,7 @@
 #define UI_COLOR_HUE_WIDTH      18.0f
 #define UI_COLOR_CELL           6.0f  // pixels of each step of the square
 #define UI_PANEL_MARGIN         4.0f  // pixels above and below the contents of a panel
+#define UI_IMAGE_DISABLED_COLOR UI_COLOR(140, 140, 140, 160) // a disabled image button: greyed and see through
 
 /** Text, not clickable. */
 global_f ui_signal_t
@@ -29,6 +30,21 @@ UILabel(ui_state_t *ui, char *string);
 /** A clickable box with the text centred. b_clicked = pressed and released on it. */
 global_f ui_signal_t
 UIButton(ui_state_t *ui, char *string);
+
+/** An image of width x height pixels: uv (0..1) of a texture (an asset manager handle, 0 = the atlas), tinted by color. It takes no
+ * mouse. */
+global_f ui_box_t*
+UIImage(ui_state_t *ui, char *string, u32 texture, ui_rect_t uv, ui_color_t color, f32 width, f32 height);
+
+/** An image that is a button: a light veil over it while the mouse is over it, a dark one while pressed. Disabled: greyed, it still
+ * takes the mouse (what is behind does not get the click) but it never says clicked. string needs a key ("###card_2"). */
+global_f ui_signal_t
+UIImageButton(ui_state_t *ui, char *string, u32 texture, ui_rect_t uv, f32 width, f32 height, b32 b_disabled);
+
+/** A bar of width x height pixels filled from the left: fraction (0..1) of it fill_color, the rest back_color. It takes no mouse
+ * (it may float over the world: a character's health). */
+global_f ui_box_t*
+UIProgressBar(ui_state_t *ui, char *string, f32 fraction, f32 width, f32 height, ui_color_t fill_color, ui_color_t back_color);
 
 /** A box laying its children out left to right (Row) or top to bottom (Column), as big as they are. Becomes the
  * parent until the End. string "" = no key. */

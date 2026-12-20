@@ -1,29 +1,29 @@
 /* date = December 18th 2026 */
 
 global_f b32
-AssetManagerInit(asset_manager_t *manager, arena_t *memory, engine_shared_data_t *shared_data)
+AssetManagerInit(asset_manager_t *asset_manager, arena_t *memory, engine_shared_data_t *shared_data)
 {
-	*manager = {};
-	manager->shared_data = shared_data;
-	manager->mesh_count = 1; // 0 is "none"
-	manager->texture_count = 1;
+	*asset_manager = {};
+	asset_manager->shared_data = shared_data;
+	asset_manager->mesh_count = 1; // 0 is "none"
+	asset_manager->texture_count = 1;
 	return true;
 }
 
 global_f u32
-AssetManagerMesh(asset_manager_t *manager, string_t *file)
+AssetManagerMesh(asset_manager_t *asset_manager, string_t *file)
 {
-	u32 handle = manager->mesh_count; // the first free one
+	u32 handle = asset_manager->mesh_count; // the first free one
 	for(u32 idx = 1;
-		idx < manager->mesh_count;
+		idx < asset_manager->mesh_count;
 		++idx)
 	{
-		if(manager->meshes[idx].file == file)
+		if(asset_manager->meshes[idx].file == file)
 		{
-			++manager->meshes[idx].ref_count;
+			++asset_manager->meshes[idx].ref_count;
 			return idx;
 		}
-		if((manager->meshes[idx].file == 0) && (handle == manager->mesh_count))
+		if((asset_manager->meshes[idx].file == 0) && (handle == asset_manager->mesh_count))
 		{
 			handle = idx;
 		}
@@ -40,7 +40,7 @@ AssetManagerMesh(asset_manager_t *manager, string_t *file)
 		return 0;
 	}
 
-	mesh_importer_data_t data = CreateMeshFromFile(manager->shared_data, EngineRequestMemory(enum_memory_sandbox_geometry),
+	mesh_importer_data_t data = CreateMeshFromFile(asset_manager->shared_data, EngineRequestMemory(enum_memory_sandbox_geometry),
 	                                               file->to_cstr());
 	if(data.face_num == 0)
 	{
@@ -48,11 +48,11 @@ AssetManagerMesh(asset_manager_t *manager, string_t *file)
 		return 0;
 	}
 
-	if(handle == manager->mesh_count)
+	if(handle == asset_manager->mesh_count)
 	{
-		++manager->mesh_count;
+		++asset_manager->mesh_count;
 	}
-	loaded_mesh_t *mesh = &manager->meshes[handle];
+	loaded_mesh_t *mesh = &asset_manager->meshes[handle];
 	mesh->file = file;
 	mesh->ref_count = 1;
 	mesh->vertex_num = data.vertex_num;
@@ -74,26 +74,26 @@ AssetManagerMesh(asset_manager_t *manager, string_t *file)
 	}
 
 	// The render thread reads the geometry memory: it is not freed until this is back to 0.
-	volatile s32 *pending = &manager->shared_data->mesh_import_data.pending_importing_meshes;
+	volatile s32 *pending = &asset_manager->shared_data->mesh_import_data.pending_importing_meshes;
 	PlatformAtomicIncrement(pending);
 	RendererCreateMesh(handle, &data, pending);
 	return handle;
 }
 
 global_f u32
-AssetManagerTexture(asset_manager_t *manager, string_t *file)
+AssetManagerTexture(asset_manager_t *asset_manager, string_t *file)
 {
-	u32 handle = manager->texture_count; // the first free one
+	u32 handle = asset_manager->texture_count; // the first free one
 	for(u32 idx = 1;
-		idx < manager->texture_count;
+		idx < asset_manager->texture_count;
 		++idx)
 	{
-		if(manager->textures[idx].file == file)
+		if(asset_manager->textures[idx].file == file)
 		{
-			++manager->textures[idx].ref_count;
+			++asset_manager->textures[idx].ref_count;
 			return idx;
 		}
-		if((manager->textures[idx].file == 0) && (handle == manager->texture_count))
+		if((asset_manager->textures[idx].file == 0) && (handle == asset_manager->texture_count))
 		{
 			handle = idx;
 		}
@@ -106,24 +106,24 @@ AssetManagerTexture(asset_manager_t *manager, string_t *file)
 		return 0;
 	}
 
-	if(handle == manager->texture_count)
+	if(handle == asset_manager->texture_count)
 	{
-		++manager->texture_count;
+		++asset_manager->texture_count;
 	}
-	manager->textures[handle].file = file;
-	manager->textures[handle].ref_count = 1;
+	asset_manager->textures[handle].file = file;
+	asset_manager->textures[handle].ref_count = 1;
 	RendererCreateTexture(handle, file);
 	return handle;
 }
 
 global_f u32
-AssetManagerTextureFind(asset_manager_t *manager, string_t *file)
+AssetManagerTextureFind(asset_manager_t *asset_manager, string_t *file)
 {
 	for(u32 idx = 1;
-		manager && file && (idx < manager->texture_count);
+		asset_manager && file && (idx < asset_manager->texture_count);
 		++idx)
 	{
-		if(manager->textures[idx].file == file)
+		if(asset_manager->textures[idx].file == file)
 		{
 			return idx;
 		}
@@ -174,25 +174,25 @@ AssetManagerCountRelease(u32 *ref_count, string_t *file, u32 handle)
 global_f void
 MeshAssetRelease(engine_shared_data_t *shared_data, u32 handle)
 {
-	asset_manager_t *manager = SUBSYSTEM(shared_data, AssetManager);
-	if(manager && (handle < manager->mesh_count))
+	asset_manager_t *asset_manager = SUBSYSTEM(shared_data, AssetManager);
+	if(asset_manager && (handle < asset_manager->mesh_count))
 	{
-		AssetManagerCountRelease(&manager->meshes[handle].ref_count, manager->meshes[handle].file, handle);
+		AssetManagerCountRelease(&asset_manager->meshes[handle].ref_count, asset_manager->meshes[handle].file, handle);
 	}
 }
 
 global_f u32
 MeshAssetUnloadUnused(engine_shared_data_t *shared_data)
 {
-	asset_manager_t *manager = SUBSYSTEM(shared_data, AssetManager);
+	asset_manager_t *asset_manager = SUBSYSTEM(shared_data, AssetManager);
 	u32 unloaded = 0;
 	for(u32 handle = 1;
-		manager && (handle < manager->mesh_count);
+		asset_manager && (handle < asset_manager->mesh_count);
 		++handle)
 	{
-		if(manager->meshes[handle].file && (manager->meshes[handle].ref_count == 0))
+		if(asset_manager->meshes[handle].file && (asset_manager->meshes[handle].ref_count == 0))
 		{
-			manager->meshes[handle] = {};
+			asset_manager->meshes[handle] = {};
 			RendererUnloadMesh(handle);
 			++unloaded;
 		}
@@ -203,25 +203,25 @@ MeshAssetUnloadUnused(engine_shared_data_t *shared_data)
 global_f void
 TextureAssetRelease(engine_shared_data_t *shared_data, u32 handle)
 {
-	asset_manager_t *manager = SUBSYSTEM(shared_data, AssetManager);
-	if(manager && (handle < manager->texture_count))
+	asset_manager_t *asset_manager = SUBSYSTEM(shared_data, AssetManager);
+	if(asset_manager && (handle < asset_manager->texture_count))
 	{
-		AssetManagerCountRelease(&manager->textures[handle].ref_count, manager->textures[handle].file, handle);
+		AssetManagerCountRelease(&asset_manager->textures[handle].ref_count, asset_manager->textures[handle].file, handle);
 	}
 }
 
 global_f u32
 TextureAssetUnloadUnused(engine_shared_data_t *shared_data)
 {
-	asset_manager_t *manager = SUBSYSTEM(shared_data, AssetManager);
+	asset_manager_t *asset_manager = SUBSYSTEM(shared_data, AssetManager);
 	u32 unloaded = 0;
 	for(u32 handle = 1;
-		manager && (handle < manager->texture_count);
+		asset_manager && (handle < asset_manager->texture_count);
 		++handle)
 	{
-		if(manager->textures[handle].file && (manager->textures[handle].ref_count == 0))
+		if(asset_manager->textures[handle].file && (asset_manager->textures[handle].ref_count == 0))
 		{
-			manager->textures[handle] = {};
+			asset_manager->textures[handle] = {};
 			RendererUnloadTexture(handle);
 			++unloaded;
 		}

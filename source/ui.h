@@ -78,6 +78,11 @@ enum enum_ui_box_flags
 	UIBoxFlag_ScrollY         = (1 << 9), // children laid out from -scroll_y, and not shrunk to fit in y (they may be
 	                                      // taller: that is what scrolls); the wheel over it scrolls; a bar shows
 	                                      // where. Needs a key (scroll_y is kept) and usually Clip
+	UIBoxFlag_DrawImage       = (1 << 10), // image_uv of image_texture over its rect, times image_color (UIBoxSetImage),
+	                                       // over its background; with DrawHotEffects a light veil when hot, a dark one
+	                                       // when active
+	UIBoxFlag_NoMouse         = (1 << 11), // never takes the mouse, not even with a background: what is behind gets it
+	                                       // (a health bar over the world)
 };
 
 struct ui_box_t;
@@ -115,6 +120,10 @@ struct ui_box_t
 	ui_box_draw_t custom_draw;  // 0 = nothing more
 	f32 custom_values[3];       // for custom_draw
 	f32 max_height;             // > 0: a ChildrenSum height stops there (a panel as tall as its contents, up to it)
+	f32 text_scale;             // its letters this many times their size (whole numbers: pixel art stays sharp)
+	u32 image_texture;          // DrawImage: an asset manager handle, 0 = the atlas
+	ui_rect_t image_uv;         // 0..1 of the texture
+	ui_color_t image_color;
 
 	// Scroll (ScrollY, keyed boxes keep it): how far down its children are seen, and how tall they are together.
 	f32 scroll_y;
@@ -179,6 +188,7 @@ struct ui_stacks_t
 	ui_color_t background_color[UI_STACK_MAX];  u32 background_color_count;
 	ui_color_t text_color[UI_STACK_MAX];        u32 text_color_count;
 	ui_color_t border_color[UI_STACK_MAX];      u32 border_color_count;
+	f32 text_scale[UI_STACK_MAX];               u32 text_scale_count;
 };
 
 /** The colours of the widgets (ui_widgets.h). UIInit sets the defaults; change them freely. */
@@ -316,6 +326,35 @@ UISignalFromBox(ui_state_t *ui, ui_box_t *box);
  * know their text after asking for the signal (a value changed by a drag shows the new value the same frame). */
 global_f void
 UIBoxSetText(ui_state_t *ui, ui_box_t *box, char *text, u32 length);
+
+/** What a DrawImage box shows: a rect of a texture (uv 0..1; texture an asset manager handle, 0 = the atlas), tinted. */
+global_f void
+UIBoxSetImage(ui_box_t *box, u32 texture, ui_rect_t uv, ui_color_t color);
+
+/** A box at a rect of pixels relative to its parent's top left (floating: it takes no room in the parent's layout), of exactly
+ * that size. What a layout decided outside the UI (anchors, UIRectFromAnchors) is built with this. */
+global_f ui_box_t*
+UIBuildBoxAt(ui_state_t *ui, u32 flags, char *string, ui_rect_t rect);
+
+/* Where a rect is pinned in its parent (as Unreal's anchors): each side at a share of the parent (0..1). min == max on an axis:
+ * a point, and the offsets give the size there; min 0, max 1: it stretches with the parent. */
+struct ui_anchors_t
+{
+	f32 min_x;
+	f32 min_y;
+	f32 max_x;
+	f32 max_y;
+};
+
+/** The rect of something pinned at `anchors` of `parent`, its sides `offsets` pixels from those points (x0 y0 from the min
+ * anchor, x1 y1 from the max one), the offsets times `scale` (the UI's, a whole number). Rounded to whole pixels. */
+global_f ui_rect_t
+UIRectFromAnchors(ui_rect_t parent, ui_anchors_t anchors, ui_rect_t offsets, f32 scale);
+
+/** The UI's scale for a window this tall when it was made for `design_height`: a whole number, 1 at least. Whole steps keep pixel
+ * art sharp (each pixel of it is 1, 2, 3... pixels of the screen, never 1.5). */
+global_f u32
+UIScaleForHeight(f32 window_height, f32 design_height);
 
 /** The key a string gives under a seed (see the top of this file). Exposed for tests. */
 global_f u64

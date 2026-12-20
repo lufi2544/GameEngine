@@ -1,0 +1,163 @@
+/* date = December 20th 2026 */
+
+/* The game's widgets (subsystem WidgetManager, engine thread only): instances of widget assets (widget_asset.h) that the game makes
+ * while it runs, owned by a player controller, and that the engine builds on the game's UI every frame (EngineProcessGameUI).
+ *
+ * A tree: a widget can be made inside an element of another one (a hand and its cards), and each widget ticks its children. The
+ * manager only walks the roots, in the order they were made (the later ones on top); every widget ticks its logic always (where it
+ * is: following an actor) and, if it is shown, builds its elements and then its children inside the element they live in. A hidden
+ * widget hides its children. Destroying a widget destroys its children.
+ *
+ * Where it is: a root's area is the screen (moved by WidgetManagerSetPosition), or the point of an actor on screen
+ * (WidgetManagerFollowActor: a health bar over a head); a child's area is the rect of its parent's element. Its elements are pinned in
+ * it with anchors, their offsets in design pixels times the UI's scale (the window's height over WIDGET_UI_DESIGN_HEIGHT, whole).
+ *
+ * The game names the elements it changes with its own enum (widget_element_name_desc_t, resolved when it is made) and sets their text,
+ * image, value, colour or visibility by that id: what it set wins over the asset. Clicks and the mouse over buttons are one event of
+ * the event manager (WidgetManagerEvent, payload widget_event_t). A widget asset saved while the game runs is read again (every
+ * WIDGET_RELOAD_SECONDS): its widgets keep what the game set, by name. When the game stops, its widgets go. */
+
+#define WIDGETS_MAX             128
+#define WIDGET_ASSETS_MAX       32
+#define WIDGET_TEXT_MAX         64
+#define WIDGET_UI_DESIGN_HEIGHT 360.0f // design pixels of the screen's height: the UI's scale is the window's height over it, whole
+#define WIDGET_RELOAD_SECONDS   0.25f
+
+/* A widget asset in use, shared by its widgets. */
+struct widget_asset_slot_t
+{
+	string_t *file;                    // 0 = free
+	widget_asset_t asset;
+	u32 ref_count;                     // its widgets (asset manager: AssetManagerRelease of AssetType_Widget)
+	u64 write_time;                    // of the file when it was read
+	u32 textures[WIDGET_ELEMENTS_MAX]; // its elements' (asset manager handles), held while somebody uses it; 0 = none
+};
+
+/* What the game set on one of the elements it named. */
+struct widget_value_t
+{
+	u32 element;                  // its element in the asset, WIDGET_ELEMENTS_MAX = the asset has none of that name
+	b32 b_text;
+	char text[WIDGET_TEXT_MAX];
+	u32 texture;                  // taken by this widget (WidgetManagerSetImage), 0 = the asset's
+	b32 b_value;
+	f32 value;
+	b32 b_visible_set;
+	b32 b_visible;
+	b32 b_color;
+	color_t color;
+};
+
+struct widget_t
+{
+	b32 b_alive;
+	u32 version;                  // of its handle: up when it is destroyed
+	u32 asset;                    // its slot in assets
+	player_controller_t *owner;
+	u32 parent;                   // slot of the widget it is in, 0 = a root
+	u32 parent_element;           // the parent's element it lives in
+	u32 first_child;              // slots, 0 = none: its children, in the order they were made
+	u32 next_sibling;
+	widget_element_name_desc_t *names; // the game's table (code of the DLL: its widgets go when the game stops)
+	u32 name_count;
+	widget_value_t values[WIDGET_IDS_MAX];
+	b32 b_visible;
+	f32 x;                        // design pixels its area is moved
+	f32 y;
+	actor_handle_t follow;        // its area is this actor's point on screen (+ follow_offset); NONE = the screen / its parent's
+	vec3_t follow_offset;
+	u32 hovered;                  // one bit per element: the mouse was over that button last frame
+};
+
+struct widget_manager_t
+{
+	widget_asset_slot_t assets[WIDGET_ASSETS_MAX + 1]; // by handle; 0 = none
+	widget_t widgets[WIDGETS_MAX + 1];                 // by slot; 0 = none
+	u32 roots[WIDGETS_MAX];                            // slots of the roots, in the order they were made (the later ones on top)
+	u32 root_count;
+	u32 event;                                         // its event in the event manager (widget_event_t)
+	f32 reload_seconds;                                // since the files were last looked at
+	engine_shared_data_t *shared_data;
+};
+
+/** A subsystem (subsystem.h): no widgets; its event made (the EventManager starts before). memory: not used. */
+global_f b32
+WidgetManagerInit(widget_manager_t *widget_manager, arena_t *memory, engine_shared_data_t *shared_data);
+
+/** A widget of this asset (its path, "../data/widgets/hand.asset"), for this player, the game's names of its elements (names, count;
+ * 0 = it names none). parent NONE: a root, on the screen; else it lives in the element of the parent that the parent's id parent_id
+ * names. NONE (logged) if the asset can not be read, the parent or its element are not there, or there is no room. */
+global_f widget_handle_t
+WidgetManagerSpawn(widget_manager_t *widget_manager, player_controller_t *owner, char *asset, widget_handle_t parent, u32 parent_id,
+                   widget_element_name_desc_t *names, u32 count);
+
+/** It and its children go. A handle of one that is gone: nothing. */
+global_f void
+WidgetManagerDestroy(widget_manager_t *widget_manager, widget_handle_t widget);
+
+global_f b32
+WidgetManagerIsAlive(widget_manager_t *widget_manager, widget_handle_t widget);
+
+/** What the game sets on the element it named id (copied: up to WIDGET_TEXT_MAX - 1 characters). False if the widget is gone or it
+ * named no element id. */
+global_f b32
+WidgetManagerSetText(widget_manager_t *widget_manager, widget_handle_t widget, u32 id, char *text);
+
+/** Its image: an asset Texture (its path), taken by this widget; 0 = back to the asset's. */
+global_f b32
+WidgetManagerSetImage(widget_manager_t *widget_manager, widget_handle_t widget, u32 id, char *texture);
+
+/** A bar's value, 0..1. */
+global_f b32
+WidgetManagerSetValue(widget_manager_t *widget_manager, widget_handle_t widget, u32 id, f32 value);
+
+global_f b32
+WidgetManagerSetColor(widget_manager_t *widget_manager, widget_handle_t widget, u32 id, color_t color);
+
+/** The element and what is in it shown or not. */
+global_f b32
+WidgetManagerSetVisible(widget_manager_t *widget_manager, widget_handle_t widget, u32 id, b32 b_visible);
+
+/** The whole widget (and its children) shown or not: hidden, it still ticks. */
+global_f b32
+WidgetManagerSetWidgetVisible(widget_manager_t *widget_manager, widget_handle_t widget, b32 b_visible);
+
+/** Its area moved this many design pixels (fanning the cards of a hand). */
+global_f b32
+WidgetManagerSetPosition(widget_manager_t *widget_manager, widget_handle_t widget, f32 x, f32 y);
+
+/** Its area is the point of this actor on screen (+ offset in the world) from now on; NONE = not any more. While the actor is gone it
+ * is not shown. */
+global_f b32
+WidgetManagerFollowActor(widget_manager_t *widget_manager, widget_handle_t widget, actor_handle_t actor, vec3_t offset);
+
+/** Its event in the event manager: clicks and the mouse over buttons (payload widget_event_t). */
+global_f u32
+WidgetManagerEvent(widget_manager_t *widget_manager);
+
+/** Engine thread, after the game's logic, inside the game's UI frame: every widget ticks, the shown ones are built (each one its
+ * children), events go out; the files of the assets in use are looked at every WIDGET_RELOAD_SECONDS. */
+global_f void
+WidgetManagerProcess(widget_manager_t *widget_manager, ui_state_t *ui, camera_t *camera, actor_manager_t *actor_manager, u32 view_width,
+                     u32 view_height, f32 dt);
+
+/** Every widget goes (the game stops). */
+global_f void
+WidgetManagerClear(widget_manager_t *widget_manager);
+
+/** An asset built as it is, without a widget (the widget tool's preview): in area, at scale; its textures by element (0 = none). Keys
+ * from key_seed; extra_flags on every box (UIBoxFlag_NoMouse: the mouse is the tool's). The elements' rects, if out_rects. */
+global_f void
+WidgetAssetBuild(ui_state_t *ui, widget_asset_t *asset, u32 *textures, ui_rect_t area, f32 scale, u32 key_seed, u32 extra_flags,
+                 ui_rect_t *out_rects);
+
+/** Where every element of an asset is in area at scale (no UI: what a box would be). In widget_asset.cpp. */
+global_f void
+WidgetAssetLayout(widget_asset_t *asset, ui_rect_t area, f32 scale, ui_rect_t *out_rects);
+
+/** asset type Widget (k_asset_types): letting go of an asset a widget held; what nobody holds goes when a level has loaded. */
+global_f void
+WidgetAssetRelease(engine_shared_data_t *shared_data, u32 handle);
+
+global_f u32
+WidgetAssetUnloadUnused(engine_shared_data_t *shared_data);

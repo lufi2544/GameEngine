@@ -68,6 +68,7 @@ global_f EDITOR_LEVEL_CHANGING(EditorLevelChanging);
 #define EDITOR_UI_LIST_WIDTH          240.0f // the Actors panel, on the left
 #define EDITOR_UI_MARGIN              8.0f
 #define EDITOR_UI_VALUE_PER_PIXEL     0.01f
+#define EDITOR_UI_INTEGER_PER_PIXEL   0.1f  // an integer property: 10 pixels of drag per unit
 #define EDITOR_LEVEL_NAME_MAX         64
 #define EDITOR_LOG_ROWS               10    // lines the Log panel shows at once
 #define EDITOR_LOG_MIN_WIDTH          200.0f // between the side panels; with less room it is not shown
@@ -83,9 +84,10 @@ struct editor_frame_t
 {
 	// In.
 	engine_shared_data_t *shared_data; // the subsystems (the addon shapes, the animations...): never from a global
-	actor_manager_t *actors;
+	actor_manager_t *actor_manager;
 	camera_t *camera;
 	lighting_t *lighting;  // the ambient light of the level, edited with nothing selected
+	string_t **game_mode;  // the level's game mode (a name; 0 = the game's default), chosen with nothing selected
 	u32 window_width;      // drawing area in pixels; 0 x 0 when minimized (the mouse is then ignored)
 	u32 window_height;
 	u32 frame_number;      // frame_data_t::frame_number of the frame being built
@@ -99,7 +101,7 @@ struct editor_frame_t
 	b32 b_save_type_clicked; // the Inspector's Save as type button, this frame
 	b32 b_isolate_clicked;   // the Inspector's Isolate / Back button, this frame (as with I)
 	b32 b_ui_wants_keyboard; // something of the UI is being typed into: no editor keys (P, Tab, Ctrl+S, camera)
-	string_table_t *strings; // where typed strings (component properties) are interned; 0 = not editable
+	string_table_t *string_table; // where typed strings (component properties) are interned; 0 = not editable
 	actor_t *list_clicked;   // the Actors panel: this row was clicked (select it)
 	b32 b_duplicate_clicked; // the Actors panel's Duplicate / Delete buttons (EditorUpdate applies them, as the keys)
 	b32 b_delete_clicked;
@@ -107,12 +109,13 @@ struct editor_frame_t
 	b32 b_new_player_start_clicked; // the Actors panel's Player start: an actor with a PlayerStart
 	u32 remove_component_plus_one; // the Inspector's x of the selected actor's component (index + 1), 0 = none
 	u32 add_component_type;      // the Inspector's Add component (enum_game_components), ComponentType_None = none
-	asset_registry_t *assets; // the project's assets (the Assets panel); 0 = no panel
+	asset_registry_t *asset_registry; // the project's assets (the Assets panel); 0 = no panel
 	string_t *asset_clicked;  // the Assets panel: this asset's row was clicked (select it)
 	string_t *asset_dragged;  // the Assets panel: this actor type's row is being dragged (place one in the level)
 	b32 b_log_clicked;        // the Log button, as F1
 	u32 open_tool;            // picked in the Tools list (enum_editor_tool), None = nothing
 	string_t *edit_animation; // Edit with an animation selected: the animation tool opens it, 0 = no
+	string_t *edit_widget;    // ... with a widget selected: the widget tool opens it
 	b32 b_game_reloaded;      // the game has new code (it is stopped): Play ends here, and the level goes back
 	b32 b_game_building;      // game.dll is being built (EngineBuildGame): the Build button waits
 	b32 b_build_game_clicked; // the Build game button, as F10
@@ -179,6 +182,7 @@ enum enum_editor_command
 	EditorCommand_ActorDestroy, // Delete
 	EditorCommand_Lighting,     // the ambient light of the level
 	EditorCommand_AddonStroke,  // a stroke of the brush
+	EditorCommand_GameMode,     // the game mode of the level
 
 	EditorCommand_Num
 };
@@ -214,6 +218,12 @@ struct editor_command_lighting_t
 {
 	lighting_t before;
 	lighting_t after;
+};
+
+struct editor_command_game_mode_t
+{
+	string_t *before; // names, 0 = the game's default
+	string_t *after;
 };
 
 #define EDITOR_COMMAND_PAYLOAD_MAX sizeof(editor_command_actor_modify_t) // the biggest payload
@@ -279,10 +289,13 @@ struct editor_t
 	b32 b_changed;             // the selected actor was edited and the command is not recorded yet (it is when
 	                           // nothing is in progress: no gizmo drag, no value being dragged)
 	engine_shared_data_t *shared_data; // the frame's, for the commands
-	actor_manager_t *actors;   // the frame's, for the commands
+	actor_manager_t *actor_manager;   // the frame's, for the commands
 	lighting_t *lighting;      // the frame's, for the commands
 	b32 b_lighting_changed;    // as b_changed, for the level's light: edited and not recorded yet
 	lighting_t lighting_before; // ... how it was before that edit
+	string_t **game_mode;      // the frame's, for the commands
+	b32 b_game_mode_changed;   // as b_changed, for the level's game mode
+	string_t *game_mode_before;
 
 	editor_history_t history;  // of what is being edited: the level, or the actor type
 	level_actor_desc_t selected_before; // the selected actor as it was after its last command (the next one's before)
@@ -295,6 +308,8 @@ struct editor_t
 	live_level_t play_level;   // ... and which one it was
 	b32 b_level_changed_in_play; // the game went to another level: Stop has to bring this one back
 	b32 b_level_restoring;     // that is what the next change of level is: the history is still good
+	b32 b_level_keeps_unsaved; // the next change of level is this level read again (the game's types changed): its history
+	                           // goes, but what was not saved is still not saved
 
 	char level_name[EDITOR_LEVEL_NAME_MAX]; // typed for Save as
 

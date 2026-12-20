@@ -14,7 +14,7 @@ struct tests_player_controller_t
 	action_manager_t *action_manager;
 	player_controller_t player_controller;
 	arena_t actors_sandbox_before;
-	actor_manager_t *actors;
+	actor_manager_t *actor_manager;
 	engine_shared_data_t shared_data;
 	tests_subsystem_scope_t event_manager_scope;
 	tests_subsystem_scope_t player_controller_scope;
@@ -29,7 +29,7 @@ struct tests_player_controller_t
 		static actor_manager_t static_actors;
 		action_manager = &static_action_manager;
 		*action_manager = {};
-		actors = &static_actors;
+		actor_manager = &static_actors;
 		input_manager = {};
 		player_controller = {};
 		shared_data = {};
@@ -42,7 +42,7 @@ struct tests_player_controller_t
 		REQUIRE(ActionManagerInit(action_manager, 0, &shared_data));
 		REQUIRE(PlayerControllerInit(&player_controller, 0, &shared_data));
 		actors_sandbox_before = *EngineRequestMemory(enum_memory_sandbox_actor_manager);
-		REQUIRE(ActorManagerInit(actors, EngineRequestMemory(enum_memory_sandbox_actor_manager), &g_engine->shared_data));
+		REQUIRE(ActorManagerInit(actor_manager, EngineRequestMemory(enum_memory_sandbox_actor_manager), &g_engine->shared_data));
 		InputReleaseAll();
 		InputBeginFrame();
 	}
@@ -63,17 +63,17 @@ struct tests_player_controller_t
 	actor_handle_t Actor(b32 b_controllable)
 	{
 		transform_t transform = TransformIdentity();
-		actor_handle_t actor = ActorManagerCreateActor(actors, &transform);
+		actor_handle_t actor = ActorManagerCreateActor(actor_manager, &transform);
 		if(b_controllable)
 		{
-			REQUIRE(ActorManagerActorAddComponent(actors, actor, ComponentType_Controllable, 0));
+			REQUIRE(ActorManagerActorAddComponent(actor_manager, actor, ComponentType_Controllable, 0));
 		}
 		return actor;
 	}
 
 	b32 Possess(actor_handle_t actor)
 	{
-		return PlayerControllerPossess(&player_controller, actors, actor);
+		return PlayerControllerPossess(&player_controller, actor_manager, actor);
 	}
 
 	actor_handle_t Possessed()
@@ -110,18 +110,18 @@ TEST_CASE_FIXTURE(tests_player_controller_t, "the actor destroyed, or its Contro
 {
 	actor_handle_t a = Actor(true);
 	REQUIRE(Possess(a));
-	ActorManagerDestroyActor(actors, a);
+	ActorManagerDestroyActor(actor_manager, a);
 	CHECK(ActorHandleIsNone(Possessed()));
 
 	actor_handle_t b = Actor(true);
 	REQUIRE(Possess(b));
-	REQUIRE(ActorManagerActorRemoveComponent(actors, b, 0));
+	REQUIRE(ActorManagerActorRemoveComponent(actor_manager, b, 0));
 	CHECK(ActorHandleIsNone(Possessed()));
 
 	actor_handle_t c = Actor(true);
 	actor_handle_t d = Actor(true);
 	REQUIRE(Possess(c));
-	ActorManagerDestroyActor(actors, d);
+	ActorManagerDestroyActor(actor_manager, d);
 	CHECK_EQ(Possessed().value, c.value);
 }
 
@@ -140,7 +140,7 @@ TEST_CASE_FIXTURE(tests_player_controller_t, "its action set is the active one; 
 
 	camera_t camera = {};
 	CameraIsometricInit(&camera, vec3_t{ 0.0f, 0.0f, 0.0f });
-	PlayerControllerSetView(&player_controller, &camera);
+	PlayerControllerSetView(&player_controller, &camera, 1280, 720, 640, 360);
 	vec3_t right = {};
 	vec3_t up = {};
 	PlayerControllerScreenAxes(&player_controller, &right, &up);
@@ -155,14 +155,43 @@ TEST_CASE_FIXTURE(tests_player_controller_t, "its action set is the active one; 
 	CHECK(F32Abs(right.x * up.x + right.z * up.z) < 0.0001f); // at right angles
 }
 
+TEST_CASE_FIXTURE(tests_player_controller_t, "the ground under the mouse: the centre of the screen is where the camera looks; out of the screen, nothing")
+{
+	vec3_t point = {};
+	CHECK_FALSE(PlayerControllerCursorGround(&player_controller, &point)); // no view yet
+
+	camera_t camera = {};
+	CameraIsometricInit(&camera, vec3_t{ 3.0f, 0.0f, -2.0f });
+	PlayerControllerSetView(&player_controller, &camera, 1280, 720, 640, 360);
+	REQUIRE(PlayerControllerCursorGround(&player_controller, &point));
+	// Half a pixel from the exact centre: a few centimetres on the ground.
+	CHECK(F32Abs(point.x - 3.0f) < 0.1f);
+	CHECK(F32Abs(point.z + 2.0f) < 0.1f);
+	CHECK_EQ(point.y, 0.0f);
+
+	// Another pixel: where the camera's own ray through it meets the ground.
+	PlayerControllerSetView(&player_controller, &camera, 1280, 720, 100, 600);
+	REQUIRE(PlayerControllerCursorGround(&player_controller, &point));
+	ray_t ray = CameraScreenRay(&camera, 100, 600, 1280, 720);
+	f32 t = -ray.origin.y / ray.direction.y;
+	CHECK(point.x == doctest::Approx(ray.origin.x + ray.direction.x * t));
+	CHECK(point.z == doctest::Approx(ray.origin.z + ray.direction.z * t));
+
+	PlayerControllerSetView(&player_controller, &camera, 1280, 720, -1, 10);
+	CHECK_FALSE(PlayerControllerCursorGround(&player_controller, &point));
+	PlayerControllerSetView(&player_controller, &camera, 1280, 720, 1280, 10);
+	CHECK_FALSE(PlayerControllerCursorGround(&player_controller, &point));
+	CHECK_FALSE(PlayerControllerCursorGround(0, &point));
+}
+
 TEST_CASE_FIXTURE(tests_player_controller_t, "a component by its type: its defaults, or the struct given; a type that does not exist, no")
 {
 	actor_handle_t actor = Actor(false);
-	REQUIRE(ActorManagerActorAddComponent(actors, actor, ComponentType_Controllable, 0));
-	CHECK(ACTOR_FIND_COMPONENT(ActorManagerFindActor(actors, actor), Controllable) != nullptr);
-	CHECK_FALSE(ActorManagerActorAddComponent(actors, actor, ComponentType_None, 0));
-	CHECK_FALSE(ActorManagerActorAddComponent(actors, actor, ComponentType_Num, 0));
-	CHECK_FALSE(ActorManagerActorAddComponent(actors, ACTOR_HANDLE_NONE, ComponentType_Controllable, 0));
+	REQUIRE(ActorManagerActorAddComponent(actor_manager, actor, ComponentType_Controllable, 0));
+	CHECK(ACTOR_FIND_COMPONENT(ActorManagerFindActor(actor_manager, actor), Controllable) != nullptr);
+	CHECK_FALSE(ActorManagerActorAddComponent(actor_manager, actor, ComponentType_None, 0));
+	CHECK_FALSE(ActorManagerActorAddComponent(actor_manager, actor, ComponentType_Num, 0));
+	CHECK_FALSE(ActorManagerActorAddComponent(actor_manager, ACTOR_HANDLE_NONE, ComponentType_Controllable, 0));
 }
 
 /* The game's side, as game.cpp writes it: the callbacks write what the actions said into its state; its update moves the possessed
@@ -199,25 +228,25 @@ TEST_CASE_FIXTURE(tests_player_controller_t, "the whole chain as the game does i
 		frame < 2;
 		++frame)
 	{
-		InputManagerUpdate(&input_manager, event_manager, &g_input, false);
+		InputManagerUpdate(&input_manager, event_manager, &g_input, false, false);
 		ActionManagerUpdate(action_manager, event_manager);
 		InputBeginFrame();
 		CHECK_EQ(state.move_x, 1.0f);
 		// The game's update: moves whoever is possessed.
-		actor_t *possessed = ActorManagerFindActor(actors, Possessed());
+		actor_t *possessed = ActorManagerFindActor(actor_manager, Possessed());
 		REQUIRE(possessed);
 		transform_t transform = possessed->transform;
 		transform.position.x += state.move_x;
-		ActorManagerActorSetTransform(actors, Possessed(), &transform);
+		ActorManagerActorSetTransform(actor_manager, Possessed(), &transform);
 		if(frame == 0)
 		{
-			CHECK_EQ(ActorManagerFindActor(actors, a)->transform.position.x, 1.0f);
-			CHECK_EQ(ActorManagerFindActor(actors, b)->transform.position.x, 0.0f); // not possessed: never moved
+			CHECK_EQ(ActorManagerFindActor(actor_manager, a)->transform.position.x, 1.0f);
+			CHECK_EQ(ActorManagerFindActor(actor_manager, b)->transform.position.x, 0.0f); // not possessed: never moved
 			REQUIRE(Possess(b));
 		}
 	}
-	CHECK_EQ(ActorManagerFindActor(actors, a)->transform.position.x, 1.0f);
-	CHECK_EQ(ActorManagerFindActor(actors, b)->transform.position.x, 1.0f);
+	CHECK_EQ(ActorManagerFindActor(actor_manager, a)->transform.position.x, 1.0f);
+	CHECK_EQ(ActorManagerFindActor(actor_manager, b)->transform.position.x, 1.0f);
 }
 
 TEST_CASE_FIXTURE(tests_player_controller_t, "when the game stops: its listeners, its sets and the controller's set go; the engine's stay until then")

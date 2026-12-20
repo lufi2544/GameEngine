@@ -63,8 +63,8 @@ TEST_CASE_FIXTURE(tests_subsystem_fixture_t, "every subsystem starts, its struct
 TEST_CASE_FIXTURE(tests_subsystem_fixture_t, "a subsystem gets the ones above it in its init")
 {
 	REQUIRE(SubsystemCollectionInit(&engine->shared_data, false));
-	CHECK_EQ(SUBSYSTEM(&engine->shared_data, AnimationsManager)->strings, SUBSYSTEM(&engine->shared_data, StringTable));
-	CHECK_EQ(SUBSYSTEM(&engine->shared_data, AddonShapes)->strings, SUBSYSTEM(&engine->shared_data, StringTable));
+	CHECK_EQ(SUBSYSTEM(&engine->shared_data, AnimationsManager)->string_table, SUBSYSTEM(&engine->shared_data, StringTable));
+	CHECK_EQ(SUBSYSTEM(&engine->shared_data, AddonShapes)->string_table, SUBSYSTEM(&engine->shared_data, StringTable));
 	CHECK_EQ(SUBSYSTEM(&engine->shared_data, GameModule)->shared_data, &engine->shared_data);
 	CHECK_EQ(SUBSYSTEM(&engine->shared_data, AssetManager)->shared_data, &engine->shared_data);
 	// The game's memory is the game sandbox, not the module's.

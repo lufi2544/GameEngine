@@ -8,6 +8,8 @@ static const editor_tool_desc_t k_editor_tools[] =
 	  (memory_sandbox_desc_t*)k_telemetry_sandboxes, ArrayCount(k_telemetry_sandboxes) },
 	{ EditorTool_Animation, "animation", "Animation", AnimationToolStart, AnimationToolRun, AnimationToolCanClose,
 	  (memory_sandbox_desc_t*)k_animation_tool_sandboxes, ArrayCount(k_animation_tool_sandboxes) },
+	{ EditorTool_Widget,    "widget",    "Widget",    WidgetToolStart,    WidgetToolRun,    WidgetToolCanClose,
+	  (memory_sandbox_desc_t*)k_widget_tool_sandboxes, ArrayCount(k_widget_tool_sandboxes) },
 };
 static_assert((ArrayCount(k_editor_tools)) == EditorTool_Num - 1, "Every tool has its row (all but None)");
 

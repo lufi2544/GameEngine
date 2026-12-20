@@ -20,7 +20,7 @@ struct action_manager_t
 	u32 set_count;
 	action_set_t *active;                       // 0 = none
 	event_handle_t device_listeners[InputDevice_Num]; // what the active set listens to
-	string_table_t *strings;                    // the names
+	string_table_t *string_table;                    // the names
 };
 
 global_f b32

@@ -12,16 +12,16 @@ struct tests_animation_fixture_t
 {
 	tests_assets_scope_t assets;
 	arena_t sandbox_before;
-	animations_manager_t animations;
+	animations_manager_t animations_manager;
 	tests_subsystem_scope_t scope;
 	animation_t animation;
 	animation_player_t player;
 
 	tests_animation_fixture_t() :
-		scope(Subsystem_AnimationsManager, &animations)
+		scope(Subsystem_AnimationsManager, &animations_manager)
 	{
 		sandbox_before = *EngineRequestMemory(enum_memory_sandbox_animations_manager);
-		REQUIRE(AnimationsManagerInit(&animations, EngineRequestMemory(enum_memory_sandbox_animations_manager), &g_engine->shared_data));
+		REQUIRE(AnimationsManagerInit(&animations_manager, EngineRequestMemory(enum_memory_sandbox_animations_manager), &g_engine->shared_data));
 		assets.Add(AssetType_Texture, "tests_kira.asset", "../data/textures/kira.png");
 		// Its sheet as if it was loaded already: taking an animation takes its drawings, and there is no GPU to load them.
 		assets.AddLoadedTexture("../data/textures/kira.png");
@@ -212,25 +212,25 @@ TEST_CASE_FIXTURE(tests_animation_fixture_t, "a state that ends goes to the next
 TEST_CASE_FIXTURE(tests_animation_fixture_t, "every one that plays an animation shares it; a broken one is not kept, and is tried again")
 {
 	string_t *file = Write("initial 1 state { id 1 fps 0 }");
-	CHECK_EQ(AnimationsManagerGet(&animations, SUBSYSTEM(&g_engine->shared_data, AssetRegistry), file), 0u);
+	CHECK_EQ(AnimationsManagerGet(&animations_manager, SUBSYSTEM(&g_engine->shared_data, AssetRegistry), file), 0u);
 	Write("initial 1 " TESTS_ANIMATION_IDLE);
-	u32 handle = AnimationsManagerGet(&animations, SUBSYSTEM(&g_engine->shared_data, AssetRegistry), file);
+	u32 handle = AnimationsManagerGet(&animations_manager, SUBSYSTEM(&g_engine->shared_data, AssetRegistry), file);
 	REQUIRE(handle != 0);
-	CHECK_EQ(AnimationsManagerGet(&animations, SUBSYSTEM(&g_engine->shared_data, AssetRegistry), file), handle);
-	REQUIRE(AnimationsManagerAnimationOf(&animations, handle) != nullptr);
-	CHECK_EQ(AnimationsManagerAnimationOf(&animations, handle)->states[0].columns, 3u);
-	CHECK(AnimationsManagerAnimationOf(&animations, 0) == nullptr);
-	CHECK(AnimationsManagerAnimationOf(&animations, handle + 1) == nullptr);
-	CHECK(AnimationsManagerAnimationOf(&animations, ANIMATIONS_MAX + 1) == nullptr);
+	CHECK_EQ(AnimationsManagerGet(&animations_manager, SUBSYSTEM(&g_engine->shared_data, AssetRegistry), file), handle);
+	REQUIRE(AnimationsManagerAnimationOf(&animations_manager, handle) != nullptr);
+	CHECK_EQ(AnimationsManagerAnimationOf(&animations_manager, handle)->states[0].columns, 3u);
+	CHECK(AnimationsManagerAnimationOf(&animations_manager, 0) == nullptr);
+	CHECK(AnimationsManagerAnimationOf(&animations_manager, handle + 1) == nullptr);
+	CHECK(AnimationsManagerAnimationOf(&animations_manager, ANIMATIONS_MAX + 1) == nullptr);
 
 	for(u32 idx = 1;
 		idx <= ANIMATIONS_MAX;
 		++idx)
 	{
-		animations.animations[idx].file = (idx == handle) ? file : (string_t*)&animations; // in use by others
+		animations_manager.animations[idx].file = (idx == handle) ? file : (string_t*)&animations_manager; // in use by others
 	}
-	CHECK_EQ(AnimationsManagerGet(&animations, SUBSYSTEM(&g_engine->shared_data, AssetRegistry), StringTableRequestString(TestsLevelStrings(), (char*)"another")), 0u);
-	CHECK_EQ(AnimationsManagerGet(&animations, SUBSYSTEM(&g_engine->shared_data, AssetRegistry), file), handle);
+	CHECK_EQ(AnimationsManagerGet(&animations_manager, SUBSYSTEM(&g_engine->shared_data, AssetRegistry), StringTableRequestString(TestsLevelStrings(), (char*)"another")), 0u);
+	CHECK_EQ(AnimationsManagerGet(&animations_manager, SUBSYSTEM(&g_engine->shared_data, AssetRegistry), file), handle);
 }
 
 /** An actor with a mailbox (test_actors.cpp) and a scene of its own with room for 2 sprites. The test plays the render
@@ -249,7 +249,7 @@ struct tests_animated_fixture_t : tests_animation_fixture_t
 
 	tests_animated_fixture_t()
 	{
-		actor_manager = &actor_fixture.manager;
+		actor_manager = &actor_fixture.actor_manager;
 		actor = &actor_fixture.actor;
 		previous_scene = g_scene;
 		scene = {};
@@ -261,7 +261,7 @@ struct tests_animated_fixture_t : tests_animation_fixture_t
 		file = Write("initial 1 " TESTS_ANIMATION_IDLE " " TESTS_ANIMATION_SHOOT " state { id 4 name \"nothing yet\" }");
 		assets.Add(AssetType_Animation, TESTS_ANIMATION_FILE, "");
 		assets.Add(AssetType_Texture, "tests_jax.asset", "tests_jax.png");
-		sheet = AssetManagerTextureFind(assets.manager, StringTableRequestString(TestsLevelStrings(), (char*)"../data/textures/kira.png"));
+		sheet = AssetManagerTextureFind(assets.asset_manager, StringTableRequestString(TestsLevelStrings(), (char*)"../data/textures/kira.png"));
 		own = assets.AddLoadedTexture("tests_jax.png");
 	}
 
@@ -394,17 +394,17 @@ TEST_CASE_FIXTURE(tests_animated_fixture_t, "an animation that leaves a sprite w
 struct tests_animated_actors_fixture_t : tests_animated_fixture_t
 {
 	arena_t actors_sandbox_before;
-	actor_manager_t actors;
+	actor_manager_t level_actor_manager;
 	tests_subsystem_scope_t actors_scope; // the engine's while it lives: what AssetManagerUnloadUnused looks at
 
 	tests_animated_actors_fixture_t() :
-		actors_scope(Subsystem_ActorManager, &actors)
+		actors_scope(Subsystem_ActorManager, &level_actor_manager)
 	{
 		actors_sandbox_before = *EngineRequestMemory(enum_memory_sandbox_actor_manager);
-		ActorManagerInit(&actors, EngineRequestMemory(enum_memory_sandbox_actor_manager), &g_engine->shared_data);
+		ActorManagerInit(&level_actor_manager, EngineRequestMemory(enum_memory_sandbox_actor_manager), &g_engine->shared_data);
 		transform_t transform = TransformIdentity();
-		actor_manager = &actors;
-		actor = ActorManagerFindActor(&actors, ActorManagerCreateActor(&actors, &transform));
+		actor_manager = &level_actor_manager;
+		actor = ActorManagerFindActor(&level_actor_manager, ActorManagerCreateActor(&level_actor_manager, &transform));
 		Begin();
 		AttachSprite("tests_jax.asset");
 		AttachAnimation();
@@ -420,16 +420,16 @@ struct tests_animated_actors_fixture_t : tests_animated_fixture_t
 TEST_CASE_FIXTURE(tests_animated_actors_fixture_t, "the renderer is told only when the drawing changes; restarting goes back to the first one")
 {
 	Begin();
-	AnimationsManagerUpdate(&animations, &actors, 0.1f);
+	AnimationsManagerUpdate(&animations_manager, &level_actor_manager, 0.1f);
 	CHECK_EQ(End(), 0u);
 	Begin();
-	AnimationsManagerUpdate(&animations, &actors, 0.2f);
+	AnimationsManagerUpdate(&animations_manager, &level_actor_manager, 0.2f);
 	CHECK_EQ(End(), 1u);
 	CHECK_EQ(proxies[0].cell.x, 16u);
 
 	Begin();
-	AnimationsManagerActorSetState(SUBSYSTEM(&g_engine->shared_data, AnimationsManager), &actors, ActorHandleOf(actor), 3);
-	AnimationsManagerRestart(&animations, &actors);
+	AnimationsManagerActorSetState(SUBSYSTEM(&g_engine->shared_data, AnimationsManager), &level_actor_manager, ActorHandleOf(actor), 3);
+	AnimationsManagerRestart(&animations_manager, &level_actor_manager);
 	End();
 	CHECK_EQ(ACTOR_FIND_COMPONENT(actor, Animation)->player.state, 1u);
 	CHECK_EQ(proxies[0].cell.x, 0u);
@@ -441,11 +441,11 @@ TEST_CASE_FIXTURE(tests_animated_actors_fixture_t, "destroying the actor takes i
 	CHECK_EQ(AssetManagerUnloadUnused(&g_engine->shared_data), 0u); // all held
 	CHECK_EQ(End(), 0u);
 	u32 handle = ACTOR_FIND_COMPONENT(actor, Animation)->handle;
-	CHECK(AnimationsManagerAnimationOf(&animations, handle) != nullptr);
+	CHECK(AnimationsManagerAnimationOf(&animations_manager, handle) != nullptr);
 	CHECK(SUBSYSTEM(&g_engine->shared_data, AssetManager)->textures[sheet].file != nullptr);
 
 	Begin();
-	ActorManagerDestroyActor(&actors, ActorHandleOf(actor));
+	ActorManagerDestroyActor(&level_actor_manager, ActorHandleOf(actor));
 	End();
 	CHECK_FALSE(proxies[0].b_in_use);
 	CHECK_FALSE(proxies[1].b_in_use);
@@ -453,14 +453,14 @@ TEST_CASE_FIXTURE(tests_animated_actors_fixture_t, "destroying the actor takes i
 	u32 unloaded = AssetManagerUnloadUnused(&g_engine->shared_data); // (its commands have nobody to run them)
 	CHECK_EQ(unloaded, 3u); // its own texture, the sheet of its animation, and the animation
 	CHECK(SUBSYSTEM(&g_engine->shared_data, AssetManager)->textures[sheet].file == nullptr);
-	CHECK(AnimationsManagerAnimationOf(&animations, handle) == nullptr);
+	CHECK(AnimationsManagerAnimationOf(&animations_manager, handle) == nullptr);
 }
 
 TEST_CASE_FIXTURE(tests_animated_actors_fixture_t, "a copy of an actor starts its animation, whatever the other is doing")
 {
 	Begin();
-	AnimationsManagerActorSetState(SUBSYSTEM(&g_engine->shared_data, AnimationsManager), &actors, ActorHandleOf(actor), 3);
-	actor_t *copy = ActorManagerFindActor(&actors, ActorManagerDuplicateActor(&actors, ActorHandleOf(actor)));
+	AnimationsManagerActorSetState(SUBSYSTEM(&g_engine->shared_data, AnimationsManager), &level_actor_manager, ActorHandleOf(actor), 3);
+	actor_t *copy = ActorManagerFindActor(&level_actor_manager, ActorManagerDuplicateActor(&level_actor_manager, ActorHandleOf(actor)));
 	End();
 	REQUIRE(copy != nullptr);
 	CHECK_EQ(ACTOR_FIND_COMPONENT(copy, Animation)->player.state, 1u);
@@ -471,46 +471,46 @@ TEST_CASE_FIXTURE(tests_animated_actors_fixture_t, "a copy of an actor starts it
 TEST_CASE_FIXTURE(tests_animated_actors_fixture_t, "an animation written again is read again, and its actors go on with it; a broken one leaves the one there was")
 {
 	u32 failed = 9;
-	CHECK_FALSE(AnimationsManagerChanged(&animations));
+	CHECK_FALSE(AnimationsManagerChanged(&animations_manager));
 	Begin();
-	CHECK(AnimationsManagerActorSetState(SUBSYSTEM(&g_engine->shared_data, AnimationsManager), &actors, ActorHandleOf(actor), 3));
-	CHECK_EQ(AnimationsManagerReload(&animations, SUBSYSTEM(&g_engine->shared_data, AssetRegistry), &actors, &failed), 0u);
+	CHECK(AnimationsManagerActorSetState(SUBSYSTEM(&g_engine->shared_data, AnimationsManager), &level_actor_manager, ActorHandleOf(actor), 3));
+	CHECK_EQ(AnimationsManagerReload(&animations_manager, SUBSYSTEM(&g_engine->shared_data, AssetRegistry), &level_actor_manager, &failed), 0u);
 	CHECK_EQ(failed, 0u);
 	End();
 
 	// Its state is in other drawings now. The time of a file has steps: it is made to be another one.
 	animation_component_t *component = ACTOR_FIND_COMPONENT(actor, Animation);
-	animation_t *loaded = AnimationsManagerAnimationOf(&animations, component->handle);
+	animation_t *loaded = AnimationsManagerAnimationOf(&animations_manager, component->handle);
 	Write("initial 1 " TESTS_ANIMATION_IDLE " state { id 3 texture \"tests_kira.asset\" cell_width 16 cell_height 16 first_cell 8 }");
 	loaded->write_time = 1;
-	CHECK(AnimationsManagerChanged(&animations));
+	CHECK(AnimationsManagerChanged(&animations_manager));
 	Begin();
-	CHECK_EQ(AnimationsManagerReload(&animations, SUBSYSTEM(&g_engine->shared_data, AssetRegistry), &actors, &failed), 1u);
+	CHECK_EQ(AnimationsManagerReload(&animations_manager, SUBSYSTEM(&g_engine->shared_data, AssetRegistry), &level_actor_manager, &failed), 1u);
 	End();
 	CHECK_EQ(component->player.state, 3u);
 	CHECK_EQ(proxies[0].cell.x, 32u);
 	CHECK_EQ(proxies[0].cell.y, 32u);
-	CHECK_FALSE(AnimationsManagerChanged(&animations));
+	CHECK_FALSE(AnimationsManagerChanged(&animations_manager));
 
 	Write("initial 1 state { id 2 }"); // the initial one is not there
 	loaded->write_time = 1;
 	Begin();
-	CHECK_EQ(AnimationsManagerReload(&animations, SUBSYSTEM(&g_engine->shared_data, AssetRegistry), &actors, &failed), 0u);
+	CHECK_EQ(AnimationsManagerReload(&animations_manager, SUBSYSTEM(&g_engine->shared_data, AssetRegistry), &level_actor_manager, &failed), 0u);
 	CHECK_EQ(End(), 0u);
 	CHECK_EQ(failed, 1u);
 	CHECK_EQ(loaded->state_count, 2u);
-	CHECK_FALSE(AnimationsManagerChanged(&animations)); // said once
+	CHECK_FALSE(AnimationsManagerChanged(&animations_manager)); // said once
 
 	Write("initial 1 " TESTS_ANIMATION_IDLE);
 	loaded->write_time = 1;
 	Begin();
-	CHECK_EQ(AnimationsManagerReload(&animations, SUBSYSTEM(&g_engine->shared_data, AssetRegistry), &actors, &failed), 1u);
+	CHECK_EQ(AnimationsManagerReload(&animations_manager, SUBSYSTEM(&g_engine->shared_data, AssetRegistry), &level_actor_manager, &failed), 1u);
 	End();
 	CHECK_EQ(component->player.state, 1u); // the one it was in is gone
 	CHECK_EQ(proxies[0].cell.x, 0u);
 
 	PlatformDeleteFile((char*)TESTS_ANIMATION_FILE);
-	CHECK_FALSE(AnimationsManagerChanged(&animations));
+	CHECK_FALSE(AnimationsManagerChanged(&animations_manager));
 }
 
 TEST_SUITE_END();

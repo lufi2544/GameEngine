@@ -30,6 +30,7 @@
 #include "engine_screenshot.h"
 #include "engine_trace.h"
 #include "perf_overlay.h"
+#include "ui.h"        // the game's UI state lives in engine_ui_t
 #include "engine_ui.h"
 
 ////////// Main Engine API //////////
@@ -93,10 +94,18 @@ struct engine_t
 global_f ui_draw_list_t*
 EngineUIDraw(engine_t *engine);
 
+/** This frame's list of the game's UI (frame_data_t::game_ui_draw): under the editor's and the engine's. */
+global_f ui_draw_list_t*
+EngineGameUIDraw(engine_t *engine);
+
 /** Engine thread, during input / update: the debug drawing list of the frame being built (debug_draw.h).
  * Emptied at the start of every frame: draw again every frame what has to stay on screen. */
 global_f debug_draw_list_t*
 EngineDebugDraw(engine_t *engine);
+
+/** This frame's world overlay (frame_data_t::world_overlay): shapes drawn with the scene's depth. */
+global_f debug_draw_list_t*
+EngineWorldOverlay(engine_t *engine);
 
 /** Engine thread: the level file -> actors and camera (the Level subsystem's live). At start, into an empty world; later,
  * EngineRequestLevel.
@@ -117,6 +126,13 @@ EngineNewLevel(engine_t *engine);
 /** The same, to a copy of a level that was live (LevelCapture) and of what the Level's live was then: the editor's Stop. */
 global_f void
 EngineRestoreLevel(engine_t *engine, level_desc_t *level, live_level_t *live);
+
+/** New game code with other types (game_types.h): `level` (bytes laid out as the old ones say) written as text with the old
+ * ones, the new ones in use, and read again with them; then restored like EngineRestoreLevel. What the game's components had
+ * goes by name: a member that is gone is a warning, a new one has its default value. False (logged) if it could not be written
+ * or read: the new types are in use anyway, and the level is restored as it was read until then. */
+global_f b32
+EngineReadLevelWithNewGameTypes(engine_t *engine, level_desc_t *level, live_level_t *live);
 
 /** Engine thread: what is on screen -> a new file, <LevelsDir()><name>.level, which is then the level being
  * edited. Never over a file that exists. False: reason (optional) says why. */

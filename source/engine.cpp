@@ -56,6 +56,7 @@ EngineInitCore(engine_t *engine, memory_sandbox_desc_t *sandboxes, b32 b_tool)
 	EngineInitSharedData(engine);
 	EngineInitFramePipeline(engine);
 	EngineMemoryInit(&g_memory.permanent, sandboxes);
+	GameTypesInit(EngineRequestMemory(enum_memory_sandbox_game_types)); // before the subsystems: a level names them
 	SubsystemCollectionInit(&engine->shared_data, b_tool);
 }
 
@@ -103,6 +104,15 @@ EngineInit(engine_t *engine)
 	engine->perf = {};
 	engine->perf.b_open = cstr_compare(CommandLineGet("perf"), (char*)"on");
 
+	// Without its code there is no game to run (nor to Play in the editor): it says why and quits. It only loads it: the
+	// game starts with its first frame (EngineGameUpdate), which in the editor is Play. The first thing: the actor assets and the
+	// level name the game's components too (GameTypes, game_types.h).
+	b32 b_game_loaded = GameModuleLoad(SUBSYSTEM(&engine->shared_data, GameModule), CommandLineGet("game"));
+	if(!b_game_loaded)
+	{
+		engine->exit_code = EngineExitCode_GameLoadFailed;
+		engine->is_running = false;
+	}
 	// Before the level: its components name assets, and what they come from is in the registry.
 	EngineScanAssets(engine);
 	engine->quit.b_unsaved_changes = false;
@@ -115,18 +125,11 @@ EngineInit(engine_t *engine)
 	EngineUIInit(&engine->ui);
 	EditorInit(engine);
 	EngineUIUpload(&engine->ui);
-	if(!EngineLoadLevel(engine, CommandLineGet("level")))
+	if(b_game_loaded && !EngineLoadLevel(engine, CommandLineGet("level")))
 	{
 		engine->exit_code = EngineExitCode_LevelLoadFailed;
 	}
 	AddonShapesUpload(SUBSYSTEM(&engine->shared_data, AddonShapes)); // seen from the first frame
-	// Without its code there is no game to run (nor to Play in the editor): it says why and quits. It only loads it: the
-	// game starts with its first frame (EngineGameUpdate), which in the editor is Play.
-	if(!GameModuleLoad(SUBSYSTEM(&engine->shared_data, GameModule), CommandLineGet("game")))
-	{
-		engine->exit_code = EngineExitCode_GameLoadFailed;
-		engine->is_running = false;
-	}
 	RenderMailBoxReturnReserver(g_engine_reserver);
 }
 
@@ -212,11 +215,25 @@ EngineDebugDraw(engine_t *engine)
 	return &pipeline->buffers[pipeline->game_index].debug_draw;
 }
 
+global_f debug_draw_list_t*
+EngineWorldOverlay(engine_t *engine)
+{
+	frame_pipeline_t *pipeline = engine->frame_pipeline;
+	return &pipeline->buffers[pipeline->game_index].world_overlay;
+}
+
 global_f ui_draw_list_t*
 EngineUIDraw(engine_t *engine)
 {
 	frame_pipeline_t *pipeline = engine->frame_pipeline;
 	return &pipeline->buffers[pipeline->game_index].ui_draw;
+}
+
+global_f ui_draw_list_t*
+EngineGameUIDraw(engine_t *engine)
+{
+	frame_pipeline_t *pipeline = engine->frame_pipeline;
+	return &pipeline->buffers[pipeline->game_index].game_ui_draw;
 }
 
 global_f b32
@@ -225,7 +242,7 @@ EngineLoadLevel(engine_t *engine, char *path)
 	level_t *screen_level = SUBSYSTEM(&engine->shared_data, Level);
 	TRACE(EngineLoadLevel);
 	return LiveLevelLoad(&screen_level->live, path, &g_memory.transient, SUBSYSTEM(&engine->shared_data, StringTable),
-						 SUBSYSTEM(&engine->shared_data, ActorManager), g_engine_camera, &screen_level->lighting);
+						 SUBSYSTEM(&engine->shared_data, ActorManager), g_engine_camera, &screen_level->lighting, &screen_level->game_mode);
 }
 
 /** A change to this level starts (or replaces the one under way). */
@@ -280,6 +297,37 @@ EngineRestoreLevel(engine_t *engine, level_desc_t *level, live_level_t *live)
 	EngineStartLevelChange(engine, level, *live);
 }
 
+global_f b32
+EngineReadLevelWithNewGameTypes(engine_t *engine, level_desc_t *level, live_level_t *live)
+{
+	TRACE(EngineReadLevelWithNewGameTypes);
+	SCRATCH_ARENA(&g_memory.transient);
+	serializer_writer_t writer = SerializerWriterBegin(temp_arena, LEVEL_FILE_MAX_SIZE);
+	LevelFileWrite(&writer, level); // with the types in use: the old ones
+	GameTypesApplyPending();
+	if(writer.b_error)
+	{
+		LOG(LogLevel, Error, "The level could not be written to read it with the game's new types: it stays as it was");
+		EngineRestoreLevel(engine, level, live);
+		return false;
+	}
+
+	level_desc_t *again = push_struct_zeroed(temp_arena, level_desc_t);
+	serializer_reader_t reader = SerializerReaderBegin(SerializerWriterResult(&writer), SUBSYSTEM(&engine->shared_data, StringTable));
+	b32 b_read = LevelFileRead(&reader, again);
+	if(!b_read)
+	{
+		LOG(LogLevel, Error, "The level could not be read with the game's new types: %s", reader.error);
+	}
+	else if(again->warning_count > 0)
+	{
+		LOG(LogLevel, Warning, "The level read with the game's new types: %u values are not in them any more (see above)",
+		    again->warning_count);
+	}
+	EngineRestoreLevel(engine, again, live);
+	return b_read;
+}
+
 /** Start of a frame, with the mailbox: the next step of the change of level, if there is one (level_change_t). */
 internal_f void
 EngineUpdateLevelChange(engine_t *engine)
@@ -287,7 +335,7 @@ EngineUpdateLevelChange(engine_t *engine)
 	level_t *screen_level = SUBSYSTEM(&engine->shared_data, Level);
 	TRACE(EngineUpdateLevelChange);
 	level_change_t *change = &screen_level->change;
-	actor_manager_t *actors = SUBSYSTEM(&engine->shared_data, ActorManager);
+	actor_manager_t *actor_manager = SUBSYSTEM(&engine->shared_data, ActorManager);
 
 	if(change->b_unload)
 	{
@@ -306,12 +354,12 @@ EngineUpdateLevelChange(engine_t *engine)
 		EditorLevelChanging(engine); // it lets go of the actors it points to
 		SCRATCH_ARENA(&g_memory.transient);
 		u32 alive_count = 0;
-		actor_handle_t *alive = ActorManagerAliveActors(temp_arena, actors, &alive_count);
+		actor_handle_t *alive = ActorManagerAliveActors(temp_arena, actor_manager, &alive_count);
 		for(u32 idx = alive_count; // the newest first, as it was
 			idx > 0;
 			--idx)
 		{
-			ActorManagerDestroyActor(actors, alive[idx - 1]);
+			ActorManagerDestroyActor(actor_manager, alive[idx - 1]);
 		}
 		screen_level->live = {};
 		engine->view.selected_entity_id = ENTITY_ID_NONE;
@@ -320,12 +368,12 @@ EngineUpdateLevelChange(engine_t *engine)
 		return;
 	}
 
-	if(actors->quarantine_count > 0)
+	if(actor_manager->quarantine_count > 0)
 	{
 		return;
 	}
-	b32 b_made = LiveLevelMake(&screen_level->live, change->live.path, change->level, actors, g_engine_camera,
-	                           &screen_level->lighting);
+	b32 b_made = LiveLevelMake(&screen_level->live, change->live.path, change->level, actor_manager, g_engine_camera,
+	                           &screen_level->lighting, &screen_level->game_mode);
 	if(b_made && (change->live.state != LiveLevel_None))
 	{
 		screen_level->live.state = change->live.state;
@@ -333,7 +381,7 @@ EngineUpdateLevelChange(engine_t *engine)
 	change->b_active = false;
 	change->b_emptied = false;
 	change->b_unload = true;
-	LOG(LogLevel, Log, "Level: %s, %u actors", screen_level->live.path ? screen_level->live.path : "new", ActorManagerLiveCount(actors));
+	LOG(LogLevel, Log, "Level: %s, %u actors", screen_level->live.path ? screen_level->live.path : "new", ActorManagerLiveCount(actor_manager));
 	GameModuleLevelLoaded(SUBSYSTEM(&engine->shared_data, GameModule));
 }
 
@@ -380,7 +428,7 @@ EngineSaveLevelAs(engine_t *engine, char *name, char **reason)
 	live.path = StringTableRequestString(SUBSYSTEM(&engine->shared_data, StringTable), path)->to_cstr();
 	live.state = LiveLevel_Loaded;
 	if(!LiveLevelSave(&live, &g_memory.transient, SUBSYSTEM(&engine->shared_data, ActorManager), g_engine_camera,
-	                  &screen_level->lighting, reason))
+	                  &screen_level->lighting, screen_level->game_mode, reason))
 	{
 		return false;
 	}
@@ -489,7 +537,7 @@ EngineSaveLevel(engine_t *engine, char **reason)
 {
 	level_t *screen_level = SUBSYSTEM(&engine->shared_data, Level);
 	if(!LiveLevelSave(&screen_level->live, &g_memory.transient, SUBSYSTEM(&engine->shared_data, ActorManager),
-					  g_engine_camera, &screen_level->lighting, reason) ||
+					  g_engine_camera, &screen_level->lighting, screen_level->game_mode, reason) ||
 	   !EngineSaveAddonShapes(engine, reason))
 	{
 		return false;
@@ -539,7 +587,9 @@ EngineDumpLevel(engine_t *engine)
 
 	SCRATCH_ARENA(&g_memory.transient);
 	level_desc_t *level = push_struct(temp_arena, level_desc_t);
-	b32 b_ok = LevelCapture(SUBSYSTEM(&engine->shared_data, ActorManager), g_engine_camera, &SUBSYSTEM(&engine->shared_data, Level)->lighting, level) &&
+	level_t *screen_level = SUBSYSTEM(&engine->shared_data, Level);
+	b32 b_ok = LevelCapture(SUBSYSTEM(&engine->shared_data, ActorManager), g_engine_camera, &screen_level->lighting, screen_level->game_mode,
+	                        level) &&
 		LevelFileSave(temp_arena, path, level);
 	if(!b_ok)
 	{
@@ -714,7 +764,9 @@ EngineOpenFrame(engine_t *engine)
 
 	// The render thread is done with this buffer (SyncWithRenderThread waited for it): start its shapes from zero.
 	DebugDrawClear(&write->debug_draw);
+	DebugDrawClear(&write->world_overlay);
 	UIDrawClear(&write->ui_draw);
+	UIDrawClear(&write->game_ui_draw);
 	write->pick.b_enabled = false;
 	
 	// The "just pressed / released" events are per frame: cleared before this frame's messages are read.
@@ -785,24 +837,81 @@ EngineBeginFrame(engine_t *engine)
 	EngineOpenFrame(engine);
 }
 
+/** The game's UI opens its frame, at the start of a frame of the game: with what it drew last frame it knows whether the mouse is its
+ * own. Returns whether the mouse is a UI's this frame (the game's, or the editor's: then the game's does not get it at all). */
+internal_f b32
+EngineBeginGameUI(engine_t *engine, u32 view_width, u32 view_height)
+{
+	engine_ui_t *ui = &engine->ui;
+	if(!ui->b_game_ready)
+	{
+		return ui->b_game_mouse_blocked;
+	}
+	ui_input_t input = {};
+	input.mouse_x = -100000.0f; // nowhere: nothing of it is under the mouse
+	input.mouse_y = -100000.0f;
+	if(!ui->b_game_mouse_blocked)
+	{
+		s32 mouse_x = 0;
+		s32 mouse_y = 0;
+		InputMousePosition(&mouse_x, &mouse_y);
+		input.mouse_x = (f32)mouse_x;
+		input.mouse_y = (f32)mouse_y;
+		input.b_left_down = IsMouseButtonPressed(MouseButton_Left);
+		input.b_left_pressed = IsMouseButtonJustPressed(MouseButton_Left);
+		input.b_left_released = IsMouseButtonJustReleased(MouseButton_Left);
+		input.wheel = InputMouseWheel();
+	}
+	input.window_width = (f32)view_width;
+	input.window_height = (f32)view_height;
+	UIBeginFrame(&ui->game, &input, EngineGameUIDraw(engine));
+	UIPushFont(&ui->game, &ui->fonts[EngineFont_Mono]);
+	return ui->b_game_mouse_blocked || UIWantsMouse(&ui->game);
+}
+
+/** After the game's logic: what the game shows is built (its widgets: every one ticks, the shown ones are built, each one its
+ * children) and the frame of its UI closes: its list goes to the renderer with the frame. */
+internal_f void
+EngineProcessGameUI(engine_t *engine, u32 view_width, u32 view_height, f32 dt)
+{
+	TRACE(EngineProcessGameUI);
+	engine_ui_t *ui = &engine->ui;
+	if(ui->b_game_ready)
+	{
+		WidgetManagerProcess(SUBSYSTEM(&engine->shared_data, WidgetManager), &ui->game, g_engine_camera,
+		                     SUBSYSTEM(&engine->shared_data, ActorManager), view_width, view_height, dt);
+		UIEndFrame(&ui->game);
+	}
+}
+
 global_f void
 EngineGameUpdate(engine_t *engine, f32 dt)
 {
 	TRACE(EngineGameUpdate);
-	// First: the game's input broadcasts (devices -> actions -> the game's listeners), then its frame.
+	u32 view_width = 0;
+	u32 view_height = 0;
+	WindowGetClientSize(&engine->main_window, &view_width, &view_height);
+	// The game's UI first: a click over it is not the world's (nor an action of the game).
+	b32 b_ui_has_mouse = EngineBeginGameUI(engine, view_width, view_height);
+	// The game's input broadcasts (devices -> actions -> the game's listeners), then its frame.
 	InputManagerUpdate(SUBSYSTEM(&engine->shared_data, InputManager), SUBSYSTEM(&engine->shared_data, EventManager), &g_input,
-	                   engine->quit.b_keyboard_captured);
+	                   engine->quit.b_keyboard_captured, b_ui_has_mouse);
 	ActionManagerUpdate(SUBSYSTEM(&engine->shared_data, ActionManager), SUBSYSTEM(&engine->shared_data, EventManager));
 	player_controller_t *player_controller = SUBSYSTEM(&engine->shared_data, PlayerController);
-	PlayerControllerSetView(player_controller, g_engine_camera); // "up the screen", for the game
+	// "Up the screen" and the ground under the mouse, for the game.
+	PlayerControllerSetView(player_controller, g_engine_camera, view_width, view_height, g_input.mouse.x, g_input.mouse.y);
+	game_mode_manager_t *game_mode_manager = SUBSYSTEM(&engine->shared_data, GameModeManager);
+	GameModeManagerSetDraw(game_mode_manager, g_engine_camera, EngineWorldOverlay(engine), EngineDebugDraw(engine));
+	GameModeManagerSetUIHasMouse(game_mode_manager, b_ui_has_mouse);
 	{
 		TRACE(GameUpdate);
 		GameModuleUpdate(SUBSYSTEM(&engine->shared_data, GameModule), &g_input, dt);
 	}
-	actor_manager_t *actors = SUBSYSTEM(&engine->shared_data, ActorManager);
-	AnimationsManagerUpdate(SUBSYSTEM(&engine->shared_data, AnimationsManager), actors, dt); // after: what the game asks for is seen now
+	EngineProcessGameUI(engine, view_width, view_height, dt);
+	actor_manager_t *actor_manager = SUBSYSTEM(&engine->shared_data, ActorManager);
+	AnimationsManagerUpdate(SUBSYSTEM(&engine->shared_data, AnimationsManager), actor_manager, dt); // after: what the game asks for is seen now
 	// PROVISIONAL (camera refactor, ROADMAP): whoever is possessed is followed, and WASD is theirs; nobody, WASD moves the camera.
-	actor_t *possessed = ActorManagerFindActor(actors, PlayerControllerPossessed(player_controller));
+	actor_t *possessed = ActorManagerFindActor(actor_manager, PlayerControllerPossessed(player_controller));
 	if(possessed)
 	{
 		CameraFollow(g_engine_camera, possessed->transform.position, dt);
@@ -839,6 +948,8 @@ EngineUpdateFrame(engine_t *engine, f32 dt_seconds)
 		// New code: the game starts again, with the level as it is in its file (if it can not be read, logged, with the
 		// level as it is). If another level is already on its way, that one.
 		engine->b_game_reloaded = false;
+		GameTypesApplyPending(); // the level comes from its file: nothing in memory to read again with them
+		EngineScanAssets(engine); // the actor assets, with the game's types as they are now
 		if(!screen_level->change.b_active && screen_level->live.path && EngineRequestLevel(engine, screen_level->live.path))
 		{
 			return;

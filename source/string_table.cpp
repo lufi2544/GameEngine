@@ -1,10 +1,10 @@
 
 
 global_f b32
-StringTableInit(string_table_t *table, arena_t *memory, engine_shared_data_t *shared_data)
+StringTableInit(string_table_t *string_table, arena_t *memory, engine_shared_data_t *shared_data)
 {
-	table->memory = memory;
-	table->string_map = HASH_MAP(memory, STRING_TABLE_MAX_STRINGS, u32, string_t, hash_function_u32);
+	string_table->memory = memory;
+	string_table->string_map = HASH_MAP(memory, STRING_TABLE_MAX_STRINGS, u32, string_t, hash_function_u32);
 	return true;
 }
 
@@ -32,14 +32,14 @@ StringTableKey(char* string, u32 size)
 
 /** Looks for the string. Returns it if present, otherwise 0 and the key where it should be added. */
 internal_f string_t*
-StringTableFind(string_table_t *table, char* string, u32 *out_free_key)
+StringTableFind(string_table_t *string_table, char* string, u32 *out_free_key)
 {
 	u32 key = StringTableKey(string, cstr_size(string));
 	
 	for(u32 probe = 0; probe < STRING_TABLE_MAX_PROBES; ++probe, ++key)
 	{
 		string_t *found = 0;
-		HASH_MAP_FIND(table->string_map, u32, string_t, key, found);
+		HASH_MAP_FIND(string_table->string_map, u32, string_t, key, found);
 		
 		if(!found)
 		{
@@ -59,18 +59,18 @@ StringTableFind(string_table_t *table, char* string, u32 *out_free_key)
 }
 
 global_f string_t* 
-StringTableAddString(string_table_t *table, char* string)
+StringTableAddString(string_table_t *string_table, char* string)
 {	
 	u32 key = 0;
-	string_t *existing = StringTableFind(table, string, &key);
+	string_t *existing = StringTableFind(string_table, string, &key);
 	if(existing)
 	{
 		return existing;
 	}
 	
 	string_t* result;
-	string_t to_add = STRING_V(table->memory, string);
-	HASH_MAP_ADD_GET(table->string_map, u32, string_t, key, to_add, result);
+	string_t to_add = STRING_V(string_table->memory, string);
+	HASH_MAP_ADD_GET(string_table->string_map, u32, string_t, key, to_add, result);
 	
 	if(!result)
 	{
@@ -85,15 +85,15 @@ StringTableAddString(string_table_t *table, char* string)
 }
 
 global_f string_t*
-StringTableRequestString(string_table_t* table, char* string)
+StringTableRequestString(string_table_t* string_table, char* string)
 {	
 	u32 key = 0;
-	string_t* result = StringTableFind(table, string, &key);
+	string_t* result = StringTableFind(string_table, string, &key);
 	
 	// Create a new entry if the string not found
 	if(result == 0)
 	{
-		return StringTableAddString(table, string);
+		return StringTableAddString(string_table, string);
 	}
 	
 	return result;

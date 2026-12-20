@@ -14,6 +14,7 @@ enum enum_editor_tool
 	EditorTool_None,
 	EditorTool_Telemetry,
 	EditorTool_Animation,
+	EditorTool_Widget,
 
 	EditorTool_Num
 };

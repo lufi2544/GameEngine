@@ -49,91 +49,91 @@ struct engine_shared_data_t;
 
 /** A subsystem (subsystem.h): the actors and their components go in memory. shared_data: what the components' callbacks get. */
 global_f b32
-ActorManagerInit(actor_manager_t *manager, arena_t *memory, engine_shared_data_t *shared_data);
+ActorManagerInit(actor_manager_t *actor_manager, arena_t *memory, engine_shared_data_t *shared_data);
 
 /** A new actor at transform, without components, with all its component slots (MAX_COMPONENTS_PER_ACTOR). Its handle;
  * ACTOR_HANDLE_NONE if every id is alive or waiting to be reused. */
 global_f actor_handle_t
-ActorManagerCreateActor(actor_manager_t *manager, transform_t *transform);
+ActorManagerCreateActor(actor_manager_t *actor_manager, transform_t *transform);
 
 /** The actor the handle names, 0 if it names nobody: not an actor's handle, or its actor was destroyed (even if another one
  * has its slot now). Valid until the actor is destroyed: keep the handle, not the pointer. */
 global_f actor_t*
-ActorManagerFindActor(actor_manager_t *manager, actor_handle_t handle);
+ActorManagerFindActor(actor_manager_t *actor_manager, actor_handle_t handle);
 
 /** Its state (enum_actor_flag); 0 if the handle names nobody: never the state of another actor. */
 global_f u32
-ActorManagerActorFlags(actor_manager_t *manager, actor_handle_t handle);
+ActorManagerActorFlags(actor_manager_t *actor_manager, actor_handle_t handle);
 
 global_f b32
-ActorManagerActorIsAlive(actor_manager_t *manager, actor_handle_t handle);
+ActorManagerActorIsAlive(actor_manager_t *actor_manager, actor_handle_t handle);
 
 /** Destroys every live actor spawned while the game ran (ActorFlag_Spawned): they go with the game (GameModuleStop). How many.
  * Engine thread, with the mailbox. */
 global_f u32
-ActorManagerDestroySpawned(actor_manager_t *manager);
+ActorManagerDestroySpawned(actor_manager_t *actor_manager);
 
 /** These flags (enum_actor_flag) added to the live actor's. False if the handle names nobody. */
 global_f b32
-ActorManagerActorAddFlags(actor_manager_t *manager, actor_handle_t handle, u32 flags);
+ActorManagerActorAddFlags(actor_manager_t *actor_manager, actor_handle_t handle, u32 flags);
 
 /** Engine thread, while it owns the mailbox: each component lets go of what it made (on_destroy: proxies, GPU
  * meshes), the actor stops being alive, its handles stop naming it and its id waits ACTOR_REUSE_DELAY_FRAMES to be
  * reused. A handle that names nobody: logged, nothing. */
 global_f void
-ActorManagerDestroyActor(actor_manager_t *manager, actor_handle_t handle);
+ActorManagerDestroyActor(actor_manager_t *actor_manager, actor_handle_t handle);
 
 /** A new actor with source's transform and a copy of each of its components (only what is saved, ComponentCopySaved),
  * attached with their on_attached: it gets meshes and sprites of its own. Engine thread, while it owns the mailbox.
  * ACTOR_HANDLE_NONE if there is no free actor or source names nobody. */
 global_f actor_handle_t
-ActorManagerDuplicateActor(actor_manager_t *manager, actor_handle_t source);
+ActorManagerDuplicateActor(actor_manager_t *actor_manager, actor_handle_t source);
 
 /** Engine thread, at the start of every frame: ids that waited long enough are free again. */
 global_f void
-ActorManagerBeginFrame(actor_manager_t *manager);
+ActorManagerBeginFrame(actor_manager_t *actor_manager);
 
 /** Number of actors alive. */
 global_f u32
-ActorManagerLiveCount(actor_manager_t *manager);
+ActorManagerLiveCount(actor_manager_t *actor_manager);
 
 /** Moves a live actor to position index of the creation order (the others keep their order): the editor's undo puts
  * a deleted actor back where it was. */
 global_f void
-ActorManagerMoveLive(actor_manager_t *manager, actor_t *actor, u32 index);
+ActorManagerMoveLive(actor_manager_t *actor_manager, actor_t *actor, u32 index);
 
 /** The position of a live actor in the creation order, or the live count if it is not alive. */
 global_f u32
-ActorManagerLiveIndex(actor_manager_t *manager, actor_t *actor);
+ActorManagerLiveIndex(actor_manager_t *actor_manager, actor_t *actor);
 
 /** The live actors, in creation order (the oldest first), as handles: an array of exactly count in the arena (the scratch one,
  * usually). Destroying some while going through it is safe (a handle of one destroyed names nobody). 0 (count 0) if there are
  * none, or no room in the arena (logged). A manager of 0 (the game while it stops) has no actors: every function here says 0,
  * false or nothing. */
 global_f actor_handle_t*
-ActorManagerAliveActors(arena_t *arena, actor_manager_t *manager, u32 *out_count);
+ActorManagerAliveActors(arena_t *arena, actor_manager_t *actor_manager, u32 *out_count);
 
 /** Moves the actor and everything drawn for it: each component reacts through its on_transform (k_component_types), e.g.
  * the mesh and sprite proxies of the render thread follow. Engine thread, while it owns the mailbox. False (logged) if the
  * handle names nobody. The engine and the game move actors with this one. */
 global_f b32
-ActorManagerActorSetTransform(actor_manager_t *manager, actor_handle_t handle, transform_t *transform);
+ActorManagerActorSetTransform(actor_manager_t *actor_manager, actor_handle_t handle, transform_t *transform);
 
 /** A component of this type (enum_game_components) to the actor: data is the whole struct of that type, or 0 for its defaults.
  * Its size and on_attached come from the component table: what the game calls (it knows neither). False (logged) as
  * ActorManagerActorAttachComponent, or if the type does not exist. */
 global_f b32
-ActorManagerActorAddComponent(actor_manager_t *manager, actor_handle_t handle, u32 type, void *data);
+ActorManagerActorAddComponent(actor_manager_t *actor_manager, actor_handle_t handle, u32 type, void *data);
 
 /** Copies the component into a free slot, adds it at the end and calls callback (its on_attached). False (logged) if the
  * handle names nobody, it is too big or the actor has no free slot (MAX_COMPONENTS_PER_ACTOR, or slots still waiting after a
  * remove). */
 global_f b32
-ActorManagerActorAttachComponent(actor_manager_t *manager, actor_handle_t handle, void *to_add_component, u32 size, u8 type,
+ActorManagerActorAttachComponent(actor_manager_t *actor_manager, actor_handle_t handle, void *to_add_component, u32 size, u8 type,
                                  component_attached_callback_t callback);
 
 /** Engine thread, while it owns the mailbox: the component at idx lets go of what it made (on_destroy) and leaves the
  * actor; the ones after it move up one (their data does not move). Its slot waits ACTOR_REUSE_DELAY_FRAMES. False if the
  * handle names nobody (logged) or there is no such component. */
 global_f b32
-ActorManagerActorRemoveComponent(actor_manager_t *manager, actor_handle_t handle, u32 idx);
+ActorManagerActorRemoveComponent(actor_manager_t *actor_manager, actor_handle_t handle, u32 idx);

@@ -49,7 +49,7 @@ cd "$BIN_DIR" || exit 1
 # test_game <name> <its define> -> test_game_<name>.dylib
 test_game()
 {
-	$CXX -dynamiclib -o "test_game_$1.dylib" $CFLAGS -DWITH_CRT=1 $2 -I"$SRC_DIR" -I"$TESTS_DIR" -I"$MAYORANA_DIR" \
+	$CXX -dynamiclib -o "test_game_$1.dylib" $CFLAGS -DWITH_CRT=1 $2 -I"$SRC_DIR" -I"$TESTS_DIR" -I"$MAYORANA_DIR" -I"$MAYORANA_REF" \
 		"$TESTS_DIR/game/test_game.cpp" -D$FLAGS
 }
 
@@ -61,6 +61,14 @@ test_game animate "-DTEST_GAME_ANIMATE" || exit 1
 test_game old "-DTEST_GAME_VERSION=1" || exit 1
 test_game other_structs "-DTEST_GAME_OTHER_STRUCTS" || exit 1
 test_game incomplete "-DTEST_GAME_INCOMPLETE" || exit 1
+test_game components "-DTEST_GAME_COMPONENTS=1" || exit 1
+test_game components_b "-DTEST_GAME_COMPONENTS=2" || exit 1
+test_game modes "-DTEST_GAME_MODES" || exit 1
+test_game overlay "-DTEST_GAME_OVERLAY" || exit 1
+test_game widgets "-DTEST_GAME_WIDGETS" || exit 1
+
+# The real game too: the tests that read data/ know its components (game_types.h).
+"$THIS_DIR/build.sh" dll "$MODE" || exit 1
 
 echo "Building tests $MODE..."
 # Objective-C++: the engine's macOS layer (Cocoa, Metal) is in the same translation unit.

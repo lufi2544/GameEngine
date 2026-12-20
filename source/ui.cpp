@@ -7,6 +7,8 @@
 #define UI_DEFAULT_BORDER_COLOR     UI_COLOR(70, 70, 82, 255)
 #define UI_HOT_BRIGHTEN             18  // added to each channel of a hot background (DrawHotEffects)
 #define UI_ACTIVE_BRIGHTEN          36  // ... of an active one
+#define UI_IMAGE_HOT_VEIL           UI_COLOR(255, 255, 255, 40) // over a hot image (DrawImage + DrawHotEffects)
+#define UI_IMAGE_ACTIVE_VEIL        UI_COLOR(0, 0, 0, 70)       // ... over an active one
 
 /////////////////////
 //// Stacks
@@ -132,6 +134,18 @@ global_f void
 UIPopTextColor(ui_state_t *ui)
 {
 	UI_STACK_POP(ui, text_color);
+}
+
+global_f void
+UIPushTextScale(ui_state_t *ui, f32 scale)
+{
+	UI_STACK_PUSH(ui, text_scale, scale);
+}
+
+global_f void
+UIPopTextScale(ui_state_t *ui)
+{
+	UI_STACK_POP(ui, text_scale);
 }
 
 global_f void
@@ -465,6 +479,7 @@ UIBeginFrame(ui_state_t *ui, ui_input_t *input, ui_draw_list_t *draw)
 	UI_STACK_RESET(ui, background_color, UI_DEFAULT_BACKGROUND_COLOR);
 	UI_STACK_RESET(ui, text_color, UI_DEFAULT_TEXT_COLOR);
 	UI_STACK_RESET(ui, border_color, UI_DEFAULT_BORDER_COLOR);
+	UI_STACK_RESET(ui, text_scale, 1.0f);
 
 	// The root: the whole window. Built with an empty parent stack, then it is the bottom of it.
 	ui->stacks.parent_count = 0;
@@ -679,7 +694,63 @@ UIBuildBox(ui_state_t *ui, u32 flags, char *string)
 	box->border_color = UI_STACK_TOP(ui, border_color);
 	box->max_height = 0.0f;
 	box->custom_draw = 0;
+	box->text_scale = UI_STACK_TOP(ui, text_scale);
+	box->image_texture = 0;
+	box->image_uv = ui_rect_t{ 0.0f, 0.0f, 1.0f, 1.0f };
+	box->image_color = UI_COLOR(255, 255, 255, 255);
 	return box;
+}
+
+global_f void
+UIBoxSetImage(ui_box_t *box, u32 texture, ui_rect_t uv, ui_color_t color)
+{
+	box->image_texture = texture;
+	box->image_uv = uv;
+	box->image_color = color;
+}
+
+global_f ui_box_t*
+UIBuildBoxAt(ui_state_t *ui, u32 flags, char *string, ui_rect_t rect)
+{
+	ui_box_t *box = UIBuildBox(ui, flags | UIBoxFlag_FloatingX | UIBoxFlag_FloatingY, string);
+	box->fixed_position[UIAxis_X] = rect.x0;
+	box->fixed_position[UIAxis_Y] = rect.y0;
+	f32 width = rect.x1 - rect.x0;
+	f32 height = rect.y1 - rect.y0;
+	box->pref_size[UIAxis_X] = UIPixels((width > 0.0f) ? width : 0.0f, 1.0f);
+	box->pref_size[UIAxis_Y] = UIPixels((height > 0.0f) ? height : 0.0f, 1.0f);
+	return box;
+}
+
+/* To the nearest whole pixel: what the UI draws stays sharp. */
+internal_f f32
+UIRoundPixel(f32 value)
+{
+	return F32Floor(value + 0.5f);
+}
+
+global_f ui_rect_t
+UIRectFromAnchors(ui_rect_t parent, ui_anchors_t anchors, ui_rect_t offsets, f32 scale)
+{
+	f32 width = parent.x1 - parent.x0;
+	f32 height = parent.y1 - parent.y0;
+	ui_rect_t rect = {};
+	rect.x0 = UIRoundPixel(parent.x0 + width * anchors.min_x + offsets.x0 * scale);
+	rect.y0 = UIRoundPixel(parent.y0 + height * anchors.min_y + offsets.y0 * scale);
+	rect.x1 = UIRoundPixel(parent.x0 + width * anchors.max_x + offsets.x1 * scale);
+	rect.y1 = UIRoundPixel(parent.y0 + height * anchors.max_y + offsets.y1 * scale);
+	return rect;
+}
+
+global_f u32
+UIScaleForHeight(f32 window_height, f32 design_height)
+{
+	if(design_height <= 0.0f)
+	{
+		return 1;
+	}
+	u32 scale = (u32)F32Floor(window_height / design_height);
+	return (scale > 0) ? scale : 1;
 }
 
 global_f void
@@ -769,6 +840,7 @@ UILayoutIndependent(ui_box_t *box, u32 axis)
 		if(box->font)
 		{
 			text = (axis == UIAxis_X) ? FontTextWidth(box->font, box->text, box->text_length) : FontLineHeight(box->font);
+			text *= box->text_scale;
 		}
 		box->size[axis] = (axis == UIAxis_X) ? (text + 2.0f * box->text_padding) : (text + box->text_padding);
 	}
@@ -1025,6 +1097,22 @@ UIDrawBox(ui_state_t *ui, ui_box_t *box, ui_rect_t clip, b32 b_inside_clickable)
 		}
 		UIDrawRect(draw, rect, color);
 	}
+	if(box->flags & UIBoxFlag_DrawImage)
+	{
+		UIDrawImage(draw, rect, box->image_uv, box->image_color, box->image_texture);
+		// A veil over it, not a tint: an image can not be made brighter than it is by multiplying its colour.
+		if((box->flags & UIBoxFlag_DrawHotEffects) && box->key)
+		{
+			if(ui->active_key == box->key)
+			{
+				UIDrawRect(draw, rect, UI_IMAGE_ACTIVE_VEIL);
+			}
+			else if(ui->hot_key == box->key)
+			{
+				UIDrawRect(draw, rect, UI_IMAGE_HOT_VEIL);
+			}
+		}
+	}
 	if(box->custom_draw)
 	{
 		box->custom_draw(draw, box);
@@ -1044,17 +1132,18 @@ UIDrawBox(ui_state_t *ui, ui_box_t *box, ui_rect_t clip, b32 b_inside_clickable)
 	{
 		// The text is cut to the box too (and to the clip): a label never spills over its neighbours.
 		UIDrawSetClip(draw, box->visible_rect);
-		f32 width = FontTextWidth(box->font, box->text, box->text_length);
+		f32 width = FontTextWidth(box->font, box->text, box->text_length) * box->text_scale;
 		f32 x = (box->flags & UIBoxFlag_TextCenterX) ? (rect.x0 + (box->size[UIAxis_X] - width) * 0.5f)
 		                                            : (rect.x0 + box->text_padding);
-		f32 y = rect.y0 + (box->size[UIAxis_Y] - FontLineHeight(box->font)) * 0.5f;
-		FontEmit(draw, box->font, x, y, box->text, box->text_length, box->text_color);
+		f32 y = rect.y0 + (box->size[UIAxis_Y] - FontLineHeight(box->font) * box->text_scale) * 0.5f;
+		FontEmitScaled(draw, box->font, x, y, box->text, box->text_length, box->text_color, box->text_scale);
 	}
 
 	// What takes the mouse, in drawing order (children after their parent: on top of it). The pieces of a clickable
 	// widget (the square of a checkbox) do not: the mouse over them is the widget's.
 	b32 b_clickable = (box->flags & UIBoxFlag_Clickable) != 0;
 	b32 b_takes_mouse = b_clickable || ((box->flags & UIBoxFlag_DrawBackground) && !b_inside_clickable);
+	b_takes_mouse = b_takes_mouse && !(box->flags & UIBoxFlag_NoMouse);
 	if(b_takes_mouse && !UIRectIsEmpty(box->visible_rect) && (ui->hit_count < UI_MAX_BOXES))
 	{
 		ui_hit_t *hit = &ui->hits[ui->hit_count++];

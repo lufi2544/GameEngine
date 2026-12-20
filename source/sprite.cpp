@@ -9,10 +9,10 @@ SpriteComponentTake(engine_shared_data_t *shared_data, sprite_component_t *sprit
 	sprite->texture_handle = 0;
 	string_t *texture_file = sprite->texture_name ?
 		AssetRegistrySource(SUBSYSTEM(shared_data, AssetRegistry), sprite->texture_name, AssetType_Texture) : 0; // 0: it says why
-	asset_manager_t *manager = SUBSYSTEM(shared_data, AssetManager);
-	if(texture_file && manager)
+	asset_manager_t *asset_manager = SUBSYSTEM(shared_data, AssetManager);
+	if(texture_file && asset_manager)
 	{
-		sprite->texture_handle = AssetManagerTexture(manager, texture_file);
+		sprite->texture_handle = AssetManagerTexture(asset_manager, texture_file);
 	}
 	AssetManagerRelease(shared_data, AssetType_Texture, held);
 }

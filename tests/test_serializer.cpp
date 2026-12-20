@@ -27,12 +27,12 @@ TestsWriteValue(char *name, u32 meta_type, void *data)
 }
 
 static serializer_reader_t
-TestsReader(char *text, string_table_t *strings = 0)
+TestsReader(char *text, string_table_t *string_table = 0)
 {
 	buffer_t buffer;
 	buffer.data = (u8*)text;
 	buffer.size = cstr_size(text);
-	return SerializerReaderBegin(buffer, strings);
+	return SerializerReaderBegin(buffer, string_table);
 }
 
 /** Reads "name value" from text the way a caller does: the key, then the value. */
@@ -156,12 +156,12 @@ TEST_CASE("enums are written and read by name")
 TEST_CASE("string_t* members go through the string table, other members are not saved")
 {
 	TestsInitEngineMemory();
-	string_table_t strings = {};
-	StringTableInit(&strings, EngineRequestMemory(enum_memory_sandbox_string_table), 0);
+	string_table_t string_table = {};
+	StringTableInit(&string_table, EngineRequestMemory(enum_memory_sandbox_string_table), 0);
 
 	mesh_component_t mesh = MeshComponent();
-	mesh.file_name = StringTableRequestString(&strings, "../data/cube_simple_uv.obj");
-	mesh.texture_name = StringTableRequestString(&strings, "../data/a \"quoted\" \\ name.png");
+	mesh.file_name = StringTableRequestString(&string_table, "../data/cube_simple_uv.obj");
+	mesh.texture_name = StringTableRequestString(&string_table, "../data/a \"quoted\" \\ name.png");
 	mesh.vertex_num = 36; // runtime data: not a MY_PROPERTY, must not be in the text
 
 	string_t text = TestsWriteValue("mesh", MetaType_mesh_component_t, &mesh);
@@ -175,7 +175,7 @@ TEST_CASE("string_t* members go through the string table, other members are not 
 		  "}\n");
 
 	mesh_component_t read = MeshComponent();
-	serializer_reader_t reader = TestsReader(text.to_cstr(), &strings);
+	serializer_reader_t reader = TestsReader(text.to_cstr(), &string_table);
 	REQUIRE(TestsReadNamed(&reader, "mesh", MetaType_mesh_component_t, &read));
 
 	// Same string table entries as the originals: the strings are unique in the table.

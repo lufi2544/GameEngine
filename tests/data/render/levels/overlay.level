@@ -1,0 +1,49 @@
+# A board painted on the world overlay by test_game_overlay (a 5 x 5 board on the origin): behind the crate on the red tile and
+# the character on the yellow one, over the floor.
+camera
+{
+	target { x 0 y 0 z 0 }
+	view_height 7
+}
+actor
+{
+	transform
+	{
+		position { x 0 y -0.1 z 0 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 4 y 0.1 z 4 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/cube_simple_uv.asset"
+		texture_name "../data/textures/floor_tiles.asset"
+	}
+}
+actor
+{
+	transform
+	{
+		position { x 1 y 0.45 z 0 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 0.45 y 0.45 z 0.45 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/cube_simple_uv.asset"
+		texture_name "../data/textures/crate.asset"
+	}
+}
+actor
+{
+	transform
+	{
+		position { x -1 y 0 z 1 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Sprite
+	{
+		texture_name "../data/textures/sprite_test.asset"
+		height 1.8
+	}
+}

@@ -16,7 +16,7 @@ TranslateWindowsInputKey(WPARAM windows_key)
     {
         return (u8)(InputKey_Num0 + (windows_key - '0'));
     }
-
+    
     if (windows_key >= VK_F1 && windows_key <= VK_F12)
     {
         return (u8)(InputKey_F1 + (windows_key - VK_F1));
@@ -65,7 +65,7 @@ ProcessWindowsMouse(MSG *msg)
 			SetMousePosition((s16)LOWORD(msg->lParam), (s16)HIWORD(msg->lParam));
 			return true;
 		}
-
+        
 		case WM_LBUTTONDOWN:
 		case WM_RBUTTONDOWN:
 		case WM_MBUTTONDOWN:
@@ -82,14 +82,14 @@ ProcessWindowsMouse(MSG *msg)
 			{
 				button = MouseButton_Middle;
 			}
-
+            
 			bool b_is_pressed = (msg->message == WM_LBUTTONDOWN) ||
 				(msg->message == WM_RBUTTONDOWN) ||
 				(msg->message == WM_MBUTTONDOWN);
-
+            
 			SetMousePosition((s16)LOWORD(msg->lParam), (s16)HIWORD(msg->lParam));
 			SetMouseButtonState(button, b_is_pressed);
-
+            
 			/* Capture: while a button is held the window keeps getting the mouse even outside it, so a drag that
 			 * leaves the window still ends with its button up and does not leave the button stuck down. */
 			bool b_any_down = IsMouseButtonPressed(MouseButton_Left) ||
@@ -105,7 +105,7 @@ ProcessWindowsMouse(MSG *msg)
 			}
 			return true;
 		}
-
+        
 		case WM_MOUSEWHEEL:
 		{
 			// One notch = WHEEL_DELTA (120); precise touchpads send fractions of it.
@@ -113,7 +113,7 @@ ProcessWindowsMouse(MSG *msg)
 			AddMouseWheel((f32)delta / (f32)WHEEL_DELTA);
 			return true;
 		}
-
+        
 		default:
 		{
 			return false;

@@ -27,16 +27,43 @@
  *     the handles from before name nobody: it looks for its actors again.
  *
  * Whoever includes this has included mayorana.h, math_lib.h, input_keys.h, engine_config.h, actor_types.h,
- * engine_shared_data.h, event_types.h, input_types.h, action_types.h, component_types.h and engine_api.h before. */
+ * engine_shared_data.h, event_types.h, input_types.h, action_types.h, component_types.h, game_mode_types.h and engine_api.h
+ * before. */
 
 // Of both sides: what the DLL exports here, engine_api_t and the structs the game reads (actor_t, shared_data...). A DLL built
 // against another version is refused.
-#define GAME_API_VERSION 11
+#define GAME_API_VERSION 16
 
 struct game_memory_t
 {
 	arena_t permanent; // the game's state at the start (game_state_t). All zero when the game starts
 	arena_t transient; // whatever the game wants: it empties it itself (reset_arena). NOT zero when the game starts
+};
+
+/* One of the game's own components, as the game declares it (GameTypes): only data. In the editor it is edited and saved like the
+ * engine's, but no game code runs for it (nothing runs while nobody plays): it has its default values, not an init. */
+struct game_component_type_desc_t
+{
+	u32 type;       // from GAME_COMPONENT_TYPE_FIRST (component_types.h): the game's enum
+	char *name;     // in level files: component Health { ... }
+	u32 meta_type;  // its struct in the game's reflection (game_types_t::reflection), in the game's numbers
+	u32 size;       // <= MAX_COMPONENT_SIZE
+	void *defaults; // size bytes: what a new one has
+};
+
+struct type_definition; // reflection_includes.h
+
+/* The game's types (GameTypes): the engine copies them when it loads the DLL, so nothing points into the DLL afterwards
+ * (game_types.h). */
+struct game_types_t
+{
+	game_component_type_desc_t *components;
+	u32 component_count;
+	type_definition **reflection; // the game's all_type_definitions (game_reflection_generated.h), indexed by its meta_type
+	u32 reflection_count;
+	game_mode_type_desc_t *game_modes; // game_mode_types.h: its modes, by number and name
+	u32 game_mode_count;
+	u32 game_mode_default;             // the one a level that says nothing gets; 0 only if it has none
 };
 
 /* What both sides must agree on, as each one was built: the DLL's has to be the same as the engine's. The sizes catch a
@@ -49,6 +76,8 @@ struct game_api_info_t
 	u32 input_size;
 	u32 transform_size;
 	u32 action_set_size; // the game reads its registered sets (action_types.h)
+	u32 game_types_size; // GameTypes fills one
+	u32 game_component_type_size;
 };
 
 global_f game_api_info_t
@@ -61,6 +90,8 @@ GameApiInfoOfThisBuild()
 	info.input_size = sizeof(input_t);
 	info.transform_size = sizeof(transform_t);
 	info.action_set_size = sizeof(action_set_t);
+	info.game_types_size = sizeof(game_types_t);
+	info.game_component_type_size = sizeof(game_component_type_desc_t);
 	return info;
 }
 
@@ -69,6 +100,9 @@ GameApiInfoOfThisBuild()
 
 // GameApiInfoOfThisBuild(), from the DLL's side.
 #define GAME_API_INFO(name) void name(game_api_info_t *info)
+// Its own types: the components it adds and their reflection. Only data, asked when the DLL is loaded (also in the editor, where
+// no game code runs otherwise).
+#define GAME_TYPES(name) void name(game_types_t *types)
 // Each one gets: its memory, the engine's shared_data (the subsystems: SUBSYSTEM(shared_data, ActorManager)) and the engine
 // functions (api; the DLL sets g_engine_api with it first thing: GAME_ENTRY(api), engine_api_game.h).
 // The game starts: the level is loaded, its actors are there and can be moved.
@@ -83,6 +117,7 @@ GameApiInfoOfThisBuild()
 #define GAME_SHUTDOWN(name) void name(game_memory_t *memory, engine_shared_data_t *shared_data, engine_api_t *api)
 
 typedef GAME_API_INFO(game_api_info_function_t);
+typedef GAME_TYPES(game_types_function_t);
 typedef GAME_INIT(game_init_t);
 typedef GAME_UPDATE(game_update_t);
 typedef GAME_LEVEL_LOADED(game_level_loaded_t);

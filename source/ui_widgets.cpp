@@ -105,6 +105,68 @@ UIButton(ui_state_t *ui, char *string)
 	return UISignalFromBox(ui, box);
 }
 
+global_f ui_box_t*
+UIImage(ui_state_t *ui, char *string, u32 texture, ui_rect_t uv, ui_color_t color, f32 width, f32 height)
+{
+	UIPushPrefWidth(ui, UIPixels(width, 1.0f));
+	UIPushPrefHeight(ui, UIPixels(height, 1.0f));
+	ui_box_t *box = UIBuildBox(ui, UIBoxFlag_DrawImage, string);
+	UIPopPrefHeight(ui);
+	UIPopPrefWidth(ui);
+	UIBoxSetImage(box, texture, uv, color);
+	return box;
+}
+
+global_f ui_signal_t
+UIImageButton(ui_state_t *ui, char *string, u32 texture, ui_rect_t uv, f32 width, f32 height, b32 b_disabled)
+{
+	u32 flags = UIBoxFlag_Clickable | UIBoxFlag_DrawImage;
+	if(!b_disabled)
+	{
+		flags |= UIBoxFlag_DrawHotEffects;
+	}
+	UIPushPrefWidth(ui, UIPixels(width, 1.0f));
+	UIPushPrefHeight(ui, UIPixels(height, 1.0f));
+	ui_box_t *box = UIBuildBox(ui, flags, string);
+	UIPopPrefHeight(ui);
+	UIPopPrefWidth(ui);
+	UIBoxSetImage(box, texture, uv, b_disabled ? UI_IMAGE_DISABLED_COLOR : UI_COLOR(255, 255, 255, 255));
+	ui_signal_t signal = UISignalFromBox(ui, box);
+	if(b_disabled)
+	{
+		// The mouse is its (nothing behind gets the click), but it does nothing.
+		signal.b_pressed = false;
+		signal.b_released = false;
+		signal.b_clicked = false;
+		signal.b_dragging = false;
+		signal.b_drag_started = false;
+	}
+	return signal;
+}
+
+global_f ui_box_t*
+UIProgressBar(ui_state_t *ui, char *string, f32 fraction, f32 width, f32 height, ui_color_t fill_color, ui_color_t back_color)
+{
+	f32 filled = (fraction < 0.0f) ? 0.0f : ((fraction > 1.0f) ? 1.0f : fraction);
+	UIPushPrefWidth(ui, UIPixels(width, 1.0f));
+	UIPushPrefHeight(ui, UIPixels(height, 1.0f));
+	ui_box_t *bar = UIBuildBox(ui, UIBoxFlag_DrawBackground | UIBoxFlag_NoMouse, string);
+	UIPopPrefHeight(ui);
+	UIPopPrefWidth(ui);
+	bar->background_color = back_color;
+	bar->child_layout_axis = UIAxis_X;
+
+	UIPushParent(ui, bar);
+	UIPushPrefWidth(ui, UIPixels(F32Floor(width * filled + 0.5f), 1.0f)); // whole pixels: no blurred edge
+	UIPushPrefHeight(ui, UIParentPct(1.0f, 1.0f));
+	ui_box_t *fill = UIBuildBox(ui, UIBoxFlag_DrawBackground | UIBoxFlag_NoMouse, "");
+	UIPopPrefHeight(ui);
+	UIPopPrefWidth(ui);
+	fill->background_color = fill_color;
+	UIPopParent(ui);
+	return bar;
+}
+
 internal_f ui_box_t*
 UILayoutBoxBegin(ui_state_t *ui, char *string, u32 axis)
 {

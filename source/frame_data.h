@@ -28,7 +28,12 @@ struct frame_data_t
 	b32 b_debug_grid; // draw the analytic grid overlay (toggled with G)
 
 	debug_draw_list_t debug_draw; // shapes on top of the scene (gizmos), emptied at the start of every engine frame
+	// The same, drawn with the scene's depth (tested, not written) after the meshes and sprites: what the game paints on the
+	// world (the tiles of a board), behind whoever stands on it and what is in front. Not pickable. Emptied every frame too.
+	debug_draw_list_t world_overlay;
 	ui_draw_list_t ui_draw;       // 2D UI on top of everything (pixels), emptied at the start of every engine frame
+	ui_draw_list_t game_ui_draw;  // the game's UI (EngineProcessGameUI): drawn before ui_draw, so under the editor's panels and
+	                              // the engine's overlay. Emptied every frame too
 
 	pick_request_t pick; // disabled at the start of every engine frame
 

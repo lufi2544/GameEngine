@@ -130,14 +130,14 @@ AnimationToolRedo(animation_tool_t *tool)
 //// Files
 
 global_f void
-AnimationToolInit(animation_tool_t *tool, arena_t *memory, asset_registry_t *registry, asset_manager_t *asset_manager,
-                  string_table_t *strings, arena_t *scratch_arena)
+AnimationToolInit(animation_tool_t *tool, arena_t *memory, asset_registry_t *asset_registry, asset_manager_t *asset_manager,
+                  string_table_t *string_table, arena_t *scratch_arena)
 {
 	*tool = {};
 	tool->history = push_array(memory, ANIMATION_TOOL_UNDO_MAX, animation_t);
-	tool->registry = registry;
+	tool->asset_registry = asset_registry;
 	tool->asset_manager = asset_manager;
-	tool->strings = strings;
+	tool->string_table = string_table;
 	tool->scratch = scratch_arena;
 	tool->b_follow_arrows = true;
 }
@@ -168,7 +168,7 @@ AnimationToolOpen(animation_tool_t *tool, string_t *file)
 	SCRATCH_ARENA(tool->scratch);
 	animation_t *loaded = push_struct(temp_arena, animation_t);
 	char *name = EditorFileName(file->to_cstr());
-	if(!AnimationAssetLoad(temp_arena, file->to_cstr(), tool->strings, loaded, error, &warning_count))
+	if(!AnimationAssetLoad(temp_arena, file->to_cstr(), tool->string_table, loaded, error, &warning_count))
 	{
 		LOG(LogAnimation, Error, "%s could not be opened: %s", file->to_cstr(), error);
 		AnimationToolNotify(tool, LogVerbosity_Error, "NOT opened, %s: %s", name, error);
@@ -218,7 +218,7 @@ AnimationToolSheet(animation_tool_t *tool, string_t *texture)
 	animation_tool_sheet_t *sheet = &tool->sheets[tool->sheet_count++];
 	*sheet = {};
 	sheet->texture = texture;
-	string_t *source = AssetRegistrySource(tool->registry, texture, AssetType_Texture);
+	string_t *source = AssetRegistrySource(tool->asset_registry, texture, AssetType_Texture);
 	if(!source)
 	{
 		return 0;
@@ -352,13 +352,12 @@ AnimationToolNew(animation_tool_t *tool)
 		AnimationToolNotify(tool, LogVerbosity_Error, "NOT made: %s", reason);
 		return;
 	}
-	string_t *file = StringTableRequestString(tool->strings, path);
+	string_t *file = StringTableRequestString(tool->string_table, path);
 	SCRATCH_ARENA(tool->scratch);
-	animation_t *animation = push_struct(temp_arena, animation_t);
-	*animation = {};
+	animation_t *animation = push_struct_zeroed(temp_arena, animation_t);
 	animation->states[0] = AnimationStateDefault();
 	animation->states[0].id = 1;
-	animation->states[0].name = StringTableRequestString(tool->strings, (char*)"idle");
+	animation->states[0].name = StringTableRequestString(tool->string_table, (char*)"idle");
 	animation->state_count = 1;
 	animation->initial = 1;
 	if(!AnimationAssetSave(temp_arena, path, animation))
@@ -366,7 +365,7 @@ AnimationToolNew(animation_tool_t *tool)
 		AnimationToolNotify(tool, LogVerbosity_Error, "NOT made: %s could not be written", path);
 		return;
 	}
-	AssetRegistryScan(tool->registry, AssetsDir(), tool->strings, temp_arena);
+	AssetRegistryScan(tool->asset_registry, AssetsDir(), tool->string_table, temp_arena);
 	if(AnimationToolOpen(tool, file))
 	{
 		tool->new_name[0] = 0;
@@ -433,7 +432,7 @@ AnimationToolAddState(animation_tool_t *tool)
 	char name[32];
 	text_format(name, sizeof(name), "state_%u", id);
 	added.id = id;
-	added.name = StringTableRequestString(tool->strings, name);
+	added.name = StringTableRequestString(tool->string_table, name);
 	added.node = AnimationToolFreePlace(tool);
 	if(animation->state_count == 0)
 	{
@@ -468,7 +467,7 @@ AnimationToolDuplicateState(animation_tool_t *tool, u32 id)
 	char name[ANIMATION_TOOL_NAME_MAX];
 	text_format(name, sizeof(name), "%s_copy", AnimationStateName(like));
 	copy.id = new_id;
-	copy.name = StringTableRequestString(tool->strings, name);
+	copy.name = StringTableRequestString(tool->string_table, name);
 	copy.node = AnimationToolFreePlace(tool);
 	animation_state_t *state = &animation->states[animation->state_count++];
 	*state = copy;
@@ -987,10 +986,10 @@ AnimationToolAssetItems(animation_tool_t *tool, ui_state_t *ui, u32 type, string
 {
 	string_t *picked = 0;
 	for(u32 idx = 0;
-		idx < tool->registry->count;
+		idx < tool->asset_registry->count;
 		++idx)
 	{
-		asset_t *asset = &tool->registry->assets[idx];
+		asset_t *asset = &tool->asset_registry->assets[idx];
 		if(asset->type == type)
 		{
 			char item[PLATFORM_MAX_PATH * 2];
@@ -1478,7 +1477,7 @@ AnimationToolBuildState(animation_tool_t *tool, ui_state_t *ui, ui_rect_t rect)
 		text_format(typed, sizeof(typed), "%.*s", (int)length, text);
 		if(typed[0])
 		{
-			state->name = StringTableRequestString(tool->strings, typed);
+			state->name = StringTableRequestString(tool->string_table, typed);
 		}
 	}
 	char number[16];
@@ -1495,7 +1494,7 @@ AnimationToolBuildState(animation_tool_t *tool, ui_state_t *ui, ui_rect_t rect)
 	}
 	UISeparator(ui);
 
-	asset_t *sheet_asset = state->texture ? AssetRegistryFind(tool->registry, state->texture) : 0;
+	asset_t *sheet_asset = state->texture ? AssetRegistryFind(tool->asset_registry, state->texture) : 0;
 	char *sheet_name = !state->texture ? (char*)"(none)" : (sheet_asset ? sheet_asset->name : state->texture->to_cstr());
 	if(UIDropdownBegin(ui, "Sheet###sheet", sheet_name, cstr_size(sheet_name)))
 	{
@@ -1819,7 +1818,7 @@ AnimationToolStart(engine_t *engine, memory_manager_t *memory)
 	                  SUBSYSTEM(&engine->shared_data, AssetManager), SUBSYSTEM(&engine->shared_data, StringTable), &g_memory.transient);
 	if(CommandLineHas("asset"))
 	{
-		AnimationToolOpen(tool, StringTableRequestString(tool->strings, CommandLineGet("asset")));
+		AnimationToolOpen(tool, StringTableRequestString(tool->string_table, CommandLineGet("asset")));
 		return;
 	}
 	for(u32 idx = 0;
