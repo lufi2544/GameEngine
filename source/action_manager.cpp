@@ -1,0 +1,262 @@
+/* date = December 20th 2026 */
+
+/* action_manager.h. */
+
+global_f b32
+ActionManagerInit(action_manager_t *action_manager, arena_t *memory, engine_shared_data_t *shared_data)
+{
+	action_manager->strings = SUBSYSTEM(shared_data, StringTable);
+	if(!action_manager->strings)
+	{
+		LOG(LogInput, Error, "The action manager needs the string table: the game gets no actions");
+		return false;
+	}
+	return true;
+}
+
+internal_f b32
+ActionManagerNameIs(string_t *name, char *text)
+{
+	return name && text && cstr_compare(name->to_cstr(), text);
+}
+
+global_f action_set_t*
+ActionManagerFindSet(action_manager_t *action_manager, char *name)
+{
+	for(u32 idx = 0;
+		action_manager && (idx < action_manager->set_count);
+		++idx)
+	{
+		if(ActionManagerNameIs(action_manager->sets[idx].name, name))
+		{
+			return &action_manager->sets[idx];
+		}
+	}
+	return 0;
+}
+
+global_f action_t*
+ActionSetFindAction(action_set_t *set, char *name)
+{
+	for(u32 idx = 0;
+		set && (idx < set->count);
+		++idx)
+	{
+		if(ActionManagerNameIs(set->actions[idx].name, name))
+		{
+			return &set->actions[idx];
+		}
+	}
+	return 0;
+}
+
+/** Its events gone, and the set empty. */
+internal_f void
+ActionManagerFreeSet(event_manager_t *event_manager, action_set_t *set)
+{
+	for(u32 idx = 0;
+		idx < set->count;
+		++idx)
+	{
+		EventManagerDestroyEvent(event_manager, set->actions[idx].on_action);
+	}
+	*set = {};
+}
+
+global_f action_set_t*
+ActionManagerRegisterSet(action_manager_t *action_manager, event_manager_t *event_manager, action_set_desc_t *desc)
+{
+	if(!desc || !desc->name)
+	{
+		LOG(LogInput, Error, "ActionManagerRegisterSet: a set needs a name");
+		return 0;
+	}
+	if(ActionManagerFindSet(action_manager, desc->name))
+	{
+		LOG(LogInput, Error, "There is already an action set called %s", desc->name);
+		return 0;
+	}
+	if(action_manager->set_count >= ACTION_MANAGER_MAX_SETS)
+	{
+		LOG(LogInput, Error, "No room for the action set %s (ACTION_MANAGER_MAX_SETS is %u)", desc->name, ACTION_MANAGER_MAX_SETS);
+		return 0;
+	}
+	action_set_t *set = &action_manager->sets[action_manager->set_count];
+	*set = {};
+	set->name = StringTableRequestString(action_manager->strings, desc->name);
+	for(u32 idx = 0;
+		(idx < ACTION_SET_MAX_ACTIONS) && desc->actions[idx].name;
+		++idx)
+	{
+		action_desc_t *action_desc = &desc->actions[idx];
+		action_t *action = &set->actions[set->count];
+		*action = {};
+		action->name = StringTableRequestString(action_manager->strings, action_desc->name);
+		action->type = action_desc->type;
+		action->trigger = action_desc->trigger;
+		for(u32 binding = 0;
+			(binding < ACTION_MAX_BINDINGS) && (action_desc->bindings[binding].device != InputDevice_None);
+			++binding)
+		{
+			action_binding_t *copy = &action->bindings[action->binding_count++];
+			*copy = action_desc->bindings[binding];
+			copy->scale = (copy->scale != 0.0f) ? copy->scale : 1.0f;
+		}
+		char event_name[EVENT_NAME_MAX];
+		text_format(event_name, sizeof(event_name), "%s.%s", desc->name, action_desc->name);
+		action->on_action = EventManagerCreateEvent(event_manager, event_name);
+		++set->count; // counted before the check: freeing it destroys the events made so far
+		if(!action->on_action || !set->name || !action->name)
+		{
+			LOG(LogInput, Error, "The action set %s could not be registered (no room for its events or names)", desc->name);
+			ActionManagerFreeSet(event_manager, set);
+			return 0;
+		}
+	}
+	++action_manager->set_count;
+	return set;
+}
+
+/** A device's event: the actions of the active set with that (device, code) take it. */
+internal_f void
+ActionManagerOnInput(void *context, void *payload)
+{
+	action_manager_t *action_manager = (action_manager_t*)context;
+	input_event_t *input = (input_event_t*)payload;
+	action_set_t *set = action_manager->active;
+	for(u32 idx = 0;
+		set && (idx < set->count);
+		++idx)
+	{
+		action_t *action = &set->actions[idx];
+		for(u32 binding_idx = 0;
+			binding_idx < action->binding_count;
+			++binding_idx)
+		{
+			action_binding_t *binding = &action->bindings[binding_idx];
+			if((binding->device != input->device) || (binding->code != input->code))
+			{
+				continue;
+			}
+			b32 b_down = (input->phase == InputPhase_Pressed) || (input->phase == InputPhase_Held);
+			if(action->type == ActionType_Axis)
+			{
+				action->axis += (input->type == InputValue_Float) ? (input->f_value * binding->scale) :
+					(b_down ? binding->scale : 0.0f);
+				continue;
+			}
+			b32 b_match = ((action->trigger == ActionTrigger_Pressed) && (input->phase == InputPhase_Pressed)) ||
+				((action->trigger == ActionTrigger_Released) && (input->phase == InputPhase_Released)) ||
+				((action->trigger == ActionTrigger_Held) && b_down);
+			if(b_match)
+			{
+				action->b_happened = true;
+				action->b_down = (input->phase != InputPhase_Released);
+			}
+		}
+	}
+}
+
+/** What the active set heard this frame starts again. */
+internal_f void
+ActionManagerResetFrame(action_set_t *set)
+{
+	for(u32 idx = 0;
+		set && (idx < set->count);
+		++idx)
+	{
+		set->actions[idx].b_happened = false;
+		set->actions[idx].b_down = false;
+		set->actions[idx].axis = 0.0f;
+	}
+}
+
+global_f void
+ActionManagerActivateSet(action_manager_t *action_manager, event_manager_t *event_manager, input_manager_t *input_manager, action_set_t *set)
+{
+	for(u32 device = 0;
+		device < InputDevice_Num;
+		++device)
+	{
+		EventManagerUnbind(event_manager, action_manager->device_listeners[device]);
+		action_manager->device_listeners[device] = EVENT_HANDLE_NONE;
+	}
+	action_manager->active = set;
+	ActionManagerResetFrame(set);
+	for(u32 idx = 0;
+		set && (idx < set->count);
+		++idx)
+	{
+		set->actions[idx].last_axis = 0.0f;
+		for(u32 binding = 0;
+			binding < set->actions[idx].binding_count;
+			++binding)
+		{
+			u32 device = set->actions[idx].bindings[binding].device;
+			if((device < InputDevice_Num) && !action_manager->device_listeners[device].value)
+			{
+				// The action manager's own: the game's are taken away when it stops, not these.
+				action_manager->device_listeners[device] = EventManagerBind(event_manager, InputManagerDeviceEvent(input_manager, device),
+				                                                     ActionManagerOnInput, action_manager, EventOwner_Engine);
+			}
+		}
+	}
+}
+
+global_f void
+ActionManagerUpdate(action_manager_t *action_manager, event_manager_t *event_manager)
+{
+	action_set_t *set = action_manager ? action_manager->active : 0;
+	if(!set)
+	{
+		return;
+	}
+	TRACE(ActionManagerUpdate);
+	for(u32 idx = 0;
+		idx < set->count;
+		++idx)
+	{
+		// A listener may change the active set: this frame's values are read before.
+		action_t *action = &set->actions[idx];
+		action_value_t value = {};
+		b32 b_broadcast = false;
+		if(action->type == ActionType_Axis)
+		{
+			// Every frame it is not 0, and once when it goes back to 0 (whoever moves has to know it stopped).
+			value.value = action->axis;
+			value.b_pressed = (action->axis != 0.0f);
+			b_broadcast = (action->axis != 0.0f) || (action->last_axis != 0.0f);
+			action->last_axis = action->axis;
+		}
+		else if(action->b_happened)
+		{
+			value.b_pressed = action->b_down;
+			value.value = action->b_down ? 1.0f : 0.0f;
+			b_broadcast = true;
+		}
+		action->b_happened = false;
+		action->b_down = false;
+		action->axis = 0.0f;
+		if(b_broadcast)
+		{
+			EventManagerBroadcast(event_manager, action->on_action, &value);
+		}
+	}
+}
+
+global_f void
+ActionManagerClear(action_manager_t *action_manager, event_manager_t *event_manager)
+{
+	if(!action_manager)
+	{
+		return;
+	}
+	ActionManagerActivateSet(action_manager, event_manager, 0, 0);
+	for(u32 idx = 0;
+		idx < action_manager->set_count;
+		++idx)
+	{
+		ActionManagerFreeSet(event_manager, &action_manager->sets[idx]);
+	}
+	action_manager->set_count = 0;
+}

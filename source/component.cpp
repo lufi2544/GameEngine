@@ -8,6 +8,7 @@ static const component_type_desc_t k_component_types[] =
 	{ ComponentType_Light,  "Light",  MetaType_light_component_t,  sizeof(light_component_t),  LightComponentInit,  light_component_t_OnAttached,  light_component_t_OnTransform,  light_component_t_OnChanged,  light_component_t_OnDestroy  },
 	{ ComponentType_Addon,  "Addon",  MetaType_addon_component_t,  sizeof(addon_component_t),  AddonComponentInit,  addon_component_t_OnAttached,  addon_component_t_OnTransform,  addon_component_t_OnChanged,  addon_component_t_OnDestroy  },
 	{ ComponentType_Animation, "Animation", MetaType_animation_component_t, sizeof(animation_component_t), AnimationComponentInit, animation_component_t_OnAttached, 0, animation_component_t_OnChanged, animation_component_t_OnDestroy }, // its Sprite is what is drawn
+	{ ComponentType_Controllable, "Controllable", MetaType_controllable_component_t, sizeof(controllable_component_t), ControllableComponentInit, controllable_component_t_OnAttached, 0, controllable_component_t_OnChanged, controllable_component_t_OnDestroy }, // the player may possess it
 };
 static_assert(sizeof(animation_component_t) <= MAX_COMPONENT_SIZE, "animation_component_t does not fit in a component slot");
 static_assert(sizeof(addon_component_t) <= MAX_COMPONENT_SIZE, "addon_component_t does not fit in a component slot");

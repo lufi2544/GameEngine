@@ -22,9 +22,13 @@
 #include "addon_effects.h"
 #include "animation.h"
 #include "input.h" // input_t: before engine.h, game_api.h passes it to GameUpdate
+#include "event_types.h" // a listener and its handle: the game binds too
+#include "input_types.h" // devices, their codes and what happened to them: the game names them in its actions
+#include "action_types.h" // action sets, actions and bindings: the game declares its own
 
 #include "light.h"  // lighting_t goes in the frame and in the level, light_t in the renderer's scene
 #include "addon.h"  // addon_proxy_t goes in the renderer's scene
+#include "controllable.h" // component Controllable: in application_components.h's typedefs
 #include "engine.h"
 #include "ui.h"
 #include "ui_widgets.h"

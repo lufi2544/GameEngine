@@ -56,6 +56,11 @@ struct game_module_t
 global_f b32
 GameModuleInit(game_module_t *game_module, arena_t *memory, engine_shared_data_t *shared_data);
 
+/** What the game left in the input when it stopped (GameModuleStop): its listeners (EventOwner_Game), its action sets and the
+ * controller's set. Nobody is possessed by then (that is said before GameShutdown). */
+global_f void
+GameModuleForgetInput(engine_shared_data_t *shared_data);
+
 /** The first load: the DLL at `path` from now on (a copy of it). It does not start the game. Deletes the copies that
  * engines no longer running left behind. False (logged): it could not, and the game is the stubs. */
 global_f b32

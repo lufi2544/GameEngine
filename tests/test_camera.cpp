@@ -406,4 +406,22 @@ TEST_CASE("reflection: the eye of the mirror is under the ground, as far as the 
 	CHECK_VEC3(mirror_forward, forward.x, -forward.y, forward.z);
 }
 
+TEST_CASE("following: near the centre the camera does not move; further, it goes until the point is at the edge again")
+{
+	camera_t camera = {};
+	CameraIsometricInit(&camera, vec3_t{ 0.0f, 0.0f, 0.0f });
+	camera.view_height = 30.0f; // the dead zone: 6 units around the target
+	CameraFollow(&camera, vec3_t{ 3.0f, 1.0f, -4.0f }, 0.05f); // 5 away: inside
+	CHECK_EQ(camera.target.x, 0.0f);
+	CHECK_EQ(camera.target.z, 0.0f);
+
+	CameraFollow(&camera, vec3_t{ 16.0f, 0.0f, 0.0f }, 0.05f); // 10 outside: 6 per second of it, 0.3 this frame
+	CHECK(camera.target.x == doctest::Approx(3.0f));
+	CHECK_EQ(camera.target.y, 0.0f); // on the ground
+	CameraFollow(&camera, vec3_t{ 16.0f, 0.0f, 0.0f }, 1.0f);  // a long frame: never past the edge
+	CHECK(camera.target.x == doctest::Approx(10.0f));
+	CameraFollow(&camera, vec3_t{ 16.0f, 0.0f, 0.0f }, 1.0f);  // at the edge: still
+	CHECK(camera.target.x == doctest::Approx(10.0f));
+}
+
 TEST_SUITE_END();

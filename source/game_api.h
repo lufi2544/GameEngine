@@ -27,11 +27,11 @@
  *     the handles from before name nobody: it looks for its actors again.
  *
  * Whoever includes this has included mayorana.h, math_lib.h, input_keys.h, engine_config.h, actor_types.h,
- * engine_shared_data.h and engine_api.h before. */
+ * engine_shared_data.h, event_types.h, input_types.h, action_types.h, component_types.h and engine_api.h before. */
 
 // Of both sides: what the DLL exports here, engine_api_t and the structs the game reads (actor_t, shared_data...). A DLL built
 // against another version is refused.
-#define GAME_API_VERSION 7
+#define GAME_API_VERSION 8
 
 struct game_memory_t
 {
@@ -48,6 +48,7 @@ struct game_api_info_t
 	u32 api_size;
 	u32 input_size;
 	u32 transform_size;
+	u32 action_set_size; // the game reads its registered sets (action_types.h)
 };
 
 global_f game_api_info_t
@@ -59,6 +60,7 @@ GameApiInfoOfThisBuild()
 	info.api_size = sizeof(engine_api_t);
 	info.input_size = sizeof(input_t);
 	info.transform_size = sizeof(transform_t);
+	info.action_set_size = sizeof(action_set_t);
 	return info;
 }
 
