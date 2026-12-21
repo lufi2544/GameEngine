@@ -6,6 +6,7 @@
 #include "game/game_assets.h"
 #include "game/dialog/dialog_types.h"
 #include "game/dialog/dialog_player.h"
+#include "game/dialog/dialog_trigger.h"
 #include "game/game.h"
 #include "game/game_config.h"
 #include "game/battle/battle_mode.h"

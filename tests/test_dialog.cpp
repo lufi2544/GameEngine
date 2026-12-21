@@ -3,6 +3,9 @@
  * tests. In process, with its own registry, game asset manager, widgets and player; the widget is data/widgets/dialog_widget.asset. */
 
 #include "game/dialog/dialog_player.cpp"
+#include "game/dialog/dialog_trigger.cpp"
+#include "game/explore/explore_mode.h"
+#include "game/explore/explore_mode.cpp"
 
 TEST_SUITE_BEGIN("dialog");
 
@@ -215,6 +218,111 @@ TEST_CASE_FIXTURE(tests_dialog_t, "its file changes while it is said: its lines 
 	GameAssetManagerUpdate(&game_asset_manager, GAME_ASSET_RELOAD_SECONDS);
 	Frame();
 	CHECK_FALSE(DialogIsActive(&dialog_player));
+}
+
+/* Explore in process: the possessed player, and Jax with a DialogTrigger of the test's dialog, 2 units of radius. */
+struct tests_dialog_explore_t : tests_dialog_t
+{
+	tests_actor_manager_fixture_t actors;
+	tests_subsystem_scope_t actor_scope;
+	game_state_t state;
+	explore_state_t explore;
+	game_mode_frame_t frame;
+	actor_handle_t player;
+	actor_handle_t jax;
+
+	tests_dialog_explore_t() :
+		actor_scope(Subsystem_ActorManager, &actors.actor_manager)
+	{
+		player = Actor(0.0f, 0.0f);
+		REQUIRE(ActorManagerActorAddComponent(&actors.actor_manager, player, ComponentType_Controllable, 0));
+		REQUIRE(PlayerControllerPossess(&player_controller, &actors.actor_manager, player));
+		jax = Actor(0.0f, 3.0f);
+		dialog_trigger_component_t trigger = { Soft((char*)TESTS_DIALOG_FILE), 2.0f };
+		REQUIRE(ActorManagerActorAddComponent(&actors.actor_manager, jax, GameComponentType_DialogTrigger, &trigger));
+		state = {};
+		explore = {};
+		frame = {};
+		frame.shared_data = &g_engine->shared_data;
+		frame.type = GameModeType_Explore;
+		frame.state = &explore;
+		frame.state_size = sizeof(explore);
+		frame.scratch = &g_memory.transient;
+		frame.camera = &camera;
+		frame.dt = 0.016f;
+	}
+
+	~tests_dialog_explore_t()
+	{
+		DialogStop(&g_engine->shared_data, &state.dialog_player);
+		PlayerControllerUnpossess(&player_controller);
+	}
+
+	actor_handle_t Actor(f32 x, f32 z)
+	{
+		transform_t transform = TransformIdentity();
+		transform.position = { x, 0.0f, z };
+		return ActorManagerCreateActor(&actors.actor_manager, &transform);
+	}
+
+	vec3_t Where(actor_handle_t actor)
+	{
+		return ActorManagerFindActor(&actors.actor_manager, actor)->transform.position;
+	}
+
+	/** A frame of the game as GameUpdate runs it: the dialog first (it takes the presses), then the mode. */
+	void Tick()
+	{
+		if(DialogIsActive(&state.dialog_player))
+		{
+			DialogUpdate(&g_engine->shared_data, &state.dialog_player, state.controls.b_advance, frame.dt);
+			GameControlsEndFrame(&state.controls);
+		}
+		ExploreModeUpdate(&state, &frame);
+	}
+};
+
+TEST_CASE_FIXTURE(tests_dialog_explore_t, "Explore: interact near someone with a DialogTrigger says its dialog; far, nothing; while said, the player is still")
+{
+	state.controls.b_interact = true;
+	Tick();
+	CHECK_FALSE(DialogIsActive(&state.dialog_player)); // 3 units away, the radius is 2
+
+	transform_t near = ActorManagerFindActor(&actors.actor_manager, player)->transform;
+	near.position.z = 1.5f;
+	REQUIRE(ActorManagerActorSetTransform(&actors.actor_manager, player, &near));
+	state.controls.b_interact = true;
+	Tick();
+	REQUIRE(DialogIsActive(&state.dialog_player));
+
+	// While said, the axes do not move it, and the press that ends it is not a jump.
+	state.controls.move_x = 1.0f;
+	Tick();
+	CHECK(Where(player).x == 0.0f);
+	for(u32 press = 0;
+		(press < 8) && DialogIsActive(&state.dialog_player);
+		++press)
+	{
+		state.controls.b_advance = true;
+		state.controls.b_jump = true; // Space is both
+		Tick();
+	}
+	CHECK_FALSE(DialogIsActive(&state.dialog_player));
+	CHECK(Where(player).y == 0.0f); // no jump
+	state.controls.move_x = 0.0f;
+}
+
+TEST_CASE_FIXTURE(tests_dialog_explore_t, "the nearest trigger in reach, never the player's own")
+{
+	actor_handle_t closer = Actor(0.0f, 1.0f);
+	dialog_trigger_component_t trigger = { Soft((char*)TESTS_DIALOG_EMPTY), 2.0f };
+	REQUIRE(ActorManagerActorAddComponent(&actors.actor_manager, closer, GameComponentType_DialogTrigger, &trigger));
+	REQUIRE(ActorManagerActorAddComponent(&actors.actor_manager, player, GameComponentType_DialogTrigger, &trigger));
+	dialog_trigger_component_t *found = DialogTriggerNear(&g_engine->shared_data, &g_memory.transient, vec3_t{ 0.0f, 0.0f, 0.2f }, player);
+	REQUIRE(found);
+	CHECK(NameEquals(found->dialog.path, Soft((char*)TESTS_DIALOG_EMPTY).path));
+	CHECK(found == GAME_ACTOR_FIND_COMPONENT(ActorManagerFindActor(&actors.actor_manager, closer), DialogTrigger));
+	CHECK(DialogTriggerNear(&g_engine->shared_data, &g_memory.transient, vec3_t{ 10.0f, 0.0f, 10.0f }, player) == nullptr);
 }
 
 TEST_SUITE_END();

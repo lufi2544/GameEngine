@@ -1,0 +1,40 @@
+version 1
+asset Dialog
+{
+	widget "../data/widgets/dialog_widget.asset"
+	speaker
+	{
+		name "Kira"
+		color { r 1 g 0.45 b 0.75 a 1 }
+	}
+	speaker
+	{
+		name "Jax"
+		color { r 0.4 g 0.85 b 1 a 1 }
+	}
+	line
+	{
+		speaker "Jax"
+		text "Kira. You're late."
+	}
+	line
+	{
+		speaker "Kira"
+		text "The rain slowed me down. What do you have?"
+	}
+	line
+	{
+		speaker "Jax"
+		text "A job in the lower city. Good pay, bad people."
+	}
+	line
+	{
+		speaker "Kira"
+		text "Bad people pay the best."
+	}
+	line
+	{
+		speaker "Jax"
+		text "Then follow me. And keep your gun dry."
+	}
+}

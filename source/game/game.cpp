@@ -21,6 +21,7 @@ static const health_component_t      k_health_component_default      = { 10 };
 static const unit_component_t        k_unit_component_default        = { UnitTeam_Player, 4, 1, 3, Card_Strike, Card_Strike, Card_Dash, Card_None };
 static const battle_grid_component_t k_battle_grid_component_default = { 10, 8 };
 static const obstacle_component_t    k_obstacle_component_default    = { 1, 1 };
+static const dialog_trigger_component_t k_dialog_trigger_component_default = { SOFT_ASSET_NONE, 1.5f };
 
 static const game_component_type_desc_t k_game_component_types[] =
 {
@@ -28,6 +29,8 @@ static const game_component_type_desc_t k_game_component_types[] =
 	{ GameComponentType_Unit,       "Unit",       MetaType_unit_component_t,        sizeof(unit_component_t),        (void*)&k_unit_component_default        },
 	{ GameComponentType_BattleGrid, "BattleGrid", MetaType_battle_grid_component_t, sizeof(battle_grid_component_t), (void*)&k_battle_grid_component_default },
 	{ GameComponentType_Obstacle,   "Obstacle",   MetaType_obstacle_component_t,    sizeof(obstacle_component_t),    (void*)&k_obstacle_component_default    },
+	{ GameComponentType_DialogTrigger, "DialogTrigger", MetaType_dialog_trigger_component_t, sizeof(dialog_trigger_component_t),
+	  (void*)&k_dialog_trigger_component_default },
 };
 static_assert((ArrayCount(k_game_component_types)) == GameComponentType_End - GAME_COMPONENT_TYPE_FIRST,
               "One row per game component, in enum order");
@@ -140,6 +143,12 @@ PlayerOnAdvance(void *context, void *payload)
 	((game_state_t*)context)->controls.b_advance = true;
 }
 
+internal_f void
+PlayerOnInteract(void *context, void *payload)
+{
+	((game_state_t*)context)->controls.b_interact = true;
+}
+
 static const action_callback_desc_t k_player_actions[] =
 {
 	{ GameAction_MoveX, PlayerOnMoveX },
@@ -150,6 +159,7 @@ static const action_callback_desc_t k_player_actions[] =
 	{ GameAction_Cancel, PlayerOnCancel },
 	{ GameAction_EndTurn, PlayerOnEndTurn },
 	{ GameAction_Advance, PlayerOnAdvance },
+	{ GameAction_Interact, PlayerOnInteract },
 };
 
 /////////////

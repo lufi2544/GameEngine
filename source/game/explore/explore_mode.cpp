@@ -98,6 +98,16 @@ ExploreModeFrame(game_state_t *state, game_mode_frame_t *frame)
 		                               possessed, CharacterState_Idle);
 		return;
 	}
+	// Talking to whoever is near: the dialog takes over from this frame (it ends with its own presses).
+	actor_t *actor = ActorManagerFindActor(SUBSYSTEM(frame->shared_data, ActorManager), possessed);
+	if(state->controls.b_interact && actor)
+	{
+		dialog_trigger_component_t *trigger = DialogTriggerNear(frame->shared_data, frame->scratch, actor->transform.position, possessed);
+		if(trigger && DialogStart(frame->shared_data, &state->dialog_player, trigger->dialog))
+		{
+			return;
+		}
+	}
 	if(player->actor.value != possessed.value)
 	{
 		// Another one (or the first): what the last one was doing (a jump) is not this one's. What the axes say still holds.

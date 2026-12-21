@@ -33,6 +33,7 @@
 #include "game/game_assets.h"
 #include "game/dialog/dialog_types.h"
 #include "game/dialog/dialog_player.h"
+#include "game/dialog/dialog_trigger.h"
 #include "game/game_perf_budgets.h"
 #include "game/game_config.h"
 #include "game/game.h"
@@ -46,6 +47,7 @@
 #undef printf
 
 #include "game/dialog/dialog_player.cpp"
+#include "game/dialog/dialog_trigger.cpp"
 #include "game/explore/explore_mode.cpp"
 #include "game/battle/battle_mode.cpp"
 #include "game/game.cpp"

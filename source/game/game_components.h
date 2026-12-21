@@ -12,6 +12,7 @@ enum enum_game_component
 	GameComponentType_Unit,
 	GameComponentType_BattleGrid,
 	GameComponentType_Obstacle,
+	GameComponentType_DialogTrigger,
 
 	GameComponentType_End
 };
@@ -22,10 +23,12 @@ struct health_component_t;
 struct unit_component_t;
 struct battle_grid_component_t;
 struct obstacle_component_t;
+struct dialog_trigger_component_t;
 typedef health_component_t      game_component_Health_t;
 typedef unit_component_t        game_component_Unit_t;
 typedef battle_grid_component_t game_component_BattleGrid_t;
 typedef obstacle_component_t    game_component_Obstacle_t;
+typedef dialog_trigger_component_t game_component_DialogTrigger_t;
 
 /** The first component of that game type of an actor, with its type (game_component_Health_t*...); 0 if it has none. */
 #define GAME_ACTOR_FIND_COMPONENT(actor, name) ((game_component_##name##_t*)ActorFindComponent((actor), GameComponentType_##name))
@@ -93,4 +96,15 @@ struct obstacle_component_t
 {
 	MY_PROPERTY() u32 size_x;
 	MY_PROPERTY() u32 size_z;
+};
+
+/* Someone to talk to: with the player near enough, the interact action says its dialog (Explore, dialog/dialog_trigger.h). */
+MY_STRUCT()
+struct dialog_trigger_component_t
+{
+	MY_PROPERTY()
+	soft_asset_t dialog; // a Dialog (game_assets.h)
+
+	MY_PROPERTY()
+	f32 radius; // world units on the ground, from this actor to the player
 };

@@ -342,6 +342,25 @@ TEST_CASE("the battle levels: their mode begins with its board and units read fr
 	}
 }
 
+TEST_CASE("the dialog level: it starts in Explore, Jax and his DialogTrigger read with the game's types, nothing missing")
+{
+	REQUIRE(TestsRunEngine("--level ../data/levels/dialog_test.level --frames " TESTS_FUNCTIONAL_FRAMES " --dump " TESTS_FUNCTIONAL_DUMP)
+	        == EngineExitCode_Ok);
+	string_t log = TestsReadTextFile(TESTS_FUNCTIONAL_LOG);
+	CHECK(TestsContains(log.to_cstr(), "Game mode Explore begins"));
+	CHECK(TestsContains(log.to_cstr(), "1 classes of asset"));       // Dialog
+	CHECK_FALSE(TestsContains(log.to_cstr(), "left out"));           // DialogTrigger is a component it knows
+	CHECK_FALSE(TestsContains(log.to_cstr(), "is not an asset of"));  // its dialog and widget are in the registry
+	level_desc_t *dump = TestsLevel(1);
+	char error[SERIALIZER_ERROR_MAX];
+	b32 b_loaded = LevelFileLoad(TestsLevelArena(), (char*)TESTS_FUNCTIONAL_DUMP, TestsLevelStrings(), dump, error);
+	PlatformDeleteFile((char*)TESTS_FUNCTIONAL_DUMP);
+	REQUIRE(b_loaded);
+	string_t text = TestsWriteLevel(dump);
+	CHECK(TestsContains(text.to_cstr(), "component DialogTrigger"));
+	CHECK(TestsContains(text.to_cstr(), "dialog \"../data/dialogs/intro.asset\""));
+}
+
 TEST_CASE("the game moves the level's actors in engine.exe, and never in the editor before Play")
 {
 	vec3_t played = TestsRunMoveGame(TESTS_ENGINE_EXE);

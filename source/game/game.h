@@ -35,6 +35,7 @@ struct game_controls_t
 	b32 b_cancel;
 	b32 b_end_turn;
 	b32 b_advance; // a dialog's next letters or line
+	b32 b_interact; // talk to whoever is near
 };
 
 /** The one-shot controls go at the end of a mode's frame, used or not: one that this mode does not use is not the next one's. */
@@ -47,6 +48,7 @@ GameControlsEndFrame(game_controls_t *controls)
 	controls->b_cancel = false;
 	controls->b_end_turn = false;
 	controls->b_advance = false;
+	controls->b_interact = false;
 }
 
 /* The game's state: at the start of game_memory_t::permanent, all zero every time the game starts. Only what every mode shares:
