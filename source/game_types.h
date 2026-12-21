@@ -3,6 +3,9 @@
 /* The game's own types: what game.dll declares in GameTypes (game_api.h), its components and their reflection, copied into the
  * engine's memory when the DLL is loaded. Nothing points into the DLL afterwards: it can be unloaded or reloaded.
  *
+ * Its classes of asset (asset_types.h) keep their own numbers (GAME_ASSET_TYPE_FIRST + n): the registry and AssetTypeDesc see them
+ * after the engine's, and their structs are read with its reflection (game_asset_file.h).
+ *
  * Its reflected types take the engine's numbers after the engine's own (MetaType_num + n); the ones the engine has too (the
  * primitives, name_t, vec3_t...) are the engine's, found by name, and must have the same size. Its components take their numbers
  * from GAME_COMPONENT_TYPE_FIRST (component_types.h) and behave like the engine's to the level files, the serializer and the
@@ -43,6 +46,36 @@ GameTypesApplyPending();
 /** No game types (the engine without a DLL, the tests). */
 global_f void
 GameTypesClear();
+
+/** A list of a class of asset of the game (asset_types.h), as the engine keeps it. */
+struct game_asset_list_t
+{
+	char *member;          // its buffer_t member
+	char *element_name;    // the word of each element in the file ("line")
+	u32 offset;            // of its buffer_t in the asset's struct (from the reflection)
+	u32 element_meta_type; // the engine's number
+	u32 element_size;
+};
+
+/** A class of asset of the game, as the engine keeps it. */
+struct game_asset_type_t
+{
+	asset_type_desc_t desc; // what AssetTypeDesc gives for its number: its name, its file word, its struct (the engine's number)
+	char *folder;           // under the data folder, where new ones are made
+	game_asset_list_t lists[GAME_ASSET_TYPE_LISTS_MAX];
+	u32 list_count;
+};
+
+/** A class of asset of the game in use, by its number (GAME_ASSET_TYPE_FIRST + n). 0 if there is none. */
+global_f game_asset_type_t*
+GameTypesFindAssetType(u32 type);
+
+/** The game's classes of asset in use, in number order: idx < GameTypesAssetTypeCount(). */
+global_f u32
+GameTypesAssetTypeCount();
+
+global_f game_asset_type_t*
+GameTypesAssetTypeAt(u32 idx);
 
 /** A reflected type of the game, by its engine number (>= MetaType_num). 0 if there is none. */
 global_f type_definition*

@@ -40,6 +40,19 @@ static const game_mode_type_desc_t k_game_mode_types[] =
 };
 static_assert((ArrayCount(k_game_mode_types)) == GameModeType_Num - 1, "One row per game mode (but None)");
 
+// Its classes of asset (asset_types.h, game_assets.h): their files' word, folder, struct and lists.
+static const game_asset_list_desc_t k_dialog_lists[] =
+{
+	{ "speakers", "speaker", MetaType_dialog_speaker_t },
+	{ "lines",    "line",    MetaType_dialog_line_t    },
+};
+
+static const game_asset_type_desc_t k_game_asset_types[] =
+{
+	{ GameAssetType_Dialog, "Dialog", "dialogs", MetaType_dialog_asset_t, (game_asset_list_desc_t*)k_dialog_lists, ArrayCount(k_dialog_lists) },
+};
+static_assert((ArrayCount(k_game_asset_types)) == GameAssetType_End - GAME_ASSET_TYPE_FIRST, "One row per game asset class, in enum order");
+
 GAME_EXPORT GAME_TYPES(GameTypes)
 {
 	// k_ tables are the only const: the casts live here, at the border.
@@ -50,6 +63,8 @@ GAME_EXPORT GAME_TYPES(GameTypes)
 	types->game_modes = (game_mode_type_desc_t*)k_game_mode_types;
 	types->game_mode_count = ArrayCount(k_game_mode_types);
 	types->game_mode_default = GameModeType_Explore;
+	types->asset_types = (game_asset_type_desc_t*)k_game_asset_types;
+	types->asset_type_count = ArrayCount(k_game_asset_types);
 }
 
 /////////////
@@ -119,6 +134,12 @@ PlayerOnEndTurn(void *context, void *payload)
 	((game_state_t*)context)->controls.b_end_turn = true;
 }
 
+internal_f void
+PlayerOnAdvance(void *context, void *payload)
+{
+	((game_state_t*)context)->controls.b_advance = true;
+}
+
 static const action_callback_desc_t k_player_actions[] =
 {
 	{ GameAction_MoveX, PlayerOnMoveX },
@@ -128,6 +149,7 @@ static const action_callback_desc_t k_player_actions[] =
 	{ GameAction_Select, PlayerOnSelect },
 	{ GameAction_Cancel, PlayerOnCancel },
 	{ GameAction_EndTurn, PlayerOnEndTurn },
+	{ GameAction_Advance, PlayerOnAdvance },
 };
 
 /////////////
@@ -170,13 +192,21 @@ GAME_EXPORT GAME_UPDATE(GameUpdate)
 	TRACE(UpdateGameState);
 	game_state_t *state = GameState(memory);
 	state->seconds_played += dt;
+	// A dialog first, whatever the mode: the presses it takes are not the mode's (it ticks right after this, with what is left).
+	if(DialogIsActive(&state->dialog_player))
+	{
+		DialogUpdate(shared_data, &state->dialog_player, state->controls.b_advance, dt);
+		GameControlsEndFrame(&state->controls);
+	}
 	// What the level is played with is in its mode, which the engine ticks right after this.
 }
 
 GAME_EXPORT GAME_LEVEL_LOADED(GameLevelLoaded)
 {
 	GAME_ENTRY(api);
-	// The actors of before are gone: the engine possesses the new player and begins the new level's mode right after this.
+	// The actors of before are gone: the engine possesses the new player and begins the new level's mode right after this. What was
+	// being said is not of the new level.
+	DialogStop(shared_data, &GameState(memory)->dialog_player);
 }
 
 GAME_EXPORT GAME_SHUTDOWN(GameShutdown)

@@ -10,6 +10,7 @@
 #include "window.h"
 #include "math_lib.h"
 #include "name.h" // name_t: the texts the engine keeps (before everything that has one)
+#include "asset_types.h" // soft_asset_t and the game's classes of asset: the game sees them too
 #include "text.h"
 #include "log.h"
 #include "paths.h"
@@ -41,6 +42,8 @@
 
 #include "application_components.h"
 #include "game_types.h" // the game's components and their reflection, copied from game.dll
+#include "game_asset_file.h" // the block of an asset of one of the game's classes
+#include "game_asset_manager.h" // and the ones the game asked for, read and kept (GameAssetGet)
 #include "game_mode.h"
 #include "widget_manager.h"
 #include "editor_tool.h"
@@ -48,6 +51,7 @@
 #include "telemetry.h"
 #include "animation_tool.h"
 #include "widget_tool.h"
+#include "game_asset_tool.h"
 
 /// REFLECTION
 // Runtime side of the reflection system (type_definition, member_definition...), shared with the tool.

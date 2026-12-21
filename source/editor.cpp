@@ -911,9 +911,9 @@ EditorDrawReadOnlyProperties(ui_state_t *ui, u32 meta_type, void *data)
 	{
 		member_definition *member = SerializerMember(type, idx);
 		void *value = (u8*)data + member->offset;
-		if(member->meta_type == MetaType_name_t)
+		if((member->meta_type == MetaType_name_t) || (member->meta_type == MetaType_soft_asset_t))
 		{
-			name_t name = *(name_t*)value;
+			name_t name = *(name_t*)value; // a soft asset is its path
 			EditorDrawReadOnlyRow(ui, member->name, NameIsNone(name) ? (char*)"(none)" : NameText(name));
 		}
 		else if(member->meta_type == MetaType_f32)
@@ -972,15 +972,6 @@ EditorAppend(char *dest, u32 length, u32 capacity, char *text)
 	return length;
 }
 
-/** Where the editable properties come from and what they can take: the component type (its asset properties,
- * ComponentAssetPropertyType) and the asset selected in the Assets panel. */
-struct editor_property_context_t
-{
-	string_table_t *string_table;  // 0: strings are not shown
-	u32 component_type;       // ComponentType_None: no asset properties
-	name_t selected_asset; // none = none
-	asset_registry_t *asset_registry; // 0 = none
-};
 
 /** The "<" button next to an asset property: assigns the asset selected in the Assets panel, if it is of the type
  * the property takes (dimmed and inert otherwise). Returns true if it assigned. */
@@ -1058,6 +1049,60 @@ EditorDrawAssetDropdown(ui_state_t *ui, char *member_name, u32 asset_type, edito
 		ui_box_t *none = UIBuildBox(ui, UIBoxFlag_DrawText, "");
 		UIBoxSetText(ui, none, "No assets of this type", cstr_size("No assets of this type"));
 		none->text_color = ui->theme.text_weak;
+	}
+	UIDropdownEnd(ui);
+	return b_changed;
+}
+
+/** A soft asset (asset_types.h) as a dropdown: it does not know its class (whoever loads it does), so it lists every asset of the
+ * project, a title for each class (the registry is sorted by class). Shows the current one's file name (the whole path if it is not a
+ * known asset). Returns true if another one was picked, or (none). */
+internal_f b32
+EditorDrawSoftAssetDropdown(ui_state_t *ui, char *member_name, editor_property_context_t *context, soft_asset_t *slot)
+{
+	asset_t *current = context->asset_registry ? AssetRegistryFind(context->asset_registry, slot->path) : 0;
+	char *shown = current ? current->name : (NameIsNone(slot->path) ? (char*)"(none)" : NameText(slot->path));
+	if(!UIDropdownBegin(ui, member_name, shown, cstr_size(shown)))
+	{
+		return false;
+	}
+
+	b32 b_changed = false;
+	if(UIDropdownItem(ui, "(none)###none", NameIsNone(slot->path)) && !NameIsNone(slot->path))
+	{
+		slot->path = NAME_NONE;
+		b_changed = true;
+	}
+	u32 last_type = AssetType_None;
+	for(u32 idx = 0;
+		context->asset_registry && (idx < context->asset_registry->count);
+		++idx)
+	{
+		asset_t *asset = &context->asset_registry->assets[idx];
+		asset_type_desc_t *type = AssetTypeDesc(asset->type);
+		if(!type || (asset->type == AssetType_None))
+		{
+			continue;
+		}
+		if(asset->type != last_type)
+		{
+			last_type = asset->type;
+			ui_box_t *title = UIBuildBox(ui, UIBoxFlag_DrawText, "");
+			UIBoxSetText(ui, title, type->name, cstr_size(type->name));
+			title->text_color = ui->theme.text_weak;
+		}
+		// "name###path": shown by file name, keyed by path (two folders can have the same file name).
+		char item[PLATFORM_MAX_PATH * 2];
+		u32 length = EditorAppend(item, 0, sizeof(item), "   ");
+		length = EditorAppend(item, length, sizeof(item), asset->name);
+		length = EditorAppend(item, length, sizeof(item), "###");
+		length = EditorAppend(item, length, sizeof(item), NameText(asset->path));
+		item[length] = 0;
+		if(UIDropdownItem(ui, item, NameEquals(asset->path, slot->path)) && !NameEquals(asset->path, slot->path))
+		{
+			slot->path = asset->path;
+			b_changed = true;
+		}
 	}
 	UIDropdownEnd(ui);
 	return b_changed;
@@ -1218,8 +1263,8 @@ EditorDragInteger(ui_state_t *ui, char *name, editor_integer_type_desc_t *type, 
  * whole and inside their type), name_t with
  * UITextField (typed; the accepted text goes through the string table, empty is refused: every string property
  * today is a file) and, if the property is an asset, a "<" button that assigns the selected asset; nested structs
- * recursively. Returns true if something changed this frame. */
-internal_f b32
+ * recursively; a soft asset as a dropdown of every asset. Returns true if something changed this frame. */
+global_f b32
 EditorDrawEditableProperties(ui_state_t *ui, u32 meta_type, void *data, font_t *mono_font,
                              editor_property_context_t *context)
 {
@@ -1317,7 +1362,18 @@ EditorDrawEditableProperties(ui_state_t *ui, u32 meta_type, void *data, font_t *
 		else
 		{
 			type_definition *member_type = SerializerFindType(member->meta_type);
-			if(member_type && (member_type->flags & TypeFlag_IsStruct))
+			if(member->meta_type == MetaType_soft_asset_t)
+			{
+				if(EditorDrawSoftAssetDropdown(ui, member->name, context, (soft_asset_t*)value))
+				{
+					b_changed = true;
+				}
+			}
+			else if(member->meta_type == MetaType_buffer_t)
+			{
+				// Raw memory (a list of an asset of the game: its tool edits it as a list), not a field.
+			}
+			else if(member_type && (member_type->flags & TypeFlag_IsStruct))
 			{
 				UIColumnBegin(ui, member->name);
 				EditorDrawText(ui, member->name, cstr_size(member->name));
@@ -1704,8 +1760,9 @@ EditorBuildAssetsPanel(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, 
 	b32 b_can_open = selected_asset && (selected_asset->type == AssetType_Level) && NameIsNone(editor->type_path);
 	b32 b_can_animate = selected_asset && (selected_asset->type == AssetType_Animation);
 	b32 b_can_widget = selected_asset && (selected_asset->type == AssetType_Widget);
+	b32 b_can_game_asset = selected_asset && (selected_asset->type >= GAME_ASSET_TYPE_FIRST);
 	ui_signal_t edit = UIButton(ui, b_can_open ? (char*)"Open###asset_open" : (char*)"Edit###asset_open");
-	if(!b_can_edit && !b_can_open && !b_can_animate && !b_can_widget)
+	if(!b_can_edit && !b_can_open && !b_can_animate && !b_can_widget && !b_can_game_asset)
 	{
 		edit.box->text_color = ui->theme.text_weak;
 	}
@@ -1718,6 +1775,10 @@ EditorBuildAssetsPanel(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, 
 	if(edit.b_clicked && b_can_widget)
 	{
 		frame->edit_widget = selected_asset->path;
+	}
+	if(edit.b_clicked && b_can_game_asset)
+	{
+		frame->edit_game_asset = selected_asset->path;
 	}
 	UIRowEnd(ui);
 	UISeparator(ui);
@@ -2238,6 +2299,8 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 	frame->open_tool = EditorTool_None;
 	frame->edit_animation = NAME_NONE;
 	frame->edit_widget = NAME_NONE;
+	frame->edit_game_asset = NAME_NONE;
+	frame->open_game_asset_type = AssetType_None;
 	frame->b_build_game_clicked = false;
 	frame->log_copy = 0;
 	frame->log_copy_length = 0;
@@ -2337,9 +2400,25 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 			tool < EditorTool_Num;
 			++tool)
 		{
+			if(tool == EditorTool_GameAsset)
+			{
+				continue; // one entry per class of the game, below
+			}
 			if(UIDropdownItem(ui, EditorToolDesc(tool)->title, false))
 			{
 				frame->open_tool = tool;
+			}
+		}
+		for(u32 idx = 0;
+			idx < GameTypesAssetTypeCount();
+			++idx)
+		{
+			game_asset_type_t *type = GameTypesAssetTypeAt(idx);
+			char item[96];
+			text_format(item, sizeof(item), (char*)"%s###game_asset_%u", type->desc.name, type->desc.type);
+			if(UIDropdownItem(ui, item, false))
+			{
+				frame->open_game_asset_type = type->desc.type;
 			}
 		}
 		UIDropdownEnd(ui);
@@ -3436,7 +3515,7 @@ EditorInitUI(engine_ui_t *engine_ui, editor_ui_resources_t *resources, ui_state_
 /** A tool, in its own window: this same program in another process. Each one once at a time. asset: what it starts with, 0 =
  * what it wants. */
 internal_f void
-EditorOpenTool(editor_t *editor, u32 tool, name_t asset)
+EditorOpenTool(editor_t *editor, u32 tool, name_t asset, u32 game_asset_type)
 {
 	editor_tool_desc_t *desc = EditorToolDesc(tool);
 	platform_process_t **process = &editor->tool_processes[tool];
@@ -3459,6 +3538,12 @@ EditorOpenTool(editor_t *editor, u32 tool, name_t asset)
 		{
 			u32 length = cstr_size(command);
 			text_format(command + length, sizeof(command) - length, " --asset \"%s\"", NameText(asset));
+		}
+		asset_type_desc_t *type = (game_asset_type >= GAME_ASSET_TYPE_FIRST) ? AssetTypeDesc(game_asset_type) : 0;
+		if(type)
+		{
+			u32 length = cstr_size(command);
+			text_format(command + length, sizeof(command) - length, " --type %s", type->file_name);
 		}
 		text_format(output, sizeof(output), "%s%s_output.log", LogsDir(), desc->name);
 		*process = PlatformProcessStart(command, BinDir(), output);
@@ -3744,15 +3829,24 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 	}
 	if(frame.open_tool != EditorTool_None)
 	{
-		EditorOpenTool(editor, frame.open_tool, NAME_NONE);
+		EditorOpenTool(editor, frame.open_tool, NAME_NONE, AssetType_None);
 	}
 	if(!NameIsNone(frame.edit_animation))
 	{
-		EditorOpenTool(editor, EditorTool_Animation, frame.edit_animation);
+		EditorOpenTool(editor, EditorTool_Animation, frame.edit_animation, AssetType_None);
 	}
 	if(!NameIsNone(frame.edit_widget))
 	{
-		EditorOpenTool(editor, EditorTool_Widget, frame.edit_widget);
+		EditorOpenTool(editor, EditorTool_Widget, frame.edit_widget, AssetType_None);
+	}
+	if(frame.open_game_asset_type != AssetType_None)
+	{
+		EditorOpenTool(editor, EditorTool_GameAsset, NAME_NONE, frame.open_game_asset_type);
+	}
+	if(!NameIsNone(frame.edit_game_asset))
+	{
+		asset_t *asset = AssetRegistryFind(SUBSYSTEM(&engine->shared_data, AssetRegistry), frame.edit_game_asset);
+		EditorOpenTool(editor, EditorTool_GameAsset, frame.edit_game_asset, asset ? asset->type : AssetType_None);
 	}
 	EditorReloadAnimations(editor, engine, dt);
 	EditorNotifyTrace(editor, &engine->trace);

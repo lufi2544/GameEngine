@@ -69,6 +69,10 @@ ENGINE_API(b32, WidgetManagerSetPosition, (widget_manager_t *widget_manager, wid
 ENGINE_API(b32, WidgetManagerFollowActor, (widget_manager_t *widget_manager, widget_handle_t widget, actor_handle_t actor, vec3_t offset))
 ENGINE_API(u32, WidgetManagerEvent, (widget_manager_t *widget_manager))
 
+// The assets of its own classes (asset_types.h, game_asset_manager.h): the one a soft asset names, of the class it expects, read and kept
+// while the game runs. 0 if it is not one. The game casts it to its struct.
+ENGINE_API(void*, GameAssetGet, (game_asset_manager_t *game_asset_manager, soft_asset_t soft, u32 type))
+
 // The actor's animation (animation.h): its states are the numbers its asset says.
 ENGINE_API(b32, AnimationsManagerActorSetState, (animations_manager_t *animations_manager, actor_manager_t *actor_manager, actor_handle_t handle, u32 state))
 ENGINE_API(b32, AnimationsManagerActorState, (animations_manager_t *animations_manager, actor_manager_t *actor_manager, actor_handle_t handle, u32 *out_state, b32 *out_finished))

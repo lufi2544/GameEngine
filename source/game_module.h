@@ -67,6 +67,12 @@ GameModuleForgetInput(engine_shared_data_t *shared_data);
 global_f b32
 GameModuleLoad(game_module_t *game_module, char *path);
 
+/** Only the types of the game at path (GameTypes, game_types.h), in use: for whoever needs to know them without running the game (a
+ * tool of the editor). Its code is not kept: a copy is loaded, its types copied, and let go of. False (logged) if it cannot be loaded,
+ * is not built for this engine or its types are not valid. */
+global_f b32
+GameModuleReadTypes(char *path);
+
 /** Start of a frame: true if the DLL was built again and its new code is in. If the game was running it is stopped now,
  * and the level is as it left it: whoever runs it puts the level back before starting it again. */
 global_f b32

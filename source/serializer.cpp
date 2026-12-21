@@ -262,6 +262,13 @@ SerializerWritePrimitive(serializer_writer_t *writer, serializer_primitive_desc_
 	SerializerAppend(writer, text, length);
 }
 
+/** A name (name.h) or a soft asset (asset_types.h, a name inside): structs, but in the file their text, a plain string. */
+internal_f b32
+SerializerIsText(u32 meta_type)
+{
+	return (meta_type == MetaType_name_t) || (meta_type == MetaType_soft_asset_t);
+}
+
 /** A struct whose members are all primitives or enums is short enough for one line: position { x 0 y 1 z 0 } */
 internal_f b32
 SerializerIsInlineStruct(type_definition *type)
@@ -289,9 +296,9 @@ SerializerWriteInlineValue(serializer_writer_t *writer, u32 meta_type, void *dat
 		SerializerWriterFail(writer, "pointers cannot be serialized (a text is a name_t)", name);
 		return;
 	}
-	if(meta_type == MetaType_name_t)
+	if(SerializerIsText(meta_type))
 	{
-		// A name is its text: a plain string in the file, not a block (name.h).
+		// A name is its text: a plain string in the file, not a block (name.h). A soft asset is its path, a name.
 		SerializerWriteString(writer, ((name_t*)data)->string);
 		return;
 	}
@@ -352,7 +359,7 @@ SerializerWriteNamed(serializer_writer_t *writer, char *name, u32 meta_type, voi
 
 	type_definition *type = SerializerFindType(meta_type);
 	// A name (name.h) is a struct, but in the file it is its text: one line.
-	b32 b_block = !b_pointer && type && (type->flags & TypeFlag_IsStruct) && (meta_type != MetaType_name_t) &&
+	b32 b_block = !b_pointer && type && (type->flags & TypeFlag_IsStruct) && !SerializerIsText(meta_type) &&
 	              !SerializerIsInlineStruct(type);
 	if(!b_block)
 	{
@@ -990,9 +997,9 @@ SerializerReadTyped(serializer_reader_t *reader, u32 meta_type, void *data, b32 
 		SerializerReaderFail(reader, "pointers cannot be serialized (a text is a name_t)", SerializerPeekToken(reader));
 		return false;
 	}
-	if(meta_type == MetaType_name_t)
+	if(SerializerIsText(meta_type))
 	{
-		// A name is its text: a plain string in the file (name.h).
+		// A name is its text: a plain string in the file (name.h). A soft asset is its path, a name.
 		return SerializerReadString(reader, &((name_t*)data)->string);
 	}
 

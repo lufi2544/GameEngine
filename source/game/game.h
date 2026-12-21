@@ -34,6 +34,7 @@ struct game_controls_t
 	b32 b_select;
 	b32 b_cancel;
 	b32 b_end_turn;
+	b32 b_advance; // a dialog's next letters or line
 };
 
 /** The one-shot controls go at the end of a mode's frame, used or not: one that this mode does not use is not the next one's. */
@@ -45,6 +46,7 @@ GameControlsEndFrame(game_controls_t *controls)
 	controls->b_select = false;
 	controls->b_cancel = false;
 	controls->b_end_turn = false;
+	controls->b_advance = false;
 }
 
 /* The game's state: at the start of game_memory_t::permanent, all zero every time the game starts. Only what every mode shares:
@@ -53,6 +55,7 @@ struct game_state_t
 {
 	f32 seconds_played; // since the game started (in the editor, since Play)
 	game_controls_t controls;
+	dialog_player_t dialog_player; // the dialog being said, whatever the mode (dialog/dialog_player.h)
 };
 
 /** A mode's state, with its type: the block the manager gave it (game_mode_frame_t::state). 0 (logged) if the size is not the one the

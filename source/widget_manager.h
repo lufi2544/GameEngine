@@ -17,7 +17,6 @@
  * the event manager (WidgetManagerEvent, payload widget_event_t). A widget asset saved while the game runs is read again (every
  * WIDGET_RELOAD_SECONDS): its widgets keep what the game set, by name. When the game stops, its widgets go. */
 
-#define WIDGET_TEXT_MAX         64
 #define WIDGET_UI_DESIGN_HEIGHT 360.0f // design pixels of the screen's height: the UI's scale is the window's height over it, whole
 #define WIDGET_RELOAD_SECONDS   0.25f
 

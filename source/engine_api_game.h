@@ -55,6 +55,7 @@ global engine_api_t *g_engine_api;
 #define WidgetManagerSetPosition       g_engine_api->WidgetManagerSetPosition
 #define WidgetManagerFollowActor       g_engine_api->WidgetManagerFollowActor
 #define WidgetManagerEvent             g_engine_api->WidgetManagerEvent
+#define GameAssetGet                   g_engine_api->GameAssetGet
 
 #define AnimationsManagerActorSetState g_engine_api->AnimationsManagerActorSetState
 #define AnimationsManagerActorState    g_engine_api->AnimationsManagerActorState

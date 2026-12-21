@@ -233,10 +233,13 @@ TestsNewLevel()
 #include "test_level_change.cpp"
 #include "test_game_module.cpp"
 #include "test_game_types.cpp"
+#include "test_game_assets.cpp"
 #include "test_game_mode.cpp"
 #include "test_widgets.cpp"
 #include "test_widget_tool.cpp"
+#include "test_game_asset_tool.cpp"
 #include "test_battle.cpp"
+#include "test_dialog.cpp"
 #include "test_config.cpp" // after the game's headers (test_battle) and the game module's fixture
 #include "test_perf_budget.cpp"
 #include "test_functional.cpp"

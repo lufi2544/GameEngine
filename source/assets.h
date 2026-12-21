@@ -23,6 +23,7 @@ enum enum_asset_type
 
 	AssetType_Num
 };
+static_assert(AssetType_Num <= GAME_ASSET_TYPE_FIRST, "The engine's asset types reach the game's numbers (asset_types.h)");
 
 struct engine_shared_data_t;
 typedef void asset_release_t(engine_shared_data_t *shared_data, u32 handle);
@@ -48,7 +49,7 @@ struct asset_type_desc_t
 
 struct asset_t
 {
-	u32 type;       // enum_asset_type
+	u32 type;       // enum_asset_type, or one of the game's (GAME_ASSET_TYPE_FIRST + n)
 	name_t path; // "../data/textures/crate.asset", interned
 	char *name;     // just the file name: points inside path's text
 	asset_desc_t desc; // what its .asset says (of an actor, an addon shape or an animation, only the type: the rest is read
@@ -84,6 +85,12 @@ AssetRegistryImport(asset_registry_t *asset_registry, char *root, string_table_t
 /** The asset with this path (an interned string), or 0. */
 global_f asset_t*
 AssetRegistryFind(asset_registry_t *asset_registry, name_t path);
+
+/** The soft asset (asset_types.h) is an asset of the project of this class (enum_asset_type, or one of the game's): what whoever loads
+ * one checks, with the class it expects. False, logged, if it is not in the registry or it is of another class; false too, silent,
+ * if it names nothing. */
+global_f b32
+AssetRegistryIsOfType(asset_registry_t *asset_registry, soft_asset_t soft, u32 type);
 
 global_f asset_type_desc_t*
 AssetTypeDesc(u32 type);

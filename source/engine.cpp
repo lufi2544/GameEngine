@@ -987,6 +987,7 @@ EngineUpdateFrame(engine_t *engine, f32 dt_seconds)
 	level_t *screen_level = SUBSYSTEM(&engine->shared_data, Level);
 	TRACE(EngineUpdateFrame);
 	ConfigUpdate(engine->config, dt_seconds, &g_memory.transient); // a file that changed: its Live fields at once
+	GameAssetManagerUpdate(SUBSYSTEM(&engine->shared_data, GameAssetManager), dt_seconds); // the game's assets whose file changed
 	if(EditorRunFrame(engine, dt_seconds))
 	{
 		return;

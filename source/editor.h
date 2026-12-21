@@ -116,6 +116,8 @@ struct editor_frame_t
 	u32 open_tool;            // picked in the Tools list (enum_editor_tool), None = nothing
 	name_t edit_animation; // Edit with an animation selected: the animation tool opens it, none = no
 	name_t edit_widget;    // ... with a widget selected: the widget tool opens it
+	name_t edit_game_asset; // ... with an asset of one of the game's classes selected: the game asset tool opens it
+	u32 open_game_asset_type; // picked in the Tools list: one of the game's classes, AssetType_None = nothing
 	b32 b_game_reloaded;      // the game has new code (it is stopped): Play ends here, and the level goes back
 	b32 b_game_building;      // game.dll is being built (EngineBuildGame): the Build button waits
 	b32 b_build_game_clicked; // the Build game button, as F10
@@ -399,6 +401,21 @@ EditorNoticeDraw(editor_notice_t *notice, ui_state_t *ui, f32 dt, ui_draw_list_t
 /** Shows a notice, in place of the one there is. It does not write to the log: who does the thing already does. */
 global_f void
 EditorNotify(editor_t *editor, u32 verbosity, char *format, ...);
+
+/** Where the editable properties come from and what they can take: the component type (its asset properties,
+ * ComponentAssetPropertyType) and the asset selected in the Assets panel. */
+struct editor_property_context_t
+{
+	string_table_t *string_table;     // 0: strings are not shown
+	u32 component_type;               // ComponentType_None: no asset properties
+	name_t selected_asset;            // none = none
+	asset_registry_t *asset_registry; // 0 = none
+};
+
+/** The reflected properties of a struct, editable in place (the inspector, Settings, the game asset tool): numbers, bools, names, enums
+ * as dropdowns, soft assets as a dropdown of every asset, structs inside; buffer_t members are not shown. True if something changed. */
+global_f b32
+EditorDrawEditableProperties(ui_state_t *ui, u32 meta_type, void *data, font_t *mono_font, editor_property_context_t *context);
 
 /** The selected actor is now of this type (the path of its actor asset): an edit like any other, undone with Ctrl+Z
  * (the asset's file stays). */

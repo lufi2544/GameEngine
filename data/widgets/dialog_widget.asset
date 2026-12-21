@@ -1,0 +1,70 @@
+version 1
+asset Widget
+{
+	width 640
+	height 360
+	element
+	{
+		name "box"
+		parent ""
+		type WidgetElement_Panel
+		anchors { min_x 0 min_y 1 max_x 1 max_y 1 }
+		offsets { x0 40 y0 -92 x1 -40 y1 -12 }
+		color { r 0.05 g 0.06 b 0.1 a 0.92 }
+		back_color { r 0.1 g 0.1 b 0.12 a 1 }
+		texture ""
+		text ""
+		text_scale 1
+		b_center_text false
+		value 0
+		b_visible true
+	}
+	element
+	{
+		name "speaker"
+		parent "box"
+		type WidgetElement_Label
+		anchors { min_x 0 min_y 0 max_x 1 max_y 0 }
+		offsets { x0 12 y0 6 x1 -12 y1 24 }
+		color { r 1 g 0.8 b 0.3 a 1 }
+		back_color { r 0.1 g 0.1 b 0.12 a 1 }
+		texture ""
+		text "Speaker"
+		text_scale 1
+		b_center_text false
+		value 0
+		b_visible true
+	}
+	element
+	{
+		name "text"
+		parent "box"
+		type WidgetElement_Label
+		anchors { min_x 0 min_y 0 max_x 1 max_y 1 }
+		offsets { x0 12 y0 28 x1 -12 y1 -8 }
+		color { r 1 g 1 b 1 a 1 }
+		back_color { r 0.1 g 0.1 b 0.12 a 1 }
+		texture ""
+		text "What they say."
+		text_scale 1
+		b_center_text false
+		value 0
+		b_visible true
+	}
+	element
+	{
+		name "next"
+		parent "box"
+		type WidgetElement_Label
+		anchors { min_x 1 min_y 1 max_x 1 max_y 1 }
+		offsets { x0 -28 y0 -22 x1 -8 y1 -4 }
+		color { r 0.6 g 0.9 b 1 a 1 }
+		back_color { r 0.1 g 0.1 b 0.12 a 1 }
+		texture ""
+		text ">"
+		text_scale 1
+		b_center_text true
+		value 0
+		b_visible true
+	}
+}

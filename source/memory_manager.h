@@ -32,6 +32,7 @@ enum enum_memory_sandbox
 	enum_memory_sandbox_game_mode_manager,
 	enum_memory_sandbox_game_ui,
 	enum_memory_sandbox_widget_manager,
+	enum_memory_sandbox_game_asset_manager,
 
 	enum_memory_sandbox_num
 };
@@ -101,6 +102,8 @@ static const memory_sandbox_desc_t k_memory_sandboxes[] =
 	{ enum_memory_sandbox_game_ui,            Megabyte(4),  TRACE_NAME("Memory game ui KB")            },
 	// The game's widgets and the widget assets they use (widget_manager.h): all in its struct, ~400 KB.
 	{ enum_memory_sandbox_widget_manager,     Megabyte(1),  TRACE_NAME("Memory widget manager KB")     },
+	// The assets of the game's classes it asked for (game_asset_manager.h): GAME_ASSETS_MAX of GAME_ASSET_SIZE_MAX, 4 MB.
+	{ enum_memory_sandbox_game_asset_manager, Megabyte(5),  TRACE_NAME("Memory game asset manager KB") },
 };
 static_assert((ArrayCount(k_memory_sandboxes)) == enum_memory_sandbox_num, "Every sandbox needs an entry in k_memory_sandboxes");
 static_assert(enum_memory_sandbox_num <= MEMORY_MANAGER_MAX_SANDBOXES, "Raise MEMORY_MANAGER_MAX_SANDBOXES");

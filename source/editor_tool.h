@@ -15,6 +15,7 @@ enum enum_editor_tool
 	EditorTool_Telemetry,
 	EditorTool_Animation,
 	EditorTool_Widget,
+	EditorTool_GameAsset, // one of the game's classes of asset (--type): one entry per class in the Tools list
 
 	EditorTool_Num
 };

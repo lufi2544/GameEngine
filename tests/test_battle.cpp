@@ -3,6 +3,9 @@
  * know about the tests. No engine, no GPU. The board is 8 x 6 tiles, tile (0, 0) at world (0, 0). */
 
 #include "game/game_components.h"
+#include "game/game_assets.h"
+#include "game/dialog/dialog_types.h"
+#include "game/dialog/dialog_player.h"
 #include "game/game.h"
 #include "game/game_config.h"
 #include "game/battle/battle_mode.h"

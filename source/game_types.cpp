@@ -13,6 +13,9 @@ struct game_types_table_t
 	u32 game_mode_order[GAME_MODE_TYPES_MAX];                   // their numbers, in the order the game listed them
 	u32 game_mode_count;
 	u32 game_mode_default;
+	game_asset_type_t asset_types[GAME_ASSET_TYPES_MAX];        // by number - GAME_ASSET_TYPE_FIRST; type 0 = no class
+	u32 asset_type_order[GAME_ASSET_TYPES_MAX];                 // the slots in use, in number order
+	u32 asset_type_count;
 	arena_t text;                                               // names and member lists
 	u64 fingerprint;
 };
@@ -47,6 +50,8 @@ GameTypesTableEmpty(game_types_table_t *table)
 	bytes_set(table->game_mode_names, 0, sizeof(table->game_mode_names));
 	table->game_mode_count = 0;
 	table->game_mode_default = 0;
+	bytes_set(table->asset_types, 0, sizeof(table->asset_types));
+	table->asset_type_count = 0;
 	table->fingerprint = 0;
 	reset_arena(&table->text);
 }
@@ -377,6 +382,148 @@ GameTypesRead(game_types_t *theirs, char *path)
 	}
 	table->game_mode_default = theirs->game_mode_default;
 
+	// Its classes of asset: fixed numbers of their own, and their lists found in the reflection by name.
+	for(u32 idx = 0;
+		idx < theirs->asset_type_count;
+		++idx)
+	{
+		game_asset_type_desc_t *desc = &theirs->asset_types[idx];
+		if(!desc->name || !desc->name[0])
+		{
+			return GameTypesFail(table, path, "a class of asset has no name", 0);
+		}
+		if((desc->type < GAME_ASSET_TYPE_FIRST) || (desc->type >= GAME_ASSET_TYPE_FIRST + GAME_ASSET_TYPES_MAX))
+		{
+			return GameTypesFail(table, path, "a class of asset is out of the game's numbers (GAME_ASSET_TYPE_FIRST)", desc->name);
+		}
+		game_asset_type_t *asset_type = &table->asset_types[desc->type - GAME_ASSET_TYPE_FIRST];
+		if(asset_type->desc.type != AssetType_None)
+		{
+			return GameTypesFail(table, path, "two classes of asset have the same number", desc->name);
+		}
+		for(u32 type = AssetType_None + 1;
+			type < AssetType_Num;
+			++type)
+		{
+			char *engine_name = AssetTypeDesc(type)->file_name;
+			if(engine_name && cstr_compare(engine_name, desc->name))
+			{
+				return GameTypesFail(table, path, "a class of asset has the name of one of the engine's", desc->name);
+			}
+		}
+		for(u32 other = 0;
+			other < GAME_ASSET_TYPES_MAX;
+			++other)
+		{
+			if((table->asset_types[other].desc.type != AssetType_None) && cstr_compare(table->asset_types[other].desc.file_name, desc->name))
+			{
+				return GameTypesFail(table, path, "two classes of asset have the same name", desc->name);
+			}
+		}
+		if(!desc->folder || !desc->folder[0])
+		{
+			return GameTypesFail(table, path, "a class of asset has no folder", desc->name);
+		}
+		if((desc->meta_type == MetaType_none) || (desc->meta_type >= theirs->reflection_count))
+		{
+			return GameTypesFail(table, path, "a class of asset's struct is not in its reflection", desc->name);
+		}
+		type_definition *type = GameTypesTableType(table, engine_type_of[desc->meta_type]);
+		if(!type || !(type->flags & TypeFlag_IsStruct))
+		{
+			return GameTypesFail(table, path, "a class of asset's reflection is not a struct", desc->name);
+		}
+		if(desc->list_count > GAME_ASSET_TYPE_LISTS_MAX)
+		{
+			return GameTypesFail(table, path, "a class of asset has too many lists (GAME_ASSET_TYPE_LISTS_MAX)", desc->name);
+		}
+
+		*asset_type = {};
+		asset_type->desc.type = desc->type;
+		asset_type->desc.name = GameTypesCopyText(table, desc->name);
+		asset_type->desc.file_name = asset_type->desc.name;
+		asset_type->desc.meta_type = engine_type_of[desc->meta_type];
+		asset_type->folder = GameTypesCopyText(table, desc->folder);
+		if(!asset_type->desc.name || !asset_type->folder)
+		{
+			return GameTypesFail(table, path, "their names do not fit (GAME_TYPES_TEXT_SIZE)", desc->name);
+		}
+		for(u32 list_idx = 0;
+			list_idx < desc->list_count;
+			++list_idx)
+		{
+			game_asset_list_desc_t *list_desc = &desc->lists[list_idx];
+			if(!list_desc->member || !list_desc->element_name || !list_desc->element_name[0])
+			{
+				return GameTypesFail(table, path, "a list of a class of asset has no member or no element name", desc->name);
+			}
+			// Where it is and that it is a buffer_t: the reflection knows, the game does not say it again.
+			member_definition *member = 0;
+			for(u32 member_idx = 0;
+				member_idx < type->member_count;
+				++member_idx)
+			{
+				if(cstr_compare((char*)type->members[member_idx].name, list_desc->member))
+				{
+					member = (member_definition*)&type->members[member_idx];
+				}
+				if(cstr_compare((char*)type->members[member_idx].name, list_desc->element_name))
+				{
+					return GameTypesFail(table, path, "a list's element name is the name of a member of its asset", list_desc->element_name);
+				}
+			}
+			if(!member || (member->meta_type != MetaType_buffer_t) || (member->flags & MemberFlag_IsPointer))
+			{
+				return GameTypesFail(table, path, "a list of a class of asset is not a buffer_t member of its struct", list_desc->member);
+			}
+			if((list_desc->element_meta_type == MetaType_none) || (list_desc->element_meta_type >= theirs->reflection_count))
+			{
+				return GameTypesFail(table, path, "a list's elements are not in its reflection", list_desc->member);
+			}
+			u32 element_meta_type = engine_type_of[list_desc->element_meta_type];
+			type_definition *element_type = GameTypesTableType(table, element_meta_type);
+			if(!element_type || !(element_type->flags & TypeFlag_IsStruct) || (element_type->size == 0))
+			{
+				return GameTypesFail(table, path, "a list's elements are not a struct", list_desc->member);
+			}
+			game_asset_list_t *list = &asset_type->lists[asset_type->list_count++];
+			list->member = (char*)member->name; // the copy's: it lives in this table
+			list->element_name = GameTypesCopyText(table, list_desc->element_name);
+			list->offset = member->offset;
+			list->element_meta_type = element_meta_type;
+			list->element_size = element_type->size;
+			if(!list->element_name)
+			{
+				return GameTypesFail(table, path, "their names do not fit (GAME_TYPES_TEXT_SIZE)", list_desc->element_name);
+			}
+		}
+	}
+	for(u32 slot = 0;
+		slot < GAME_ASSET_TYPES_MAX;
+		++slot)
+	{
+		game_asset_type_t *asset_type = &table->asset_types[slot];
+		if(asset_type->desc.type == AssetType_None)
+		{
+			continue;
+		}
+		table->asset_type_order[table->asset_type_count++] = slot;
+		type_definition *type = GameTypesTableType(table, asset_type->desc.meta_type);
+		fingerprint = GameTypesHash(fingerprint, &asset_type->desc.type, sizeof(asset_type->desc.type));
+		fingerprint = GameTypesHashText(fingerprint, asset_type->desc.name);
+		fingerprint = GameTypesHashText(fingerprint, asset_type->folder);
+		fingerprint = GameTypesHashText(fingerprint, type->name);
+		for(u32 list_idx = 0;
+			list_idx < asset_type->list_count;
+			++list_idx)
+		{
+			game_asset_list_t *list = &asset_type->lists[list_idx];
+			fingerprint = GameTypesHashText(fingerprint, list->member);
+			fingerprint = GameTypesHashText(fingerprint, list->element_name);
+			fingerprint = GameTypesHash(fingerprint, &list->element_size, sizeof(list->element_size));
+		}
+	}
+
 	table->fingerprint = fingerprint;
 	g_game_types.b_pending = true;
 	return true;
@@ -407,8 +554,8 @@ GameTypesApplyPending()
 	}
 	g_game_types.current = 1 - g_game_types.current;
 	g_game_types.b_pending = false;
-	LOG(LogGameModule, Log, "The game's types are in use: %u components, %u types of its own", GameTypesCurrent()->component_count,
-	    GameTypesCurrent()->type_count);
+	LOG(LogGameModule, Log, "The game's types are in use: %u components, %u classes of asset, %u types of its own",
+	    GameTypesCurrent()->component_count, GameTypesCurrent()->asset_type_count, GameTypesCurrent()->type_count);
 }
 
 global_f void
@@ -545,6 +692,36 @@ GameTypesGameModeAt(u32 idx)
 		return 0;
 	}
 	return table->game_mode_order[idx];
+}
+
+global_f game_asset_type_t*
+GameTypesFindAssetType(u32 type)
+{
+	game_types_table_t *table = GameTypesCurrent();
+	if(!table || (type < GAME_ASSET_TYPE_FIRST) || (type >= GAME_ASSET_TYPE_FIRST + GAME_ASSET_TYPES_MAX))
+	{
+		return 0;
+	}
+	game_asset_type_t *asset_type = &table->asset_types[type - GAME_ASSET_TYPE_FIRST];
+	return (asset_type->desc.type != AssetType_None) ? asset_type : 0;
+}
+
+global_f u32
+GameTypesAssetTypeCount()
+{
+	game_types_table_t *table = GameTypesCurrent();
+	return table ? table->asset_type_count : 0;
+}
+
+global_f game_asset_type_t*
+GameTypesAssetTypeAt(u32 idx)
+{
+	game_types_table_t *table = GameTypesCurrent();
+	if(!table || (idx >= table->asset_type_count))
+	{
+		return 0;
+	}
+	return &table->asset_types[table->asset_type_order[idx]];
 }
 
 global_f u64

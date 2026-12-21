@@ -63,6 +63,37 @@ GameCodeUnload(game_code_t *code)
 
 /** The copy at code->path, already made: loaded and checked. `path` is the DLL it comes from, for the log. False
  * (logged): the copy is deleted. */
+/** The library was built for this engine: its GameApiInfo says the same version and the same structs. False (logged) if not. */
+internal_f b32
+GameCodeApiMatches(platform_library_t *library, char *path)
+{
+	game_api_info_function_t *api_info = (game_api_info_function_t*)PlatformLibraryFunction(library, (char*)"GameApiInfo");
+	if(!api_info)
+	{
+		LOG(LogGameModule, Error, "%s exports no GameApiInfo: it is not a game, or a very old one", path);
+		return false;
+	}
+	game_api_info_t theirs = {};
+	game_api_info_t ours = GameApiInfoOfThisBuild();
+	api_info(&theirs);
+	if(theirs.version != ours.version)
+	{
+		LOG(LogGameModule, Error, "%s was built for game API %u and the engine has %u: build both again", path,
+		    theirs.version, ours.version);
+		return false;
+	}
+	if((theirs.memory_size != ours.memory_size) || (theirs.api_size != ours.api_size) ||
+	   (theirs.input_size != ours.input_size) || (theirs.transform_size != ours.transform_size) ||
+	   (theirs.action_set_size != ours.action_set_size) || (theirs.game_types_size != ours.game_types_size) ||
+	   (theirs.game_component_type_size != ours.game_component_type_size))
+	{
+		LOG(LogGameModule, Error, "%s was built with other structs than the engine (game_api.h, engine_api.h, "
+		    "input_keys.h, action_types.h): build both again", path);
+		return false;
+	}
+	return true;
+}
+
 internal_f b32
 GameCodeLoad(game_code_t *code, char *path)
 {
@@ -74,35 +105,7 @@ GameCodeLoad(game_code_t *code, char *path)
 		return false;
 	}
 
-	b32 b_ok = true;
-	game_api_info_function_t *api_info =
-		(game_api_info_function_t*)PlatformLibraryFunction(code->library, (char*)"GameApiInfo");
-	if(!api_info)
-	{
-		LOG(LogGameModule, Error, "%s exports no GameApiInfo: it is not a game, or a very old one", path);
-		b_ok = false;
-	}
-	else
-	{
-		game_api_info_t theirs = {};
-		game_api_info_t ours = GameApiInfoOfThisBuild();
-		api_info(&theirs);
-		if(theirs.version != ours.version)
-		{
-			LOG(LogGameModule, Error, "%s was built for game API %u and the engine has %u: build both again", path,
-			    theirs.version, ours.version);
-			b_ok = false;
-		}
-		else if((theirs.memory_size != ours.memory_size) || (theirs.api_size != ours.api_size) ||
-		        (theirs.input_size != ours.input_size) || (theirs.transform_size != ours.transform_size) ||
-		        (theirs.action_set_size != ours.action_set_size) || (theirs.game_types_size != ours.game_types_size) ||
-		        (theirs.game_component_type_size != ours.game_component_type_size))
-		{
-			LOG(LogGameModule, Error, "%s was built with other structs than the engine (game_api.h, engine_api.h, "
-			    "input_keys.h, action_types.h): build both again", path);
-			b_ok = false;
-		}
-	}
+	b32 b_ok = GameCodeApiMatches(code->library, path);
 
 	// All or nothing: a DLL without one of them stays out.
 	for(u32 idx = 0;
@@ -312,6 +315,47 @@ GameModuleLoad(game_module_t *game_module, char *path)
 }
 
 global_f b32
+GameModuleReadTypes(char *path)
+{
+	// A copy, let go of at once: the DLL itself is never held (the editor builds it again while a tool is open).
+	char copy[GAME_PATH_MAX];
+	text_format(copy, sizeof(copy), (char*)"%sgame_types_%u" PLATFORM_LIBRARY_EXTENSION, LoadedDir(), PlatformProcessId());
+	PlatformCreateDirectory(LoadedDir());
+	if(!PlatformCopyFile(path, copy))
+	{
+		LOG(LogGameModule, Error, "%s could not be copied to %s (error %u): is it built? (build.bat dll)", path, copy, PlatformLastError());
+		return false;
+	}
+	platform_library_t *library = PlatformLibraryLoad(copy);
+	if(!library)
+	{
+		LOG(LogGameModule, Error, "%s could not be loaded as a library (error %u)", path, PlatformLastError());
+		PlatformDeleteFile(copy);
+		return false;
+	}
+	b32 b_ok = GameCodeApiMatches(library, path);
+	game_types_function_t *types_function = (game_types_function_t*)PlatformLibraryFunction(library, (char*)"GameTypes");
+	if(b_ok && !types_function)
+	{
+		LOG(LogGameModule, Error, "%s exports no GameTypes", path);
+		b_ok = false;
+	}
+	if(b_ok)
+	{
+		game_types_t types = {};
+		types_function(&types);
+		b_ok = GameTypesRead(&types, path);
+	}
+	if(b_ok)
+	{
+		GameTypesApplyPending(); // copied: nothing points into the library
+	}
+	PlatformLibraryUnload(library);
+	PlatformDeleteFile(copy);
+	return b_ok;
+}
+
+global_f b32
 GameModuleHotReload(game_module_t *game_module)
 {
 	u64 write_time = 0;
@@ -493,5 +537,6 @@ GameModuleStop(game_module_t *game_module)
 	GameModuleForgetInput(shared_data);
 	GameModeManagerForget(game_mode_manager); // its callbacks are code of the DLL, as its listeners
 	WidgetManagerClear(SUBSYSTEM(shared_data, WidgetManager)); // its widgets are the game's (their names tables, code of the DLL)
+	GameAssetManagerClear(SUBSYSTEM(shared_data, GameAssetManager)); // the assets it asked for: its classes may be others next time
 	ActorManagerDestroySpawned(SUBSYSTEM(shared_data, ActorManager)); // what was born for the game goes with it
 }

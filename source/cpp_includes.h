@@ -42,6 +42,8 @@
 #include "actor_manager.cpp"
 #include "component.cpp"
 #include "game_types.cpp"
+#include "game_asset_file.cpp"
+#include "game_asset_manager.cpp"
 #include "game_mode.cpp"
 #include "widget_manager.cpp"
 #include "sprite.cpp"
@@ -63,6 +65,7 @@
 #include "telemetry.cpp"
 #include "animation_tool.cpp"
 #include "widget_tool.cpp"
+#include "game_asset_tool.cpp"
 #include "editor_tool.cpp"
 #include "engine_main.cpp" // how it starts, for every platform's main
 

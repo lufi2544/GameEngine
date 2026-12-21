@@ -12,7 +12,8 @@ static const command_line_option_desc_t k_command_line_options[] =
 	{ "trace",      CommandLineKind_Text, 0, 0, "record telemetry (trace.h) from the start, to this .trace" },
 #if WITH_EDITOR
 	{ "tool",       CommandLineKind_Text, 0, 0, "open a tool in this window, instead of the editor (telemetry, animation: editor_tool.cpp)" },
-	{ "asset",      CommandLineKind_Text, 0, 0, "with --tool animation: the .asset it starts with (default: the first one)" },
+	{ "asset",      CommandLineKind_Text, 0, 0, "with --tool animation, widget or asset: the .asset it starts with (default: the first one)" },
+	{ "type",       CommandLineKind_Text, 0, 0, "with --tool asset: the game's class of asset it edits (\"Dialog\": the word of its files)" },
 #endif
 	{ "time-step",  CommandLineKind_U32,  0, 0, "milliseconds each frame lasts for the game, whatever it took (default: what it took): the same frame N every time" },
 	{ "game",       CommandLineKind_Text, "game" PLATFORM_LIBRARY_EXTENSION, 0, "the game's code (a library built by build.bat / build.sh, relative to bin/)" },

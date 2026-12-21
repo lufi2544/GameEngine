@@ -23,6 +23,11 @@ static const char *k_assets_skipped_folders[] =
 global_f asset_type_desc_t*
 AssetTypeDesc(u32 type)
 {
+	if(type >= GAME_ASSET_TYPE_FIRST)
+	{
+		game_asset_type_t *game_type = GameTypesFindAssetType(type);
+		return game_type ? &game_type->desc : 0;
+	}
 	if(type >= AssetType_Num)
 	{
 		return 0;
@@ -445,18 +450,39 @@ AssetRegistrySource(asset_registry_t *asset_registry, name_t path, u32 type)
 		LOG(LogAssetRegistry, Warning, "Asked for %s before the assets were scanned", !NameIsNone(path) ? NameText(path) : "(none)");
 		return NAME_NONE;
 	}
-	asset_t *asset = AssetRegistryFind(asset_registry, path);
+	soft_asset_t soft = { path };
+	if(!AssetRegistryIsOfType(asset_registry, soft, type)) // it says why
+	{
+		if(NameIsNone(path))
+		{
+			LOG(LogAssetRegistry, Warning, "Asked for the source of no asset");
+		}
+		return NAME_NONE;
+	}
+	return AssetFileSource(&AssetRegistryFind(asset_registry, path)->desc);
+}
+
+
+global_f b32
+AssetRegistryIsOfType(asset_registry_t *asset_registry, soft_asset_t soft, u32 type)
+{
+	if(NameIsNone(soft.path))
+	{
+		return false;
+	}
+	asset_t *asset = asset_registry ? AssetRegistryFind(asset_registry, soft.path) : 0;
 	if(!asset)
 	{
-		LOG(LogAssetRegistry, Warning, "%s is not an asset of the project", !NameIsNone(path) ? NameText(path) : "(none)");
-		return NAME_NONE;
+		LOG(LogAssetRegistry, Warning, "%s is not an asset of the project", NameText(soft.path));
+		return false;
 	}
 	if(asset->type != type)
 	{
-		LOG(LogAssetRegistry, Warning, "%s is in %s, it should be in %s", NameText(path), AssetTypeDesc(asset->type)->name,
-		             AssetTypeDesc(type)->name);
-		return NAME_NONE;
+		asset_type_desc_t *is = AssetTypeDesc(asset->type);
+		asset_type_desc_t *expected = AssetTypeDesc(type);
+		LOG(LogAssetRegistry, Warning, "%s is a %s, not a %s", NameText(soft.path), is ? is->name : "(nothing)",
+		    expected ? expected->name : "(no such class)");
+		return false;
 	}
-	return AssetFileSource(&asset->desc);
+	return true;
 }
-

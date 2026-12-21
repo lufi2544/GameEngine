@@ -32,6 +32,7 @@ struct action_manager_t;
 struct player_controller_t;
 struct game_mode_manager_t;
 struct widget_manager_t;
+struct game_asset_manager_t;
 struct config_t;
 
 /* In the order they start: one may use those above it in its init. */
@@ -52,6 +53,7 @@ enum enum_subsystem
 	Subsystem_PlayerController,
 	Subsystem_GameModeManager, // game_mode.h
 	Subsystem_WidgetManager,   // widget_manager.h
+	Subsystem_GameAssetManager, // game_asset_manager.h
 	Subsystem_Config,          // config.h: read before the rest, the engine gives it
 
 	Subsystem_Num
@@ -71,6 +73,7 @@ typedef action_manager_t     subsystem_ActionManager_t;
 typedef player_controller_t  subsystem_PlayerController_t;
 typedef game_mode_manager_t  subsystem_GameModeManager_t;
 typedef widget_manager_t     subsystem_WidgetManager_t;
+typedef game_asset_manager_t subsystem_GameAssetManager_t;
 typedef config_t             subsystem_Config_t;
 
 /** Each subsystem's struct, indexed by enum_subsystem; 0 = not started (a tool starts only some of them). */

@@ -18,6 +18,7 @@
 
 #include "math_lib.h"
 #include "name.h"
+#include "asset_types.h"
 #include "input_keys.h"
 #include "log_categories.h"
 #include "trace_scope.h"

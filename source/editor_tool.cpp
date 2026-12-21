@@ -10,6 +10,8 @@ static const editor_tool_desc_t k_editor_tools[] =
 	  (memory_sandbox_desc_t*)k_animation_tool_sandboxes, ArrayCount(k_animation_tool_sandboxes) },
 	{ EditorTool_Widget,    "widget",    "Widget",    WidgetToolStart,    WidgetToolRun,    WidgetToolCanClose,
 	  (memory_sandbox_desc_t*)k_widget_tool_sandboxes, ArrayCount(k_widget_tool_sandboxes) },
+	{ EditorTool_GameAsset, "asset",     "Game asset", GameAssetToolStart, GameAssetToolRun, GameAssetToolCanClose,
+	  (memory_sandbox_desc_t*)k_game_asset_tool_sandboxes, ArrayCount(k_game_asset_tool_sandboxes) },
 };
 static_assert((ArrayCount(k_editor_tools)) == EditorTool_Num - 1, "Every tool has its row (all but None)");
 

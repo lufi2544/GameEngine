@@ -8,6 +8,7 @@
 
 #include "math_lib.h"       // vec3_t, transform_t
 #include "name.h"           // name_t: the texts it keeps (in the engine's string table)
+#include "asset_types.h"    // soft_asset_t, and its own classes of asset
 #include "input_keys.h"     // InputKey, input_t and its readers (not input.h: g_input is the engine's)
 #include "log_categories.h" // LogGame, LogVerbosity_*
 #include "trace_scope.h"    // TRACE (engine_api_game.h)
@@ -29,6 +30,9 @@
 #include "engine_api_game.h"    // the engine's functions by their own names, LOG and TRACE
 
 #include "game/game_components.h"
+#include "game/game_assets.h"
+#include "game/dialog/dialog_types.h"
+#include "game/dialog/dialog_player.h"
 #include "game/game_perf_budgets.h"
 #include "game/game_config.h"
 #include "game/game.h"
@@ -41,6 +45,7 @@
 #include "game/generated/game_reflection_generated.h"
 #undef printf
 
+#include "game/dialog/dialog_player.cpp"
 #include "game/explore/explore_mode.cpp"
 #include "game/battle/battle_mode.cpp"
 #include "game/game.cpp"

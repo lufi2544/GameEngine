@@ -26,13 +26,13 @@
  *     ActorManagerFindActor, which says 0 if that actor is gone (even if another one has its slot now). After GameLevelLoaded
  *     the handles from before name nobody: it looks for its actors again.
  *
- * Whoever includes this has included mayorana.h, math_lib.h, name.h, input_keys.h, engine_config.h, actor_types.h,
+ * Whoever includes this has included mayorana.h, math_lib.h, name.h, asset_types.h, input_keys.h, engine_config.h, actor_types.h,
  * engine_shared_data.h, event_types.h, input_types.h, action_types.h, component_types.h, game_mode_types.h and engine_api.h
  * before. */
 
 // Of both sides: what the DLL exports here, engine_api_t and the structs the game reads (actor_t, shared_data...). A DLL built
 // against another version is refused.
-#define GAME_API_VERSION 20 // 20: the texts of actor_t and the components are name_t (name.h)
+#define GAME_API_VERSION 21 // 21: the game's classes of asset (GameTypes, asset_types.h) and GameAssetGet
 
 struct game_memory_t
 {
@@ -64,6 +64,8 @@ struct game_types_t
 	game_mode_type_desc_t *game_modes; // game_mode_types.h: its modes, by number and name
 	u32 game_mode_count;
 	u32 game_mode_default;             // the one a level that says nothing gets; 0 only if it has none
+	game_asset_type_desc_t *asset_types; // asset_types.h: its classes of asset (a dialog...), by number and file word
+	u32 asset_type_count;
 };
 
 /* What both sides must agree on, as each one was built: the DLL's has to be the same as the engine's. The sizes catch a

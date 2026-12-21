@@ -91,6 +91,13 @@ ExploreModeFrame(game_state_t *state, game_mode_frame_t *frame)
 		return;
 	}
 	player_t *player = &explore->player;
+	if(DialogIsActive(&state->dialog_player))
+	{
+		// Listening: still (a dialog ends with a press, which is not a jump).
+		AnimationsManagerActorSetState(SUBSYSTEM(frame->shared_data, AnimationsManager), SUBSYSTEM(frame->shared_data, ActorManager),
+		                               possessed, CharacterState_Idle);
+		return;
+	}
 	if(player->actor.value != possessed.value)
 	{
 		// Another one (or the first): what the last one was doing (a jump) is not this one's. What the axes say still holds.

@@ -2,7 +2,7 @@
 
 # Generates the type metadata of everything marked MY_STRUCT / MY_ENUM, twice:
 #   - source/generated/reflection_generated.h: the engine's (mayorana.h + every source/*.h);
-#   - source/game/generated/game_reflection_generated.h: the game's (mayorana.h + math_lib.h + name.h + every source/game/*.h and
+#   - source/game/generated/game_reflection_generated.h: the game's (mayorana.h + math_lib.h + name.h + asset_types.h + every source/game/*.h and
 #     source/game/*/*.h), which game.dll compiles and hands to the engine (GameTypes, game_api.h). Its numbers are its own:
 #     the engine puts its types after its own when it loads the DLL (game_types.h).
 # Called by build.sh and build_tests.sh. Not meant to be run alone. Same steps as generate_reflection.bat:
@@ -55,8 +55,8 @@ fi
 
 echo "Reflection: generated $OUT_FILE"
 
-# The game's: the engine types it may use in its structs (vec3_t... with math_lib.h, name_t with name.h), under the game's own numbers.
-GAME_HEADERS=("$MAYORANA_DIR/mayorana.h" "$SRC_DIR/math_lib.h" "$SRC_DIR/name.h")
+# The game's: the engine types it may use in its structs (vec3_t... with math_lib.h, name_t with name.h, soft_asset_t with asset_types.h), under the game's own numbers.
+GAME_HEADERS=("$MAYORANA_DIR/mayorana.h" "$SRC_DIR/math_lib.h" "$SRC_DIR/name.h" "$SRC_DIR/asset_types.h")
 for header in "$GAME_DIR"/*.h "$GAME_DIR"/*/*.h; do
 	if [ -f "$header" ] && [ "$header" != "$GAME_OUT_FILE" ]; then
 		GAME_HEADERS+=("$header")
