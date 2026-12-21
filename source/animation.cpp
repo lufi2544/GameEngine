@@ -52,7 +52,7 @@ AnimationFindState(animation_t *animation, u32 id)
 internal_f char*
 AnimationStateName(animation_state_t *state)
 {
-	return state->name ? state->name->to_cstr() : (char*)"(no name)";
+	return !NameIsNone(state->name) ? NameText(state->name) : (char*)"(no name)";
 }
 
 /** What is wrong with this state, in error. */
@@ -135,16 +135,16 @@ AnimationCheck(animation_t *animation, char *error, u32 *bad_state)
 }
 
 global_f b32
-AnimationStateFit(animation_state_t *state, string_t *source, u32 width, u32 height, char *error)
+AnimationStateFit(animation_state_t *state, name_t source, u32 width, u32 height, char *error)
 {
 	u32 columns = width / state->cell_width;
 	u32 cells = columns * (height / state->cell_height);
 	if((state->first_cell >= cells) || (state->frame_count > cells - state->first_cell))
 	{
 		text_format(error, SERIALIZER_ERROR_MAX, "state %s: %u drawings from cell %u do not fit in the %u cells of %s",
-		            AnimationStateName(state), state->frame_count, state->first_cell, cells, source->to_cstr());
+		            AnimationStateName(state), state->frame_count, state->first_cell, cells, NameText(source));
 		state->columns = 0;
-		state->source = 0;
+		state->source = NAME_NONE;
 		return false;
 	}
 	state->columns = columns;
@@ -155,7 +155,7 @@ AnimationStateFit(animation_state_t *state, string_t *source, u32 width, u32 hei
 global_f b32
 AnimationFindSheets(animation_t *animation, asset_registry_t *asset_registry, arena_t *scratch_arena, char *error)
 {
-	string_t *measured = 0; // most of the time every state is in the same sheet: it is read once
+	name_t measured = NAME_NONE; // most of the time every state is in the same sheet: it is read once
 	u32 width = 0;
 	u32 height = 0;
 	for(u32 idx = 0;
@@ -165,23 +165,23 @@ AnimationFindSheets(animation_t *animation, asset_registry_t *asset_registry, ar
 		animation_state_t *state = &animation->states[idx];
 		char *name = AnimationStateName(state);
 		state->columns = 0;
-		state->source = 0;
-		if(!state->texture)
+		state->source = NAME_NONE;
+		if(NameIsNone(state->texture))
 		{
 			continue;
 		}
-		string_t *source = AssetRegistrySource(asset_registry, state->texture, AssetType_Texture);
-		if(!source)
+		name_t source = AssetRegistrySource(asset_registry, state->texture, AssetType_Texture);
+		if(NameIsNone(source))
 		{
-			text_format(error, SERIALIZER_ERROR_MAX, "state %s: %s is not a texture", name, state->texture->to_cstr());
+			text_format(error, SERIALIZER_ERROR_MAX, "state %s: %s is not a texture", name, NameText(state->texture));
 			return false;
 		}
-		if(source != measured)
+		if(!NameEquals(source, measured))
 		{
-			char *why = ImagePNGSize(scratch_arena, source->to_cstr(), &width, &height);
+			char *why = ImagePNGSize(scratch_arena, NameText(source), &width, &height);
 			if(why)
 			{
-				text_format(error, SERIALIZER_ERROR_MAX, "state %s: %s: %s", name, source->to_cstr(), why);
+				text_format(error, SERIALIZER_ERROR_MAX, "state %s: %s: %s", name, NameText(source), why);
 				return false;
 			}
 			measured = source;
@@ -320,7 +320,7 @@ global_f animation_t*
 AnimationsManagerAnimationOf(animations_manager_t *animations_manager, u32 handle)
 {
 	if(!animations_manager || !animations_manager->animations || (handle == 0) || (handle > ANIMATIONS_MAX) ||
-	   !animations_manager->animations[handle].file)
+	   NameIsNone(animations_manager->animations[handle].file))
 	{
 		return 0;
 	}
@@ -329,15 +329,15 @@ AnimationsManagerAnimationOf(animations_manager_t *animations_manager, u32 handl
 
 /** The file, read and ready to play. False (logged): animation is then half written. */
 internal_f b32
-AnimationsManagerRead(animations_manager_t *animations_manager, asset_registry_t *asset_registry, string_t *file, animation_t *animation)
+AnimationsManagerRead(animations_manager_t *animations_manager, asset_registry_t *asset_registry, name_t file, animation_t *animation)
 {
 	char error[SERIALIZER_ERROR_MAX];
 	u64 write_time = 0;
-	PlatformFileWriteTime(file->to_cstr(), &write_time); // before: if it is written while it is read, it is read again
-	if(!AnimationAssetLoad(animations_manager->scratch, file->to_cstr(), animations_manager->string_table, animation, error) ||
+	PlatformFileWriteTime(NameText(file), &write_time); // before: if it is written while it is read, it is read again
+	if(!AnimationAssetLoad(animations_manager->scratch, NameText(file), animations_manager->string_table, animation, error) ||
 	   !AnimationFindSheets(animation, asset_registry, animations_manager->scratch, error))
 	{
-		LOG(LogAnimation, Error, "%s cannot be played: %s", file->to_cstr(), error);
+		LOG(LogAnimation, Error, "%s cannot be played: %s", NameText(file), error);
 		return false;
 	}
 	animation->file = file;
@@ -354,8 +354,8 @@ AnimationTakeSheets(animations_manager_t *animations_manager, animation_t *anima
 		asset_manager && (idx < animation->state_count);
 		++idx)
 	{
-		string_t *source = animation->states[idx].source;
-		if(!source)
+		name_t source = animation->states[idx].source;
+		if(NameIsNone(source))
 		{
 			continue;
 		}
@@ -382,9 +382,9 @@ AnimationTake(animations_manager_t *animations_manager, animation_t *animation)
 }
 
 global_f u32
-AnimationsManagerGet(animations_manager_t *animations_manager, asset_registry_t *asset_registry, string_t *file)
+AnimationsManagerGet(animations_manager_t *animations_manager, asset_registry_t *asset_registry, name_t file)
 {
-	if(!animations_manager || !animations_manager->animations || !file)
+	if(!animations_manager || !animations_manager->animations || NameIsNone(file))
 	{
 		return 0;
 	}
@@ -393,24 +393,24 @@ AnimationsManagerGet(animations_manager_t *animations_manager, asset_registry_t 
 		idx > 0;
 		--idx)
 	{
-		if(animations_manager->animations[idx].file == file)
+		if(NameEquals(animations_manager->animations[idx].file, file))
 		{
 			AnimationTake(animations_manager, &animations_manager->animations[idx]);
 			return idx;
 		}
-		if(!animations_manager->animations[idx].file)
+		if(NameIsNone(animations_manager->animations[idx].file))
 		{
 			handle = idx; // the first free one, at the end
 		}
 	}
 	if(handle == 0)
 	{
-		LOG(LogAnimation, Error, "No room for another animation (%u at most), %s is not played", ANIMATIONS_MAX, file->to_cstr());
+		LOG(LogAnimation, Error, "No room for another animation (%u at most), %s is not played", ANIMATIONS_MAX, NameText(file));
 		return 0;
 	}
 	if(!AnimationsManagerRead(animations_manager, asset_registry, file, &animations_manager->animations[handle]))
 	{
-		animations_manager->animations[handle].file = 0;
+		animations_manager->animations[handle].file = NAME_NONE;
 		return 0;
 	}
 	animations_manager->animations[handle].ref_count = 0;
@@ -493,12 +493,12 @@ AnimationComponentInit(void *component)
 }
 
 global_f b32
-AnimationsManagerActorDrawing(animations_manager_t *animations_manager, actor_t *actor, string_t **out_source, animation_cell_t *out_cell)
+AnimationsManagerActorDrawing(animations_manager_t *animations_manager, actor_t *actor, name_t *out_source, animation_cell_t *out_cell)
 {
 	animation_component_t *component = ACTOR_FIND_COMPONENT(actor, Animation);
 	animation_t *animation = (component && animations_manager) ? AnimationsManagerAnimationOf(animations_manager, component->handle) : 0;
 	animation_state_t *state = animation ? AnimationFindState(animation, component->player.state) : 0;
-	if(!state || !state->source)
+	if(!state || NameIsNone(state->source))
 	{
 		return false;
 	}
@@ -514,7 +514,7 @@ AnimationComponentTake(engine_shared_data_t *shared_data, actor_t *actor, animat
 	u32 held = component->handle; // let go of after taking the new one: the same animation does not drop to 0 between
 	component->handle = 0;
 	component->player = {};
-	if(component->animation)
+	if(!NameIsNone(component->animation))
 	{
 		asset_t *asset = SUBSYSTEM(shared_data, AssetRegistry) ? AssetRegistryFind(SUBSYSTEM(shared_data, AssetRegistry), component->animation) : 0;
 		if(asset && (asset->type == AssetType_Animation))
@@ -523,7 +523,7 @@ AnimationComponentTake(engine_shared_data_t *shared_data, actor_t *actor, animat
 		}
 		else
 		{
-			LOG(LogAnimation, Warning, "%s is not an animation: it is not played", component->animation->to_cstr());
+			LOG(LogAnimation, Warning, "%s is not an animation: it is not played", NameText(component->animation));
 		}
 	}
 	AssetManagerRelease(shared_data, AssetType_Animation, held);
@@ -651,7 +651,7 @@ AnimationsManagerRestart(animations_manager_t *animations_manager, actor_manager
 internal_f b32
 AnimationFileChanged(animation_t *animation, u64 *write_time)
 {
-	return animation->file && PlatformFileWriteTime(animation->file->to_cstr(), write_time) &&
+	return !NameIsNone(animation->file) && PlatformFileWriteTime(NameText(animation->file), write_time) &&
 		(*write_time != animation->write_time);
 }
 
@@ -736,7 +736,7 @@ AnimationsManagerReload(animations_manager_t *animations_manager, asset_registry
 			AnimationTakeSheets(animations_manager, animation, true);
 		}
 		AnimationRefreshActors(animation, handle, actor_manager);
-		LOG(LogAnimation, Log, "%s changed: read again", animation->file->to_cstr());
+		LOG(LogAnimation, Log, "%s changed: read again", NameText(animation->file));
 		++reloaded;
 	}
 	return reloaded;
@@ -753,7 +753,7 @@ AnimationAssetRelease(engine_shared_data_t *shared_data, u32 handle)
 	}
 	if(animation->ref_count == 0)
 	{
-		LOG(LogAnimation, Warning, "Let go of %s more times than it was taken", animation->file->to_cstr());
+		LOG(LogAnimation, Warning, "Let go of %s more times than it was taken", NameText(animation->file));
 		return;
 	}
 	--animation->ref_count;
@@ -773,9 +773,9 @@ AnimationAssetUnloadUnused(engine_shared_data_t *shared_data)
 		++handle)
 	{
 		animation_t *animation = &animations_manager->animations[handle];
-		if(animation->file && (animation->ref_count == 0))
+		if(!NameIsNone(animation->file) && (animation->ref_count == 0))
 		{
-			animation->file = 0;
+			animation->file = NAME_NONE;
 			++unloaded;
 		}
 	}

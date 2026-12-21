@@ -4,7 +4,7 @@
  * engine's memory when the DLL is loaded. Nothing points into the DLL afterwards: it can be unloaded or reloaded.
  *
  * Its reflected types take the engine's numbers after the engine's own (MetaType_num + n); the ones the engine has too (the
- * primitives, string_t, vec3_t...) are the engine's, found by name, and must have the same size. Its components take their numbers
+ * primitives, name_t, vec3_t...) are the engine's, found by name, and must have the same size. Its components take their numbers
  * from GAME_COMPONENT_TYPE_FIRST (component_types.h) and behave like the engine's to the level files, the serializer and the
  * editor: ComponentFindType, ComponentFindTypeByName and SerializerFindType look here after the engine's tables. They are only
  * data: a new one gets its default values, and nothing runs when it is attached, changed or destroyed.

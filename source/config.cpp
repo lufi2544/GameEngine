@@ -77,8 +77,8 @@ ConfigEngineDefaults(config_t *config, engine_config_t *out)
 	out->memory.game_transient = 16;
 	out->memory.trace = 64;
 	out->memory.addon_shapes = 16;
-	out->game.start_level = StringTableRequestString(&config->string_table, (char*)"test_alley.level");
-	out->game.library = StringTableRequestString(&config->string_table, (char*)"game");
+	out->game.start_level = NameFromText(&config->string_table, (char*)"test_alley.level");
+	out->game.library = NameFromText(&config->string_table, (char*)"game");
 	out->editor.snap = 0.5f;
 	out->editor.rotation_snap = 15.0f;
 	out->editor.scale_snap = 0.1f;
@@ -204,10 +204,10 @@ ConfigFindFields(config_category_t *category, config_field_desc_t *table, u32 co
 			piece += length + ((piece[length] == '.') ? 1 : 0);
 		}
 		b32 b_value = (meta_type == MetaType_u32) || (meta_type == MetaType_f32) || (meta_type == MetaType_bool) ||
-		              (meta_type == MetaType_string_t);
+		              (meta_type == MetaType_name_t);
 		if(!b_found || !b_value)
 		{
-			LOG(LogConfig, Error, "The %s config's field %s is not a number, a bool nor a string of its struct", category->name, desc->path);
+			LOG(LogConfig, Error, "The %s config's field %s is not a number, a bool, a name nor a string of its struct", category->name, desc->path);
 			category->field_count = 0;
 			return false;
 		}
@@ -263,9 +263,9 @@ ConfigClamp(config_t *config, u32 category, void *data)
 	{
 		config_field_t *field = &it->fields[idx];
 		config_field_desc_t *desc = field->desc;
-		if(field->meta_type == MetaType_string_t)
+		if(field->meta_type == MetaType_name_t)
 		{
-			continue;
+			continue; // texts have no range
 		}
 		f32 value = ConfigFieldGet(field, (u8*)data);
 		// Written so that nan is out of range too.
@@ -292,7 +292,7 @@ ConfigApplyCommandLine(config_t *config, engine_config_t *data)
 	}
 	if(CommandLineHas((char*)"level"))
 	{
-		data->game.start_level = StringTableRequestString(&config->string_table, CommandLineGet((char*)"level"));
+		data->game.start_level = NameFromText(&config->string_table, CommandLineGet((char*)"level"));
 	}
 	if(CommandLineHas((char*)"game"))
 	{
@@ -305,7 +305,7 @@ ConfigApplyCommandLine(config_t *config, engine_config_t *data)
 		{
 			library[length - extension] = 0;
 		}
-		data->game.library = StringTableRequestString(&config->string_table, library);
+		data->game.library = NameFromText(&config->string_table, library);
 	}
 }
 
@@ -463,11 +463,9 @@ ConfigFieldPending(config_t *config, u32 category, u32 field)
 	config_field_t *it_field = &it->fields[field];
 	u8 *running = (u8*)it->running + it_field->offset;
 	u8 *file = (u8*)it->file + it_field->offset;
-	if(it_field->meta_type == MetaType_string_t)
+	if(it_field->meta_type == MetaType_name_t)
 	{
-		string_t *a = *(string_t**)running;
-		string_t *b = *(string_t**)file;
-		return a != b; // interned: the same text is the same pointer
+		return !NameEquals(*(name_t*)running, *(name_t*)file);
 	}
 	return ConfigFieldGet(it_field, (u8*)it->running) != ConfigFieldGet(it_field, (u8*)it->file);
 }
@@ -524,7 +522,8 @@ ConfigApplyLive(config_t *config, u32 category)
 		config_field_t *field = &it->fields[idx];
 		if(field->desc->apply == ConfigApply_Live)
 		{
-			u32 size = (field->meta_type == MetaType_bool) ? (u32)sizeof(bool) : ((field->meta_type == MetaType_string_t) ? (u32)sizeof(string_t*) : 4u);
+			u32 size = (field->meta_type == MetaType_bool) ? (u32)sizeof(bool) :
+			           ((field->meta_type == MetaType_name_t) ? (u32)sizeof(name_t) : 4u);
 			bytes_copy((u8*)it->running + field->offset, (u8*)it->file + field->offset, size);
 		}
 	}

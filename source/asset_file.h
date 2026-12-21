@@ -32,14 +32,14 @@ MY_STRUCT()
 struct texture_asset_t
 {
 	MY_PROPERTY()
-	string_t *source; // the .png
+	name_t source; // the .png
 };
 
 MY_STRUCT()
 struct mesh_asset_t
 {
 	MY_PROPERTY()
-	string_t *source; // the .obj
+	name_t source; // the .obj
 };
 
 /** What an asset file says. */
@@ -54,12 +54,12 @@ struct asset_desc_t
 	};
 };
 
-/** The file the asset comes from, 0 if it does not say (or its type has none). */
-global_f string_t*
+/** The file the asset comes from, NAME_NONE if it does not say (or its type has none). */
+global_f name_t
 AssetFileSource(asset_desc_t *asset);
 
 global_f void
-AssetFileSetSource(asset_desc_t *asset, string_t *source);
+AssetFileSetSource(asset_desc_t *asset, name_t source);
 
 /** Text -> asset. Unknown keys are skipped with a warning; any error stops it (reader->error says where). */
 global_f b32
@@ -119,8 +119,8 @@ AssetFileNewPath(char *path, char *folder, char *name, char **reason);
 
 /** ActorAssetSave to a new file of this folder (made if it is not there), named after the actor: "crate.asset", or
  * "crate_2.asset", "crate_3.asset"... if it is taken: never over another file. Characters a file name cannot have are
- * written as '_'. Returns its path (interned), 0 (logged) if the actor has no name or it could not be written: then reason
+ * written as '_'. Returns its path, NAME_NONE (logged) if the actor has no name or it could not be written: then reason
  * (optional) says why, to show it. */
-global_f string_t*
+global_f name_t
 ActorAssetSaveNew(arena_t *scratch_arena, char *folder, string_table_t *string_table, level_actor_desc_t *actor,
                   char **reason = 0);

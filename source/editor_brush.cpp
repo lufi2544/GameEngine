@@ -15,7 +15,7 @@ EditorBrushInit(editor_brush_t *brush)
 global_f b32
 EditorBrushIsOn(editor_t *editor)
 {
-	return (editor->mode == EditorMode_Brush) && !editor->b_playing && !editor->type_path;
+	return (editor->mode == EditorMode_Brush) && !editor->b_playing && NameIsNone(editor->type_path);
 }
 
 /** The selected actor's addon of the brush's effect, 0 = none. out_count: how many addons it has, of any effect. */
@@ -63,7 +63,7 @@ EditorBrushPoint(editor_t *editor, ray_t mouse_ray, addon_surface_t *surface, ad
 
 /** The shape of the command as it was with this many strokes. */
 internal_f void
-EditorSetShapeStrokes(editor_t *editor, string_t *file, u32 count)
+EditorSetShapeStrokes(editor_t *editor, name_t file, u32 count)
 {
 	addon_shape_t *shape = AddonShapesShapeOf(SUBSYSTEM(editor->shared_data, AddonShapes), AddonShapesFind(SUBSYSTEM(editor->shared_data, AddonShapes), file));
 	if(shape)
@@ -129,13 +129,13 @@ EditorBrushPress(editor_t *editor, editor_frame_t *frame, ray_t mouse_ray)
 	EditorHistoryFlush(editor); // an edit in progress is not part of the stroke
 	u32 addon_count = 0;
 	addon_component_t *component = EditorBrushComponent(editor, &addon_count);
-	if(component && component->shape)
+	if(component && !NameIsNone(component->shape))
 	{
 		addon_shape_t *shape = AddonShapesShapeOf(SUBSYSTEM(editor->shared_data, AddonShapes), component->shape_handle);
 		if(!shape)
 		{
 			EditorNotify(editor, LogVerbosity_Error, "%s could not be read: see Log (F1)",
-			             EditorFileName(component->shape->to_cstr()));
+			             EditorFileName(NameText(component->shape)));
 			return true;
 		}
 		EditorBrushStrokeBegin(editor, shape, point);
@@ -242,10 +242,10 @@ global_f addon_shape_t*
 EditorBrushNewShape(editor_t *editor, u32 request, char *name, u32 capacity)
 {
 	char *effect = AddonEffectDesc(editor->brush.effect)->name;
-	string_t *actor_name = EditorSelectedActor(editor) ? EditorSelectedActor(editor)->name : 0;
-	if(actor_name)
+	name_t actor_name = EditorSelectedActor(editor) ? EditorSelectedActor(editor)->name : NAME_NONE;
+	if(!NameIsNone(actor_name))
 	{
-		text_format(name, capacity, "%s_%s", actor_name->to_cstr(), effect);
+		text_format(name, capacity, "%s_%s", NameText(actor_name), effect);
 	}
 	else
 	{
@@ -261,7 +261,7 @@ EditorBrushNewShape(editor_t *editor, u32 request, char *name, u32 capacity)
 }
 
 global_f void
-EditorBrushShapeReady(editor_t *editor, u32 request, string_t *file)
+EditorBrushShapeReady(editor_t *editor, u32 request, name_t file)
 {
 	actor_t *actor = EditorSelectedActor(editor);
 	component_type_desc_t *type = ComponentFindType(ComponentType_Addon);
@@ -288,7 +288,7 @@ EditorBrushShapeReady(editor_t *editor, u32 request, string_t *file)
 
 	if(request == EditorNewShape_Unique)
 	{
-		EditorNotify(editor, LogVerbosity_Log, "Its own shape: %s", EditorFileName(file->to_cstr()));
+		EditorNotify(editor, LogVerbosity_Log, "Its own shape: %s", EditorFileName(NameText(file)));
 		return;
 	}
 	addon_shape_t *shape = AddonShapesShapeOf(SUBSYSTEM(editor->shared_data, AddonShapes), component->shape_handle);
@@ -330,7 +330,7 @@ global_f EDITOR_MODE_DRAW(EditorDrawBrush)
 
 /** How many addons of the level have this shape: painting on one is seen on all of them. */
 internal_f u32
-EditorCountShapeUsers(editor_frame_t *frame, string_t *shape)
+EditorCountShapeUsers(editor_frame_t *frame, name_t shape)
 {
 	u32 users = 0;
 	SCRATCH_ARENA(&g_memory.transient);
@@ -349,7 +349,7 @@ EditorCountShapeUsers(editor_frame_t *frame, string_t *shape)
 			++addon_idx)
 		{
 			addon_component_t *addon = addons[addon_idx];
-			if(addon->shape == shape)
+			if(NameEquals(addon->shape, shape))
 			{
 				++users;
 			}
@@ -402,11 +402,11 @@ EditorBuildBrushUI(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, font
 	{
 		UILabel(ui, "This actor has no mesh to paint on.");
 	}
-	else if(component && component->shape)
+	else if(component && !NameIsNone(component->shape))
 	{
 		char shape_text[PLATFORM_MAX_PATH];
 		u32 users = EditorCountShapeUsers(frame, component->shape);
-		char *file = EditorFileName(component->shape->to_cstr());
+		char *file = EditorFileName(NameText(component->shape));
 		if(users > 1)
 		{
 			text_format(shape_text, sizeof(shape_text), "%s (used by %u)", file, users);

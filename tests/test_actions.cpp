@@ -139,9 +139,9 @@ TEST_CASE_FIXTURE(tests_actions_t, "sets are registered and found by name, and s
 	CHECK_EQ(move_x->bindings[1].scale, -1.0f);
 	CHECK(ActionSetFindAction(character, TestsAction_Num) == nullptr);
 	// Their names, from the table (copied): for the log, and their events' names.
-	CHECK(TestsText(jump->name->to_cstr()) == "jump");
+	CHECK(TestsText(NameText(jump->name)) == "jump");
 	CHECK_EQ(jump->action, (u32)TestsAction_Jump);
-	CHECK(TestsText(ActionSetFindAction(character, TestsAction_Unnamed)->name->to_cstr()) == "action 6"); // not in the table
+	CHECK(TestsText(NameText(ActionSetFindAction(character, TestsAction_Unnamed)->name)) == "action 6"); // not in the table
 	CHECK(ActionSetFindAction(0, TestsAction_Jump) == nullptr);
 
 	CHECK(Register(&k_tests_character_set) == nullptr); // the name is taken

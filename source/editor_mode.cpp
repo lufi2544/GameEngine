@@ -12,7 +12,7 @@ static_assert((ArrayCount(k_editor_modes)) == EditorMode_Num, "One entry per edi
 global_f editor_mode_desc_t*
 EditorActiveMode(editor_t *editor)
 {
-	u32 mode = editor->type_path ? EditorMode_Select : editor->mode;
+	u32 mode = !NameIsNone(editor->type_path) ? EditorMode_Select : editor->mode;
 	return (editor_mode_desc_t*)&k_editor_modes[mode];
 }
 

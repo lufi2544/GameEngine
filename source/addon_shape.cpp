@@ -434,7 +434,7 @@ AddonShapesInit(addon_shapes_t *addon_shapes, arena_t *memory, engine_shared_dat
 global_f addon_shape_t*
 AddonShapesShapeOf(addon_shapes_t *addon_shapes, u32 handle)
 {
-	if(!addon_shapes || !addon_shapes->shapes || (handle == 0) || (handle > ADDON_SHAPES_MAX) || !addon_shapes->shapes[handle].file)
+	if(!addon_shapes || !addon_shapes->shapes || (handle == 0) || (handle > ADDON_SHAPES_MAX) || NameIsNone(addon_shapes->shapes[handle].file))
 	{
 		return 0;
 	}
@@ -442,13 +442,13 @@ AddonShapesShapeOf(addon_shapes_t *addon_shapes, u32 handle)
 }
 
 global_f u32
-AddonShapesFind(addon_shapes_t *addon_shapes, string_t *file)
+AddonShapesFind(addon_shapes_t *addon_shapes, name_t file)
 {
 	for(u32 handle = 1;
-		addon_shapes && addon_shapes->shapes && file && (handle <= ADDON_SHAPES_MAX);
+		addon_shapes && addon_shapes->shapes && !NameIsNone(file) && (handle <= ADDON_SHAPES_MAX);
 		++handle)
 	{
-		if(addon_shapes->shapes[handle].file == file)
+		if(NameEquals(addon_shapes->shapes[handle].file, file))
 		{
 			return handle;
 		}
@@ -457,9 +457,9 @@ AddonShapesFind(addon_shapes_t *addon_shapes, string_t *file)
 }
 
 global_f u32
-AddonShapesGet(addon_shapes_t *addon_shapes, string_t *file)
+AddonShapesGet(addon_shapes_t *addon_shapes, name_t file)
 {
-	if(!addon_shapes || !addon_shapes->shapes || !file)
+	if(!addon_shapes || !addon_shapes->shapes || NameIsNone(file))
 	{
 		return 0;
 	}
@@ -468,27 +468,27 @@ AddonShapesGet(addon_shapes_t *addon_shapes, string_t *file)
 		idx > 0;
 		--idx)
 	{
-		if(addon_shapes->shapes[idx].file == file)
+		if(NameEquals(addon_shapes->shapes[idx].file, file))
 		{
 			++addon_shapes->shapes[idx].ref_count;
 			return idx;
 		}
-		if(!addon_shapes->shapes[idx].file)
+		if(NameIsNone(addon_shapes->shapes[idx].file))
 		{
 			handle = idx; // the first free one, at the end
 		}
 	}
 	if(handle == 0)
 	{
-		LOG(LogAddon, Error, "No room for another addon shape (%u at most), %s is not shown", ADDON_SHAPES_MAX, file->to_cstr());
+		LOG(LogAddon, Error, "No room for another addon shape (%u at most), %s is not shown", ADDON_SHAPES_MAX, NameText(file));
 		return 0;
 	}
 
 	addon_shape_t *shape = &addon_shapes->shapes[handle];
 	char error[SERIALIZER_ERROR_MAX];
-	if(!AddonShapeAssetLoad(addon_shapes->scratch, file->to_cstr(), addon_shapes->string_table, shape, error))
+	if(!AddonShapeAssetLoad(addon_shapes->scratch, NameText(file), addon_shapes->string_table, shape, error))
 	{
-		LOG(LogAddon, Error, "%s could not be read: %s", file->to_cstr(), error);
+		LOG(LogAddon, Error, "%s could not be read: %s", NameText(file), error);
 		return 0;
 	}
 	shape->file = file;
@@ -499,7 +499,7 @@ AddonShapesGet(addon_shapes_t *addon_shapes, string_t *file)
 	return handle;
 }
 
-global_f string_t*
+global_f name_t
 AddonShapesNew(addon_shapes_t *addon_shapes, char *folder, char *name, addon_shape_t *copy_from, char **reason)
 {
 	char *unused_reason;
@@ -507,16 +507,16 @@ AddonShapesNew(addon_shapes_t *addon_shapes, char *folder, char *name, addon_sha
 	char path[PLATFORM_MAX_PATH];
 	if(!AssetFileNewPath(path, folder, name, reason))
 	{
-		return 0;
+		return NAME_NONE;
 	}
 	if(!AddonShapeAssetSave(addon_shapes->scratch, path, copy_from))
 	{
 		*reason = "the file could not be written";
 		LOG(LogAddon, Error, "Could NOT write %s", path);
-		return 0;
+		return NAME_NONE;
 	}
 	LOG(LogAddon, Log, "New addon shape %s", path);
-	return StringTableRequestString(addon_shapes->string_table, path);
+	return NameFromText(addon_shapes->string_table, path);
 }
 
 global_f b32
@@ -528,18 +528,18 @@ AddonShapesSave(addon_shapes_t *addon_shapes)
 		++handle)
 	{
 		addon_shape_t *shape = &addon_shapes->shapes[handle];
-		if(!shape->file || !shape->b_changed)
+		if(NameIsNone(shape->file) || !shape->b_changed)
 		{
 			continue;
 		}
-		if(!AddonShapeAssetSave(addon_shapes->scratch, shape->file->to_cstr(), shape))
+		if(!AddonShapeAssetSave(addon_shapes->scratch, NameText(shape->file), shape))
 		{
-			LOG(LogAddon, Error, "Could NOT save %s", shape->file->to_cstr());
+			LOG(LogAddon, Error, "Could NOT save %s", NameText(shape->file));
 			b_ok = false;
 			continue;
 		}
 		shape->b_changed = false;
-		LOG(LogAddon, Log, "Saved %s", shape->file->to_cstr());
+		LOG(LogAddon, Log, "Saved %s", NameText(shape->file));
 	}
 	return b_ok;
 }
@@ -554,7 +554,7 @@ AddonShapesForgetChanges(addon_shapes_t *addon_shapes)
 		addon_shape_t *shape = &addon_shapes->shapes[handle];
 		if(shape->b_changed)
 		{
-			shape->file = 0;
+			shape->file = NAME_NONE;
 			shape->b_changed = false;
 		}
 		shape->b_edited = false;
@@ -570,9 +570,9 @@ AddonShapesUnload(addon_shapes_t *addon_shapes, b32 *used)
 		++handle)
 	{
 		addon_shape_t *shape = &addon_shapes->shapes[handle];
-		if(shape->file && !used[handle] && !shape->b_changed && !shape->b_edited)
+		if(!NameIsNone(shape->file) && !used[handle] && !shape->b_changed && !shape->b_edited)
 		{
-			shape->file = 0;
+			shape->file = NAME_NONE;
 			++unloaded;
 		}
 	}
@@ -590,7 +590,7 @@ AddonShapeAssetRelease(engine_shared_data_t *shared_data, u32 handle)
 	}
 	if(shape->ref_count == 0)
 	{
-		LOG(LogAddon, Warning, "Let go of %s more times than it was taken", shape->file->to_cstr());
+		LOG(LogAddon, Warning, "Let go of %s more times than it was taken", NameText(shape->file));
 		return;
 	}
 	--shape->ref_count;
@@ -623,7 +623,7 @@ AddonShapesUpload(addon_shapes_t *addon_shapes)
 		++handle)
 	{
 		addon_shape_t *shape = &addon_shapes->shapes[handle];
-		if(!shape->file || !shape->b_upload)
+		if(NameIsNone(shape->file) || !shape->b_upload)
 		{
 			continue;
 		}

@@ -7,6 +7,7 @@
 #include "mayorana.h"
 
 #include "math_lib.h"       // vec3_t, transform_t
+#include "name.h"           // name_t: the texts it keeps (in the engine's string table)
 #include "input_keys.h"     // InputKey, input_t and its readers (not input.h: g_input is the engine's)
 #include "log_categories.h" // LogGame, LogVerbosity_*
 #include "trace_scope.h"    // TRACE (engine_api_game.h)

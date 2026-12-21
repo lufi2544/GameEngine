@@ -30,7 +30,7 @@ AssetFileFindType(serializer_token_t name)
 	return 0;
 }
 
-global_f string_t*
+global_f name_t
 AssetFileSource(asset_desc_t *asset)
 {
 	switch(asset->type)
@@ -44,11 +44,11 @@ AssetFileSource(asset_desc_t *asset)
 			return asset->mesh.source;
 		}
 	}
-	return 0;
+	return NAME_NONE;
 }
 
 global_f void
-AssetFileSetSource(asset_desc_t *asset, string_t *source)
+AssetFileSetSource(asset_desc_t *asset, name_t source)
 {
 	switch(asset->type)
 	{
@@ -145,7 +145,7 @@ AssetFileReadAll(serializer_reader_t *reader, asset_desc_t *asset, asset_file_bl
 	{
 		return false;
 	}
-	if(type->source_extension && !AssetFileSource(asset))
+	if(type->source_extension && NameIsNone(AssetFileSource(asset)))
 	{
 		SerializerReaderFail(reader, "the asset has no source", name);
 		return false;
@@ -265,8 +265,8 @@ global_f b32
 ActorAssetSave(arena_t *scratch_arena, char *path, level_actor_desc_t *actor)
 {
 	level_actor_desc_t kind = *actor;
-	kind.name = 0;
-	kind.type = 0;
+	kind.name = NAME_NONE;
+	kind.type = NAME_NONE;
 	kind.transform.position.x = 0.0f;
 	kind.transform.position.z = 0.0f;
 
@@ -465,31 +465,31 @@ AssetFileNewPath(char *path, char *folder, char *name, char **reason)
 	return false;
 }
 
-global_f string_t*
+global_f name_t
 ActorAssetSaveNew(arena_t *scratch_arena, char *folder, string_table_t *string_table, level_actor_desc_t *actor,
                   char **reason)
 {
 	char *unused_reason;
 	reason = reason ? reason : &unused_reason;
 	*reason = 0;
-	if(!actor->name || (cstr_size(actor->name->to_cstr()) == 0))
+	if(NameIsNone(actor->name))
 	{
 		*reason = "the actor needs a name, the file is called like it";
 		LOG(LogAssetFile, Warning, "The actor has no name to call the file");
-		return 0;
+		return NAME_NONE;
 	}
 
 	char path[PLATFORM_MAX_PATH];
-	if(!AssetFileNewPath(path, folder, actor->name->to_cstr(), reason))
+	if(!AssetFileNewPath(path, folder, NameText(actor->name), reason))
 	{
-		return 0;
+		return NAME_NONE;
 	}
 	if(!ActorAssetSave(scratch_arena, path, actor))
 	{
 		*reason = "the file could not be written";
 		LOG(LogAssetFile, Error, "Could NOT write %s", path);
-		return 0;
+		return NAME_NONE;
 	}
 	LOG(LogAssetFile, Log, "Saved %s", path);
-	return StringTableRequestString(string_table, path);
+	return NameFromText(string_table, path);
 }

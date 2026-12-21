@@ -17,6 +17,7 @@
 #include "mayorana.h"
 
 #include "math_lib.h"
+#include "name.h"
 #include "input_keys.h"
 #include "log_categories.h"
 #include "trace_scope.h"
@@ -74,7 +75,7 @@ enum enum_test_game_meta_type
 	TestGameMeta_s32,
 	TestGameMeta_f32,
 	TestGameMeta_u32,
-	TestGameMeta_string_t,
+	TestGameMeta_name_t,
 	TestGameMeta_enum_test_team,
 	TestGameMeta_stats,
 
@@ -94,7 +95,7 @@ static member_definition g_test_game_stats_members[] =
 	{ "lives", TestGameMeta_s32,            OFFSET_OF(test_stats_component_t, lives), 0                    },
 	{ "speed", TestGameMeta_f32,            OFFSET_OF(test_stats_component_t, speed), 0                    },
 	{ "team",  TestGameMeta_enum_test_team, OFFSET_OF(test_stats_component_t, team),  0                    },
-	{ "label", TestGameMeta_string_t,       OFFSET_OF(test_stats_component_t, label), MemberFlag_IsPointer },
+	{ "label", TestGameMeta_name_t,         OFFSET_OF(test_stats_component_t, label), 0                    },
 };
 static test_stats_component_t g_test_game_stats_default = { 3, 1.5f, TestTeam_Blue, 0 };
 #else
@@ -104,7 +105,7 @@ static member_definition g_test_game_stats_members[] =
 	{ "shield", TestGameMeta_s32,            OFFSET_OF(test_stats_component_b_t, shield), 0                    },
 	{ "lives",  TestGameMeta_s32,            OFFSET_OF(test_stats_component_b_t, lives),  0                    },
 	{ "team",   TestGameMeta_enum_test_team, OFFSET_OF(test_stats_component_b_t, team),   0                    },
-	{ "label",  TestGameMeta_string_t,       OFFSET_OF(test_stats_component_b_t, label),  MemberFlag_IsPointer },
+	{ "label",  TestGameMeta_name_t,         OFFSET_OF(test_stats_component_b_t, label),  0                    },
 };
 static test_stats_component_b_t g_test_game_stats_default = { 5, 3, TestTeam_Blue, 0 };
 #endif
@@ -115,7 +116,7 @@ static type_definition g_test_game_types[] =
 	{ "s32",            sizeof(s32),               0,                         0, TypeFlag_IsPrimitive, 0 },
 	{ "f32",            sizeof(f32),               0,                         0, TypeFlag_IsPrimitive, 0 },
 	{ "u32",            sizeof(u32),               0,                         0, TypeFlag_IsPrimitive, 0 },
-	{ "string_t",       sizeof(string_t),          0,                         0, TypeFlag_IsStruct,    0 },
+	{ "name_t",         sizeof(name_t),            0,                         0, TypeFlag_IsStruct,    0 }, // the engine's, found by name
 	{ "enum_test_team", sizeof(u32),               g_test_game_team_members,  ArrayCount(g_test_game_team_members), TypeFlag_IsEnum, 0 },
 	{ "test_stats_component_t", sizeof(test_game_stats_t), g_test_game_stats_members, ArrayCount(g_test_game_stats_members), TypeFlag_IsStruct, 0 },
 };

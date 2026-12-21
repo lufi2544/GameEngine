@@ -11,19 +11,19 @@ AssetManagerInit(asset_manager_t *asset_manager, arena_t *memory, engine_shared_
 }
 
 global_f u32
-AssetManagerMesh(asset_manager_t *asset_manager, string_t *file)
+AssetManagerMesh(asset_manager_t *asset_manager, name_t file)
 {
 	u32 handle = asset_manager->mesh_count; // the first free one
 	for(u32 idx = 1;
 		idx < asset_manager->mesh_count;
 		++idx)
 	{
-		if(asset_manager->meshes[idx].file == file)
+		if(NameEquals(asset_manager->meshes[idx].file, file))
 		{
 			++asset_manager->meshes[idx].ref_count;
 			return idx;
 		}
-		if((asset_manager->meshes[idx].file == 0) && (handle == asset_manager->mesh_count))
+		if(NameIsNone(asset_manager->meshes[idx].file) && (handle == asset_manager->mesh_count))
 		{
 			handle = idx;
 		}
@@ -31,20 +31,20 @@ AssetManagerMesh(asset_manager_t *asset_manager, string_t *file)
 
 	if(handle >= ASSET_MANAGER_MAX_MESHES)
 	{
-		LOG(LogAssetManager, Error, "No room for another mesh (%u), %s not loaded", ASSET_MANAGER_MAX_MESHES, file->to_cstr());
+		LOG(LogAssetManager, Error, "No room for another mesh (%u), %s not loaded", ASSET_MANAGER_MAX_MESHES, NameText(file));
 		return 0;
 	}
-	if(!PlatformFileExists(file->to_cstr()))
+	if(!PlatformFileExists(NameText(file)))
 	{
-		LOG(LogAssetManager, Error, "%s does not exist", file->to_cstr());
+		LOG(LogAssetManager, Error, "%s does not exist", NameText(file));
 		return 0;
 	}
 
 	mesh_importer_data_t data = CreateMeshFromFile(asset_manager->shared_data, EngineRequestMemory(enum_memory_sandbox_geometry),
-	                                               file->to_cstr());
+	                                               NameText(file));
 	if(data.face_num == 0)
 	{
-		LOG(LogAssetManager, Error, "%s has no faces", file->to_cstr());
+		LOG(LogAssetManager, Error, "%s has no faces", NameText(file));
 		return 0;
 	}
 
@@ -81,19 +81,19 @@ AssetManagerMesh(asset_manager_t *asset_manager, string_t *file)
 }
 
 global_f u32
-AssetManagerTexture(asset_manager_t *asset_manager, string_t *file)
+AssetManagerTexture(asset_manager_t *asset_manager, name_t file)
 {
 	u32 handle = asset_manager->texture_count; // the first free one
 	for(u32 idx = 1;
 		idx < asset_manager->texture_count;
 		++idx)
 	{
-		if(asset_manager->textures[idx].file == file)
+		if(NameEquals(asset_manager->textures[idx].file, file))
 		{
 			++asset_manager->textures[idx].ref_count;
 			return idx;
 		}
-		if((asset_manager->textures[idx].file == 0) && (handle == asset_manager->texture_count))
+		if(NameIsNone(asset_manager->textures[idx].file) && (handle == asset_manager->texture_count))
 		{
 			handle = idx;
 		}
@@ -102,7 +102,7 @@ AssetManagerTexture(asset_manager_t *asset_manager, string_t *file)
 	if(handle >= ASSET_MANAGER_MAX_TEXTURES)
 	{
 		LOG(LogAssetManager, Error, "No room for another texture (%u), %s not loaded", ASSET_MANAGER_MAX_TEXTURES,
-		             file->to_cstr());
+		             NameText(file));
 		return 0;
 	}
 
@@ -117,13 +117,13 @@ AssetManagerTexture(asset_manager_t *asset_manager, string_t *file)
 }
 
 global_f u32
-AssetManagerTextureFind(asset_manager_t *asset_manager, string_t *file)
+AssetManagerTextureFind(asset_manager_t *asset_manager, name_t file)
 {
 	for(u32 idx = 1;
-		asset_manager && file && (idx < asset_manager->texture_count);
+		asset_manager && !NameIsNone(file) && (idx < asset_manager->texture_count);
 		++idx)
 	{
-		if(asset_manager->textures[idx].file == file)
+		if(NameEquals(asset_manager->textures[idx].file, file))
 		{
 			return idx;
 		}
@@ -161,11 +161,11 @@ AssetManagerUnloadUnused(engine_shared_data_t *shared_data)
 
 /** One less who holds it; logged if nobody did. */
 internal_f void
-AssetManagerCountRelease(u32 *ref_count, string_t *file, u32 handle)
+AssetManagerCountRelease(u32 *ref_count, name_t file, u32 handle)
 {
-	if(!file || (*ref_count == 0))
+	if(NameIsNone(file) || (*ref_count == 0))
 	{
-		LOG(LogAssetManager, Warning, "Let go of %u (%s) more times than it was taken", handle, file ? file->to_cstr() : "free");
+		LOG(LogAssetManager, Warning, "Let go of %u (%s) more times than it was taken", handle, !NameIsNone(file) ? NameText(file) : "free");
 		return;
 	}
 	--*ref_count;
@@ -190,7 +190,7 @@ MeshAssetUnloadUnused(engine_shared_data_t *shared_data)
 		asset_manager && (handle < asset_manager->mesh_count);
 		++handle)
 	{
-		if(asset_manager->meshes[handle].file && (asset_manager->meshes[handle].ref_count == 0))
+		if(!NameIsNone(asset_manager->meshes[handle].file) && (asset_manager->meshes[handle].ref_count == 0))
 		{
 			asset_manager->meshes[handle] = {};
 			RendererUnloadMesh(handle);
@@ -219,7 +219,7 @@ TextureAssetUnloadUnused(engine_shared_data_t *shared_data)
 		asset_manager && (handle < asset_manager->texture_count);
 		++handle)
 	{
-		if(asset_manager->textures[handle].file && (asset_manager->textures[handle].ref_count == 0))
+		if(!NameIsNone(asset_manager->textures[handle].file) && (asset_manager->textures[handle].ref_count == 0))
 		{
 			asset_manager->textures[handle] = {};
 			RendererUnloadTexture(handle);

@@ -37,14 +37,14 @@ ActorManagerSpawnAtPlayerStart(actor_manager_t *actor_manager, string_table_t *s
 		{
 			continue;
 		}
-		if(!player_start->actor_type)
+		if(NameIsNone(player_start->actor_type))
 		{
 			LOG(LogActor, Warning, "The player start (actor %u) says no actor_type: nobody is born", actor->id);
 			return ACTOR_HANDLE_NONE;
 		}
 		// Its place: position and rotation (the scale is the asset's).
 		transform_t place = actor->transform;
-		return ActorManagerSpawnActor(actor_manager, string_table, player_start->actor_type->to_cstr(), &place);
+		return ActorManagerSpawnActor(actor_manager, string_table, NameText(player_start->actor_type), &place);
 	}
 	return ACTOR_HANDLE_NONE;
 }

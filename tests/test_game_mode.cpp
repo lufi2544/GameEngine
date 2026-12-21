@@ -22,7 +22,7 @@ struct tests_game_mode_fixture_t : tests_game_module_fixture_t
 
 	void LevelSays(const char *name)
 	{
-		screen_level.game_mode = name ? StringTableRequestString(TestsLevelStrings(), (char*)name) : 0;
+		screen_level.game_mode = name ? NameFromText(TestsLevelStrings(), (char*)name) : NAME_NONE;
 	}
 };
 

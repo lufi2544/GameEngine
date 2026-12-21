@@ -21,7 +21,7 @@ struct animations_manager_t;
 
 struct loaded_mesh_t
 {
-	string_t *file; // "../data/meshes/crate.obj", interned: comparing pointers is comparing files
+	name_t file; // "../data/meshes/crate.obj", interned: comparing pointers is comparing files
 	u32 ref_count;  // who took it (AssetManagerMesh) and has not let it go (AssetManagerRelease): unloaded at 0
 	u32 vertex_num;
 	u32 face_num;
@@ -32,7 +32,7 @@ struct loaded_mesh_t
 
 struct loaded_texture_t
 {
-	string_t *file;
+	name_t file;
 	u32 ref_count; // as loaded_mesh_t's: components and animations (the drawings of their states)
 };
 
@@ -58,18 +58,18 @@ AssetManagerInit(asset_manager_t *asset_manager, arena_t *memory, engine_shared_
  * takes it lets it go with AssetManagerRelease. 0, with a log, if the file does not exist or has no faces (tried again the next
  * time it is asked for), or if there are no handles left: nothing taken. */
 global_f u32
-AssetManagerMesh(asset_manager_t *asset_manager, string_t *file);
+AssetManagerMesh(asset_manager_t *asset_manager, name_t file);
 
 /** Engine thread, while it owns the mailbox: takes the texture in this file (.png), loaded the first time by the render
  * thread; its handle. Let go with AssetManagerRelease. If it cannot be loaded (logged there) the handle has no texture: its
  * sprites are not drawn and its meshes are black. 0, with a log, if there are no handles left. */
 global_f u32
-AssetManagerTexture(asset_manager_t *asset_manager, string_t *file);
+AssetManagerTexture(asset_manager_t *asset_manager, name_t file);
 
 /** The handle of this texture if it is loaded, without taking it (0 if it is not): for who shows what another one took (a
  * sprite, the drawing of its animation). */
 global_f u32
-AssetManagerTextureFind(asset_manager_t *asset_manager, string_t *file);
+AssetManagerTextureFind(asset_manager_t *asset_manager, name_t file);
 
 /** Lets go of an asset that was taken: the handle that taking it gave, of its type (enum_asset_type). The release of its row
  * in k_asset_types (assets.cpp) does it. Handle 0: nothing. Let go more times than taken: logged, nothing. */

@@ -76,7 +76,7 @@ WidgetToolCheck(widget_tool_t *tool)
 		char reason[SERIALIZER_ERROR_MAX];
 		bytes_copy(reason, tool->error, sizeof(reason));
 		widget_element_t *element = &tool->widget.elements[bad];
-		text_format(tool->error, sizeof(tool->error), (char*)"%s: %s", element->name ? element->name->to_cstr() : (char*)"(no name)", reason);
+		text_format(tool->error, sizeof(tool->error), (char*)"%s: %s", !NameIsNone(element->name) ? NameText(element->name) : (char*)"(no name)", reason);
 	}
 	if(tool->selected >= tool->widget.element_count)
 	{
@@ -97,7 +97,7 @@ WidgetToolHistoryEntry(widget_tool_t *tool, u32 position)
 internal_f void
 WidgetToolRecord(widget_tool_t *tool)
 {
-	if(!tool->file || WidgetAssetEqual(&tool->widget, WidgetToolHistoryEntry(tool, tool->history_position)))
+	if(NameIsNone(tool->file) || WidgetAssetEqual(&tool->widget, WidgetToolHistoryEntry(tool, tool->history_position)))
 	{
 		return;
 	}
@@ -120,7 +120,7 @@ WidgetToolRecord(widget_tool_t *tool)
 global_f b32
 WidgetToolIsDirty(widget_tool_t *tool)
 {
-	return tool->file && ((tool->history_saved != (s32)tool->history_position) ||
+	return !NameIsNone(tool->file) && ((tool->history_saved != (s32)tool->history_position) ||
 	                      !WidgetAssetEqual(&tool->widget, WidgetToolHistoryEntry(tool, tool->history_position)));
 }
 
@@ -137,7 +137,7 @@ global_f void
 WidgetToolUndo(widget_tool_t *tool)
 {
 	WidgetToolRecord(tool);
-	if(!tool->file || (tool->history_position == 0))
+	if(NameIsNone(tool->file) || (tool->history_position == 0))
 	{
 		WidgetToolNotify(tool, LogVerbosity_Log, "Nothing to undo");
 		return;
@@ -149,7 +149,7 @@ global_f void
 WidgetToolRedo(widget_tool_t *tool)
 {
 	WidgetToolRecord(tool);
-	if(!tool->file || (tool->history_position + 1 >= tool->history_count))
+	if(NameIsNone(tool->file) || (tool->history_position + 1 >= tool->history_count))
 	{
 		WidgetToolNotify(tool, LogVerbosity_Log, "Nothing to redo");
 		return;
@@ -175,16 +175,16 @@ WidgetToolInit(widget_tool_t *tool, arena_t *memory, asset_registry_t *asset_reg
 }
 
 global_f b32
-WidgetToolOpen(widget_tool_t *tool, string_t *file)
+WidgetToolOpen(widget_tool_t *tool, name_t file)
 {
 	char error[SERIALIZER_ERROR_MAX];
 	u32 warning_count = 0;
 	SCRATCH_ARENA(tool->scratch);
 	widget_asset_t *loaded = push_struct(temp_arena, widget_asset_t);
-	char *name = EditorFileName(file->to_cstr());
-	if(!WidgetAssetLoad(temp_arena, file->to_cstr(), tool->string_table, loaded, error, &warning_count))
+	char *name = EditorFileName(NameText(file));
+	if(!WidgetAssetLoad(temp_arena, NameText(file), tool->string_table, loaded, error, &warning_count))
 	{
-		LOG(LogWidget, Error, "%s could not be opened: %s", file->to_cstr(), error);
+		LOG(LogWidget, Error, "%s could not be opened: %s", NameText(file), error);
 		WidgetToolNotify(tool, LogVerbosity_Error, "NOT opened, %s: %s", name, error);
 		return false;
 	}
@@ -210,7 +210,7 @@ WidgetToolOpen(widget_tool_t *tool, string_t *file)
 global_f b32
 WidgetToolSave(widget_tool_t *tool)
 {
-	if(!tool->file)
+	if(NameIsNone(tool->file))
 	{
 		return false;
 	}
@@ -226,15 +226,15 @@ WidgetToolSave(widget_tool_t *tool)
 		WidgetToolNotify(tool, LogVerbosity_Error, "NOT saved: %s", tool->error);
 		return false;
 	}
-	char *name = EditorFileName(tool->file->to_cstr());
-	if(!WidgetAssetSave(tool->scratch, tool->file->to_cstr(), &tool->widget))
+	char *name = EditorFileName(NameText(tool->file));
+	if(!WidgetAssetSave(tool->scratch, NameText(tool->file), &tool->widget))
 	{
-		LOG(LogWidget, Error, "Could NOT write %s", tool->file->to_cstr());
+		LOG(LogWidget, Error, "Could NOT write %s", NameText(tool->file));
 		WidgetToolNotify(tool, LogVerbosity_Error, "NOT saved: %s could not be written", name);
 		return false;
 	}
 	tool->history_saved = (s32)tool->history_position;
-	LOG(LogWidget, Log, "Saved %s", tool->file->to_cstr());
+	LOG(LogWidget, Log, "Saved %s", NameText(tool->file));
 	WidgetToolNotify(tool, LogVerbosity_Log, "Saved %s", name);
 	return true;
 }
@@ -279,13 +279,13 @@ WidgetToolNew(widget_tool_t *tool)
 		WidgetToolNotify(tool, LogVerbosity_Error, "NOT made: %s", reason);
 		return;
 	}
-	string_t *file = StringTableRequestString(tool->string_table, path);
+	name_t file = NameFromText(tool->string_table, path);
 	SCRATCH_ARENA(tool->scratch);
 	widget_asset_t *widget = push_struct_zeroed(temp_arena, widget_asset_t);
 	widget->width = 320.0f;
 	widget->height = 180.0f;
 	widget->elements[0] = WidgetElementDefault();
-	widget->elements[0].name = StringTableRequestString(tool->string_table, (char*)"panel");
+	widget->elements[0].name = NameFromText(tool->string_table, (char*)"panel");
 	widget->elements[0].offsets = k_widget_tool_types[WidgetElement_Panel].offsets;
 	widget->elements[0].color = { 0.1f, 0.12f, 0.2f, 0.9f };
 	widget->element_count = 1;
@@ -306,7 +306,7 @@ WidgetToolNew(widget_tool_t *tool)
 //// Its elements
 
 /* A name no element has: base, base_2, base_3... */
-internal_f string_t*
+internal_f name_t
 WidgetToolFreeName(widget_tool_t *tool, char *base)
 {
 	char name[WIDGET_TOOL_NAME_MAX + 8];
@@ -324,10 +324,10 @@ WidgetToolFreeName(widget_tool_t *tool, char *base)
 		}
 		if(WidgetAssetFindElement(&tool->widget, name, cstr_size(name)) == WIDGET_ELEMENTS_MAX)
 		{
-			return StringTableRequestString(tool->string_table, name);
+			return NameFromText(tool->string_table, name);
 		}
 	}
-	return 0;
+	return NAME_NONE;
 }
 
 /* The block from .. end (an element and what is in it) moved to start at `to` (an index outside it, of the list before the move). */
@@ -388,7 +388,7 @@ WidgetToolKeepRect(widget_tool_t *tool, u32 element, ui_rect_t rect)
 global_f u32
 WidgetToolAddElement(widget_tool_t *tool, u32 type)
 {
-	if(!tool->file || (type >= WidgetElement_Num))
+	if(NameIsNone(tool->file) || (type >= WidgetElement_Num))
 	{
 		return WIDGET_ELEMENTS_MAX;
 	}
@@ -408,11 +408,11 @@ WidgetToolAddElement(widget_tool_t *tool, u32 type)
 	else if(type == WidgetElement_Button)
 	{
 		element.color = { 0.25f, 0.25f, 0.4f, 1.0f };
-		element.text = StringTableRequestString(tool->string_table, (char*)"Button");
+		element.text = NameFromText(tool->string_table, (char*)"Button");
 	}
 	else if(type == WidgetElement_Label)
 	{
-		element.text = StringTableRequestString(tool->string_table, (char*)"Text");
+		element.text = NameFromText(tool->string_table, (char*)"Text");
 	}
 	else if(type == WidgetElement_ProgressBar)
 	{
@@ -444,7 +444,7 @@ WidgetToolAddElement(widget_tool_t *tool, u32 type)
 global_f u32
 WidgetToolDuplicateElement(widget_tool_t *tool, u32 element)
 {
-	if(!tool->file || (element >= tool->widget.element_count))
+	if(NameIsNone(tool->file) || (element >= tool->widget.element_count))
 	{
 		return WIDGET_ELEMENTS_MAX;
 	}
@@ -455,7 +455,7 @@ WidgetToolDuplicateElement(widget_tool_t *tool, u32 element)
 	}
 	widget_element_t copy = tool->widget.elements[element];
 	char base[WIDGET_TOOL_NAME_MAX + 8];
-	text_format(base, sizeof(base), (char*)"%s_copy", copy.name ? copy.name->to_cstr() : (char*)"element");
+	text_format(base, sizeof(base), (char*)"%s_copy", !NameIsNone(copy.name) ? NameText(copy.name) : (char*)"element");
 	copy.name = WidgetToolFreeName(tool, base);
 	u32 at = WidgetAssetSubtreeEnd(&tool->widget, element);
 	for(u32 idx = tool->widget.element_count;
@@ -550,7 +550,7 @@ WidgetToolSetParent(widget_tool_t *tool, u32 element, u32 parent)
 	ui_rect_t rect = rects[element];
 
 	// At the end of what is in the new parent (the end of the list for the widget's area).
-	string_t *parent_name = (parent < widget->element_count) ? widget->elements[parent].name : 0;
+	name_t parent_name = (parent < widget->element_count) ? widget->elements[parent].name : NAME_NONE;
 	u32 to = (parent < widget->element_count) ? WidgetAssetSubtreeEnd(widget, parent) : widget->element_count;
 	widget->elements[element].parent = parent_name;
 	u32 count = end - element;
@@ -595,14 +595,14 @@ WidgetToolRename(widget_tool_t *tool, u32 element, char *name, u32 length)
 	}
 	char copy[WIDGET_TOOL_NAME_MAX];
 	text_format(copy, sizeof(copy), (char*)"%.*s", (int)length, name);
-	string_t *old_name = tool->widget.elements[element].name;
-	string_t *new_name = StringTableRequestString(tool->string_table, copy);
+	name_t old_name = tool->widget.elements[element].name;
+	name_t new_name = NameFromText(tool->string_table, copy);
 	tool->widget.elements[element].name = new_name;
 	for(u32 idx = 0;
 		idx < tool->widget.element_count;
 		++idx)
 	{
-		if(tool->widget.elements[idx].parent == old_name)
+		if(NameEquals(tool->widget.elements[idx].parent, old_name))
 		{
 			tool->widget.elements[idx].parent = new_name; // interned: the same string is the same pointer
 		}
@@ -616,9 +616,9 @@ WidgetToolRename(widget_tool_t *tool, u32 element, char *name, u32 length)
 
 /* The picture of a Texture asset, taken the first time it is asked for. 0 = none, or it can not be read. */
 internal_f u32
-WidgetToolTexture(widget_tool_t *tool, string_t *texture)
+WidgetToolTexture(widget_tool_t *tool, name_t texture)
 {
-	if(!texture || (texture->size == 0))
+	if(NameIsNone(texture))
 	{
 		return 0;
 	}
@@ -626,7 +626,7 @@ WidgetToolTexture(widget_tool_t *tool, string_t *texture)
 		idx < tool->texture_count;
 		++idx)
 	{
-		if(tool->textures[idx].texture == texture)
+		if(NameEquals(tool->textures[idx].texture, texture))
 		{
 			return tool->textures[idx].handle;
 		}
@@ -637,8 +637,8 @@ WidgetToolTexture(widget_tool_t *tool, string_t *texture)
 	}
 	widget_tool_texture_t *entry = &tool->textures[tool->texture_count++];
 	entry->texture = texture;
-	string_t *file = AssetRegistrySource(tool->asset_registry, texture, AssetType_Texture); // 0: it says why
-	entry->handle = file ? AssetManagerTexture(tool->asset_manager, file) : 0;
+	name_t file = AssetRegistrySource(tool->asset_registry, texture, AssetType_Texture); // 0: it says why
+	entry->handle = !NameIsNone(file) ? AssetManagerTexture(tool->asset_manager, file) : 0;
 	return entry->handle;
 }
 
@@ -784,7 +784,7 @@ WidgetToolBuildCanvas(widget_tool_t *tool, ui_state_t *ui, ui_input_t *input, fo
 	area_back->background_color = WIDGET_TOOL_AREA_BACK;
 	UIPopParent(ui);
 
-	if(tool->file)
+	if(!NameIsNone(tool->file))
 	{
 		// The widget as the game draws it (its font: the engine's), without the mouse: the mouse is the tool's.
 		u32 textures[WIDGET_ELEMENTS_MAX] = {};
@@ -812,7 +812,7 @@ WidgetToolBuildCanvas(widget_tool_t *tool, ui_state_t *ui, ui_input_t *input, fo
 	ui_signal_t signal = UISignalFromBox(ui, over);
 	f32 mouse_x = input->mouse_x;
 	f32 mouse_y = input->mouse_y;
-	if(signal.b_pressed && tool->file)
+	if(signal.b_pressed && !NameIsNone(tool->file))
 	{
 		tool->drag = WidgetToolHandleAt(tool, mouse_x, mouse_y);
 		if(tool->drag == WidgetToolDrag_None)
@@ -895,8 +895,8 @@ WidgetToolBuildFilePanel(widget_tool_t *tool, ui_state_t *ui, f32 width)
 	ui_rect_t rect = { WIDGET_TOOL_MARGIN, WIDGET_TOOL_MARGIN, width - WIDGET_TOOL_MARGIN, WIDGET_TOOL_MARGIN };
 	UIPanelBegin(ui, "Widget", rect);
 	UIRowBegin(ui, "");
-	char *current = tool->file ? EditorFileName(tool->file->to_cstr()) : (char*)"(none)";
-	string_t *open = 0;
+	char *current = !NameIsNone(tool->file) ? EditorFileName(NameText(tool->file)) : (char*)"(none)";
+	name_t open = NAME_NONE;
 	if(UIDropdownBegin(ui, "File###file", current, cstr_size(current)))
 	{
 		for(u32 idx = 0;
@@ -909,8 +909,8 @@ WidgetToolBuildFilePanel(widget_tool_t *tool, ui_state_t *ui, f32 width)
 				continue;
 			}
 			char key[PLATFORM_MAX_PATH + 8];
-			text_format(key, sizeof(key), (char*)"%s###%s", asset->name, asset->path->to_cstr());
-			if(UIDropdownItem(ui, key, asset->path == tool->file))
+			text_format(key, sizeof(key), (char*)"%s###%s", asset->name, NameText(asset->path));
+			if(UIDropdownItem(ui, key, NameEquals(asset->path, tool->file)))
 			{
 				open = asset->path;
 			}
@@ -956,7 +956,7 @@ WidgetToolBuildFilePanel(widget_tool_t *tool, ui_state_t *ui, f32 width)
 	UIRowEnd(ui);
 	UIPanelEnd(ui);
 
-	if(open && (open != tool->file) && WidgetToolMayDiscard(tool))
+	if(!NameIsNone(open) && (!NameEquals(open, tool->file)) && WidgetToolMayDiscard(tool))
 	{
 		WidgetToolOpen(tool, open);
 	}
@@ -1014,7 +1014,7 @@ WidgetToolBuildTree(widget_tool_t *tool, ui_state_t *ui, ui_rect_t rect)
 		}
 		char row[WIDGET_TOOL_NAME_MAX + 128];
 		text_format(row, sizeof(row), (char*)"%s%s  (%s)###element_%u", indent,
-		            element->name ? element->name->to_cstr() : (char*)"(no name)", k_widget_tool_types[element->type % WidgetElement_Num].name,
+		            !NameIsNone(element->name) ? NameText(element->name) : (char*)"(no name)", k_widget_tool_types[element->type % WidgetElement_Num].name,
 		            idx);
 		ui_box_t *box = UIBuildBox(ui, UIBoxFlag_Clickable | UIBoxFlag_DrawText | UIBoxFlag_DrawHotEffects, row);
 		box->text_color = (idx == tool->selected) ? ui->theme.accent : (element->b_visible ? ui->theme.text : ui->theme.text_weak);
@@ -1077,9 +1077,9 @@ WidgetToolColor(ui_state_t *ui, char *name, char *key, color_t *color, font_t *m
 
 /* A string typed into a field: interned on Enter, 0 if empty (when b_empty_is_none). */
 internal_f void
-WidgetToolTextField(widget_tool_t *tool, ui_state_t *ui, char *label, string_t **slot)
+WidgetToolTextField(widget_tool_t *tool, ui_state_t *ui, char *label, name_t *slot)
 {
-	char *text = *slot ? (*slot)->to_cstr() : (char*)"";
+	char *text = NameText(*slot);
 	if(UITextField(ui, label, text, cstr_size(text)).b_committed)
 	{
 		u32 length = 0;
@@ -1087,7 +1087,7 @@ WidgetToolTextField(widget_tool_t *tool, ui_state_t *ui, char *label, string_t *
 		char copy[WIDGET_TEXT_MAX];
 		length = (length < WIDGET_TEXT_MAX) ? length : (WIDGET_TEXT_MAX - 1);
 		text_format(copy, sizeof(copy), (char*)"%.*s", (int)length, typed);
-		*slot = (length > 0) ? StringTableRequestString(tool->string_table, copy) : 0;
+		*slot = (length > 0) ? NameFromText(tool->string_table, copy) : NAME_NONE;
 	}
 }
 
@@ -1096,7 +1096,7 @@ internal_f void
 WidgetToolBuildProperties(widget_tool_t *tool, ui_state_t *ui, ui_rect_t rect, font_t *mono_font)
 {
 	UIPanelBegin(ui, "Properties", rect);
-	if(!tool->file)
+	if(NameIsNone(tool->file))
 	{
 		UILabel(ui, "No widget open");
 		UIPanelEnd(ui);
@@ -1124,7 +1124,7 @@ WidgetToolBuildProperties(widget_tool_t *tool, ui_state_t *ui, ui_rect_t rect, f
 	text_format(column_key, sizeof(column_key), (char*)"###element_values_%u", picked);
 	UIColumnBegin(ui, column_key);
 
-	char *name = element->name ? element->name->to_cstr() : (char*)"";
+	char *name = NameText(element->name);
 	if(UITextField(ui, "name###name", name, cstr_size(name)).b_committed)
 	{
 		u32 length = 0;
@@ -1136,7 +1136,7 @@ WidgetToolBuildProperties(widget_tool_t *tool, ui_state_t *ui, ui_rect_t rect, f
 	// In which one: the widget's area or an element that is not this one nor in it.
 	u32 end = WidgetAssetSubtreeEnd(&tool->widget, picked);
 	u32 parent = tool->widget.parent_of[picked];
-	char *parent_text = (parent == WIDGET_NO_PARENT) ? (char*)"(the widget)" : tool->widget.elements[parent].name->to_cstr();
+	char *parent_text = (parent == WIDGET_NO_PARENT) ? (char*)"(the widget)" : NameText(tool->widget.elements[parent].name);
 	u32 new_parent = WIDGET_ELEMENTS_MAX + 1;
 	if(UIDropdownBegin(ui, "parent###parent", parent_text, cstr_size(parent_text)))
 	{
@@ -1153,7 +1153,7 @@ WidgetToolBuildProperties(widget_tool_t *tool, ui_state_t *ui, ui_rect_t rect, f
 				continue;
 			}
 			char item[WIDGET_TOOL_NAME_MAX + 24];
-			text_format(item, sizeof(item), (char*)"%s###parent_%u", tool->widget.elements[idx].name->to_cstr(), idx);
+			text_format(item, sizeof(item), (char*)"%s###parent_%u", NameText(tool->widget.elements[idx].name), idx);
 			if(UIDropdownItem(ui, item, idx == parent))
 			{
 				new_parent = idx;
@@ -1359,7 +1359,7 @@ WidgetToolStart(engine_t *engine, memory_manager_t *memory)
 	               SUBSYSTEM(&engine->shared_data, AssetManager), SUBSYSTEM(&engine->shared_data, StringTable), &g_memory.transient);
 	if(CommandLineHas("asset"))
 	{
-		WidgetToolOpen(tool, StringTableRequestString(tool->string_table, CommandLineGet("asset")));
+		WidgetToolOpen(tool, NameFromText(tool->string_table, CommandLineGet("asset")));
 		return;
 	}
 	asset_registry_t *asset_registry = SUBSYSTEM(&engine->shared_data, AssetRegistry);

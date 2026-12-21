@@ -51,10 +51,10 @@ struct animation_state_t
 	u32 id; // from 1, each state its own
 
 	MY_PROPERTY()
-	string_t *name;
+	name_t name;
 
 	MY_PROPERTY()
-	string_t *texture; // the sheet, a Texture asset. 0 = no drawings yet: the Sprite's own is seen
+	name_t texture; // the sheet, a Texture asset. none = no drawings yet: the Sprite's own is seen
 
 	MY_PROPERTY()
 	u32 cell_width; // of a drawing, in pixels
@@ -85,12 +85,12 @@ struct animation_state_t
 
 	// Not in the file: from the picture (AnimationFindSheets).
 	u32 columns;      // cells in a row of the sheet, 0 = nothing to draw
-	string_t *source; // the .png
+	name_t source; // the .png
 };
 
 struct animation_t
 {
-	string_t *file; // "../data/animations/kira.asset", interned; 0 = a free entry
+	name_t file; // "../data/animations/kira.asset", interned; none = a free entry
 	u64 write_time; // of the file when it was read (AnimationsManagerReload)
 	u32 type;       // enum_animation_type
 	u32 initial;    // the id of the state it starts in
@@ -137,7 +137,7 @@ AnimationsManagerInit(animations_manager_t *animations_manager, arena_t *memory,
  * its states. Let go with AssetManagerRelease (AssetType_Animation). 0, with a log, if it cannot be read, its drawings are not in
  * their sheets, or there is no room for more: nothing taken. */
 global_f u32
-AnimationsManagerGet(animations_manager_t *animations_manager, asset_registry_t *asset_registry, string_t *file);
+AnimationsManagerGet(animations_manager_t *animations_manager, asset_registry_t *asset_registry, name_t file);
 
 /** 0 if there is none. */
 global_f animation_t*
@@ -165,7 +165,7 @@ AnimationCheck(animation_t *animation, char *error, u32 *bad_state = 0);
 
 /** If its drawings are in this picture. True: the state is ready to be drawn (columns, source). False: error says why. */
 global_f b32
-AnimationStateFit(animation_state_t *state, string_t *source, u32 width, u32 height, char *error);
+AnimationStateFit(animation_state_t *state, name_t source, u32 width, u32 height, char *error);
 
 /** Finds the picture of each state and checks that its drawings are in it. False, with error, if they are not. */
 global_f b32
@@ -206,7 +206,7 @@ MY_STRUCT()
 struct animation_component_t
 {
 	MY_PROPERTY()
-	string_t *animation; // an Animation asset
+	name_t animation; // an Animation asset
 
 	u32 handle; // of animations_manager_t, 0 = it is not there or cannot be played
 	animation_player_t player;
@@ -219,7 +219,7 @@ AnimationComponentInit(void *component);
 /** What the actor's Sprite has to show. False if its animation says nothing (there is none, or its state has no drawings):
  * the Sprite shows its own texture. */
 global_f b32
-AnimationsManagerActorDrawing(animations_manager_t *animations_manager, actor_t *actor, string_t **out_source, animation_cell_t *out_cell);
+AnimationsManagerActorDrawing(animations_manager_t *animations_manager, actor_t *actor, name_t *out_source, animation_cell_t *out_cell);
 
 /** Engine thread, while it owns the mailbox: to this state, from its first drawing. One that is already in it goes on as it
  * was. False if the handle names nobody (logged), the actor plays nothing or there is no such state. The engine and the game

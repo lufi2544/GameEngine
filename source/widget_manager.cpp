@@ -18,19 +18,19 @@ WidgetAssetTakeTextures(widget_manager_t *widget_manager, widget_asset_slot_t *s
 			slot->textures[idx] = 0;
 			continue;
 		}
-		string_t *texture = slot->asset.elements[idx].texture;
-		if(!texture || (texture->size == 0))
+		name_t texture = slot->asset.elements[idx].texture;
+		if(NameIsNone(texture))
 		{
 			continue;
 		}
-		string_t *file = AssetRegistrySource(SUBSYSTEM(shared_data, AssetRegistry), texture, AssetType_Texture); // 0: it says why
-		slot->textures[idx] = file ? AssetManagerTexture(SUBSYSTEM(shared_data, AssetManager), file) : 0;
+		name_t file = AssetRegistrySource(SUBSYSTEM(shared_data, AssetRegistry), texture, AssetType_Texture); // 0: it says why
+		slot->textures[idx] = !NameIsNone(file) ? AssetManagerTexture(SUBSYSTEM(shared_data, AssetManager), file) : 0;
 	}
 }
 
 /* The slot of this asset, read now if nobody had it: one more widget holds it. 0 (logged) if it can not be read or there is no room. */
 internal_f u32
-WidgetManagerTakeAsset(widget_manager_t *widget_manager, string_t *file)
+WidgetManagerTakeAsset(widget_manager_t *widget_manager, name_t file)
 {
 	u32 free_slot = 0;
 	for(u32 handle = 1;
@@ -38,7 +38,7 @@ WidgetManagerTakeAsset(widget_manager_t *widget_manager, string_t *file)
 		++handle)
 	{
 		widget_asset_slot_t *slot = &widget_manager->assets[handle];
-		if(slot->file == file)
+		if(NameEquals(slot->file, file))
 		{
 			if(slot->ref_count == 0)
 			{
@@ -47,29 +47,29 @@ WidgetManagerTakeAsset(widget_manager_t *widget_manager, string_t *file)
 			++slot->ref_count;
 			return handle;
 		}
-		if(!slot->file && !free_slot)
+		if(NameIsNone(slot->file) && !free_slot)
 		{
 			free_slot = handle;
 		}
 	}
 	if(!free_slot)
 	{
-		LOG(LogWidget, Error, "No room for the widget %s (limits.max_widget_assets)", file->to_cstr());
+		LOG(LogWidget, Error, "No room for the widget %s (limits.max_widget_assets)", NameText(file));
 		return 0;
 	}
 
 	widget_asset_slot_t *slot = &widget_manager->assets[free_slot];
 	char error[SERIALIZER_ERROR_MAX];
 	SCRATCH_ARENA(&g_memory.transient);
-	if(!WidgetAssetLoad(temp_arena, file->to_cstr(), SUBSYSTEM(widget_manager->shared_data, StringTable), &slot->asset, error))
+	if(!WidgetAssetLoad(temp_arena, NameText(file), SUBSYSTEM(widget_manager->shared_data, StringTable), &slot->asset, error))
 	{
-		LOG(LogWidget, Error, "The widget %s could not be read: %s", file->to_cstr(), error);
+		LOG(LogWidget, Error, "The widget %s could not be read: %s", NameText(file), error);
 		*slot = {};
 		return 0;
 	}
 	slot->file = file;
 	slot->ref_count = 1;
-	PlatformFileWriteTime(file->to_cstr(), &slot->write_time);
+	PlatformFileWriteTime(NameText(file), &slot->write_time);
 	WidgetAssetTakeTextures(widget_manager, slot, true);
 	return free_slot;
 }
@@ -78,14 +78,14 @@ global_f void
 WidgetAssetRelease(engine_shared_data_t *shared_data, u32 handle)
 {
 	widget_manager_t *widget_manager = SUBSYSTEM(shared_data, WidgetManager);
-	if(!widget_manager || (handle == 0) || (handle > widget_manager->max_assets) || !widget_manager->assets[handle].file)
+	if(!widget_manager || (handle == 0) || (handle > widget_manager->max_assets) || NameIsNone(widget_manager->assets[handle].file))
 	{
 		return;
 	}
 	widget_asset_slot_t *slot = &widget_manager->assets[handle];
 	if(slot->ref_count == 0)
 	{
-		LOG(LogWidget, Warning, "Let go of %s more times than it was taken", slot->file->to_cstr());
+		LOG(LogWidget, Warning, "Let go of %s more times than it was taken", NameText(slot->file));
 		return;
 	}
 	--slot->ref_count;
@@ -105,7 +105,7 @@ WidgetAssetUnloadUnused(engine_shared_data_t *shared_data)
 		++handle)
 	{
 		widget_asset_slot_t *slot = &widget_manager->assets[handle];
-		if(slot->file && (slot->ref_count == 0))
+		if(!NameIsNone(slot->file) && (slot->ref_count == 0))
 		{
 			*slot = {};
 			++unloaded;
@@ -203,7 +203,7 @@ WidgetResolveNames(widget_manager_t *widget_manager, widget_t *widget)
 		u32 element = WidgetAssetFindElement(asset, name->name, cstr_size(name->name));
 		if(element == WIDGET_ELEMENTS_MAX)
 		{
-			LOG(LogWidget, Warning, "%s has no element %s", widget_manager->assets[widget->asset].file->to_cstr(), name->name);
+			LOG(LogWidget, Warning, "%s has no element %s", NameText(widget_manager->assets[widget->asset].file), name->name);
 		}
 		widget->values[name->id].element = element;
 	}
@@ -253,8 +253,8 @@ WidgetManagerSpawn(widget_manager_t *widget_manager, player_controller_t *owner,
 		LOG(LogWidget, Error, "WidgetManagerSpawn: no room for another widget (limits.max_widgets)");
 		return WIDGET_HANDLE_NONE;
 	}
-	string_t *file = StringTableRequestString(SUBSYSTEM(widget_manager->shared_data, StringTable), asset);
-	u32 asset_handle = file ? WidgetManagerTakeAsset(widget_manager, file) : 0;
+	name_t file = NameFromText(SUBSYSTEM(widget_manager->shared_data, StringTable), asset);
+	u32 asset_handle = !NameIsNone(file) ? WidgetManagerTakeAsset(widget_manager, file) : 0;
 	if(!asset_handle)
 	{
 		return WIDGET_HANDLE_NONE;
@@ -405,9 +405,9 @@ WidgetManagerSetImage(widget_manager_t *widget_manager, widget_handle_t widget, 
 	u32 taken = 0;
 	if(texture)
 	{
-		string_t *path = StringTableRequestString(SUBSYSTEM(shared_data, StringTable), texture);
-		string_t *file = path ? AssetRegistrySource(SUBSYSTEM(shared_data, AssetRegistry), path, AssetType_Texture) : 0;
-		taken = file ? AssetManagerTexture(SUBSYSTEM(shared_data, AssetManager), file) : 0;
+		name_t path = NameFromText(SUBSYSTEM(shared_data, StringTable), texture);
+		name_t file = !NameIsNone(path) ? AssetRegistrySource(SUBSYSTEM(shared_data, AssetRegistry), path, AssetType_Texture) : NAME_NONE;
+		taken = !NameIsNone(file) ? AssetManagerTexture(SUBSYSTEM(shared_data, AssetManager), file) : 0;
 	}
 	// The new one before letting go of the old one: the same texture again is not unloaded in between.
 	AssetManagerRelease(shared_data, AssetType_Texture, value->texture);
@@ -542,8 +542,8 @@ WidgetElementLook(widget_asset_t *asset, u32 *textures, u32 idx, widget_build_ta
 	widget_element_t *element = &asset->elements[idx];
 	widget_element_look_t look = {};
 	look.color = element->color;
-	look.text = element->text ? element->text->to_cstr() : 0;
-	look.text_length = element->text ? element->text->size : 0;
+	look.text = !NameIsNone(element->text) ? NameText(element->text) : 0;
+	look.text_length = NameSize(element->text);
 	look.texture = textures ? textures[idx] : 0;
 	look.value = element->value;
 	look.b_visible = element->b_visible;
@@ -790,7 +790,7 @@ WidgetManagerReload(widget_manager_t *widget_manager)
 	{
 		widget_asset_slot_t *slot = &widget_manager->assets[handle];
 		u64 write_time = 0;
-		if(!slot->file || (slot->ref_count == 0) || !PlatformFileWriteTime(slot->file->to_cstr(), &write_time) ||
+		if(NameIsNone(slot->file) || (slot->ref_count == 0) || !PlatformFileWriteTime(NameText(slot->file), &write_time) ||
 		   (write_time == slot->write_time))
 		{
 			continue;
@@ -799,9 +799,9 @@ WidgetManagerReload(widget_manager_t *widget_manager)
 		SCRATCH_ARENA(&g_memory.transient);
 		widget_asset_t *again = push_struct(temp_arena, widget_asset_t);
 		char error[SERIALIZER_ERROR_MAX];
-		if(!WidgetAssetLoad(temp_arena, slot->file->to_cstr(), SUBSYSTEM(widget_manager->shared_data, StringTable), again, error))
+		if(!WidgetAssetLoad(temp_arena, NameText(slot->file), SUBSYSTEM(widget_manager->shared_data, StringTable), again, error))
 		{
-			LOG(LogWidget, Warning, "%s was saved and could not be read: the one there was goes on (%s)", slot->file->to_cstr(), error);
+			LOG(LogWidget, Warning, "%s was saved and could not be read: the one there was goes on (%s)", NameText(slot->file), error);
 			continue;
 		}
 		// Its new textures before letting go of the old ones: the same ones are not unloaded in between.
@@ -827,7 +827,7 @@ WidgetManagerReload(widget_manager_t *widget_manager)
 				WidgetResolveNames(widget_manager, widget);
 			}
 		}
-		LOG(LogWidget, Log, "%s read again", slot->file->to_cstr());
+		LOG(LogWidget, Log, "%s read again", NameText(slot->file));
 	}
 }
 

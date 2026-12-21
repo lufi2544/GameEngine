@@ -32,13 +32,13 @@ struct tests_addon_fixture_t
 	tests_addon_shapes_t all;
 	addon_shapes_t *addon_shapes;
 	addon_shape_t *shape; // an empty one, in a file of its own
-	string_t *file;
+	name_t file;
 
 	tests_addon_fixture_t()
 	{
 		addon_shapes = &all.addon_shapes;
 		file = AddonShapesNew(addon_shapes, (char*)TESTS_ADDON_FOLDER, (char*)"wet", 0);
-		REQUIRE(file != nullptr);
+		REQUIRE(!NameIsNone(file));
 		shape = AddonShapesShapeOf(addon_shapes, AddonShapesGet(addon_shapes, file));
 		REQUIRE(shape != nullptr);
 	}
@@ -170,7 +170,7 @@ TEST_CASE_FIXTURE(tests_addon_fixture_t, "a full shape paints no more, and what 
 	REQUIRE(AddonShapesSave(addon_shapes));
 	static addon_shape_t read;
 	char error[SERIALIZER_ERROR_MAX];
-	CHECK(AddonShapeAssetLoad(&g_memory.transient, file->to_cstr(), TestsLevelStrings(), &read, error));
+	CHECK(AddonShapeAssetLoad(&g_memory.transient, NameText(file), TestsLevelStrings(), &read, error));
 	CHECK_EQ(read.strokes[0].point_count, (u32)ADDON_SHAPE_MAX_POINTS);
 }
 
@@ -187,10 +187,10 @@ TEST_CASE_FIXTURE(tests_addon_fixture_t, "saved and read again it is the same, t
 	// Painted ones stay for the undo; once the level goes they can be let go of.
 	b32 used[ADDON_SHAPES_MAX + 1] = {};
 	AddonShapesUnload(addon_shapes, used);
-	CHECK(shape->file == file);
+	CHECK(NameEquals(shape->file, file));
 	AddonShapesForgetChanges(addon_shapes);
 	AddonShapesUnload(addon_shapes, used);
-	CHECK(shape->file == nullptr);
+	CHECK(NameIsNone(shape->file));
 
 	shape = AddonShapesShapeOf(addon_shapes, AddonShapesGet(addon_shapes, file));
 	REQUIRE(shape != nullptr);
@@ -203,9 +203,9 @@ TEST_CASE_FIXTURE(tests_addon_fixture_t, "saved and read again it is the same, t
 TEST_CASE_FIXTURE(tests_addon_fixture_t, "changes that are not saved can be forgotten; a copy is another file")
 {
 	Line(Brush(1.0f, 1.0f, 1.0f, false), 0.0f, 0.0f, 1.0f, 0.0f);
-	string_t *copy_file = AddonShapesNew(addon_shapes, (char*)TESTS_ADDON_FOLDER, (char*)"wet", shape);
-	REQUIRE(copy_file != nullptr);
-	CHECK(TestsText(copy_file->to_cstr()) == TESTS_ADDON_FOLDER "/wet_2.asset"); // never over another one
+	name_t copy_file = AddonShapesNew(addon_shapes, (char*)TESTS_ADDON_FOLDER, (char*)"wet", shape);
+	REQUIRE(!NameIsNone(copy_file));
+	CHECK(TestsText(NameText(copy_file)) == TESTS_ADDON_FOLDER "/wet_2.asset"); // never over another one
 	u32 copy = AddonShapesGet(addon_shapes, copy_file);
 	REQUIRE(copy != 0);
 	CHECK_EQ(AddonShapeSample(AddonShapesShapeOf(addon_shapes, copy), 0.5f, 0.0f), 1.0f);
@@ -226,20 +226,20 @@ TEST_CASE_FIXTURE(tests_addon_fixture_t, "what cannot be read is not a shape")
 		{ "version 1 asset AddonShape { stroke { point { x nothing } } }", "nothing" },
 		{ "version 1 asset AddonShape { stroke { point { x 1 z 1 }", "end of the text" },
 	};
-	string_t *path = StringTableRequestString(TestsLevelStrings(), (char*)TESTS_ADDON_FOLDER "/wet_2.asset");
+	name_t path = NameFromText(TestsLevelStrings(), (char*)TESTS_ADDON_FOLDER "/wet_2.asset");
 	static addon_shape_t read;
 	for(u32 idx = 0;
 		idx < ArrayCount(cases);
 		++idx)
 	{
 		CAPTURE(idx);
-		REQUIRE(PlatformWriteFile(path->to_cstr(), (void*)cases[idx].text, cstr_size(cases[idx].text)));
+		REQUIRE(PlatformWriteFile(NameText(path), (void*)cases[idx].text, cstr_size(cases[idx].text)));
 		char error[SERIALIZER_ERROR_MAX];
-		CHECK_FALSE(AddonShapeAssetLoad(&g_memory.transient, path->to_cstr(), TestsLevelStrings(), &read, error));
+		CHECK_FALSE(AddonShapeAssetLoad(&g_memory.transient, NameText(path), TestsLevelStrings(), &read, error));
 		CHECK(TestsContains(error, (char*)cases[idx].error));
 		CHECK_EQ(AddonShapesGet(addon_shapes, path), 0u);
 	}
-	CHECK_EQ(AddonShapesGet(addon_shapes, 0), 0u);
+	CHECK_EQ(AddonShapesGet(addon_shapes, NAME_NONE), 0u);
 	CHECK(AddonShapesShapeOf(addon_shapes, 0) == nullptr);
 	CHECK(AddonShapesShapeOf(addon_shapes, ADDON_SHAPES_MAX + 1) == nullptr);
 }
@@ -283,7 +283,7 @@ struct tests_addon_actor_fixture_t : tests_actor_fixture_t
 		scene.max_addon_proxies = ArrayCount(proxies);
 		g_scene = &scene;
 		type = ComponentFindType(ComponentType_Addon);
-		assets.Add(AssetType_AddonShape, painted.file->to_cstr(), "");
+		assets.Add(AssetType_AddonShape, NameText(painted.file), "");
 	}
 
 	~tests_addon_actor_fixture_t()
@@ -320,7 +320,7 @@ TEST_CASE_FIXTURE(tests_addon_actor_fixture_t, "an addon component gives the ren
 
 	// A file that is not an asset: it is not drawn, and it can come back.
 	REQUIRE(RenderMailBoxAsignReserver(&reserver));
-	attached->shape = StringTableRequestString(TestsLevelStrings(), (char*)"../data/addons/none.asset");
+	attached->shape = NameFromText(TestsLevelStrings(), (char*)"../data/addons/none.asset");
 	type->on_changed(&g_engine->shared_data, &actor, attached);
 	RenderMailBoxReturnReserver(&reserver);
 	RenderMailBoxProcessCommands();

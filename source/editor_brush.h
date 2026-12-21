@@ -25,14 +25,14 @@ struct editor_brush_t
 	addon_brush_t brush;
 	u32 effect;                  // enum_addon_effect
 
-	string_t *stroke_shape;      // where the stroke is made (while editor->b_mode_busy: the button is down)
+	name_t stroke_shape;      // where the stroke is made (while editor->b_mode_busy: the button is down)
 	u32 stroke_before;           // the strokes it had before
 	addon_point_t pending_point; // where the stroke that waits for its shape starts
 };
 
 struct editor_command_addon_stroke_t
 {
-	string_t *shape; // by its file: it is the same one whatever happens to the actor
+	name_t shape; // by its file: it is the same one whatever happens to the actor
 	u32 before;      // strokes
 	u32 after;
 };
@@ -67,4 +67,4 @@ EditorBrushNewShape(editor_t *editor, u32 request, char *name, u32 capacity);
 
 /** The file asked for is there, and is an asset already: the actor gets it, and the stroke starts. */
 global_f void
-EditorBrushShapeReady(editor_t *editor, u32 request, string_t *file);
+EditorBrushShapeReady(editor_t *editor, u32 request, name_t file);

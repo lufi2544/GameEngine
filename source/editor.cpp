@@ -239,7 +239,7 @@ EditorHistoryPush(editor_t *editor, u32 type, void *payload, u32 size)
 internal_f b32
 EditorActorDescEqual(level_actor_desc_t *a, level_actor_desc_t *b)
 {
-	if((a->name != b->name) || (a->type != b->type) || (a->component_count != b->component_count) ||
+	if((!NameEquals(a->name, b->name)) || (!NameEquals(a->type, b->type)) || (a->component_count != b->component_count) ||
 	   !SerializerMembersEqual(MetaType_transform_t, &a->transform, &b->transform))
 	{
 		return false;
@@ -279,8 +279,8 @@ EditorHistoryFlush(editor_t *editor)
 		editor->b_game_mode_changed = false;
 		editor_command_game_mode_t game_mode = {};
 		game_mode.before = editor->game_mode_before;
-		game_mode.after = editor->game_mode ? *editor->game_mode : 0;
-		if(game_mode.before != game_mode.after)
+		game_mode.after = editor->game_mode ? *editor->game_mode : NAME_NONE;
+		if(!NameEquals(game_mode.before, game_mode.after))
 		{
 			EditorHistoryPush(editor, EditorCommand_GameMode, &game_mode, sizeof(game_mode));
 		}
@@ -444,8 +444,8 @@ EditorModifyVerb(editor_command_actor_modify_t *command)
 		{ !bytes_compare(&before->transform.position, &after->transform.position, sizeof(vec3_t)), "Move"     },
 		{ !bytes_compare(&before->transform.rotation, &after->transform.rotation, sizeof(vec3_t)), "Rotate"   },
 		{ !bytes_compare(&before->transform.scale, &after->transform.scale, sizeof(vec3_t)),       "Scale"    },
-		{ before->name != after->name,                                                             "Rename"   },
-		{ before->type != after->type,                                                             "Set type of" },
+		{ !NameEquals(before->name, after->name),                                                             "Rename"   },
+		{ !NameEquals(before->type, after->type),                                                             "Set type of" },
 	};
 	char *verb = 0;
 	for(u32 idx = 0;
@@ -481,7 +481,7 @@ internal_f void
 EditorCommandDescribe(editor_command_t *command, char *dest, u32 capacity)
 {
 	char *verb = k_editor_command_types[command->type].name;
-	string_t *name = 0;
+	name_t name = NAME_NONE;
 	if((command->type == EditorCommand_Lighting) || (command->type == EditorCommand_GameMode))
 	{
 		text_format(dest, capacity, "%s", verb); // it is not about an actor
@@ -489,21 +489,21 @@ EditorCommandDescribe(editor_command_t *command, char *dest, u32 capacity)
 	}
 	if(command->type == EditorCommand_AddonStroke)
 	{
-		string_t *shape = ((editor_command_addon_stroke_t*)command->payload)->shape;
-		text_format(dest, capacity, "%s %s", verb, EditorFileName(shape->to_cstr()));
+		name_t shape = ((editor_command_addon_stroke_t*)command->payload)->shape;
+		text_format(dest, capacity, "%s %s", verb, EditorFileName(NameText(shape)));
 		return;
 	}
 	if(command->type == EditorCommand_ActorModify)
 	{
 		editor_command_actor_modify_t *modify = (editor_command_actor_modify_t*)command->payload;
 		verb = EditorModifyVerb(modify);
-		name = modify->after.name ? modify->after.name : modify->before.name;
+		name = !NameIsNone(modify->after.name) ? modify->after.name : modify->before.name;
 	}
 	else
 	{
 		name = ((editor_command_actor_t*)command->payload)->actor.name;
 	}
-	text_format(dest, capacity, "%s %s", verb, name ? name->to_cstr() : (char*)"actor");
+	text_format(dest, capacity, "%s %s", verb, !NameIsNone(name) ? NameText(name) : (char*)"actor");
 }
 
 /** What was undone or redone: the first command of the group and how many more went with it. */
@@ -709,12 +709,12 @@ EditorStateInit(editor_t *editor, level_desc_t *snapshot, editor_command_t *hist
 	editor->lighting_before = LightingDefault();
 	editor->game_mode = 0;
 	editor->b_game_mode_changed = false;
-	editor->game_mode_before = 0;
+	editor->game_mode_before = NAME_NONE;
 	editor->history = {};
 	editor->history.entries = history;
 	editor->level_history = {};
 	editor->type_commands = type_history;
-	editor->type_path = 0;
+	editor->type_path = NAME_NONE;
 	editor->type_actor = ACTOR_HANDLE_NONE;
 	editor->type_previous_selected = ACTOR_HANDLE_NONE;
 	editor->notice = {};
@@ -744,7 +744,7 @@ EditorStateInit(editor_t *editor, level_desc_t *snapshot, editor_command_t *hist
 	editor->level_name[0] = 0;
 	editor->selected = ACTOR_HANDLE_NONE;
 	editor->isolated = ACTOR_HANDLE_NONE;
-	editor->selected_asset = 0;
+	editor->selected_asset = NAME_NONE;
 	for(u32 idx = 0;
 		idx < AssetType_Num;
 		++idx)
@@ -792,7 +792,7 @@ EditorTogglePlay(editor_t *editor, editor_frame_t *frame)
 	{
 		EditorIsolate(editor, frame, false); // the game sees the whole level
 		EditorHistoryFlush(editor); // an edit in progress is recorded before the game runs
-		if(!LevelCapture(frame->actor_manager, frame->camera, frame->lighting, frame->game_mode ? *frame->game_mode : 0, editor->snapshot))
+		if(!LevelCapture(frame->actor_manager, frame->camera, frame->lighting, frame->game_mode ? *frame->game_mode : NAME_NONE, editor->snapshot))
 		{
 			LOG(LogEditor, Error, "Could not save the level for Play, still editing");
 			EditorNotify(editor, LogVerbosity_Error, "Cannot play: the level could not be kept to restore it (see the log)");
@@ -893,8 +893,8 @@ EditorFileName(char *path)
 	return name;
 }
 
-/** Read the reflected, serialized properties of a component. Pointer properties are display-only in this first
- * inspector; string_t is the only pointer property in the current component types. All keyless: nothing here is
+/** Read the reflected, serialized properties of a component: names (name.h) as their text, numbers, and the structs inside.
+ * All keyless: nothing here is
  * clicked or remembered between frames, and two components with the same names can never collide. */
 internal_f void
 EditorDrawReadOnlyProperties(ui_state_t *ui, u32 meta_type, void *data)
@@ -911,11 +911,10 @@ EditorDrawReadOnlyProperties(ui_state_t *ui, u32 meta_type, void *data)
 	{
 		member_definition *member = SerializerMember(type, idx);
 		void *value = (u8*)data + member->offset;
-		if((member->flags & MemberFlag_IsPointer) && (member->meta_type == MetaType_string_t))
+		if(member->meta_type == MetaType_name_t)
 		{
-			string_t *string = *(string_t**)value;
-			char *text = (string && string->buffer.data) ? string->to_cstr() : (char*)"(none)";
-			EditorDrawReadOnlyRow(ui, member->name, text);
+			name_t name = *(name_t*)value;
+			EditorDrawReadOnlyRow(ui, member->name, NameIsNone(name) ? (char*)"(none)" : NameText(name));
 		}
 		else if(member->meta_type == MetaType_f32)
 		{
@@ -979,7 +978,7 @@ struct editor_property_context_t
 {
 	string_table_t *string_table;  // 0: strings are not shown
 	u32 component_type;       // ComponentType_None: no asset properties
-	string_t *selected_asset; // 0 = none
+	name_t selected_asset; // none = none
 	asset_registry_t *asset_registry; // 0 = none
 };
 
@@ -987,7 +986,7 @@ struct editor_property_context_t
  * the property takes (dimmed and inert otherwise). Returns true if it assigned. */
 internal_f b32
 EditorDrawUseAssetButton(ui_state_t *ui, char *member_name, u32 asset_type, editor_property_context_t *context,
-                         string_t **slot)
+                         name_t *slot)
 {
 	asset_t *selected = 0;
 	if(context->asset_registry)
@@ -1006,7 +1005,7 @@ EditorDrawUseAssetButton(ui_state_t *ui, char *member_name, u32 asset_type, edit
 		signal.box->text_color = ui->theme.text_weak;
 		return false;
 	}
-	if(signal.b_clicked && (*slot != selected->path))
+	if(signal.b_clicked && !NameEquals(*slot, selected->path))
 	{
 		*slot = selected->path;
 		return true;
@@ -1018,10 +1017,10 @@ EditorDrawUseAssetButton(ui_state_t *ui, char *member_name, u32 asset_type, edit
  * and lists the assets of its type by file name. Returns true if another one was picked (*slot = its path). */
 internal_f b32
 EditorDrawAssetDropdown(ui_state_t *ui, char *member_name, u32 asset_type, editor_property_context_t *context,
-                        string_t **slot)
+                        name_t *slot)
 {
 	asset_t *current = context->asset_registry ? AssetRegistryFind(context->asset_registry, *slot) : 0;
-	char *shown = current ? current->name : ((*slot && (*slot)->buffer.data) ? (*slot)->to_cstr() : (char*)"(none)");
+	char *shown = current ? current->name : (NameIsNone(*slot) ? (char*)"(none)" : NameText(*slot));
 	if(!UIDropdownBegin(ui, member_name, shown, cstr_size(shown)))
 	{
 		return false;
@@ -1045,9 +1044,9 @@ EditorDrawAssetDropdown(ui_state_t *ui, char *member_name, u32 asset_type, edito
 			char item[PLATFORM_MAX_PATH * 2];
 			u32 length = EditorAppend(item, 0, sizeof(item), asset->name);
 			length = EditorAppend(item, length, sizeof(item), "###");
-			length = EditorAppend(item, length, sizeof(item), asset->path->to_cstr());
+			length = EditorAppend(item, length, sizeof(item), NameText(asset->path));
 			item[length] = 0;
-			if(UIDropdownItem(ui, item, asset->path == *slot) && (asset->path != *slot))
+			if(UIDropdownItem(ui, item, NameEquals(asset->path, *slot)) && !NameEquals(asset->path, *slot))
 			{
 				*slot = asset->path;
 				b_changed = true;
@@ -1216,7 +1215,7 @@ EditorDragInteger(ui_state_t *ui, char *name, editor_integer_type_desc_t *type, 
 }
 
 /** Edits the reflected properties of a struct in place: f32 with UIDragNumber (drag or type), integers the same way (kept
- * whole and inside their type), string_t* with
+ * whole and inside their type), name_t with
  * UITextField (typed; the accepted text goes through the string table, empty is refused: every string property
  * today is a file) and, if the property is an asset, a "<" button that assigns the selected asset; nested structs
  * recursively. Returns true if something changed this frame. */
@@ -1238,11 +1237,13 @@ EditorDrawEditableProperties(ui_state_t *ui, u32 meta_type, void *data, font_t *
 	{
 		member_definition *member = SerializerMember(type, idx);
 		void *value = (u8*)data + member->offset;
-		if(member->flags & MemberFlag_IsPointer)
+		// A name (name.h) is edited as its text. Pointers are not edited.
+		b32 b_name = (member->meta_type == MetaType_name_t);
+		if(b_name || (member->flags & MemberFlag_IsPointer))
 		{
-			if((member->meta_type == MetaType_string_t) && string_table)
+			if(b_name && string_table)
 			{
-				string_t **slot = (string_t**)value;
+				name_t *slot = (name_t*)value;
 				u32 asset_type = ComponentAssetPropertyType(context->component_type, member->name);
 				if(asset_type != AssetType_None)
 				{
@@ -1261,7 +1262,7 @@ EditorDrawEditableProperties(ui_state_t *ui, u32 meta_type, void *data, font_t *
 					continue;
 				}
 
-				char *text = (*slot && (*slot)->buffer.data) ? (*slot)->to_cstr() : (char*)"";
+				char *text = NameText(*slot);
 				ui_signal_t signal = UITextField(ui, member->name, text, cstr_size(text));
 				if(signal.b_committed)
 				{
@@ -1272,8 +1273,8 @@ EditorDrawEditableProperties(ui_state_t *ui, u32 meta_type, void *data, font_t *
 						char typed_cstr[UI_EDIT_MAX + 1];
 						bytes_copy(typed_cstr, typed, typed_length);
 						typed_cstr[typed_length] = 0;
-						string_t *interned = StringTableRequestString(string_table, typed_cstr);
-						if(interned != *slot)
+						name_t interned = NameFromText(string_table, typed_cstr);
+						if(!NameEquals(interned, *slot))
 						{
 							*slot = interned;
 							b_changed = true;
@@ -1421,7 +1422,7 @@ internal_f u32
 EditorActorLabel(actor_t *actor, char *dest, u32 capacity)
 {
 	u32 length = 0;
-	char *name = (actor->name && actor->name->buffer.data) ? actor->name->to_cstr() : 0;
+	char *name = NameIsNone(actor->name) ? 0 : NameText(actor->name);
 	if(name)
 	{
 		for(char *at = name;
@@ -1535,10 +1536,10 @@ EditorBuildActorList(editor_t *editor, editor_frame_t *frame, ui_state_t *ui)
 global_f void
 EditorForgetLevel(editor_t *editor)
 {
-	if(editor->type_path)
+	if(!NameIsNone(editor->type_path))
 	{
 		editor->history = editor->level_history;
-		editor->type_path = 0;
+		editor->type_path = NAME_NONE;
 		editor->type_actor = ACTOR_HANDLE_NONE;
 		editor->type_previous_selected = ACTOR_HANDLE_NONE;
 		editor->b_type_discard_armed = false;
@@ -1698,9 +1699,9 @@ EditorBuildAssetsPanel(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, 
 		frame->b_import_assets = true;
 	}
 	UISpacer(ui, 4.0f);
-	asset_t *selected_asset = editor->selected_asset ? AssetRegistryFind(frame->asset_registry, editor->selected_asset) : 0;
-	b32 b_can_edit = selected_asset && (selected_asset->type == AssetType_Actor) && !editor->type_path;
-	b32 b_can_open = selected_asset && (selected_asset->type == AssetType_Level) && !editor->type_path;
+	asset_t *selected_asset = !NameIsNone(editor->selected_asset) ? AssetRegistryFind(frame->asset_registry, editor->selected_asset) : 0;
+	b32 b_can_edit = selected_asset && (selected_asset->type == AssetType_Actor) && NameIsNone(editor->type_path);
+	b32 b_can_open = selected_asset && (selected_asset->type == AssetType_Level) && NameIsNone(editor->type_path);
 	b32 b_can_animate = selected_asset && (selected_asset->type == AssetType_Animation);
 	b32 b_can_widget = selected_asset && (selected_asset->type == AssetType_Widget);
 	ui_signal_t edit = UIButton(ui, b_can_open ? (char*)"Open###asset_open" : (char*)"Edit###asset_open");
@@ -1771,7 +1772,7 @@ EditorBuildAssetsPanel(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, 
 				// Keyed by the path: the same row after a Refresh, whatever its index.
 				char row_key[PLATFORM_MAX_PATH + 16];
 				u32 key_length = EditorAppend(row_key, 0, sizeof(row_key), "###asset_");
-				key_length = EditorAppend(row_key, key_length, sizeof(row_key), asset->path->to_cstr());
+				key_length = EditorAppend(row_key, key_length, sizeof(row_key), NameText(asset->path));
 				row_key[key_length] = 0;
 				ui_box_t *row = UIBuildBox(ui, flags, row_key);
 				row->pref_size[UIAxis_X] = UIParentPct(1.0f, 0.0f);
@@ -1780,7 +1781,7 @@ EditorBuildAssetsPanel(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, 
 				label_length = EditorAppend(label, label_length, sizeof(label), asset->name);
 				UIBoxSetText(ui, row, label, label_length);
 
-				b32 b_selected = (asset->path == editor->selected_asset);
+				b32 b_selected = (NameEquals(asset->path, editor->selected_asset));
 				row->background_color = b_selected ? ui->theme.title_background : ui->theme.panel_background;
 				row->text_color = b_selected ? ui->theme.accent : ui->theme.text;
 				ui_signal_t signal = UISignalFromBox(ui, row);
@@ -2106,17 +2107,17 @@ EditorBuildGameModeDropdown(editor_t *editor, editor_frame_t *frame, ui_state_t 
 	char *default_name = GameTypesGameModeName(GameTypesGameModeDefault());
 	char default_text[64];
 	text_format(default_text, sizeof(default_text), "Default (%s)", default_name ? default_name : "none");
-	string_t *now = *frame->game_mode;
-	char *shown = now ? now->to_cstr() : default_text;
+	name_t now = *frame->game_mode;
+	char *shown = !NameIsNone(now) ? NameText(now) : default_text;
 	if(!UIDropdownBegin(ui, "Game mode###level_game_mode", shown, cstr_size(shown)))
 	{
 		return;
 	}
 	b32 b_chosen = false;
-	string_t *chosen = now;
-	if(UIDropdownItem(ui, default_text, now == 0))
+	name_t chosen = now;
+	if(UIDropdownItem(ui, default_text, NameIsNone(now)))
 	{
-		chosen = 0;
+		chosen = NAME_NONE;
 		b_chosen = true;
 	}
 	for(u32 idx = 0;
@@ -2124,15 +2125,15 @@ EditorBuildGameModeDropdown(editor_t *editor, editor_frame_t *frame, ui_state_t 
 		++idx)
 	{
 		char *name = GameTypesGameModeName(GameTypesGameModeAt(idx));
-		b32 b_now = now && cstr_compare(now->to_cstr(), name);
+		b32 b_now = !NameIsNone(now) && cstr_compare(NameText(now), name);
 		if(UIDropdownItem(ui, name, b_now) && frame->string_table)
 		{
-			chosen = StringTableRequestString(frame->string_table, name);
+			chosen = NameFromText(frame->string_table, name);
 			b_chosen = true;
 		}
 	}
 	UIDropdownEnd(ui);
-	if(b_chosen && (chosen != now))
+	if(b_chosen && (!NameEquals(chosen, now)))
 	{
 		if(!editor->b_game_mode_changed)
 		{
@@ -2231,12 +2232,12 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 	frame->list_clicked = 0;
 	frame->b_duplicate_clicked = false;
 	frame->b_delete_clicked = false;
-	frame->asset_clicked = 0;
-	frame->asset_dragged = 0;
+	frame->asset_clicked = NAME_NONE;
+	frame->asset_dragged = NAME_NONE;
 	frame->b_log_clicked = false;
 	frame->open_tool = EditorTool_None;
-	frame->edit_animation = 0;
-	frame->edit_widget = 0;
+	frame->edit_animation = NAME_NONE;
+	frame->edit_widget = NAME_NONE;
 	frame->b_build_game_clicked = false;
 	frame->log_copy = 0;
 	frame->log_copy_length = 0;
@@ -2297,11 +2298,11 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 	else
 	{
 		ui_signal_t play = UIButton(ui, "Play###play_stop");
-		if(editor->type_path)
+		if(!NameIsNone(editor->type_path))
 		{
 			play.box->text_color = ui->theme.text_weak;
 		}
-		frame->b_play_stop_clicked = play.b_clicked && !editor->type_path;
+		frame->b_play_stop_clicked = play.b_clicked && NameIsNone(editor->type_path);
 	}
 	UISpacer(ui, 4.0f);
 	frame->b_log_clicked = UIButton(ui, "Log (F1)###log_toggle").b_clicked;
@@ -2352,7 +2353,7 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 	else if(!editor->b_playing)
 	{
 		UISeparator(ui);
-		if(!editor->type_path)
+		if(NameIsNone(editor->type_path))
 		{
 			EditorBuildModeUI(editor, frame, ui);
 			EditorBuildBrushUI(editor, frame, ui, mono_font);
@@ -2368,10 +2369,10 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 			char actor_key[32];
 			EditorNumberedKey(actor_key, sizeof(actor_key), "actor_", EditorSelectedActor(editor)->id);
 			UIColumnBegin(ui, actor_key);
-			if(editor->type_path)
+			if(!NameIsNone(editor->type_path))
 			{
 				// A type has no name or id: it is its file.
-				EditorDrawReadOnlyRow(ui, "Editing type", EditorFileName(editor->type_path->to_cstr()));
+				EditorDrawReadOnlyRow(ui, "Editing type", EditorFileName(NameText(editor->type_path)));
 				UIRowBegin(ui, "");
 				frame->b_save_edited_type_clicked = UIButton(ui, "Save (Ctrl+S)###type_save").b_clicked;
 				UISpacer(ui, 4.0f);
@@ -2392,43 +2393,43 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 			}
 
 			// The name: typed, empty = no name.
-			if(frame->string_table && !editor->type_path)
+			if(frame->string_table && NameIsNone(editor->type_path))
 			{
 				actor_t *selected = EditorSelectedActor(editor);
-				char *name = (selected->name && selected->name->buffer.data) ? selected->name->to_cstr() : (char*)"";
+				char *name = NameText(selected->name);
 				ui_signal_t name_signal = UITextField(ui, "name###actor_name", name, cstr_size(name));
 				if(name_signal.b_committed)
 				{
 					u32 typed_length = 0;
 					char *typed = UIEditText(ui, &typed_length);
-					string_t *new_name = 0;
+					name_t new_name = NAME_NONE;
 					if(typed_length > 0)
 					{
 						char typed_cstr[UI_EDIT_MAX + 1];
 						bytes_copy(typed_cstr, typed, typed_length);
 						typed_cstr[typed_length] = 0;
-						new_name = StringTableRequestString(frame->string_table, typed_cstr);
+						new_name = NameFromText(frame->string_table, typed_cstr);
 					}
-					if(new_name != selected->name)
+					if(!NameEquals(new_name, selected->name))
 					{
 						selected->name = new_name;
 						editor->b_changed = true;
 					}
 				}
 			}
-			if(!editor->type_path)
+			if(NameIsNone(editor->type_path))
 			{
 				EditorDrawReadOnlyRow(ui, "Id", actor_id);
 
 				// The actor asset it was made from, and a new one made from it (called like the actor: it needs a name).
-				string_t *actor_type = EditorSelectedActor(editor)->type;
-				EditorDrawReadOnlyRow(ui, "Type", actor_type ? EditorFileName(actor_type->to_cstr()) : (char*)"(none)");
+				name_t actor_type = EditorSelectedActor(editor)->type;
+				EditorDrawReadOnlyRow(ui, "Type", !NameIsNone(actor_type) ? EditorFileName(NameText(actor_type)) : (char*)"(none)");
 				ui_signal_t save_type = UIButton(ui, "Save as type");
-				if(!EditorSelectedActor(editor)->name)
+				if(NameIsNone(EditorSelectedActor(editor)->name))
 				{
 					save_type.box->text_color = ui->theme.text_weak;
 				}
-				frame->b_save_type_clicked = save_type.b_clicked && (EditorSelectedActor(editor)->name != 0);
+				frame->b_save_type_clicked = save_type.b_clicked && !NameIsNone(EditorSelectedActor(editor)->name);
 			}
 
 			UISeparator(ui);
@@ -2541,7 +2542,7 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 	ui_box_t *assets_panel = 0;
 	if(!editor->b_playing)
 	{
-		if(!editor->type_path) // editing a type, the level's actors are out of reach
+		if(NameIsNone(editor->type_path)) // editing a type, the level's actors are out of reach
 		{
 			list_panel = EditorBuildActorList(editor, frame, ui);
 		}
@@ -2860,9 +2861,9 @@ EditorDuplicateSelected(editor_t *editor, editor_frame_t *frame)
 }
 
 global_f void
-EditorSetType(editor_t *editor, string_t *type)
+EditorSetType(editor_t *editor, name_t type)
 {
-	if(EditorSelectedActor(editor) && (EditorSelectedActor(editor)->type != type))
+	if(EditorSelectedActor(editor) && (!NameEquals(EditorSelectedActor(editor)->type, type)))
 	{
 		EditorSelectedActor(editor)->type = type;
 		editor->b_changed = true;
@@ -2876,22 +2877,22 @@ EditorUpdateDirty(editor_t *editor)
 {
 	editor->b_dirty = editor->b_changed || editor->b_lighting_changed || editor->b_game_mode_changed ||
 		(editor->history.saved != (s32)editor->history.position) ||
-		(editor->type_path && (editor->level_history.saved != (s32)editor->level_history.position));
+		(!NameIsNone(editor->type_path) && (editor->level_history.saved != (s32)editor->level_history.position));
 }
 
 /** What the actor type's asset says. False (logged) if it cannot be read. */
 internal_f b32
-EditorLoadType(editor_t *editor, editor_frame_t *frame, string_t *path, level_actor_desc_t *desc)
+EditorLoadType(editor_t *editor, editor_frame_t *frame, name_t path, level_actor_desc_t *desc)
 {
 	char error[SERIALIZER_ERROR_MAX];
 	if(!frame->string_table)
 	{
 		return false;
 	}
-	if(!ActorAssetLoad(&g_memory.transient, path->to_cstr(), frame->string_table, desc, error))
+	if(!ActorAssetLoad(&g_memory.transient, NameText(path), frame->string_table, desc, error))
 	{
-		LOG(LogEditor, Error, "Could not read %s: %s", path->to_cstr(), error);
-		EditorNotify(editor, LogVerbosity_Error, "Could not read %s: %s", EditorFileName(path->to_cstr()), error);
+		LOG(LogEditor, Error, "Could not read %s: %s", NameText(path), error);
+		EditorNotify(editor, LogVerbosity_Error, "Could not read %s: %s", EditorFileName(NameText(path)), error);
 		return false;
 	}
 	return true;
@@ -2928,7 +2929,7 @@ EditorTypeBegin(editor_t *editor, editor_frame_t *frame)
 	editor->select.hot_axis = GizmoAxis_None;
 	EditorSelect(editor, actor);
 	EditorIsolate(editor, frame, true);
-	LOG(LogEditor, Log, "Editing the type %s", editor->type_path->to_cstr());
+	LOG(LogEditor, Log, "Editing the type %s", NameText(editor->type_path));
 }
 
 /** Back to the level. With changes not saved, the first time only warns. */
@@ -2944,12 +2945,12 @@ EditorTypeLeave(editor_t *editor, editor_frame_t *frame)
 		return;
 	}
 
-	LOG(LogEditor, Log, "Done with the type %s", editor->type_path->to_cstr());
+	LOG(LogEditor, Log, "Done with the type %s", NameText(editor->type_path));
 	EditorIsolate(editor, frame, false);
 	EditorSelect(editor, 0);
 	ActorManagerDestroyActor(frame->actor_manager, editor->type_actor);
 	editor->history = editor->level_history;
-	editor->type_path = 0;
+	editor->type_path = NAME_NONE;
 	editor->type_actor = ACTOR_HANDLE_NONE;
 	editor->b_type_discard_armed = false;
 	editor->pending_click_frame = 0;
@@ -2970,7 +2971,7 @@ EditorMarkSaved(editor_t *editor)
 internal_f void
 EditorPlaceBegin(editor_t *editor, editor_frame_t *frame)
 {
-	string_t *type = frame->asset_dragged;
+	name_t type = frame->asset_dragged;
 	EditorHistoryFlush(editor); // the selected one's edit in progress comes first
 	editor->selected_asset = type;
 	editor->pending_click_frame = 0;
@@ -3048,7 +3049,7 @@ EditorUpdatePlacing(editor_t *editor, editor_frame_t *frame)
 	b32 b_left_down = IsMouseButtonPressed(MouseButton_Left);
 	if(editor->place_state == EditorPlace_None)
 	{
-		if(!frame->asset_dragged || !b_left_down)
+		if(NameIsNone(frame->asset_dragged) || !b_left_down)
 		{
 			return false;
 		}
@@ -3074,7 +3075,7 @@ EditorUpdatePlacing(editor_t *editor, editor_frame_t *frame)
 		if(actor)
 		{
 			vec3_t p = actor->transform.position;
-			LOG(LogEditor, Log, "%s placed as actor %u at (%.3f, %.3f, %.3f)", actor->type->to_cstr(), actor->id,
+			LOG(LogEditor, Log, "%s placed as actor %u at (%.3f, %.3f, %.3f)", NameText(actor->type), actor->id,
 			             p.x, p.y, p.z);
 			EditorHistoryPushActor(editor, EditorCommand_ActorCreate, actor);
 			EditorSelect(editor, actor);
@@ -3141,7 +3142,7 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 	frame->b_build_game_request = false;
 	frame->b_save_request = false;
 	frame->b_save_level_as_request = false;
-	frame->open_level_request = 0;
+	frame->open_level_request = NAME_NONE;
 	frame->b_new_level_request = false;
 	frame->b_restore_level_request = false;
 	frame->b_save_type_request = false;
@@ -3185,8 +3186,8 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 		return;
 	}
 
-	b32 b_editing_type = (editor->type_path != 0);
-	if(!editor->b_playing && !b_editing_type && ((editor->place_state != EditorPlace_None) || frame->asset_dragged))
+	b32 b_editing_type = !NameIsNone(editor->type_path);
+	if(!editor->b_playing && !b_editing_type && ((editor->place_state != EditorPlace_None) || !NameIsNone(frame->asset_dragged)))
 	{
 		if(EditorUpdatePlacing(editor, frame))
 		{
@@ -3221,7 +3222,7 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 
 	EditorUpdateCamera(frame);
 
-	if(frame->asset_clicked)
+	if(!NameIsNone(frame->asset_clicked))
 	{
 		editor->selected_asset = frame->asset_clicked;
 	}
@@ -3272,7 +3273,7 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 		{
 			EditorTypeLeave(editor, frame);
 		}
-		b_editing_type = (editor->type_path != 0);
+		b_editing_type = !NameIsNone(editor->type_path);
 	}
 
 	// B or the Inspector's buttons: the mode. Not in the middle of a gizmo drag.
@@ -3435,7 +3436,7 @@ EditorInitUI(engine_ui_t *engine_ui, editor_ui_resources_t *resources, ui_state_
 /** A tool, in its own window: this same program in another process. Each one once at a time. asset: what it starts with, 0 =
  * what it wants. */
 internal_f void
-EditorOpenTool(editor_t *editor, u32 tool, string_t *asset)
+EditorOpenTool(editor_t *editor, u32 tool, name_t asset)
 {
 	editor_tool_desc_t *desc = EditorToolDesc(tool);
 	platform_process_t **process = &editor->tool_processes[tool];
@@ -3454,10 +3455,10 @@ EditorOpenTool(editor_t *editor, u32 tool, string_t *asset)
 	if(PlatformExecutablePath(path, sizeof(path)))
 	{
 		text_format(command, sizeof(command), "\"%s\" --tool %s --log \"%s%s.log\"", path, desc->name, LogsDir(), desc->name);
-		if(asset)
+		if(!NameIsNone(asset))
 		{
 			u32 length = cstr_size(command);
-			text_format(command + length, sizeof(command) - length, " --asset \"%s\"", asset->to_cstr());
+			text_format(command + length, sizeof(command) - length, " --asset \"%s\"", NameText(asset));
 		}
 		text_format(output, sizeof(output), "%s%s_output.log", LogsDir(), desc->name);
 		*process = PlatformProcessStart(command, BinDir(), output);
@@ -3591,8 +3592,8 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 	{
 		char name[PLATFORM_MAX_PATH / 2];
 		addon_shape_t *copy_from = EditorBrushNewShape(editor, frame.new_shape_request, name, sizeof(name));
-		string_t *file = EngineNewAddonShape(engine, name, copy_from, &reason);
-		if(file)
+		name_t file = EngineNewAddonShape(engine, name, copy_from, &reason);
+		if(!NameIsNone(file))
 		{
 			EditorBrushShapeReady(editor, frame.new_shape_request, file);
 		}
@@ -3670,10 +3671,10 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 		EngineNewLevel(engine);
 		EditorNotify(editor, LogVerbosity_Log, "New level");
 	}
-	else if(frame.open_level_request)
+	else if(!NameIsNone(frame.open_level_request))
 	{
-		char *name = EditorFileName(frame.open_level_request->to_cstr());
-		if(!EngineRequestLevel(engine, frame.open_level_request->to_cstr(), &reason))
+		char *name = EditorFileName(NameText(frame.open_level_request));
+		if(!EngineRequestLevel(engine, NameText(frame.open_level_request), &reason))
 		{
 			EditorNotify(editor, LogVerbosity_Error, "NOT opened, %s: %s", name, reason);
 		}
@@ -3688,7 +3689,7 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 	}
 	if(frame.b_save_edited_type_request)
 	{
-		char *name = EditorFileName(editor->type_path->to_cstr());
+		char *name = EditorFileName(NameText(editor->type_path));
 		if(EngineUpdateActorAsset(engine, editor->type_path, EditorTypeActor(editor)))
 		{
 			EditorMarkSaved(editor);
@@ -3701,13 +3702,13 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 	}
 	if(frame.b_save_type_request)
 	{
-		string_t *type = EngineSaveActorAsset(engine, EditorSelectedActor(editor), &reason);
-		if(type)
+		name_t type = EngineSaveActorAsset(engine, EditorSelectedActor(editor), &reason);
+		if(!NameIsNone(type))
 		{
 			EditorSetType(editor, type);
 			editor->selected_asset = type; // seen at once in the Assets panel
 			editor->b_dirty = true;
-			EditorNotify(editor, LogVerbosity_Log, "Saved as the type %s", EditorFileName(type->to_cstr()));
+			EditorNotify(editor, LogVerbosity_Log, "Saved as the type %s", EditorFileName(NameText(type)));
 		}
 		else
 		{
@@ -3743,13 +3744,13 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 	}
 	if(frame.open_tool != EditorTool_None)
 	{
-		EditorOpenTool(editor, frame.open_tool, 0);
+		EditorOpenTool(editor, frame.open_tool, NAME_NONE);
 	}
-	if(frame.edit_animation)
+	if(!NameIsNone(frame.edit_animation))
 	{
 		EditorOpenTool(editor, EditorTool_Animation, frame.edit_animation);
 	}
-	if(frame.edit_widget)
+	if(!NameIsNone(frame.edit_widget))
 	{
 		EditorOpenTool(editor, EditorTool_Widget, frame.edit_widget);
 	}
@@ -3772,7 +3773,7 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 	engine->quit.b_armed = EditorUpdateQuitWarning(editor, engine->quit.b_armed);
 	engine->quit.b_unsaved_changes = editor->b_dirty;
 	engine->quit.b_keyboard_captured = frame.b_ui_wants_keyboard ||
-		(editor->place_state != EditorPlace_None) || (editor->type_path != 0) || // Esc cancels, or leaves the type
+		(editor->place_state != EditorPlace_None) || !NameIsNone(editor->type_path) || // Esc cancels, or leaves the type
 		editor->b_mode_busy; // and does not quit in the middle of what the mode does (a stroke)
 
 	if(frame.b_pick_request)

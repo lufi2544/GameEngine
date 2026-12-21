@@ -35,7 +35,7 @@ struct addon_component_t
 	u32 shape_handle;     // of `shape` (AddonShapesGet), 0 = nothing is drawn
 
 	MY_PROPERTY()
-	string_t *shape;      // "../data/addons/floor_water.asset"
+	name_t shape;      // "../data/addons/floor_water.asset"
 
 	MY_PROPERTY()
 	enum_addon_effect effect;

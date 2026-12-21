@@ -50,20 +50,20 @@ struct tests_assets_scope_t
 	u32 AddLoadedTexture(const char *file)
 	{
 		u32 handle = SUBSYSTEM(&g_engine->shared_data, AssetManager)->texture_count++;
-		SUBSYSTEM(&g_engine->shared_data, AssetManager)->textures[handle].file = StringTableRequestString(TestsLevelStrings(), (char*)file);
+		SUBSYSTEM(&g_engine->shared_data, AssetManager)->textures[handle].file = NameFromText(TestsLevelStrings(), (char*)file);
 		return handle;
 	}
 
 	// Returns the asset's path, what a component holds.
-	string_t *Add(u32 type, const char *path, const char *source)
+	name_t Add(u32 type, const char *path, const char *source)
 	{
 		asset_t *asset = &SUBSYSTEM(&g_engine->shared_data, AssetRegistry)->assets[SUBSYSTEM(&g_engine->shared_data, AssetRegistry)->count++];
 		*asset = {};
 		asset->type = type;
-		asset->path = StringTableRequestString(TestsLevelStrings(), (char*)path);
-		asset->name = asset->path->to_cstr();
+		asset->path = NameFromText(TestsLevelStrings(), (char*)path);
+		asset->name = NameText(asset->path);
 		asset->desc.type = type;
-		asset->desc.texture.source = StringTableRequestString(TestsLevelStrings(), (char*)source);
+		asset->desc.texture.source = NameFromText(TestsLevelStrings(), (char*)source);
 		return asset->path;
 	}
 };
@@ -182,7 +182,7 @@ TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "destroying an actor keeps the 
 	lighting_t lighting = LightingDefault();
 	CameraIsometricInit(&camera, { 0.0f, 0.0f, 0.0f });
 	static level_desc_t *captured = TestsNewLevel();
-	REQUIRE(LevelCapture(&actor_manager, &camera, &lighting, 0, captured));
+	REQUIRE(LevelCapture(&actor_manager, &camera, &lighting, NAME_NONE, captured));
 	REQUIRE_EQ(captured->actor_count, 2u);
 	CHECK_EQ(captured->actors[0].transform.position.x, 1.0f);
 	CHECK_EQ(captured->actors[1].transform.position.x, 3.0f);
@@ -360,7 +360,7 @@ TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "handle: destroying and duplica
 TEST_CASE_FIXTURE(tests_actor_fixture_t, "assets: taking counts who holds them, and only what nobody holds is unloaded")
 {
 	tests_assets_scope_t assets;
-	string_t *file = StringTableRequestString(TestsLevelStrings(), (char*)"tests_counted.png");
+	name_t file = NameFromText(TestsLevelStrings(), (char*)"tests_counted.png");
 	u32 handle = assets.AddLoadedTexture("tests_counted.png"); // loaded, nobody holds it yet
 	engine_shared_data_t *shared_data = &g_engine->shared_data;
 
@@ -373,22 +373,22 @@ TEST_CASE_FIXTURE(tests_actor_fixture_t, "assets: taking counts who holds them, 
 	AssetManagerRelease(shared_data, AssetType_Texture, handle);
 	REQUIRE(RenderMailBoxAsignReserver(&reserver));
 	CHECK_EQ(AssetManagerUnloadUnused(shared_data), 0u); // somebody still holds it
-	CHECK(assets.asset_manager->textures[handle].file == file);
+	CHECK(NameEquals(assets.asset_manager->textures[handle].file, file));
 
 	AssetManagerRelease(shared_data, AssetType_Texture, handle);
 	AssetManagerRelease(shared_data, AssetType_Texture, handle); // once too many: logged, nothing
 	CHECK_EQ(assets.asset_manager->textures[handle].ref_count, 0u);
 	AssetManagerRelease(shared_data, AssetType_Texture, 0);       // nothing taken: nothing
 	CHECK_EQ(AssetManagerUnloadUnused(shared_data), 1u);
-	CHECK(assets.asset_manager->textures[handle].file == nullptr);
+	CHECK(NameIsNone(assets.asset_manager->textures[handle].file));
 	RenderMailBoxReturnReserver(&reserver); // its commands stay in the test's mailbox: there is no renderer to run them
 }
 
 TEST_CASE_FIXTURE(tests_actor_fixture_t, "assets: a sprite holds its texture from attached to removed, and lets go of the old one when it changes")
 {
 	tests_assets_scope_t assets;
-	string_t *first = assets.Add(AssetType_Texture, "tests_first.asset", "tests_first.png");
-	string_t *second = assets.Add(AssetType_Texture, "tests_second.asset", "tests_second.png");
+	name_t first = assets.Add(AssetType_Texture, "tests_first.asset", "tests_first.png");
+	name_t second = assets.Add(AssetType_Texture, "tests_second.asset", "tests_second.png");
 	u32 first_texture = assets.AddLoadedTexture("tests_first.png");
 	u32 second_texture = assets.AddLoadedTexture("tests_second.png");
 	component_type_desc_t *type = ComponentFindType(ComponentType_Sprite);
@@ -714,7 +714,7 @@ TEST_CASE_FIXTURE(tests_actor_fixture_t, "a mesh changed to a file that does not
 	CHECK(attached->scene_proxy == nullptr);
 
 	// Something that is not an asset (the .obj itself), neither.
-	attached->file_name = StringTableRequestString(TestsLevelStrings(), (char*)"../data/meshes/cube_simple_uv.obj");
+	attached->file_name = NameFromText(TestsLevelStrings(), (char*)"../data/meshes/cube_simple_uv.obj");
 	REQUIRE(RenderMailBoxAsignReserver(&reserver));
 	ComponentFindType(ComponentType_Mesh)->on_changed(&g_engine->shared_data, &actor, attached);
 	commands = g_render_mailbox->command_current[reserver.id];
@@ -723,8 +723,8 @@ TEST_CASE_FIXTURE(tests_actor_fixture_t, "a mesh changed to a file that does not
 	RenderMailBoxProcessCommands();
 
 	// Without a texture name, neither.
-	attached->texture_name = 0;
-	attached->file_name = StringTableRequestString(TestsLevelStrings(), (char*)"../data/meshes/cube_simple_uv.asset");
+	attached->texture_name = NAME_NONE;
+	attached->file_name = NameFromText(TestsLevelStrings(), (char*)"../data/meshes/cube_simple_uv.asset");
 	REQUIRE(RenderMailBoxAsignReserver(&reserver));
 	ComponentFindType(ComponentType_Mesh)->on_changed(&g_engine->shared_data, &actor, attached);
 	commands = g_render_mailbox->command_current[reserver.id];
@@ -909,7 +909,7 @@ TEST_CASE("the asset manager says no when it is full, and 0 is never a handle")
 	tests_assets_scope_t assets;
 	SUBSYSTEM(&g_engine->shared_data, AssetManager)->mesh_count = ASSET_MANAGER_MAX_MESHES;
 	SUBSYSTEM(&g_engine->shared_data, AssetManager)->texture_count = ASSET_MANAGER_MAX_TEXTURES;
-	string_t *other = StringTableRequestString(TestsLevelStrings(), (char*)"tests_other");
+	name_t other = NameFromText(TestsLevelStrings(), (char*)"tests_other");
 	for(u32 idx = 1;
 		idx < ASSET_MANAGER_MAX_MESHES;
 		++idx)
@@ -922,7 +922,7 @@ TEST_CASE("the asset manager says no when it is full, and 0 is never a handle")
 	{
 		SUBSYSTEM(&g_engine->shared_data, AssetManager)->textures[idx].file = other;
 	}
-	string_t *file = StringTableRequestString(TestsLevelStrings(), (char*)"../data/meshes/cube_simple_uv.obj");
+	name_t file = NameFromText(TestsLevelStrings(), (char*)"../data/meshes/cube_simple_uv.obj");
 	CHECK_EQ(AssetManagerMesh(SUBSYSTEM(&g_engine->shared_data, AssetManager), file), 0u);
 	CHECK_EQ(AssetManagerTexture(SUBSYSTEM(&g_engine->shared_data, AssetManager), file), 0u);
 }
@@ -984,7 +984,7 @@ TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "duplicating copies what is sav
 	REQUIRE_EQ(copy->components_num, 1u);
 	sprite_component_t *copied = (sprite_component_t*)copy->components[0].component;
 	CHECK(copied != (sprite_component_t*)source->components[0].component);
-	CHECK(copied->texture_name == sprite.texture_name);
+	CHECK(NameEquals(copied->texture_name, sprite.texture_name));
 	CHECK_EQ(copied->height, 2.25f);
 	CHECK(copied->proxy == nullptr);
 	CHECK_EQ(commands, 1u);
@@ -994,7 +994,7 @@ TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "duplicating copies what is sav
 	lighting_t lighting = LightingDefault();
 	CameraIsometricInit(&camera, { 0.0f, 0.0f, 0.0f });
 	static level_desc_t *captured = TestsNewLevel();
-	REQUIRE(LevelCapture(&actor_manager, &camera, &lighting, 0, captured));
+	REQUIRE(LevelCapture(&actor_manager, &camera, &lighting, NAME_NONE, captured));
 	CHECK(((sprite_component_t*)captured->actors[0].components[0].data)->proxy == nullptr);
 	CHECK_EQ(((sprite_component_t*)captured->actors[0].components[0].data)->height, 2.25f);
 

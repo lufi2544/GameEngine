@@ -20,8 +20,8 @@ WidgetAssetFindElement(widget_asset_t *asset, char *name, u32 length)
 		idx < asset->element_count;
 		++idx)
 	{
-		string_t *candidate = asset->elements[idx].name;
-		if(candidate && (candidate->size == length) && bytes_compare(candidate->to_cstr(), name, length))
+		name_t candidate = asset->elements[idx].name;
+		if(!NameIsNone(candidate) && (NameSize(candidate) == length) && bytes_compare(NameText(candidate), name, length))
 		{
 			return idx;
 		}
@@ -39,12 +39,12 @@ WidgetAssetCheck(widget_asset_t *asset, char *error, u32 *out_bad_element)
 		widget_element_t *element = &asset->elements[idx];
 		*out_bad_element = idx;
 		asset->parent_of[idx] = WIDGET_NO_PARENT;
-		if(!element->name || (element->name->size == 0))
+		if(NameIsNone(element->name))
 		{
 			SerializerCopyError(error, "an element without a name");
 			return false;
 		}
-		if(WidgetAssetFindElement(asset, element->name->to_cstr(), element->name->size) != idx)
+		if(WidgetAssetFindElement(asset, NameText(element->name), NameSize(element->name)) != idx)
 		{
 			SerializerCopyError(error, "two elements with the same name");
 			return false;
@@ -58,9 +58,9 @@ WidgetAssetCheck(widget_asset_t *asset, char *error, u32 *out_bad_element)
 		{
 			element->text_scale = 1; // nothing said: the font as it is
 		}
-		if(element->parent && (element->parent->size > 0))
+		if(!NameIsNone(element->parent))
 		{
-			u32 parent = WidgetAssetFindElement(asset, element->parent->to_cstr(), element->parent->size);
+			u32 parent = WidgetAssetFindElement(asset, NameText(element->parent), NameSize(element->parent));
 			if(parent >= idx)
 			{
 				SerializerCopyError(error, "its parent is not an element before it");

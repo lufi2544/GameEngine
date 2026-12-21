@@ -47,9 +47,9 @@ MY_STRUCT()
 struct widget_element_t
 {
 	MY_PROPERTY()
-	string_t *name;         // unique in the widget: the game names it, and its children say it as their parent
+	name_t name;         // unique in the widget: the game names it, and its children say it as their parent
 	MY_PROPERTY()
-	string_t *parent;       // the element it is in; 0 = the widget's area (the screen, or the element a child widget lives in)
+	name_t parent;       // the element it is in; none = the widget's area (the screen, or the element a child widget lives in)
 	MY_PROPERTY()
 	enum_widget_element_type type;
 	MY_PROPERTY()
@@ -61,9 +61,9 @@ struct widget_element_t
 	MY_PROPERTY()
 	color_t back_color; // a bar's rest
 	MY_PROPERTY()
-	string_t *texture;      // an asset Texture (image, button)
+	name_t texture;      // an asset Texture (image, button)
 	MY_PROPERTY()
-	string_t *text;         // label, button
+	name_t text;         // label, button
 	MY_PROPERTY()
 	u32 text_scale;         // times the font's size, times the UI's scale (1 = the font as it is)
 	MY_PROPERTY()

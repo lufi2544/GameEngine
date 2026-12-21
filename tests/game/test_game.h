@@ -62,7 +62,7 @@ struct test_stats_component_t   // components
 	s32 lives;
 	f32 speed;
 	u32 team; // enum_test_team
-	string_t *label;
+	name_t label;
 };
 
 struct test_stats_component_b_t // components_b: speed is gone, shield is new
@@ -70,7 +70,7 @@ struct test_stats_component_b_t // components_b: speed is gone, shield is new
 	s32 shield;
 	s32 lives;
 	u32 team;
-	string_t *label;
+	name_t label;
 };
 
 // Where test_game_move.dll puts the first actor.

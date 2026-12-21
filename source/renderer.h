@@ -108,7 +108,7 @@ RendererCreateMesh(u32 mesh, mesh_importer_data_t *data, volatile s32 *pending);
 /** For the asset manager (engine thread, while it owns the mailbox): the render thread loads this .png as the texture
  * of this handle. */
 global_f void
-RendererCreateTexture(u32 texture, string_t *file);
+RendererCreateTexture(u32 texture, name_t file);
 
 /** For the asset manager (engine thread, while it owns the mailbox): the GPU memory of this handle is let go. Nothing
  * that is drawn may still use it. */

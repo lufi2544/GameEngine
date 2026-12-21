@@ -2442,12 +2442,12 @@ RendererUnloadTexture(u32 texture)
 }
 
 global_f void
-RendererCreateTexture(u32 texture, string_t *file)
+RendererCreateTexture(u32 texture, name_t file)
 {
 	struct create_texture_t
 	{
 		u32 texture;
-		string_t *file; // string table: stays alive and unchanged, safe to read from the render thread
+		name_t file; // string table: stays alive and unchanged, safe to read from the render thread
 	};
 
 	command_t command = [](void *data)
@@ -2455,7 +2455,7 @@ RendererCreateTexture(u32 texture, string_t *file)
 		create_texture_t *args = (create_texture_t*)data;
 		gpu_texture_t *gpu_texture = &g_renderer.textures[args->texture];
 		SCRATCH_ARENA(g_renderer.memory);
-		gpu_texture->srv = RendererCreateTextureFromPNG(&g_renderer, temp_arena, args->file->to_cstr(),
+		gpu_texture->srv = RendererCreateTextureFromPNG(&g_renderer, temp_arena, NameText(args->file),
 		                                                &gpu_texture->width, &gpu_texture->height);
 	};
 

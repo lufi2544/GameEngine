@@ -153,15 +153,15 @@ TEST_CASE("enums are written and read by name")
 	CHECK(TestsText(bad.error) == "line 1: unknown enum value 'InputKey_Banana'");
 }
 
-TEST_CASE("string_t* members go through the string table, other members are not saved")
+TEST_CASE("name_t members are plain strings through the string table (as string_t* were: the files did not change), other members are not saved")
 {
 	TestsInitEngineMemory();
 	string_table_t string_table = {};
 	StringTableInit(&string_table, EngineRequestMemory(enum_memory_sandbox_string_table), 0);
 
 	mesh_component_t mesh = MeshComponent();
-	mesh.file_name = StringTableRequestString(&string_table, "../data/cube_simple_uv.obj");
-	mesh.texture_name = StringTableRequestString(&string_table, "../data/a \"quoted\" \\ name.png");
+	mesh.file_name = NameFromText(&string_table, "../data/cube_simple_uv.obj");
+	mesh.texture_name = NameFromText(&string_table, "../data/a \"quoted\" \\ name.png");
 	mesh.vertex_num = 36; // runtime data: not a MY_PROPERTY, must not be in the text
 
 	string_t text = TestsWriteValue("mesh", MetaType_mesh_component_t, &mesh);
@@ -179,8 +179,8 @@ TEST_CASE("string_t* members go through the string table, other members are not 
 	REQUIRE(TestsReadNamed(&reader, "mesh", MetaType_mesh_component_t, &read));
 
 	// Same string table entries as the originals: the strings are unique in the table.
-	CHECK(read.file_name == mesh.file_name);
-	CHECK(read.texture_name == mesh.texture_name);
+	CHECK(NameEquals(read.file_name, mesh.file_name));
+	CHECK(NameEquals(read.texture_name, mesh.texture_name));
 	CHECK(read.vertex_num == 0);
 }
 
@@ -193,7 +193,7 @@ TEST_CASE("an empty string reads back as no string")
 	mesh_component_t read = MeshComponent();
 	serializer_reader_t reader = TestsReader(text.to_cstr()); // no string table needed: nothing to create
 	REQUIRE(TestsReadNamed(&reader, "mesh", MetaType_mesh_component_t, &read));
-	CHECK(read.file_name == nullptr);
+	CHECK(NameIsNone(read.file_name));
 }
 
 TEST_CASE("blocks that are not types: keyword, argument and nesting")
@@ -300,7 +300,7 @@ TEST_CASE("broken strings")
 	CHECK(TestsText(no_table.error) == "line 1: string found but the reader has no string table 'abc'");
 }
 
-TEST_CASE("pointers other than string_t* cannot be written")
+TEST_CASE("pointers cannot be written (a text is a name_t)")
 {
 	// buffer_t is reflected with a u8* member.
 	u8 bytes[4] = {};

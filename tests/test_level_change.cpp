@@ -103,10 +103,10 @@ struct tests_level_change_fixture_t
 		asset_t *asset = &SUBSYSTEM(&engine->shared_data, AssetRegistry)->assets[SUBSYSTEM(&engine->shared_data, AssetRegistry)->count++];
 		*asset = {};
 		asset->type = AssetType_Texture;
-		asset->path = StringTableRequestString(SUBSYSTEM(&engine->shared_data, StringTable), (char*)path);
-		asset->name = asset->path->to_cstr();
+		asset->path = NameFromText(SUBSYSTEM(&engine->shared_data, StringTable), (char*)path);
+		asset->name = NameText(asset->path);
 		asset->desc.type = AssetType_Texture;
-		asset->desc.texture.source = StringTableRequestString(SUBSYSTEM(&engine->shared_data, StringTable), (char*)source);
+		asset->desc.texture.source = NameFromText(SUBSYSTEM(&engine->shared_data, StringTable), (char*)source);
 	}
 
 	void Write(const char *path, const char *text)
@@ -148,12 +148,12 @@ struct tests_level_change_fixture_t
 
 	b32 IsLoaded(const char *file)
 	{
-		string_t *string = StringTableRequestString(SUBSYSTEM(&engine->shared_data, StringTable), (char*)file);
+		name_t string = NameFromText(SUBSYSTEM(&engine->shared_data, StringTable), (char*)file);
 		for(u32 handle = 1;
 			handle < SUBSYSTEM(&engine->shared_data, AssetManager)->texture_count;
 			++handle)
 		{
-			if(SUBSYSTEM(&engine->shared_data, AssetManager)->textures[handle].file == string)
+			if(NameEquals(SUBSYSTEM(&engine->shared_data, AssetManager)->textures[handle].file, string))
 			{
 				return true;
 			}
@@ -188,7 +188,7 @@ TEST_CASE_FIXTURE(tests_level_change_fixture_t, "another level: the old actors g
 	{
 		CHECK_EQ(TestsAliveActor(SUBSYSTEM(&engine->shared_data, ActorManager), idx)->id, idx); // as if it was the first level
 	}
-	CHECK(cstr_compare(TestsAliveActor(SUBSYSTEM(&engine->shared_data, ActorManager), 0)->name->to_cstr(), "b"));
+	CHECK(cstr_compare(NameText(TestsAliveActor(SUBSYSTEM(&engine->shared_data, ActorManager), 0)->name), "b"));
 	CHECK_VEC3(camera.target, 5.0f, 0.0f, 5.0f);
 	CHECK_EQ(camera.view_height, 10.0f);
 	CHECK_FALSE(SUBSYSTEM(&engine->shared_data, Level)->change.b_emptied);
@@ -201,7 +201,7 @@ TEST_CASE_FIXTURE(tests_level_change_fixture_t, "another level: what both use st
 	CHECK(IsLoaded("tests_shared.png"));
 	CHECK(IsLoaded("tests_only_a.png"));
 	u32 shared = AssetManagerTexture(SUBSYSTEM(&engine->shared_data, AssetManager),
-	                                 StringTableRequestString(SUBSYSTEM(&engine->shared_data, StringTable), (char*)"tests_shared.png"));
+	                                 NameFromText(SUBSYSTEM(&engine->shared_data, StringTable), (char*)"tests_shared.png"));
 
 	REQUIRE(EngineRequestLevel(engine, (char*)TESTS_LEVEL_B));
 	Finish();
@@ -209,7 +209,7 @@ TEST_CASE_FIXTURE(tests_level_change_fixture_t, "another level: what both use st
 	CHECK(IsLoaded("tests_only_b.png"));
 	CHECK_FALSE(IsLoaded("tests_only_a.png"));
 	CHECK_EQ(AssetManagerTexture(SUBSYSTEM(&engine->shared_data, AssetManager),
-	                             StringTableRequestString(SUBSYSTEM(&engine->shared_data, StringTable), (char*)"tests_shared.png")),
+	                             NameFromText(SUBSYSTEM(&engine->shared_data, StringTable), (char*)"tests_shared.png")),
 	         shared); // not loaded again
 }
 
@@ -297,7 +297,7 @@ TEST_CASE_FIXTURE(tests_level_change_fixture_t, "a new level has no file until S
 	CHECK_EQ(SUBSYSTEM(&engine->shared_data, Level)->live.state, (u32)LiveLevel_Loaded);
 	CHECK(PlatformFileExists(path));
 	CHECK(EngineSaveLevel(engine, &reason)); // from now on, Ctrl+S is enough
-	CHECK(AssetRegistryFind(SUBSYSTEM(&engine->shared_data, AssetRegistry), StringTableRequestString(SUBSYSTEM(&engine->shared_data, StringTable), path)) != nullptr);
+	CHECK(AssetRegistryFind(SUBSYSTEM(&engine->shared_data, AssetRegistry), NameFromText(SUBSYSTEM(&engine->shared_data, StringTable), path)) != nullptr);
 	PlatformDeleteFile((char*)path);
 }
 
@@ -306,7 +306,7 @@ TEST_CASE_FIXTURE(tests_level_change_fixture_t, "a captured level comes back wit
 	REQUIRE(EngineRequestLevel(engine, (char*)TESTS_LEVEL_A));
 	Finish();
 	static level_desc_t *captured = TestsNewLevel();
-	REQUIRE(LevelCapture(SUBSYSTEM(&engine->shared_data, ActorManager), &camera, &SUBSYSTEM(&engine->shared_data, Level)->lighting, 0, captured));
+	REQUIRE(LevelCapture(SUBSYSTEM(&engine->shared_data, ActorManager), &camera, &SUBSYSTEM(&engine->shared_data, Level)->lighting, NAME_NONE, captured));
 	live_level_t live = SUBSYSTEM(&engine->shared_data, Level)->live;
 	live.state = LiveLevel_LoadedWithWarnings; // still refused by Ctrl+S afterwards
 

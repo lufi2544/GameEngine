@@ -2,7 +2,7 @@
 
 :: Generates the type metadata of everything marked MY_STRUCT / MY_ENUM, twice (the macOS twin: generate_reflection.sh):
 ::   - source/generated/reflection_generated.h: the engine's (mayorana.h + every source/*.h);
-::   - source/game/generated/game_reflection_generated.h: the game's (mayorana.h + math_lib.h + every source/game/*.h and
+::   - source/game/generated/game_reflection_generated.h: the game's (mayorana.h + math_lib.h + name.h + every source/game/*.h and
 ::     source/game/*/*.h), which game.dll compiles and hands to the engine (GameTypes, game_api.h).
 :: Called by build.bat and build_tests.bat after setup_cl (cl must be in PATH). Not meant to be run alone.
 ::   1. Builds the reflection tool into bin/, against the engine's own MayoranaFramework (one framework version).
@@ -47,8 +47,8 @@ if errorlevel 1 (
 
 echo Reflection: generated %OUT_FILE%
 
-:: The game's: the engine types it may use in its structs (vec3_t...) come with math_lib.h, under the game's own numbers.
-set GAME_HEADERS="%MAYORANA_DIR%\mayorana.h" "%SRC_DIR%\math_lib.h"
+:: The game's: the engine types it may use in its structs (vec3_t... with math_lib.h, name_t with name.h), under the game's own numbers.
+set GAME_HEADERS="%MAYORANA_DIR%\mayorana.h" "%SRC_DIR%\math_lib.h" "%SRC_DIR%\name.h"
 for %%f in ("%GAME_DIR%\*.h") do set GAME_HEADERS=!GAME_HEADERS! "%%f"
 for /d %%d in ("%GAME_DIR%\*") do (
 	if /i not "%%~nxd"=="generated" (

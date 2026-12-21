@@ -18,8 +18,8 @@
  *     the text keeps the value it had (the caller sets the defaults first), and a member the type does not have any
  *     more is skipped with a warning. So old files still load after a type changes.
  *   - Enums are written by name (InputKey_G), so reordering an enum does not break files.
- *   - string_t* members are written as "text"; reading them asks the string table for the string.
- *     Any other pointer cannot be serialized: that is an error.
+ *   - name_t members (name.h) are written as "text"; reading them asks the string table for the name.
+ *     Pointers cannot be serialized: that is an error.
  *   - Supported primitives: u8 u16 u32 s8 s16 s32 f32 bool. f32 round trips exactly (text.h).
  *
  * Errors never crash: the writer / reader stops, b_error is set and (reader) error says where it happened. */
@@ -27,7 +27,7 @@
 struct string_table_t;
 
 #define SERIALIZER_ERROR_MAX  256
-#define SERIALIZER_STRING_MAX 1024 // longest string_t value in a file, in bytes
+#define SERIALIZER_STRING_MAX 1024 // longest text (a name_t) in a file, in bytes
 
 /////////////////////////////
 /// WRITING: data -> text
@@ -59,13 +59,12 @@ SerializerWriteValue(serializer_writer_t *writer, char *name, u32 meta_type, voi
 global_f void
 SerializerWriteMembers(serializer_writer_t *writer, u32 meta_type, void *data);
 
-/** One "name "text"" line for a string that is not a member of a reflected struct (0 writes ""). */
+/** One "key "text"" line for a name that is not a member of a reflected struct (NAME_NONE writes ""). */
 global_f void
-SerializerWriteStringValue(serializer_writer_t *writer, char *name, string_t *string);
+SerializerWriteNameValue(serializer_writer_t *writer, char *key, name_t value);
 
 /** Copies only the reflected members of a struct (what levels save) from src to dest, leaving every other byte of
- * dest as it was: runtime fields (pointers to the renderer's proxies...) are not copied. Pointers are copied as
- * pointers (string_t* stays the same interned string). */
+ * dest as it was: runtime fields (pointers to the renderer's proxies...) are not copied. A name stays the same name. */
 global_f void
 SerializerCopyMembers(u32 meta_type, void *dest, void *src);
 
@@ -98,7 +97,7 @@ struct serializer_reader_t
 	u64 at;
 	u32 line;
 
-	string_table_t *string_table; // where string_t* members are created; 0 if the data has none
+	string_table_t *string_table; // where name_t members are interned; 0 if the data has none
 
 	b32 b_error;
 	char error[SERIALIZER_ERROR_MAX]; // first error, "line 12: ..."
@@ -127,9 +126,9 @@ SerializerReadBlockEnd(serializer_reader_t *reader);
 global_f b32
 SerializerReadValue(serializer_reader_t *reader, u32 meta_type, void *data);
 
-/** Reads a string ("..." or "" = 0) into *out, through the reader's string table. */
+/** Reads a name ("..." or "" = NAME_NONE) into *out, through the reader's string table. */
 global_f b32
-SerializerReadStringValue(serializer_reader_t *reader, string_t **out);
+SerializerReadNameValue(serializer_reader_t *reader, name_t *out);
 
 /** Skips the value after an unknown key: one word / string, or a whole { } block. */
 global_f void

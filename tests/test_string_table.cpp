@@ -82,4 +82,49 @@ TEST_CASE("many similar strings are all unique and found again")
 	}
 }
 
+TEST_CASE("names: the same text is the same name, compared by pointer; empty is none")
+{
+	TestsInitEngineMemory();
+	string_table_t *string_table = SUBSYSTEM(&g_engine->shared_data, StringTable); // the tests' engine's
+	name_t a = NameFromText(string_table, (char*)"../data/textures/kira.asset");
+	name_t b = NameFromText(string_table, (char*)"../data/textures/kira.asset");
+	name_t c = NameFromText(string_table, (char*)"../data/textures/jax.asset");
+	CHECK(NameEquals(a, b));
+	CHECK(a.string == b.string);
+	CHECK_FALSE(NameEquals(a, c));
+	CHECK(TestsText(NameText(a)) == "../data/textures/kira.asset");
+	CHECK_FALSE(NameIsNone(a));
+	CHECK(NameIsNone(NameFromText(string_table, (char*)"")));
+	CHECK(NameIsNone(NameFromText(string_table, 0)));
+	CHECK(NameIsNone(NAME_NONE));
+	CHECK(TestsText(NameText(NAME_NONE)) == "");
+	CHECK(NameEquals(NAME_NONE, NameFromText(string_table, (char*)"")));
+}
+
+TEST_CASE("names in the files: a plain string, read back as the same name; none is an empty one")
+{
+	TestsInitEngineMemory();
+	string_table_t *string_table = SUBSYSTEM(&g_engine->shared_data, StringTable); // the tests' engine's
+	name_t name = NameFromText(string_table, (char*)"../data/widgets/dialog_widget.asset");
+	SCRATCH_ARENA(&g_memory.transient);
+	serializer_writer_t writer = SerializerWriterBegin(temp_arena, Kilobyte(4));
+	SerializerWriteValue(&writer, "widget", MetaType_name_t, &name);
+	name_t none = NAME_NONE;
+	SerializerWriteValue(&writer, "other", MetaType_name_t, &none);
+	REQUIRE_FALSE(writer.b_error);
+	buffer_t text = SerializerWriterResult(&writer);
+	CHECK(TestsText(text) == "widget \"../data/widgets/dialog_widget.asset\"\nother \"\"\n"); // as a string_t* was: the files do not change
+
+	serializer_reader_t reader = SerializerReaderBegin(text, string_table);
+	serializer_token_t key;
+	name_t read = NAME_NONE;
+	REQUIRE(SerializerReadKey(&reader, &key));
+	REQUIRE(SerializerReadValue(&reader, MetaType_name_t, &read));
+	CHECK(NameEquals(read, name)); // the same pointer: interned
+	name_t read_none = name;
+	REQUIRE(SerializerReadKey(&reader, &key));
+	REQUIRE(SerializerReadValue(&reader, MetaType_name_t, &read_none));
+	CHECK(NameIsNone(read_none));
+}
+
 TEST_SUITE_END();

@@ -16,7 +16,7 @@ struct sprite_component_t
 	u32 texture_handle;    // its own texture, taken (from texture_name); let go of when it changes or the sprite goes
 
 	MY_PROPERTY()
-	string_t *texture_name; // with an Animation in the actor, only seen while it has nothing to show
+	name_t texture_name; // with an Animation in the actor, only seen while it has nothing to show
 
 	MY_PROPERTY()
 	f32 height; // world units, feet to head; the width follows the proportions of the drawing
@@ -27,7 +27,7 @@ SpriteComponent()
 {
 	sprite_component_t result = {}; // every member, also the runtime ones (texture_handle)
 	result.proxy = 0;
-	result.texture_name = 0;
+	result.texture_name = NAME_NONE;
 	result.height = SPRITE_DEFAULT_HEIGHT;
 	return result;
 }

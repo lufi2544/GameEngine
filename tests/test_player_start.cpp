@@ -18,7 +18,7 @@ struct tests_player_start_t : tests_spawn_fixture_t
 		{
 			player_start_component_t player_start;
 			PlayerStartComponentInit(&player_start);
-			player_start.actor_type = actor_type ? StringTableRequestString(TestsLevelStrings(), actor_type) : 0;
+			player_start.actor_type = actor_type ? NameFromText(TestsLevelStrings(), actor_type) : NAME_NONE;
 			REQUIRE(ActorManagerActorAddComponent(actor_manager, actor, ComponentType_PlayerStart, &player_start));
 		}
 		return actor;
@@ -71,8 +71,8 @@ TEST_CASE("the PlayerStart component: its actor_type is an actor asset, written 
 	level_desc_t *read = TestsLevel(1);
 	REQUIRE(TestsReadLevel(text.to_cstr(), read));
 	player_start_component_t *player_start = (player_start_component_t*)read->actors[0].components[0].data;
-	REQUIRE(player_start->actor_type);
-	CHECK(TestsText(player_start->actor_type->to_cstr()) == "../data/actors/kira.asset");
+	REQUIRE(!NameIsNone(player_start->actor_type));
+	CHECK(TestsText(NameText(player_start->actor_type)) == "../data/actors/kira.asset");
 }
 
 TEST_SUITE_END();

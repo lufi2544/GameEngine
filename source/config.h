@@ -36,7 +36,7 @@ struct config_field_t
 {
 	config_field_desc_t *desc;
 	u32 offset;
-	u32 meta_type; // MetaType_u32, MetaType_f32, MetaType_bool or MetaType_string_t
+	u32 meta_type; // MetaType_u32, MetaType_f32, MetaType_bool or MetaType_name_t
 };
 
 #define CONFIG_FIELDS_MAX 64 // of a category

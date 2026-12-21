@@ -38,7 +38,7 @@ TEST_CASE_FIXTURE(tests_game_types_fixture_t, "a game's component is found by it
 	CHECK_EQ(made.lives, 3);
 	CHECK_EQ(made.speed, 1.5f);
 	CHECK_EQ(made.team, (u32)TestTeam_Blue);
-	CHECK(made.label == nullptr);
+	CHECK(NameIsNone(made.label));
 
 	// In the list after the engine's ones, which are all still there.
 	CHECK(ComponentTypeAt(ComponentTypeCount() - 1) == stats);
@@ -60,8 +60,7 @@ TEST_CASE_FIXTURE(tests_game_types_fixture_t, "its reflection: the types the eng
 	CHECK(TestsText(type->members[0].name) == "lives");
 	CHECK_EQ(type->members[0].meta_type, (u32)MetaType_s32);
 	CHECK_EQ(type->members[1].meta_type, (u32)MetaType_f32);
-	CHECK_EQ(type->members[3].meta_type, (u32)MetaType_string_t);
-	CHECK((type->members[3].flags & MemberFlag_IsPointer) != 0);
+	CHECK_EQ(type->members[3].meta_type, (u32)MetaType_name_t);
 
 	type_definition *team = SerializerFindType(type->members[2].meta_type);
 	REQUIRE(team != nullptr);
@@ -83,8 +82,8 @@ TEST_CASE_FIXTURE(tests_game_types_fixture_t, "a level names it: read, written b
 	CHECK_EQ(read->lives, 7);
 	CHECK_EQ(read->speed, 2.5f);
 	CHECK_EQ(read->team, (u32)TestTeam_Red);
-	REQUIRE(read->label != nullptr);
-	CHECK(TestsText(read->label->to_cstr()) == "boss");
+	REQUIRE(!NameIsNone(read->label));
+	CHECK(TestsText(NameText(read->label)) == "boss");
 	CHECK_EQ(level->warning_count, 0u);
 
 	string_t written = TestsWriteLevel(level);
@@ -97,7 +96,7 @@ TEST_CASE_FIXTURE(tests_game_types_fixture_t, "a level names it: read, written b
 	read = (test_stats_component_t*)level->actors[0].components[0].data;
 	CHECK_EQ(read->lives, 9);
 	CHECK_EQ(read->speed, 1.5f);
-	CHECK(read->label == nullptr);
+	CHECK(NameIsNone(read->label));
 }
 
 TEST_CASE_FIXTURE(tests_game_types_fixture_t, "an actor gets it by its number like an engine one, and the level captures it")
@@ -114,7 +113,7 @@ TEST_CASE_FIXTURE(tests_game_types_fixture_t, "an actor gets it by its number li
 	camera_t camera = {};
 	CameraIsometricInit(&camera, { 0.0f, 0.0f, 0.0f });
 	lighting_t lighting = LightingDefault();
-	REQUIRE(LevelCapture(&actor_manager, &camera, &lighting, 0, captured));
+	REQUIRE(LevelCapture(&actor_manager, &camera, &lighting, NAME_NONE, captured));
 	REQUIRE_EQ(captured->actors[0].component_count, 1u);
 	CHECK_EQ(captured->actors[0].components[0].type, (u8)TEST_GAME_STATS_TYPE);
 	CHECK_EQ(((test_stats_component_t*)captured->actors[0].components[0].data)->speed, 1.5f);
@@ -349,16 +348,16 @@ TEST_CASE_FIXTURE(tests_game_types_fixture_t, "new code with other types: the le
 	CHECK(screen_level.change.b_active);
 	CHECK(TestsText(screen_level.change.live.path) == "boss.level");
 	REQUIRE_EQ(restored->actor_count, 1u);
-	REQUIRE(restored->actors[0].name != nullptr);
-	CHECK(TestsText(restored->actors[0].name->to_cstr()) == "boss");
+	REQUIRE(!NameIsNone(restored->actors[0].name));
+	CHECK(TestsText(NameText(restored->actors[0].name)) == "boss");
 	REQUIRE_EQ(restored->actors[0].component_count, 1u);
 	CHECK_EQ(restored->actors[0].components[0].type, (u8)TEST_GAME_STATS_TYPE);
 	test_stats_component_b_t *stats = (test_stats_component_b_t*)restored->actors[0].components[0].data;
 	CHECK_EQ(stats->lives, 7);              // by name, though it moved
 	CHECK_EQ(stats->shield, 5);             // new: its default
 	CHECK_EQ(stats->team, (u32)TestTeam_Red);
-	REQUIRE(stats->label != nullptr);
-	CHECK(TestsText(stats->label->to_cstr()) == "big");
+	REQUIRE(!NameIsNone(stats->label));
+	CHECK(TestsText(NameText(stats->label)) == "big");
 	CHECK_EQ(restored->warning_count, 1u);   // speed is gone
 }
 

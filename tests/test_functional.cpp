@@ -418,7 +418,7 @@ TEST_CASE("actors start where the level puts them")
 		CHECK(bytes_compare(&dump->actors[idx].transform.position, &positions[idx], sizeof(vec3_t)));
 		CHECK(bytes_compare(&dump->actors[idx].transform.rotation, &rotations[idx], sizeof(vec3_t)));
 		REQUIRE(dump->actors[idx].component_count == 1);
-		CHECK(cstr_compare((char*)TestsMesh(&dump->actors[idx], 0)->texture_name->to_cstr(), "../data/textures/crate.asset"));
+		CHECK(cstr_compare((char*)NameText(TestsMesh(&dump->actors[idx], 0)->texture_name), "../data/textures/crate.asset"));
 	}
 	CHECK(dump->camera.target.x == 2.0f);
 	CHECK(dump->camera.target.z == -1.5f);
@@ -467,7 +467,7 @@ TEST_CASE("sprites start on their actors and keep their texture and height")
 		REQUIRE(dump->actors[idx].components[0].type == ComponentType_Sprite);
 		sprite_component_t *sprite = (sprite_component_t*)dump->actors[idx].components[0].data;
 		CHECK(sprite->height == sprites[idx].height);
-		CHECK(cstr_compare(sprite->texture_name->to_cstr(), "../data/textures/sprite_test.asset"));
+		CHECK(cstr_compare(NameText(sprite->texture_name), "../data/textures/sprite_test.asset"));
 	}
 
 	level_actor_desc_t *both = &dump->actors[ArrayCount(sprites)];
@@ -639,7 +639,7 @@ struct tests_save_cycle_fixture_t : tests_editor_fixture_t
 	{
 		if(frame.b_save_request)
 		{
-			REQUIRE(LiveLevelSave(&live, TestsLevelArena(), &actor_manager, &camera, &lighting, 0));
+			REQUIRE(LiveLevelSave(&live, TestsLevelArena(), &actor_manager, &camera, &lighting, NAME_NONE));
 		}
 	}
 
@@ -654,7 +654,7 @@ struct tests_save_cycle_fixture_t : tests_editor_fixture_t
 TEST_CASE_FIXTURE(tests_save_cycle_fixture_t, "save cycle: move with the gizmo, Ctrl+S, the editor and the game start with it")
 {
 	// A first save writes the canonical text (what any later save diffs against).
-	REQUIRE(LiveLevelSave(&live, TestsLevelArena(), &actor_manager, &camera, &lighting, 0));
+	REQUIRE(LiveLevelSave(&live, TestsLevelArena(), &actor_manager, &camera, &lighting, NAME_NONE));
 	string_t before = SavedText();
 
 	// Tab selects the crate; drag its X arrow with Ctrl (snap 0.5) from 1.5 to about 3.4: x = 1 + 1.9 -> 3.0.
@@ -748,11 +748,11 @@ TEST_CASE_FIXTURE(tests_save_cycle_fixture_t, "actor types: make one, place it, 
 
 	// The first actor: a guard, 2.5 tall.
 	sprite_component_t sprite = SpriteComponent();
-	sprite.texture_name = StringTableRequestString(string_table, texture);
+	sprite.texture_name = NameFromText(string_table, texture);
 	sprite.height = 2.5f;
 	component_type_desc_t *sprite_type = ComponentFindType(ComponentType_Sprite);
 	REQUIRE(ActorManagerActorAttachComponent(&actor_manager, ActorHandleOf(first), &sprite, sprite_type->size, sprite_type->type, sprite_type->on_attached));
-	first->name = StringTableRequestString(string_table, (char*)"guard");
+	first->name = NameFromText(string_table, (char*)"guard");
 
 	// Save as type, with the button. The file is what EngineSaveActorAsset writes, in a folder of the test.
 	SelectFirst();
@@ -763,10 +763,10 @@ TEST_CASE_FIXTURE(tests_save_cycle_fixture_t, "actor types: make one, place it, 
 	REQUIRE(frame.b_save_type_request);
 	static level_actor_desc_t desc;
 	REQUIRE(LevelActorCapture(EditorSelectedActor(&editor), &desc));
-	string_t *type = ActorAssetSaveNew(TestsLevelArena(), (char*)TESTS_PREFAB_FOLDER, string_table, &desc);
-	REQUIRE(type != nullptr);
+	name_t type = ActorAssetSaveNew(TestsLevelArena(), (char*)TESTS_PREFAB_FOLDER, string_table, &desc);
+	REQUIRE(!NameIsNone(type));
 	EditorSetType(&editor, type);
-	asset_registry = TestsAssets({ { AssetType_Actor, type->to_cstr() }, { AssetType_Texture, texture } });
+	asset_registry = TestsAssets({ { AssetType_Actor, NameText(type) }, { AssetType_Texture, texture } });
 	Step();
 	Step();
 
@@ -807,23 +807,23 @@ TEST_CASE_FIXTURE(tests_save_cycle_fixture_t, "actor types: make one, place it, 
 	// The type is edited after: taller. What is placed, and the level, do not notice.
 	button = TestsEditorFindUIBox(&editor.ui, (char*)"Edit", true);
 	REQUIRE(button);
-	REQUIRE(editor.selected_asset == type);
+	REQUIRE(NameEquals(editor.selected_asset, type));
 	Click((s32)button->rect.x0 + 5, (s32)button->rect.y0 + 5);
-	REQUIRE(editor.type_path == type);
+	REQUIRE(NameEquals(editor.type_path, type));
 	((sprite_component_t*)EditorTypeActor(&editor)->components[0].component)->height = 4.0f;
 	editor.b_changed = true;
 	Step();
 	REQUIRE(LevelActorCapture(EditorTypeActor(&editor), &desc));
-	REQUIRE(ActorAssetSave(TestsLevelArena(), type->to_cstr(), &desc)); // what EngineUpdateActorAsset does
+	REQUIRE(ActorAssetSave(TestsLevelArena(), NameText(type), &desc)); // what EngineUpdateActorAsset does
 	EditorMarkSaved(&editor);
 	PressKey(InputKey_Escape);
-	REQUIRE(editor.type_path == nullptr);
-	REQUIRE(LiveLevelSave(&live, TestsLevelArena(), &actor_manager, &camera, &lighting, 0));
+	REQUIRE(NameIsNone(editor.type_path));
+	REQUIRE(LiveLevelSave(&live, TestsLevelArena(), &actor_manager, &camera, &lighting, NAME_NONE));
 	CHECK(SavedText() == saved_text);
 
 	char error[SERIALIZER_ERROR_MAX];
-	b32 b_type_read = ActorAssetLoad(TestsLevelArena(), type->to_cstr(), string_table, &desc, error);
-	string_t type_path = TestsText(type->to_cstr());
+	b32 b_type_read = ActorAssetLoad(TestsLevelArena(), NameText(type), string_table, &desc, error);
+	string_t type_path = TestsText(NameText(type));
 	PlatformDeleteFile((char*)type_path.to_cstr());
 	TestsRemoveDirectory((char*)TESTS_PREFAB_FOLDER);
 	g_engine_reserver = previous_reserver;
@@ -843,9 +843,9 @@ TEST_CASE_FIXTURE(tests_save_cycle_fixture_t, "actor types: make one, place it, 
 		REQUIRE_EQ(dump->actor_count, 3u);
 		level_actor_desc_t *placed = &dump->actors[2];
 		CHECK_VEC3(placed->transform.position, 2.0f, 0.0f, 1.5f);
-		REQUIRE(placed->type != nullptr);
-		CHECK(TestsText(placed->type->to_cstr()) == type_path);
-		CHECK(placed->name == nullptr);
+		REQUIRE(!NameIsNone(placed->type));
+		CHECK(TestsText(NameText(placed->type)) == type_path);
+		CHECK(NameIsNone(placed->name));
 		REQUIRE_EQ(placed->component_count, 1u);
 		CHECK_EQ(placed->components[0].type, (u8)ComponentType_Sprite);
 		CHECK_EQ(((sprite_component_t*)placed->components[0].data)->height, 2.5f);

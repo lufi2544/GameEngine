@@ -10,7 +10,7 @@ MY_STRUCT()
 struct player_start_component_t
 {
 	MY_PROPERTY()
-	string_t *actor_type; // an actor asset ("../data/actors/kira.asset"): what is born here; 0 = nothing
+	name_t actor_type; // an actor asset ("../data/actors/kira.asset"): what is born here; none = nothing
 };
 
 global_f void

@@ -64,7 +64,7 @@ AnimationToolHistoryEntry(animation_tool_t *tool, u32 position)
 internal_f void
 AnimationToolRecord(animation_tool_t *tool)
 {
-	if(!tool->file || AnimationEqual(&tool->animation, AnimationToolHistoryEntry(tool, tool->history_position)))
+	if(NameIsNone(tool->file) || AnimationEqual(&tool->animation, AnimationToolHistoryEntry(tool, tool->history_position)))
 	{
 		return;
 	}
@@ -87,7 +87,7 @@ AnimationToolRecord(animation_tool_t *tool)
 global_f b32
 AnimationToolIsDirty(animation_tool_t *tool)
 {
-	return tool->file && ((tool->history_saved != (s32)tool->history_position) ||
+	return !NameIsNone(tool->file) && ((tool->history_saved != (s32)tool->history_position) ||
 	                      !AnimationEqual(&tool->animation, AnimationToolHistoryEntry(tool, tool->history_position)));
 }
 
@@ -106,7 +106,7 @@ global_f void
 AnimationToolUndo(animation_tool_t *tool)
 {
 	AnimationToolRecord(tool);
-	if(!tool->file || (tool->history_position == 0))
+	if(NameIsNone(tool->file) || (tool->history_position == 0))
 	{
 		AnimationToolNotify(tool, LogVerbosity_Log, "Nothing to undo");
 		return;
@@ -118,7 +118,7 @@ global_f void
 AnimationToolRedo(animation_tool_t *tool)
 {
 	AnimationToolRecord(tool);
-	if(!tool->file || (tool->history_position + 1 >= tool->history_count))
+	if(NameIsNone(tool->file) || (tool->history_position + 1 >= tool->history_count))
 	{
 		AnimationToolNotify(tool, LogVerbosity_Log, "Nothing to redo");
 		return;
@@ -161,16 +161,16 @@ AnimationToolFitGraph(animation_tool_t *tool)
 }
 
 global_f b32
-AnimationToolOpen(animation_tool_t *tool, string_t *file)
+AnimationToolOpen(animation_tool_t *tool, name_t file)
 {
 	char error[SERIALIZER_ERROR_MAX];
 	u32 warning_count = 0;
 	SCRATCH_ARENA(tool->scratch);
 	animation_t *loaded = push_struct(temp_arena, animation_t);
-	char *name = EditorFileName(file->to_cstr());
-	if(!AnimationAssetLoad(temp_arena, file->to_cstr(), tool->string_table, loaded, error, &warning_count))
+	char *name = EditorFileName(NameText(file));
+	if(!AnimationAssetLoad(temp_arena, NameText(file), tool->string_table, loaded, error, &warning_count))
 	{
-		LOG(LogAnimation, Error, "%s could not be opened: %s", file->to_cstr(), error);
+		LOG(LogAnimation, Error, "%s could not be opened: %s", NameText(file), error);
 		AnimationToolNotify(tool, LogVerbosity_Error, "NOT opened, %s: %s", name, error);
 		return false;
 	}
@@ -185,7 +185,7 @@ AnimationToolOpen(animation_tool_t *tool, string_t *file)
 	tool->history[0] = tool->animation;
 	tool->b_assigning = false;
 	tool->arrow_from = 0;
-	tool->sheet_shown = 0;
+	tool->sheet_shown = NAME_NONE;
 	AnimationToolFitGraph(tool);
 	if(tool->b_unknown_keys)
 	{
@@ -196,9 +196,9 @@ AnimationToolOpen(animation_tool_t *tool, string_t *file)
 
 /** The picture of a Texture asset. Read the first time it is asked for. 0 = there is none, or it cannot be read. */
 internal_f animation_tool_sheet_t*
-AnimationToolSheet(animation_tool_t *tool, string_t *texture)
+AnimationToolSheet(animation_tool_t *tool, name_t texture)
 {
-	if(!texture)
+	if(NameIsNone(texture))
 	{
 		return 0;
 	}
@@ -206,9 +206,9 @@ AnimationToolSheet(animation_tool_t *tool, string_t *texture)
 		idx < tool->sheet_count;
 		++idx)
 	{
-		if(tool->sheets[idx].texture == texture)
+		if(NameEquals(tool->sheets[idx].texture, texture))
 		{
-			return tool->sheets[idx].source ? &tool->sheets[idx] : 0;
+			return !NameIsNone(tool->sheets[idx].source) ? &tool->sheets[idx] : 0;
 		}
 	}
 	if(tool->sheet_count == ANIMATION_TOOL_MAX_SHEETS)
@@ -218,15 +218,15 @@ AnimationToolSheet(animation_tool_t *tool, string_t *texture)
 	animation_tool_sheet_t *sheet = &tool->sheets[tool->sheet_count++];
 	*sheet = {};
 	sheet->texture = texture;
-	string_t *source = AssetRegistrySource(tool->asset_registry, texture, AssetType_Texture);
-	if(!source)
+	name_t source = AssetRegistrySource(tool->asset_registry, texture, AssetType_Texture);
+	if(NameIsNone(source))
 	{
 		return 0;
 	}
-	char *why = ImagePNGSize(tool->scratch, source->to_cstr(), &sheet->width, &sheet->height);
+	char *why = ImagePNGSize(tool->scratch, NameText(source), &sheet->width, &sheet->height);
 	if(why)
 	{
-		LOG(LogAnimation, Error, "%s: %s", source->to_cstr(), why);
+		LOG(LogAnimation, Error, "%s: %s", NameText(source), why);
 		return 0;
 	}
 	sheet->source = source;
@@ -247,8 +247,8 @@ AnimationToolCheck(animation_tool_t *tool)
 		animation_state_t *state = &tool->animation.states[idx];
 		tool->bad_states[idx] = false;
 		state->columns = 0;
-		state->source = 0;
-		if(!state->texture)
+		state->source = NAME_NONE;
+		if(NameIsNone(state->texture))
 		{
 			continue;
 		}
@@ -261,7 +261,7 @@ AnimationToolCheck(animation_tool_t *tool)
 		else
 		{
 			text_format(error, sizeof(error), "state %s: %s is not a picture that can be read", AnimationStateName(state),
-			            state->texture->to_cstr());
+			            NameText(state->texture));
 		}
 		if(!b_fits)
 		{
@@ -283,7 +283,7 @@ AnimationToolCheck(animation_tool_t *tool)
 global_f b32
 AnimationToolSave(animation_tool_t *tool)
 {
-	if(!tool->file)
+	if(NameIsNone(tool->file))
 	{
 		return false;
 	}
@@ -299,15 +299,15 @@ AnimationToolSave(animation_tool_t *tool)
 		AnimationToolNotify(tool, LogVerbosity_Error, "NOT saved: %s", tool->error);
 		return false;
 	}
-	char *name = EditorFileName(tool->file->to_cstr());
-	if(!AnimationAssetSave(tool->scratch, tool->file->to_cstr(), &tool->animation))
+	char *name = EditorFileName(NameText(tool->file));
+	if(!AnimationAssetSave(tool->scratch, NameText(tool->file), &tool->animation))
 	{
-		LOG(LogAnimation, Error, "Could NOT write %s", tool->file->to_cstr());
+		LOG(LogAnimation, Error, "Could NOT write %s", NameText(tool->file));
 		AnimationToolNotify(tool, LogVerbosity_Error, "NOT saved: %s could not be written", name);
 		return false;
 	}
 	tool->history_saved = (s32)tool->history_position;
-	LOG(LogAnimation, Log, "Saved %s", tool->file->to_cstr());
+	LOG(LogAnimation, Log, "Saved %s", NameText(tool->file));
 	AnimationToolNotify(tool, LogVerbosity_Log, "Saved %s", name);
 	return true;
 }
@@ -352,12 +352,12 @@ AnimationToolNew(animation_tool_t *tool)
 		AnimationToolNotify(tool, LogVerbosity_Error, "NOT made: %s", reason);
 		return;
 	}
-	string_t *file = StringTableRequestString(tool->string_table, path);
+	name_t file = NameFromText(tool->string_table, path);
 	SCRATCH_ARENA(tool->scratch);
 	animation_t *animation = push_struct_zeroed(temp_arena, animation_t);
 	animation->states[0] = AnimationStateDefault();
 	animation->states[0].id = 1;
-	animation->states[0].name = StringTableRequestString(tool->string_table, (char*)"idle");
+	animation->states[0].name = NameFromText(tool->string_table, (char*)"idle");
 	animation->state_count = 1;
 	animation->initial = 1;
 	if(!AnimationAssetSave(temp_arena, path, animation))
@@ -410,7 +410,7 @@ global_f animation_state_t*
 AnimationToolAddState(animation_tool_t *tool)
 {
 	animation_t *animation = &tool->animation;
-	if(!tool->file || (animation->state_count >= ANIMATION_MAX_STATES))
+	if(NameIsNone(tool->file) || (animation->state_count >= ANIMATION_MAX_STATES))
 	{
 		AnimationToolNotify(tool, LogVerbosity_Warning, "No room for more states (%u)", ANIMATION_MAX_STATES);
 		return 0;
@@ -432,7 +432,7 @@ AnimationToolAddState(animation_tool_t *tool)
 	char name[32];
 	text_format(name, sizeof(name), "state_%u", id);
 	added.id = id;
-	added.name = StringTableRequestString(tool->string_table, name);
+	added.name = NameFromText(tool->string_table, name);
 	added.node = AnimationToolFreePlace(tool);
 	if(animation->state_count == 0)
 	{
@@ -467,7 +467,7 @@ AnimationToolDuplicateState(animation_tool_t *tool, u32 id)
 	char name[ANIMATION_TOOL_NAME_MAX];
 	text_format(name, sizeof(name), "%s_copy", AnimationStateName(like));
 	copy.id = new_id;
-	copy.name = StringTableRequestString(tool->string_table, name);
+	copy.name = NameFromText(tool->string_table, name);
 	copy.node = AnimationToolFreePlace(tool);
 	animation_state_t *state = &animation->states[animation->state_count++];
 	*state = copy;
@@ -723,7 +723,7 @@ internal_f b32
 AnimationToolShownCell(animation_tool_t *tool, animation_state_t *state, u32 *out_cell)
 {
 	animation_state_t *shown = AnimationToolPreviewShown(tool);
-	if(!shown || (shown->texture != state->texture) || (shown->cell_width != state->cell_width) ||
+	if(!shown || (!NameEquals(shown->texture, state->texture)) || (shown->cell_width != state->cell_width) ||
 	   (shown->cell_height != state->cell_height))
 	{
 		return false;
@@ -742,7 +742,7 @@ AnimationToolDrawSheet(ui_draw_list_t *draw, ui_box_t *box)
 	animation_tool_sheet_t *sheet = state ? AnimationToolSheet(tool, state->texture) : 0;
 	if(!sheet)
 	{
-		char *what = !tool->file ? (char*)"Pick an animation, or make a new one" :
+		char *what = NameIsNone(tool->file) ? (char*)"Pick an animation, or make a new one" :
 			(!state ? (char*)"Pick a state, below" : (char*)"This state has no sheet: choose it on the right");
 		AnimationToolDrawText(draw, tool->font, box->rect.x0 + 16.0f, box->rect.y0 + 16.0f, what, weak);
 		return;
@@ -774,7 +774,7 @@ AnimationToolDrawSheet(ui_draw_list_t *draw, ui_box_t *box)
 		++idx)
 	{
 		animation_state_t *other = &tool->animation.states[idx];
-		if((other != state) && (other->texture == state->texture) && (other->cell_width == state->cell_width) &&
+		if((other != state) && (NameEquals(other->texture, state->texture)) && (other->cell_width == state->cell_width) &&
 		   (other->cell_height == state->cell_height))
 		{
 			AnimationToolDrawRun(tool, draw, other, columns, cells, UI_COLOR(90, 150, 230, 130), 1.0f);
@@ -981,10 +981,10 @@ AnimationToolNumber(ui_state_t *ui, char *string, u32 *value, u32 min, u32 max, 
 }
 
 /** The assets of a type, in a list that is open. Returns the one picked in this frame, 0 = none. */
-internal_f string_t*
-AnimationToolAssetItems(animation_tool_t *tool, ui_state_t *ui, u32 type, string_t *current)
+internal_f name_t
+AnimationToolAssetItems(animation_tool_t *tool, ui_state_t *ui, u32 type, name_t current)
 {
-	string_t *picked = 0;
+	name_t picked = NAME_NONE;
 	for(u32 idx = 0;
 		idx < tool->asset_registry->count;
 		++idx)
@@ -993,8 +993,8 @@ AnimationToolAssetItems(animation_tool_t *tool, ui_state_t *ui, u32 type, string
 		if(asset->type == type)
 		{
 			char item[PLATFORM_MAX_PATH * 2];
-			text_format(item, sizeof(item), "%s###%s", asset->name, asset->path->to_cstr());
-			if(UIDropdownItem(ui, item, asset->path == current))
+			text_format(item, sizeof(item), "%s###%s", asset->name, NameText(asset->path));
+			if(UIDropdownItem(ui, item, NameEquals(asset->path, current)))
 			{
 				picked = asset->path;
 			}
@@ -1009,8 +1009,8 @@ AnimationToolBuildFilePanel(animation_tool_t *tool, ui_state_t *ui, f32 width)
 	ui_rect_t rect = { ANIMATION_TOOL_MARGIN, ANIMATION_TOOL_MARGIN, width - ANIMATION_TOOL_MARGIN, ANIMATION_TOOL_MARGIN };
 	UIPanelBegin(ui, "Animation", rect);
 	UIRowBegin(ui, "");
-	char *current = tool->file ? EditorFileName(tool->file->to_cstr()) : (char*)"(none)";
-	string_t *open = 0;
+	char *current = !NameIsNone(tool->file) ? EditorFileName(NameText(tool->file)) : (char*)"(none)";
+	name_t open = NAME_NONE;
 	if(UIDropdownBegin(ui, "File###file", current, cstr_size(current)))
 	{
 		open = AnimationToolAssetItems(tool, ui, AssetType_Animation, tool->file);
@@ -1055,7 +1055,7 @@ AnimationToolBuildFilePanel(animation_tool_t *tool, ui_state_t *ui, f32 width)
 	UIRowEnd(ui);
 	UIPanelEnd(ui);
 
-	if(open && (open != tool->file) && AnimationToolMayDiscard(tool))
+	if(!NameIsNone(open) && (!NameEquals(open, tool->file)) && AnimationToolMayDiscard(tool))
 	{
 		AnimationToolOpen(tool, open);
 	}
@@ -1129,7 +1129,7 @@ AnimationToolOtherStateAt(animation_tool_t *tool, animation_state_t *state, u32 
 		++idx)
 	{
 		animation_state_t *other = &tool->animation.states[idx];
-		if((other != state) && (other->texture == state->texture) && (other->cell_width == state->cell_width) &&
+		if((other != state) && (NameEquals(other->texture, state->texture)) && (other->cell_width == state->cell_width) &&
 		   (other->cell_height == state->cell_height) && AnimationToolStateHasCell(other, cell))
 		{
 			return other;
@@ -1164,7 +1164,7 @@ AnimationToolBuildSheet(animation_tool_t *tool, ui_state_t *ui, ui_input_t *inpu
 		tool->b_assigning = false;
 		return;
 	}
-	if(tool->sheet_shown != sheet->texture)
+	if(!NameEquals(tool->sheet_shown, sheet->texture))
 	{
 		tool->sheet_shown = sheet->texture;
 		AnimationToolFitSheet(tool, sheet);
@@ -1345,7 +1345,7 @@ AnimationToolBuildGraph(animation_tool_t *tool, ui_state_t *ui)
 	buttons->flags |= UIBoxFlag_FloatingX | UIBoxFlag_FloatingY;
 	buttons->fixed_position[UIAxis_X] = 8.0f;
 	buttons->fixed_position[UIAxis_Y] = 8.0f;
-	b32 b_add = AnimationToolButton(ui, "New state", tool->file != 0);
+	b32 b_add = AnimationToolButton(ui, "New state", !NameIsNone(tool->file));
 	b32 b_duplicate = AnimationToolButton(ui, "Duplicate (Ctrl+D)", tool->selected != 0);
 	b32 b_start = AnimationToolButton(ui, "Start here", (tool->selected != 0) && (tool->selected != tool->animation.initial));
 	b32 b_delete = AnimationToolButton(ui, "Delete (Backspace)", tool->selected != 0);
@@ -1468,7 +1468,7 @@ AnimationToolBuildState(animation_tool_t *tool, ui_state_t *ui, ui_rect_t rect)
 	text_format(key, sizeof(key), "###state_%u", state->id);
 	UIColumnBegin(ui, key);
 
-	char *name = state->name ? state->name->to_cstr() : (char*)"";
+	char *name = NameText(state->name);
 	if(UITextField(ui, "Name###name", name, cstr_size(name)).b_committed)
 	{
 		u32 length = 0;
@@ -1477,7 +1477,7 @@ AnimationToolBuildState(animation_tool_t *tool, ui_state_t *ui, ui_rect_t rect)
 		text_format(typed, sizeof(typed), "%.*s", (int)length, text);
 		if(typed[0])
 		{
-			state->name = StringTableRequestString(tool->string_table, typed);
+			state->name = NameFromText(tool->string_table, typed);
 		}
 	}
 	char number[16];
@@ -1494,13 +1494,13 @@ AnimationToolBuildState(animation_tool_t *tool, ui_state_t *ui, ui_rect_t rect)
 	}
 	UISeparator(ui);
 
-	asset_t *sheet_asset = state->texture ? AssetRegistryFind(tool->asset_registry, state->texture) : 0;
-	char *sheet_name = !state->texture ? (char*)"(none)" : (sheet_asset ? sheet_asset->name : state->texture->to_cstr());
+	asset_t *sheet_asset = !NameIsNone(state->texture) ? AssetRegistryFind(tool->asset_registry, state->texture) : 0;
+	char *sheet_name = NameIsNone(state->texture) ? (char*)"(none)" : (sheet_asset ? sheet_asset->name : NameText(state->texture));
 	if(UIDropdownBegin(ui, "Sheet###sheet", sheet_name, cstr_size(sheet_name)))
 	{
-		b32 b_none = UIDropdownItem(ui, "(none)", !state->texture);
-		string_t *picked = AnimationToolAssetItems(tool, ui, AssetType_Texture, state->texture);
-		if(b_none || picked)
+		b32 b_none = UIDropdownItem(ui, "(none)", NameIsNone(state->texture));
+		name_t picked = AnimationToolAssetItems(tool, ui, AssetType_Texture, state->texture);
+		if(b_none || !NameIsNone(picked))
 		{
 			state->texture = picked;
 		}
@@ -1744,7 +1744,7 @@ AnimationToolUpdateKeys(animation_tool_t *tool, ui_state_t *ui)
 	}
 	else if(IsKeyJustPressed(InputKey_F))
 	{
-		tool->sheet_shown = 0; // fitted again when it is built
+		tool->sheet_shown = NAME_NONE; // fitted again when it is built
 		AnimationToolFitGraph(tool);
 	}
 }
@@ -1818,7 +1818,7 @@ AnimationToolStart(engine_t *engine, memory_manager_t *memory)
 	                  SUBSYSTEM(&engine->shared_data, AssetManager), SUBSYSTEM(&engine->shared_data, StringTable), &g_memory.transient);
 	if(CommandLineHas("asset"))
 	{
-		AnimationToolOpen(tool, StringTableRequestString(tool->string_table, CommandLineGet("asset")));
+		AnimationToolOpen(tool, NameFromText(tool->string_table, CommandLineGet("asset")));
 		return;
 	}
 	for(u32 idx = 0;

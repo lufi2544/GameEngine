@@ -65,7 +65,7 @@ ComponentFindTypeByName(char *name, u32 length);
 struct component_asset_property_desc_t
 {
 	u32 component_type; // enum_game_components
-	char *member_name;  // the reflected member (string_t*)
+	char *member_name;  // the reflected member (a name_t)
 	u32 asset_type;     // enum_asset_type
 };
 
@@ -80,8 +80,8 @@ ComponentAssetPropertyCount();
 global_f component_asset_property_desc_t*
 ComponentAssetProperty(u32 idx);
 
-/** What this component has in that property (a path, maybe 0). 0 too if the property is of another component type. */
-global_f string_t*
+/** What this component has in that property (a path, maybe NAME_NONE). NAME_NONE too if the property is of another component type. */
+global_f name_t
 ComponentAssetPath(component_memory_t *component, component_asset_property_desc_t *property);
 
 

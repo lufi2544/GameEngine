@@ -46,7 +46,7 @@ struct tests_editor_fixture_t
 	arena_t actors_sandbox_before; // ActorManagerInit takes memory from the actors sandbox: given back at the end
 	actor_manager_t actor_manager;
 	lighting_t lighting;
-	string_t *game_mode; // the level's: 0 = the game's default
+	name_t game_mode; // the level's: NAME_NONE = the game's default
 	camera_t camera;
 	editor_t editor;
 	editor_frame_t frame;
@@ -78,7 +78,7 @@ struct tests_editor_fixture_t
 		third = TestsEditorActor(-2.0f, 1.0f, 4.0f);
 
 		lighting = LightingDefault();
-		game_mode = 0;
+		game_mode = NAME_NONE;
 		CameraIsometricInit(&camera, { 0.0f, 0.0f, 0.0f });
 		static level_desc_t *snapshot = TestsNewLevel(); // big: not on the stack
 		static editor_command_t history[EDITOR_UNDO_MAX];
@@ -129,8 +129,8 @@ struct tests_editor_fixture_t
 			asset_t *asset = &registry.assets[registry.count++];
 			*asset = {};
 			asset->type = list[idx].type;
-			asset->path = StringTableRequestString(TestsLevelStrings(), (char*)list[idx].path);
-			asset->name = asset->path->to_cstr();
+			asset->path = NameFromText(TestsLevelStrings(), (char*)list[idx].path);
+			asset->name = NameText(asset->path);
 			for(char *at = asset->name;
 				*at;
 				++at)
@@ -143,7 +143,7 @@ struct tests_editor_fixture_t
 			if(AssetTypeDesc(asset->type)->file_name)
 			{
 				asset->desc.type = asset->type;
-				asset->desc.texture.source = StringTableRequestString(TestsLevelStrings(), (char*)"tests_source");
+				asset->desc.texture.source = NameFromText(TestsLevelStrings(), (char*)"tests_source");
 			}
 		}
 		g_engine->shared_data.subsystems.subsystems[Subsystem_AssetRegistry] = &registry; // assets_scope puts the one before back
@@ -1011,7 +1011,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "the inspector edits reflected transfo
 	CHECK(first->transform.position.x > 0.9f);
 	CHECK(frame.b_ui_wants_mouse);
 	static level_desc_t *captured = TestsNewLevel();
-	CHECK(LevelCapture(&actor_manager, &camera, &lighting, 0, captured));
+	CHECK(LevelCapture(&actor_manager, &camera, &lighting, NAME_NONE, captured));
 	CHECK(captured->actors[0].transform.position.x > 0.9f);
 	CHECK_EQ(editor.history.count, 0u); // still dragging: the command is not finished
 
@@ -1182,7 +1182,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "a sprite's height is edited in the in
 	REQUIRE(actor != nullptr);
 	sprite_component_t sprite = SpriteComponent();
 	TestsAssets({ { AssetType_Texture, "../data/tests_old.png" } });
-	sprite.texture_name = StringTableRequestString(string_table, (char*)"../data/tests_old.png");
+	sprite.texture_name = NameFromText(string_table, (char*)"../data/tests_old.png");
 	ActorManagerActorAttachComponent(&actor_manager, ActorHandleOf(actor), &sprite, sizeof(sprite), ComponentType_Sprite, TestsEditorNoAttach);
 	sprite_component_t *attached = (sprite_component_t*)actor->components[0].component;
 
@@ -1224,12 +1224,12 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "a sprite's height is edited in the in
 
 	// Saved as edited.
 	static level_desc_t *captured = TestsNewLevel();
-	REQUIRE(LevelCapture(&actor_manager, &camera, &lighting, 0, captured));
+	REQUIRE(LevelCapture(&actor_manager, &camera, &lighting, NAME_NONE, captured));
 	REQUIRE_EQ(captured->actor_count, 4u);
 	REQUIRE_EQ(captured->actors[3].component_count, 1u);
 	sprite_component_t *saved = (sprite_component_t*)captured->actors[3].components[0].data;
 	CHECK_EQ(saved->height, 2.5f);
-	CHECK(saved->texture_name == attached->texture_name);
+	CHECK(NameEquals(saved->texture_name, attached->texture_name));
 
 	g_engine_reserver = previous_reserver;
 }
@@ -1395,7 +1395,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "asset properties are dropdowns of the
 	Click((s32)b_item->rect.x0 + 5, (s32)b_item->rect.y0 + 3);
 	u32 commands = g_render_mailbox->command_current[reserver.id];
 	RenderMailBoxReturnReserver(&reserver);
-	CHECK(attached->texture_name == asset_registry->assets[2].path);
+	CHECK(NameEquals(attached->texture_name, asset_registry->assets[2].path));
 	CHECK(editor.b_dirty);
 	CHECK(commands > 0);
 	Step();
@@ -1424,7 +1424,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "asset properties are dropdowns of the
 	CHECK_FALSE(editor.b_playing);
 	PressKey(InputKey_Escape);
 	CHECK_FALSE(frame.b_ui_wants_keyboard);
-	CHECK(attached->texture_name == asset_registry->assets[2].path);
+	CHECK(NameEquals(attached->texture_name, asset_registry->assets[2].path));
 
 	g_engine_reserver = previous_reserver;
 }
@@ -1604,7 +1604,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Save as type: only with a name; the a
 	Click(x, y);
 	CHECK_FALSE(frame.b_save_type_request);
 
-	first->name = StringTableRequestString(string_table, (char*)"crate");
+	first->name = NameFromText(string_table, (char*)"crate");
 	Click(x, y);
 	CHECK(frame.b_save_type_request);
 	Step();
@@ -1612,16 +1612,16 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Save as type: only with a name; the a
 
 	// What EditorRunFrame does once the engine has written the file.
 	editor.selected_before.name = first->name; // the name above was not typed: not part of this edit
-	string_t *type = StringTableRequestString(string_table, (char*)"../data/actors/crate.asset");
+	name_t type = NameFromText(string_table, (char*)"../data/actors/crate.asset");
 	EditorSetType(&editor, type);
 	Step();
-	CHECK(first->type == type);
+	CHECK(NameEquals(first->type, type));
 	CHECK(editor.b_dirty);
 
 	EditorUndo(&editor);
-	CHECK(first->type == nullptr);
+	CHECK(NameIsNone(first->type));
 	EditorRedo(&editor);
-	CHECK(first->type == type);
+	CHECK(NameEquals(first->type, type));
 }
 
 // An actor type on disk (no components: no render commands) and its row in the Assets panel.
@@ -1714,8 +1714,8 @@ TEST_CASE_FIXTURE(tests_editor_place_fixture_t, "an actor type dragged to the le
 	SetKeyState(InputKey_Ctrl, false);
 	Update();
 	CHECK(EditorSelectedActor(&editor) == placed);
-	CHECK(TestsText(placed->type->to_cstr()) == path);
-	CHECK(placed->name == nullptr);
+	CHECK(TestsText(NameText(placed->type)) == path);
+	CHECK(NameIsNone(placed->name));
 	CHECK_EQ(editor.history.count, 1u);
 	CHECK(editor.b_dirty);
 	CHECK_EQ(editor.place_state, (u32)EditorPlace_None);
@@ -1725,7 +1725,7 @@ TEST_CASE_FIXTURE(tests_editor_place_fixture_t, "an actor type dragged to the le
 	EditorRedo(&editor);
 	REQUIRE_EQ(ActorManagerLiveCount(&actor_manager), 4u);
 	CHECK_VEC3(TestsAliveActor(&actor_manager, 3)->transform.position, 1.0f, 0.45f, 2.0f);
-	CHECK(TestsText(TestsAliveActor(&actor_manager, 3)->type->to_cstr()) == path);
+	CHECK(TestsText(NameText(TestsAliveActor(&actor_manager, 3)->type)) == path);
 }
 
 TEST_CASE_FIXTURE(tests_editor_place_fixture_t, "placing: Esc or dropping on a panel leaves everything as it was")
@@ -1930,19 +1930,19 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Edit with an animation selected asks 
 		{ AssetType_Animation, "../data/animations/kira.asset" },
 	};
 	asset_registry = TestsAssets(list);
-	string_t *path = asset_registry->assets[0].path;
+	name_t path = asset_registry->assets[0].path;
 	Step();
 	ui_box_t *edit = TestsEditorFindUIBox(&editor.ui, "Edit", true);
 	REQUIRE(edit);
 	Click((s32)edit->rect.x0 + 3, (s32)edit->rect.y0 + 3);
-	CHECK(frame.edit_animation == nullptr); // nothing selected
+	CHECK(NameIsNone(frame.edit_animation)); // nothing selected
 	editor.selected_asset = path;
 	Step();
 	Click((s32)edit->rect.x0 + 3, (s32)edit->rect.y0 + 3);
-	CHECK(frame.edit_animation == path);
+	CHECK(NameEquals(frame.edit_animation, path));
 	CHECK_FALSE(frame.b_edit_type_clicked);
 	Step();
-	CHECK(frame.edit_animation == nullptr);
+	CHECK(NameIsNone(frame.edit_animation));
 }
 
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "Build game: F10 and the button ask for it, also in Play; not while one is running")
@@ -2053,7 +2053,7 @@ TEST_CASE_FIXTURE(tests_editor_type_fixture_t, "editing a type: a temporary acto
 	camera_t camera_before = camera;
 
 	Edit();
-	REQUIRE(editor.type_path != nullptr);
+	REQUIRE(!NameIsNone(editor.type_path));
 	actor_t *temporary = EditorTypeActor(&editor);
 	CHECK(EditorSelectedActor(&editor) == temporary);
 	CHECK(EditorIsolatedActor(&editor) == temporary);
@@ -2087,7 +2087,7 @@ TEST_CASE_FIXTURE(tests_editor_type_fixture_t, "editing a type: a temporary acto
 	Update();
 
 	PressKey(InputKey_Escape); // saved: once is enough
-	CHECK(editor.type_path == nullptr);
+	CHECK(NameIsNone(editor.type_path));
 	CHECK_FALSE(ActorManagerActorIsAlive(&actor_manager, ActorHandleOf(temporary)));
 	CHECK_EQ(ActorManagerLiveCount(&actor_manager), 3u);
 	CHECK(EditorSelectedActor(&editor) == first);
@@ -2103,23 +2103,23 @@ TEST_CASE_FIXTURE(tests_editor_type_fixture_t, "editing a type: a temporary acto
 TEST_CASE_FIXTURE(tests_editor_type_fixture_t, "editing a type: leaving with changes asks twice, and a new change asks again")
 {
 	Edit();
-	REQUIRE(editor.type_path != nullptr);
+	REQUIRE(!NameIsNone(editor.type_path));
 	SetHeight(1.0f);
 	ClickButton("Back to level (Esc)");
-	REQUIRE(editor.type_path != nullptr);
+	REQUIRE(!NameIsNone(editor.type_path));
 	CHECK(editor.b_type_discard_armed);
 	SetHeight(2.0f);
 	CHECK_FALSE(editor.b_type_discard_armed);
 	PressKey(InputKey_Escape);
-	REQUIRE(editor.type_path != nullptr);
+	REQUIRE(!NameIsNone(editor.type_path));
 	ClickButton("Discard changes (Esc)");
-	CHECK(editor.type_path == nullptr);
+	CHECK(NameIsNone(editor.type_path));
 	CHECK_EQ(ActorManagerLiveCount(&actor_manager), 3u);
 	CHECK_FALSE(editor.b_dirty);
 
 	// The file was never touched: opened again, as it was.
 	Edit();
-	REQUIRE(editor.type_path != nullptr);
+	REQUIRE(!NameIsNone(editor.type_path));
 	CHECK_EQ(EditorTypeActor(&editor)->transform.position.y, 0.45f);
 
 	// The Esc that cancels typing does not leave.
@@ -2129,15 +2129,15 @@ TEST_CASE_FIXTURE(tests_editor_type_fixture_t, "editing a type: leaving with cha
 	REQUIRE(frame.b_ui_wants_keyboard);
 	PressKey(InputKey_Escape);
 	CHECK_FALSE(frame.b_ui_wants_keyboard);
-	CHECK(editor.type_path != nullptr);
+	CHECK(!NameIsNone(editor.type_path));
 	PressKey(InputKey_Escape);
-	CHECK(editor.type_path == nullptr);
+	CHECK(NameIsNone(editor.type_path));
 }
 
 TEST_CASE_FIXTURE(tests_editor_type_fixture_t, "editing a type: nothing of the level can be touched, and x and z stay at 0")
 {
 	Edit();
-	REQUIRE(editor.type_path != nullptr);
+	REQUIRE(!NameIsNone(editor.type_path));
 	actor_t *temporary = EditorTypeActor(&editor);
 	PressKey(InputKey_P);
 	CHECK_FALSE(editor.b_playing);
@@ -2222,16 +2222,16 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "an actor's name is typed in the inspe
 	SetKeyState(InputKey_Enter, false);
 	Update();
 
-	REQUIRE(first->name != nullptr);
-	CHECK(TestsText(first->name->to_cstr()) == "crate_01");
+	REQUIRE(!NameIsNone(first->name));
+	CHECK(TestsText(NameText(first->name)) == "crate_01");
 	CHECK(editor.b_dirty);
 	ui_box_t *row = TestsEditorListRow(&editor.ui, first);
 	REQUIRE(row);
 	CHECK(TestsText(row->text, row->text_length) == "crate_01");
 
 	static level_desc_t *captured = TestsNewLevel();
-	REQUIRE(LevelCapture(&actor_manager, &camera, &lighting, 0, captured));
-	CHECK(captured->actors[0].name == first->name);
+	REQUIRE(LevelCapture(&actor_manager, &camera, &lighting, NAME_NONE, captured));
+	CHECK(NameEquals(captured->actors[0].name, first->name));
 
 	// A duplicate keeps the label; an empty name removes it.
 	PressKey(InputKey_Tab); // second
@@ -2246,7 +2246,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "an actor's name is typed in the inspe
 	SetKeyState(InputKey_D, false);
 	SetKeyState(InputKey_Ctrl, false);
 	Update();
-	CHECK(EditorSelectedActor(&editor)->name == first->name);
+	CHECK(NameEquals(EditorSelectedActor(&editor)->name, first->name));
 
 	PressKey(InputKey_Tab); // wraps to first
 	REQUIRE(EditorSelectedActor(&editor) == first);
@@ -2261,7 +2261,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "an actor's name is typed in the inspe
 	BeginFrame();
 	SetKeyState(InputKey_Enter, false);
 	Update();
-	CHECK(first->name == nullptr);
+	CHECK(NameIsNone(first->name));
 }
 
 /////////////
@@ -2306,7 +2306,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "New makes an empty actor where the ca
 	REQUIRE_EQ(actor->components_num, 1u);
 	CHECK_EQ(actor->components[0].type, (u8)ComponentType_Sprite);
 	sprite_component_t *sprite = (sprite_component_t*)actor->components[0].component;
-	CHECK(sprite->texture_name == nullptr);
+	CHECK(NameIsNone(sprite->texture_name));
 	CHECK_EQ(sprite->height, SPRITE_DEFAULT_HEIGHT);
 	Step();
 	u64 component_key = UIKeyFromString(actor_key, "###component_0");
@@ -2316,7 +2316,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "New makes an empty actor where the ca
 
 	// It is saved as it is.
 	static level_desc_t *captured = TestsNewLevel();
-	REQUIRE(LevelCapture(&actor_manager, &camera, &lighting, 0, captured));
+	REQUIRE(LevelCapture(&actor_manager, &camera, &lighting, NAME_NONE, captured));
 	REQUIRE_EQ(captured->actors[3].component_count, 1u);
 
 	// x removes it.
@@ -2399,7 +2399,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Add component stops at what a level f
 	u64 actor_key = UIKeyFromString(inspector_key, (char*)actor_key_text.to_cstr());
 	CHECK(TestsEditorFindUIKey(&editor.ui, UIKeyFromString(actor_key, "add_component")) == nullptr);
 	static level_desc_t *captured = TestsNewLevel();
-	CHECK(LevelCapture(&actor_manager, &camera, &lighting, 0, captured));
+	CHECK(LevelCapture(&actor_manager, &camera, &lighting, NAME_NONE, captured));
 }
 
 /////////////
@@ -2482,7 +2482,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "undo / redo: a deleted actor comes ba
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "undo / redo: duplicate and New are undone; the selection goes if its actor does")
 {
 	SelectFirst();
-	first->name = (string_t*)0; // no strings in this fixture
+	first->name = NAME_NONE; // no strings in this fixture
 	BeginFrame();
 	SetKeyState(InputKey_Ctrl, true);
 	SetKeyState(InputKey_D, true);
@@ -2665,8 +2665,8 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "the Assets panel: folded categories w
 	CHECK(TestsEditorFindUIBox(&editor.ui, "  crate.obj", true) == nullptr); // Meshes still folded
 
 	Click((s32)b_row->rect.x0 + 10, (s32)b_row->rect.y0 + 5);
-	REQUIRE(editor.selected_asset != nullptr);
-	CHECK(TestsText(editor.selected_asset->to_cstr()) == "../data/sprites/b.png");
+	REQUIRE(!NameIsNone(editor.selected_asset));
+	CHECK(TestsText(NameText(editor.selected_asset)) == "../data/sprites/b.png");
 	CHECK(EditorSelectedActor(&editor) == nullptr); // selecting an asset is not selecting an actor
 
 	ui_box_t *refresh = TestsEditorFindUIBox(&editor.ui, "Refresh", true);
@@ -2690,7 +2690,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "the Assets panel: folded categories w
 	CHECK_FALSE(frame.b_refresh_assets);
 	Step();
 	CHECK_FALSE(frame.b_import_assets);
-	CHECK(TestsText(editor.selected_asset->to_cstr()) == "../data/sprites/b.png"); // kept
+	CHECK(TestsText(NameText(editor.selected_asset)) == "../data/sprites/b.png"); // kept
 }
 
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "the < button of an asset property assigns the selected asset, only if it is of its type")
@@ -2708,10 +2708,10 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "the < button of an asset property ass
 	actor_t *actor = ActorManagerFindActor(&actor_manager, ActorManagerCreateActor(&actor_manager, &transform));
 	REQUIRE(actor != nullptr);
 	sprite_component_t sprite = SpriteComponent();
-	sprite.texture_name = StringTableRequestString(string_table, (char*)"../data/tests_old.png");
+	sprite.texture_name = NameFromText(string_table, (char*)"../data/tests_old.png");
 	ActorManagerActorAttachComponent(&actor_manager, ActorHandleOf(actor), &sprite, sizeof(sprite), ComponentType_Sprite, TestsEditorNoAttach);
 	sprite_component_t *attached = (sprite_component_t*)actor->components[0].component;
-	string_t *old_texture = attached->texture_name;
+	name_t old_texture = attached->texture_name;
 
 	tests_editor_ui_t ui(&editor);
 	editor_ui = &ui;
@@ -2735,10 +2735,10 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "the < button of an asset property ass
 
 	// Nothing selected, then a mesh: dimmed, the click does nothing.
 	Click(use_x, use_y);
-	CHECK(attached->texture_name == old_texture);
+	CHECK(NameEquals(attached->texture_name, old_texture));
 	editor.selected_asset = asset_registry->assets[0].path; // the mesh
 	Click(use_x, use_y);
-	CHECK(attached->texture_name == old_texture);
+	CHECK(NameEquals(attached->texture_name, old_texture));
 	CHECK_FALSE(editor.b_dirty);
 
 	// A texture: assigned (the same interned pointer), on_changed sent it to the renderer, unsaved changes.
@@ -2747,7 +2747,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "the < button of an asset property ass
 	Click(use_x, use_y);
 	u32 commands = g_render_mailbox->command_current[reserver.id];
 	RenderMailBoxReturnReserver(&reserver);
-	CHECK(attached->texture_name == asset_registry->assets[1].path);
+	CHECK(NameEquals(attached->texture_name, asset_registry->assets[1].path));
 	CHECK(editor.b_dirty);
 	CHECK(commands > 0);
 
@@ -2847,19 +2847,19 @@ struct tests_editor_level_fixture_t : tests_editor_fixture_t
 TEST_CASE_FIXTURE(tests_editor_level_fixture_t, "Open and New level: asked to the engine; with unsaved changes, twice")
 {
 	ClickButton("Open");
-	CHECK(frame.open_level_request == editor.selected_asset);
+	CHECK(NameEquals(frame.open_level_request, editor.selected_asset));
 	ClickButton("New level");
 	CHECK(frame.b_new_level_request);
-	CHECK(frame.open_level_request == nullptr);
+	CHECK(NameIsNone(frame.open_level_request));
 
 	editor.history.saved = -1; // something is not saved
 	Step();
 	REQUIRE(editor.b_dirty);
 	ClickButton("Open");
-	CHECK(frame.open_level_request == nullptr);
+	CHECK(NameIsNone(frame.open_level_request));
 	CHECK(editor.notice.b_discard_warning);
 	ClickButton("Open");
-	CHECK(frame.open_level_request == editor.selected_asset);
+	CHECK(NameEquals(frame.open_level_request, editor.selected_asset));
 
 	// Once the warning is gone, it has to warn again.
 	editor.notice = {};
@@ -3022,7 +3022,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "the level's ambient light: edited wit
 	CHECK_EQ(editor.history.count, 1u);      // so nothing changed
 
 	static level_desc_t *captured = TestsNewLevel();
-	REQUIRE(LevelCapture(&actor_manager, &camera, &lighting, 0, captured));
+	REQUIRE(LevelCapture(&actor_manager, &camera, &lighting, NAME_NONE, captured));
 	CHECK_EQ(captured->lighting.ambient.r, 0.25f);
 
 	// With an actor selected it is still the level's.
@@ -3053,31 +3053,31 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "the level's game mode: chosen with no
 	ui_box_t *battle = TestsEditorFindUIKey(&editor.ui, UIKeyFromString(popup_key, "Battle"));
 	REQUIRE(battle);
 	Click((s32)battle->rect.x0 + 5, (s32)battle->rect.y0 + 3);
-	REQUIRE(game_mode != nullptr);
-	CHECK(TestsText(game_mode->to_cstr()) == "Battle");
+	REQUIRE(!NameIsNone(game_mode));
+	CHECK(TestsText(NameText(game_mode)) == "Battle");
 	CHECK(editor.b_dirty);
 	Step();
 	CHECK_EQ(editor.history.count, 1u);
 
 	static level_desc_t *captured = TestsNewLevel();
 	REQUIRE(LevelCapture(&actor_manager, &camera, &lighting, game_mode, captured));
-	CHECK(captured->game_mode == game_mode);
+	CHECK(NameEquals(captured->game_mode, game_mode));
 
 	PressCtrlKey(InputKey_Z);
-	CHECK(game_mode == nullptr);
+	CHECK(NameIsNone(game_mode));
 	CHECK_FALSE(editor.b_dirty);
 	PressCtrlKey(InputKey_Y);
-	REQUIRE(game_mode != nullptr);
-	CHECK(TestsText(game_mode->to_cstr()) == "Battle");
+	REQUIRE(!NameIsNone(game_mode));
+	CHECK(TestsText(NameText(game_mode)) == "Battle");
 
 	// Play takes it in its copy, Stop puts it back.
-	string_t *chosen = game_mode;
+	name_t chosen = game_mode;
 	PressKey(InputKey_P);
 	REQUIRE(editor.b_playing);
-	game_mode = 0;
+	game_mode = NAME_NONE;
 	PressKey(InputKey_P);
 	CHECK_FALSE(editor.b_playing);
-	CHECK(game_mode == chosen);
+	CHECK(NameEquals(game_mode, chosen));
 }
 
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "Stop with an actor the game spawned: it is not the level's, the level is put back as always")
@@ -3154,7 +3154,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Player start: a new actor with a Play
 	CHECK(EditorSelectedActor(&editor) == actor);
 	player_start_component_t *player_start = ACTOR_FIND_COMPONENT(actor, PlayerStart);
 	REQUIRE(player_start);
-	CHECK(player_start->actor_type == nullptr); // chosen in the Inspector
+	CHECK(NameIsNone(player_start->actor_type)); // chosen in the Inspector
 	CHECK_VEC3(actor->transform.position, 2.0f, 0.0f, -1.0f);
 	CHECK(editor.b_dirty);
 
@@ -3296,7 +3296,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "notices: undo and redo say what they 
 	CHECK(TestsText(editor.notice.text) == "Nothing to redo");
 
 	// One edit of each kind, as the Inspector or the gizmo leave it.
-	first->name = StringTableRequestString(TestsLevelStrings(), (char*)"crate");
+	first->name = NameFromText(TestsLevelStrings(), (char*)"crate");
 	editor.b_changed = true;
 	Step();
 	PressCtrlKey(InputKey_Z);
@@ -3527,7 +3527,7 @@ struct tests_brush_fixture_t : tests_editor_fixture_t
 	tests_mailbox_fixture_t mailbox_fixture; // attaching an addon sends renderer commands
 	reserver_t *previous_reserver;
 	reserver_t reserver;
-	string_t *files[8]; // made by the test: deleted at the end
+	name_t files[8]; // made by the test: deleted at the end
 	u32 file_count;
 
 	tests_brush_fixture_t()
@@ -3556,7 +3556,7 @@ struct tests_brush_fixture_t : tests_editor_fixture_t
 			idx < file_count;
 			++idx)
 		{
-			PlatformDeleteFile((char*)files[idx]->to_cstr());
+			PlatformDeleteFile((char*)NameText(files[idx]));
 		}
 		TestsRemoveDirectory((char*)TESTS_BRUSH_FOLDER);
 		g_engine_reserver = previous_reserver;
@@ -3589,14 +3589,14 @@ struct tests_brush_fixture_t : tests_editor_fixture_t
 		{
 			char name[64];
 			addon_shape_t *copy_from = EditorBrushNewShape(&editor, frame.new_shape_request, name, sizeof(name));
-			string_t *file = AddonShapesNew(&shapes.addon_shapes, (char*)TESTS_BRUSH_FOLDER, name, copy_from);
-			REQUIRE(file != nullptr);
+			name_t file = AddonShapesNew(&shapes.addon_shapes, (char*)TESTS_BRUSH_FOLDER, name, copy_from);
+			REQUIRE(!NameIsNone(file));
 			files[file_count++] = file;
 			asset_t *asset = &asset_registry->assets[asset_registry->count++]; // the scan
 			*asset = {};
 			asset->type = AssetType_AddonShape;
 			asset->path = file;
-			asset->name = EditorFileName(file->to_cstr());
+			asset->name = EditorFileName(NameText(file));
 			EditorBrushShapeReady(&editor, frame.new_shape_request, file);
 		}
 	}
@@ -3644,12 +3644,12 @@ struct tests_brush_fixture_t : tests_editor_fixture_t
 
 TEST_CASE_FIXTURE(tests_brush_fixture_t, "brush: the first stroke makes the addon and its file; it is one undo, and the next one another")
 {
-	first->name = StringTableRequestString(string_table, (char*)"floor");
+	first->name = NameFromText(string_table, (char*)"floor");
 	LevelActorCapture(first, &editor.selected_before);
 	transform_t before = first->transform;
 	Stroke({ 0.0f, 0.0f, 0.0f }, { 2.0f, 0.0f, 0.0f });
 	REQUIRE(Addon(first) != nullptr);
-	CHECK(TestsText(Addon(first)->shape->to_cstr()) == TESTS_BRUSH_FOLDER "/floor_Water.asset");
+	CHECK(TestsText(NameText(Addon(first)->shape)) == TESTS_BRUSH_FOLDER "/floor_Water.asset");
 	CHECK_EQ(Water(1.0f, 0.0f), 1.0f);
 	CHECK_EQ(Water(1.0f, 2.0f), 0.0f);
 	CHECK(bytes_compare(&before, &first->transform, sizeof(before))); // painting moves nothing
@@ -3753,7 +3753,7 @@ TEST_CASE_FIXTURE(tests_brush_fixture_t, "brush: a duplicate shares the shape un
 	actor_t *copy = EditorSelectedActor(&editor);
 	REQUIRE(copy != first);
 	REQUIRE(Addon(copy) != nullptr);
-	CHECK(Addon(copy)->shape == Addon(first)->shape);
+	CHECK(NameEquals(Addon(copy)->shape, Addon(first)->shape));
 	// The test's mesh is not a file: the copy does not get its box from the importer.
 	((mesh_component_t*)copy->components[0].component)->min = { -1.0f, -1.0f, -1.0f };
 	((mesh_component_t*)copy->components[0].component)->max = { 1.0f, 1.0f, 1.0f };
@@ -3774,7 +3774,7 @@ TEST_CASE_FIXTURE(tests_brush_fixture_t, "brush: a duplicate shares the shape un
 	UpdateWithEngine();
 	Step();
 	editor_ui = 0;
-	REQUIRE(Addon(copy)->shape != Addon(first)->shape);
+	REQUIRE(!NameEquals(Addon(copy)->shape, Addon(first)->shape));
 
 	addon_shape_t *original = AddonShapesShapeOf(&shapes.addon_shapes, Addon(first)->shape_handle);
 	addon_shape_t *own = AddonShapesShapeOf(&shapes.addon_shapes, Addon(copy)->shape_handle);
@@ -3786,13 +3786,13 @@ TEST_CASE_FIXTURE(tests_brush_fixture_t, "brush: a duplicate shares the shape un
 
 	PressCtrlKey(InputKey_Z);
 	PressCtrlKey(InputKey_Z);
-	CHECK(Addon(copy)->shape == Addon(first)->shape);
+	CHECK(NameEquals(Addon(copy)->shape, Addon(first)->shape));
 }
 
 TEST_CASE_FIXTURE(tests_brush_fixture_t, "brush: opening another level loses what was painted and not saved")
 {
 	Stroke({ 0.0f, 0.0f, 0.0f }, { 1.0f, 0.0f, 0.0f });
-	string_t *file = Addon(first)->shape;
+	name_t file = Addon(first)->shape;
 	REQUIRE(AddonShapesSave(&shapes.addon_shapes));
 	Stroke({ 0.0f, 0.0f, 2.0f }, { 1.0f, 0.0f, 2.0f });
 	EditorForgetLevel(&editor);

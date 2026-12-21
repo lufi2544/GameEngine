@@ -33,18 +33,18 @@ struct tests_animation_fixture_t
 		PlatformDeleteFile((char*)TESTS_ANIMATION_FILE);
 	}
 
-	string_t *Write(const char *block)
+	name_t Write(const char *block)
 	{
 		string_t text = TestsFormat("version 1 asset Animation { %s }", block);
 		REQUIRE(PlatformWriteFile((char*)TESTS_ANIMATION_FILE, text.to_cstr(), cstr_size(text.to_cstr())));
-		return StringTableRequestString(TestsLevelStrings(), (char*)TESTS_ANIMATION_FILE);
+		return NameFromText(TestsLevelStrings(), (char*)TESTS_ANIMATION_FILE);
 	}
 
 	// What is wrong with it, "" if nothing is.
 	string_t Error(const char *block)
 	{
 		char error[SERIALIZER_ERROR_MAX];
-		if(!AnimationAssetLoad(&g_memory.transient, Write(block)->to_cstr(), TestsLevelStrings(), &animation, error) ||
+		if(!AnimationAssetLoad(&g_memory.transient, NameText(Write(block)), TestsLevelStrings(), &animation, error) ||
 		   !AnimationFindSheets(&animation, SUBSYSTEM(&g_engine->shared_data, AssetRegistry), &g_memory.transient, error))
 		{
 			return TestsText(error);
@@ -92,7 +92,7 @@ TEST_CASE_FIXTURE(tests_animation_fixture_t, "an animation is written and read b
 TEST_CASE_FIXTURE(tests_animation_fixture_t, "a full animation with long names fits in its file")
 {
 	Load("");
-	string_t *name = StringTableRequestString(TestsLevelStrings(), TestsRepeat('n', 200).to_cstr());
+	name_t name = NameFromText(TestsLevelStrings(), TestsRepeat('n', 200).to_cstr());
 	for(u32 idx = 0;
 		idx < ANIMATION_MAX_STATES;
 		++idx)
@@ -100,7 +100,7 @@ TEST_CASE_FIXTURE(tests_animation_fixture_t, "a full animation with long names f
 		animation.states[idx] = AnimationStateDefault();
 		animation.states[idx].id = idx + 1;
 		animation.states[idx].name = name;
-		animation.states[idx].texture = StringTableRequestString(TestsLevelStrings(), TestsRepeat('t', PLATFORM_MAX_PATH - 1).to_cstr());
+		animation.states[idx].texture = NameFromText(TestsLevelStrings(), TestsRepeat('t', PLATFORM_MAX_PATH - 1).to_cstr());
 	}
 	animation.state_count = ANIMATION_MAX_STATES;
 	animation.initial = 1;
@@ -211,7 +211,7 @@ TEST_CASE_FIXTURE(tests_animation_fixture_t, "a state that ends goes to the next
 
 TEST_CASE_FIXTURE(tests_animation_fixture_t, "every one that plays an animation shares it; a broken one is not kept, and is tried again")
 {
-	string_t *file = Write("initial 1 state { id 1 fps 0 }");
+	name_t file = Write("initial 1 state { id 1 fps 0 }");
 	CHECK_EQ(AnimationsManagerGet(&animations_manager, SUBSYSTEM(&g_engine->shared_data, AssetRegistry), file), 0u);
 	Write("initial 1 " TESTS_ANIMATION_IDLE);
 	u32 handle = AnimationsManagerGet(&animations_manager, SUBSYSTEM(&g_engine->shared_data, AssetRegistry), file);
@@ -227,9 +227,9 @@ TEST_CASE_FIXTURE(tests_animation_fixture_t, "every one that plays an animation 
 		idx <= ANIMATIONS_MAX;
 		++idx)
 	{
-		animations_manager.animations[idx].file = (idx == handle) ? file : (string_t*)&animations_manager; // in use by others
+		animations_manager.animations[idx].file = (idx == handle) ? file : name_t{ (string_t*)&animations_manager }; // in use by others
 	}
-	CHECK_EQ(AnimationsManagerGet(&animations_manager, SUBSYSTEM(&g_engine->shared_data, AssetRegistry), StringTableRequestString(TestsLevelStrings(), (char*)"another")), 0u);
+	CHECK_EQ(AnimationsManagerGet(&animations_manager, SUBSYSTEM(&g_engine->shared_data, AssetRegistry), NameFromText(TestsLevelStrings(), (char*)"another")), 0u);
 	CHECK_EQ(AnimationsManagerGet(&animations_manager, SUBSYSTEM(&g_engine->shared_data, AssetRegistry), file), handle);
 }
 
@@ -243,7 +243,7 @@ struct tests_animated_fixture_t : tests_animation_fixture_t
 	scene_t *previous_scene;
 	scene_t scene;
 	sprite_proxy_t proxies[2];
-	string_t *file;
+	name_t file;
 	u32 sheet; // the handle of its picture
 	u32 own;   // and of the sprite's own
 
@@ -261,7 +261,7 @@ struct tests_animated_fixture_t : tests_animation_fixture_t
 		file = Write("initial 1 " TESTS_ANIMATION_IDLE " " TESTS_ANIMATION_SHOOT " state { id 4 name \"nothing yet\" }");
 		assets.Add(AssetType_Animation, TESTS_ANIMATION_FILE, "");
 		assets.Add(AssetType_Texture, "tests_jax.asset", "tests_jax.png");
-		sheet = AssetManagerTextureFind(assets.asset_manager, StringTableRequestString(TestsLevelStrings(), (char*)"../data/textures/kira.png"));
+		sheet = AssetManagerTextureFind(assets.asset_manager, NameFromText(TestsLevelStrings(), (char*)"../data/textures/kira.png"));
 		own = assets.AddLoadedTexture("tests_jax.png");
 	}
 
@@ -287,7 +287,7 @@ struct tests_animated_fixture_t : tests_animation_fixture_t
 	void AttachSprite(const char *texture)
 	{
 		sprite_component_t sprite = SpriteComponent();
-		sprite.texture_name = texture ? StringTableRequestString(TestsLevelStrings(), (char*)texture) : 0;
+		sprite.texture_name = texture ? NameFromText(TestsLevelStrings(), (char*)texture) : NAME_NONE;
 		REQUIRE(ATTACH_COMPONENT(actor_manager, ActorHandleOf(actor), sprite_component_t, sprite, ComponentType_Sprite));
 	}
 
@@ -382,7 +382,7 @@ TEST_CASE_FIXTURE(tests_animated_fixture_t, "an animation that leaves a sprite w
 	End();
 	CHECK(proxies[0].b_in_use);
 	animation_component_t *component = ACTOR_FIND_COMPONENT(actor, Animation);
-	component->animation = StringTableRequestString(TestsLevelStrings(), (char*)"tests_jax.asset"); // a texture
+	component->animation = NameFromText(TestsLevelStrings(), (char*)"tests_jax.asset"); // a texture
 	Begin();
 	ComponentFindType(ComponentType_Animation)->on_changed(&g_engine->shared_data, actor, component);
 	End();
@@ -442,7 +442,7 @@ TEST_CASE_FIXTURE(tests_animated_actors_fixture_t, "destroying the actor takes i
 	CHECK_EQ(End(), 0u);
 	u32 handle = ACTOR_FIND_COMPONENT(actor, Animation)->handle;
 	CHECK(AnimationsManagerAnimationOf(&animations_manager, handle) != nullptr);
-	CHECK(SUBSYSTEM(&g_engine->shared_data, AssetManager)->textures[sheet].file != nullptr);
+	CHECK(!NameIsNone(SUBSYSTEM(&g_engine->shared_data, AssetManager)->textures[sheet].file));
 
 	Begin();
 	ActorManagerDestroyActor(&level_actor_manager, ActorHandleOf(actor));
@@ -452,7 +452,7 @@ TEST_CASE_FIXTURE(tests_animated_actors_fixture_t, "destroying the actor takes i
 
 	u32 unloaded = AssetManagerUnloadUnused(&g_engine->shared_data); // (its commands have nobody to run them)
 	CHECK_EQ(unloaded, 3u); // its own texture, the sheet of its animation, and the animation
-	CHECK(SUBSYSTEM(&g_engine->shared_data, AssetManager)->textures[sheet].file == nullptr);
+	CHECK(NameIsNone(SUBSYSTEM(&g_engine->shared_data, AssetManager)->textures[sheet].file));
 	CHECK(AnimationsManagerAnimationOf(&animations_manager, handle) == nullptr);
 }
 

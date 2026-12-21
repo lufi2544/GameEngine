@@ -72,7 +72,7 @@ ComponentCopySaved(component_type_desc_t *type, void *dest, void *src)
 }
 
 /* Which properties are assets. A table and not a reflection flag: marking it in MY_PROPERTY would need the
- * reflection tool to read arguments. A test checks every entry names a string_t* member of its component. */
+ * reflection tool to read arguments. A test checks every entry names a name_t member of its component. */
 static const component_asset_property_desc_t k_component_asset_properties[] =
 {
 	{ ComponentType_Mesh,   "file_name",    AssetType_Mesh    },
@@ -100,14 +100,14 @@ ComponentAssetProperty(u32 idx)
 	return (component_asset_property_desc_t*)&k_component_asset_properties[idx];
 }
 
-global_f string_t*
+global_f name_t
 ComponentAssetPath(component_memory_t *component, component_asset_property_desc_t *property)
 {
 	component_type_desc_t *desc = (component->type == property->component_type) ? ComponentFindType(component->type) : 0;
 	type_definition *type = desc ? SerializerFindType(desc->meta_type) : 0;
 	if(!type)
 	{
-		return 0;
+		return NAME_NONE;
 	}
 	for(u32 idx = 0;
 		idx < type->member_count;
@@ -116,10 +116,10 @@ ComponentAssetPath(component_memory_t *component, component_asset_property_desc_
 		member_definition *member = SerializerMember(type, idx);
 		if(cstr_compare(member->name, property->member_name))
 		{
-			return *(string_t**)((u8*)component->component + member->offset);
+			return *(name_t*)((u8*)component->component + member->offset);
 		}
 	}
-	return 0;
+	return NAME_NONE;
 }
 
 global_f u32

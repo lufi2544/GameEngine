@@ -158,7 +158,7 @@ global_f u32
 EngineImportAssets(engine_t *engine);
 
 /** A new addon shape asset in data/addons/ (AddonShapesNew), already in the registry. */
-global_f string_t*
+global_f name_t
 EngineNewAddonShape(engine_t *engine, char *name, addon_shape_t *copy_from, char **reason = 0);
 
 /** Writes what was painted since the last time. With the level: EngineSaveLevel and EngineSaveLevelAs do it. */
@@ -166,13 +166,13 @@ global_f b32
 EngineSaveAddonShapes(engine_t *engine, char **reason);
 
 /** Engine thread: the actor -> a new actor asset named after it (ActorAssetSaveNew, in ActorsDir()), and it
- * is in the AssetRegistry. Returns its path, 0 if it could not be saved (reason, optional: why). The actor does not change. */
-global_f string_t*
+ * is in the AssetRegistry. Returns its path, NAME_NONE if it could not be saved (reason, optional: why). The actor does not change. */
+global_f name_t
 EngineSaveActorAsset(engine_t *engine, actor_t *actor, char **reason = 0);
 
 /** Engine thread: the actor -> this actor asset, written over. The actors made from it do not change. */
 global_f b32
-EngineUpdateActorAsset(engine_t *engine, string_t *path, actor_t *actor);
+EngineUpdateActorAsset(engine_t *engine, name_t path, actor_t *actor);
 
 /** Engine thread, while it owns the mailbox: the live actors and camera -> the file of the Level's live. Refused if the level
  * did not load cleanly (LiveLevelSave; reason, optional: why). Clears b_unsaved_changes when it saves. */

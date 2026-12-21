@@ -60,7 +60,7 @@ enum enum_widget_tool_anchor_preset
 /* A picture the elements use, taken once (the tool's process holds it until it closes). */
 struct widget_tool_texture_t
 {
-	string_t *texture; // the asset
+	name_t texture; // the asset
 	u32 handle;        // of the asset manager, 0 = it can not be read (logged)
 };
 
@@ -72,7 +72,7 @@ struct widget_tool_t
 	arena_t *scratch;
 
 	widget_asset_t widget;  // what is being edited
-	string_t *file;         // its asset, 0 = none open
+	name_t file;         // its asset, none = none open
 	b32 b_unknown_keys;     // the file has things that saving would lose: it is not saved over
 	u32 selected;           // the element picked, WIDGET_ELEMENTS_MAX = none
 	char error[SERIALIZER_ERROR_MAX]; // what is wrong (WidgetAssetCheck), empty = it can be saved
@@ -110,7 +110,7 @@ WidgetToolInit(widget_tool_t *tool, arena_t *memory, asset_registry_t *asset_reg
 /** Opens this asset, its elements put in the order of the tree. False, with a notice, if it can not be read: the one there was stays.
  * What was not saved is lost: who asks looks at WidgetToolIsDirty. */
 global_f b32
-WidgetToolOpen(widget_tool_t *tool, string_t *file);
+WidgetToolOpen(widget_tool_t *tool, name_t file);
 
 /** Writes it. False, with a notice, if something is wrong in it, or it could not be written. */
 global_f b32

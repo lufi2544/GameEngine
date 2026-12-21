@@ -87,7 +87,7 @@ struct editor_frame_t
 	actor_manager_t *actor_manager;
 	camera_t *camera;
 	lighting_t *lighting;  // the ambient light of the level, edited with nothing selected
-	string_t **game_mode;  // the level's game mode (a name; 0 = the game's default), chosen with nothing selected
+	name_t *game_mode;  // the level's game mode (none = the game's default), chosen with nothing selected
 	u32 window_width;      // drawing area in pixels; 0 x 0 when minimized (the mouse is then ignored)
 	u32 window_height;
 	u32 frame_number;      // frame_data_t::frame_number of the frame being built
@@ -110,12 +110,12 @@ struct editor_frame_t
 	u32 remove_component_plus_one; // the Inspector's x of the selected actor's component (index + 1), 0 = none
 	u32 add_component_type;      // the Inspector's Add component (enum_game_components), ComponentType_None = none
 	asset_registry_t *asset_registry; // the project's assets (the Assets panel); 0 = no panel
-	string_t *asset_clicked;  // the Assets panel: this asset's row was clicked (select it)
-	string_t *asset_dragged;  // the Assets panel: this actor type's row is being dragged (place one in the level)
+	name_t asset_clicked;  // the Assets panel: this asset's row was clicked (select it)
+	name_t asset_dragged;  // the Assets panel: this actor type's row is being dragged (place one in the level)
 	b32 b_log_clicked;        // the Log button, as F1
 	u32 open_tool;            // picked in the Tools list (enum_editor_tool), None = nothing
-	string_t *edit_animation; // Edit with an animation selected: the animation tool opens it, 0 = no
-	string_t *edit_widget;    // ... with a widget selected: the widget tool opens it
+	name_t edit_animation; // Edit with an animation selected: the animation tool opens it, none = no
+	name_t edit_widget;    // ... with a widget selected: the widget tool opens it
 	b32 b_game_reloaded;      // the game has new code (it is stopped): Play ends here, and the level goes back
 	b32 b_game_building;      // game.dll is being built (EngineBuildGame): the Build button waits
 	b32 b_build_game_clicked; // the Build game button, as F10
@@ -144,7 +144,7 @@ struct editor_frame_t
 	b32 b_build_game_request; // F10 or the Build game button: build game.dll (the engine does it, the reload follows)
 	b32 b_save_request;    // Ctrl+S: save the level (the engine does it)
 	b32 b_save_level_as_request; // ... to a new file called level_name
-	string_t *open_level_request; // this level in place of the one on screen, 0 = no
+	name_t open_level_request; // this level in place of the one on screen, none = no
 	b32 b_new_level_request;
 	b32 b_restore_level_request; // Stop, and the actors are not the ones Play started with: the engine makes the snapshot
 	u32 new_shape_request; // enum_editor_new_shape: make that file (the engine does it), then EditorBrushShapeReady
@@ -222,8 +222,8 @@ struct editor_command_lighting_t
 
 struct editor_command_game_mode_t
 {
-	string_t *before; // names, 0 = the game's default
-	string_t *after;
+	name_t before; // names, none = the game's default
+	name_t after;
 };
 
 #define EDITOR_COMMAND_PAYLOAD_MAX sizeof(editor_command_actor_modify_t) // the biggest payload
@@ -293,9 +293,9 @@ struct editor_t
 	lighting_t *lighting;      // the frame's, for the commands
 	b32 b_lighting_changed;    // as b_changed, for the level's light: edited and not recorded yet
 	lighting_t lighting_before; // ... how it was before that edit
-	string_t **game_mode;      // the frame's, for the commands
+	name_t *game_mode;      // the frame's, for the commands
 	b32 b_game_mode_changed;   // as b_changed, for the level's game mode
-	string_t *game_mode_before;
+	name_t game_mode_before;
 
 	editor_history_t history;  // of what is being edited: the level, or the actor type
 	level_actor_desc_t selected_before; // the selected actor as it was after its last command (the next one's before)
@@ -316,7 +316,7 @@ struct editor_t
 	actor_handle_t selected;   // ACTOR_HANDLE_NONE = nothing (EditorSelectedActor)
 	actor_handle_t isolated;   // the isolated view (I): only this actor, on the grid; none = the whole level
 	camera_t isolate_camera;   // the camera before isolating, back when leaving
-	string_t *selected_asset;  // the Assets panel's selection (its path: kept across a Refresh), 0 = nothing
+	name_t selected_asset;  // the Assets panel's selection (its path: kept across a Refresh), none = nothing
 	b32 asset_category_open[AssetType_Num]; // the Assets panel's categories that show their assets
 	u32 mode;                  // enum_editor_mode (B)
 	b32 b_mode_busy;           // the mode is in the middle of something (a stroke): the frames are its own
@@ -355,7 +355,7 @@ struct editor_t
 	b32 b_quit_warned;         // the engine waits for the second Esc and the notice saying so was shown
 
 	// Editing an actor type.
-	string_t *type_path;       // its asset, 0 = editing the level
+	name_t type_path;       // its asset, none = editing the level
 	actor_handle_t type_actor; // the temporary actor
 	actor_handle_t type_previous_selected; // the level's selection, back when leaving
 	b32 b_type_discard_armed;  // leaving was asked with changes not saved: asked again, they are lost
@@ -403,7 +403,7 @@ EditorNotify(editor_t *editor, u32 verbosity, char *format, ...);
 /** The selected actor is now of this type (the path of its actor asset): an edit like any other, undone with Ctrl+Z
  * (the asset's file stays). */
 global_f void
-EditorSetType(editor_t *editor, string_t *type);
+EditorSetType(editor_t *editor, name_t type);
 
 /** Where the ray passes closest to the line origin + s * axis (axis unit length): returns s. False if the ray runs
  * parallel to the axis (an axis pointing at the camera cannot be dragged along). */

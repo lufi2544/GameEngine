@@ -35,7 +35,7 @@ struct tests_widget_tool_t
 		InputReleaseAll();
 		InputBeginFrame();
 		REQUIRE(PlatformWriteFile((char*)TESTS_WIDGET_TOOL_FILE, (void*)TESTS_WIDGET_TOOL_TEXT, cstr_size((char*)TESTS_WIDGET_TOOL_TEXT)));
-		REQUIRE(WidgetToolOpen(tool, StringTableRequestString(TestsLevelStrings(), (char*)TESTS_WIDGET_TOOL_FILE)));
+		REQUIRE(WidgetToolOpen(tool, NameFromText(TestsLevelStrings(), (char*)TESTS_WIDGET_TOOL_FILE)));
 		Frame();
 		Frame();
 	}
@@ -166,15 +166,15 @@ TEST_CASE_FIXTURE(tests_widget_tool_t, "the tree: add in the one picked, duplica
 	u32 added = WidgetToolAddElement(tool, WidgetElement_Button);
 	REQUIRE(added < tool->widget.element_count);
 	CHECK_EQ(added, 2u); // after the panel and the title, in the panel
-	CHECK(TestsText(tool->widget.elements[added].name->to_cstr()) == "button");
-	CHECK(tool->widget.elements[added].parent == Element("panel")->name);
+	CHECK(TestsText(NameText(tool->widget.elements[added].name)) == "button");
+	CHECK(NameEquals(tool->widget.elements[added].parent, Element("panel")->name));
 	CHECK(WidgetToolAddElement(tool, WidgetElement_Button) == 3u); // in the button now: it is the one picked
-	CHECK(TestsText(tool->widget.elements[3].name->to_cstr()) == "button_2");
+	CHECK(TestsText(NameText(tool->widget.elements[3].name)) == "button_2");
 	CHECK(tool->error[0] == 0);
 
 	u32 copy = WidgetToolDuplicateElement(tool, Find("other"));
 	REQUIRE(copy < tool->widget.element_count);
-	CHECK(TestsText(tool->widget.elements[copy].name->to_cstr()) == "other_copy");
+	CHECK(TestsText(NameText(tool->widget.elements[copy].name)) == "other_copy");
 
 	// Up: the title goes before its brother the button (and what is in it).
 	tool->selected = Find("button");
@@ -201,7 +201,7 @@ TEST_CASE_FIXTURE(tests_widget_tool_t, "another parent, or another preset of anc
 {
 	ui_rect_t before = Design("title");
 	REQUIRE(WidgetToolSetParent(tool, Find("title"), Find("other")));
-	CHECK(Element("title")->parent == Element("other")->name);
+	CHECK(NameEquals(Element("title")->parent, Element("other")->name));
 	CHECK(Find("title") > Find("other"));
 	CHECK(tool->error[0] == 0);
 	ui_rect_t after = Design("title");
@@ -210,7 +210,7 @@ TEST_CASE_FIXTURE(tests_widget_tool_t, "another parent, or another preset of anc
 	CHECK_FALSE(WidgetToolSetParent(tool, Find("other"), Find("title"))); // into what is in it
 
 	REQUIRE(WidgetToolSetParent(tool, Find("title"), WIDGET_ELEMENTS_MAX)); // on the widget's area
-	CHECK(Element("title")->parent == nullptr);
+	CHECK(NameIsNone(Element("title")->parent));
 	after = Design("title");
 	CHECK_UI_RECT(after, before.x0, before.y0, before.x1, before.y1);
 
@@ -226,7 +226,7 @@ TEST_CASE_FIXTURE(tests_widget_tool_t, "another parent, or another preset of anc
 TEST_CASE_FIXTURE(tests_widget_tool_t, "rename: what is in it follows; a name that is taken or empty is not")
 {
 	REQUIRE(WidgetToolRename(tool, Find("panel"), (char*)"frame", 5));
-	CHECK(TestsText(Element("title")->parent->to_cstr()) == "frame");
+	CHECK(TestsText(NameText(Element("title")->parent)) == "frame");
 	CHECK(tool->error[0] == 0);
 	CHECK_FALSE(WidgetToolRename(tool, Find("frame"), (char*)"other", 5));
 	CHECK_FALSE(WidgetToolRename(tool, Find("frame"), (char*)"", 0));
@@ -244,7 +244,7 @@ TEST_CASE_FIXTURE(tests_widget_tool_t, "save: written as it is, read back the sa
 	REQUIRE(WidgetAssetLoad(TestsLevelArena(), (char*)TESTS_WIDGET_TOOL_FILE, TestsLevelStrings(), &read, error));
 	CHECK(WidgetAssetEqual(&read, &tool->widget));
 
-	panel->name = 0; // nameless: what is wrong is said, and it is not saved
+	panel->name = NAME_NONE; // nameless: what is wrong is said, and it is not saved
 	Frame();
 	CHECK(tool->error[0] != 0);
 	CHECK_FALSE(WidgetToolSave(tool));

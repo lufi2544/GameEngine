@@ -26,13 +26,13 @@
  *     ActorManagerFindActor, which says 0 if that actor is gone (even if another one has its slot now). After GameLevelLoaded
  *     the handles from before name nobody: it looks for its actors again.
  *
- * Whoever includes this has included mayorana.h, math_lib.h, input_keys.h, engine_config.h, actor_types.h,
+ * Whoever includes this has included mayorana.h, math_lib.h, name.h, input_keys.h, engine_config.h, actor_types.h,
  * engine_shared_data.h, event_types.h, input_types.h, action_types.h, component_types.h, game_mode_types.h and engine_api.h
  * before. */
 
 // Of both sides: what the DLL exports here, engine_api_t and the structs the game reads (actor_t, shared_data...). A DLL built
 // against another version is refused.
-#define GAME_API_VERSION 19
+#define GAME_API_VERSION 20 // 20: the texts of actor_t and the components are name_t (name.h)
 
 struct game_memory_t
 {

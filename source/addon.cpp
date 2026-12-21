@@ -163,7 +163,7 @@ AddonComponentTake(engine_shared_data_t *shared_data, addon_component_t *compone
 {
 	u32 held = component->shape_handle;
 	component->shape_handle = 0;
-	if(component->shape)
+	if(!NameIsNone(component->shape))
 	{
 		asset_t *asset = SUBSYSTEM(shared_data, AssetRegistry) ? AssetRegistryFind(SUBSYSTEM(shared_data, AssetRegistry), component->shape) : 0;
 		if(asset && (asset->type == AssetType_AddonShape))
@@ -172,7 +172,7 @@ AddonComponentTake(engine_shared_data_t *shared_data, addon_component_t *compone
 		}
 		else
 		{
-			LOG(LogAddon, Warning, "%s is not an addon shape: it is not drawn", component->shape->to_cstr());
+			LOG(LogAddon, Warning, "%s is not an addon shape: it is not drawn", NameText(component->shape));
 		}
 	}
 	AssetManagerRelease(shared_data, AssetType_AddonShape, held);

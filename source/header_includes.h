@@ -9,6 +9,7 @@
 
 #include "window.h"
 #include "math_lib.h"
+#include "name.h" // name_t: the texts the engine keeps (before everything that has one)
 #include "text.h"
 #include "log.h"
 #include "paths.h"

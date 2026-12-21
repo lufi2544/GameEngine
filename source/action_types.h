@@ -96,7 +96,7 @@ struct action_value_t
 struct action_t
 {
 	u32 action;         // the game's enum
-	string_t *name;     // for the log
+	name_t name;     // for the log
 	u32 type;
 	u32 trigger;
 	action_binding_t bindings[ACTION_MAX_BINDINGS];
@@ -111,7 +111,7 @@ struct action_t
 
 struct action_set_t
 {
-	string_t *name;
+	name_t name;
 	action_t actions[ACTION_SET_MAX_ACTIONS];
 	u32 count;
 };

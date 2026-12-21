@@ -40,7 +40,7 @@ TEST_CASE("every type with an asset file is written and read back the same")
 		CAPTURE(type);
 		asset_desc_t asset = {};
 		asset.type = type;
-		asset.texture.source = StringTableRequestString(TestsLevelStrings(), (char*)"../data/some file.bin");
+		asset.texture.source = NameFromText(TestsLevelStrings(), (char*)"../data/some file.bin");
 
 		REQUIRE(AssetFileSave(&arena, (char*)path, &asset));
 		asset_desc_t loaded = {};
@@ -62,8 +62,8 @@ TEST_CASE("an actor asset keeps what is of the kind and leaves out what is of th
 	TestsInitEngineMemory();
 	const char *path = "engine_tests_actor_asset.tmp";
 	level_actor_desc_t actor = {};
-	actor.name = StringTableRequestString(TestsLevelStrings(), (char*)"crate_07");
-	actor.type = StringTableRequestString(TestsLevelStrings(), (char*)"../data/actors/old.asset");
+	actor.name = NameFromText(TestsLevelStrings(), (char*)"crate_07");
+	actor.type = NameFromText(TestsLevelStrings(), (char*)"../data/actors/old.asset");
 	actor.transform = TransformIdentity();
 	actor.transform.position = { 3.0f, 0.45f, -2.0f };
 	actor.transform.rotation = { 0.0f, 0.5f, 0.0f };
@@ -72,7 +72,7 @@ TEST_CASE("an actor asset keeps what is of the kind and leaves out what is of th
 	actor.components[0].type = ComponentType_Sprite;
 	sprite_component_t *sprite = (sprite_component_t*)actor.components[0].data;
 	*sprite = SpriteComponent();
-	sprite->texture_name = StringTableRequestString(TestsLevelStrings(), (char*)"../data/textures/sprite_test.asset");
+	sprite->texture_name = NameFromText(TestsLevelStrings(), (char*)"../data/textures/sprite_test.asset");
 	sprite->height = 2.5f;
 
 	static level_actor_desc_t loaded;
@@ -84,8 +84,8 @@ TEST_CASE("an actor asset keeps what is of the kind and leaves out what is of th
 	PlatformDeleteFile((char*)path);
 
 	REQUIRE(b_loaded);
-	CHECK(loaded.name == nullptr);
-	CHECK(loaded.type == nullptr);
+	CHECK(NameIsNone(loaded.name));
+	CHECK(NameIsNone(loaded.type));
 	CHECK_VEC3(loaded.transform.position, 0.0f, 0.45f, 0.0f);
 	CHECK_VEC3(loaded.transform.rotation, 0.0f, 0.5f, 0.0f);
 	CHECK_VEC3(loaded.transform.scale, 0.45f, 0.5f, 0.45f);
@@ -112,11 +112,11 @@ TEST_CASE("a new actor asset is called like its actor and never goes over anothe
 	level_actor_desc_t actor = {};
 	actor.transform = TransformIdentity();
 	char *reason = 0;
-	CHECK(ActorAssetSaveNew(&g_memory.transient, folder, TestsLevelStrings(), &actor, &reason) == nullptr); // no name
+	CHECK(NameIsNone(ActorAssetSaveNew(&g_memory.transient, folder, TestsLevelStrings(), &actor, &reason))); // no name
 	REQUIRE(reason != nullptr);
 	CHECK(TestsContains(reason, "needs a name"));
 
-	actor.name = StringTableRequestString(TestsLevelStrings(), (char*)"crate a/b:c");
+	actor.name = NameFromText(TestsLevelStrings(), (char*)"crate a/b:c");
 	const char *expected[] =
 	{
 		"engine_tests_actors.tmp/crate a_b_c.asset",
@@ -126,17 +126,17 @@ TEST_CASE("a new actor asset is called like its actor and never goes over anothe
 	for(const char *path : expected)
 	{
 		actor.transform.scale.x += 1.0f;
-		string_t *saved = ActorAssetSaveNew(&g_memory.transient, folder, TestsLevelStrings(), &actor);
-		REQUIRE(saved != nullptr);
-		CHECK(TestsText(saved->to_cstr()) == path);
+		name_t saved = ActorAssetSaveNew(&g_memory.transient, folder, TestsLevelStrings(), &actor);
+		REQUIRE(!NameIsNone(saved));
+		CHECK(TestsText(NameText(saved)) == path);
 	}
 	level_actor_desc_t first;
 	char error[SERIALIZER_ERROR_MAX];
 	CHECK(ActorAssetLoad(&g_memory.transient, (char*)expected[0], TestsLevelStrings(), &first, error));
 	CHECK_EQ(first.transform.scale.x, 2.0f); // still the first one
 
-	actor.name = StringTableRequestString(TestsLevelStrings(), TestsRepeat('x', 400).to_cstr());
-	CHECK(ActorAssetSaveNew(&g_memory.transient, folder, TestsLevelStrings(), &actor) == nullptr);
+	actor.name = NameFromText(TestsLevelStrings(), TestsRepeat('x', 400).to_cstr());
+	CHECK(NameIsNone(ActorAssetSaveNew(&g_memory.transient, folder, TestsLevelStrings(), &actor)));
 
 	for(const char *path : expected)
 	{

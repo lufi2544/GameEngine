@@ -15,9 +15,9 @@ ActionManagerInit(action_manager_t *action_manager, arena_t *memory, engine_shar
 }
 
 internal_f b32
-ActionManagerNameIs(string_t *name, char *text)
+ActionManagerNameIs(name_t name, char *text)
 {
-	return name && text && cstr_compare(name->to_cstr(), text);
+	return !NameIsNone(name) && text && cstr_compare(NameText(name), text);
 }
 
 global_f action_set_t*
@@ -62,7 +62,7 @@ ActionSetBindActions(action_set_t *set, event_manager_t *event_manager, action_c
 		action_t *action = ActionSetFindAction(set, callbacks[idx].action);
 		if(!action)
 		{
-			LOG(LogInput, Warning, "ActionSetBindActions: the set %s has no action %u", (set && set->name) ? set->name->to_cstr() : "(none)",
+			LOG(LogInput, Warning, "ActionSetBindActions: the set %s has no action %u", (set && !NameIsNone(set->name)) ? NameText(set->name) : "(none)",
 			    callbacks[idx].action);
 			continue;
 		}
@@ -121,7 +121,7 @@ ActionManagerRegisterSet(action_manager_t *action_manager, event_manager_t *even
 	}
 	action_set_t *set = &action_manager->sets[action_manager->set_count];
 	*set = {};
-	set->name = StringTableRequestString(action_manager->string_table, desc->name);
+	set->name = NameFromText(action_manager->string_table, desc->name);
 	for(u32 idx = 0;
 		(idx < ACTION_SET_MAX_ACTIONS) && desc->actions[idx].action;
 		++idx)
@@ -132,7 +132,7 @@ ActionManagerRegisterSet(action_manager_t *action_manager, event_manager_t *even
 		char unnamed[24];
 		char *action_name = ActionManagerActionName(desc, action_desc->action, unnamed, sizeof(unnamed));
 		action->action = action_desc->action;
-		action->name = StringTableRequestString(action_manager->string_table, action_name);
+		action->name = NameFromText(action_manager->string_table, action_name);
 		action->type = action_desc->type;
 		action->trigger = action_desc->trigger;
 		for(u32 binding = 0;
@@ -147,7 +147,7 @@ ActionManagerRegisterSet(action_manager_t *action_manager, event_manager_t *even
 		text_format(event_name, sizeof(event_name), "%s.%s", desc->name, action_name);
 		action->on_action = EventManagerCreateEvent(event_manager, event_name);
 		++set->count; // counted before the check: freeing it destroys the events made so far
-		if(!action->on_action || !set->name || !action->name)
+		if(!action->on_action || NameIsNone(set->name) || NameIsNone(action->name))
 		{
 			LOG(LogInput, Error, "The action set %s could not be registered (no room for its events or names)", desc->name);
 			ActionManagerFreeSet(event_manager, set);

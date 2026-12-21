@@ -299,7 +299,7 @@ EngineRequestLevel(engine_t *engine, char *path, char **reason)
 
 	// The path lives as long as the level: in the string table, whoever asked.
 	live_level_t live = {};
-	live.path = StringTableRequestString(SUBSYSTEM(&engine->shared_data, StringTable), path)->to_cstr();
+	live.path = NameText(NameFromText(SUBSYSTEM(&engine->shared_data, StringTable), path));
 	EngineStartLevelChange(engine, level, live);
 	return true;
 }
@@ -456,7 +456,7 @@ EngineSaveLevelAs(engine_t *engine, char *name, char **reason)
 	}
 
 	live_level_t live;
-	live.path = StringTableRequestString(SUBSYSTEM(&engine->shared_data, StringTable), path)->to_cstr();
+	live.path = NameText(NameFromText(SUBSYSTEM(&engine->shared_data, StringTable), path));
 	live.state = LiveLevel_Loaded;
 	if(!LiveLevelSave(&live, &g_memory.transient, SUBSYSTEM(&engine->shared_data, ActorManager), g_engine_camera,
 	                  &screen_level->lighting, screen_level->game_mode, reason))
@@ -516,18 +516,18 @@ EngineSaveAddonShapes(engine_t *engine, char **reason)
 	return false;
 }
 
-global_f string_t*
+global_f name_t
 EngineNewAddonShape(engine_t *engine, char *name, addon_shape_t *copy_from, char **reason)
 {
-	string_t *file = AddonShapesNew(SUBSYSTEM(&engine->shared_data, AddonShapes), AddonsDir(), name, copy_from, reason);
-	if(file)
+	name_t file = AddonShapesNew(SUBSYSTEM(&engine->shared_data, AddonShapes), AddonsDir(), name, copy_from, reason);
+	if(!NameIsNone(file))
 	{
 		EngineScanAssets(engine);
 	}
 	return file;
 }
 
-global_f string_t*
+global_f name_t
 EngineSaveActorAsset(engine_t *engine, actor_t *actor, char **reason)
 {
 	level_actor_desc_t desc;
@@ -537,11 +537,11 @@ EngineSaveActorAsset(engine_t *engine, actor_t *actor, char **reason)
 		{
 			*reason = "it cannot be put in a file (see the log)";
 		}
-		return 0; // it says why
+		return NAME_NONE; // it says why
 	}
-	string_t *path = ActorAssetSaveNew(&g_memory.transient, ActorsDir(),
+	name_t path = ActorAssetSaveNew(&g_memory.transient, ActorsDir(),
 	                                   SUBSYSTEM(&engine->shared_data, StringTable), &desc, reason);
-	if(path)
+	if(!NameIsNone(path))
 	{
 		EngineSaveAddonShapes(engine, 0); // the type names its shapes: they have to be as they are seen
 		EngineScanAssets(engine);
@@ -550,16 +550,16 @@ EngineSaveActorAsset(engine_t *engine, actor_t *actor, char **reason)
 }
 
 global_f b32
-EngineUpdateActorAsset(engine_t *engine, string_t *path, actor_t *actor)
+EngineUpdateActorAsset(engine_t *engine, name_t path, actor_t *actor)
 {
 	level_actor_desc_t desc;
 	if(!LevelActorCapture(actor, &desc) ||
-	   !ActorAssetSave(&g_memory.transient, path->to_cstr(), &desc))
+	   !ActorAssetSave(&g_memory.transient, NameText(path), &desc))
 	{
-		LOG(LogAssetFile, Error, "Could NOT save %s", path->to_cstr());
+		LOG(LogAssetFile, Error, "Could NOT save %s", NameText(path));
 		return false;
 	}
-	LOG(LogAssetFile, Log, "Saved %s", path->to_cstr());
+	LOG(LogAssetFile, Log, "Saved %s", NameText(path));
 	return true;
 }
 

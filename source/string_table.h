@@ -29,3 +29,8 @@ StringTableAddString(string_table_t *string_table, char* string);
 
 global_f string_t*
 StringTableRequestString(string_table_t* string_table, char* string);
+
+/** The name of a text (name.h): it in the table, added if it is not there. "" or 0: NAME_NONE. NAME_NONE too if the table is full
+ * (logged). */
+global_f name_t
+NameFromText(string_table_t *string_table, char *text);

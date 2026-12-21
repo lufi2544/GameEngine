@@ -47,8 +47,8 @@ LevelFileReadComponent(serializer_reader_t *reader, level_actor_desc_t *actor)
 global_f b32
 LevelActorRead(serializer_reader_t *reader, level_actor_desc_t *actor)
 {
-	actor->name = 0;
-	actor->type = 0;
+	actor->name = NAME_NONE;
+	actor->type = NAME_NONE;
 	actor->transform = TransformIdentity();
 	actor->component_count = 0;
 
@@ -62,14 +62,14 @@ LevelActorRead(serializer_reader_t *reader, level_actor_desc_t *actor)
 	{
 		if(SerializerTokenEquals(key, "name"))
 		{
-			if(!SerializerReadStringValue(reader, &actor->name))
+			if(!SerializerReadNameValue(reader, &actor->name))
 			{
 				return false;
 			}
 		}
 		else if(SerializerTokenEquals(key, "type"))
 		{
-			if(!SerializerReadStringValue(reader, &actor->type))
+			if(!SerializerReadNameValue(reader, &actor->type))
 			{
 				return false;
 			}
@@ -158,7 +158,7 @@ LevelFileRead(serializer_reader_t *reader, level_desc_t *level)
 {
 	CameraIsometricInit(&level->camera, { 0.0f, 0.0f, 0.0f });
 	level->lighting = LightingDefault();
-	level->game_mode = 0;
+	level->game_mode = NAME_NONE;
 	level->actor_count = 0;
 
 	serializer_token_t key;
@@ -181,7 +181,7 @@ LevelFileRead(serializer_reader_t *reader, level_desc_t *level)
 		}
 		else if(SerializerTokenEquals(key, "game_mode"))
 		{
-			if(!SerializerReadStringValue(reader, &level->game_mode))
+			if(!SerializerReadNameValue(reader, &level->game_mode))
 			{
 				return false;
 			}
@@ -221,13 +221,13 @@ global_f void
 LevelActorWriteMembers(serializer_writer_t *writer, level_actor_desc_t *actor)
 {
 	// Only if it has them: actors without a name or a type stay as they were.
-	if(actor->name)
+	if(!NameIsNone(actor->name))
 	{
-		SerializerWriteStringValue(writer, "name", actor->name);
+		SerializerWriteNameValue(writer, "name", actor->name);
 	}
-	if(actor->type)
+	if(!NameIsNone(actor->type))
 	{
-		SerializerWriteStringValue(writer, "type", actor->type);
+		SerializerWriteNameValue(writer, "type", actor->type);
 	}
 	SerializerWriteValue(writer, "transform", MetaType_transform_t, &actor->transform);
 
@@ -252,9 +252,9 @@ LevelFileWrite(serializer_writer_t *writer, level_desc_t *level)
 	{
 		SerializerWriteValue(writer, "lighting", MetaType_lighting_t, &level->lighting);
 	}
-	if(level->game_mode)
+	if(!NameIsNone(level->game_mode))
 	{
-		SerializerWriteStringValue(writer, "game_mode", level->game_mode);
+		SerializerWriteNameValue(writer, "game_mode", level->game_mode);
 	}
 
 	for(u32 actor_idx = 0;
@@ -308,7 +308,7 @@ LevelFileSave(arena_t *scratch_arena, char *path, level_desc_t *level)
 }
 
 global_f b32
-LevelInstantiate(level_desc_t *level, actor_manager_t *actor_manager, camera_t *camera, lighting_t *lighting, string_t **game_mode)
+LevelInstantiate(level_desc_t *level, actor_manager_t *actor_manager, camera_t *camera, lighting_t *lighting, name_t *game_mode)
 {
 	for(u32 actor_idx = 0;
 		actor_idx < level->actor_count;
@@ -380,7 +380,7 @@ LevelActorCapture(actor_t *actor, level_actor_desc_t *desc)
 }
 
 global_f b32
-LevelCapture(actor_manager_t *actor_manager, camera_t *camera, lighting_t *lighting, string_t *game_mode, level_desc_t *level)
+LevelCapture(actor_manager_t *actor_manager, camera_t *camera, lighting_t *lighting, name_t game_mode, level_desc_t *level)
 {
 	level->camera = *camera;
 	level->lighting = *lighting;
@@ -429,7 +429,7 @@ ActorManagerSpawnActor(actor_manager_t *actor_manager, string_table_t *string_ta
 	}
 	Vec3Add(desc.transform.position, transform->position, &desc.transform.position);
 	Vec3Add(desc.transform.rotation, transform->rotation, &desc.transform.rotation);
-	desc.type = StringTableRequestString(string_table, asset);
+	desc.type = NameFromText(string_table, asset);
 	actor_handle_t handle = ActorManagerCreateActor(actor_manager, &desc.transform);
 	if(ActorHandleIsNone(handle))
 	{
@@ -503,7 +503,7 @@ LevelActorApply(actor_manager_t *actor_manager, actor_handle_t handle, level_act
 
 global_f b32
 LiveLevelLoad(live_level_t *live, char *path, arena_t *scratch_arena, string_table_t *string_table,
-			  actor_manager_t *actor_manager, camera_t *camera, lighting_t *lighting, string_t **game_mode)
+			  actor_manager_t *actor_manager, camera_t *camera, lighting_t *lighting, name_t *game_mode)
 {
 	live->path = path;
 	live->state = LiveLevel_Failed;
@@ -511,7 +511,7 @@ LiveLevelLoad(live_level_t *live, char *path, arena_t *scratch_arena, string_tab
 	*lighting = LightingDefault();
 	if(game_mode)
 	{
-		*game_mode = 0;
+		*game_mode = NAME_NONE;
 	}
 
 	// level_desc_t holds every actor slot: too big for the stack, and only needed until the actors exist.
@@ -535,7 +535,7 @@ LiveLevelLoad(live_level_t *live, char *path, arena_t *scratch_arena, string_tab
 
 global_f b32
 LiveLevelMake(live_level_t *live, char *path, level_desc_t *level, actor_manager_t *actor_manager, camera_t *camera,
-              lighting_t *lighting, string_t **game_mode)
+              lighting_t *lighting, name_t *game_mode)
 {
 	live->path = path;
 	live->state = LiveLevel_Failed;
@@ -564,7 +564,7 @@ LiveLevelMake(live_level_t *live, char *path, level_desc_t *level, actor_manager
 
 global_f b32
 LiveLevelSave(live_level_t *live, arena_t *scratch_arena, actor_manager_t *actor_manager, camera_t *camera, lighting_t *lighting,
-              string_t *game_mode, char **reason)
+              name_t game_mode, char **reason)
 {
 	char *unused_reason;
 	reason = reason ? reason : &unused_reason;

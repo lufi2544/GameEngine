@@ -60,7 +60,7 @@ struct addon_stroke_t
 
 struct addon_shape_t
 {
-	string_t *file; // "../data/addons/floor_water.asset", interned; 0 = a free entry
+	name_t file; // "../data/addons/floor_water.asset", interned; none = a free entry
 	addon_stroke_t strokes[ADDON_SHAPE_MAX_STROKES];
 	u32 stroke_count;
 	addon_point_t points[ADDON_SHAPE_MAX_POINTS];
@@ -98,20 +98,20 @@ AddonShapesInit(addon_shapes_t *addon_shapes, arena_t *memory, engine_shared_dat
 /** Takes the shape in this asset file, read the first time: its handle. Let go with AssetManagerRelease (AssetType_AddonShape).
  * 0, with a log, if it cannot be read (tried again the next time) or there is no room for more: nothing taken. */
 global_f u32
-AddonShapesGet(addon_shapes_t *addon_shapes, string_t *file);
+AddonShapesGet(addon_shapes_t *addon_shapes, name_t file);
 
 /** The handle of this shape if it is loaded, without taking it (0 if it is not): for who works on what a component holds (the
  * editor's brush). */
 global_f u32
-AddonShapesFind(addon_shapes_t *addon_shapes, string_t *file);
+AddonShapesFind(addon_shapes_t *addon_shapes, name_t file);
 
 /** 0 if there is none. */
 global_f addon_shape_t*
 AddonShapesShapeOf(addon_shapes_t *addon_shapes, u32 handle);
 
 /** A new asset file in the folder, called like name (AssetFileNewPath: never over another one), with the strokes of
- * copy_from (0 = empty). Returns its path, 0 (logged) if it could not be written: then reason (optional) says why. */
-global_f string_t*
+ * copy_from (0 = empty). Returns its path, NAME_NONE (logged) if it could not be written: then reason (optional) says why. */
+global_f name_t
 AddonShapesNew(addon_shapes_t *addon_shapes, char *folder, char *name, addon_shape_t *copy_from, char **reason = 0);
 
 /** Writes the shapes that changed. False (logged) if one could not be written: it is still changed. */

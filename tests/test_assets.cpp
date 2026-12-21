@@ -87,7 +87,7 @@ struct tests_assets_fixture_t
 
 	string_t Path(u32 idx)
 	{
-		return TestsText(asset_registry->assets[idx].path->to_cstr());
+		return TestsText(NameText(asset_registry->assets[idx].path));
 	}
 };
 
@@ -123,21 +123,21 @@ TEST_CASE_FIXTURE(tests_assets_fixture_t, "an .asset's type is the one inside it
 	REQUIRE(b_ok);
 	CHECK_EQ(asset_registry->count, 6u); // the fixture's 5 + thing.asset
 	CHECK_EQ(scratch.used, 0u);
-	asset_t *asset = AssetRegistryFind(asset_registry, StringTableRequestString(TestsLevelStrings(), (char*)texture_path));
+	asset_t *asset = AssetRegistryFind(asset_registry, NameFromText(TestsLevelStrings(), (char*)texture_path));
 	REQUIRE(asset != nullptr);
 	CHECK_EQ(asset->type, (u32)AssetType_Texture);
 	CHECK_EQ(asset->desc.type, (u32)AssetType_Texture);
-	CHECK(asset->desc.texture.source == StringTableRequestString(TestsLevelStrings(), (char*)"../data/crate.png"));
+	CHECK(NameEquals(asset->desc.texture.source, NameFromText(TestsLevelStrings(), (char*)"../data/crate.png")));
 }
 
 TEST_CASE_FIXTURE(tests_assets_fixture_t, "an asset's path is the same interned string a component would hold")
 {
 	REQUIRE(AssetRegistryScan(asset_registry, TESTS_ASSETS_ROOT, TestsLevelStrings(), &scratch));
-	string_t *component_path = StringTableRequestString(TestsLevelStrings(), (char*)TESTS_ASSETS_ROOT "/b.asset");
+	name_t component_path = NameFromText(TestsLevelStrings(), (char*)TESTS_ASSETS_ROOT "/b.asset");
 	asset_t *asset = AssetRegistryFind(asset_registry, component_path);
 	REQUIRE(asset != nullptr);
-	CHECK(asset->path == component_path);
-	CHECK(AssetRegistryFind(asset_registry, 0) == nullptr);
+	CHECK(NameEquals(asset->path, component_path));
+	CHECK(AssetRegistryFind(asset_registry, NAME_NONE) == nullptr);
 
 	// A scan again (Refresh) gives the same pointers.
 	REQUIRE(AssetRegistryScan(asset_registry, TESTS_ASSETS_ROOT, TestsLevelStrings(), &scratch));
@@ -179,7 +179,7 @@ TEST_CASE("every asset type has a category name; the game's data folder scans wi
 	scratch.size = sizeof(scratch_memory);
 	REQUIRE(AssetRegistryScan(&asset_registry, AssetsDir(), TestsLevelStrings(), &scratch));
 	CHECK(asset_registry.count > 0);
-	string_t *crate = StringTableRequestString(TestsLevelStrings(), (char*)"../data/textures/crate.asset");
+	name_t crate = NameFromText(TestsLevelStrings(), (char*)"../data/textures/crate.asset");
 	CHECK(AssetRegistryFind(&asset_registry, crate) != nullptr);
 
 	// Every .asset of the game: the file it comes from is there, and it is written like the writer writes it (so
@@ -198,7 +198,7 @@ TEST_CASE("every asset type has a category name; the game's data folder scans wi
 		{
 			continue; // a level
 		}
-		string_t path = TestsText(asset->path->to_cstr());
+		string_t path = TestsText(NameText(asset->path));
 		CAPTURE(path);
 		++files;
 		CHECK_EQ(asset->desc.warning_count, 0u);
@@ -209,11 +209,11 @@ TEST_CASE("every asset type has a category name; the game's data folder scans wi
 			// Same check through its own functions: loaded and saved, the same file.
 			level_actor_desc_t actor;
 			char error[SERIALIZER_ERROR_MAX];
-			REQUIRE(ActorAssetLoad(&text_arena, asset->path->to_cstr(), TestsLevelStrings(), &actor, error));
+			REQUIRE(ActorAssetLoad(&text_arena, NameText(asset->path), TestsLevelStrings(), &actor, error));
 			REQUIRE(ActorAssetSave(&text_arena, (char*)"engine_tests_canonical.tmp", &actor));
 			buffer_t original = {};
 			buffer_t saved = {};
-			REQUIRE(PlatformReadFile(&text_arena, asset->path->to_cstr(), &original));
+			REQUIRE(PlatformReadFile(&text_arena, NameText(asset->path), &original));
 			REQUIRE(PlatformReadFile(&text_arena, (char*)"engine_tests_canonical.tmp", &saved));
 			PlatformDeleteFile((char*)"engine_tests_canonical.tmp");
 			CHECK(TestsText(original) == TestsText(saved));
@@ -225,11 +225,11 @@ TEST_CASE("every asset type has a category name; the game's data folder scans wi
 			static addon_shape_t shape;
 			char error[SERIALIZER_ERROR_MAX];
 			SCRATCH_ARENA(&g_memory.transient);
-			REQUIRE(AddonShapeAssetLoad(temp_arena, asset->path->to_cstr(), TestsLevelStrings(), &shape, error));
+			REQUIRE(AddonShapeAssetLoad(temp_arena, NameText(asset->path), TestsLevelStrings(), &shape, error));
 			REQUIRE(AddonShapeAssetSave(temp_arena, (char*)"engine_tests_canonical.tmp", &shape));
 			buffer_t original = {};
 			buffer_t saved = {};
-			REQUIRE(PlatformReadFile(temp_arena, asset->path->to_cstr(), &original));
+			REQUIRE(PlatformReadFile(temp_arena, NameText(asset->path), &original));
 			REQUIRE(PlatformReadFile(temp_arena, (char*)"engine_tests_canonical.tmp", &saved));
 			PlatformDeleteFile((char*)"engine_tests_canonical.tmp");
 			CHECK(TestsText(original) == TestsText(saved));
@@ -241,12 +241,12 @@ TEST_CASE("every asset type has a category name; the game's data folder scans wi
 			static animation_t animation;
 			char error[SERIALIZER_ERROR_MAX];
 			SCRATCH_ARENA(&g_memory.transient);
-			REQUIRE(AnimationAssetLoad(temp_arena, asset->path->to_cstr(), TestsLevelStrings(), &animation, error));
+			REQUIRE(AnimationAssetLoad(temp_arena, NameText(asset->path), TestsLevelStrings(), &animation, error));
 			CHECK(AnimationFindSheets(&animation, &asset_registry, temp_arena, error));
 			REQUIRE(AnimationAssetSave(temp_arena, (char*)"engine_tests_canonical.tmp", &animation));
 			buffer_t original = {};
 			buffer_t saved = {};
-			REQUIRE(PlatformReadFile(temp_arena, asset->path->to_cstr(), &original));
+			REQUIRE(PlatformReadFile(temp_arena, NameText(asset->path), &original));
 			REQUIRE(PlatformReadFile(temp_arena, (char*)"engine_tests_canonical.tmp", &saved));
 			PlatformDeleteFile((char*)"engine_tests_canonical.tmp");
 			CHECK(TestsText(original) == TestsText(saved));
@@ -258,20 +258,20 @@ TEST_CASE("every asset type has a category name; the game's data folder scans wi
 			static widget_asset_t widget;
 			char error[SERIALIZER_ERROR_MAX];
 			SCRATCH_ARENA(&g_memory.transient);
-			REQUIRE(WidgetAssetLoad(temp_arena, asset->path->to_cstr(), TestsLevelStrings(), &widget, error));
+			REQUIRE(WidgetAssetLoad(temp_arena, NameText(asset->path), TestsLevelStrings(), &widget, error));
 			REQUIRE(WidgetAssetSave(temp_arena, (char*)"engine_tests_canonical.tmp", &widget));
 			buffer_t original = {};
 			buffer_t saved = {};
-			REQUIRE(PlatformReadFile(temp_arena, asset->path->to_cstr(), &original));
+			REQUIRE(PlatformReadFile(temp_arena, NameText(asset->path), &original));
 			REQUIRE(PlatformReadFile(temp_arena, (char*)"engine_tests_canonical.tmp", &saved));
 			PlatformDeleteFile((char*)"engine_tests_canonical.tmp");
 			CHECK(TestsText(original) == TestsText(saved));
 			continue;
 		}
-		REQUIRE(AssetFileSource(&asset->desc) != nullptr);
-		CHECK(PlatformFileExists(AssetFileSource(&asset->desc)->to_cstr()));
+		REQUIRE(!NameIsNone(AssetFileSource(&asset->desc)));
+		CHECK(PlatformFileExists(NameText(AssetFileSource(&asset->desc))));
 		buffer_t file = {};
-		REQUIRE(PlatformReadFile(&text_arena, asset->path->to_cstr(), &file));
+		REQUIRE(PlatformReadFile(&text_arena, NameText(asset->path), &file));
 		serializer_writer_t writer = SerializerWriterBegin(&text_arena, Kilobyte(16));
 		AssetFileWrite(&writer, &asset->desc);
 		buffer_t written = SerializerWriterResult(&writer);
@@ -318,10 +318,10 @@ TEST_CASE_FIXTURE(tests_assets_fixture_t, "import writes an .asset for each file
 	{
 		TestsAppend(&existing, (char*)(PlatformFileExists(path) ? "1" : "0"));
 	}
-	asset_t *pair = AssetRegistryFind(asset_registry, StringTableRequestString(TestsLevelStrings(), (char*)TESTS_ASSETS_ROOT "/pair_Texture.asset"));
-	asset_t *crate = AssetRegistryFind(asset_registry, StringTableRequestString(TestsLevelStrings(), (char*)TESTS_ASSETS_ROOT "/crate.asset"));
-	string_t crate_source = TestsText(crate ? AssetFileSource(&crate->desc)->to_cstr() : (char*)"");
-	string_t pair_source = TestsText(pair ? AssetFileSource(&pair->desc)->to_cstr() : (char*)"");
+	asset_t *pair = AssetRegistryFind(asset_registry, NameFromText(TestsLevelStrings(), (char*)TESTS_ASSETS_ROOT "/pair_Texture.asset"));
+	asset_t *crate = AssetRegistryFind(asset_registry, NameFromText(TestsLevelStrings(), (char*)TESTS_ASSETS_ROOT "/crate.asset"));
+	string_t crate_source = TestsText(crate ? NameText(AssetFileSource(&crate->desc)) : (char*)"");
+	string_t pair_source = TestsText(pair ? NameText(AssetFileSource(&pair->desc)) : (char*)"");
 	u64 used = scratch.used;
 	for(const char *path : new_files)
 	{
@@ -344,15 +344,15 @@ TEST_CASE_FIXTURE(tests_assets_fixture_t, "import writes an .asset for each file
 TEST_CASE_FIXTURE(tests_assets_fixture_t, "the source of an asset: only for an asset of the type that is asked for")
 {
 	REQUIRE(AssetRegistryScan(asset_registry, TESTS_ASSETS_ROOT, TestsLevelStrings(), &scratch));
-	string_t *texture = StringTableRequestString(TestsLevelStrings(), (char*)TESTS_ASSETS_ROOT "/b.asset");
-	string_t *raw = StringTableRequestString(TestsLevelStrings(), (char*)TESTS_ASSETS_ROOT "/crate.png");
+	name_t texture = NameFromText(TestsLevelStrings(), (char*)TESTS_ASSETS_ROOT "/b.asset");
+	name_t raw = NameFromText(TestsLevelStrings(), (char*)TESTS_ASSETS_ROOT "/crate.png");
 
-	string_t *source = AssetRegistrySource(asset_registry, texture, AssetType_Texture);
-	REQUIRE(source != nullptr);
-	CHECK(TestsText(source->to_cstr()) == "../data/a.png");
-	CHECK(AssetRegistrySource(asset_registry, texture, AssetType_Mesh) == nullptr);
-	CHECK(AssetRegistrySource(asset_registry, raw, AssetType_Texture) == nullptr);
-	CHECK(AssetRegistrySource(asset_registry, 0, AssetType_Texture) == nullptr);
+	name_t source = AssetRegistrySource(asset_registry, texture, AssetType_Texture);
+	REQUIRE(!NameIsNone(source));
+	CHECK(TestsText(NameText(source)) == "../data/a.png");
+	CHECK(NameIsNone(AssetRegistrySource(asset_registry, texture, AssetType_Mesh)));
+	CHECK(NameIsNone(AssetRegistrySource(asset_registry, raw, AssetType_Texture)));
+	CHECK(NameIsNone(AssetRegistrySource(asset_registry, NAME_NONE, AssetType_Texture)));
 }
 
 TEST_SUITE_END();

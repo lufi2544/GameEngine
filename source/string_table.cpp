@@ -98,3 +98,15 @@ StringTableRequestString(string_table_t* string_table, char* string)
 	
 	return result;
 }
+
+global_f name_t
+NameFromText(string_table_t *string_table, char *text)
+{
+	name_t name = {};
+	if(!text || !text[0])
+	{
+		return name;
+	}
+	name.string = StringTableRequestString(string_table, text);
+	return name;
+}

@@ -7,10 +7,10 @@ SpriteComponentTake(engine_shared_data_t *shared_data, sprite_component_t *sprit
 {
 	u32 held = sprite->texture_handle;
 	sprite->texture_handle = 0;
-	string_t *texture_file = sprite->texture_name ?
-		AssetRegistrySource(SUBSYSTEM(shared_data, AssetRegistry), sprite->texture_name, AssetType_Texture) : 0; // 0: it says why
+	name_t texture_file = !NameIsNone(sprite->texture_name) ?
+		AssetRegistrySource(SUBSYSTEM(shared_data, AssetRegistry), sprite->texture_name, AssetType_Texture) : NAME_NONE; // none: it says why
 	asset_manager_t *asset_manager = SUBSYSTEM(shared_data, AssetManager);
-	if(texture_file && asset_manager)
+	if(!NameIsNone(texture_file) && asset_manager)
 	{
 		sprite->texture_handle = AssetManagerTexture(asset_manager, texture_file);
 	}
@@ -22,7 +22,7 @@ SpriteComponentTake(engine_shared_data_t *shared_data, sprite_component_t *sprit
 internal_f b32
 SpriteComponentSendToRenderer(engine_shared_data_t *shared_data, actor_t *actor, sprite_component_t *sprite)
 {
-	string_t *texture_file = 0;
+	name_t texture_file = NAME_NONE;
 	animation_cell_t cell = {};
 	u32 texture = 0;
 	if(AnimationsManagerActorDrawing(SUBSYSTEM(shared_data, AnimationsManager), actor, &texture_file, &cell))
@@ -31,7 +31,7 @@ SpriteComponentSendToRenderer(engine_shared_data_t *shared_data, actor_t *actor,
 	}
 	else
 	{
-		if(!sprite->texture_name)
+		if(NameIsNone(sprite->texture_name))
 		{
 			LOG(LogActor, Warning, "Sprite on actor %u without texture_name: not drawn", actor->id);
 			return false;

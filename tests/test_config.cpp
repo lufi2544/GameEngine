@@ -115,7 +115,7 @@ TEST_CASE_FIXTURE(tests_config_t, "every field of engine_config_t has its row, f
 		CAPTURE(field->desc->path);
 		CHECK(field->offset < sizeof(engine_config_t));
 		CHECK(((field->meta_type == MetaType_u32) || (field->meta_type == MetaType_f32) || (field->meta_type == MetaType_bool) ||
-		       (field->meta_type == MetaType_string_t)));
+		       (field->meta_type == MetaType_name_t)));
 		for(u32 other = 0;
 			other < idx;
 			++other)
@@ -146,7 +146,7 @@ TEST_CASE_FIXTURE(tests_config_t, "without a file: the defaults (60 frames a sec
 	CHECK(engine->frame.b_vsync);
 	CHECK_EQ(engine->limits.max_actors, (u32)TESTS_MAX_ACTORS); // what the tests' engine has
 	CHECK_EQ(engine->memory.game, 64u);
-	CHECK(TestsText(engine->game.start_level->to_cstr()) == "test_alley.level");
+	CHECK(TestsText(NameText(engine->game.start_level)) == "test_alley.level");
 	CHECK(config->categories[ConfigCategory_Engine].path[0] == 0);
 	CHECK(ConfigGet(config, ConfigCategory_Game) == nullptr); // the game declares none yet
 	CHECK(ConfigGet(0, ConfigCategory_Engine) == nullptr);
@@ -163,7 +163,7 @@ TEST_CASE_FIXTURE(tests_config_t, "the text: written and read back the same; a f
 	written = config->engine;
 	written.frame.target_fps = 144;
 	written.render.bloom_strength = 0.5f;
-	written.game.start_level = StringTableRequestString(&config->string_table, (char*)"city.level");
+	written.game.start_level = NameFromText(&config->string_table, (char*)"city.level");
 	string_t text = Text(config, &written);
 	CHECK(TestsContains(text.to_cstr(), "config Engine"));
 
@@ -197,8 +197,8 @@ TEST_CASE_FIXTURE(tests_config_t, "out of its range: set to it; the command line
 	CHECK_EQ(engine->frame.target_fps, 15u);           // its least
 	CHECK_EQ(engine->render.bloom_strength, 4.0f);     // its most
 	CHECK_EQ(engine->window.width, 800u);              // the command line
-	CHECK(TestsText(engine->game.start_level->to_cstr()) == "city.level");
-	CHECK(TestsText(engine->game.library->to_cstr()) == "other"); // without its extension, as in the file
+	CHECK(TestsText(NameText(engine->game.start_level)) == "city.level");
+	CHECK(TestsText(NameText(engine->game.library)) == "other"); // without its extension, as in the file
 	CHECK(TestsText(config->categories[ConfigCategory_Engine].path) == TESTS_CONFIG_FILE);
 }
 

@@ -140,7 +140,7 @@ GameModeManagerActive(game_mode_manager_t *game_mode_manager)
 }
 
 global_f void
-GameModeManagerStart(game_mode_manager_t *game_mode_manager, string_t *level_game_mode)
+GameModeManagerStart(game_mode_manager_t *game_mode_manager, name_t level_game_mode)
 {
 	if(!game_mode_manager)
 	{
@@ -149,16 +149,16 @@ GameModeManagerStart(game_mode_manager_t *game_mode_manager, string_t *level_gam
 	GameModeManagerStop(game_mode_manager);
 	game_mode_manager->requested = 0;
 	u32 type = GameTypesGameModeDefault();
-	if(level_game_mode)
+	if(!NameIsNone(level_game_mode))
 	{
-		u32 named = GameTypesFindGameModeByName(level_game_mode->to_cstr(), level_game_mode->size);
+		u32 named = GameTypesFindGameModeByName(NameText(level_game_mode), NameSize(level_game_mode));
 		if(named)
 		{
 			type = named;
 		}
 		else
 		{
-			LOG(LogGameModule, Warning, "The level's game mode %s is not one of the game's: the default one", level_game_mode->to_cstr());
+			LOG(LogGameModule, Warning, "The level's game mode %s is not one of the game's: the default one", NameText(level_game_mode));
 		}
 	}
 	if(!type)

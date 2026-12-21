@@ -49,7 +49,7 @@ struct asset_type_desc_t
 struct asset_t
 {
 	u32 type;       // enum_asset_type
-	string_t *path; // "../data/textures/crate.asset", interned
+	name_t path; // "../data/textures/crate.asset", interned
 	char *name;     // just the file name: points inside path's text
 	asset_desc_t desc; // what its .asset says (of an actor, an addon shape or an animation, only the type: the rest is read
 	                   // when it is needed); type AssetType_None if it is not an .asset
@@ -83,13 +83,13 @@ AssetRegistryImport(asset_registry_t *asset_registry, char *root, string_table_t
 
 /** The asset with this path (an interned string), or 0. */
 global_f asset_t*
-AssetRegistryFind(asset_registry_t *asset_registry, string_t *path);
+AssetRegistryFind(asset_registry_t *asset_registry, name_t path);
 
 global_f asset_type_desc_t*
 AssetTypeDesc(u32 type);
 
 /** The file an asset comes from (the .png of a texture, the .obj of a mesh), which is what the renderer and the mesh
- * importer load. 0, with a log, if path is not an asset of this type, or there is no registry yet. Engine thread. */
-global_f string_t*
-AssetRegistrySource(asset_registry_t *asset_registry, string_t *path, u32 type);
+ * importer load. NAME_NONE, with a log, if path is not an asset of this type, or there is no registry yet. Engine thread. */
+global_f name_t
+AssetRegistrySource(asset_registry_t *asset_registry, name_t path, u32 type);
 

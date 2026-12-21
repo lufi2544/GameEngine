@@ -286,14 +286,13 @@ SerializerWriteInlineValue(serializer_writer_t *writer, u32 meta_type, void *dat
 {
 	if(b_pointer)
 	{
-		if(meta_type == MetaType_string_t)
-		{
-			string_t *string;
-			bytes_copy(&string, data, sizeof(string));
-			SerializerWriteString(writer, string);
-			return;
-		}
-		SerializerWriterFail(writer, "pointers cannot be serialized (only string_t*)", name);
+		SerializerWriterFail(writer, "pointers cannot be serialized (a text is a name_t)", name);
+		return;
+	}
+	if(meta_type == MetaType_name_t)
+	{
+		// A name is its text: a plain string in the file, not a block (name.h).
+		SerializerWriteString(writer, ((name_t*)data)->string);
 		return;
 	}
 
@@ -352,7 +351,9 @@ SerializerWriteNamed(serializer_writer_t *writer, char *name, u32 meta_type, voi
 	SerializerAppendText(writer, name);
 
 	type_definition *type = SerializerFindType(meta_type);
-	b32 b_block = !b_pointer && type && (type->flags & TypeFlag_IsStruct) && !SerializerIsInlineStruct(type);
+	// A name (name.h) is a struct, but in the file it is its text: one line.
+	b32 b_block = !b_pointer && type && (type->flags & TypeFlag_IsStruct) && (meta_type != MetaType_name_t) &&
+	              !SerializerIsInlineStruct(type);
 	if(!b_block)
 	{
 		SerializerAppend(writer, (char*)" ", 1);
@@ -387,9 +388,9 @@ SerializerWriteValue(serializer_writer_t *writer, char *name, u32 meta_type, voi
 }
 
 global_f void
-SerializerWriteStringValue(serializer_writer_t *writer, char *name, string_t *string)
+SerializerWriteNameValue(serializer_writer_t *writer, char *key, name_t value)
 {
-	SerializerWriteNamed(writer, name, MetaType_string_t, &string, true);
+	SerializerWriteNamed(writer, key, MetaType_name_t, &value, false);
 }
 
 global_f void
@@ -986,19 +987,13 @@ SerializerReadTyped(serializer_reader_t *reader, u32 meta_type, void *data, b32 
 
 	if(b_pointer)
 	{
-		if(meta_type == MetaType_string_t)
-		{
-			string_t *string = 0;
-			if(!SerializerReadString(reader, &string))
-			{
-				return false;
-			}
-			bytes_copy(data, &string, sizeof(string));
-			return true;
-		}
-
-		SerializerReaderFail(reader, "pointers cannot be serialized (only string_t*)", SerializerPeekToken(reader));
+		SerializerReaderFail(reader, "pointers cannot be serialized (a text is a name_t)", SerializerPeekToken(reader));
 		return false;
+	}
+	if(meta_type == MetaType_name_t)
+	{
+		// A name is its text: a plain string in the file (name.h).
+		return SerializerReadString(reader, &((name_t*)data)->string);
 	}
 
 	type_definition *type = SerializerFindType(meta_type);
@@ -1079,7 +1074,7 @@ SerializerReadValue(serializer_reader_t *reader, u32 meta_type, void *data)
 }
 
 global_f b32
-SerializerReadStringValue(serializer_reader_t *reader, string_t **out)
+SerializerReadNameValue(serializer_reader_t *reader, name_t *out)
 {
-	return SerializerReadTyped(reader, MetaType_string_t, out, true);
+	return SerializerReadTyped(reader, MetaType_name_t, out, false);
 }

@@ -44,8 +44,8 @@ struct level_component_desc_t
 
 struct level_actor_desc_t
 {
-	string_t *name;                // optional ("name "crate_01""), 0 = none
-	string_t *type;                // optional ("type "../data/actors/crate.asset""): the actor asset it was made from
+	name_t name;                // optional ("name "crate_01""), none = none
+	name_t type;                // optional ("type "../data/actors/crate.asset""): the actor asset it was made from
 	transform_t transform;
 	level_component_desc_t components[LEVEL_MAX_COMPONENTS_PER_ACTOR];
 	u32 component_count;
@@ -55,7 +55,7 @@ struct level_desc_t
 {
 	camera_t camera; // isometric defaults + the values in the file, ready to use (CameraUpdate done)
 	lighting_t lighting; // light.h: full ambient if the file says nothing
-	string_t *game_mode; // the game mode it is played with (game_mode.h), by name; 0 = the game's default
+	name_t game_mode; // the game mode it is played with (game_mode.h), by name; none = the game's default
 	level_actor_desc_t *actors; // actor_capacity of them (LevelDescCreate): limits.max_actors of the configuration
 	u32 actor_capacity;
 	u32 actor_count;
@@ -86,7 +86,7 @@ global_f void
 LevelActorWriteMembers(serializer_writer_t *writer, level_actor_desc_t *actor);
 
 /** Text -> level data. Unknown keys are skipped with a warning; any error stops it (reader->error says where).
- * string_t* members go to the reader's string table. */
+ * name_t members go to the reader's string table. */
 global_f b32
 LevelFileRead(serializer_reader_t *reader, level_desc_t *level);
 
@@ -107,7 +107,7 @@ LevelFileSave(arena_t *scratch_arena, char *path, level_desc_t *level);
  * left out: they are the game's, made again each time. Returns false if an actor has more components than
  * LEVEL_MAX_COMPONENTS_PER_ACTOR (the level is then incomplete). */
 global_f b32
-LevelCapture(actor_manager_t *actor_manager, camera_t *camera, lighting_t *lighting, string_t *game_mode, level_desc_t *level);
+LevelCapture(actor_manager_t *actor_manager, camera_t *camera, lighting_t *lighting, name_t game_mode, level_desc_t *level);
 
 /** One actor -> its level data (what LevelCapture does for each): name, transform, the components that can live in a
  * file, only their saved members. False if it has more than LEVEL_MAX_COMPONENTS_PER_ACTOR of them. */
@@ -131,7 +131,7 @@ ActorManagerSpawnActor(actor_manager_t *actor_manager, string_table_t *string_ta
 /** Level data -> actors in the actor manager, and the level's camera, ambient light and game mode into camera, lighting and game_mode
  * (0: not wanted). Returns false if the actor manager runs out of actors (the actors created until then stay). */
 global_f b32
-LevelInstantiate(level_desc_t *level, actor_manager_t *actor_manager, camera_t *camera, lighting_t *lighting, string_t **game_mode);
+LevelInstantiate(level_desc_t *level, actor_manager_t *actor_manager, camera_t *camera, lighting_t *lighting, name_t *game_mode);
 
 /////////////
 /// The level being played or edited: the engine loads and saves it (EngineLoadLevel / EngineSaveLevel).
@@ -155,17 +155,17 @@ struct live_level_t
  * none, or if it fails; game_mode 0: not wanted). Returns false if it failed: then nothing, or only part of it, was created. */
 global_f b32
 LiveLevelLoad(live_level_t *live, char *path, arena_t *scratch_arena, string_table_t *string_table,
-			  actor_manager_t *actor_manager, camera_t *camera, lighting_t *lighting, string_t **game_mode);
+			  actor_manager_t *actor_manager, camera_t *camera, lighting_t *lighting, name_t *game_mode);
 
 /** The second half of LiveLevelLoad: level (already read from path) -> actors, into an empty actor manager, and the
  * camera. False if they do not all fit. */
 global_f b32
 LiveLevelMake(live_level_t *live, char *path, level_desc_t *level, actor_manager_t *actor_manager, camera_t *camera,
-              lighting_t *lighting, string_t **game_mode);
+              lighting_t *lighting, name_t *game_mode);
 
 /** Live actors, camera, ambient light and game mode -> the level file, all or nothing (PlatformWriteFile). Refused (false, with a log) unless
  * the level loaded cleanly: saving over a file that failed would wipe it, and over one with warnings would drop the
  * keys we do not know. Those files are fixed by hand. reason (optional): if it fails, why, to show it. */
 global_f b32
 LiveLevelSave(live_level_t *live, arena_t *scratch_arena, actor_manager_t *actor_manager, camera_t *camera, lighting_t *lighting,
-              string_t *game_mode, char **reason = 0);
+              name_t game_mode, char **reason = 0);

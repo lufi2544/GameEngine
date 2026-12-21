@@ -407,7 +407,7 @@ GameModuleStartGameMode(game_module_t *game_module)
 {
 	engine_shared_data_t *shared_data = game_module->shared_data;
 	level_t *screen_level = SUBSYSTEM(shared_data, Level);
-	GameModeManagerStart(SUBSYSTEM(shared_data, GameModeManager), screen_level ? screen_level->game_mode : 0);
+	GameModeManagerStart(SUBSYSTEM(shared_data, GameModeManager), screen_level ? screen_level->game_mode : NAME_NONE);
 }
 
 global_f void

@@ -3,19 +3,19 @@
 internal_f b32
 MeshComponentFind(engine_shared_data_t *shared_data, mesh_component_t *mesh_component, u32 *out_mesh, u32 *out_texture)
 {
-	if(!mesh_component->file_name || !mesh_component->texture_name)
+	if(NameIsNone(mesh_component->file_name) || NameIsNone(mesh_component->texture_name))
 	{
 		LOG(LogMesh, Warning, "Without a mesh or a texture, it is not drawn");
 		return false;
 	}
 
-	string_t *mesh_file = AssetRegistrySource(SUBSYSTEM(shared_data, AssetRegistry), mesh_component->file_name, AssetType_Mesh);
-	string_t *texture_file = AssetRegistrySource(SUBSYSTEM(shared_data, AssetRegistry), mesh_component->texture_name, AssetType_Texture);
-	*out_mesh = (mesh_file && texture_file) ? AssetManagerMesh(SUBSYSTEM(shared_data, AssetManager), mesh_file) : 0;
+	name_t mesh_file = AssetRegistrySource(SUBSYSTEM(shared_data, AssetRegistry), mesh_component->file_name, AssetType_Mesh);
+	name_t texture_file = AssetRegistrySource(SUBSYSTEM(shared_data, AssetRegistry), mesh_component->texture_name, AssetType_Texture);
+	*out_mesh = (!NameIsNone(mesh_file) && !NameIsNone(texture_file)) ? AssetManagerMesh(SUBSYSTEM(shared_data, AssetManager), mesh_file) : 0;
 	if(*out_mesh == 0)
 	{
-		LOG(LogMesh, Warning, "%s with %s is not drawn", mesh_component->file_name->to_cstr(),
-		             mesh_component->texture_name->to_cstr());
+		LOG(LogMesh, Warning, "%s with %s is not drawn", NameText(mesh_component->file_name),
+		             NameText(mesh_component->texture_name));
 		return false;
 	}
 	*out_texture = AssetManagerTexture(SUBSYSTEM(shared_data, AssetManager), texture_file);

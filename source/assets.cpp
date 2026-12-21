@@ -98,8 +98,8 @@ AssetsLess(asset_t *a, asset_t *b)
 	{
 		return a->type < b->type;
 	}
-	char *pa = a->path->to_cstr();
-	char *pb = b->path->to_cstr();
+	char *pa = NameText(a->path);
+	char *pb = NameText(b->path);
 	while(*pa && (*pa == *pb))
 	{
 		++pa;
@@ -211,8 +211,8 @@ AssetsScanFolder(asset_registry_t *asset_registry, char *folder, u32 depth, stri
 		asset_t *asset = &asset_registry->assets[asset_registry->count++];
 		asset->type = type;
 		asset->desc = desc;
-		asset->path = StringTableRequestString(string_table, path);
-		char *text = asset->path->to_cstr();
+		asset->path = NameFromText(string_table, path);
+		char *text = NameText(asset->path);
 		asset->name = text + cstr_size(folder) + 1;
 	}
 
@@ -256,9 +256,9 @@ AssetRegistryScan(asset_registry_t *asset_registry, char *root, string_table_t *
 }
 
 global_f asset_t*
-AssetRegistryFind(asset_registry_t *asset_registry, string_t *path)
+AssetRegistryFind(asset_registry_t *asset_registry, name_t path)
 {
-	if(!path)
+	if(NameIsNone(path))
 	{
 		return 0;
 	}
@@ -266,7 +266,7 @@ AssetRegistryFind(asset_registry_t *asset_registry, string_t *path)
 		idx < asset_registry->count;
 		++idx)
 	{
-		if(asset_registry->assets[idx].path == path)
+		if(NameEquals(asset_registry->assets[idx].path, path))
 		{
 			return &asset_registry->assets[idx];
 		}
@@ -316,12 +316,12 @@ AssetsMakeAssetPath(char *dest, char *source_path, char *source_extension, char 
 internal_f b32
 AssetsImportFile(asset_registry_t *asset_registry, char *path, u32 type, string_table_t *string_table, arena_t *scratch_arena)
 {
-	string_t *source = StringTableRequestString(string_table, path);
+	name_t source = NameFromText(string_table, path);
 	for(u32 idx = 0;
 		idx < asset_registry->count;
 		++idx)
 	{
-		if(AssetFileSource(&asset_registry->assets[idx].desc) == source)
+		if(NameEquals(AssetFileSource(&asset_registry->assets[idx].desc), source))
 		{
 			return false; // already imported, whatever its asset is called
 		}
@@ -338,7 +338,7 @@ AssetsImportFile(asset_registry_t *asset_registry, char *path, u32 type, string_
 	{
 		// Another asset has the name (a mesh and its texture, crate.obj and crate.png): this one says its type. If it is
 		// not in the registry it is a broken file, maybe this one's: it is fixed by hand, not duplicated.
-		b32 b_other_asset = AssetRegistryFind(asset_registry, StringTableRequestString(string_table, asset_path)) != 0;
+		b32 b_other_asset = AssetRegistryFind(asset_registry, NameFromText(string_table, asset_path)) != 0;
 		if(!b_other_asset ||
 		   !AssetsMakeAssetPath(asset_path, path, type_desc->source_extension, type_desc->file_name) ||
 		   PlatformFileExists(asset_path))
@@ -364,8 +364,8 @@ AssetsImportFile(asset_registry_t *asset_registry, char *path, u32 type, string_
 		asset_t *added = &asset_registry->assets[asset_registry->count++];
 		*added = {};
 		added->type = type;
-		added->path = StringTableRequestString(string_table, asset_path);
-		added->name = added->path->to_cstr();
+		added->path = NameFromText(string_table, asset_path);
+		added->name = NameText(added->path);
 		added->desc = asset;
 	}
 	return true;
@@ -437,25 +437,25 @@ AssetRegistryImport(asset_registry_t *asset_registry, char *root, string_table_t
 	return imported;
 }
 
-global_f string_t*
-AssetRegistrySource(asset_registry_t *asset_registry, string_t *path, u32 type)
+global_f name_t
+AssetRegistrySource(asset_registry_t *asset_registry, name_t path, u32 type)
 {
 	if(!asset_registry)
 	{
-		LOG(LogAssetRegistry, Warning, "Asked for %s before the assets were scanned", path ? path->to_cstr() : "(none)");
-		return 0;
+		LOG(LogAssetRegistry, Warning, "Asked for %s before the assets were scanned", !NameIsNone(path) ? NameText(path) : "(none)");
+		return NAME_NONE;
 	}
 	asset_t *asset = AssetRegistryFind(asset_registry, path);
 	if(!asset)
 	{
-		LOG(LogAssetRegistry, Warning, "%s is not an asset of the project", path ? path->to_cstr() : "(none)");
-		return 0;
+		LOG(LogAssetRegistry, Warning, "%s is not an asset of the project", !NameIsNone(path) ? NameText(path) : "(none)");
+		return NAME_NONE;
 	}
 	if(asset->type != type)
 	{
-		LOG(LogAssetRegistry, Warning, "%s is in %s, it should be in %s", path->to_cstr(), AssetTypeDesc(asset->type)->name,
+		LOG(LogAssetRegistry, Warning, "%s is in %s, it should be in %s", NameText(path), AssetTypeDesc(asset->type)->name,
 		             AssetTypeDesc(type)->name);
-		return 0;
+		return NAME_NONE;
 	}
 	return AssetFileSource(&asset->desc);
 }

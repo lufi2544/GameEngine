@@ -70,7 +70,7 @@ GameModeManagerActive(game_mode_manager_t *game_mode_manager);
 
 /** The game started, or another level is in: the level's mode begins (by its name; 0 or one the game does not have: its default). */
 global_f void
-GameModeManagerStart(game_mode_manager_t *game_mode_manager, string_t *level_game_mode);
+GameModeManagerStart(game_mode_manager_t *game_mode_manager, name_t level_game_mode);
 
 /** One frame: first a mode that was requested, then the update of the one in use. */
 global_f void

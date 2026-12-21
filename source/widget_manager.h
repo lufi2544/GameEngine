@@ -24,7 +24,7 @@
 /* A widget asset in use, shared by its widgets. */
 struct widget_asset_slot_t
 {
-	string_t *file;                    // 0 = free
+	name_t file;                    // none = free
 	widget_asset_t asset;
 	u32 ref_count;                     // its widgets (asset manager: AssetManagerRelease of AssetType_Widget)
 	u64 write_time;                    // of the file when it was read

@@ -47,10 +47,10 @@ struct mesh_component_t
 	vec3_t max;
 	
 	MY_PROPERTY()
-	string_t *file_name;
+	name_t file_name;
 	
 	MY_PROPERTY()
-	string_t *texture_name;
+	name_t texture_name;
 
 	// The light it gives off by itself, times its texture: 0 = a normal surface, 1 = its colours even in the dark, more =
 	// brighter than white, and it glows (a neon). Only where the texture's alpha says so: its frame does not shine.
@@ -78,8 +78,8 @@ MeshComponent()
 	result.min = {};
 	result.max = {};
 	
-	result.file_name = 0;
-	result.texture_name = 0;
+	result.file_name = NAME_NONE;
+	result.texture_name = NAME_NONE;
 	result.emissive = 0.0f;
 	result.wetness = 0.0f;
 	

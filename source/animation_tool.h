@@ -58,8 +58,8 @@ enum enum_animation_tool_preview_background
 /* A picture the states use, measured once. */
 struct animation_tool_sheet_t
 {
-	string_t *texture; // the asset
-	string_t *source;  // its .png, 0 = it cannot be read (logged)
+	name_t texture; // the asset
+	name_t source;  // its .png, none = it cannot be read (logged)
 	u32 width;
 	u32 height;
 	u32 handle;        // of the asset manager
@@ -73,7 +73,7 @@ struct animation_tool_t
 	arena_t *scratch;
 
 	animation_t animation;  // what is being edited
-	string_t *file;         // its asset, 0 = none open
+	name_t file;         // its asset, none = none open
 	b32 b_unknown_keys;     // the file has things that saving would lose: it is not saved over
 	u32 selected;           // id of the state picked, 0 = none
 
@@ -90,7 +90,7 @@ struct animation_tool_t
 	char error[SERIALIZER_ERROR_MAX];     // the first thing that is wrong, empty = it can be saved
 
 	// The sheet: where its top left corner is in its canvas, and how many pixels of the screen one of its takes.
-	string_t *sheet_shown;
+	name_t sheet_shown;
 	f32 sheet_x;
 	f32 sheet_y;
 	f32 sheet_zoom;
@@ -141,7 +141,7 @@ AnimationToolInit(animation_tool_t *tool, arena_t *memory, asset_registry_t *ass
 /** Opens this asset. False, with a notice, if it cannot be read: the one there was stays. What was not saved is lost: who
  * asks has to look at AnimationToolIsDirty. */
 global_f b32
-AnimationToolOpen(animation_tool_t *tool, string_t *file);
+AnimationToolOpen(animation_tool_t *tool, name_t file);
 
 /** Writes it. False, with a notice, if it could not be played (what is wrong) or written. */
 global_f b32

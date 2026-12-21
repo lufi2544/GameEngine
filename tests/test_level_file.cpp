@@ -93,7 +93,7 @@ TEST_CASE("the component table matches enum_game_components")
 	CHECK(ComponentFindTypeByName((char*)"None", 4) == nullptr);
 }
 
-TEST_CASE("every asset property names a string_t* member of its component, with a real asset type")
+TEST_CASE("every asset property names a name_t member of its component, with a real asset type")
 {
 	REQUIRE(ComponentAssetPropertyCount() > 0);
 	for(u32 idx = 0;
@@ -117,7 +117,7 @@ TEST_CASE("every asset property names a string_t* member of its component, with 
 			member_definition *member = (member_definition*)&type->members[member_idx];
 			if(TestsText(member->name) == desc->member_name)
 			{
-				b_found = (member->meta_type == MetaType_string_t) && ((member->flags & MemberFlag_IsPointer) != 0);
+				b_found = (member->meta_type == MetaType_name_t);
 			}
 		}
 		CHECK(b_found);
@@ -150,19 +150,19 @@ TEST_CASE("the test alley loads with its camera, actors, transforms and meshes")
 	CHECK_VEC3(floor->transform.scale, 4.0f, 0.1f, 4.0f);
 	REQUIRE(floor->component_count == 1);
 	mesh_component_t *floor_mesh = TestsMesh(floor, 0);
-	REQUIRE(floor_mesh->file_name);
-	CHECK(cstr_compare(floor_mesh->file_name->to_cstr(), "../data/meshes/cube_simple_uv.asset"));
-	CHECK(cstr_compare(floor_mesh->texture_name->to_cstr(), "../data/textures/floor_tiles.asset"));
+	REQUIRE(!NameIsNone(floor_mesh->file_name));
+	CHECK(cstr_compare(NameText(floor_mesh->file_name), "../data/meshes/cube_simple_uv.asset"));
+	CHECK(cstr_compare(NameText(floor_mesh->texture_name), "../data/textures/floor_tiles.asset"));
 	CHECK(floor_mesh->scene_proxy == nullptr); // runtime data: defaults, not from the file
 	CHECK(floor_mesh->vertex_num == 0);
 
 	// The stacked crate, last in the file.
 	level_actor_desc_t *stacked = &level->actors[7];
 	CHECK_VEC3(stacked->transform.position, -0.5f, 1.35f, 2.5f);
-	CHECK(cstr_compare((char*)TestsMesh(stacked, 0)->texture_name->to_cstr(), "../data/textures/crate.asset"));
+	CHECK(cstr_compare((char*)NameText(TestsMesh(stacked, 0)->texture_name), "../data/textures/crate.asset"));
 
 	// Every crate uses the same string table entries: the strings are not duplicated.
-	CHECK(TestsMesh(&level->actors[3], 0)->texture_name == TestsMesh(&level->actors[4], 0)->texture_name);
+	CHECK(NameEquals(TestsMesh(&level->actors[3], 0)->texture_name, TestsMesh(&level->actors[4], 0)->texture_name));
 }
 
 TEST_CASE("the test alley file is exactly what the writer produces")
@@ -208,8 +208,8 @@ TEST_CASE("write, read: the same level")
 		CAPTURE(idx);
 		CHECK(bytes_compare(&read->actors[idx].transform, &original->actors[idx].transform, sizeof(transform_t)));
 		REQUIRE(read->actors[idx].component_count == original->actors[idx].component_count);
-		CHECK(TestsMesh(&read->actors[idx], 0)->file_name == TestsMesh(&original->actors[idx], 0)->file_name);
-		CHECK(TestsMesh(&read->actors[idx], 0)->texture_name == TestsMesh(&original->actors[idx], 0)->texture_name);
+		CHECK(NameEquals(TestsMesh(&read->actors[idx], 0)->file_name, TestsMesh(&original->actors[idx], 0)->file_name));
+		CHECK(NameEquals(TestsMesh(&read->actors[idx], 0)->texture_name, TestsMesh(&original->actors[idx], 0)->texture_name));
 	}
 }
 
@@ -240,7 +240,7 @@ TEST_CASE("defaults: no camera, actor without transform, component with missing 
 	REQUIRE(level->actor_count == 1);
 	transform_t identity = TransformIdentity();
 	CHECK(bytes_compare(&level->actors[0].transform, &identity, sizeof(transform_t)));
-	CHECK(TestsMesh(&level->actors[0], 0)->texture_name == nullptr);
+	CHECK(NameIsNone(TestsMesh(&level->actors[0], 0)->texture_name));
 }
 
 static sprite_component_t*
@@ -261,19 +261,19 @@ TEST_CASE("sprite components: read, defaults, and together with a mesh")
 	REQUIRE(level->actor_count == 3);
 
 	sprite_component_t *first = TestsSprite(&level->actors[0], 0);
-	CHECK(cstr_compare(first->texture_name->to_cstr(), "../data/textures/sprite_test.asset"));
+	CHECK(cstr_compare(NameText(first->texture_name), "../data/textures/sprite_test.asset"));
 	CHECK(first->height == 2.5f);
 	CHECK(first->proxy == nullptr); // runtime data, never from the file
 
 	// No height: the default one. Same texture text: the same string table entry.
 	sprite_component_t *second = TestsSprite(&level->actors[1], 0);
 	CHECK(second->height == SPRITE_DEFAULT_HEIGHT);
-	CHECK(second->texture_name == first->texture_name);
+	CHECK(NameEquals(second->texture_name, first->texture_name));
 
 	// A mesh and a sprite on the same actor.
 	REQUIRE(level->actors[2].component_count == 2);
 	CHECK(level->actors[2].components[0].type == ComponentType_Mesh);
-	CHECK(TestsSprite(&level->actors[2], 1)->texture_name == nullptr);
+	CHECK(NameIsNone(TestsSprite(&level->actors[2], 1)->texture_name));
 }
 
 TEST_CASE("sprite components: write, read, the same")
@@ -287,7 +287,7 @@ TEST_CASE("sprite components: write, read, the same")
 	level_desc_t *read = TestsLevel(1);
 	REQUIRE(TestsReadLevel(text.to_cstr(), read));
 	REQUIRE(read->actor_count == 1);
-	CHECK(TestsSprite(&read->actors[0], 0)->texture_name == TestsSprite(&original->actors[0], 0)->texture_name);
+	CHECK(NameEquals(TestsSprite(&read->actors[0], 0)->texture_name, TestsSprite(&original->actors[0], 0)->texture_name));
 	CHECK(TestsSprite(&read->actors[0], 0)->height == 1.25f);
 }
 
@@ -296,9 +296,9 @@ TEST_CASE("actor names: optional, written first only when there is one, read bac
 	level_desc_t *original = TestsLevel(0);
 	REQUIRE(TestsReadLevel("actor { name \"crate \\\"01\\\"\" transform { position { x 1 y 0 z 0 } } }\nactor { }", original));
 	REQUIRE(original->actor_count == 2);
-	REQUIRE(original->actors[0].name != nullptr);
-	CHECK(TestsText(original->actors[0].name->to_cstr()) == "crate \"01\"");
-	CHECK(original->actors[1].name == nullptr);
+	REQUIRE(!NameIsNone(original->actors[0].name));
+	CHECK(TestsText(NameText(original->actors[0].name)) == "crate \"01\"");
+	CHECK(NameIsNone(original->actors[1].name));
 
 	string_t text = TestsWriteLevel(original);
 	CHECK(TestsContains(text.to_cstr(), "actor\n{\n\tname \"crate \\\"01\\\"\"\n\ttransform"));
@@ -306,8 +306,8 @@ TEST_CASE("actor names: optional, written first only when there is one, read bac
 
 	level_desc_t *read = TestsLevel(1);
 	REQUIRE(TestsReadLevel(text.to_cstr(), read));
-	CHECK(read->actors[0].name == original->actors[0].name);
-	CHECK(read->actors[1].name == nullptr);
+	CHECK(NameEquals(read->actors[0].name, original->actors[0].name));
+	CHECK(NameIsNone(read->actors[1].name));
 }
 
 TEST_CASE("unknown keys are skipped with a warning")
@@ -489,7 +489,7 @@ struct tests_live_level_fixture_t
 
 	b32 Save()
 	{
-		return LiveLevelSave(&live, TestsLevelArena(), &actor_manager, &camera, &lighting, 0, &reason);
+		return LiveLevelSave(&live, TestsLevelArena(), &actor_manager, &camera, &lighting, NAME_NONE, &reason);
 	}
 };
 
@@ -521,28 +521,28 @@ TEST_CASE("the game mode of a level: by name, none if the file says nothing (the
 {
 	level_desc_t *level = TestsLevel(0);
 	REQUIRE(TestsReadLevel("actor { }", level));
-	CHECK(level->game_mode == nullptr);
+	CHECK(NameIsNone(level->game_mode));
 	CHECK_FALSE(TestsContains(TestsWriteLevel(level).to_cstr(), "game_mode"));
 
 	REQUIRE(TestsReadLevel("game_mode \"Battle\"\nactor { }", level));
-	REQUIRE(level->game_mode != nullptr);
-	CHECK(TestsText(level->game_mode->to_cstr()) == "Battle");
+	REQUIRE(!NameIsNone(level->game_mode));
+	CHECK(TestsText(NameText(level->game_mode)) == "Battle");
 	string_t text = TestsWriteLevel(level);
 	CHECK(TestsContains(text.to_cstr(), "game_mode \"Battle\""));
 	level_desc_t *again = TestsLevel(1);
 	REQUIRE(TestsReadLevel(text.to_cstr(), again));
-	CHECK(again->game_mode == level->game_mode); // interned: the same string
+	CHECK(NameEquals(again->game_mode, level->game_mode)); // interned: the same string
 
 	actor_manager_t actor_manager;
 	arena_t sandbox_before = *EngineRequestMemory(enum_memory_sandbox_actor_manager);
 	ActorManagerInit(&actor_manager, EngineRequestMemory(enum_memory_sandbox_actor_manager), &g_engine->shared_data);
 	camera_t camera = {};
 	lighting_t lighting = {};
-	string_t *game_mode = 0;
+	name_t game_mode = NAME_NONE;
 	REQUIRE(LevelInstantiate(level, &actor_manager, &camera, &lighting, &game_mode));
-	CHECK(game_mode == level->game_mode);
+	CHECK(NameEquals(game_mode, level->game_mode));
 	REQUIRE(LevelCapture(&actor_manager, &camera, &lighting, game_mode, again));
-	CHECK(again->game_mode == level->game_mode);
+	CHECK(NameEquals(again->game_mode, level->game_mode));
 	*EngineRequestMemory(enum_memory_sandbox_actor_manager) = sandbox_before;
 }
 
@@ -656,10 +656,10 @@ TEST_CASE("an actor's type goes through the file, the live actor and back; witho
 	REQUIRE(TestsReadLevel("actor { type \"../data/actors/no_such_kind.asset\" }\nactor { }\n", level));
 	REQUIRE_EQ(level->actor_count, 2u);
 	CHECK_EQ(level->warning_count, 0u); // the kind's file does not have to exist
-	REQUIRE(level->actors[0].type != nullptr);
-	string_t *type = level->actors[0].type;
-	CHECK(cstr_compare(type->to_cstr(), "../data/actors/no_such_kind.asset"));
-	CHECK(level->actors[1].type == nullptr);
+	REQUIRE(!NameIsNone(level->actors[0].type));
+	name_t type = level->actors[0].type;
+	CHECK(cstr_compare(NameText(type), "../data/actors/no_such_kind.asset"));
+	CHECK(NameIsNone(level->actors[1].type));
 
 	string_t text = TestsWriteLevel(level);
 	CHECK(TestsContains(text.to_cstr(), "\ttype \"../data/actors/no_such_kind.asset\"\n"));
@@ -673,17 +673,17 @@ TEST_CASE("an actor's type goes through the file, the live actor and back; witho
 	lighting_t lighting = {};
 	REQUIRE(LevelInstantiate(level, &actor_manager, &camera, &lighting, 0));
 	actor_t *first = TestsAliveActor(&actor_manager, 0);
-	CHECK(first->type == type);
+	CHECK(NameEquals(first->type, type));
 	CHECK_EQ(first->id, 0u); // ids go from 0 up, whatever TESTS_MAX_ACTORS is
 	CHECK_EQ(TestsAliveActor(&actor_manager, 1)->id, 1u);
-	CHECK(ActorManagerFindActor(&actor_manager, ActorManagerDuplicateActor(&actor_manager, ActorHandleOf(first)))->type == type);
+	CHECK(NameEquals(ActorManagerFindActor(&actor_manager, ActorManagerDuplicateActor(&actor_manager, ActorHandleOf(first)))->type, type));
 
 	level_actor_desc_t desc;
 	REQUIRE(LevelActorCapture(first, &desc));
-	CHECK(desc.type == type);
-	desc.type = 0;
+	CHECK(NameEquals(desc.type, type));
+	desc.type = NAME_NONE;
 	LevelActorApply(&actor_manager, first->handle, &desc); // what undo does
-	CHECK(first->type == nullptr);
+	CHECK(NameIsNone(first->type));
 	*sandbox = sandbox_before;
 }
 
@@ -728,7 +728,7 @@ TEST_CASE_FIXTURE(tests_spawn_fixture_t, "spawning from an actor asset: its comp
 	CHECK_EQ(actor->transform.position.z, 2.0f);
 	CHECK(actor->transform.rotation.y == doctest::Approx(100.0f));
 	CHECK_EQ(actor->transform.scale.x, 2.0f);
-	CHECK(actor->type == StringTableRequestString(TestsLevelStrings(), (char*)TESTS_SPAWN_ASSET)); // where it came from
+	CHECK(NameEquals(actor->type, NameFromText(TestsLevelStrings(), (char*)TESTS_SPAWN_ASSET))); // where it came from
 	CHECK((ActorManagerActorFlags(actor_manager, handle) & ActorFlag_Spawned) != 0);
 }
 
@@ -759,7 +759,7 @@ TEST_CASE_FIXTURE(tests_spawn_fixture_t, "what is spawned is the game's: a captu
 	CameraIsometricInit(&camera, vec3_t{ 0.0f, 0.0f, 0.0f });
 	lighting_t lighting = {};
 	level_desc_t *level = TestsLevel(0);
-	REQUIRE(LevelCapture(actor_manager, &camera, &lighting, 0, level));
+	REQUIRE(LevelCapture(actor_manager, &camera, &lighting, NAME_NONE, level));
 	CHECK_EQ(level->actor_count, 1u);
 	CHECK_FALSE(TestsContains(TestsWriteLevel(level).to_cstr(), "Controllable"));
 }

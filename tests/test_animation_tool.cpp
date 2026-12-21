@@ -168,8 +168,8 @@ TEST_CASE_FIXTURE(tests_animation_tool_t, "without anything open it draws, and n
 	CHECK_EQ(tool->animation.state_count, 0u);
 	CHECK_FALSE(AnimationToolIsDirty(tool));
 	CHECK(AnimationToolMayClose(tool));
-	CHECK_FALSE(AnimationToolOpen(tool, StringTableRequestString(TestsLevelStrings(), (char*)"engine_tests_no_such.asset")));
-	CHECK(tool->file == nullptr);
+	CHECK_FALSE(AnimationToolOpen(tool, NameFromText(TestsLevelStrings(), (char*)"engine_tests_no_such.asset")));
+	CHECK(NameIsNone(tool->file));
 	CHECK_EQ(tool->notice.verbosity, (u32)LogVerbosity_Error);
 }
 
@@ -259,7 +259,7 @@ TEST_CASE_FIXTURE(tests_animation_tool_t, "states: new ones, another id, where i
 	ClickText("New state");
 	REQUIRE_EQ(tool->animation.state_count, 3u);
 	CHECK_EQ(tool->selected, 2u); // the first id that is free
-	CHECK(State(2)->texture == State(1)->texture);
+	CHECK(NameEquals(State(2)->texture, State(1)->texture));
 	CHECK_EQ(State(2)->cell_width, 16u);
 	ui_rect_t added = AnimationToolNodeRect(tool, State(2));
 	ui_rect_t idle = AnimationToolNodeRect(tool, State(1));
@@ -300,7 +300,7 @@ TEST_CASE_FIXTURE(tests_animation_tool_t, "the values: a name typed, the id type
 	window.Type((char*)"rest");
 	window.input.b_enter_pressed = true;
 	Frame();
-	CHECK(TestsText(State(1)->name->to_cstr()) == "rest");
+	CHECK(TestsText(NameText(State(1)->name)) == "rest");
 
 	ClickText("1");
 	window.Type((char*)"3");
@@ -633,8 +633,8 @@ TEST_CASE_FIXTURE(tests_animation_tool_t, "duplicating a state copies all of it 
 	REQUIRE_EQ(tool->animation.state_count, 3u);
 	animation_state_t *copy = State(2); // the first free id
 	CHECK_EQ(tool->selected, 2u);
-	CHECK(TestsText(copy->name->to_cstr()) == "shoot_copy");
-	CHECK(copy->texture == State(3)->texture);
+	CHECK(TestsText(NameText(copy->name)) == "shoot_copy");
+	CHECK(NameEquals(copy->texture, State(3)->texture));
 	CHECK_EQ(copy->first_cell, 4u);
 	CHECK_EQ(copy->frame_count, 2u);
 	CHECK_EQ(copy->fps, 10.0f);
@@ -645,7 +645,7 @@ TEST_CASE_FIXTURE(tests_animation_tool_t, "duplicating a state copies all of it 
 
 	Key(InputKey_D, true); // a copy of the copy
 	CHECK_EQ(tool->animation.state_count, 4u);
-	CHECK(TestsText(State(4)->name->to_cstr()) == "shoot_copy_copy");
+	CHECK(TestsText(NameText(State(4)->name)) == "shoot_copy_copy");
 	AnimationToolUndo(tool);
 	CHECK_EQ(tool->animation.state_count, 3u);
 	AnimationToolUndo(tool);
