@@ -441,6 +441,7 @@ TestsNewLevel()
 int main(int arg_num, char** args)
 {
 	mayorana_init();
+	ComponentTypesInit(); // like the engine, before anything looks a component type up
 	PathsInit(); // like the engine: bin/ is the working folder, whoever runs the tests and from wherever
 	return doctest::Context(arg_num, args).run();
 }

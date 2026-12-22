@@ -200,7 +200,7 @@ AnimationPlayerAdvance(animation_t *animation, animation_player_t *player, f32 d
 
 /* An actor plays this animation: its Sprite shows the drawing of each moment, with the Sprite's height. Only the MY_PROPERTY
  * members are saved in level files: an actor always starts in the initial state. */
-MY_STRUCT()
+MY_STRUCT(Component=Animation)
 struct animation_component_t
 {
 	MY_PROPERTY()

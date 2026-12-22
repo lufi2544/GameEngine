@@ -25,7 +25,7 @@ struct dialog_line_t
 	name_t text;
 };
 
-MY_STRUCT()
+MY_STRUCT(DataAsset=Dialog)
 struct dialog_asset_t
 {
 	MY_PROPERTY()

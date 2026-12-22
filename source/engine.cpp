@@ -54,6 +54,7 @@ internal_f void
 EngineInitCore(engine_t *engine, memory_sandbox_desc_t *sandboxes, b32 b_tool)
 {
 	PlatformInit();
+	ComponentTypesInit();
 	EngineInitSharedData(engine);
 	EngineInitFramePipeline(engine);
 	if(!EngineMemoryInit(&g_memory.permanent, sandboxes))

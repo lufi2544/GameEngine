@@ -19,10 +19,10 @@ typedef void (*component_changed_callback_t)(engine_shared_data_t *shared_data, 
 typedef void (*component_destroy_callback_t)(engine_shared_data_t *shared_data, actor_t*, void*);   // its actor is destroyed: let go of what it made
 
 /* Everything needed to create a component from data (level files) without knowing its type: one entry per
- * enum_game_components in k_component_types (component.cpp). */
+ * enum_component_type (ComponentTypesInit, component.cpp), and the added ones. */
 struct component_type_desc_t
 {
-	u8 type;                                   // enum_game_components
+	u8 type;                                   // enum_component_type
 	char *name;                                // name in level files: component Mesh { ... }
 	u32 meta_type;                             // reflection type of the component struct
 	u32 size;
@@ -34,7 +34,11 @@ struct component_type_desc_t
 	component_destroy_callback_t on_destroy;     // lets go of what it made (proxies, GPU meshes); 0 = made nothing
 };
 
-/** The engine's components (k_component_types) and the game's (game_module_data.h). 0 if there is no such type. */
+/** Once, before any lookup: the engine's components whole, their generated rows (MY_STRUCT(Component=...)) and their callbacks. */
+global_f void
+ComponentTypesInit();
+
+/** The engine's components and the added ones (a module's). 0 if there is no such type. */
 global_f component_type_desc_t*
 ComponentFindType(u8 type);
 
@@ -72,7 +76,7 @@ ComponentFindTypeByName(char *name, u32 length);
 /** A string property of a component that names an asset (a path): which type of asset it takes. */
 struct component_asset_property_desc_t
 {
-	u32 component_type; // enum_game_components
+	u32 component_type; // enum_component_type
 	char *member_name;  // the reflected member (a name_t)
 	u32 asset_type;     // enum_asset_type
 };

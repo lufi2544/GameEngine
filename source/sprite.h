@@ -9,7 +9,7 @@ struct sprite_proxy_t;
 #define SPRITE_DEFAULT_HEIGHT 1.8f // world units: a person next to 0.9 crates and a 3 unit wall
 
 /* Only the MY_PROPERTY members are saved in level files. */
-MY_STRUCT()
+MY_STRUCT(Component=Sprite)
 struct sprite_component_t
 {
 	sprite_proxy_t *proxy; // the renderer's copy, set by the render thread; 0 until then (or if it ran out of them)

@@ -38,7 +38,7 @@
 
 struct level_component_desc_t
 {
-	u8 type;                       // enum_game_components
+	u8 type;                       // enum_component_type
 	u8 data[MAX_COMPONENT_SIZE];   // the component struct (e.g. mesh_component_t): defaults + values from the file
 };
 

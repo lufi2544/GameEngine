@@ -4,6 +4,8 @@
 ::   - source/generated/reflection_generated.h: the engine's (mayorana.h + every source/*.h);
 ::   - source/game/generated/game_reflection_generated.h: the game's (mayorana.h + math_lib.h + name.h + asset_types.h + every source/game/*.h and
 ::     source/game/*/*.h), which game.dll compiles and hands to the engine (GameModuleData, game_api.h).
+:: Each pass also writes its header of types (-t): engine_types_generated.h (the engine's components, MY_STRUCT(Component=Mesh)) and
+:: game_types_generated.h (the game's, MY_STRUCT(Component=Health) / MY_STRUCT(DataAsset=Dialog)): their enum and names for the macros.
 :: Called by build.bat and build_tests.bat after setup_cl (cl must be in PATH). Not meant to be run alone.
 ::   1. Builds the reflection tool into bin/, against the engine's own MayoranaFramework (one framework version).
 ::   2. Runs it over each list of headers. Marking a type is enough, there is no list to update.
@@ -19,9 +21,11 @@ set TOOL_DIR=%SRC_DIR%\mayorana-reflection\source
 set TOOL_EXE=%BIN_DIR%\mayorana-reflection.exe
 set OUT_DIR=%SRC_DIR%\generated
 set OUT_FILE=%OUT_DIR%\reflection_generated.h
+set TYPES_FILE=%OUT_DIR%\engine_types_generated.h
 set GAME_DIR=%SRC_DIR%\game
 set GAME_OUT_DIR=%GAME_DIR%\generated
 set GAME_OUT_FILE=%GAME_OUT_DIR%\game_reflection_generated.h
+set GAME_TYPES_FILE=%GAME_OUT_DIR%\game_types_generated.h
 
 if not exist "%BIN_DIR%" mkdir "%BIN_DIR%"
 if not exist "%OUT_DIR%" mkdir "%OUT_DIR%"
@@ -39,7 +43,8 @@ if errorlevel 1 (
 set HEADERS="%MAYORANA_DIR%\mayorana.h"
 for %%f in ("%SRC_DIR%\*.h") do set HEADERS=!HEADERS! "%%f"
 
-"%TOOL_EXE%" -o "%OUT_FILE%" %HEADERS%
+rem -t: the components its structs declare (MY_STRUCT(Component=Mesh)), their enum and names in their own header.
+"%TOOL_EXE%" -o "%OUT_FILE%" -t "%TYPES_FILE%" engine %HEADERS%
 if errorlevel 1 (
 	echo Reflection: generation FAILED
 	exit /b 1
@@ -56,7 +61,8 @@ for /d %%d in ("%GAME_DIR%\*") do (
 	)
 )
 
-"%TOOL_EXE%" -o "%GAME_OUT_FILE%" %GAME_HEADERS%
+rem -t: its types (MY_STRUCT(Component=Health), MY_STRUCT(DataAsset=Dialog)), their enum and names in their own header.
+"%TOOL_EXE%" -o "%GAME_OUT_FILE%" -t "%GAME_TYPES_FILE%" game %GAME_HEADERS%
 if errorlevel 1 (
 	echo Reflection: generation of the game's FAILED
 	exit /b 1

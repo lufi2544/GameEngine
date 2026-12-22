@@ -108,7 +108,7 @@ struct editor_frame_t
 	b32 b_new_clicked;           // the Actors panel's New: an empty actor
 	b32 b_new_player_start_clicked; // the Actors panel's Player start: an actor with a PlayerStart
 	u32 remove_component_plus_one; // the Inspector's x of the selected actor's component (index + 1), 0 = none
-	u32 add_component_type;      // the Inspector's Add component (enum_game_components), ComponentType_None = none
+	u32 add_component_type;      // the Inspector's Add component (enum_component_type), ComponentType_None = none
 	asset_registry_t *asset_registry; // the project's assets (the Assets panel); 0 = no panel
 	name_t asset_clicked;  // the Assets panel: this asset's row was clicked (select it)
 	name_t asset_dragged;  // the Assets panel: this actor type's row is being dragged (place one in the level)

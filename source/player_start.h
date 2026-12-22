@@ -6,7 +6,7 @@
  * it (game_module.cpp): before GameInit / GameLevelLoaded the spawn, so the game sees the actor; after, the possession, so it is
  * already listening. Like Unreal's; one day a GameMode says the class, and the player start only where (ROADMAP). */
 
-MY_STRUCT()
+MY_STRUCT(Component=PlayerStart)
 struct player_start_component_t
 {
 	MY_PROPERTY()

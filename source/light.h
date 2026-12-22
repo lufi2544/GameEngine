@@ -102,7 +102,7 @@ global_f b32
 LightShadowFaceSees(u32 face, vec3_t light_position, f32 light_radius, vec3_t centre, f32 radius);
 
 /* Only the MY_PROPERTY members are saved in level files. */
-MY_STRUCT()
+MY_STRUCT(Component=Light)
 struct light_component_t
 {
 	light_proxy_t *proxy; // the renderer's copy, set by the render thread; 0 until then (or if it ran out of them)

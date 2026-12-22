@@ -17,17 +17,8 @@ GAME_EXPORT GAME_API_INFO(GameApiInfo)
 /////////////
 /// Its types: what the engine copies when it loads the DLL (game_module_data.h)
 
-// Every type it declares, components and data assets alike: its kind, its number, its word in the files, its struct.
-static const game_type_desc_t k_game_types[] =
-{
-	{ GameTypeKind_Component, GameType_Health,        "Health",        MetaType_health_component_t },
-	{ GameTypeKind_Component, GameType_Unit,          "Unit",          MetaType_unit_component_t },
-	{ GameTypeKind_Component, GameType_BattleGrid,    "BattleGrid",    MetaType_battle_grid_component_t },
-	{ GameTypeKind_Component, GameType_Obstacle,      "Obstacle",      MetaType_obstacle_component_t },
-	{ GameTypeKind_Component, GameType_DialogTrigger, "DialogTrigger", MetaType_dialog_trigger_component_t },
-	{ GameTypeKind_DataAsset, GameType_Dialog,        "Dialog",        MetaType_dialog_asset_t        },
-};
-static_assert((ArrayCount(k_game_types)) == GameType_End - GAME_TYPE_FIRST, "One row per game type");
+// Every type it declares (k_game_types) is generated from its structs (MY_STRUCT(Component=...), MY_STRUCT(DataAsset=...)), at the end of
+// its reflection.
 
 // Its modes, by number and name: what a level names (game_mode "Battle") and the editor lists.
 static const game_mode_type_desc_t k_game_mode_types[] =

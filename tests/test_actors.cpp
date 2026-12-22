@@ -645,7 +645,7 @@ TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "the live actors as handles: in
 	CHECK_EQ(count, 0u);
 }
 
-TEST_CASE("each component_<Type>_t is the struct of its enum: the size k_component_types has for that type")
+TEST_CASE("each component_<Type>_t is the struct of its enum: the size its generated row has for that type")
 {
 	// What ACTOR_FIND_COMPONENT casts to has to be what is really in the slot.
 	CHECK_EQ(ComponentFindType(ComponentType_Mesh)->size, (u32)sizeof(component_Mesh_t));
@@ -655,7 +655,25 @@ TEST_CASE("each component_<Type>_t is the struct of its enum: the size k_compone
 	CHECK_EQ(ComponentFindType(ComponentType_Animation)->size, (u32)sizeof(component_Animation_t));
 	CHECK_EQ(ComponentFindType(ComponentType_Controllable)->size, (u32)sizeof(component_Controllable_t));
 	CHECK_EQ(ComponentFindType(ComponentType_PlayerStart)->size, (u32)sizeof(component_PlayerStart_t));
-	CHECK_EQ((u32)ComponentType_Num, 8u); // a new component: its typedef in application_components.h and its line here
+	CHECK_EQ((u32)ComponentType_Num, 8u); // a new component (MY_STRUCT(Component=...)): its line here
+}
+
+TEST_CASE("every engine component type, put together: its generated row and its own row of callbacks")
+{
+	// k_component_type_callbacks has one row per type (static_assert), but a row with the wrong number would leave one without them.
+	for(u32 type = ComponentType_None + 1;
+		type < ComponentType_Num;
+		++type)
+	{
+		component_type_desc_t *component_type = ComponentFindType((u8)type);
+		REQUIRE(component_type);
+		CAPTURE(component_type->name);
+		CHECK_EQ((u32)component_type->type, type);
+		CHECK(component_type->init != nullptr);
+		CHECK(component_type->on_attached != nullptr);
+		CHECK(component_type->on_changed != nullptr);
+		CHECK(ReflectionFindType(component_type->meta_type)->size == component_type->size);
+	}
 }
 
 TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "ACTOR_FIND_COMPONENT / ACTOR_FIND_COMPONENTS give the components as their own type")

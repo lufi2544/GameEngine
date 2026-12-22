@@ -173,15 +173,18 @@ TEST_CASE("enum values by name")
 /// The tool itself, over the headers of tests/data/reflection/: what it generates, and what it refuses
 
 #define TESTS_REFLECTION_GENERATED "engine_tests_reflection_generated.tmp"
+#define TESTS_REFLECTION_TYPES     "engine_tests_reflection_types.tmp"
 #define TESTS_REFLECTION_OUTPUT    "engine_tests_reflection_output.tmp"
 
 /** Runs the tool of bin/ (generate_reflection leaves it there) over one test header; its exit code. What it generates goes to
- * TESTS_REFLECTION_GENERATED, what it says to TESTS_REFLECTION_OUTPUT. */
+ * TESTS_REFLECTION_GENERATED, what it says to TESTS_REFLECTION_OUTPUT. side ("engine", "game"; 0 = none): the header of types it asks
+ * for (-t), to TESTS_REFLECTION_TYPES. */
 static u32
-TestsRunReflectionTool(char *header)
+TestsRunReflectionTool(char *header, char *side = 0)
 {
-	string_t command = TestsFormat((char*)"%s -o %s ../tests/data/reflection/%s", TESTS_PROGRAM("mayorana-reflection"),
-	                               TESTS_REFLECTION_GENERATED, header);
+	string_t types = side ? TestsFormat((char*)"-t %s %s ", TESTS_REFLECTION_TYPES, side) : TestsText((char*)"");
+	string_t command = TestsFormat((char*)"%s -o %s %s../tests/data/reflection/%s", TESTS_PROGRAM("mayorana-reflection"),
+	                               TESTS_REFLECTION_GENERATED, types.to_cstr(), header);
 	platform_process_t *process = PlatformProcessStart(command.to_cstr(), (char*)".", (char*)TESTS_REFLECTION_OUTPUT);
 	REQUIRE(process != nullptr);
 	u32 exit_code = TestsWaitProcess(process);
@@ -248,6 +251,86 @@ TEST_CASE("MY_PROPERTY(count=...) that cannot be: the tool says why and generate
 		CHECK(TestsContains(output.to_cstr(), refused[idx].says));
 		CHECK_EQ(TestsReadWholeFile(TESTS_REFLECTION_GENERATED), "<missing>");
 	}
+	PlatformDeleteFile((char*)TESTS_REFLECTION_OUTPUT);
+}
+
+TEST_CASE("MY_STRUCT(Component=...) / MY_STRUCT(DataAsset=...) for a game: its enum and names in the header of types, its rows after the reflection")
+{
+	PlatformDeleteFile((char*)TESTS_REFLECTION_TYPES);
+	CHECK_EQ(TestsRunReflectionTool((char*)"declared_types.h", (char*)"game"), 0u);
+	string_t types = TestsReadWholeFile(TESTS_REFLECTION_TYPES);
+	string_t generated = TestsReadWholeFile(TESTS_REFLECTION_GENERATED);
+	CAPTURE(types);
+
+	// Its numbers from GAME_TYPE_FIRST in the order they were parsed; a struct that declares nothing is not one.
+	CHECK(TestsContains(types.to_cstr(), (char*)"GameType_Health = GAME_TYPE_FIRST,\n\tGameType_Card,\n\n\tGameType_End"));
+	CHECK_FALSE(TestsContains(types.to_cstr(), (char*)"plain"));
+
+	// Each struct by the name of its type, as its kind's macro casts it.
+	CHECK(TestsContains(types.to_cstr(), (char*)"typedef tests_health_t game_component_Health_t;"));
+	CHECK(TestsContains(types.to_cstr(), (char*)"typedef tests_card_t asset_Card_t;"));
+
+	// Its rows, after the MetaType_.
+	CHECK(TestsContains(generated.to_cstr(), (char*)"{ GameTypeKind_Component, GameType_Health, \"Health\", MetaType_tests_health_t }"));
+	CHECK(TestsContains(generated.to_cstr(), (char*)"{ GameTypeKind_DataAsset, GameType_Card, \"Card\", MetaType_tests_card_t }"));
+
+	PlatformDeleteFile((char*)TESTS_REFLECTION_TYPES);
+	PlatformDeleteFile((char*)TESTS_REFLECTION_GENERATED);
+	PlatformDeleteFile((char*)TESTS_REFLECTION_OUTPUT);
+}
+
+TEST_CASE("MY_STRUCT(Component=...) for an engine: ComponentType_ from 1, component_<Name>_t, and rows that fit a component slot")
+{
+	PlatformDeleteFile((char*)TESTS_REFLECTION_TYPES);
+	CHECK_EQ(TestsRunReflectionTool((char*)"declared_components.h", (char*)"engine"), 0u);
+	string_t types = TestsReadWholeFile(TESTS_REFLECTION_TYPES);
+	string_t generated = TestsReadWholeFile(TESTS_REFLECTION_GENERATED);
+	CAPTURE(types);
+
+	CHECK(TestsContains(types.to_cstr(), (char*)"ComponentType_None,\n\tComponentType_Mesh,\n\tComponentType_Light,\n\n\tComponentType_Num"));
+	CHECK(TestsContains(types.to_cstr(), (char*)"typedef tests_mesh_t component_Mesh_t;"));
+	CHECK(TestsContains(generated.to_cstr(), (char*)"{ ComponentType_None, \"None\", MetaType_none, 0 }"));
+	CHECK(TestsContains(generated.to_cstr(), (char*)"{ ComponentType_Light, \"Light\", MetaType_tests_light_t, sizeof(tests_light_t) }"));
+	CHECK(TestsContains(generated.to_cstr(), (char*)"static_assert(sizeof(tests_mesh_t) <= MAX_COMPONENT_SIZE"));
+
+	PlatformDeleteFile((char*)TESTS_REFLECTION_TYPES);
+	PlatformDeleteFile((char*)TESTS_REFLECTION_GENERATED);
+	PlatformDeleteFile((char*)TESTS_REFLECTION_OUTPUT);
+}
+
+TEST_CASE("declared types that cannot be: the tool says why and generates nothing")
+{
+	// Each bad header, whose pass it is and a piece of what the tool has to say.
+	struct tests_declared_refused_t
+	{
+		char *header;
+		char *side;
+		char *says;
+	};
+	tests_declared_refused_t refused[] =
+	{
+		{ (char*)"declared_two.h",         (char*)"game",   (char*)"declares two types"              },
+		{ (char*)"declared_no_name.h",     (char*)"game",   (char*)"needs the name of the type"      },
+		{ (char*)"declared_repeated.h",    (char*)"game",   (char*)"both declare the type Health"    },
+		{ (char*)"declared_enum.h",        (char*)"game",   (char*)"an enum cannot declare a type"   },
+		{ (char*)"unknown_struct_param.h", (char*)"game",   (char*)"unknown MY_STRUCT parameter"     },
+		{ (char*)"declared_types.h",       0,               (char*)"not asked for a header of types" },
+		{ (char*)"declared_types.h",       (char*)"engine", (char*)"only a game declares Data Assets" },
+	};
+	for(u32 idx = 0;
+		idx < ArrayCount(refused);
+		++idx)
+	{
+		CAPTURE(refused[idx].header);
+		PlatformDeleteFile((char*)TESTS_REFLECTION_GENERATED);
+		CHECK(TestsRunReflectionTool(refused[idx].header, refused[idx].side) != 0u);
+
+		string_t output = TestsReadWholeFile(TESTS_REFLECTION_OUTPUT);
+		CAPTURE(output);
+		CHECK(TestsContains(output.to_cstr(), refused[idx].says));
+		CHECK_EQ(TestsReadWholeFile(TESTS_REFLECTION_GENERATED), "<missing>");
+	}
+	PlatformDeleteFile((char*)TESTS_REFLECTION_TYPES);
 	PlatformDeleteFile((char*)TESTS_REFLECTION_OUTPUT);
 }
 

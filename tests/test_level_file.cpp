@@ -68,7 +68,7 @@ TestsMesh(level_actor_desc_t *actor, u32 idx)
 	return (mesh_component_t*)actor->components[idx].data;
 }
 
-TEST_CASE("the component table matches enum_game_components")
+TEST_CASE("the component table matches enum_component_type")
 {
 	for(u32 type = 0;
 		type < ComponentType_Num;

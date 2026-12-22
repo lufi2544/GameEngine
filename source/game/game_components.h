@@ -1,28 +1,17 @@
 /* date = December 20th 2026 */
 
-/* The game's own components: data in an actor, saved in the level and edited in the editor like the engine's ones. The engine
- * knows them by what GameModuleData says (game.cpp), never by their structs. Only data: no game code runs for them in the editor.
- * Their numbers: game_types.h. No lists in a component (the engine refuses them: actors are copied member by member).
+/* The game's own components: data in an actor, saved in the level and edited in the editor like the engine's ones. Each struct says it
+ * is one (MY_STRUCT(Component=Health)): its number (GameType_Health), its game_component_Health_t and its row in k_game_types are
+ * generated (game/generated/game_types_generated.h). The engine knows them by what GameModuleData says, never by their structs. Only
+ * data: no game code runs for them in the editor. No lists in a component (the engine refuses them: actors are copied member by member).
  */
-
-/* Each component's struct by its name, for GAME_ACTOR_FIND_COMPONENT: as component_<Type>_t is for the engine's. */
-struct health_component_t;
-struct unit_component_t;
-struct battle_grid_component_t;
-struct obstacle_component_t;
-struct dialog_trigger_component_t;
-typedef health_component_t      game_component_Health_t;
-typedef unit_component_t        game_component_Unit_t;
-typedef battle_grid_component_t game_component_BattleGrid_t;
-typedef obstacle_component_t    game_component_Obstacle_t;
-typedef dialog_trigger_component_t game_component_DialogTrigger_t;
 
 /** The first component of that game type of an actor, with its type (game_component_Health_t*...); 0 if it has none. */
 #define GAME_ACTOR_FIND_COMPONENT(actor, name) ((game_component_##name##_t*)ActorFindComponent((actor), GameType_##name))
 
 /* How much a character can take. What it has left during a fight is the game's, not the component's (the level keeps the
  * starting value). */
-MY_STRUCT()
+MY_STRUCT(Component=Health)
 struct health_component_t
 {
 	MY_PROPERTY() s32 max_health;
@@ -55,7 +44,7 @@ enum enum_card : u32
 #define UNIT_CARDS_MAX 4
 
 /* A character that fights in a battle: whose side, how far it walks in a turn, its basic attack, and the cards it brings (heroes). */
-MY_STRUCT()
+MY_STRUCT(Component=Unit)
 struct unit_component_t
 {
 	MY_PROPERTY() enum_unit_team team;
@@ -70,7 +59,7 @@ struct unit_component_t
 
 /* The board of a battle: its tile (0, 0) is where this actor is (on whole world units: a tile is 1 x 1, the editor's grid), and it
  * goes width tiles along x and depth along z. */
-MY_STRUCT()
+MY_STRUCT(Component=BattleGrid)
 struct battle_grid_component_t
 {
 	MY_PROPERTY() u32 width;
@@ -78,7 +67,7 @@ struct battle_grid_component_t
 };
 
 /* What nobody walks through nor stands on: size_x x size_z tiles around where its actor is (a crate). */
-MY_STRUCT()
+MY_STRUCT(Component=Obstacle)
 struct obstacle_component_t
 {
 	MY_PROPERTY() u32 size_x;
@@ -86,7 +75,7 @@ struct obstacle_component_t
 };
 
 /* Someone to talk to: with the player near enough, the interact action says its dialog (Explore, dialog/dialog_trigger.h). */
-MY_STRUCT()
+MY_STRUCT(Component=DialogTrigger)
 struct dialog_trigger_component_t
 {
 	MY_PROPERTY()
