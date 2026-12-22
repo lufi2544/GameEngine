@@ -3575,45 +3575,56 @@ EditorInitUI(engine_ui_t *engine_ui, editor_ui_resources_t *resources, ui_state_
 	return UIInit(ui, ui_memory);
 }
 
-/** A tool, in its own window: this same program in another process. Each one once at a time. asset: what it starts with, 0 =
- * what it wants. */
+/** A tool, in its own window: this same program in another process. Each one once at a time; the Data Asset Inspector once per
+ * class (data_asset_type), so a dialog's window and a card's can be open together. asset: what it starts with, 0 = what it wants. */
 internal_f void
 EditorOpenTool(editor_t *editor, u32 tool, name_t asset, u32 data_asset_type)
 {
+	// Its window: the tool's, or the one of that class of Data Asset.
 	editor_tool_desc_t *desc = EditorToolDesc(tool);
 	platform_process_t **process = &editor->tool_processes[tool];
+	asset_type_desc_t *asset_type_desc = AssetTypeDesc(data_asset_type);
+	b32 b_data_asset = asset_type_desc && asset_type_desc->b_data_asset && (data_asset_type >= GAME_TYPE_FIRST) &&
+	                   (data_asset_type < GAME_TYPE_FIRST + GAME_TYPES_MAX);
+	if(b_data_asset)
+	{
+		process = &editor->data_asset_processes[data_asset_type - GAME_TYPE_FIRST];
+	}
 	u32 exit_code = 0;
 	if(*process && !PlatformProcessPoll(*process, &exit_code))
 	{
-		EditorNotify(editor, LogVerbosity_Log, "%s is already open, in its window", desc->title);
+		EditorNotify(editor, LogVerbosity_Log, "%s is already open, in its window", b_data_asset ? asset_type_desc->name : desc->title);
 		return;
 	}
 	PlatformProcessClose(*process);
 	*process = 0;
 
+	// Its logs by its name: a Data Asset Inspector's with its class, two windows never write the same file.
+	char log_name[64];
+	text_format(log_name, sizeof(log_name), b_data_asset ? (char*)"%s_%s" : (char*)"%s", desc->name,
+	            b_data_asset ? asset_type_desc->file_name : (char*)"");
 	char path[PLATFORM_MAX_PATH];
 	char command[PLATFORM_MAX_PATH * 2 + 128];
-	char output[64];
+	char output[PLATFORM_MAX_PATH];
 	if(PlatformExecutablePath(path, sizeof(path)))
 	{
-		text_format(command, sizeof(command), "\"%s\" --tool %s --log \"%s%s.log\"", path, desc->name, LogsDir(), desc->name);
+		text_format(command, sizeof(command), "\"%s\" --tool %s --log \"%s%s.log\"", path, desc->name, LogsDir(), log_name);
 		if(!NameIsNone(asset))
 		{
 			u32 length = cstr_size(command);
 			text_format(command + length, sizeof(command) - length, " --asset \"%s\"", NameText(asset));
 		}
-		asset_type_desc_t *asset_type_desc = AssetTypeDesc(data_asset_type);
-		if(asset_type_desc && asset_type_desc->b_data_asset)
+		if(b_data_asset)
 		{
 			u32 length = cstr_size(command);
 			text_format(command + length, sizeof(command) - length, " --type %s", asset_type_desc->file_name);
 		}
-		text_format(output, sizeof(output), "%s%s_output.log", LogsDir(), desc->name);
+		text_format(output, sizeof(output), "%s%s_output.log", LogsDir(), log_name);
 		*process = PlatformProcessStart(command, BinDir(), output);
 	}
 	if(!*process)
 	{
-		EditorNotify(editor, LogVerbosity_Error, "%s could NOT be opened: see Log (F1)", desc->title);
+		EditorNotify(editor, LogVerbosity_Error, "%s could NOT be opened: see Log (F1)", b_data_asset ? asset_type_desc->name : desc->title);
 	}
 }
 

@@ -351,6 +351,7 @@ struct editor_t
 	u32 trace_failed_seen;
 
 	platform_process_t *tool_processes[EditorTool_Num]; // the windows of the tools this editor opened
+	platform_process_t *data_asset_processes[GAME_TYPES_MAX]; // ... the Data Asset Inspector's, one per class (asset_type - GAME_TYPE_FIRST)
 	f32 animations_wait;       // seconds until the files of the animations are looked at again
 	b32 b_quit_warned;         // the engine waits for the second Esc and the notice saying so was shown
 
