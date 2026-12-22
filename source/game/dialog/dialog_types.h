@@ -1,6 +1,6 @@
 /* date = December 21st 2026 */
 
-/* A dialog: who speaks and what each says, in order (asset Dialog, data/dialogs/). Made with the game asset tool; the dialog player
+/* A dialog: who speaks and what each says, in order (asset Dialog, data/dialogs/). Made with the Data Asset Inspector; the dialog player
  * (dialog_player.h) shows it, letter by letter, in the widget it names. */
 
 /* One who speaks in it: the name its lines say, and the colour of that name on screen. */

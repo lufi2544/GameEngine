@@ -64,22 +64,17 @@ global_f void
 SerializerWriteNameValue(serializer_writer_t *writer, char *key, name_t value);
 
 /** Copies only the reflected members of a struct (what levels save) from src to dest, leaving every other byte of
- * dest as it was: runtime fields (pointers to the renderer's proxies...) are not copied. A name stays the same name. Lists
- * (MY_PROPERTY(count=...)) and their counts are not copied either: the two would share one list's memory. */
+ * dest as it was: runtime fields (pointers to the renderer's proxies...) are not copied. A name stays the same name. A struct with
+ * lists (MY_PROPERTY(count=...)) is a mistake here (assert): the two would share one list's memory. */
 global_f void
 SerializerCopyMembers(u32 meta_type, void *dest, void *src);
 
-/** True if one of the struct's own members is a list (MY_PROPERTY(count=...)); the structs it has inside are not looked at (whoever
- * asks finds them: the game's types are read before they are in use). */
-global_f b32
-SerializerTypeHasOwnLists(type_definition *type);
-
-/** True if each list of the struct is a pointer whose count_offset is a u32 member marked as a count. The first one that is not, in
- * out_bad_member. The tool makes them right; this checks reflection that comes from elsewhere (a DLL, written by hand). */
+/** True if each list of the struct is a pointer whose count_offset is a u32 member marked as a count, its own (no two lists with one
+ * count). The first one that is not, in out_bad_member. The tool makes them right; this checks reflection that comes from elsewhere (a DLL, written by hand). */
 global_f b32
 SerializerTypeListsAreValid(type_definition *type, char **out_bad_member);
 
-/** True if the reflected members of a and b (what levels save) are the same bytes; the other bytes do not count, nor do lists. */
+/** True if the reflected members of a and b (what levels save) are the same bytes; the other bytes do not count. No lists (assert). */
 global_f b32
 SerializerMembersEqual(u32 meta_type, void *a, void *b);
 

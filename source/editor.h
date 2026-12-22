@@ -114,10 +114,8 @@ struct editor_frame_t
 	name_t asset_dragged;  // the Assets panel: this actor type's row is being dragged (place one in the level)
 	b32 b_log_clicked;        // the Log button, as F1
 	u32 open_tool;            // picked in the Tools list (enum_editor_tool), None = nothing
-	name_t edit_animation; // Edit with an animation selected: the animation tool opens it, none = no
-	name_t edit_widget;    // ... with a widget selected: the widget tool opens it
-	name_t edit_game_asset; // ... with an asset of one of the game's classes selected: the game asset tool opens it
-	u32 open_game_asset_type; // picked in the Tools list: one of the game's classes, AssetType_None = nothing
+	name_t edit_in_tool;      // Edit with an asset selected whose class opens in a tool (k_editor_asset_edits): this one, none = no
+	u32 open_data_asset_type; // picked in the Tools list: a class of Data Asset, AssetType_None = nothing
 	b32 b_game_reloaded;      // the game has new code (it is stopped): Play ends here, and the level goes back
 	b32 b_game_building;      // game.dll is being built (EngineBuildGame): the Build button waits
 	b32 b_build_game_clicked; // the Build game button, as F10
@@ -412,7 +410,7 @@ struct editor_property_context_t
 	asset_registry_t *asset_registry; // 0 = none
 };
 
-/** The reflected properties of a struct, editable in place (the inspector, Settings, the game asset tool): numbers, bools, names, enums
+/** The reflected properties of a struct, editable in place (the inspector, Settings, the Data Asset Inspector): numbers, bools, names, enums
  * as dropdowns, soft assets as a dropdown of every asset, structs inside; buffer_t members are not shown. True if something changed. */
 global_f b32
 EditorDrawEditableProperties(ui_state_t *ui, u32 meta_type, void *data, font_t *mono_font, editor_property_context_t *context);

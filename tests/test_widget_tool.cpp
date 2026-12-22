@@ -28,8 +28,7 @@ struct tests_widget_tool_t
 		memory.data = history;
 		memory.size = sizeof(history);
 		tool = &static_tool;
-		WidgetToolInit(tool, &memory, SUBSYSTEM(&g_engine->shared_data, AssetRegistry), SUBSYSTEM(&g_engine->shared_data, AssetManager),
-		               TestsSharedData());
+		WidgetToolInit(tool, &memory, TestsSharedData());
 		window.input.window_width = 1600.0f;
 		window.input.window_height = 900.0f;
 		InputReleaseAll();

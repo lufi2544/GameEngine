@@ -45,7 +45,7 @@ struct tests_animation_fixture_t
 	{
 		char error[SERIALIZER_ERROR_MAX];
 		if(!AnimationAssetLoad(TestsSharedData(), NameText(Write(block)), &animation, error) ||
-		   !AnimationFindSheets(&animation, SUBSYSTEM(&g_engine->shared_data, AssetRegistry), &g_memory.transient, error))
+		   !AnimationFindSheets(&animation, SUBSYSTEM(&g_engine->shared_data, AssetRegistry), error))
 		{
 			return TestsText(error);
 		}

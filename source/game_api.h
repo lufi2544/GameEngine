@@ -32,7 +32,7 @@
 
 // Of both sides: what the DLL exports here, engine_api_t and the structs the game reads (actor_t, shared_data...). A DLL built
 // against another version is refused.
-#define GAME_API_VERSION 24 // 24: ActorManagerSpawnActor without a string table; 23: game_type_desc_t (one table of the game's types), AssetManagerGet; 22: member_definition's count_offset
+#define GAME_API_VERSION 25 // 25: game_type_desc_t without defaults, GameTypeKind_DataAsset; 24: ActorManagerSpawnActor without a string table; 23: game_type_desc_t (one table of the game's types), AssetManagerGet; 22: member_definition's count_offset
 
 struct game_memory_t
 {
@@ -45,21 +45,21 @@ enum enum_game_type_kind
 {
 	GameTypeKind_None,
 	GameTypeKind_Component, // in an actor: component Health { ... } in a level or an asset Actor
-	GameTypeKind_Asset,     // in its own file: asset Dialog { ... }
+	GameTypeKind_DataAsset, // in its own file, only data (like Unreal's Data Assets): asset Dialog { ... }
 
 	GameTypeKind_Num
 };
 
 /* One of the game's own types, as the game declares it (GameModuleData): only data, like a UClass. The engine puts each one in its own
  * table by its kind (a component type, a class of asset) and reads, writes and edits it with its reflection; no game code runs for it.
- * Its size is its struct's, which the reflection knows. */
+ * Its size is its struct's, which the reflection knows. No default values: a new one is all zero (what is not set in the editor, the
+ * game's code sets when it makes one). */
 struct game_type_desc_t
 {
 	u32 kind;       // enum_game_type_kind
 	u32 id;         // from GAME_TYPE_FIRST (engine_limits.h): the game's enum, one for all its types
 	char *name;     // its word in the files: component Health { }, asset Dialog { }
 	u32 meta_type;  // its struct in the game's reflection (game_module_data_t::reflection), in the game's numbers
-	void *defaults; // what a new one has: its struct's size; 0 = all zero (a component needs them)
 };
 
 struct type_definition; // reflection_includes.h
@@ -90,6 +90,8 @@ struct game_api_info_t
 	u32 game_module_data_size; // GameModuleData fills one
 	u32 game_type_size;
 	u32 member_definition_size; // its reflection's members (the engine copies them: game_module_data.h)
+	u32 type_definition_size;   // ... and its types
+	u32 game_mode_type_size;    // its game modes
 };
 
 global_f game_api_info_t
@@ -105,6 +107,8 @@ GameApiInfoOfThisBuild()
 	info.game_module_data_size = sizeof(game_module_data_t);
 	info.game_type_size = sizeof(game_type_desc_t);
 	info.member_definition_size = sizeof(member_definition);
+	info.type_definition_size = sizeof(type_definition);
+	info.game_mode_type_size = sizeof(game_mode_type_desc_t);
 	return info;
 }
 

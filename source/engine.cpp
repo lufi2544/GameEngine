@@ -62,7 +62,6 @@ EngineInitCore(engine_t *engine, memory_sandbox_desc_t *sandboxes, b32 b_tool)
 		LOG(LogConfig, Error, "The memory the configuration asks for does not fit (see above): the default sizes");
 		EngineMemoryInit(&g_memory.permanent, (memory_sandbox_desc_t*)k_memory_sandboxes);
 	}
-	GameModuleDataInit(EngineRequestMemory(enum_memory_sandbox_game_module_data)); // before the subsystems: a level names them
 	SubsystemCollectionInit(&engine->shared_data, b_tool, engine->config);
 }
 
@@ -330,7 +329,7 @@ EngineReadLevelWithNewGameModuleData(engine_t *engine, level_desc_t *level, live
 	SCRATCH_ARENA(&g_memory.transient);
 	serializer_writer_t writer = SerializerWriterBegin(temp_arena, LEVEL_FILE_MAX_SIZE);
 	LevelFileWrite(&writer, level); // with the types in use: the old ones
-	GameModuleDataApplyPending();
+	GameModuleApplyPendingData(SUBSYSTEM(&engine->shared_data, GameModule));
 	if(writer.b_error)
 	{
 		LOG(LogLevel, Error, "The level could not be written to read it with the game's new types: it stays as it was");
@@ -478,8 +477,7 @@ global_f b32
 EngineScanAssets(engine_t *engine)
 {
 	TRACE(EngineScanAssets);
-	return AssetRegistryScan(SUBSYSTEM(&engine->shared_data, AssetRegistry), AssetsDir(), &engine->shared_data,
-	                         &g_memory.transient);
+	return AssetRegistryScan(SUBSYSTEM(&engine->shared_data, AssetRegistry), AssetsDir(), &engine->shared_data);
 }
 
 global_f u32
@@ -498,7 +496,7 @@ EngineReloadAnimations(engine_t *engine, u32 *failed)
 global_f u32
 EngineImportAssets(engine_t *engine)
 {
-	return AssetRegistryImport(SUBSYSTEM(&engine->shared_data, AssetRegistry), AssetsDir(), &engine->shared_data, &g_memory.transient);
+	return AssetRegistryImport(SUBSYSTEM(&engine->shared_data, AssetRegistry), AssetsDir(), &engine->shared_data);
 }
 
 global_f b32
@@ -999,7 +997,7 @@ EngineUpdateFrame(engine_t *engine, f32 dt_seconds)
 		// New code: the game starts again, with the level as it is in its file (if it can not be read, logged, with the
 		// level as it is). If another level is already on its way, that one.
 		engine->b_game_reloaded = false;
-		GameModuleDataApplyPending(); // the level comes from its file: nothing in memory to read again with them
+		GameModuleApplyPendingData(SUBSYSTEM(&engine->shared_data, GameModule)); // the level comes from its file
 		EngineScanAssets(engine); // the actor assets, with the game's types as they are now
 		if(!screen_level->change.b_active && screen_level->live.path && EngineRequestLevel(engine, screen_level->live.path))
 		{

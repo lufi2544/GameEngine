@@ -161,16 +161,14 @@ WidgetToolRedo(widget_tool_t *tool)
 //// Files
 
 global_f void
-WidgetToolInit(widget_tool_t *tool, arena_t *memory, asset_registry_t *asset_registry, asset_manager_t *asset_manager,
-               engine_shared_data_t *shared_data)
+WidgetToolInit(widget_tool_t *tool, arena_t *memory, engine_shared_data_t *shared_data)
 {
 	*tool = {};
 	tool->history = push_array(memory, WIDGET_TOOL_UNDO_MAX, widget_asset_t);
-	tool->asset_registry = asset_registry;
-	tool->asset_manager = asset_manager;
+	tool->asset_registry = SUBSYSTEM(shared_data, AssetRegistry);
+	tool->asset_manager = SUBSYSTEM(shared_data, AssetManager);
 	tool->shared_data = shared_data;
 	tool->string_table = SUBSYSTEM(shared_data, StringTable);
-	tool->scratch = &g_memory.transient;
 	tool->selected = WIDGET_ELEMENTS_MAX;
 	tool->scale = 1.0f;
 }
@@ -180,7 +178,7 @@ WidgetToolOpen(widget_tool_t *tool, name_t file)
 {
 	char error[SERIALIZER_ERROR_MAX];
 	u32 warning_count = 0;
-	SCRATCH_ARENA(tool->scratch);
+	SCRATCH_ARENA(&g_memory.transient);
 	widget_asset_t *loaded = push_struct(temp_arena, widget_asset_t);
 	char *name = EditorFileName(NameText(file));
 	if(!WidgetAssetLoad(tool->shared_data, NameText(file), loaded, error, &warning_count))
@@ -281,7 +279,7 @@ WidgetToolNew(widget_tool_t *tool)
 		return;
 	}
 	name_t file = NameFromText(tool->string_table, path);
-	SCRATCH_ARENA(tool->scratch);
+	SCRATCH_ARENA(&g_memory.transient);
 	widget_asset_t *widget = push_struct_zeroed(temp_arena, widget_asset_t);
 	widget->width = 320.0f;
 	widget->height = 180.0f;
@@ -295,7 +293,7 @@ WidgetToolNew(widget_tool_t *tool)
 		WidgetToolNotify(tool, LogVerbosity_Error, "NOT made: %s could not be written", path);
 		return;
 	}
-	AssetRegistryScan(tool->asset_registry, AssetsDir(), tool->shared_data, temp_arena);
+	AssetRegistryScan(tool->asset_registry, AssetsDir(), tool->shared_data);
 	if(WidgetToolOpen(tool, file))
 	{
 		tool->new_name[0] = 0;
@@ -1132,7 +1130,7 @@ WidgetToolBuildProperties(widget_tool_t *tool, ui_state_t *ui, ui_rect_t rect, f
 		char *typed = UIEditText(ui, &length);
 		WidgetToolRename(tool, picked, typed, length);
 	}
-	EditorDrawEnumDropdown(ui, (char*)"type", SerializerFindType(MetaType_enum_widget_element_type), (u32*)&element->type);
+	EditorDrawEnumDropdown(ui, (char*)"type", ReflectionFindType(MetaType_enum_widget_element_type), (u32*)&element->type);
 
 	// In which one: the widget's area or an element that is not this one nor in it.
 	u32 end = WidgetAssetSubtreeEnd(&tool->widget, picked);
@@ -1356,8 +1354,7 @@ WidgetToolStart(engine_t *engine, memory_manager_t *memory)
 	EngineScanAssets(engine);
 
 	widget_tool_t *tool = &g_widget_tool;
-	WidgetToolInit(tool, MemoryManagerRequest(memory, WidgetToolSandbox_History), SUBSYSTEM(&engine->shared_data, AssetRegistry),
-	               SUBSYSTEM(&engine->shared_data, AssetManager), &engine->shared_data);
+	WidgetToolInit(tool, MemoryManagerRequest(memory, WidgetToolSandbox_History), &engine->shared_data);
 	if(CommandLineHas("asset"))
 	{
 		WidgetToolOpen(tool, NameFromText(tool->string_table, CommandLineGet("asset")));

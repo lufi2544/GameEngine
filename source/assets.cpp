@@ -20,38 +20,74 @@ static const char *k_assets_skipped_folders[] =
 	"engine",
 };
 
+/* The added classes (a module's, in its memory): rows in number order, from GAME_TYPE_FIRST. */
+struct asset_types_added_t
+{
+	asset_type_desc_t *rows;
+	u32 count;
+};
+
+global asset_types_added_t g_asset_types_added;
+
 global_f asset_type_desc_t*
 AssetTypeDesc(u32 type)
 {
-	// The game's, from its own numbers.
-	if(type >= GAME_TYPE_FIRST)
+	// The engine's own, by number (the table is const: the one cast of this file).
+	if(type < AssetType_Num)
 	{
-		return GameModuleDataFindAssetType(type);
+		return (asset_type_desc_t*)&k_asset_types[type];
 	}
-	if(type >= AssetType_Num)
+
+	// An added one.
+	for(u32 idx = 0;
+		idx < g_asset_types_added.count;
+		++idx)
 	{
-		return 0;
+		if(g_asset_types_added.rows[idx].asset_type == type)
+		{
+			return &g_asset_types_added.rows[idx];
+		}
 	}
-	// The table is const: the one cast of this file.
-	return (asset_type_desc_t*)&k_asset_types[type];
+	return 0;
 }
 
 global_f u32
 AssetTypeCount()
 {
-	return (AssetType_Num - 1) + GameModuleDataAssetTypeCount();
+	return (AssetType_Num - 1) + g_asset_types_added.count;
 }
 
 global_f asset_type_desc_t*
 AssetTypeAt(u32 idx)
 {
-	// The engine's first (without None), then the game's.
+	// The engine's first (without None), then the added ones.
 	u32 engine_count = AssetType_Num - 1;
 	if(idx < engine_count)
 	{
 		return AssetTypeDesc(AssetType_None + 1 + idx);
 	}
-	return GameModuleDataAssetTypeAt(idx - engine_count);
+	u32 added = idx - engine_count;
+	return (added < g_asset_types_added.count) ? &g_asset_types_added.rows[added] : 0;
+}
+
+global_f void
+AssetTypesAdd(asset_type_desc_t *rows, u32 count)
+{
+	// Their numbers, never the engine's: whoever adds them checked them (a mistake here is the engine's).
+	for(u32 idx = 0;
+		idx < count;
+		++idx)
+	{
+		MAYORANA_ASSERT((rows[idx].asset_type >= GAME_TYPE_FIRST) && (rows[idx].asset_type < GAME_TYPE_FIRST + GAME_TYPES_MAX));
+	}
+	g_asset_types_added.rows = rows;
+	g_asset_types_added.count = count;
+}
+
+global_f void
+AssetTypesRemoveAdded()
+{
+	g_asset_types_added = {};
 }
 
 global_f b32
@@ -174,12 +210,12 @@ AssetsIsSkippedFolder(char *name, u32 depth)
 
 /** One folder and, below it, its folders. False if the registry filled up. */
 internal_f b32
-AssetsScanFolder(asset_registry_t *asset_registry, char *folder, u32 depth, engine_shared_data_t *shared_data, arena_t *scratch_arena)
+AssetsScanFolder(asset_registry_t *asset_registry, char *folder, u32 depth, engine_shared_data_t *shared_data)
 {
-	// The listing only lives while this folder is scanned (its sub folders use the arena after it).
-	u64 used_before = scratch_arena->used;
+	// The listing only lives while this folder is scanned (its sub folders use the temporary memory after it).
+	SCRATCH_ARENA(&g_memory.transient);
 	platform_directory_list_t list = {};
-	if(!PlatformListDirectory(scratch_arena, folder, &list))
+	if(!PlatformListDirectory(temp_arena, folder, &list))
 	{
 		return true; // a folder that cannot be read is left out, the rest goes on
 	}
@@ -201,7 +237,7 @@ AssetsScanFolder(asset_registry_t *asset_registry, char *folder, u32 depth, engi
 		{
 			if(!AssetsIsSkippedFolder(entry->name, depth))
 			{
-				b_ok = AssetsScanFolder(asset_registry, path, depth + 1, shared_data, scratch_arena);
+				b_ok = AssetsScanFolder(asset_registry, path, depth + 1, shared_data);
 			}
 			continue;
 		}
@@ -239,27 +275,28 @@ AssetsScanFolder(asset_registry_t *asset_registry, char *folder, u32 depth, engi
 		asset->name = text + cstr_size(folder) + 1;
 	}
 
-	scratch_arena->used = used_before;
 	return b_ok;
 }
 
 global_f b32
-AssetRegistryScan(asset_registry_t *asset_registry, char *root, engine_shared_data_t *shared_data, arena_t *scratch_arena)
+AssetRegistryScan(asset_registry_t *asset_registry, char *root, engine_shared_data_t *shared_data)
 {
 	asset_registry->count = 0;
 	asset_registry->b_full = false;
 
-	platform_directory_list_t probe = {};
-	u64 used_before = scratch_arena->used;
-	b32 b_root_exists = PlatformListDirectory(scratch_arena, root, &probe);
-	scratch_arena->used = used_before;
+	b32 b_root_exists = false;
+	{
+		SCRATCH_ARENA(&g_memory.transient);
+		platform_directory_list_t probe = {};
+		b_root_exists = PlatformListDirectory(temp_arena, root, &probe);
+	}
 	if(!b_root_exists)
 	{
 		LOG(LogAssetRegistry, Error, "Cannot read the assets folder %s", root);
 		return false;
 	}
 
-	b32 b_ok = AssetsScanFolder(asset_registry, root, 0, shared_data, scratch_arena);
+	b32 b_ok = AssetsScanFolder(asset_registry, root, 0, shared_data);
 
 	// Insertion sort: a few hundred assets, once per scan.
 	for(u32 idx = 1;
@@ -337,7 +374,7 @@ AssetsMakeAssetPath(char *dest, char *source_path, char *source_extension, char 
 
 /** One file: writes its .asset if no asset comes from it yet. True if it wrote one. */
 internal_f b32
-AssetsImportFile(asset_registry_t *asset_registry, char *path, u32 type, engine_shared_data_t *shared_data, arena_t *scratch_arena)
+AssetsImportFile(asset_registry_t *asset_registry, char *path, u32 type, engine_shared_data_t *shared_data)
 {
 	name_t source = NameFromText(SUBSYSTEM(shared_data, StringTable), path);
 	for(u32 idx = 0;
@@ -396,11 +433,11 @@ AssetsImportFile(asset_registry_t *asset_registry, char *path, u32 type, engine_
 
 /** One folder and, below it, its folders. Returns how many .asset files it wrote. */
 internal_f u32
-AssetsImportFolder(asset_registry_t *asset_registry, char *folder, u32 depth, engine_shared_data_t *shared_data, arena_t *scratch_arena)
+AssetsImportFolder(asset_registry_t *asset_registry, char *folder, u32 depth, engine_shared_data_t *shared_data)
 {
-	u64 used_before = scratch_arena->used;
+	SCRATCH_ARENA(&g_memory.transient);
 	platform_directory_list_t list = {};
-	if(!PlatformListDirectory(scratch_arena, folder, &list))
+	if(!PlatformListDirectory(temp_arena, folder, &list))
 	{
 		return 0;
 	}
@@ -422,7 +459,7 @@ AssetsImportFolder(asset_registry_t *asset_registry, char *folder, u32 depth, en
 		{
 			if(!AssetsIsSkippedFolder(entry->name, depth))
 			{
-				imported += AssetsImportFolder(asset_registry, path, depth + 1, shared_data, scratch_arena);
+				imported += AssetsImportFolder(asset_registry, path, depth + 1, shared_data);
 			}
 			continue;
 		}
@@ -432,29 +469,28 @@ AssetsImportFolder(asset_registry_t *asset_registry, char *folder, u32 depth, en
 		{
 			continue;
 		}
-		if(AssetsImportFile(asset_registry, path, type, shared_data, scratch_arena))
+		if(AssetsImportFile(asset_registry, path, type, shared_data))
 		{
 			++imported;
 		}
 	}
 
-	scratch_arena->used = used_before;
 	return imported;
 }
 
 global_f u32
-AssetRegistryImport(asset_registry_t *asset_registry, char *root, engine_shared_data_t *shared_data, arena_t *scratch_arena)
+AssetRegistryImport(asset_registry_t *asset_registry, char *root, engine_shared_data_t *shared_data)
 {
 	// What is already imported has to be known for sure: with a half read registry it would write duplicates.
-	if(!AssetRegistryScan(asset_registry, root, shared_data, scratch_arena))
+	if(!AssetRegistryScan(asset_registry, root, shared_data))
 	{
 		LOG(LogAssetRegistry, Error, "Nothing imported, the assets could not be read");
 		return 0;
 	}
-	u32 imported = AssetsImportFolder(asset_registry, root, 0, shared_data, scratch_arena);
+	u32 imported = AssetsImportFolder(asset_registry, root, 0, shared_data);
 	if(imported > 0)
 	{
-		AssetRegistryScan(asset_registry, root, shared_data, scratch_arena);
+		AssetRegistryScan(asset_registry, root, shared_data);
 	}
 	LOG(LogAssetRegistry, Log, "%u imported", imported);
 	return imported;

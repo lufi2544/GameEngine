@@ -348,7 +348,7 @@ TEST_CASE("the dialog level: it starts in Explore, Jax and his DialogTrigger rea
 	        == EngineExitCode_Ok);
 	string_t log = TestsReadTextFile(TESTS_FUNCTIONAL_LOG);
 	CHECK(TestsContains(log.to_cstr(), "Game mode Explore begins"));
-	CHECK(TestsContains(log.to_cstr(), "1 classes of asset"));       // Dialog
+	CHECK(TestsContains(log.to_cstr(), "1 data assets"));            // Dialog
 	CHECK_FALSE(TestsContains(log.to_cstr(), "left out"));           // DialogTrigger is a component it knows
 	CHECK_FALSE(TestsContains(log.to_cstr(), "is not an asset of"));  // its dialog and widget are in the registry
 	level_desc_t *dump = TestsLevel(1);

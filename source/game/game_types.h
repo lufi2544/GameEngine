@@ -5,7 +5,8 @@
  * engine's own components and classes of asset stay below.
  *
  * A new one: its number here (at the end: an actor in memory keeps a component's number) + its struct (MY_STRUCT, MY_PROPERTY on what is
- * saved; a list is MY_PROPERTY(count=...)) + its row in k_game_types (game.cpp), with its default values. */
+ * saved; a list is MY_PROPERTY(count=...)) + its row in k_game_types (game.cpp). No default values: a new one is all zero, and what is
+ * not set in the editor the game's code sets when it makes one. */
 
 enum enum_game_type
 {
@@ -16,7 +17,7 @@ enum enum_game_type
 	GameType_Obstacle,
 	GameType_DialogTrigger,
 
-	// Classes of asset (game_assets.h).
+	// Data assets (game_assets.h).
 	GameType_Dialog,
 
 	GameType_End

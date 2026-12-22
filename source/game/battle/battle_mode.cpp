@@ -19,7 +19,7 @@ BattleModeBegin(void *context, game_mode_frame_t *frame)
 	{
 		return;
 	}
-	SCRATCH_ARENA(frame->scratch);
+	SCRATCH_ARENA(frame->arena);
 	battle->b_ready = BattleUnitsReadLevel(&battle->units, &battle->board, frame->shared_data, temp_arena);
 	if(!battle->b_ready)
 	{

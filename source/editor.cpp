@@ -899,7 +899,7 @@ EditorFileName(char *path)
 internal_f void
 EditorDrawReadOnlyProperties(ui_state_t *ui, u32 meta_type, void *data)
 {
-	type_definition *type = SerializerFindType(meta_type);
+	type_definition *type = ReflectionFindType(meta_type);
 	if(!type || !(type->flags & TypeFlag_IsStruct))
 	{
 		return;
@@ -925,7 +925,7 @@ EditorDrawReadOnlyProperties(ui_state_t *ui, u32 meta_type, void *data)
 		}
 		else
 		{
-			type_definition *member_type = SerializerFindType(member->meta_type);
+			type_definition *member_type = ReflectionFindType(member->meta_type);
 			if(member_type && (member_type->flags & TypeFlag_IsStruct) && !(member->flags & MemberFlag_IsPointer))
 			{
 				UIColumnBegin(ui, "");
@@ -1269,7 +1269,7 @@ EditorDrawEditableProperties(ui_state_t *ui, u32 meta_type, void *data, font_t *
                              editor_property_context_t *context)
 {
 	string_table_t *string_table = context->string_table;
-	type_definition *type = SerializerFindType(meta_type);
+	type_definition *type = ReflectionFindType(meta_type);
 	if(!type || !(type->flags & TypeFlag_IsStruct))
 	{
 		return false;
@@ -1368,7 +1368,7 @@ EditorDrawEditableProperties(ui_state_t *ui, u32 meta_type, void *data, font_t *
 		}
 		else
 		{
-			type_definition *member_type = SerializerFindType(member->meta_type);
+			type_definition *member_type = ReflectionFindType(member->meta_type);
 			if(member->meta_type == MetaType_soft_asset_t)
 			{
 				if(EditorDrawSoftAssetDropdown(ui, member->name, context, (soft_asset_t*)value))
@@ -1736,6 +1736,54 @@ EditorBuildSettings(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, fon
 	}
 }
 
+/* What the Assets panel's Edit does with an asset of each class. */
+enum enum_editor_asset_edit
+{
+	EditorAssetEdit_None,      // nothing: it is not edited from here (a mesh or a texture: from its file; what is painted: with the brush)
+	EditorAssetEdit_ActorType, // the actor's edit view: a temporary actor, alone (EditorTypeBegin)
+	EditorAssetEdit_OpenLevel, // opened as the level (Open)
+	EditorAssetEdit_Tool,      // in its tool: another window and process (EditorOpenTool)
+};
+
+struct editor_asset_edit_desc_t
+{
+	u32 asset_type; // enum_asset_type
+	u32 edit;       // enum_editor_asset_edit
+	u32 tool;       // enum_editor_tool, with EditorAssetEdit_Tool
+};
+
+/* The engine's classes. The ones added after them (what the game declares) are Data Assets: the Data Asset Inspector (EditorAssetEdit). */
+static const editor_asset_edit_desc_t k_editor_asset_edits[] =
+{
+	{ AssetType_None,       EditorAssetEdit_None,      EditorTool_None      },
+	{ AssetType_Actor,      EditorAssetEdit_ActorType, EditorTool_None      },
+	{ AssetType_Mesh,       EditorAssetEdit_None,      EditorTool_None      },
+	{ AssetType_Texture,    EditorAssetEdit_None,      EditorTool_None      },
+	{ AssetType_AddonShape, EditorAssetEdit_None,      EditorTool_None      },
+	{ AssetType_Animation,  EditorAssetEdit_Tool,      EditorTool_Animation },
+	{ AssetType_Widget,     EditorAssetEdit_Tool,      EditorTool_Widget    },
+	{ AssetType_Level,      EditorAssetEdit_OpenLevel, EditorTool_None      },
+};
+static_assert((ArrayCount(k_editor_asset_edits)) == AssetType_Num, "One row per class of asset of the engine, in enum order");
+
+/** What Edit does with an asset of this class: its row, or for a Data Asset (b_data_asset) the Data Asset Inspector. */
+internal_f editor_asset_edit_desc_t
+EditorAssetEdit(u32 asset_type)
+{
+	if(asset_type < AssetType_Num)
+	{
+		return k_editor_asset_edits[asset_type];
+	}
+	asset_type_desc_t *asset_type_desc = AssetTypeDesc(asset_type);
+	editor_asset_edit_desc_t asset_edit = { asset_type, EditorAssetEdit_None, EditorTool_None };
+	if(asset_type_desc && asset_type_desc->b_data_asset)
+	{
+		asset_edit.edit = EditorAssetEdit_Tool;
+		asset_edit.tool = EditorTool_DataAsset;
+	}
+	return asset_edit;
+}
+
 /** The Assets panel, below the Actors one (top = where that one ended last frame): one foldable header per asset type
  * ("> Meshes (12)"), its assets by file name; a click selects one. Refresh scans again. What
  * does not fit scrolls. Returns the panel box. */
@@ -1762,30 +1810,34 @@ EditorBuildAssetsPanel(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, 
 		frame->b_import_assets = true;
 	}
 	UISpacer(ui, 4.0f);
+	// What Edit does with the selected one: its class says (k_editor_asset_edits). While a type is edited, nothing else opens in this
+	// window (a tool is a window of its own: it can).
 	asset_t *selected_asset = !NameIsNone(editor->selected_asset) ? AssetRegistryFind(frame->asset_registry, editor->selected_asset) : 0;
-	b32 b_can_edit = selected_asset && (selected_asset->type == AssetType_Actor) && NameIsNone(editor->type_path);
-	b32 b_can_open = selected_asset && (selected_asset->type == AssetType_Level) && NameIsNone(editor->type_path);
-	b32 b_can_animate = selected_asset && (selected_asset->type == AssetType_Animation);
-	b32 b_can_widget = selected_asset && (selected_asset->type == AssetType_Widget);
-	b32 b_can_game_asset = selected_asset && (selected_asset->type >= GAME_TYPE_FIRST);
-	ui_signal_t edit = UIButton(ui, b_can_open ? (char*)"Open###asset_open" : (char*)"Edit###asset_open");
-	if(!b_can_edit && !b_can_open && !b_can_animate && !b_can_widget && !b_can_game_asset)
+	editor_asset_edit_desc_t asset_edit = EditorAssetEdit(selected_asset ? selected_asset->type : AssetType_None);
+	b32 b_editing_type = !NameIsNone(editor->type_path);
+	b32 b_can_edit = (asset_edit.edit == EditorAssetEdit_Tool) || ((asset_edit.edit != EditorAssetEdit_None) && !b_editing_type);
+	b32 b_open = (asset_edit.edit == EditorAssetEdit_OpenLevel);
+	ui_signal_t edit = UIButton(ui, b_open ? (char*)"Open###asset_open" : (char*)"Edit###asset_open");
+	if(!b_can_edit)
 	{
 		edit.box->text_color = ui->theme.text_weak;
 	}
-	frame->b_edit_type_clicked = edit.b_clicked && b_can_edit;
-	frame->b_open_level_clicked = edit.b_clicked && b_can_open;
-	if(edit.b_clicked && b_can_animate)
+
+	// Clicked: what EditorUpdate and EditorRunFrame do with it.
+	if(edit.b_clicked && b_can_edit)
 	{
-		frame->edit_animation = selected_asset->path;
-	}
-	if(edit.b_clicked && b_can_widget)
-	{
-		frame->edit_widget = selected_asset->path;
-	}
-	if(edit.b_clicked && b_can_game_asset)
-	{
-		frame->edit_game_asset = selected_asset->path;
+		if(asset_edit.edit == EditorAssetEdit_ActorType)
+		{
+			frame->b_edit_type_clicked = true;
+		}
+		else if(asset_edit.edit == EditorAssetEdit_OpenLevel)
+		{
+			frame->b_open_level_clicked = true;
+		}
+		else
+		{
+			frame->edit_in_tool = selected_asset->path;
+		}
 	}
 	UIRowEnd(ui);
 	UISeparator(ui);
@@ -2172,7 +2224,8 @@ EditorBuildGameModeDropdown(editor_t *editor, editor_frame_t *frame, ui_state_t 
 		return;
 	}
 	UISeparator(ui);
-	char *default_name = GameModuleDataGameModeName(GameModuleDataGameModeDefault());
+	game_mode_manager_t *game_mode_manager = SUBSYSTEM(frame->shared_data, GameModeManager);
+	char *default_name = GameModeManagerModeName(game_mode_manager, GameModeManagerDefaultMode(game_mode_manager));
 	char default_text[64];
 	text_format(default_text, sizeof(default_text), "Default (%s)", default_name ? default_name : "none");
 	name_t now = *frame->game_mode;
@@ -2189,10 +2242,10 @@ EditorBuildGameModeDropdown(editor_t *editor, editor_frame_t *frame, ui_state_t 
 		b_chosen = true;
 	}
 	for(u32 idx = 0;
-		idx < GameModuleDataGameModeCount();
+		idx < GameModeManagerModeCount(game_mode_manager);
 		++idx)
 	{
-		char *name = GameModuleDataGameModeName(GameModuleDataGameModeAt(idx));
+		char *name = GameModeManagerModeName(game_mode_manager, GameModeManagerModeAt(game_mode_manager, idx));
 		b32 b_now = !NameIsNone(now) && cstr_compare(NameText(now), name);
 		if(UIDropdownItem(ui, name, b_now) && frame->string_table)
 		{
@@ -2304,10 +2357,8 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 	frame->asset_dragged = NAME_NONE;
 	frame->b_log_clicked = false;
 	frame->open_tool = EditorTool_None;
-	frame->edit_animation = NAME_NONE;
-	frame->edit_widget = NAME_NONE;
-	frame->edit_game_asset = NAME_NONE;
-	frame->open_game_asset_type = AssetType_None;
+	frame->edit_in_tool = NAME_NONE;
+	frame->open_data_asset_type = AssetType_None;
 	frame->b_build_game_clicked = false;
 	frame->log_copy = 0;
 	frame->log_copy_length = 0;
@@ -2407,9 +2458,9 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 			tool < EditorTool_Num;
 			++tool)
 		{
-			if(tool == EditorTool_GameAsset)
+			if(tool == EditorTool_DataAsset)
 			{
-				continue; // one entry per class of the game, below
+				continue; // one entry per class of Data Asset, below
 			}
 			if(UIDropdownItem(ui, EditorToolDesc(tool)->title, false))
 			{
@@ -2417,15 +2468,20 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 			}
 		}
 		for(u32 idx = 0;
-			idx < GameModuleDataAssetTypeCount();
+			idx < AssetTypeCount();
 			++idx)
 		{
-			asset_type_desc_t *asset_type_desc = GameModuleDataAssetTypeAt(idx);
+			// One entry per class of Data Asset, whoever's it is.
+			asset_type_desc_t *asset_type_desc = AssetTypeAt(idx);
+			if(!asset_type_desc->b_data_asset)
+			{
+				continue;
+			}
 			char item[96];
-			text_format(item, sizeof(item), (char*)"%s###game_asset_%u", asset_type_desc->name, asset_type_desc->asset_type);
+			text_format(item, sizeof(item), (char*)"%s###data_asset_%u", asset_type_desc->name, asset_type_desc->asset_type);
 			if(UIDropdownItem(ui, item, false))
 			{
-				frame->open_game_asset_type = asset_type_desc->asset_type;
+				frame->open_data_asset_type = asset_type_desc->asset_type;
 			}
 		}
 		UIDropdownEnd(ui);
@@ -2904,7 +2960,7 @@ EditorNewActor(editor_t *editor, editor_frame_t *frame, u32 component_type)
 	EditorSelect(editor, actor);
 }
 
-/** Add component: a new one of this type with its defaults (assets empty: chosen in its dropdowns), attached with its
+/** Add component: a new one of this type, as ComponentTypeInit makes it (assets empty: chosen in its dropdowns), attached with its
  * on_attached (nothing is drawn until it has its assets). */
 internal_f void
 EditorAddComponent(editor_t *editor, u32 type)
@@ -3522,7 +3578,7 @@ EditorInitUI(engine_ui_t *engine_ui, editor_ui_resources_t *resources, ui_state_
 /** A tool, in its own window: this same program in another process. Each one once at a time. asset: what it starts with, 0 =
  * what it wants. */
 internal_f void
-EditorOpenTool(editor_t *editor, u32 tool, name_t asset, u32 game_asset_type)
+EditorOpenTool(editor_t *editor, u32 tool, name_t asset, u32 data_asset_type)
 {
 	editor_tool_desc_t *desc = EditorToolDesc(tool);
 	platform_process_t **process = &editor->tool_processes[tool];
@@ -3546,11 +3602,11 @@ EditorOpenTool(editor_t *editor, u32 tool, name_t asset, u32 game_asset_type)
 			u32 length = cstr_size(command);
 			text_format(command + length, sizeof(command) - length, " --asset \"%s\"", NameText(asset));
 		}
-		asset_type_desc_t *type = (game_asset_type >= GAME_TYPE_FIRST) ? AssetTypeDesc(game_asset_type) : 0;
-		if(type)
+		asset_type_desc_t *asset_type_desc = AssetTypeDesc(data_asset_type);
+		if(asset_type_desc && asset_type_desc->b_data_asset)
 		{
 			u32 length = cstr_size(command);
-			text_format(command + length, sizeof(command) - length, " --type %s", type->file_name);
+			text_format(command + length, sizeof(command) - length, " --type %s", asset_type_desc->file_name);
 		}
 		text_format(output, sizeof(output), "%s%s_output.log", LogsDir(), desc->name);
 		*process = PlatformProcessStart(command, BinDir(), output);
@@ -3722,7 +3778,8 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 	// New game code with other types: its components in memory are bytes laid out as the old ones say. The level that stays (what
 	// Stop puts back, or what is being edited) is read again with the new ones, and its history goes: its commands are bytes too.
 	// Between two levels it waits: the new one is still read with the old types.
-	b32 b_read_again = GameModuleDataHasPending() && !frame.b_level_changing && !screen_level->change.b_active;
+	b32 b_read_again = GameModuleHasPendingData(SUBSYSTEM(&engine->shared_data, GameModule)) && !frame.b_level_changing &&
+	                   !screen_level->change.b_active;
 	if(b_read_again)
 	{
 		SCRATCH_ARENA(&g_memory.transient);
@@ -3838,22 +3895,15 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 	{
 		EditorOpenTool(editor, frame.open_tool, NAME_NONE, AssetType_None);
 	}
-	if(!NameIsNone(frame.edit_animation))
+	if(frame.open_data_asset_type != AssetType_None)
 	{
-		EditorOpenTool(editor, EditorTool_Animation, frame.edit_animation, AssetType_None);
+		EditorOpenTool(editor, EditorTool_DataAsset, NAME_NONE, frame.open_data_asset_type);
 	}
-	if(!NameIsNone(frame.edit_widget))
+	if(!NameIsNone(frame.edit_in_tool))
 	{
-		EditorOpenTool(editor, EditorTool_Widget, frame.edit_widget, AssetType_None);
-	}
-	if(frame.open_game_asset_type != AssetType_None)
-	{
-		EditorOpenTool(editor, EditorTool_GameAsset, NAME_NONE, frame.open_game_asset_type);
-	}
-	if(!NameIsNone(frame.edit_game_asset))
-	{
-		asset_t *asset = AssetRegistryFind(SUBSYSTEM(&engine->shared_data, AssetRegistry), frame.edit_game_asset);
-		EditorOpenTool(editor, EditorTool_GameAsset, frame.edit_game_asset, asset ? asset->type : AssetType_None);
+		asset_t *asset = AssetRegistryFind(SUBSYSTEM(&engine->shared_data, AssetRegistry), frame.edit_in_tool);
+		u32 asset_type = asset ? asset->type : AssetType_None;
+		EditorOpenTool(editor, EditorAssetEdit(asset_type).tool, frame.edit_in_tool, asset_type); // its tool: k_editor_asset_edits
 	}
 	EditorReloadAnimations(editor, engine, dt);
 	EditorNotifyTrace(editor, &engine->trace);

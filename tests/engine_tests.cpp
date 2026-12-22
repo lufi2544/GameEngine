@@ -39,12 +39,38 @@ static u64 g_tests_engine_memory_original_size;
 // string table every test shares; the rest, a test puts its own while it needs it (tests_subsystem_scope_t).
 static engine_t *g_tests_engine;
 
+/* What a game declares, as the tests keep it (the engine's GameModule keeps its own): read here, added to the engine's tables. */
+static game_module_data_registry_t g_tests_module_data;
+
+static void TestsInitEngineMemory();
+static engine_shared_data_t* TestsSharedData();
+
+/** Memory for the copy of what a game declares of a game module made by a test (GameModuleInit cuts it from it: give it a copy). */
+static arena_t
+TestsGameModuleMemory()
+{
+	static arena_t memory = {};
+	if(!memory.data)
+	{
+		memory = push_arena(&g_memory.permanent, GameModuleDataMemoryFor() + Kilobyte(4));
+	}
+	return memory;
+}
+
+/** The tests' copy of what a game declares (GameModuleDataRead, GameModuleDataApplyPending...). */
+static game_module_data_registry_t*
+TestsModuleData()
+{
+	TestsInitEngineMemory();
+	return &g_tests_module_data;
+}
+
 /** The types of this game library in use (game_module_data.h), without loading it as the game: only its GameModuleData, copied. False if
  * it is not there or its types are not valid (then none are in use). */
 static b32
 TestsUseGameModuleData(char *library_path)
 {
-	GameModuleDataClear();
+	GameModuleDataClear(TestsModuleData(), TestsSharedData());
 	platform_library_t *library = PlatformLibraryLoad(library_path);
 	if(!library)
 	{
@@ -56,9 +82,9 @@ TestsUseGameModuleData(char *library_path)
 	if(types_function)
 	{
 		types_function(&types);
-		b_ok = GameModuleDataRead(&types, library_path);
+		b_ok = GameModuleDataRead(TestsModuleData(), &types, library_path);
 	}
-	GameModuleDataApplyPending(); // copied: the library can go
+	GameModuleDataApplyPending(TestsModuleData(), TestsSharedData()); // copied: the library can go
 	PlatformLibraryUnload(library);
 	return b_ok;
 }
@@ -190,7 +216,7 @@ struct tests_lists_types_t
 
 	b32 Read()
 	{
-		return GameModuleDataRead(&types_of_game, (char*)"tests lists");
+		return GameModuleDataRead(TestsModuleData(), &types_of_game, (char*)"tests lists");
 	}
 };
 
@@ -202,9 +228,9 @@ struct tests_lists_types_scope_t
 
 	tests_lists_types_scope_t()
 	{
-		GameModuleDataClear();
+		GameModuleDataClear(TestsModuleData(), TestsSharedData());
 		REQUIRE(lists_types.Read());
-		GameModuleDataApplyPending();
+		GameModuleDataApplyPending(TestsModuleData(), TestsSharedData());
 	}
 
 	~tests_lists_types_scope_t()
@@ -217,14 +243,12 @@ struct tests_lists_types_scope_t
 static u32
 TestsListsMetaType(char *name)
 {
-	u32 meta_type = GameModuleDataFindTypeByName(name);
+	u32 meta_type = ReflectionFindTypeByName(name);
 	REQUIRE(meta_type != MetaType_none);
 	return meta_type;
 }
 
 /** The tests engine's subsystems (its string table is TestsLevelStrings's): what a function that reads files is given. */
-static void TestsInitEngineMemory();
-
 static engine_shared_data_t*
 TestsSharedData()
 {
@@ -260,7 +284,10 @@ TestsInitEngineMemory()
 		g_tests_engine_memory = push_arena(&g_memory.permanent, (u32)size);
 		g_tests_engine_memory_original_size = g_tests_engine_memory.size;
 		EngineMemoryInit(&g_tests_engine_memory, (memory_sandbox_desc_t*)k_memory_sandboxes);
-		GameModuleDataInit(EngineRequestMemory(enum_memory_sandbox_game_module_data));
+
+		// The tests' copy of what a game declares: memory of its own (the game module's sandbox is the fixtures').
+		static arena_t module_data_memory = push_arena(&g_memory.permanent, GameModuleDataMemoryFor() + Kilobyte(4));
+		GameModuleDataInit(&g_tests_module_data, &module_data_memory);
 
 		g_tests_engine = push_struct_zeroed(&g_memory.permanent, engine_t); // big: not on the stack
 		// Its configuration: the defaults, never the project's file (what somebody has in theirs does not change the tests).
@@ -269,6 +296,10 @@ TestsInitEngineMemory()
 		static string_table_t string_table;
 		StringTableInit(&string_table, EngineRequestMemory(enum_memory_sandbox_string_table), &g_tests_engine->shared_data);
 		g_tests_engine->shared_data.subsystems.subsystems[Subsystem_StringTable] = &string_table;
+		// The game modes there are go to a game mode manager: one for the tests (a fixture puts its own over it).
+		static game_mode_manager_t game_mode_manager;
+		GameModeManagerInit(&game_mode_manager, 0, &g_tests_engine->shared_data);
+		g_tests_engine->shared_data.subsystems.subsystems[Subsystem_GameModeManager] = &game_mode_manager;
 		g_engine = g_tests_engine;
 		b_initialized = true;
 		if(!TestsUseRealGameModuleData())
@@ -398,7 +429,7 @@ TestsNewLevel()
 #include "test_game_mode.cpp"
 #include "test_widgets.cpp"
 #include "test_widget_tool.cpp"
-#include "test_game_asset_tool.cpp"
+#include "test_data_asset_inspector.cpp"
 #include "test_battle.cpp"
 #include "test_dialog.cpp"
 #include "test_config.cpp" // after the game's headers (test_battle) and the game module's fixture

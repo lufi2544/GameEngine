@@ -34,7 +34,7 @@
 #include "game_api.h"
 #include "engine_api_game.h"    // the engine's functions by their own names, LOG and TRACE
 
-#include "game/game_module_data.h"
+#include "game/game_types.h"
 #include "game/game_components.h"
 #include "game/game_assets.h"
 #include "game/dialog/dialog_types.h"

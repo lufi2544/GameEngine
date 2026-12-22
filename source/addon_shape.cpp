@@ -405,7 +405,6 @@ global_f b32
 AddonShapesInit(addon_shapes_t *addon_shapes, arena_t *memory, engine_shared_data_t *shared_data)
 {
 	*addon_shapes = {};
-	addon_shapes->scratch = &g_memory.transient;
 	addon_shapes->string_table = SUBSYSTEM(shared_data, StringTable);
 	addon_shapes->shared_data = shared_data;
 	u64 needed = (u64)sizeof(addon_shape_t) * (ADDON_SHAPES_MAX + 1) +

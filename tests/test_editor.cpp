@@ -1935,14 +1935,14 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Edit with an animation selected asks 
 	ui_box_t *edit = TestsEditorFindUIBox(&editor.ui, "Edit", true);
 	REQUIRE(edit);
 	Click((s32)edit->rect.x0 + 3, (s32)edit->rect.y0 + 3);
-	CHECK(NameIsNone(frame.edit_animation)); // nothing selected
+	CHECK(NameIsNone(frame.edit_in_tool)); // nothing selected
 	editor.selected_asset = path;
 	Step();
 	Click((s32)edit->rect.x0 + 3, (s32)edit->rect.y0 + 3);
-	CHECK(NameEquals(frame.edit_animation, path));
+	CHECK(NameEquals(frame.edit_in_tool, path)); // an animation: its tool (k_editor_asset_edits)
 	CHECK_FALSE(frame.b_edit_type_clicked);
 	Step();
-	CHECK(NameIsNone(frame.edit_animation));
+	CHECK(NameIsNone(frame.edit_in_tool));
 }
 
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "Build game: F10 and the button ask for it, also in Play; not while one is running")
@@ -2331,7 +2331,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "New makes an empty actor where the ca
 	g_engine_reserver = previous_reserver;
 }
 
-TEST_CASE_FIXTURE(tests_editor_fixture_t, "a game's component: in Add component with its defaults, and its integers dragged and typed whole")
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "a game's component: in Add component, all zero, and its integers dragged and typed whole")
 {
 	tests_game_module_data_scope_t types(TESTS_LIBRARY("test_game_components"));
 	SelectFirst();
@@ -2353,7 +2353,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "a game's component: in Add component 
 	u32 stats_index = first->components_num - 1;
 	CHECK_EQ(first->components[stats_index].type, (u8)TEST_GAME_STATS_TYPE);
 	test_stats_component_t *stats = (test_stats_component_t*)first->components[stats_index].component;
-	CHECK_EQ(stats->lives, 3);
+	CHECK_EQ(stats->lives, 0); // all zero: no default values
 	Step();
 
 	string_t component_key_text = TestsFormat("###component_%u", stats_index);

@@ -32,18 +32,26 @@ struct component_type_desc_t
 	component_changed_callback_t on_changed;     // makes an edit show (the renderer's copy); 0 = cannot be edited yet:
 	                                             // the editor shows its properties read only
 	component_destroy_callback_t on_destroy;     // lets go of what it made (proxies, GPU meshes); 0 = made nothing
-	void *defaults;                              // the game's components (game_module_data.h): what a new one has, in place of init
 };
 
 /** The engine's components (k_component_types) and the game's (game_module_data.h). 0 if there is no such type. */
 global_f component_type_desc_t*
 ComponentFindType(u8 type);
 
-/** dest = a new component of this type: its init, or its default values (the game's), or zeros. */
+/** dest = a new component of this type: its init, or zeros (the game's have no default values). */
 global_f void
 ComponentTypeInit(component_type_desc_t *type, void *dest);
 
-/** Every component type, the engine's and then the game's: idx < ComponentTypeCount(). For lists (the editor's Add
+/** These component types are the added ones from now on (a module's: numbers from GAME_TYPE_FIRST, in number order). Not copied: whoever
+ * adds them keeps them while they are added, and has checked them (numbers out of the added ones assert). */
+global_f void
+ComponentTypesAdd(component_type_desc_t *rows, u32 count);
+
+/** No added component types: only the engine's. */
+global_f void
+ComponentTypesRemoveAdded();
+
+/** Every component type, the engine's and then the added ones: idx < ComponentTypeCount(). For lists (the editor's Add
  * component). */
 global_f u32
 ComponentTypeCount();

@@ -257,7 +257,7 @@ AssetManagerLoadReflected(asset_manager_t *asset_manager, reflected_asset_slot_t
 {
 	// Its struct at the start of its memory.
 	asset_type_desc_t *asset_type_desc = AssetTypeDesc(slot->asset_type);
-	type_definition *struct_type = asset_type_desc ? SerializerFindType(asset_type_desc->meta_type) : 0;
+	type_definition *struct_type = asset_type_desc ? ReflectionFindType(asset_type_desc->meta_type) : 0;
 	if(!struct_type || (struct_type->size > slot->memory.size))
 	{
 		LOG(LogAssetManager, Error, "%s: there is no such reflected class, or its struct does not fit (or no memory)", NameText(slot->path));
@@ -313,20 +313,20 @@ AssetManagerGet(asset_manager_t *asset_manager, soft_asset_t soft, u32 asset_typ
 		LOG(LogAssetManager, Warning, "Asked for an asset of class %u that names nothing", asset_type);
 		return 0;
 	}
-	if(!AssetRegistryIsOfType(SUBSYSTEM(asset_manager->shared_data, AssetRegistry), soft, asset_type)) // it says why
-	{
-		return 0;
-	}
 
-	// Read already: the same struct.
+	// Read already, as that class: the same struct. Asked every frame (a dialog that plays): no look at the registry.
 	reflected_asset_slot_t *free_slot = 0;
 	reflected_asset_slot_t *slot = AssetManagerFindReflected(asset_manager, soft.path, &free_slot);
-	if(slot)
+	if(slot && (slot->asset_type == asset_type))
 	{
 		return slot->data;
 	}
 
-	// Read into a free slot.
+	// The first time (or asked as another class): an asset of that class in the registry, read into a free slot.
+	if(!AssetRegistryIsOfType(SUBSYSTEM(asset_manager->shared_data, AssetRegistry), soft, asset_type)) // it says why
+	{
+		return 0;
+	}
 	if(!free_slot)
 	{
 		LOG(LogAssetManager, Error, "No room for %s: %u reflected assets are read (REFLECTED_ASSETS_MAX)", NameText(soft.path),

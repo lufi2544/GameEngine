@@ -130,16 +130,14 @@ AnimationToolRedo(animation_tool_t *tool)
 //// Files
 
 global_f void
-AnimationToolInit(animation_tool_t *tool, arena_t *memory, asset_registry_t *asset_registry, asset_manager_t *asset_manager,
-                  engine_shared_data_t *shared_data)
+AnimationToolInit(animation_tool_t *tool, arena_t *memory, engine_shared_data_t *shared_data)
 {
 	*tool = {};
 	tool->history = push_array(memory, ANIMATION_TOOL_UNDO_MAX, animation_t);
-	tool->asset_registry = asset_registry;
-	tool->asset_manager = asset_manager;
+	tool->asset_registry = SUBSYSTEM(shared_data, AssetRegistry);
+	tool->asset_manager = SUBSYSTEM(shared_data, AssetManager);
 	tool->shared_data = shared_data;
 	tool->string_table = SUBSYSTEM(shared_data, StringTable);
-	tool->scratch = &g_memory.transient;
 	tool->b_follow_arrows = true;
 }
 
@@ -166,7 +164,7 @@ AnimationToolOpen(animation_tool_t *tool, name_t file)
 {
 	char error[SERIALIZER_ERROR_MAX];
 	u32 warning_count = 0;
-	SCRATCH_ARENA(tool->scratch);
+	SCRATCH_ARENA(&g_memory.transient);
 	animation_t *loaded = push_struct(temp_arena, animation_t);
 	char *name = EditorFileName(NameText(file));
 	if(!AnimationAssetLoad(tool->shared_data, NameText(file), loaded, error, &warning_count))
@@ -224,7 +222,7 @@ AnimationToolSheet(animation_tool_t *tool, name_t texture)
 	{
 		return 0;
 	}
-	char *why = ImagePNGSize(tool->scratch, NameText(source), &sheet->width, &sheet->height);
+	char *why = ImagePNGSize(&g_memory.transient, NameText(source), &sheet->width, &sheet->height);
 	if(why)
 	{
 		LOG(LogAnimation, Error, "%s: %s", NameText(source), why);
@@ -354,7 +352,7 @@ AnimationToolNew(animation_tool_t *tool)
 		return;
 	}
 	name_t file = NameFromText(tool->string_table, path);
-	SCRATCH_ARENA(tool->scratch);
+	SCRATCH_ARENA(&g_memory.transient);
 	animation_t *animation = push_struct_zeroed(temp_arena, animation_t);
 	animation->states[0] = AnimationStateDefault();
 	animation->states[0].id = 1;
@@ -366,7 +364,7 @@ AnimationToolNew(animation_tool_t *tool)
 		AnimationToolNotify(tool, LogVerbosity_Error, "NOT made: %s could not be written", path);
 		return;
 	}
-	AssetRegistryScan(tool->asset_registry, AssetsDir(), tool->shared_data, temp_arena);
+	AssetRegistryScan(tool->asset_registry, AssetsDir(), tool->shared_data);
 	if(AnimationToolOpen(tool, file))
 	{
 		tool->new_name[0] = 0;
@@ -1815,8 +1813,7 @@ AnimationToolStart(engine_t *engine, memory_manager_t *memory)
 	EngineScanAssets(engine);
 
 	animation_tool_t *tool = &g_animation_tool;
-	AnimationToolInit(tool, MemoryManagerRequest(memory, AnimationToolSandbox_History), SUBSYSTEM(&engine->shared_data, AssetRegistry),
-	                  SUBSYSTEM(&engine->shared_data, AssetManager), &engine->shared_data);
+	AnimationToolInit(tool, MemoryManagerRequest(memory, AnimationToolSandbox_History), &engine->shared_data);
 	if(CommandLineHas("asset"))
 	{
 		AnimationToolOpen(tool, NameFromText(tool->string_table, CommandLineGet("asset")));

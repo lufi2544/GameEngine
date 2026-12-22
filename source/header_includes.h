@@ -23,6 +23,7 @@
 #include "trace.h"
 #include "trace_file.h"
 #include "command_line.h"
+#include "reflection_table.h" // the reflected types, the engine's and the added ones: one table
 #include "serializer.h"
 #include "serializer_disk.h"
 #include "widget_types.h"  // widgets: what the game names and gets (handles, ids, events)
@@ -43,11 +44,11 @@
 #include "addon.h"  // addon_proxy_t goes in the renderer's scene
 #include "controllable.h" // component Controllable: in application_components.h's typedefs
 #include "player_start.h" // component PlayerStart: the same
+#include "game_module_data.h" // what game.dll declares, copied by the GameModule (game_module_t has it)
 #include "engine.h"
 #include "ui_widgets.h"
 
 #include "application_components.h"
-#include "game_module_data.h" // the game's components and their reflection, copied from game.dll
 #include "game_mode.h"
 #include "widget_manager.h"
 #include "editor_tool.h"
@@ -55,7 +56,7 @@
 #include "telemetry.h"
 #include "animation_tool.h"
 #include "widget_tool.h"
-#include "game_asset_tool.h"
+#include "data_asset_inspector.h"
 
 /// REFLECTION
 // Generated on every build by generate_reflection.bat from every MY_STRUCT / MY_ENUM.

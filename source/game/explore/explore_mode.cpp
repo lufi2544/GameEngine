@@ -102,7 +102,7 @@ ExploreModeFrame(game_state_t *state, game_mode_frame_t *frame)
 	actor_t *actor = ActorManagerFindActor(SUBSYSTEM(frame->shared_data, ActorManager), possessed);
 	if(state->controls.b_interact && actor)
 	{
-		dialog_trigger_component_t *trigger = DialogTriggerNear(frame->shared_data, frame->scratch, actor->transform.position, possessed);
+		dialog_trigger_component_t *trigger = DialogTriggerNear(frame->shared_data, frame->arena, actor->transform.position, possessed);
 		if(trigger && DialogStart(frame->shared_data, &state->dialog_player, trigger->dialog))
 		{
 			return;

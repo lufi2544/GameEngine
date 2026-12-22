@@ -31,7 +31,7 @@ global_f char* LoadedDir();        // the copies of the game's library that are 
 /* The game's folders: the configuration says where (game.dir in engine.config), so they hold from ConfigBoot on; asked before, it is a
  * mistake of the programmer (assert). Relative to bin/, ending in '/'. */
 global_f char* GameDir();          // the game's folder
-global_f char* GameAssetDir();     // where its assets are, and new ones go (a dialog of the game asset tool): in GameDir()
+global_f char* GameAssetDir();     // where its assets are, and new ones go (a dialog made in the Data Asset Inspector): in GameDir()
 
 /** What GameDir() is (ConfigBoot calls it): copied, with a '/' at the end if it has none. Too long or empty: logged, and AssetsDir(). */
 global_f void

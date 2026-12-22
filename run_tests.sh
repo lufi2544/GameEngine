@@ -22,7 +22,7 @@ CATEGORY_core=smoke,log,memory,subsystem,perf,math,light,string_table,platform,w
 CATEGORY_threading=trace,mailbox,actors,game_module,game_module_data,game_mode
 CATEGORY_data=text,reflection,serializer,level_file,level_change
 # editor: the editor logic, with simulated mouse, keys and pick answers (engine_tests is built with the editor).
-CATEGORY_editor=editor,telemetry,animation_tool,widget_tool,game_asset_tool
+CATEGORY_editor=editor,telemetry,animation_tool,widget_tool,data_asset_inspector
 # game: the game's rules (source/game/battle/...), compiled into engine_tests as they are.
 CATEGORY_game=battle,dialog
 # functional: launches the real game (bin/engine + game.dylib, build.sh) with levels and checks exit code and --dump.
@@ -139,7 +139,7 @@ boot()
 	boot_one editor --tool telemetry || return 1
 	boot_one editor --tool animation || return 1
 	boot_one editor --tool widget || return 1
-	boot_one editor --tool asset --type Dialog || return 1
+	boot_one editor --tool data_asset --type Dialog || return 1
 	return 0
 }
 

@@ -9,7 +9,7 @@
  * in its code: WidgetManagerSpawn a widget, AssetManagerGet the class it is given; AssetRegistryIsOfType checks the file is that.
  * In the files, a plain string, like a name_t.
  *
- * The game's classes of asset (a dialog...) are types it declares in GameModuleData (game_type_desc_t, kind GameTypeKind_Asset), with
+ * The game's classes of asset (a dialog...) are types it declares in GameModuleData (game_type_desc_t, kind GameTypeKind_DataAsset), with
  * fixed numbers from GAME_TYPE_FIRST (engine_limits.h), like its components. The numbers only live in memory and in code, never in a
  * file. */
 

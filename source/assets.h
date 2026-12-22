@@ -46,7 +46,7 @@ struct asset_type_desc_t
 	asset_release_t *release;
 	asset_unload_unused_t *unload_unused;
 
-	void *defaults;  // what a new one has (a reflected class: meta_type's struct, its lists empty); 0 = all zero
+	b32 b_data_asset; // a Data Asset: a reflected struct in its own file, only data, edited with the Data Asset Inspector
 };
 
 #define ASSETS_MAX  512
@@ -76,16 +76,16 @@ global_f b32
 AssetRegistryInit(asset_registry_t *asset_registry, arena_t *memory, engine_shared_data_t *shared_data);
 
 /** Finds the assets under root again (root's folders too, but not the ones in k_assets_skipped_folders). Paths are
- * "<root>/<folders>/<name>". scratch_arena: only during the call. False if root cannot be read or the registry
+ * "<root>/<folders>/<name>". Its listings in the temporary memory, only during the call. False if root cannot be read or the registry
  * filled up (what fit is kept). */
 global_f b32
-AssetRegistryScan(asset_registry_t *asset_registry, char *root, engine_shared_data_t *shared_data, arena_t *scratch_arena);
+AssetRegistryScan(asset_registry_t *asset_registry, char *root, engine_shared_data_t *shared_data);
 
 /** Writes the .asset of every file under root that can be one (source_extension) and that no asset comes from yet, next
  * to it: "crate.png" -> "crate.asset", or "crate_Texture.asset" if another asset has that name (crate.obj's). Never
  * writes over a file. Scans before and after: the registry ends up with the new ones. Returns how many it wrote. */
 global_f u32
-AssetRegistryImport(asset_registry_t *asset_registry, char *root, engine_shared_data_t *shared_data, arena_t *scratch_arena);
+AssetRegistryImport(asset_registry_t *asset_registry, char *root, engine_shared_data_t *shared_data);
 
 /** The asset with this path (an interned string), or 0. */
 global_f asset_t*
@@ -101,12 +101,21 @@ AssetRegistryIsOfType(asset_registry_t *asset_registry, soft_asset_t soft, u32 t
 global_f asset_type_desc_t*
 AssetTypeDesc(u32 type);
 
-/** Every class of asset, the engine's and then the game's: idx < AssetTypeCount() (AssetType_None is not one). */
+/** Every class of asset, the engine's and then the added ones: idx < AssetTypeCount() (AssetType_None is not one). */
 global_f u32
 AssetTypeCount();
 
 global_f asset_type_desc_t*
 AssetTypeAt(u32 idx);
+
+/** These classes are the added ones from now on (a module's: numbers from GAME_TYPE_FIRST, in number order). Not copied: whoever adds them
+ * keeps them while they are added, and has checked them (numbers out of the added ones assert). */
+global_f void
+AssetTypesAdd(asset_type_desc_t *rows, u32 count);
+
+/** No added classes: only the engine's. */
+global_f void
+AssetTypesRemoveAdded();
 
 /** The file an asset comes from (the .png of a texture, the .obj of a mesh), which is what the renderer and the mesh
  * importer load. NAME_NONE, with a log, if path is not an asset of this type, or there is no registry yet. Engine thread. */

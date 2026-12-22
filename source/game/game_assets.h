@@ -1,8 +1,8 @@
 /* date = December 21st 2026 */
 
 /* The game's own classes of asset: files the engine reads with the game's reflection (asset_file.h, like its own Texture), made with the
- * game asset tool (Tools > Dialog) and asked for with ASSET_GET. The engine knows them by what GameModuleData says (game.cpp), never
- * by their structs. Their numbers: game_module_data.h. */
+ * Data Asset Inspector (Tools > Dialog) and asked for with ASSET_GET. The engine knows them by what GameModuleData says (game.cpp), never
+ * by their structs. Their numbers: game_types.h. */
 
 /* Each class's struct by its name, for ASSET_GET. */
 struct dialog_asset_t;

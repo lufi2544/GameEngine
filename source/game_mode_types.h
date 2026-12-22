@@ -27,7 +27,7 @@ struct game_mode_frame_t
 	u32 type;        // the game mode this is
 	void *state;     // its state: the block the game gave to the manager, all zero at its begin
 	u32 state_size;  // the size it declared
-	arena_t *scratch; // the game's temporary memory (given with the block): SCRATCH_ARENA(frame->scratch), gone after the callback
+	arena_t *arena;   // the game's temporary memory (given with the block): SCRATCH_ARENA(frame->arena), gone after the callback
 	// Where it draws this frame (engine_api: DebugDrawTriangle, DebugDrawLine), 0 outside a frame of the game:
 	camera_t *camera;                 // the frame's camera (lines face it)
 	debug_draw_list_t *world_overlay; // painted on the world, behind what stands on it (the tiles of a board)

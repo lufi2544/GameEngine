@@ -22,20 +22,32 @@ struct game_mode_t
 	game_mode_callback_t end;
 };
 
-struct game_mode_manager_t
+/* What the game registers when it starts (GameModeManagerRegister) and what it puts in use: all of it goes when it stops
+ * (GameModeManagerForget). */
+struct game_mode_registered_t
 {
 	game_mode_t modes[GAME_MODE_TYPES_MAX]; // by type
 	void *context;                          // what the game gave with them (its state)
 	u8 *state_memory;                       // the block, the game's memory
 	u32 state_size;
-	arena_t *scratch;                       // the game's temporary memory, for its callbacks
+	arena_t *arena;                         // the game's temporary memory, for its callbacks
 	u32 active;                             // the one in use, 0 = none (the game does not run)
 	u32 requested;                          // to be in use from the next update, 0 = none
+};
+
+struct game_mode_manager_t
+{
+	game_mode_registered_t registered;
 	engine_shared_data_t *shared_data;
 	camera_t *camera;                       // this frame's, for the callbacks (GameModeManagerSetDraw)
 	debug_draw_list_t *world_overlay;
 	debug_draw_list_t *debug_draw;
 	b32 b_ui_has_mouse;                     // this frame's (GameModeManagerSetUIHasMouse)
+
+	// The modes there are, added (a module's: what the game declares, in its memory; GameModeManagerAddModes): number and name each.
+	game_mode_type_desc_t *mode_types;      // in the order they were declared
+	u32 mode_count;
+	u32 mode_default;                       // the one a level that says nothing gets, 0 = none
 };
 
 /** A subsystem (subsystem.h): nothing registered, none in use. memory: not used. */
@@ -43,12 +55,12 @@ global_f b32
 GameModeManagerInit(game_mode_manager_t *game_mode_manager, arena_t *memory, engine_shared_data_t *shared_data);
 
 /** What each of the game's modes does (from GameInit): a table, all at once, the block of the game's memory their states use, and
- * the game's temporary memory its callbacks get (game_mode_frame_t::scratch).
+ * the game's temporary memory its callbacks get (game_mode_frame_t::arena).
  * A row of a mode the game did not declare (GameModuleData), or whose state does not fit in the block, is left out (logged). Returns how
  * many were registered. */
 global_f u32
 GameModeManagerRegister(game_mode_manager_t *game_mode_manager, game_mode_callbacks_desc_t *callbacks, u32 count,
-                        void *state_memory, u32 state_size, arena_t *scratch, void *context);
+                        void *state_memory, u32 state_size, arena_t *arena, void *context);
 
 /** From the next update this one is in use (the one in use ends, this one begins). The same one again starts it over. False (logged)
  * if it is not registered. */
@@ -83,3 +95,31 @@ GameModeManagerStop(game_mode_manager_t *game_mode_manager);
 /** The game stopped: what it registered goes (its callbacks and its block are the DLL's). */
 global_f void
 GameModeManagerForget(game_mode_manager_t *game_mode_manager);
+
+/** The modes there are from now on (number and name each, checked by whoever adds them), in their order, and the default. Not copied:
+ * whoever adds them keeps them while they are added. */
+global_f void
+GameModeManagerAddModes(game_mode_manager_t *game_mode_manager, game_mode_type_desc_t *mode_types, u32 count, u32 default_mode);
+
+/** No modes: nothing to start. */
+global_f void
+GameModeManagerRemoveAddedModes(game_mode_manager_t *game_mode_manager);
+
+/** A mode's name by its number, 0 if there is no such mode. */
+global_f char*
+GameModeManagerModeName(game_mode_manager_t *game_mode_manager, u32 type);
+
+/** By the name a level says ("Battle"): its number, 0 if there is none. */
+global_f u32
+GameModeManagerFindModeByName(game_mode_manager_t *game_mode_manager, name_t name);
+
+/** The one a level that says nothing gets, 0 if there is none. */
+global_f u32
+GameModeManagerDefaultMode(game_mode_manager_t *game_mode_manager);
+
+/** The modes in their order: idx < GameModeManagerModeCount(), each one's number. For lists (the editor). */
+global_f u32
+GameModeManagerModeCount(game_mode_manager_t *game_mode_manager);
+
+global_f u32
+GameModeManagerModeAt(game_mode_manager_t *game_mode_manager, u32 idx);

@@ -113,8 +113,8 @@ WidgetAssetLoad(engine_shared_data_t *shared_data, char *path, widget_asset_t *w
 global_f b32
 WidgetAssetSave(char *path, widget_asset_t *widget);
 
-/** An asset of a reflected class (the game's: a dialog; asset_type_desc_t::meta_type): the file -> data, its struct (zeroed first), and
- * its lists' elements in arena. False, with error, if it is not an asset of that class, or it does not fit (the arena as it was).
+/** A Data Asset (asset_type_desc_t::b_data_asset, a dialog): the file -> data, its struct (zeroed first), and its lists' elements in
+ * arena. A file of another class never writes into data. False, with error, if it is not an asset of that class, or it does not fit (the arena as it was).
  * warning_count (optional): unknown keys, that saving it would lose. */
 global_f b32
 AssetFileLoadReflected(engine_shared_data_t *shared_data, char *path, u32 asset_type, void *data, arena_t *arena,

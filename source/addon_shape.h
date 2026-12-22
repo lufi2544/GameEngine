@@ -84,7 +84,6 @@ struct addon_shapes_t
 {
 	addon_shape_t *shapes; // ADDON_SHAPES_MAX + 1, indexed by handle. Entry 0 is never used
 	addon_upload_t uploads[ADDON_UPLOADS_MAX];
-	arena_t *scratch;      // only while a file is read or written
 	string_table_t *string_table;
 	engine_shared_data_t *shared_data; // from its init: what reading its files needs (the string table)
 };

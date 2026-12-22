@@ -3,31 +3,18 @@
 /* One copy of what a DLL declared, in the engine's memory. */
 struct game_module_data_table_t
 {
-	component_type_desc_t components[GAME_TYPES_MAX];           // by number - GAME_TYPE_FIRST; type 0 = no component
-	u8 defaults[GAME_TYPES_MAX][MAX_COMPONENT_SIZE];            // each component's default values
-	u32 component_order[GAME_TYPES_MAX];                        // the slots in use, in number order
+	component_type_desc_t components[GAME_TYPES_MAX];           // in number order (GameModuleDataSortTypes): what the engine's table gets
 	u32 component_count;
-	type_definition types[GAME_MODULE_DATA_REFLECTION_MAX];           // its own types: engine number MetaType_num + idx
+	asset_type_desc_t asset_types[GAME_TYPES_MAX];              // the same
+	u32 asset_type_count;
+	type_definition types[GAME_MODULE_DATA_REFLECTION_MAX];     // its own types: engine number MetaType_num + idx
 	u32 type_count;
-	char *game_mode_names[GAME_MODE_TYPES_MAX];                 // by number, 0 = no such mode
-	u32 game_mode_order[GAME_MODE_TYPES_MAX];                   // their numbers, in the order the game listed them
+	game_mode_type_desc_t game_modes[GAME_MODE_TYPES_MAX];      // in the order the game listed them, their names copied
 	u32 game_mode_count;
 	u32 game_mode_default;
-	asset_type_desc_t asset_types[GAME_TYPES_MAX];              // by number - GAME_TYPE_FIRST; asset_type 0 = no class
-	u32 asset_type_order[GAME_TYPES_MAX];                       // the slots in use, in number order
-	u32 asset_type_count;
 	arena_t text;                                               // names and member lists
 	u64 fingerprint;
 };
-
-struct game_module_data_registry_t
-{
-	game_module_data_table_t *tables[2];
-	u32 current;   // the one in use; the other one is read into
-	b32 b_pending; // the other one has types that are not in use yet
-};
-
-global game_module_data_registry_t g_game_module_data;
 
 /* A game component is only data: nothing to show again when the editor changes it. Not 0: 0 would make it read only. */
 internal_f void
@@ -36,30 +23,33 @@ GameComponentChanged(engine_shared_data_t *shared_data, actor_t *actor, void *co
 }
 
 internal_f game_module_data_table_t*
-GameModuleDataCurrent()
+GameModuleDataInUse(game_module_data_registry_t *module_data)
 {
-	return g_game_module_data.tables[g_game_module_data.current];
+	return module_data->tables[module_data->current];
 }
 
 internal_f void
 GameModuleDataTableEmpty(game_module_data_table_t *table)
 {
-	bytes_set(table->components, 0, sizeof(table->components));
 	table->component_count = 0;
+	table->asset_type_count = 0;
 	table->type_count = 0;
-	bytes_set(table->game_mode_names, 0, sizeof(table->game_mode_names));
 	table->game_mode_count = 0;
 	table->game_mode_default = 0;
-	bytes_set(table->asset_types, 0, sizeof(table->asset_types));
-	table->asset_type_count = 0;
 	table->fingerprint = 0;
 	reset_arena(&table->text);
 }
 
-global_f b32
-GameModuleDataInit(arena_t *memory)
+global_f u64
+GameModuleDataMemoryFor()
 {
-	g_game_module_data = {};
+	return 2 * ((u64)sizeof(game_module_data_table_t) + GAME_MODULE_DATA_TEXT_SIZE);
+}
+
+global_f b32
+GameModuleDataInit(game_module_data_registry_t *module_data, arena_t *memory)
+{
+	*module_data = {};
 	u64 table_size = sizeof(game_module_data_table_t) + GAME_MODULE_DATA_TEXT_SIZE;
 	if(!memory || (memory->used + 2 * table_size > memory->size))
 	{
@@ -67,13 +57,13 @@ GameModuleDataInit(arena_t *memory)
 		return false;
 	}
 	for(u32 idx = 0;
-		idx < ArrayCount(g_game_module_data.tables);
+		idx < ArrayCount(module_data->tables);
 		++idx)
 	{
 		game_module_data_table_t *table = push_struct_zeroed(memory, game_module_data_table_t);
 		table->text.data = (u8*)push_size(memory, GAME_MODULE_DATA_TEXT_SIZE);
 		table->text.size = GAME_MODULE_DATA_TEXT_SIZE;
-		g_game_module_data.tables[idx] = table;
+		module_data->tables[idx] = table;
 	}
 	return true;
 }
@@ -140,41 +130,22 @@ GameModuleDataTableType(game_module_data_table_t *table, u32 meta_type)
 	return (idx < table->type_count) ? &table->types[idx] : 0;
 }
 
-/* A game mode of this table by name, 0 if there is none. */
-internal_f u32
-GameModuleDataFindGameModeIn(game_module_data_table_t *table, char *name, u32 length)
-{
-	for(u32 idx = 0;
-		idx < table->game_mode_count;
-		++idx)
-	{
-		char *candidate = table->game_mode_names[table->game_mode_order[idx]];
-		if((cstr_size(candidate) == length) && bytes_compare(candidate, name, length))
-		{
-			return table->game_mode_order[idx];
-		}
-	}
-	return 0;
-}
-
 /* True if the struct has a list (MY_PROPERTY(count=...)), its own or inside a struct it has (not through a pointer). By the types of this
  * table: they are not in use yet. A component cannot: actors are copied member by member (duplicate, LevelCapture, undo), and two of
  * them would share one list's memory. */
 internal_f b32
 GameModuleDataTypeHasLists(game_module_data_table_t *table, type_definition *type)
 {
-	// Its own.
-	if(SerializerTypeHasOwnLists(type))
-	{
-		return true;
-	}
-
-	// The structs it has inside.
+	// Its own, and the structs it has inside.
 	for(u32 idx = 0;
 		idx < type->member_count;
 		++idx)
 	{
 		member_definition *member = (member_definition*)&type->members[idx];
+		if(member->flags & MemberFlag_HasCount)
+		{
+			return true;
+		}
 		type_definition *member_type = (member->flags & MemberFlag_IsPointer) ? 0 : GameModuleDataTableType(table, member->meta_type);
 		if(member_type && (member_type->flags & TypeFlag_IsStruct) && GameModuleDataTypeHasLists(table, member_type))
 		{
@@ -190,7 +161,6 @@ GameModuleDataFail(game_module_data_table_t *table, char *path, char *what, char
 {
 	LOG(LogGameModule, Error, "%s: its types are not valid, %s (%s)", path, what, name ? name : (char*)"");
 	GameModuleDataTableEmpty(table);
-	g_game_module_data.b_pending = false;
 	return false;
 }
 
@@ -301,7 +271,8 @@ GameModuleDataReadReflection(game_module_data_table_t *table, game_module_data_t
 /* What every type it declares must be, whatever its kind: a name, a number of its own range not taken, a word in the files that is
  * not taken (by another of its types or one of the engine's), a struct of its reflection. */
 internal_f b32
-GameModuleDataCheckType(game_module_data_table_t *table, game_module_data_t *theirs, game_type_desc_t *desc, b32 *id_taken, char *path)
+GameModuleDataCheckType(game_module_data_table_t *table, game_module_data_t *theirs, game_type_desc_t *desc, u32 meta_type, b32 *id_taken,
+                        char *path)
 {
 	// A name and a kind the engine knows.
 	if(!desc->name || !desc->name[0])
@@ -341,22 +312,34 @@ GameModuleDataCheckType(game_module_data_table_t *table, game_module_data_t *the
 	}
 
 	// ... nor another of its own.
-	for(u32 slot = 0;
-		slot < GAME_TYPES_MAX;
-		++slot)
+	for(u32 idx = 0;
+		idx < table->component_count;
+		++idx)
 	{
-		b32 b_component_named = (table->components[slot].type != ComponentType_None) && cstr_compare(table->components[slot].name, desc->name);
-		b32 b_asset_named = (table->asset_types[slot].asset_type != AssetType_None) && cstr_compare(table->asset_types[slot].file_name, desc->name);
-		if(b_component_named || b_asset_named)
+		if(cstr_compare(table->components[idx].name, desc->name))
+		{
+			return GameModuleDataFail(table, path, "two types have the same name", desc->name);
+		}
+	}
+	for(u32 idx = 0;
+		idx < table->asset_type_count;
+		++idx)
+	{
+		if(cstr_compare(table->asset_types[idx].file_name, desc->name))
 		{
 			return GameModuleDataFail(table, path, "two types have the same name", desc->name);
 		}
 	}
 
-	// Its struct, in its reflection.
+	// Its struct, a struct of its reflection.
 	if((desc->meta_type == MetaType_none) || (desc->meta_type >= theirs->reflection_count))
 	{
 		return GameModuleDataFail(table, path, "a type's struct is not in its reflection", desc->name);
+	}
+	type_definition *type = GameModuleDataTableType(table, meta_type);
+	if(!type || !(type->flags & TypeFlag_IsStruct))
+	{
+		return GameModuleDataFail(table, path, "a type's reflection is not a struct", desc->name);
 	}
 	return true;
 }
@@ -365,18 +348,10 @@ GameModuleDataCheckType(game_module_data_table_t *table, game_module_data_t *the
 internal_f b32
 GameModuleDataAddComponentType(game_module_data_table_t *table, game_type_desc_t *desc, u32 meta_type, type_definition *type, char *path)
 {
-	// A struct that fits in a component slot, with its default values and no list.
-	if(!type || !(type->flags & TypeFlag_IsStruct))
-	{
-		return GameModuleDataFail(table, path, "a component's reflection is not a struct", desc->name);
-	}
+	// A struct that fits in a component slot, with no list. No default values: a new one is all zero (ComponentTypeInit).
 	if((type->size == 0) || (type->size > MAX_COMPONENT_SIZE))
 	{
 		return GameModuleDataFail(table, path, "a component does not fit in a component slot (MAX_COMPONENT_SIZE)", desc->name);
-	}
-	if(!desc->defaults)
-	{
-		return GameModuleDataFail(table, path, "a component has no default values", desc->name);
 	}
 	if(GameModuleDataTypeHasLists(table, type))
 	{
@@ -384,9 +359,8 @@ GameModuleDataAddComponentType(game_module_data_table_t *table, game_type_desc_t
 		                          desc->name);
 	}
 
-	// Into its slot, its default values copied: the DLL can go.
-	u32 slot = desc->id - GAME_TYPE_FIRST;
-	component_type_desc_t *component = &table->components[slot];
+	// Its row, its name copied: the DLL can go.
+	component_type_desc_t *component = &table->components[table->component_count++];
 	*component = {};
 	component->type = (u8)desc->id;
 	component->name = GameModuleDataCopyText(table, desc->name);
@@ -397,55 +371,27 @@ GameModuleDataAddComponentType(game_module_data_table_t *table, game_type_desc_t
 	component->meta_type = meta_type;
 	component->size = type->size;
 	component->on_changed = GameComponentChanged;
-	bytes_copy(table->defaults[slot], desc->defaults, type->size);
-	component->defaults = table->defaults[slot];
 	return true;
 }
 
-/* A type whose data lives in its own file: a class of asset, like the engine's reflected ones (Texture, Mesh): a row of asset_type_desc_t
- * the registry, the reader and the editor use without knowing it is the game's. */
+/* A type whose data lives in its own file, only data: a Data Asset, a class of asset like the engine's reflected ones (Texture, Mesh): a
+ * row of asset_type_desc_t the registry, the reader and the editor use without knowing whose it is. */
 internal_f b32
 GameModuleDataAddAssetType(game_module_data_table_t *table, game_type_desc_t *desc, u32 meta_type, type_definition *type, char *path)
 {
-	if(!type || !(type->flags & TypeFlag_IsStruct))
-	{
-		return GameModuleDataFail(table, path, "a class of asset's reflection is not a struct", desc->name);
-	}
-
 	// Its row: its word is its category too.
-	asset_type_desc_t *asset_type_desc = &table->asset_types[desc->id - GAME_TYPE_FIRST];
+	asset_type_desc_t *asset_type_desc = &table->asset_types[table->asset_type_count++];
 	*asset_type_desc = {};
 	asset_type_desc->asset_type = desc->id;
 	asset_type_desc->name = GameModuleDataCopyText(table, desc->name);
 	asset_type_desc->file_name = asset_type_desc->name;
 	asset_type_desc->meta_type = meta_type;
+	asset_type_desc->b_data_asset = true; // edited with the Data Asset Inspector
 	if(!asset_type_desc->name)
 	{
 		return GameModuleDataFail(table, path, "their names do not fit (GAME_MODULE_DATA_TEXT_SIZE)", desc->name);
 	}
 
-	// Its default values, copied with their lists empty: a list's memory would be the DLL's.
-	if(desc->defaults)
-	{
-		if(table->text.used + type->size > table->text.size)
-		{
-			return GameModuleDataFail(table, path, "its default values do not fit (GAME_MODULE_DATA_TEXT_SIZE)", desc->name);
-		}
-		u8 *defaults = (u8*)push_size(&table->text, type->size);
-		bytes_copy(defaults, desc->defaults, type->size);
-		for(u32 idx = 0;
-			idx < type->member_count;
-			++idx)
-		{
-			member_definition *member = (member_definition*)&type->members[idx];
-			if(member->flags & MemberFlag_HasCount)
-			{
-				*(u8**)(defaults + member->offset) = 0;
-				*(u32*)(defaults + member->count_offset) = 0;
-			}
-		}
-		asset_type_desc->defaults = defaults;
-	}
 	return true;
 }
 
@@ -455,64 +401,106 @@ typedef b32 game_type_add_t(game_module_data_table_t *table, game_type_desc_t *d
 struct game_type_kind_desc_t
 {
 	u32 kind;
-	char *name; // for people
 	game_type_add_t *add;
 };
 
 static const game_type_kind_desc_t k_game_type_kinds[] =
 {
-	{ GameTypeKind_None,      "none",      0                              },
-	{ GameTypeKind_Component, "component", GameModuleDataAddComponentType },
-	{ GameTypeKind_Asset,     "asset",     GameModuleDataAddAssetType     },
+	{ GameTypeKind_None,      0                              },
+	{ GameTypeKind_Component, GameModuleDataAddComponentType },
+	{ GameTypeKind_DataAsset, GameModuleDataAddAssetType     },
 };
 static_assert((ArrayCount(k_game_type_kinds)) == GameTypeKind_Num, "One row per kind of game type, in enum order");
 
-/* Its components and its classes of asset, listed in number order whatever order the DLL declared them in; into the fingerprint. */
+/* Its components and its data assets in number order, whatever order the DLL declared them in (what the engine's tables get); into the
+ * fingerprint. At most GAME_TYPES_MAX of each: one insertion each. */
 internal_f void
-GameModuleDataOrderTypes(game_module_data_table_t *table, u64 *fingerprint)
+GameModuleDataSortTypes(game_module_data_table_t *table, u64 *fingerprint)
 {
-	for(u32 slot = 0;
-		slot < GAME_TYPES_MAX;
-		++slot)
+	for(u32 idx = 1;
+		idx < table->component_count;
+		++idx)
 	{
-		// A component: its number, name, struct, size and default values.
-		component_type_desc_t *component = &table->components[slot];
-		if(component->type != ComponentType_None)
+		component_type_desc_t held = table->components[idx];
+		u32 at = idx;
+		for(;
+			(at > 0) && (table->components[at - 1].type > held.type);
+			--at)
 		{
-			table->component_order[table->component_count++] = slot;
-			type_definition *type = GameModuleDataTableType(table, component->meta_type);
-			*fingerprint = GameModuleDataHash(*fingerprint, &component->type, sizeof(component->type));
-			*fingerprint = GameModuleDataHashText(*fingerprint, component->name);
-			*fingerprint = GameModuleDataHashText(*fingerprint, type->name);
-			*fingerprint = GameModuleDataHash(*fingerprint, &component->size, sizeof(component->size));
-			*fingerprint = GameModuleDataHash(*fingerprint, component->defaults, component->size);
+			table->components[at] = table->components[at - 1];
 		}
+		table->components[at] = held;
+	}
+	for(u32 idx = 1;
+		idx < table->asset_type_count;
+		++idx)
+	{
+		asset_type_desc_t held = table->asset_types[idx];
+		u32 at = idx;
+		for(;
+			(at > 0) && (table->asset_types[at - 1].asset_type > held.asset_type);
+			--at)
+		{
+			table->asset_types[at] = table->asset_types[at - 1];
+		}
+		table->asset_types[at] = held;
+	}
 
-		// A class of asset: its number, name, struct and default values.
-		asset_type_desc_t *asset_type_desc = &table->asset_types[slot];
-		if(asset_type_desc->asset_type != AssetType_None)
-		{
-			table->asset_type_order[table->asset_type_count++] = slot;
-			type_definition *type = GameModuleDataTableType(table, asset_type_desc->meta_type);
-			*fingerprint = GameModuleDataHash(*fingerprint, &asset_type_desc->asset_type, sizeof(asset_type_desc->asset_type));
-			*fingerprint = GameModuleDataHashText(*fingerprint, asset_type_desc->name);
-			*fingerprint = GameModuleDataHashText(*fingerprint, type->name);
-			if(asset_type_desc->defaults)
-			{
-				*fingerprint = GameModuleDataHash(*fingerprint, asset_type_desc->defaults, type->size);
-			}
-		}
+	// A component: its number, name, struct and size.
+	for(u32 idx = 0;
+		idx < table->component_count;
+		++idx)
+	{
+		component_type_desc_t *component = &table->components[idx];
+		type_definition *type = GameModuleDataTableType(table, component->meta_type);
+		*fingerprint = GameModuleDataHash(*fingerprint, &component->type, sizeof(component->type));
+		*fingerprint = GameModuleDataHashText(*fingerprint, component->name);
+		*fingerprint = GameModuleDataHashText(*fingerprint, type->name);
+		*fingerprint = GameModuleDataHash(*fingerprint, &component->size, sizeof(component->size));
+	}
+
+	// A class of asset: its number, name and struct.
+	for(u32 idx = 0;
+		idx < table->asset_type_count;
+		++idx)
+	{
+		asset_type_desc_t *asset_type_desc = &table->asset_types[idx];
+		type_definition *type = GameModuleDataTableType(table, asset_type_desc->meta_type);
+		*fingerprint = GameModuleDataHash(*fingerprint, &asset_type_desc->asset_type, sizeof(asset_type_desc->asset_type));
+		*fingerprint = GameModuleDataHashText(*fingerprint, asset_type_desc->name);
+		*fingerprint = GameModuleDataHashText(*fingerprint, type->name);
 	}
 }
 
-/* Its game modes: by number and name (what a level says). They do not count in the fingerprint: nothing in memory has their shape. */
+/* A game mode of this table with that number, 0 if there is none. */
+internal_f game_mode_type_desc_t*
+GameModuleDataFindGameMode(game_module_data_table_t *table, u32 type)
+{
+	for(u32 idx = 0;
+		idx < table->game_mode_count;
+		++idx)
+	{
+		if(table->game_modes[idx].type == type)
+		{
+			return &table->game_modes[idx];
+		}
+	}
+	return 0;
+}
+
+/* Its game modes: number and name each (what a level says). They do not count in the fingerprint: nothing in memory has their shape. */
 internal_f b32
 GameModuleDataReadGameModes(game_module_data_table_t *table, game_module_data_t *theirs, char *path)
 {
+	if(theirs->game_mode_count > GAME_MODE_TYPES_MAX)
+	{
+		return GameModuleDataFail(table, path, "more game modes than GAME_MODE_TYPES_MAX", 0);
+	}
 	for(u32 idx = 0;
 		idx < theirs->game_mode_count;
 		++idx)
 	{
+		// A name, a number of its range, neither taken.
 		game_mode_type_desc_t *desc = &theirs->game_modes[idx];
 		if(!desc->name || !desc->name[0])
 		{
@@ -522,23 +510,31 @@ GameModuleDataReadGameModes(game_module_data_table_t *table, game_module_data_t 
 		{
 			return GameModuleDataFail(table, path, "a game mode is out of its numbers (1 .. GAME_MODE_TYPES_MAX - 1)", desc->name);
 		}
-		if(table->game_mode_names[desc->type])
+		if(GameModuleDataFindGameMode(table, desc->type))
 		{
 			return GameModuleDataFail(table, path, "two game modes have the same number", desc->name);
 		}
-		if(GameModuleDataFindGameModeIn(table, desc->name, cstr_size(desc->name)))
+		for(u32 other = 0;
+			other < table->game_mode_count;
+			++other)
 		{
-			return GameModuleDataFail(table, path, "two game modes have the same name", desc->name);
+			if(cstr_compare(table->game_modes[other].name, desc->name))
+			{
+				return GameModuleDataFail(table, path, "two game modes have the same name", desc->name);
+			}
 		}
-		table->game_mode_names[desc->type] = GameModuleDataCopyText(table, desc->name);
-		if(!table->game_mode_names[desc->type])
+
+		// Its row, its name copied.
+		game_mode_type_desc_t *game_mode = &table->game_modes[table->game_mode_count];
+		game_mode->type = desc->type;
+		game_mode->name = GameModuleDataCopyText(table, desc->name);
+		if(!game_mode->name)
 		{
 			return GameModuleDataFail(table, path, "their names do not fit (GAME_MODULE_DATA_TEXT_SIZE)", desc->name);
 		}
-		table->game_mode_order[table->game_mode_count++] = desc->type;
+		++table->game_mode_count;
 	}
-	if((theirs->game_mode_count > 0) &&
-	   ((theirs->game_mode_default >= GAME_MODE_TYPES_MAX) || !table->game_mode_names[theirs->game_mode_default]))
+	if((theirs->game_mode_count > 0) && !GameModuleDataFindGameMode(table, theirs->game_mode_default))
 	{
 		return GameModuleDataFail(table, path, "its default game mode is not one of its game modes", 0);
 	}
@@ -547,16 +543,16 @@ GameModuleDataReadGameModes(game_module_data_table_t *table, game_module_data_t 
 }
 
 global_f b32
-GameModuleDataRead(game_module_data_t *theirs, char *path)
+GameModuleDataRead(game_module_data_registry_t *module_data, game_module_data_t *theirs, char *path)
 {
-	game_module_data_table_t *table = g_game_module_data.tables[1 - g_game_module_data.current];
+	game_module_data_table_t *table = module_data->tables[1 - module_data->current];
 	if(!table)
 	{
 		LOG(LogGameModule, Error, "%s: the game's types have no memory (GameModuleDataInit)", path);
 		return false;
 	}
 	GameModuleDataTableEmpty(table);
-	g_game_module_data.b_pending = false;
+	module_data->b_pending = false;
 
 	// Its reflection first: its types name their structs by its numbers.
 	u32 engine_type_of[GAME_MODULE_DATA_REFLECTION_MAX] = {};
@@ -573,18 +569,18 @@ GameModuleDataRead(game_module_data_t *theirs, char *path)
 		++idx)
 	{
 		game_type_desc_t *desc = &theirs->types[idx];
-		if(!GameModuleDataCheckType(table, theirs, desc, id_taken, path))
+		u32 meta_type = (desc->meta_type < GAME_MODULE_DATA_REFLECTION_MAX) ? engine_type_of[desc->meta_type] : MetaType_none;
+		if(!GameModuleDataCheckType(table, theirs, desc, meta_type, id_taken, path))
 		{
 			return false;
 		}
-		u32 meta_type = engine_type_of[desc->meta_type];
 		if(!k_game_type_kinds[desc->kind].add(table, desc, meta_type, GameModuleDataTableType(table, meta_type), path))
 		{
 			return false;
 		}
 		id_taken[desc->id - GAME_TYPE_FIRST] = true;
 	}
-	GameModuleDataOrderTypes(table, &fingerprint);
+	GameModuleDataSortTypes(table, &fingerprint);
 
 	// Its game modes.
 	if(!GameModuleDataReadGameModes(table, theirs, path))
@@ -593,208 +589,83 @@ GameModuleDataRead(game_module_data_t *theirs, char *path)
 	}
 
 	table->fingerprint = fingerprint;
-	g_game_module_data.b_pending = true;
+	module_data->b_pending = true;
 	return true;
 }
 
 global_f b32
-GameModuleDataHasPending()
+GameModuleDataHasPending(game_module_data_registry_t *module_data)
 {
-	return g_game_module_data.b_pending;
+	return module_data->b_pending;
 }
 
 global_f b32
-GameModuleDataPendingIsSame()
+GameModuleDataPendingIsSame(game_module_data_registry_t *module_data)
 {
-	if(!g_game_module_data.b_pending)
+	if(!module_data->b_pending)
 	{
 		return true;
 	}
-	return g_game_module_data.tables[1 - g_game_module_data.current]->fingerprint == GameModuleDataCurrent()->fingerprint;
+	return module_data->tables[1 - module_data->current]->fingerprint == GameModuleDataInUse(module_data)->fingerprint;
 }
 
 global_f void
-GameModuleDataApplyPending()
+GameModuleAddGameData(game_module_data_registry_t *module_data, engine_shared_data_t *shared_data)
 {
-	if(!g_game_module_data.b_pending)
+	game_module_data_table_t *in_use = GameModuleDataInUse(module_data);
+	game_mode_manager_t *game_mode_manager = SUBSYSTEM(shared_data, GameModeManager);
+
+	// What was added before goes: the code may be other and declare other things.
+	ReflectionRemoveAddedTypes();
+	ComponentTypesRemoveAdded();
+	AssetTypesRemoveAdded();
+	GameModeManagerRemoveAddedModes(game_mode_manager);
+
+	// What it declares, to the table of each thing: from now on, as the engine's own.
+	ReflectionAddTypes(in_use->types, in_use->type_count);
+	ComponentTypesAdd(in_use->components, in_use->component_count);
+	AssetTypesAdd(in_use->asset_types, in_use->asset_type_count);
+	GameModeManagerAddModes(game_mode_manager, in_use->game_modes, in_use->game_mode_count, in_use->game_mode_default);
+}
+
+global_f void
+GameModuleDataApplyPending(game_module_data_registry_t *module_data, engine_shared_data_t *shared_data)
+{
+	if(!module_data->b_pending)
 	{
 		return;
 	}
-	g_game_module_data.current = 1 - g_game_module_data.current;
-	g_game_module_data.b_pending = false;
-	LOG(LogGameModule, Log, "The game's types are in use: %u components, %u classes of asset, %u types of its own",
-	    GameModuleDataCurrent()->component_count, GameModuleDataCurrent()->asset_type_count, GameModuleDataCurrent()->type_count);
+	module_data->current = 1 - module_data->current;
+	module_data->b_pending = false;
+	GameModuleAddGameData(module_data, shared_data);
+	game_module_data_table_t *in_use = GameModuleDataInUse(module_data);
+	LOG(LogGameModule, Log, "The game's types are in use: %u components, %u data assets, %u types of its own", in_use->component_count,
+	    in_use->asset_type_count, in_use->type_count);
 }
 
 global_f void
-GameModuleDataClear()
+GameModuleDataClear(game_module_data_registry_t *module_data, engine_shared_data_t *shared_data)
 {
+	// Both copies empty, and nothing of them in the engine's tables.
 	for(u32 idx = 0;
-		idx < ArrayCount(g_game_module_data.tables);
+		idx < ArrayCount(module_data->tables);
 		++idx)
 	{
-		if(g_game_module_data.tables[idx])
+		if(module_data->tables[idx])
 		{
-			GameModuleDataTableEmpty(g_game_module_data.tables[idx]);
+			GameModuleDataTableEmpty(module_data->tables[idx]);
 		}
 	}
-	g_game_module_data.b_pending = false;
-}
-
-global_f type_definition*
-GameModuleDataFindType(u32 meta_type)
-{
-	game_module_data_table_t *table = GameModuleDataCurrent();
-	if(!table || (meta_type < MetaType_num))
+	module_data->b_pending = false;
+	if(module_data->tables[module_data->current])
 	{
-		return 0;
+		GameModuleAddGameData(module_data, shared_data);
 	}
-	return GameModuleDataTableType(table, meta_type);
-}
-
-global_f u32
-GameModuleDataFindTypeByName(char *name)
-{
-	game_module_data_table_t *table = GameModuleDataCurrent();
-	for(u32 idx = 0;
-		table && name && (idx < table->type_count);
-		++idx)
-	{
-		if(table->types[idx].name && cstr_compare(table->types[idx].name, name))
-		{
-			return MetaType_num + idx;
-		}
-	}
-	return MetaType_none;
-}
-
-global_f component_type_desc_t*
-GameModuleDataFindComponent(u32 type)
-{
-	game_module_data_table_t *table = GameModuleDataCurrent();
-	if(!table || (type < GAME_TYPE_FIRST) || (type >= GAME_TYPE_FIRST + GAME_TYPES_MAX))
-	{
-		return 0;
-	}
-	component_type_desc_t *component = &table->components[type - GAME_TYPE_FIRST];
-	return (component->type != ComponentType_None) ? component : 0;
-}
-
-global_f component_type_desc_t*
-GameModuleDataFindComponentByName(char *name, u32 length)
-{
-	game_module_data_table_t *table = GameModuleDataCurrent();
-	if(!table)
-	{
-		return 0;
-	}
-	for(u32 idx = 0;
-		idx < table->component_count;
-		++idx)
-	{
-		component_type_desc_t *component = &table->components[table->component_order[idx]];
-		if((cstr_size(component->name) == length) && bytes_compare(component->name, name, length))
-		{
-			return component;
-		}
-	}
-	return 0;
-}
-
-global_f u32
-GameModuleDataComponentCount()
-{
-	game_module_data_table_t *table = GameModuleDataCurrent();
-	return table ? table->component_count : 0;
-}
-
-global_f component_type_desc_t*
-GameModuleDataComponentAt(u32 idx)
-{
-	game_module_data_table_t *table = GameModuleDataCurrent();
-	if(!table || (idx >= table->component_count))
-	{
-		return 0;
-	}
-	return &table->components[table->component_order[idx]];
-}
-
-global_f char*
-GameModuleDataGameModeName(u32 type)
-{
-	game_module_data_table_t *table = GameModuleDataCurrent();
-	if(!table || (type >= GAME_MODE_TYPES_MAX))
-	{
-		return 0;
-	}
-	return table->game_mode_names[type];
-}
-
-global_f u32
-GameModuleDataFindGameModeByName(char *name, u32 length)
-{
-	game_module_data_table_t *table = GameModuleDataCurrent();
-	return table ? GameModuleDataFindGameModeIn(table, name, length) : 0;
-}
-
-global_f u32
-GameModuleDataGameModeDefault()
-{
-	game_module_data_table_t *table = GameModuleDataCurrent();
-	return table ? table->game_mode_default : 0;
-}
-
-global_f u32
-GameModuleDataGameModeCount()
-{
-	game_module_data_table_t *table = GameModuleDataCurrent();
-	return table ? table->game_mode_count : 0;
-}
-
-global_f u32
-GameModuleDataGameModeAt(u32 idx)
-{
-	game_module_data_table_t *table = GameModuleDataCurrent();
-	if(!table || (idx >= table->game_mode_count))
-	{
-		return 0;
-	}
-	return table->game_mode_order[idx];
-}
-
-global_f asset_type_desc_t*
-GameModuleDataFindAssetType(u32 type)
-{
-	game_module_data_table_t *table = GameModuleDataCurrent();
-	if(!table || (type < GAME_TYPE_FIRST) || (type >= GAME_TYPE_FIRST + GAME_TYPES_MAX))
-	{
-		return 0;
-	}
-	asset_type_desc_t *asset_type_desc = &table->asset_types[type - GAME_TYPE_FIRST];
-	return (asset_type_desc->asset_type != AssetType_None) ? asset_type_desc : 0;
-}
-
-global_f u32
-GameModuleDataAssetTypeCount()
-{
-	game_module_data_table_t *table = GameModuleDataCurrent();
-	return table ? table->asset_type_count : 0;
-}
-
-global_f asset_type_desc_t*
-GameModuleDataAssetTypeAt(u32 idx)
-{
-	game_module_data_table_t *table = GameModuleDataCurrent();
-	if(!table || (idx >= table->asset_type_count))
-	{
-		return 0;
-	}
-	return &table->asset_types[table->asset_type_order[idx]];
 }
 
 global_f u64
-GameModuleDataFingerprint()
+GameModuleDataFingerprint(game_module_data_registry_t *module_data)
 {
-	game_module_data_table_t *table = GameModuleDataCurrent();
-	return table ? table->fingerprint : 0;
+	game_module_data_table_t *in_use = module_data->tables[module_data->current];
+	return in_use ? in_use->fingerprint : 0;
 }

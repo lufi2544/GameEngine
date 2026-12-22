@@ -8,6 +8,7 @@
 #include "trace_file.cpp"
 #include "core.cpp"
 #include "command_line.cpp"
+#include "reflection_table.cpp"
 #include "serializer.cpp"
 #include "serializer_disk.cpp"
 #include "assets.cpp"
@@ -63,7 +64,7 @@
 #include "telemetry.cpp"
 #include "animation_tool.cpp"
 #include "widget_tool.cpp"
-#include "game_asset_tool.cpp"
+#include "data_asset_inspector.cpp"
 #include "editor_tool.cpp"
 #include "engine_main.cpp" // how it starts, for every platform's main
 

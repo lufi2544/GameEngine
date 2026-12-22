@@ -188,7 +188,7 @@ ConfigFindFields(config_category_t *category, config_field_desc_t *table, u32 co
 			{
 				++length;
 			}
-			type_definition *type = SerializerFindType(meta_type);
+			type_definition *type = ReflectionFindType(meta_type);
 			b_found = false;
 			for(u32 member = 0;
 				type && (member < type->member_count);
@@ -321,8 +321,8 @@ ConfigDeclareGame(config_t *config, game_config_desc_t *desc, arena_t *scratch_a
 	{
 		return false;
 	}
-	u32 meta_type = GameModuleDataFindTypeByName(desc->type_name);
-	type_definition *type = (meta_type != MetaType_none) ? SerializerFindType(meta_type) : 0;
+	u32 meta_type = ReflectionFindTypeByName(desc->type_name);
+	type_definition *type = (meta_type != MetaType_none) ? ReflectionFindType(meta_type) : 0;
 	if(!type || (type->size != desc->size) || (desc->size > CONFIG_GAME_MAX_SIZE) || (desc->field_count > CONFIG_FIELDS_MAX))
 	{
 		LOG(LogConfig, Error, "The game's config %s is not one of its types, or not of %u bytes (at most %u), or has more than %u fields: "

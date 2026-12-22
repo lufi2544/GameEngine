@@ -2,7 +2,7 @@
 
 /* The game's own components: data in an actor, saved in the level and edited in the editor like the engine's ones. The engine
  * knows them by what GameModuleData says (game.cpp), never by their structs. Only data: no game code runs for them in the editor.
- * Their numbers: game_module_data.h. No lists in a component (the engine refuses them: actors are copied member by member).
+ * Their numbers: game_types.h. No lists in a component (the engine refuses them: actors are copied member by member).
  */
 
 /* Each component's struct by its name, for GAME_ACTOR_FIND_COMPONENT: as component_<Type>_t is for the engine's. */

@@ -354,32 +354,6 @@ TEST_CASE("disk: write the buffer to a file and read it back")
 	CHECK_FALSE(SerializerDiskRead(arena, "engine_tests_no_such_file.tmp", &file));
 }
 
-TEST_CASE("copying and comparing members leave lists out: two structs would share one list's memory")
-{
-	tests_lists_types_scope_t lists_types;
-	u32 lists_type = TestsListsMetaType((char*)"tests_lists_t");
-
-	tests_line_t lines_a[2] = {};
-	tests_line_t lines_b[1] = {};
-	tests_lists_t a = {};
-	a.title = NameFromText(TestsLevelStrings(), (char*)"a");
-	a.lines = lines_a;
-	a.line_count = 2;
-	tests_lists_t b = {};
-	b.lines = lines_b;
-	b.line_count = 1;
-
-	// Copied: the title, not the list nor its count.
-	SerializerCopyMembers(lists_type, &b, &a);
-	CHECK(NameEquals(b.title, a.title));
-	CHECK(b.lines == lines_b);
-	CHECK(b.line_count == 1);
-
-	// Compared: only the lists differ, so they are equal; another title is not.
-	CHECK(SerializerMembersEqual(lists_type, &a, &b));
-	b.title = NAME_NONE;
-	CHECK_FALSE(SerializerMembersEqual(lists_type, &a, &b));
-}
 
 TEST_CASE("an expected key: read once and the reader goes on after it; another one, or the end, is an error with its line")
 {
@@ -582,6 +556,14 @@ TEST_CASE("lists that cannot be read: no arena, no room, a broken text; the read
 		CHECK_FALSE(TestsReadNamed(&reader, (char*)"lists", lists_type, &read));
 		CAPTURE(reader.error);
 		CHECK(TestsContains(reader.error, (char*)"line 5"));
+	}
+	SUBCASE("a list key followed by something that is not a block")
+	{
+		u8 memory[256];
+		arena_t arena = TestsListsArena(memory, sizeof(memory));
+		serializer_reader_t reader = TestsReader((char*)"lists { weights 5 }", TestsLevelStrings(), &arena);
+		CHECK_FALSE(TestsReadNamed(&reader, (char*)"lists", lists_type, &read));
+		CHECK(TestsContains(reader.error, (char*)"expected '{'"));
 	}
 	SUBCASE("a list without its '}'")
 	{

@@ -231,6 +231,7 @@ TEST_CASE("MY_PROPERTY(count=...) that cannot be: the tool says why and generate
 		{ (char*)"count_missing.h",       (char*)"is not a reflected member"  },
 		{ (char*)"count_not_reflected.h", (char*)"is not a reflected member"  },
 		{ (char*)"count_not_u32.h",       (char*)"has to be a u32"            },
+		{ (char*)"count_shared.h",        (char*)"the count of another list"  },
 		{ (char*)"count_no_name.h",       (char*)"needs the name of a member" },
 		{ (char*)"unknown_param.h",       (char*)"unknown MY_PROPERTY parameter" },
 	};

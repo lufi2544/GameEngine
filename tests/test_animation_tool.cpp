@@ -19,7 +19,7 @@ struct tests_animation_tool_t : tests_animation_fixture_t
 		memory.size = sizeof(history);
 		tool = &static_tool;
 		assets.AddLoadedTexture("../data/textures/kira.png");
-		AnimationToolInit(tool, &memory, SUBSYSTEM(&g_engine->shared_data, AssetRegistry), SUBSYSTEM(&g_engine->shared_data, AssetManager), TestsSharedData());
+		AnimationToolInit(tool, &memory, TestsSharedData());
 		window.input.window_width = 1600.0f;
 		window.input.window_height = 900.0f;
 		InputReleaseAll();

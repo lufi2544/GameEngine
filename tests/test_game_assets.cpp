@@ -1,4 +1,4 @@
-/* The game's classes of asset (game_module_data.h, asset_file.h, asset_manager.h): types the game declares (kind GameTypeKind_Asset)
+/* The game's classes of asset (game_module_data.h, asset_file.h, asset_manager.h): types the game declares (kind GameTypeKind_DataAsset)
  * with numbers of its own, rows like the engine's classes, found by the scan, read and written with the game's reflection (its lists,
  * MY_PROPERTY(count=...), as blocks of elements), and kept by AssetManagerGet, which checks the class the caller expects. The game's tables
  * are made here, as a DLL would give them. */
@@ -96,8 +96,8 @@ struct tests_game_asset_types_t
 		{
 			table[idx] = idx ? &types[idx] : 0;
 		}
-		game_types[0] = { GameTypeKind_Asset, TESTS_GAME_ASSET_TYPE,     (char*)"Notes", TestsGameMeta_notes, 0 };
-		game_types[1] = { GameTypeKind_Asset, TESTS_GAME_ASSET_TYPE + 1, (char*)"Other", TestsGameMeta_tag,   0 };
+		game_types[0] = { GameTypeKind_DataAsset, TESTS_GAME_ASSET_TYPE,     (char*)"Notes", TestsGameMeta_notes };
+		game_types[1] = { GameTypeKind_DataAsset, TESTS_GAME_ASSET_TYPE + 1, (char*)"Other", TestsGameMeta_tag   };
 		types_of_game = {};
 		types_of_game.reflection = table;
 		types_of_game.reflection_count = TestsGameMeta_num;
@@ -107,11 +107,11 @@ struct tests_game_asset_types_t
 
 	b32 Use()
 	{
-		if(!GameModuleDataRead(&types_of_game, (char*)"tests"))
+		if(!GameModuleDataRead(TestsModuleData(), &types_of_game, (char*)"tests"))
 		{
 			return false;
 		}
-		GameModuleDataApplyPending();
+		GameModuleDataApplyPending(TestsModuleData(), TestsSharedData());
 		return true;
 	}
 };
@@ -121,7 +121,7 @@ struct tests_game_assets_fixture_t
 	tests_game_asset_types_t types;
 	asset_registry_t *asset_registry;
 	asset_manager_t *asset_manager;
-	arena_t scratch;
+	arena_t text_arena; // where a saved file is read back
 	tests_subsystem_scope_t *registry_scope;
 
 	tests_game_assets_fixture_t()
@@ -135,11 +135,11 @@ struct tests_game_assets_fixture_t
 		static asset_registry_t static_registry; // big: not on the stack
 		asset_registry = &static_registry;
 		AssetRegistryInit(asset_registry, 0, 0);
-		static u8 scratch_memory[Kilobyte(512)]; // a writer takes REFLECTED_ASSET_FILE_MAX_SIZE
-		scratch = {};
-		scratch.data = scratch_memory;
-		scratch.size = sizeof(scratch_memory);
-		REQUIRE(AssetRegistryScan(asset_registry, (char*)TESTS_GAME_ASSETS_ROOT, TestsSharedData(), &scratch));
+		static u8 text_memory[Kilobyte(512)];
+		text_arena = {};
+		text_arena.data = text_memory;
+		text_arena.size = sizeof(text_memory);
+		REQUIRE(AssetRegistryScan(asset_registry, (char*)TESTS_GAME_ASSETS_ROOT, TestsSharedData()));
 		static u8 scope_memory[sizeof(tests_subsystem_scope_t)];
 		registry_scope = new(scope_memory) tests_subsystem_scope_t(Subsystem_AssetRegistry, asset_registry);
 
@@ -180,16 +180,14 @@ struct tests_game_assets_fixture_t
 
 TEST_CASE_FIXTURE(tests_game_assets_fixture_t, "a game's class of asset: a row like the engine's, after them, its lists in its reflection")
 {
-	asset_type_desc_t *notes = GameModuleDataFindAssetType(TESTS_GAME_ASSET_TYPE);
+	asset_type_desc_t *notes = AssetTypeDesc(TESTS_GAME_ASSET_TYPE);
 	REQUIRE(notes != nullptr);
 	CHECK(notes->asset_type == TESTS_GAME_ASSET_TYPE);
 	CHECK(TestsText(notes->file_name) == "Notes");
 	CHECK(TestsText(notes->name) == "Notes");
-	CHECK(notes->defaults == nullptr);
-	CHECK(AssetTypeDesc(TESTS_GAME_ASSET_TYPE) == notes);
+	CHECK(notes->b_data_asset);
 	CHECK(AssetTypeDesc(TESTS_GAME_ASSET_TYPE + 1) == nullptr);
-	CHECK(GameModuleDataAssetTypeCount() == 1);
-	CHECK(GameModuleDataAssetTypeAt(0) == notes);
+	CHECK_FALSE(AssetTypeDesc(AssetType_Texture)->b_data_asset);
 
 	// Every class: the engine's (without None), then the game's.
 	REQUIRE(AssetTypeCount() == (AssetType_Num - 1) + 1);
@@ -197,32 +195,11 @@ TEST_CASE_FIXTURE(tests_game_assets_fixture_t, "a game's class of asset: a row l
 	CHECK(AssetTypeAt(AssetType_Num - 1) == notes);
 
 	// Its struct and its lists: the reflection's, nothing said again.
-	type_definition *type = SerializerFindType(notes->meta_type);
+	type_definition *type = ReflectionFindType(notes->meta_type);
 	REQUIRE(type != nullptr);
 	CHECK(type->size == sizeof(tests_notes_asset_t));
 	CHECK(type->members[2].flags == (MemberFlag_IsPointer | MemberFlag_HasCount));
 	CHECK(type->members[2].count_offset == OFFSET_OF(tests_notes_asset_t, note_count));
-}
-
-TEST_CASE_FIXTURE(tests_game_assets_fixture_t, "a class's default values are copied, with their lists empty: a list's memory would be the DLL's")
-{
-	tests_note_t dll_notes[3] = {};
-	tests_notes_asset_t defaults = {};
-	defaults.level = 4;
-	defaults.notes = dll_notes;
-	defaults.note_count = 3;
-	tests_game_asset_types_t with_defaults;
-	with_defaults.game_types[0].defaults = &defaults;
-	REQUIRE(with_defaults.Use());
-
-	asset_type_desc_t *notes = GameModuleDataFindAssetType(TESTS_GAME_ASSET_TYPE);
-	REQUIRE(notes != nullptr);
-	REQUIRE(notes->defaults != nullptr);
-	CHECK(notes->defaults != (void*)&defaults); // copied
-	tests_notes_asset_t *copied = (tests_notes_asset_t*)notes->defaults;
-	CHECK(copied->level == 4);
-	CHECK(copied->notes == nullptr);
-	CHECK(copied->note_count == 0);
 }
 
 TEST_CASE_FIXTURE(tests_game_assets_fixture_t, "classes of asset that are not valid are refused")
@@ -243,8 +220,7 @@ TEST_CASE_FIXTURE(tests_game_assets_fixture_t, "classes of asset that are not va
 	}
 	SUBCASE("a component with the number of a class")
 	{
-		u32 defaults = 0;
-		bad.game_types[1] = { GameTypeKind_Component, TESTS_GAME_ASSET_TYPE, (char*)"Tagged", TestsGameMeta_tag, &defaults };
+		bad.game_types[1] = { GameTypeKind_Component, TESTS_GAME_ASSET_TYPE, (char*)"Tagged", TestsGameMeta_tag };
 		bad.types_of_game.type_count = 2;
 	}
 	SUBCASE("two with the same name")
@@ -268,8 +244,8 @@ TEST_CASE_FIXTURE(tests_game_assets_fixture_t, "classes of asset that are not va
 	{
 		bad.game_types[0].kind = GameTypeKind_Num;
 	}
-	CHECK_FALSE(GameModuleDataRead(&bad.types_of_game, (char*)"tests"));
-	CHECK(GameModuleDataFindAssetType(TESTS_GAME_ASSET_TYPE) != nullptr); // the ones in use stay
+	CHECK_FALSE(GameModuleDataRead(TestsModuleData(), &bad.types_of_game, (char*)"tests"));
+	CHECK(AssetTypeDesc(TESTS_GAME_ASSET_TYPE) != nullptr); // the ones in use stay
 }
 
 TEST_CASE_FIXTURE(tests_game_assets_fixture_t, "the scan knows its files, after the engine's; a soft asset is of a class or it is not")
@@ -313,7 +289,7 @@ TEST_CASE_FIXTURE(tests_game_assets_fixture_t, "read: its members by name, its l
 	{
 		REQUIRE(AssetFileSaveReflected((char*)TESTS_GAME_ASSET_SAVED, TESTS_GAME_ASSET_TYPE, &asset));
 		buffer_t text = {};
-		REQUIRE(SerializerDiskRead(&scratch, (char*)TESTS_GAME_ASSET_SAVED, &text));
+		REQUIRE(SerializerDiskRead(&text_arena, (char*)TESTS_GAME_ASSET_SAVED, &text));
 		CHECK(TestsText((char*)text.data, (u32)text.size) ==
 		      "version 1\n"
 		      "asset Notes\n"
@@ -353,7 +329,14 @@ TEST_CASE_FIXTURE(tests_game_assets_fixture_t, "read: its members by name, its l
 		u64 used = arena.used;
 		CHECK_FALSE(AssetFileLoadReflected(TestsSharedData(), (char*)TESTS_GAME_ASSET_OTHER, TESTS_GAME_ASSET_TYPE, &asset,
 		                                   &arena, error));
+		CHECK(TestsContains(error, (char*)"not an asset of that class")); // not "no source": its block never went into asset
 		CHECK(arena.used == used);
+	}
+	SUBCASE("a class that is not a Data Asset is not read this way")
+	{
+		CHECK_FALSE(AssetFileLoadReflected(TestsSharedData(), (char*)TESTS_GAME_ASSET_OTHER, AssetType_Texture, &asset, &arena,
+		                                   error));
+		CHECK(TestsContains(error, (char*)"no class of Data Asset"));
 	}
 	SUBCASE("lists that do not fit in the arena: an error, nothing taken")
 	{
@@ -423,10 +406,15 @@ TEST_CASE_FIXTURE(tests_game_assets_fixture_t, "AssetManagerGet: of the class as
 
 TEST_CASE("GameModuleReadTypes: only the types of a game, in use; the library is not held")
 {
-	TestsInitEngineMemory();
-	CHECK(GameModuleReadTypes((char*)TESTS_LIBRARY("test_game_components")));
+	// A game module with only its copy of what a game declares: what a tool has.
+	static game_module_t game_module;
+	game_module = {};
+	game_module.shared_data = TestsSharedData();
+	arena_t module_memory = TestsGameModuleMemory();
+	REQUIRE(GameModuleDataInit(&game_module.module_data, &module_memory));
+	CHECK(GameModuleReadTypes(&game_module, (char*)TESTS_LIBRARY("test_game_components")));
 	CHECK(ComponentFindTypeByName((char*)"Stats", 5) != nullptr);
-	CHECK_FALSE(GameModuleReadTypes((char*)TESTS_LIBRARY("no_such_game")));
+	CHECK_FALSE(GameModuleReadTypes(&game_module, (char*)TESTS_LIBRARY("no_such_game")));
 	char copy[GAME_PATH_MAX];
 	text_format(copy, sizeof(copy), (char*)"%sgame_module_data_%u" PLATFORM_LIBRARY_EXTENSION, LoadedDir(), PlatformProcessId());
 	CHECK_FALSE(PlatformFileExists(copy)); // its copy, let go of and deleted

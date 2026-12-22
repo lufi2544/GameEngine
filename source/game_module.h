@@ -47,13 +47,14 @@ struct game_module_t
 	f64 lock_seen_ms;              // since when a new DLL waits for its lock to go (0 = it does not)
 	b32 b_lock_warned;
 	b32 b_copy_warned;             // the new DLL can not be copied yet, already logged: tried again every frame
-	engine_shared_data_t *shared_data; // what the game gets on every call (the subsystems), 0 while it stops
+	engine_shared_data_t *shared_data; // what the game gets on every call (the subsystems)
 	game_memory_t memory;
 	engine_api_t api;
+	game_module_data_registry_t module_data; // what the DLL declared (game_module_data.h): in its memory, added to the engine's tables
 };
 
 /** A subsystem (subsystem.h): takes the game's memory (the game sandbox, all of it, for good) and fills the engine_api_t
- * for the engine's actor manager. The stubs until a load. memory (its own sandbox): not used. */
+ * for the engine's actor manager. The stubs until a load. memory (its own sandbox): the two copies of what the DLL declares. */
 global_f b32
 GameModuleInit(game_module_t *game_module, arena_t *memory, engine_shared_data_t *shared_data);
 
@@ -71,9 +72,19 @@ GameModuleLoad(game_module_t *game_module, char *path);
  * tool of the editor). Its code is not kept: a copy is loaded, its types copied, and let go of. False (logged) if it cannot be loaded,
  * is not built for this engine or its types are not valid. */
 global_f b32
-GameModuleReadTypes(char *path);
+GameModuleReadTypes(game_module_t *game_module, char *path);
 
-/** Start of a frame: true if the DLL was built again and its new code is in. If the game was running it is stopped now,
+/** True if a reload brought other types, still waiting: whoever runs the game reads its level again with them
+ * (GameModuleApplyPendingData first). */
+global_f b32
+GameModuleHasPendingData(game_module_t *game_module);
+
+/** The types that wait are the ones in use from now on, in the engine's tables. Nothing if none wait. */
+global_f void
+GameModuleApplyPendingData(game_module_t *game_module);
+
+/** Start of a frame: true if the DLL was built again and its new code is in. While other types wait (GameModuleHasPendingData) it
+ * waits too: a new build would replace them while the code that declared them runs. If the game was running it is stopped now,
  * and the level is as it left it: whoever runs it puts the level back before starting it again. */
 global_f b32
 GameModuleHotReload(game_module_t *game_module);

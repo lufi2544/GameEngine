@@ -12,7 +12,8 @@ struct asset_file_blocks_t
 	addon_shape_t *shape;      // 0 = only checked
 	animation_t *animation;
 	widget_asset_t *widget;    // 0 = only checked
-	void *reflected;           // a reflected class that is not in asset_desc_t (the game's: a dialog), its struct; 0 = skipped
+	void *reflected;           // a reflected class that is not in asset_desc_t (a Data Asset: a dialog), its struct; 0 = skipped
+	u32 reflected_asset_type;  // ... the class reflected is of: a file of another class does not go there (it could be bigger)
 };
 
 /** The type called this in asset files ("Texture"), the engine's or one of the game's ("Dialog"); 0 if there is none. */
@@ -149,6 +150,11 @@ AssetFileReadAll(serializer_reader_t *reader, asset_desc_t *asset, asset_file_bl
 	{
 		// ... or a reflected struct: the engine's are members of the union (they all start at the same address), the others go where the
 		// caller says; with nowhere to go (a scan only needs its class) it is skipped.
+		if(blocks->reflected && (asset_type_desc->asset_type != blocks->reflected_asset_type))
+		{
+			SerializerReaderFail(reader, "it is not an asset of that class", name);
+			return false;
+		}
 		void *reflected = blocks->reflected;
 		if(!reflected && (asset_type_desc->asset_type < AssetType_Num))
 		{
@@ -409,21 +415,22 @@ AssetFileLoadReflected(engine_shared_data_t *shared_data, char *path, u32 asset_
 	// Its lists go to arena while the file's text is still needed: the text goes to the temporary memory, which cannot be that arena.
 	MAYORANA_ASSERT(arena != &g_memory.transient);
 
-	// A reflected class: its struct.
+	// A Data Asset class: its struct.
 	asset_type_desc_t *asset_type_desc = AssetTypeDesc(asset_type);
-	type_definition *struct_type = asset_type_desc ? SerializerFindType(asset_type_desc->meta_type) : 0;
+	type_definition *struct_type = (asset_type_desc && asset_type_desc->b_data_asset) ? ReflectionFindType(asset_type_desc->meta_type) : 0;
 	if(!struct_type || !(struct_type->flags & TypeFlag_IsStruct))
 	{
-		SerializerCopyError(error, "there is no reflected class of asset of that number");
+		SerializerCopyError(error, "there is no class of Data Asset of that number");
 		return false;
 	}
 	bytes_set(data, 0, struct_type->size);
 
-	// Its lists are read before it is known to be of this class: the arena gets back what they took if it is not.
+	// The block goes to data only if the file is of this class (blocks.reflected_asset_type); the arena gets back what its lists took if
+	// the reading fails.
 	asset_desc_t asset;
 	level_actor_desc_t actor; // not its class: an error below
 	animation_t animation;
-	asset_file_blocks_t blocks = { &actor, 0, &animation, 0, data };
+	asset_file_blocks_t blocks = { &actor, 0, &animation, 0, data, asset_type };
 	arena_t before = *arena;
 	if(!AssetFileLoadAll(shared_data, path, arena, &asset, &blocks, error))
 	{

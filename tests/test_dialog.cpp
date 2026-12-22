@@ -48,7 +48,7 @@ struct tests_dialog_t
 		registry_scope(Subsystem_AssetRegistry, TestsDialogRegistry()),
 		asset_manager_scope(Subsystem_AssetManager, TestsDialogAssetManager())
 	{
-		REQUIRE(GameModuleDataFindAssetType(GameType_Dialog) != nullptr); // the real game's types (bin/game)
+		REQUIRE(AssetTypeDesc(GameType_Dialog) != nullptr); // the real game's types (bin/game)
 		*TestsWidgetEventManager() = {};
 		REQUIRE(EventManagerInit(TestsWidgetEventManager(), 0, 0));
 		REQUIRE(WidgetManagerInit(TestsWidgetManager(), TestsWidgetMemory(), &g_engine->shared_data));
@@ -62,7 +62,7 @@ struct tests_dialog_t
 		Write(TESTS_DIALOG_EMPTY, "version 1 asset Dialog { widget \"../data/widgets/dialog_widget.asset\" }");
 		Write(TESTS_DIALOG_OTHER, "version 1 asset Texture { source \"../data/a.png\" }");
 		AssetRegistryInit(TestsDialogRegistry(), 0, 0);
-		REQUIRE(AssetRegistryScan(TestsDialogRegistry(), (char*)TESTS_DIALOG_ROOT, TestsSharedData(), &g_memory.transient));
+		REQUIRE(AssetRegistryScan(TestsDialogRegistry(), (char*)TESTS_DIALOG_ROOT, TestsSharedData()));
 
 		arena_t memory = TestsReflectedAssetMemory(); // a copy: AssetManagerInit cuts what it takes
 		REQUIRE(AssetManagerInit(TestsDialogAssetManager(), &memory, &g_engine->shared_data));
@@ -249,7 +249,7 @@ struct tests_dialog_explore_t : tests_dialog_t
 		frame.type = GameModeType_Explore;
 		frame.state = &explore;
 		frame.state_size = sizeof(explore);
-		frame.scratch = &g_memory.transient;
+		frame.arena = &g_memory.transient;
 		frame.camera = &camera;
 		frame.dt = 0.016f;
 	}

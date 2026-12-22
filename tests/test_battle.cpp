@@ -2,7 +2,7 @@
  * whom), the turns, a click of the player becoming an order, and what an enemy chooses. Compiled here as they are: the game does not
  * know about the tests. No engine, no GPU. The board is 8 x 6 tiles, tile (0, 0) at world (0, 0). */
 
-#include "game/game_module_data.h"
+#include "game/game_types.h"
 #include "game/game_components.h"
 #include "game/game_assets.h"
 #include "game/dialog/dialog_types.h"
@@ -475,7 +475,7 @@ struct tests_battle_mode_t
 		frame.type = GameModeType_Battle;
 		frame.state = &battle;
 		frame.state_size = sizeof(battle);
-		frame.scratch = &g_memory.transient;
+		frame.arena = &g_memory.transient;
 		frame.camera = &camera;
 		frame.world_overlay = world_overlay;
 		LookAt(-1, -1); // off the board

@@ -87,7 +87,7 @@ struct tests_config_t
 static u32
 TestsConfigCountValues(u32 meta_type)
 {
-	type_definition *type = SerializerFindType(meta_type);
+	type_definition *type = ReflectionFindType(meta_type);
 	if(!type || (type->member_count == 0) || (meta_type == MetaType_string_t))
 	{
 		return 1;

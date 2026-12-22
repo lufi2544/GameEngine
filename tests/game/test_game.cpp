@@ -100,7 +100,6 @@ static member_definition g_test_game_stats_members[] =
 	{ "team",  TestGameMeta_enum_test_team, OFFSET_OF(test_stats_component_t, team),  0                    },
 	{ "label", TestGameMeta_name_t,         OFFSET_OF(test_stats_component_t, label), 0                    },
 };
-static test_stats_component_t g_test_game_stats_default = { 3, 1.5f, TestTeam_Blue, 0 };
 #else
 typedef test_stats_component_b_t test_game_stats_t;
 static member_definition g_test_game_stats_members[] =
@@ -110,7 +109,6 @@ static member_definition g_test_game_stats_members[] =
 	{ "team",   TestGameMeta_enum_test_team, OFFSET_OF(test_stats_component_b_t, team),   0                    },
 	{ "label",  TestGameMeta_name_t,         OFFSET_OF(test_stats_component_b_t, label),  0                    },
 };
-static test_stats_component_b_t g_test_game_stats_default = { 5, 3, TestTeam_Blue, 0 };
 #endif
 
 static type_definition g_test_game_module_data[] =
@@ -133,7 +131,7 @@ static type_definition *g_test_game_type_table[] =
 
 static game_type_desc_t g_test_game_types_declared[] =
 {
-	{ GameTypeKind_Component, TEST_GAME_STATS_TYPE, "Stats", TestGameMeta_stats, &g_test_game_stats_default },
+	{ GameTypeKind_Component, TEST_GAME_STATS_TYPE, "Stats", TestGameMeta_stats },
 };
 #endif // TEST_GAME_COMPONENTS
 
