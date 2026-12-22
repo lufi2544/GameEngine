@@ -11,7 +11,7 @@ TEST_SUITE_BEGIN("game_asset_tool");
 
 #define TESTS_GAME_ASSET_TOOL_TEXT \
 	"version 1 asset Notes { level 3 widget \"" TESTS_GAME_ASSET_TOOL_ROOT "/other.asset\" " \
-	"note { text \"first\" count 1 } note { text \"second\" count 2 } tag { value 7 } }"
+	"notes { { text \"first\" count 1 } { text \"second\" count 2 } } tags { { value 7 } } }"
 
 struct tests_game_asset_tool_t
 {
@@ -42,7 +42,7 @@ struct tests_game_asset_tool_t
 		memory.size = GAME_ASSET_TOOL_MEMORY + 64;
 		tool = &static_tool;
 		GameAssetToolInit(tool, &memory, asset_registry, TestsLevelStrings(), &g_memory.transient,
-		                  GameTypesFindAssetType(TESTS_GAME_ASSET_TYPE), (char*)"Notes");
+		                  GameModuleDataFindAssetType(TESTS_GAME_ASSET_TYPE), (char*)"Notes");
 		window.input.window_width = 1600.0f;
 		window.input.window_height = 900.0f;
 		InputReleaseAll();
@@ -60,7 +60,7 @@ struct tests_game_asset_tool_t
 		PlatformDeleteFile((char*)TESTS_GAME_ASSET_TOOL_FILE);
 		PlatformDeleteFile((char*)TESTS_GAME_ASSET_TOOL_OTHER);
 		TestsRemoveDirectory((char*)TESTS_GAME_ASSET_TOOL_ROOT);
-		TestsUseRealGameTypes();
+		TestsUseRealGameModuleData();
 	}
 
 	void Write(char *path, char *text)
@@ -112,15 +112,18 @@ struct tests_game_asset_tool_t
 
 TEST_CASE_FIXTURE(tests_game_asset_tool_t, "open: its struct and its lists in their rooms, nothing to save, the lists drawn")
 {
-	REQUIRE(tool->type != nullptr);
+	REQUIRE(tool->asset_type_desc != nullptr);
+	REQUIRE(tool->list_count == 2); // its MY_PROPERTY(count=...) members, from its reflection
+	CHECK(TestsText(tool->lists[1].member->name) == "tags");
+	CHECK(tool->lists[1].element_size == sizeof(tests_tag_t));
 	CHECK(Asset()->level == 3);
 	CHECK(GameAssetToolCount(tool, 0) == 2);
 	CHECK(GameAssetToolCount(tool, 1) == 1);
-	CHECK(Asset()->notes.data == tool->working + GAME_ASSET_TOOL_STRUCT_MAX); // its room, not where it was read
+	CHECK((u8*)Asset()->notes == tool->working + GAME_ASSET_TOOL_STRUCT_MAX); // its room, not where it was read
 	CHECK(TestsText(NameText(Note(1)->text)) == "second");
 	CHECK(((tests_tag_t*)GameAssetToolElement(tool, 1, 0))->value == 7);
 	CHECK_FALSE(GameAssetToolIsDirty(tool));
-	CHECK(tool->selected_list == tool->type->list_count);
+	CHECK(tool->selected_list == tool->list_count);
 
 	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"notes (2)", false) != nullptr);
 	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"   1. first", true) != nullptr); // its first name
@@ -129,7 +132,7 @@ TEST_CASE_FIXTURE(tests_game_asset_tool_t, "open: its struct and its lists in th
 
 TEST_CASE_FIXTURE(tests_game_asset_tool_t, "its elements: add with the mouse, pick one, duplicate, delete, up and down; undone and done again")
 {
-	ClickText((char*)"Add note");
+	ClickText((char*)"Add to notes");
 	REQUIRE(GameAssetToolCount(tool, 0) == 3);
 	CHECK(tool->selected_list == 0);
 	CHECK(tool->selected_element == 2);
@@ -173,9 +176,9 @@ TEST_CASE_FIXTURE(tests_game_asset_tool_t, "its elements: add with the mouse, pi
 TEST_CASE_FIXTURE(tests_game_asset_tool_t, "its fields: the asset's and the picked element's, drawn with the reflection; a soft asset picks any asset")
 {
 	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"3", false) != nullptr);      // level
-	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"note 2", false) == nullptr); // no element picked
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"notes 2", false) == nullptr); // no element picked
 	ClickText((char*)"   2. second");
-	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"note 2", false) != nullptr);
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"notes 2", false) != nullptr);
 	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"second", false) != nullptr); // its text
 	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"2", false) != nullptr);      // its count
 
@@ -211,12 +214,12 @@ TEST_CASE_FIXTURE(tests_game_asset_tool_t, "save: written as it is and read back
 	arena.size = sizeof(memory);
 	tests_notes_asset_t read;
 	char error[SERIALIZER_ERROR_MAX];
-	REQUIRE(GameAssetLoad(&g_memory.transient, (char*)TESTS_GAME_ASSET_TOOL_FILE, TestsLevelStrings(), TESTS_GAME_ASSET_TYPE, &read,
+	REQUIRE(AssetFileLoadReflected(&g_memory.transient, (char*)TESTS_GAME_ASSET_TOOL_FILE, TestsLevelStrings(), TESTS_GAME_ASSET_TYPE, &read,
 	                      &arena, error));
 	CHECK(read.level == 5);
-	CHECK(read.notes.size == 2 * sizeof(tests_note_t));
-	REQUIRE(read.tags.size == 2 * sizeof(tests_tag_t));
-	CHECK(((tests_tag_t*)read.tags.data)[1].value == 9);
+	CHECK(read.note_count == 2);
+	REQUIRE(read.tag_count == 2);
+	CHECK(read.tags[1].value == 9);
 	CHECK(NameEquals(read.widget.path, Asset()->widget.path));
 }
 
@@ -242,13 +245,40 @@ TEST_CASE_FIXTURE(tests_game_asset_tool_t, "a class the game does not have: noth
 	memory.data = none_memory;
 	memory.size = sizeof(none_memory);
 	GameAssetToolInit(&none, &memory, asset_registry, TestsLevelStrings(), &g_memory.transient, 0, (char*)"Quest");
-	CHECK(none.type == nullptr);
+	CHECK(none.asset_type_desc == nullptr);
 	CHECK_FALSE(GameAssetToolOpen(&none, NameFromText(TestsLevelStrings(), (char*)TESTS_GAME_ASSET_TOOL_FILE)));
 	game_asset_tool_t *kept = tool;
 	tool = &none;
 	Frame();
 	tool = kept;
 	CHECK(memory.used == 0);
+}
+
+TEST_CASE_FIXTURE(tests_game_asset_tool_t, "a new one: at a path under the game's assets, its folder made, with its class's default values")
+{
+	// The field starts with the folder of the one open, under GameAssetDir().
+	PathsSetGameDir((char*)TESTS_GAME_ASSET_TOOL_ROOT);
+	REQUIRE(GameAssetToolOpen(tool, NameFromText(TestsLevelStrings(), (char*)TESTS_GAME_ASSET_TOOL_FILE)));
+	CHECK(TestsText(tool->new_name) == "");
+
+	// Default values of its class: the struct's, its lists empty.
+	tests_notes_asset_t defaults = {};
+	defaults.level = 6;
+	tests_game_asset_types_t with_defaults;
+	with_defaults.game_types[0].defaults = &defaults;
+	REQUIRE(with_defaults.Use());
+	tool->asset_type_desc = GameModuleDataFindAssetType(TESTS_GAME_ASSET_TYPE);
+
+	REQUIRE(GameAssetToolNew(tool, (char*)"made/fresh"));
+	CHECK(TestsText(NameText(tool->file)) == TESTS_GAME_ASSET_TOOL_ROOT "/made/fresh.asset");
+	CHECK(Asset()->level == 6);
+	CHECK(GameAssetToolCount(tool, 0) == 0);
+	CHECK(TestsText(tool->new_name) == "made/"); // the next one goes there too
+	CHECK_FALSE(GameAssetToolNew(tool, (char*)"made/")); // no name
+
+	PlatformDeleteFile((char*)TESTS_GAME_ASSET_TOOL_ROOT "/made/fresh.asset");
+	TestsRemoveDirectory((char*)TESTS_GAME_ASSET_TOOL_ROOT "/made");
+	PathsSetGameDir((char*)"../data/");
 }
 
 TEST_SUITE_END();

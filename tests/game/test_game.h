@@ -29,7 +29,7 @@ struct test_game_state_t
 	f32 mode_dt;                      // what its updates were given, added
 };
 
-// test_game_modes.dll's modes (GameTypes), default Walk. Unregistered is declared but nothing is registered for it.
+// test_game_modes.dll's modes (GameModuleData), default Walk. Unregistered is declared but nothing is registered for it.
 enum enum_test_game_mode
 {
 	TestGameMode_None,
@@ -49,7 +49,7 @@ enum enum_test_game_mode
 
 // test_game_components.dll (TEST_GAME_COMPONENTS 1) and test_game_components_b.dll (2, the same component changed): a game
 // component, Stats, with its reflection written by hand as the tool writes it.
-#define TEST_GAME_STATS_TYPE 64 // GAME_COMPONENT_TYPE_FIRST
+#define TEST_GAME_STATS_TYPE 64 // GAME_TYPE_FIRST
 
 enum enum_test_team
 {

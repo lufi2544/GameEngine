@@ -23,15 +23,18 @@ enum enum_asset_type
 
 	AssetType_Num
 };
-static_assert(AssetType_Num <= GAME_ASSET_TYPE_FIRST, "The engine's asset types reach the game's numbers (asset_types.h)");
+// The game's own classes of asset take their numbers from GAME_TYPE_FIRST (engine_limits.h): the engine's stay below.
+static_assert(AssetType_Num <= GAME_TYPE_FIRST, "The engine's asset types reach the game's numbers");
 
 struct engine_shared_data_t;
 typedef void asset_release_t(engine_shared_data_t *shared_data, u32 handle);
 typedef u32 asset_unload_unused_t(engine_shared_data_t *shared_data);
 
+/* A class of asset: the engine's (k_asset_types) or one the game declares (GameModuleData, game_api.h), which the engine makes into
+ * one of these when it loads the DLL (game_module_data.h). */
 struct asset_type_desc_t
 {
-	u32 type;        // enum_asset_type
+	u32 asset_type;  // enum_asset_type, or one of the game's (GAME_TYPE_FIRST + n)
 	char *name;      // the category, as people read it ("Meshes")
 	char *extension; // the files that are this type by themselves (levels), with the dot, without case; 0 = none
 	char *source_extension; // the files its assets are imported from (AssetRegistryImport), same format; 0 = none
@@ -42,6 +45,8 @@ struct asset_type_desc_t
 	// nobody holds is unloaded (AssetManagerUnloadUnused). 0 = nothing of this type is loaded.
 	asset_release_t *release;
 	asset_unload_unused_t *unload_unused;
+
+	void *defaults;  // what a new one has (a reflected class: meta_type's struct, its lists empty); 0 = all zero
 };
 
 #define ASSETS_MAX  512
@@ -49,7 +54,7 @@ struct asset_type_desc_t
 
 struct asset_t
 {
-	u32 type;       // enum_asset_type, or one of the game's (GAME_ASSET_TYPE_FIRST + n)
+	u32 type;       // enum_asset_type, or one of the game's (GAME_TYPE_FIRST + n)
 	name_t path; // "../data/textures/crate.asset", interned
 	char *name;     // just the file name: points inside path's text
 	asset_desc_t desc; // what its .asset says (of an actor, an addon shape or an animation, only the type: the rest is read
@@ -92,8 +97,16 @@ AssetRegistryFind(asset_registry_t *asset_registry, name_t path);
 global_f b32
 AssetRegistryIsOfType(asset_registry_t *asset_registry, soft_asset_t soft, u32 type);
 
+/** A class of asset by its number, the engine's or one of the game's in use; 0 if there is none. */
 global_f asset_type_desc_t*
 AssetTypeDesc(u32 type);
+
+/** Every class of asset, the engine's and then the game's: idx < AssetTypeCount() (AssetType_None is not one). */
+global_f u32
+AssetTypeCount();
+
+global_f asset_type_desc_t*
+AssetTypeAt(u32 idx);
 
 /** The file an asset comes from (the .png of a texture, the .obj of a mesh), which is what the renderer and the mesh
  * importer load. NAME_NONE, with a log, if path is not an asset of this type, or there is no registry yet. Engine thread. */

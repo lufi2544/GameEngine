@@ -6,10 +6,10 @@
  * Assets panel.
  *
  *   - top: which asset of that class; make a new one, save, undo;
- *   - left: its lists (a buffer_t of its struct each), their elements: pick, add, duplicate, delete, up and down;
+ *   - left: its lists (each MY_PROPERTY(count=...) pointer of its struct), their elements: pick, add, duplicate, delete, up and down;
  *   - right: the asset's own fields and the picked element's (EditorDrawEditableProperties: a soft asset is a dropdown of every asset).
  *
- * What is edited lives in a block of its own: the struct, then a room of GAME_ASSET_TOOL_LIST_SIZE for each list (its buffer_t points
+ * What is edited lives in a block of its own: the struct, then a room of GAME_ASSET_TOOL_LIST_SIZE for each list (its pointer points
  * there). Undo keeps whole copies of that block, so the pointers in a copy are right when it comes back. */
 
 #if WITH_EDITOR
@@ -17,7 +17,8 @@
 #define GAME_ASSET_TOOL_UNDO_MAX    32
 #define GAME_ASSET_TOOL_STRUCT_MAX  Kilobyte(4)  // the asset's struct
 #define GAME_ASSET_TOOL_LIST_SIZE   Kilobyte(16) // the elements of one list
-#define GAME_ASSET_TOOL_BLOCK_MAX   (GAME_ASSET_TOOL_STRUCT_MAX + GAME_ASSET_TYPE_LISTS_MAX * GAME_ASSET_TOOL_LIST_SIZE)
+#define GAME_ASSET_TOOL_LISTS_MAX   8            // the lists of one class (its MY_PROPERTY(count=...) members)
+#define GAME_ASSET_TOOL_BLOCK_MAX   (GAME_ASSET_TOOL_STRUCT_MAX + GAME_ASSET_TOOL_LISTS_MAX * GAME_ASSET_TOOL_LIST_SIZE)
 #define GAME_ASSET_TOOL_MEMORY      ((u64)GAME_ASSET_TOOL_BLOCK_MAX * (GAME_ASSET_TOOL_UNDO_MAX + 2)) // history, working, loading
 #define GAME_ASSET_TOOL_NAME_MAX    48
 
@@ -26,12 +27,21 @@
 #define GAME_ASSET_TOOL_TOP         72.0f // under the panel of the file
 #define GAME_ASSET_TOOL_LISTS_WIDTH 340.0f
 
+/* A list of the class, from its reflection: a pointer with its count (MY_PROPERTY(count=...)). */
+struct game_asset_tool_list_t
+{
+	member_definition *member; // the pointer: its name, offset, element type and count_offset
+	u32 element_size;
+};
+
 struct game_asset_tool_t
 {
 	asset_registry_t *asset_registry;
 	string_table_t *string_table;
 	arena_t *scratch;
-	game_asset_type_t *type; // the class it edits; 0 = the game has none of that name (said on screen)
+	asset_type_desc_t *asset_type_desc; // the class it edits; 0 = the game has none of that name (said on screen)
+	game_asset_tool_list_t lists[GAME_ASSET_TOOL_LISTS_MAX];
+	u32 list_count;
 	char type_name[GAME_ASSET_TOOL_NAME_MAX];
 	u32 block_size;          // the struct's room and its lists': what is edited, and each copy of the history
 
@@ -56,16 +66,17 @@ struct game_asset_tool_t
 /** memory: GAME_ASSET_TOOL_MEMORY bytes. type: the class (0: the tool says the game has none called type_name). Nothing open. */
 global_f void
 GameAssetToolInit(game_asset_tool_t *tool, arena_t *memory, asset_registry_t *asset_registry, string_table_t *string_table,
-                  arena_t *scratch_arena, game_asset_type_t *type, char *type_name);
+                  arena_t *scratch_arena, asset_type_desc_t *asset_type_desc, char *type_name);
 
 /** Opens this asset. False, with a notice, if it is not of the class, cannot be read or a list does not fit in its room: the one there
  * was stays. What was not saved is lost: who asks looks at GameAssetToolIsDirty. */
 global_f b32
 GameAssetToolOpen(game_asset_tool_t *tool, name_t file);
 
-/** A new asset of the class, empty, called name, in its folder (never over another), and opens it. False, with a notice, if not. */
+/** A new asset of the class, with its default values, at relative_path under GameAssetDir() ("dialogs/bar_fight": its folder made if it is
+ * not there; never over another), and opens it. False, with a notice, if not. */
 global_f b32
-GameAssetToolNew(game_asset_tool_t *tool, char *name);
+GameAssetToolNew(game_asset_tool_t *tool, char *relative_path);
 
 /** Writes it. False, with a notice, if the file had unknown keys or could not be written. */
 global_f b32

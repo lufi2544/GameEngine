@@ -36,10 +36,10 @@ GameModeManagerRegister(game_mode_manager_t *game_mode_manager, game_mode_callba
 		++idx)
 	{
 		game_mode_callbacks_desc_t *desc = &callbacks[idx];
-		char *name = GameTypesGameModeName(desc->type);
+		char *name = GameModuleDataGameModeName(desc->type);
 		if(!name)
 		{
-			LOG(LogGameModule, Error, "GameModeManagerRegister: the game declares no game mode %u (GameTypes)", desc->type);
+			LOG(LogGameModule, Error, "GameModeManagerRegister: the game declares no game mode %u (GameModuleData)", desc->type);
 			continue;
 		}
 		if(desc->state_size > game_mode_manager->state_size)
@@ -109,7 +109,7 @@ GameModeManagerBegin(game_mode_manager_t *game_mode_manager, u32 type)
 		bytes_set(game_mode_manager->state_memory, 0, game_mode->state_size); // nothing of the last mode
 	}
 	game_mode_manager->active = type;
-	LOG(LogGameModule, Log, "Game mode %s begins", GameTypesGameModeName(type));
+	LOG(LogGameModule, Log, "Game mode %s begins", GameModuleDataGameModeName(type));
 	if(game_mode->begin)
 	{
 		game_mode_frame_t frame = GameModeManagerFrame(game_mode_manager, type, 0, 0.0f);
@@ -148,10 +148,10 @@ GameModeManagerStart(game_mode_manager_t *game_mode_manager, name_t level_game_m
 	}
 	GameModeManagerStop(game_mode_manager);
 	game_mode_manager->requested = 0;
-	u32 type = GameTypesGameModeDefault();
+	u32 type = GameModuleDataGameModeDefault();
 	if(!NameIsNone(level_game_mode))
 	{
-		u32 named = GameTypesFindGameModeByName(NameText(level_game_mode), NameSize(level_game_mode));
+		u32 named = GameModuleDataFindGameModeByName(NameText(level_game_mode), NameSize(level_game_mode));
 		if(named)
 		{
 			type = named;
@@ -167,7 +167,7 @@ GameModeManagerStart(game_mode_manager_t *game_mode_manager, name_t level_game_m
 	}
 	if(!GameModeManagerMode(game_mode_manager, type))
 	{
-		LOG(LogGameModule, Warning, "The game mode %s has nothing registered: nothing runs for it", GameTypesGameModeName(type));
+		LOG(LogGameModule, Warning, "The game mode %s has nothing registered: nothing runs for it", GameModuleDataGameModeName(type));
 		return;
 	}
 	GameModeManagerBegin(game_mode_manager, type);

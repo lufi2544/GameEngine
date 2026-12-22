@@ -166,7 +166,7 @@ TEST_CASE("every asset type has a category name; the game's data folder scans wi
 	{
 		asset_type_desc_t *desc = AssetTypeDesc(type);
 		REQUIRE(desc != nullptr);
-		CHECK_EQ(desc->type, type);
+		CHECK_EQ(desc->asset_type, type);
 		CHECK((desc->extension != nullptr) != (desc->file_name != nullptr)); // a file by itself, or in an .asset
 	}
 
@@ -268,19 +268,18 @@ TEST_CASE("every asset type has a category name; the game's data folder scans wi
 			CHECK(TestsText(original) == TestsText(saved));
 			continue;
 		}
-		if(asset->type >= GAME_ASSET_TYPE_FIRST)
+		if(asset->type >= GAME_TYPE_FIRST)
 		{
 			// One of the game's classes (a dialog): only data too, written as the game asset tool writes it.
-			game_asset_type_t *game_type = GameTypesFindAssetType(asset->type);
-			REQUIRE(game_type);
-			static u8 data[GAME_ASSET_SIZE_MAX];
+			REQUIRE(GameModuleDataFindAssetType(asset->type));
+			static u8 data[REFLECTED_ASSET_SIZE_MAX];
 			arena_t lists = {};
 			lists.data = data + Kilobyte(4);
 			lists.size = sizeof(data) - Kilobyte(4);
 			char error[SERIALIZER_ERROR_MAX];
 			SCRATCH_ARENA(&g_memory.transient);
-			REQUIRE(GameAssetLoad(temp_arena, NameText(asset->path), TestsLevelStrings(), asset->type, data, &lists, error));
-			REQUIRE(GameAssetSave(temp_arena, (char*)"engine_tests_canonical.tmp", asset->type, data));
+			REQUIRE(AssetFileLoadReflected(temp_arena, NameText(asset->path), TestsLevelStrings(), asset->type, data, &lists, error));
+			REQUIRE(AssetFileSaveReflected(temp_arena, (char*)"engine_tests_canonical.tmp", asset->type, data));
 			buffer_t original = {};
 			buffer_t saved = {};
 			REQUIRE(PlatformReadFile(temp_arena, NameText(asset->path), &original));

@@ -18,9 +18,5 @@ enum enum_game_components
 	ComponentType_Num
 };
 
-/* The game's own components (GameTypes, game_api.h) take the numbers from here: the engine's stay below, whatever they grow
- * to, and the game names its own in its enum without asking the engine. A component's number is a u8 in an actor. */
-#define GAME_COMPONENT_TYPE_FIRST 64
-#define GAME_COMPONENT_TYPES_MAX  32
-static_assert(ComponentType_Num <= GAME_COMPONENT_TYPE_FIRST, "The engine's components reach the game's numbers");
-static_assert(GAME_COMPONENT_TYPE_FIRST + GAME_COMPONENT_TYPES_MAX <= 256, "A component's number is a u8");
+// The game's own components take their numbers from GAME_TYPE_FIRST (engine_limits.h): the engine's stay below.
+static_assert(ComponentType_Num <= GAME_TYPE_FIRST, "The engine's components reach the game's numbers");

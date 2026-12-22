@@ -16,9 +16,9 @@ TEST_SUITE_BEGIN("dialog");
 
 #define TESTS_DIALOG_TEXT \
 	"version 1 asset Dialog { widget \"../data/widgets/dialog_widget.asset\" " \
-	"speaker { name \"Kira\" color { r 1 g 0 b 0 a 1 } } " \
-	"line { speaker \"Kira\" text \"Hi.\" } " \
-	"line { speaker \"Jax\" text \"Late again.\" } }"
+	"speakers { { name \"Kira\" color { r 1 g 0 b 0 a 1 } } } " \
+	"lines { { speaker \"Kira\" text \"Hi.\" } " \
+	"{ speaker \"Jax\" text \"Late again.\" } } }"
 
 // The elements of dialog_widget.asset, in its order: what Box() is given.
 enum enum_tests_dialog_box
@@ -35,10 +35,8 @@ struct tests_dialog_t
 	tests_subsystem_scope_t widget_scope;
 	tests_subsystem_scope_t player_scope;
 	tests_subsystem_scope_t registry_scope;
-	tests_subsystem_scope_t game_asset_scope;
+	tests_subsystem_scope_t asset_manager_scope;
 	player_controller_t player_controller;
-	game_asset_manager_t game_asset_manager;
-	arena_t sandbox_before;
 	tests_ui_t ui;
 	camera_t camera;
 	dialog_player_t dialog_player;
@@ -48,9 +46,9 @@ struct tests_dialog_t
 		widget_scope(Subsystem_WidgetManager, TestsWidgetManager()),
 		player_scope(Subsystem_PlayerController, &player_controller),
 		registry_scope(Subsystem_AssetRegistry, TestsDialogRegistry()),
-		game_asset_scope(Subsystem_GameAssetManager, &game_asset_manager)
+		asset_manager_scope(Subsystem_AssetManager, TestsDialogAssetManager())
 	{
-		REQUIRE(GameTypesFindAssetType(GameAssetType_Dialog) != nullptr); // the real game's types (bin/game)
+		REQUIRE(GameModuleDataFindAssetType(GameType_Dialog) != nullptr); // the real game's types (bin/game)
 		*TestsWidgetEventManager() = {};
 		REQUIRE(EventManagerInit(TestsWidgetEventManager(), 0, 0));
 		REQUIRE(WidgetManagerInit(TestsWidgetManager(), TestsWidgetMemory(), &g_engine->shared_data));
@@ -66,9 +64,8 @@ struct tests_dialog_t
 		AssetRegistryInit(TestsDialogRegistry(), 0, 0);
 		REQUIRE(AssetRegistryScan(TestsDialogRegistry(), (char*)TESTS_DIALOG_ROOT, TestsLevelStrings(), &g_memory.transient));
 
-		arena_t *sandbox = EngineRequestMemory(enum_memory_sandbox_game_asset_manager);
-		sandbox_before = *sandbox;
-		REQUIRE(GameAssetManagerInit(&game_asset_manager, sandbox, &g_engine->shared_data));
+		arena_t memory = TestsReflectedAssetMemory(); // a copy: AssetManagerInit cuts what it takes
+		REQUIRE(AssetManagerInit(TestsDialogAssetManager(), &memory, &g_engine->shared_data));
 		dialog_player = {};
 	}
 
@@ -77,12 +74,17 @@ struct tests_dialog_t
 		DialogStop(&g_engine->shared_data, &dialog_player);
 		WidgetManagerClear(TestsWidgetManager());
 		WidgetAssetUnloadUnused(&g_engine->shared_data);
-		GameAssetManagerClear(&game_asset_manager);
-		*EngineRequestMemory(enum_memory_sandbox_game_asset_manager) = sandbox_before;
+		AssetManagerClearReflected(TestsDialogAssetManager());
 		PlatformDeleteFile((char*)TESTS_DIALOG_FILE);
 		PlatformDeleteFile((char*)TESTS_DIALOG_EMPTY);
 		PlatformDeleteFile((char*)TESTS_DIALOG_OTHER);
 		TestsRemoveDirectory((char*)TESTS_DIALOG_ROOT);
+	}
+
+	static asset_manager_t *TestsDialogAssetManager()
+	{
+		static asset_manager_t asset_manager; // big: not on the stack
+		return &asset_manager;
 	}
 
 	static asset_registry_t *TestsDialogRegistry()
@@ -183,8 +185,8 @@ TEST_CASE_FIXTURE(tests_dialog_t, "what cannot be said is not: another class, no
 	CHECK_FALSE(DialogStart(&g_engine->shared_data, &dialog_player, Soft((char*)TESTS_DIALOG_OTHER)));
 	CHECK_FALSE(DialogStart(&g_engine->shared_data, &dialog_player, Soft((char*)TESTS_DIALOG_EMPTY)));
 	CHECK_FALSE(DialogStart(&g_engine->shared_data, &dialog_player, SOFT_ASSET_NONE));
-	Write(TESTS_DIALOG_EMPTY, "version 1 asset Dialog { widget \"nothing.asset\" line { speaker \"A\" text \"b\" } }");
-	GameAssetManagerClear(&game_asset_manager); // read again
+	Write(TESTS_DIALOG_EMPTY, "version 1 asset Dialog { widget \"nothing.asset\" lines { { speaker \"A\" text \"b\" } } }");
+	AssetManagerClearReflected(TestsDialogAssetManager()); // read again
 	CHECK_FALSE(DialogStart(&g_engine->shared_data, &dialog_player, Soft((char*)TESTS_DIALOG_EMPTY)));
 	CHECK_FALSE(DialogIsActive(&dialog_player));
 	CHECK(dialog_player.widget.value == 0);
@@ -207,15 +209,15 @@ TEST_CASE_FIXTURE(tests_dialog_t, "its file changes while it is said: its lines 
 	Frame(false, 10.0f);
 	Frame(true); // line 1
 	Write(TESTS_DIALOG_FILE, "version 1 asset Dialog { widget \"../data/widgets/dialog_widget.asset\" "
-	                         "line { speaker \"Kira\" text \"A.\" } line { speaker \"Kira\" text \"New.\" } }");
-	game_asset_manager.slots[0].write_time = 0; // whatever the clock of the file system says
-	GameAssetManagerUpdate(&game_asset_manager, GAME_ASSET_RELOAD_SECONDS);
+	                         "lines { { speaker \"Kira\" text \"A.\" } { speaker \"Kira\" text \"New.\" } } }");
+	TestsDialogAssetManager()->reflected[0].write_time = 0; // whatever the clock of the file system says
+	AssetManagerUpdate(TestsDialogAssetManager(), REFLECTED_ASSET_RELOAD_SECONDS);
 	Frame(false, 10.0f);
 	CHECK(Shown(TestsDialogBox_Text) == "New.");
 
-	Write(TESTS_DIALOG_FILE, "version 1 asset Dialog { widget \"../data/widgets/dialog_widget.asset\" line { speaker \"K\" text \"x\" } }");
-	game_asset_manager.slots[0].write_time = 0;
-	GameAssetManagerUpdate(&game_asset_manager, GAME_ASSET_RELOAD_SECONDS);
+	Write(TESTS_DIALOG_FILE, "version 1 asset Dialog { widget \"../data/widgets/dialog_widget.asset\" lines { { speaker \"K\" text \"x\" } } }");
+	TestsDialogAssetManager()->reflected[0].write_time = 0;
+	AssetManagerUpdate(TestsDialogAssetManager(), REFLECTED_ASSET_RELOAD_SECONDS);
 	Frame();
 	CHECK_FALSE(DialogIsActive(&dialog_player));
 }
@@ -239,7 +241,7 @@ struct tests_dialog_explore_t : tests_dialog_t
 		REQUIRE(PlayerControllerPossess(&player_controller, &actors.actor_manager, player));
 		jax = Actor(0.0f, 3.0f);
 		dialog_trigger_component_t trigger = { Soft((char*)TESTS_DIALOG_FILE), 2.0f };
-		REQUIRE(ActorManagerActorAddComponent(&actors.actor_manager, jax, GameComponentType_DialogTrigger, &trigger));
+		REQUIRE(ActorManagerActorAddComponent(&actors.actor_manager, jax, GameType_DialogTrigger, &trigger));
 		state = {};
 		explore = {};
 		frame = {};
@@ -316,8 +318,8 @@ TEST_CASE_FIXTURE(tests_dialog_explore_t, "the nearest trigger in reach, never t
 {
 	actor_handle_t closer = Actor(0.0f, 1.0f);
 	dialog_trigger_component_t trigger = { Soft((char*)TESTS_DIALOG_EMPTY), 2.0f };
-	REQUIRE(ActorManagerActorAddComponent(&actors.actor_manager, closer, GameComponentType_DialogTrigger, &trigger));
-	REQUIRE(ActorManagerActorAddComponent(&actors.actor_manager, player, GameComponentType_DialogTrigger, &trigger));
+	REQUIRE(ActorManagerActorAddComponent(&actors.actor_manager, closer, GameType_DialogTrigger, &trigger));
+	REQUIRE(ActorManagerActorAddComponent(&actors.actor_manager, player, GameType_DialogTrigger, &trigger));
 	dialog_trigger_component_t *found = DialogTriggerNear(&g_engine->shared_data, &g_memory.transient, vec3_t{ 0.0f, 0.0f, 0.2f }, player);
 	REQUIRE(found);
 	CHECK(NameEquals(found->dialog.path, Soft((char*)TESTS_DIALOG_EMPTY).path));

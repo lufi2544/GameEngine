@@ -8,13 +8,18 @@
  *   test_game_old.dll                     TEST_GAME_VERSION: says it was built for another GAME_API_VERSION
  *   test_game_other_structs.dll           TEST_GAME_OTHER_STRUCTS: the version is right, the size of input_t is not
  *   test_game_incomplete.dll              TEST_GAME_INCOMPLETE: does not export GameUpdate
- *   test_game_components.dll              TEST_GAME_COMPONENTS 1: a game component, Stats (GameTypes)
+ *   test_game_components.dll              TEST_GAME_COMPONENTS 1: a game component, Stats (GameModuleData)
  *   test_game_components_b.dll            TEST_GAME_COMPONENTS 2: the same component, with other members
  *   test_game_modes.dll                   TEST_GAME_MODES: game modes Walk and Fight that count what the engine does with them
  *   test_game_overlay.dll                 TEST_GAME_OVERLAY: a mode that paints a board of tiles on the world overlay
  *   test_game_widgets.dll                 TEST_GAME_WIDGETS: makes widgets when it starts (a HUD, a child in it, a bar over an actor) */
 
 #include "mayorana.h"
+
+// The reflection's types (member_definition: game_api.h measures it). Its printers say printf: ours here, no CRT.
+#define printf console_print
+#include "reflection_includes.h"
+#undef printf
 
 #include "math_lib.h"
 #include "name.h"
@@ -66,9 +71,6 @@ GAME_EXPORT GAME_API_INFO(GameApiInfo)
 /// Its types: none, or Stats with its reflection written by hand (what generate_reflection.sh would write)
 
 #ifdef TEST_GAME_COMPONENTS
-#define printf console_print
-#include "reflection_includes.h"
-#undef printf
 
 enum enum_test_game_meta_type
 {
@@ -111,7 +113,7 @@ static member_definition g_test_game_stats_members[] =
 static test_stats_component_b_t g_test_game_stats_default = { 5, 3, TestTeam_Blue, 0 };
 #endif
 
-static type_definition g_test_game_types[] =
+static type_definition g_test_game_module_data[] =
 {
 	{ 0 },
 	{ "s32",            sizeof(s32),               0,                         0, TypeFlag_IsPrimitive, 0 },
@@ -121,17 +123,17 @@ static type_definition g_test_game_types[] =
 	{ "enum_test_team", sizeof(u32),               g_test_game_team_members,  ArrayCount(g_test_game_team_members), TypeFlag_IsEnum, 0 },
 	{ "test_stats_component_t", sizeof(test_game_stats_t), g_test_game_stats_members, ArrayCount(g_test_game_stats_members), TypeFlag_IsStruct, 0 },
 };
-static_assert(ArrayCount(g_test_game_types) == TestGameMeta_num, "One type per number");
+static_assert(ArrayCount(g_test_game_module_data) == TestGameMeta_num, "One type per number");
 
 static type_definition *g_test_game_type_table[] =
 {
-	0, &g_test_game_types[1], &g_test_game_types[2], &g_test_game_types[3], &g_test_game_types[4], &g_test_game_types[5],
-	&g_test_game_types[6],
+	0, &g_test_game_module_data[1], &g_test_game_module_data[2], &g_test_game_module_data[3], &g_test_game_module_data[4], &g_test_game_module_data[5],
+	&g_test_game_module_data[6],
 };
 
-static game_component_type_desc_t g_test_game_components[] =
+static game_type_desc_t g_test_game_types_declared[] =
 {
-	{ TEST_GAME_STATS_TYPE, "Stats", TestGameMeta_stats, sizeof(test_game_stats_t), &g_test_game_stats_default },
+	{ GameTypeKind_Component, TEST_GAME_STATS_TYPE, "Stats", TestGameMeta_stats, &g_test_game_stats_default },
 };
 #endif // TEST_GAME_COMPONENTS
 
@@ -272,11 +274,11 @@ static widget_element_name_desc_t g_test_game_bar_names[] =
 };
 #endif // TEST_GAME_WIDGETS
 
-GAME_EXPORT GAME_TYPES(GameTypes)
+GAME_EXPORT GAME_MODULE_DATA(GameModuleData)
 {
 #ifdef TEST_GAME_COMPONENTS
-	types->components = g_test_game_components;
-	types->component_count = ArrayCount(g_test_game_components);
+	types->types = g_test_game_types_declared;
+	types->type_count = ArrayCount(g_test_game_types_declared);
 	types->reflection = g_test_game_type_table;
 	types->reflection_count = ArrayCount(g_test_game_type_table);
 #endif

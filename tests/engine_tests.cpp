@@ -39,26 +39,26 @@ static u64 g_tests_engine_memory_original_size;
 // string table every test shares; the rest, a test puts its own while it needs it (tests_subsystem_scope_t).
 static engine_t *g_tests_engine;
 
-/** The types of this game library in use (game_types.h), without loading it as the game: only its GameTypes, copied. False if
+/** The types of this game library in use (game_module_data.h), without loading it as the game: only its GameModuleData, copied. False if
  * it is not there or its types are not valid (then none are in use). */
 static b32
-TestsUseGameTypes(char *library_path)
+TestsUseGameModuleData(char *library_path)
 {
-	GameTypesClear();
+	GameModuleDataClear();
 	platform_library_t *library = PlatformLibraryLoad(library_path);
 	if(!library)
 	{
 		return false;
 	}
-	game_types_function_t *types_function = (game_types_function_t*)PlatformLibraryFunction(library, (char*)"GameTypes");
-	game_types_t types = {};
+	game_module_data_function_t *types_function = (game_module_data_function_t*)PlatformLibraryFunction(library, (char*)"GameModuleData");
+	game_module_data_t types = {};
 	b32 b_ok = false;
 	if(types_function)
 	{
 		types_function(&types);
-		b_ok = GameTypesRead(&types, library_path);
+		b_ok = GameModuleDataRead(&types, library_path);
 	}
-	GameTypesApplyPending(); // copied: the library can go
+	GameModuleDataApplyPending(); // copied: the library can go
 	PlatformLibraryUnload(library);
 	return b_ok;
 }
@@ -66,24 +66,175 @@ TestsUseGameTypes(char *library_path)
 /** The real game's types (bin/game, build_tests builds it): what data/ names (its components). In use from the start; the tests
  * that use others put these back when they end. */
 static b32
-TestsUseRealGameTypes()
+TestsUseRealGameModuleData()
 {
-	return TestsUseGameTypes((char*)TESTS_LIBRARY("game"));
+	return TestsUseGameModuleData((char*)TESTS_LIBRARY("game"));
 }
 
 /** While it lives, the types of a test game are in use; the real game's come back at the end. */
-struct tests_game_types_scope_t
+struct tests_game_module_data_scope_t
 {
-	tests_game_types_scope_t(const char *library_path)
+	tests_game_module_data_scope_t(const char *library_path)
 	{
-		REQUIRE_MESSAGE(TestsUseGameTypes((char*)library_path), "bin/" << library_path << ": build it with build_tests");
+		REQUIRE_MESSAGE(TestsUseGameModuleData((char*)library_path), "bin/" << library_path << ": build it with build_tests");
 	}
 
-	~tests_game_types_scope_t()
+	~tests_game_module_data_scope_t()
 	{
-		TestsUseRealGameTypes();
+		TestsUseRealGameModuleData();
 	}
 };
+
+/* Reflected structs with lists (MY_PROPERTY(count=...)), their reflection written here as the tool writes it, read as a game's types
+ * (GameModuleDataRead): what the serializer and the game types' tests use. A line, a group that has a list of its own, and the struct with
+ * a list of each (of structs, of a primitive, of elements that have lists). */
+struct tests_line_t
+{
+	name_t speaker;
+	f32 delay;
+};
+
+struct tests_group_t
+{
+	name_t name;
+	u32 *ids;
+	u32 id_count;
+};
+
+struct tests_group_holder_t // a list inside a struct it has (by value): a component cannot be this either
+{
+	u32 value;
+	tests_group_t group;
+};
+
+struct tests_lists_t
+{
+	name_t title;
+	tests_line_t *lines;
+	u32 line_count;
+	f32 *weights;
+	u32 weight_count;
+	tests_group_t *groups;
+	u32 group_count;
+};
+
+enum enum_tests_lists_meta_type
+{
+	TestsListsMeta_none,
+	TestsListsMeta_u32,
+	TestsListsMeta_f32,
+	TestsListsMeta_name_t,
+	TestsListsMeta_line,
+	TestsListsMeta_group,
+	TestsListsMeta_lists,
+	TestsListsMeta_holder,
+
+	TestsListsMeta_num
+};
+
+struct tests_lists_types_t
+{
+	member_definition line_members[2];
+	member_definition group_members[3];
+	member_definition lists_members[7];
+	member_definition holder_members[2];
+	type_definition types[TestsListsMeta_num];
+	type_definition *table[TestsListsMeta_num];
+	game_module_data_t types_of_game;
+
+	tests_lists_types_t()
+	{
+		line_members[0] = { (char*)"speaker", TestsListsMeta_name_t, OFFSET_OF(tests_line_t, speaker), 0, 0 };
+		line_members[1] = { (char*)"delay",   TestsListsMeta_f32,    OFFSET_OF(tests_line_t, delay),   0, 0 };
+
+		group_members[0] = { (char*)"name",     TestsListsMeta_name_t, OFFSET_OF(tests_group_t, name), 0, 0 };
+		group_members[1] = { (char*)"ids",      TestsListsMeta_u32,    OFFSET_OF(tests_group_t, ids), MemberFlag_IsPointer | MemberFlag_HasCount,
+		                     OFFSET_OF(tests_group_t, id_count) };
+		group_members[2] = { (char*)"id_count", TestsListsMeta_u32,    OFFSET_OF(tests_group_t, id_count), MemberFlag_IsCount, 0 };
+
+		lists_members[0] = { (char*)"title",        TestsListsMeta_name_t, OFFSET_OF(tests_lists_t, title), 0, 0 };
+		lists_members[1] = { (char*)"lines",        TestsListsMeta_line,   OFFSET_OF(tests_lists_t, lines),
+		                     MemberFlag_IsPointer | MemberFlag_HasCount, OFFSET_OF(tests_lists_t, line_count) };
+		lists_members[2] = { (char*)"line_count",   TestsListsMeta_u32,    OFFSET_OF(tests_lists_t, line_count), MemberFlag_IsCount, 0 };
+		lists_members[3] = { (char*)"weights",      TestsListsMeta_f32,    OFFSET_OF(tests_lists_t, weights),
+		                     MemberFlag_IsPointer | MemberFlag_HasCount, OFFSET_OF(tests_lists_t, weight_count) };
+		lists_members[4] = { (char*)"weight_count", TestsListsMeta_u32,    OFFSET_OF(tests_lists_t, weight_count), MemberFlag_IsCount, 0 };
+		lists_members[5] = { (char*)"groups",       TestsListsMeta_group,  OFFSET_OF(tests_lists_t, groups),
+		                     MemberFlag_IsPointer | MemberFlag_HasCount, OFFSET_OF(tests_lists_t, group_count) };
+		lists_members[6] = { (char*)"group_count",  TestsListsMeta_u32,    OFFSET_OF(tests_lists_t, group_count), MemberFlag_IsCount, 0 };
+
+		holder_members[0] = { (char*)"value", TestsListsMeta_u32,   OFFSET_OF(tests_group_holder_t, value), 0, 0 };
+		holder_members[1] = { (char*)"group", TestsListsMeta_group, OFFSET_OF(tests_group_holder_t, group), 0, 0 };
+
+		// The primitives and name_t are the engine's (found by name); the three structs are new.
+		types[TestsListsMeta_none]   = {};
+		types[TestsListsMeta_u32]    = { (char*)"u32",    sizeof(u32),    0, 0, TypeFlag_IsPrimitive, 0 };
+		types[TestsListsMeta_f32]    = { (char*)"f32",    sizeof(f32),    0, 0, TypeFlag_IsPrimitive, 0 };
+		types[TestsListsMeta_name_t] = { (char*)"name_t", sizeof(name_t), 0, 0, TypeFlag_IsStruct,    0 };
+		types[TestsListsMeta_line]   = { (char*)"tests_line_t",  sizeof(tests_line_t),  line_members,  ArrayCount(line_members),  TypeFlag_IsStruct, 0 };
+		types[TestsListsMeta_group]  = { (char*)"tests_group_t", sizeof(tests_group_t), group_members, ArrayCount(group_members), TypeFlag_IsStruct, 0 };
+		types[TestsListsMeta_lists]  = { (char*)"tests_lists_t", sizeof(tests_lists_t), lists_members, ArrayCount(lists_members), TypeFlag_IsStruct, 0 };
+		types[TestsListsMeta_holder] = { (char*)"tests_group_holder_t", sizeof(tests_group_holder_t), holder_members, ArrayCount(holder_members),
+		                                 TypeFlag_IsStruct, 0 };
+		for(u32 idx = 0;
+			idx < TestsListsMeta_num;
+			++idx)
+		{
+			table[idx] = (idx == TestsListsMeta_none) ? 0 : &types[idx];
+		}
+
+		types_of_game = {};
+		types_of_game.reflection = table;
+		types_of_game.reflection_count = TestsListsMeta_num;
+	}
+
+	b32 Read()
+	{
+		return GameModuleDataRead(&types_of_game, (char*)"tests lists");
+	}
+};
+
+/** While it lives, the types of tests_lists_types_t are in use (the game's numbers of tests_lists_t...: TestsListsMetaType); the real
+ * game's come back at the end. */
+struct tests_lists_types_scope_t
+{
+	tests_lists_types_t lists_types;
+
+	tests_lists_types_scope_t()
+	{
+		GameModuleDataClear();
+		REQUIRE(lists_types.Read());
+		GameModuleDataApplyPending();
+	}
+
+	~tests_lists_types_scope_t()
+	{
+		TestsUseRealGameModuleData();
+	}
+};
+
+/** The engine's number of one of tests_lists_types_t's structs, by its name ("tests_lists_t"), once they are in use. */
+static u32
+TestsListsMetaType(char *name)
+{
+	u32 meta_type = GameModuleDataFindTypeByName(name);
+	REQUIRE(meta_type != MetaType_none);
+	return meta_type;
+}
+
+/** Memory for the reflected assets' slots of an asset manager made by a test (AssetManagerInit cuts them from it: give it a copy). */
+static arena_t
+TestsReflectedAssetMemory()
+{
+	static arena_t memory = {};
+	if(!memory.data)
+	{
+		u64 size = (u64)REFLECTED_ASSETS_MAX * REFLECTED_ASSET_SIZE_MAX;
+		memory.data = (u8*)push_size(&g_memory.permanent, size);
+		memory.size = size;
+	}
+	return memory;
+}
 
 /* How many actors the tests' engine has: the configuration's default (ConfigEngineDefaults; a test checks they are the same). */
 #define TESTS_MAX_ACTORS 128
@@ -99,7 +250,7 @@ TestsInitEngineMemory()
 		g_tests_engine_memory = push_arena(&g_memory.permanent, (u32)size);
 		g_tests_engine_memory_original_size = g_tests_engine_memory.size;
 		EngineMemoryInit(&g_tests_engine_memory, (memory_sandbox_desc_t*)k_memory_sandboxes);
-		GameTypesInit(EngineRequestMemory(enum_memory_sandbox_game_types));
+		GameModuleDataInit(EngineRequestMemory(enum_memory_sandbox_game_module_data));
 
 		g_tests_engine = push_struct_zeroed(&g_memory.permanent, engine_t); // big: not on the stack
 		// Its configuration: the defaults, never the project's file (what somebody has in theirs does not change the tests).
@@ -110,7 +261,7 @@ TestsInitEngineMemory()
 		g_tests_engine->shared_data.subsystems.subsystems[Subsystem_StringTable] = &string_table;
 		g_engine = g_tests_engine;
 		b_initialized = true;
-		if(!TestsUseRealGameTypes())
+		if(!TestsUseRealGameModuleData())
 		{
 			MESSAGE("bin/" TESTS_LIBRARY("game") " is not there or not valid: the tests that read data/ do not know the game's components");
 		}
@@ -190,7 +341,7 @@ TestsNewLevel()
 	return LevelDescCreate(&g_memory.permanent, TESTS_MAX_ACTORS);
 }
 
-#include "game/test_game.h" // the state and the components of the test games (game_module, game_types, editor)
+#include "game/test_game.h" // the state and the components of the test games (game_module, game_module_data, editor)
 
 #include "test_smoke.cpp"
 #include "test_memory.cpp"
@@ -232,7 +383,7 @@ TestsNewLevel()
 #include "test_player_start.cpp"
 #include "test_level_change.cpp"
 #include "test_game_module.cpp"
-#include "test_game_types.cpp"
+#include "test_game_module_data.cpp"
 #include "test_game_assets.cpp"
 #include "test_game_mode.cpp"
 #include "test_widgets.cpp"

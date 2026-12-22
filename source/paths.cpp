@@ -74,6 +74,44 @@ global_f char* ScreenshotsDir()   { return PathsDir(EnginePath_Screenshots); }
 global_f char* TracesDir()        { return PathsDir(EnginePath_Traces); }
 global_f char* LoadedDir()        { return PathsDir(EnginePath_Loaded); }
 
+// The game's folder, from the configuration: written once by PathsSetGameDir (ConfigBoot), read-only after (any thread).
+global char g_paths_game_dir[PLATFORM_MAX_PATH];
+
+global_f void
+PathsSetGameDir(char *dir)
+{
+	// Empty or too long: the content folder, said.
+	u32 length = dir ? cstr_size(dir) : 0;
+	if((length == 0) || (length + 2 > sizeof(g_paths_game_dir)))
+	{
+		LOG(LogPlatform, Error, "The game's folder (game.dir) is empty or too long: %s is used", AssetsDir());
+		dir = AssetsDir();
+		length = cstr_size(dir);
+	}
+
+	// Copied, ending in '/' as every folder here.
+	bytes_copy(g_paths_game_dir, dir, length);
+	if((dir[length - 1] != '/') && (dir[length - 1] != '\\'))
+	{
+		g_paths_game_dir[length++] = '/';
+	}
+	g_paths_game_dir[length] = 0;
+}
+
+global_f char*
+GameDir()
+{
+	MAYORANA_ASSERT(g_paths_game_dir[0] != 0); // asked before the configuration said it (ConfigBoot)
+	return g_paths_game_dir;
+}
+
+global_f char*
+GameAssetDir()
+{
+	// Today the same folder: the game's assets are right in it. The project pipeline will give them a folder of their own.
+	return GameDir();
+}
+
 internal_f b32
 PathsIsSeparator(char c)
 {

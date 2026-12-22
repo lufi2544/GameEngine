@@ -3,8 +3,8 @@
 # Generates the type metadata of everything marked MY_STRUCT / MY_ENUM, twice:
 #   - source/generated/reflection_generated.h: the engine's (mayorana.h + every source/*.h);
 #   - source/game/generated/game_reflection_generated.h: the game's (mayorana.h + math_lib.h + name.h + asset_types.h + every source/game/*.h and
-#     source/game/*/*.h), which game.dll compiles and hands to the engine (GameTypes, game_api.h). Its numbers are its own:
-#     the engine puts its types after its own when it loads the DLL (game_types.h).
+#     source/game/*/*.h), which game.dll compiles and hands to the engine (GameModuleData, game_api.h). Its numbers are its own:
+#     the engine puts its types after its own when it loads the DLL (game_module_data.h).
 # Called by build.sh and build_tests.sh. Not meant to be run alone. Same steps as generate_reflection.bat:
 #   1. Builds the reflection tool into bin/, against the engine's own MayoranaFramework (one framework version).
 #   2. Runs it over each list of headers. Marking a type is enough, there is no list to update.

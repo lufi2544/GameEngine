@@ -2333,7 +2333,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "New makes an empty actor where the ca
 
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "a game's component: in Add component with its defaults, and its integers dragged and typed whole")
 {
-	tests_game_types_scope_t types(TESTS_LIBRARY("test_game_components"));
+	tests_game_module_data_scope_t types(TESTS_LIBRARY("test_game_components"));
 	SelectFirst();
 	tests_editor_ui_t ui(&editor);
 	editor_ui = &ui;

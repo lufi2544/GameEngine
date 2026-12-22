@@ -1282,6 +1282,13 @@ EditorDrawEditableProperties(ui_state_t *ui, u32 meta_type, void *data, font_t *
 	{
 		member_definition *member = SerializerMember(type, idx);
 		void *value = (u8*)data + member->offset;
+
+		// A list's count is how many it has: changed by adding and removing, never typed. (The list itself is a pointer.)
+		if(member->flags & MemberFlag_IsCount)
+		{
+			continue;
+		}
+
 		// A name (name.h) is edited as its text. Pointers are not edited.
 		b32 b_name = (member->meta_type == MetaType_name_t);
 		if(b_name || (member->flags & MemberFlag_IsPointer))
@@ -1760,7 +1767,7 @@ EditorBuildAssetsPanel(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, 
 	b32 b_can_open = selected_asset && (selected_asset->type == AssetType_Level) && NameIsNone(editor->type_path);
 	b32 b_can_animate = selected_asset && (selected_asset->type == AssetType_Animation);
 	b32 b_can_widget = selected_asset && (selected_asset->type == AssetType_Widget);
-	b32 b_can_game_asset = selected_asset && (selected_asset->type >= GAME_ASSET_TYPE_FIRST);
+	b32 b_can_game_asset = selected_asset && (selected_asset->type >= GAME_TYPE_FIRST);
 	ui_signal_t edit = UIButton(ui, b_can_open ? (char*)"Open###asset_open" : (char*)"Edit###asset_open");
 	if(!b_can_edit && !b_can_open && !b_can_animate && !b_can_widget && !b_can_game_asset)
 	{
@@ -2155,7 +2162,7 @@ EditorBuildLogPanel(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, f32
 
 /** Builds this frame's editor panel. The UI owns input over its panel, so the world cannot also consume that mouse.
  * Only decides: what was clicked goes into the frame and EditorUpdate applies it. */
-/** The rules the level is played with: one of the game's modes (GameTypes, game_mode.h), by name, or the game's default. A name
+/** The rules the level is played with: one of the game's modes (GameModuleData, game_mode.h), by name, or the game's default. A name
  * the game does not have (it was renamed) is shown as it is: Play uses the default then. */
 internal_f void
 EditorBuildGameModeDropdown(editor_t *editor, editor_frame_t *frame, ui_state_t *ui)
@@ -2165,7 +2172,7 @@ EditorBuildGameModeDropdown(editor_t *editor, editor_frame_t *frame, ui_state_t 
 		return;
 	}
 	UISeparator(ui);
-	char *default_name = GameTypesGameModeName(GameTypesGameModeDefault());
+	char *default_name = GameModuleDataGameModeName(GameModuleDataGameModeDefault());
 	char default_text[64];
 	text_format(default_text, sizeof(default_text), "Default (%s)", default_name ? default_name : "none");
 	name_t now = *frame->game_mode;
@@ -2182,10 +2189,10 @@ EditorBuildGameModeDropdown(editor_t *editor, editor_frame_t *frame, ui_state_t 
 		b_chosen = true;
 	}
 	for(u32 idx = 0;
-		idx < GameTypesGameModeCount();
+		idx < GameModuleDataGameModeCount();
 		++idx)
 	{
-		char *name = GameTypesGameModeName(GameTypesGameModeAt(idx));
+		char *name = GameModuleDataGameModeName(GameModuleDataGameModeAt(idx));
 		b32 b_now = !NameIsNone(now) && cstr_compare(NameText(now), name);
 		if(UIDropdownItem(ui, name, b_now) && frame->string_table)
 		{
@@ -2410,15 +2417,15 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 			}
 		}
 		for(u32 idx = 0;
-			idx < GameTypesAssetTypeCount();
+			idx < GameModuleDataAssetTypeCount();
 			++idx)
 		{
-			game_asset_type_t *type = GameTypesAssetTypeAt(idx);
+			asset_type_desc_t *asset_type_desc = GameModuleDataAssetTypeAt(idx);
 			char item[96];
-			text_format(item, sizeof(item), (char*)"%s###game_asset_%u", type->desc.name, type->desc.type);
+			text_format(item, sizeof(item), (char*)"%s###game_asset_%u", asset_type_desc->name, asset_type_desc->asset_type);
 			if(UIDropdownItem(ui, item, false))
 			{
-				frame->open_game_asset_type = type->desc.type;
+				frame->open_game_asset_type = asset_type_desc->asset_type;
 			}
 		}
 		UIDropdownEnd(ui);
@@ -2587,7 +2594,7 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 				char *add_text = "Choose...";
 				if(UIDropdownBegin(ui, "Add component###add_component", add_text, cstr_size(add_text)))
 				{
-					// The engine's and the game's (game_types.h).
+					// The engine's and the game's (game_module_data.h).
 					for(u32 idx = 0;
 						idx < ComponentTypeCount();
 						++idx)
@@ -3539,7 +3546,7 @@ EditorOpenTool(editor_t *editor, u32 tool, name_t asset, u32 game_asset_type)
 			u32 length = cstr_size(command);
 			text_format(command + length, sizeof(command) - length, " --asset \"%s\"", NameText(asset));
 		}
-		asset_type_desc_t *type = (game_asset_type >= GAME_ASSET_TYPE_FIRST) ? AssetTypeDesc(game_asset_type) : 0;
+		asset_type_desc_t *type = (game_asset_type >= GAME_TYPE_FIRST) ? AssetTypeDesc(game_asset_type) : 0;
 		if(type)
 		{
 			u32 length = cstr_size(command);
@@ -3715,7 +3722,7 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 	// New game code with other types: its components in memory are bytes laid out as the old ones say. The level that stays (what
 	// Stop puts back, or what is being edited) is read again with the new ones, and its history goes: its commands are bytes too.
 	// Between two levels it waits: the new one is still read with the old types.
-	b32 b_read_again = GameTypesHasPending() && !frame.b_level_changing && !screen_level->change.b_active;
+	b32 b_read_again = GameModuleDataHasPending() && !frame.b_level_changing && !screen_level->change.b_active;
 	if(b_read_again)
 	{
 		SCRATCH_ARENA(&g_memory.transient);
@@ -3736,7 +3743,7 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 		}
 		editor->b_level_restoring = false;
 		editor->b_level_keeps_unsaved = editor->b_dirty;
-		b32 b_read = EngineReadLevelWithNewGameTypes(engine, level, &live);
+		b32 b_read = EngineReadLevelWithNewGameModuleData(engine, level, &live);
 		EngineScanAssets(engine); // the actor assets with the new types too
 		if(b_read)
 		{

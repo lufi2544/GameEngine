@@ -1,4 +1,4 @@
-/* game_mode.h: the engine ticks the game mode in use; the game declares them (GameTypes) and registers what each one does. With
+/* game_mode.h: the engine ticks the game mode in use; the game declares them (GameModuleData) and registers what each one does. With
  * test_game_modes (build_tests): Walk (the default) and Fight count their begins, updates and ends, and check their frames. */
 
 TEST_SUITE_BEGIN("game_mode");
@@ -28,13 +28,13 @@ struct tests_game_mode_fixture_t : tests_game_module_fixture_t
 
 TEST_CASE_FIXTURE(tests_game_mode_fixture_t, "the game's modes are by number and name, and one is its default")
 {
-	CHECK(TestsText(GameTypesGameModeName(TestGameMode_Fight)) == "Fight");
-	CHECK(GameTypesGameModeName(TestGameMode_Unregistered + 1) == nullptr);
-	CHECK_EQ(GameTypesFindGameModeByName((char*)"Fight", 5), (u32)TestGameMode_Fight);
-	CHECK_EQ(GameTypesFindGameModeByName((char*)"Figh", 4), 0u);
-	CHECK_EQ(GameTypesGameModeDefault(), (u32)TestGameMode_Walk);
-	REQUIRE_EQ(GameTypesGameModeCount(), 3u);
-	CHECK_EQ(GameTypesGameModeAt(1), (u32)TestGameMode_Fight);
+	CHECK(TestsText(GameModuleDataGameModeName(TestGameMode_Fight)) == "Fight");
+	CHECK(GameModuleDataGameModeName(TestGameMode_Unregistered + 1) == nullptr);
+	CHECK_EQ(GameModuleDataFindGameModeByName((char*)"Fight", 5), (u32)TestGameMode_Fight);
+	CHECK_EQ(GameModuleDataFindGameModeByName((char*)"Figh", 4), 0u);
+	CHECK_EQ(GameModuleDataGameModeDefault(), (u32)TestGameMode_Walk);
+	REQUIRE_EQ(GameModuleDataGameModeCount(), 3u);
+	CHECK_EQ(GameModuleDataGameModeAt(1), (u32)TestGameMode_Fight);
 }
 
 TEST_CASE_FIXTURE(tests_game_mode_fixture_t, "a level that says nothing: the default begins with the game, is updated every frame, and ends when it stops")

@@ -32,7 +32,7 @@
 
 // Of both sides: what the DLL exports here, engine_api_t and the structs the game reads (actor_t, shared_data...). A DLL built
 // against another version is refused.
-#define GAME_API_VERSION 21 // 21: the game's classes of asset (GameTypes, asset_types.h) and GameAssetGet
+#define GAME_API_VERSION 23 // 23: game_type_desc_t (one table of the game's types), AssetManagerGet; 22: member_definition's count_offset
 
 struct game_memory_t
 {
@@ -40,32 +40,41 @@ struct game_memory_t
 	arena_t transient; // whatever the game wants: it empties it itself (reset_arena). NOT zero when the game starts
 };
 
-/* One of the game's own components, as the game declares it (GameTypes): only data. In the editor it is edited and saved like the
- * engine's, but no game code runs for it (nothing runs while nobody plays): it has its default values, not an init. */
-struct game_component_type_desc_t
+/* Where the data of one of the game's types lives. */
+enum enum_game_type_kind
 {
-	u32 type;       // from GAME_COMPONENT_TYPE_FIRST (component_types.h): the game's enum
-	char *name;     // in level files: component Health { ... }
-	u32 meta_type;  // its struct in the game's reflection (game_types_t::reflection), in the game's numbers
-	u32 size;       // <= MAX_COMPONENT_SIZE
-	void *defaults; // size bytes: what a new one has
+	GameTypeKind_None,
+	GameTypeKind_Component, // in an actor: component Health { ... } in a level or an asset Actor
+	GameTypeKind_Asset,     // in its own file: asset Dialog { ... }
+
+	GameTypeKind_Num
+};
+
+/* One of the game's own types, as the game declares it (GameModuleData): only data, like a UClass. The engine puts each one in its own
+ * table by its kind (a component type, a class of asset) and reads, writes and edits it with its reflection; no game code runs for it.
+ * Its size is its struct's, which the reflection knows. */
+struct game_type_desc_t
+{
+	u32 kind;       // enum_game_type_kind
+	u32 id;         // from GAME_TYPE_FIRST (engine_limits.h): the game's enum, one for all its types
+	char *name;     // its word in the files: component Health { }, asset Dialog { }
+	u32 meta_type;  // its struct in the game's reflection (game_module_data_t::reflection), in the game's numbers
+	void *defaults; // what a new one has: its struct's size; 0 = all zero (a component needs them)
 };
 
 struct type_definition; // reflection_includes.h
 
-/* The game's types (GameTypes): the engine copies them when it loads the DLL, so nothing points into the DLL afterwards
- * (game_types.h). */
-struct game_types_t
+/* The game's types (GameModuleData): the engine copies them when it loads the DLL, so nothing points into the DLL afterwards
+ * (game_module_data.h). */
+struct game_module_data_t
 {
-	game_component_type_desc_t *components;
-	u32 component_count;
+	game_type_desc_t *types;
+	u32 type_count;
 	type_definition **reflection; // the game's all_type_definitions (game_reflection_generated.h), indexed by its meta_type
 	u32 reflection_count;
 	game_mode_type_desc_t *game_modes; // game_mode_types.h: its modes, by number and name
 	u32 game_mode_count;
 	u32 game_mode_default;             // the one a level that says nothing gets; 0 only if it has none
-	game_asset_type_desc_t *asset_types; // asset_types.h: its classes of asset (a dialog...), by number and file word
-	u32 asset_type_count;
 };
 
 /* What both sides must agree on, as each one was built: the DLL's has to be the same as the engine's. The sizes catch a
@@ -78,8 +87,9 @@ struct game_api_info_t
 	u32 input_size;
 	u32 transform_size;
 	u32 action_set_size; // the game reads its registered sets (action_types.h)
-	u32 game_types_size; // GameTypes fills one
-	u32 game_component_type_size;
+	u32 game_module_data_size; // GameModuleData fills one
+	u32 game_type_size;
+	u32 member_definition_size; // its reflection's members (the engine copies them: game_module_data.h)
 };
 
 global_f game_api_info_t
@@ -92,8 +102,9 @@ GameApiInfoOfThisBuild()
 	info.input_size = sizeof(input_t);
 	info.transform_size = sizeof(transform_t);
 	info.action_set_size = sizeof(action_set_t);
-	info.game_types_size = sizeof(game_types_t);
-	info.game_component_type_size = sizeof(game_component_type_desc_t);
+	info.game_module_data_size = sizeof(game_module_data_t);
+	info.game_type_size = sizeof(game_type_desc_t);
+	info.member_definition_size = sizeof(member_definition);
 	return info;
 }
 
@@ -104,7 +115,7 @@ GameApiInfoOfThisBuild()
 #define GAME_API_INFO(name) void name(game_api_info_t *info)
 // Its own types: the components it adds and their reflection. Only data, asked when the DLL is loaded (also in the editor, where
 // no game code runs otherwise).
-#define GAME_TYPES(name) void name(game_types_t *types)
+#define GAME_MODULE_DATA(name) void name(game_module_data_t *types)
 // Optional: how long each part of a frame is expected to take and may take at most (perf_budget_types.h). Only data, asked when the DLL
 // is loaded; a DLL without it has no budgets.
 #define GAME_PERF_BUDGETS(name) void name(perf_budgets_t *budgets)
@@ -125,7 +136,7 @@ GameApiInfoOfThisBuild()
 #define GAME_SHUTDOWN(name) void name(game_memory_t *memory, engine_shared_data_t *shared_data, engine_api_t *api)
 
 typedef GAME_API_INFO(game_api_info_function_t);
-typedef GAME_TYPES(game_types_function_t);
+typedef GAME_MODULE_DATA(game_module_data_function_t);
 typedef GAME_PERF_BUDGETS(game_perf_budgets_function_t);
 typedef GAME_CONFIG(game_config_function_t);
 typedef GAME_INIT(game_init_t);

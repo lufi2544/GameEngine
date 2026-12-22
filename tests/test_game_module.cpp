@@ -35,7 +35,7 @@ struct tests_game_module_fixture_t
 	~tests_game_module_fixture_t()
 	{
 		GameModuleUnload(&game_module);
-		TestsUseRealGameTypes(); // a test game's types (none, or Stats) are in use now
+		TestsUseRealGameModuleData(); // a test game's types (none, or Stats) are in use now
 		PlatformDeleteFile((char*)TESTS_GAME_DLL);
 		PlatformDeleteFile((char*)TESTS_GAME_DLL ".lock");
 		*EngineRequestMemory(enum_memory_sandbox_game) = game_sandbox_before;

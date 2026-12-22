@@ -91,7 +91,7 @@ compile()
 }
 
 # Type metadata for the reflection system, rebuilt every time so it never gets out of sync with the code. The engine's
-# and the game's: game.dll needs its own too (its components, GameTypes).
+# and the game's: game.dll needs its own too (its components, GameModuleData).
 "$THIS_DIR/generate_reflection.sh" || exit 1
 
 # The game's code first: the executables do not start without it.

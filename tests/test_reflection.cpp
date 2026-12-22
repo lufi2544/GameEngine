@@ -169,4 +169,85 @@ TEST_CASE("enum values by name")
 	CHECK(cstr_compare((char*)get_enum_value_string(InputKey_None, &definition_of_InputKey), "InputKey_None"));
 }
 
+/////////////
+/// The tool itself, over the headers of tests/data/reflection/: what it generates, and what it refuses
+
+#define TESTS_REFLECTION_GENERATED "engine_tests_reflection_generated.tmp"
+#define TESTS_REFLECTION_OUTPUT    "engine_tests_reflection_output.tmp"
+
+/** Runs the tool of bin/ (generate_reflection leaves it there) over one test header; its exit code. What it generates goes to
+ * TESTS_REFLECTION_GENERATED, what it says to TESTS_REFLECTION_OUTPUT. */
+static u32
+TestsRunReflectionTool(char *header)
+{
+	string_t command = TestsFormat((char*)"%s -o %s ../tests/data/reflection/%s", TESTS_PROGRAM("mayorana-reflection"),
+	                               TESTS_REFLECTION_GENERATED, header);
+	platform_process_t *process = PlatformProcessStart(command.to_cstr(), (char*)".", (char*)TESTS_REFLECTION_OUTPUT);
+	REQUIRE(process != nullptr);
+	u32 exit_code = TestsWaitProcess(process);
+	PlatformProcessClose(process);
+	return exit_code;
+}
+
+TEST_CASE("MY_PROPERTY(count=...): a pointer that knows where its count is, and that count marked")
+{
+	PlatformDeleteFile((char*)TESTS_REFLECTION_GENERATED);
+	CHECK_EQ(TestsRunReflectionTool((char*)"counted_lists.h"), 0u);
+
+	string_t generated = TestsReadWholeFile(TESTS_REFLECTION_GENERATED);
+	CAPTURE(generated);
+
+	// The list: its element's type, both flags (one bit each, joined with |) and its count's offset.
+	CHECK(TestsContains(generated.to_cstr(), (char*)"{\"lines\", MetaType_tests_line_t, OFFSET_OF(tests_lists_t, lines), "
+	                    "MemberFlag_IsPointer | MemberFlag_HasCount, OFFSET_OF(tests_lists_t, line_count)}"));
+	CHECK(TestsContains(generated.to_cstr(), (char*)"{\"line_count\", MetaType_u32, OFFSET_OF(tests_lists_t, line_count), "
+	                    "MemberFlag_IsCount, 0}"));
+
+	// Its count declared before it, and a list of a primitive: the same.
+	CHECK(TestsContains(generated.to_cstr(), (char*)"{\"ids\", MetaType_u32, OFFSET_OF(tests_lists_t, ids), "
+	                    "MemberFlag_IsPointer | MemberFlag_HasCount, OFFSET_OF(tests_lists_t, id_count)}"));
+	CHECK(TestsContains(generated.to_cstr(), (char*)"{\"id_count\", MetaType_u32, OFFSET_OF(tests_lists_t, id_count), "
+	                    "MemberFlag_IsCount, 0}"));
+
+	// A pointer with no count, and any other member: no count.
+	CHECK(TestsContains(generated.to_cstr(), (char*)"{\"loose\", MetaType_f32, OFFSET_OF(tests_lists_t, loose), MemberFlag_IsPointer, 0}"));
+	CHECK(TestsContains(generated.to_cstr(), (char*)"{\"value\", MetaType_u32, OFFSET_OF(tests_line_t, value), 0, 0}"));
+
+	PlatformDeleteFile((char*)TESTS_REFLECTION_GENERATED);
+	PlatformDeleteFile((char*)TESTS_REFLECTION_OUTPUT);
+}
+
+TEST_CASE("MY_PROPERTY(count=...) that cannot be: the tool says why and generates nothing")
+{
+	// Each bad header and a piece of what the tool has to say about it.
+	struct tests_reflection_refused_t
+	{
+		char *header;
+		char *says;
+	};
+	tests_reflection_refused_t refused[] =
+	{
+		{ (char*)"count_not_pointer.h",   (char*)"is not a pointer"           },
+		{ (char*)"count_missing.h",       (char*)"is not a reflected member"  },
+		{ (char*)"count_not_reflected.h", (char*)"is not a reflected member"  },
+		{ (char*)"count_not_u32.h",       (char*)"has to be a u32"            },
+		{ (char*)"count_no_name.h",       (char*)"needs the name of a member" },
+		{ (char*)"unknown_param.h",       (char*)"unknown MY_PROPERTY parameter" },
+	};
+	for(u32 idx = 0;
+		idx < ArrayCount(refused);
+		++idx)
+	{
+		CAPTURE(refused[idx].header);
+		PlatformDeleteFile((char*)TESTS_REFLECTION_GENERATED);
+		CHECK(TestsRunReflectionTool(refused[idx].header) != 0u);
+
+		string_t output = TestsReadWholeFile(TESTS_REFLECTION_OUTPUT);
+		CAPTURE(output);
+		CHECK(TestsContains(output.to_cstr(), refused[idx].says));
+		CHECK_EQ(TestsReadWholeFile(TESTS_REFLECTION_GENERATED), "<missing>");
+	}
+	PlatformDeleteFile((char*)TESTS_REFLECTION_OUTPUT);
+}
+
 TEST_SUITE_END();

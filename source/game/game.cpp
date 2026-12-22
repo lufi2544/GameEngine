@@ -15,7 +15,7 @@ GAME_EXPORT GAME_API_INFO(GameApiInfo)
 }
 
 /////////////
-/// Its types: what the engine copies when it loads the DLL (game_types.h)
+/// Its types: what the engine copies when it loads the DLL (game_module_data.h)
 
 static const health_component_t      k_health_component_default      = { 10 };
 static const unit_component_t        k_unit_component_default        = { UnitTeam_Player, 4, 1, 3, Card_Strike, Card_Strike, Card_Dash, Card_None };
@@ -23,17 +23,17 @@ static const battle_grid_component_t k_battle_grid_component_default = { 10, 8 }
 static const obstacle_component_t    k_obstacle_component_default    = { 1, 1 };
 static const dialog_trigger_component_t k_dialog_trigger_component_default = { SOFT_ASSET_NONE, 1.5f };
 
-static const game_component_type_desc_t k_game_component_types[] =
+// Every type it declares, components and classes of asset alike: its kind, its number, its word in the files, its struct, its defaults.
+static const game_type_desc_t k_game_types[] =
 {
-	{ GameComponentType_Health,     "Health",     MetaType_health_component_t,      sizeof(health_component_t),      (void*)&k_health_component_default      },
-	{ GameComponentType_Unit,       "Unit",       MetaType_unit_component_t,        sizeof(unit_component_t),        (void*)&k_unit_component_default        },
-	{ GameComponentType_BattleGrid, "BattleGrid", MetaType_battle_grid_component_t, sizeof(battle_grid_component_t), (void*)&k_battle_grid_component_default },
-	{ GameComponentType_Obstacle,   "Obstacle",   MetaType_obstacle_component_t,    sizeof(obstacle_component_t),    (void*)&k_obstacle_component_default    },
-	{ GameComponentType_DialogTrigger, "DialogTrigger", MetaType_dialog_trigger_component_t, sizeof(dialog_trigger_component_t),
-	  (void*)&k_dialog_trigger_component_default },
+	{ GameTypeKind_Component, GameType_Health,        "Health",        MetaType_health_component_t,         (void*)&k_health_component_default         },
+	{ GameTypeKind_Component, GameType_Unit,          "Unit",          MetaType_unit_component_t,           (void*)&k_unit_component_default           },
+	{ GameTypeKind_Component, GameType_BattleGrid,    "BattleGrid",    MetaType_battle_grid_component_t,    (void*)&k_battle_grid_component_default    },
+	{ GameTypeKind_Component, GameType_Obstacle,      "Obstacle",      MetaType_obstacle_component_t,       (void*)&k_obstacle_component_default       },
+	{ GameTypeKind_Component, GameType_DialogTrigger, "DialogTrigger", MetaType_dialog_trigger_component_t, (void*)&k_dialog_trigger_component_default },
+	{ GameTypeKind_Asset,     GameType_Dialog,        "Dialog",        MetaType_dialog_asset_t,             0                                          },
 };
-static_assert((ArrayCount(k_game_component_types)) == GameComponentType_End - GAME_COMPONENT_TYPE_FIRST,
-              "One row per game component, in enum order");
+static_assert((ArrayCount(k_game_types)) == GameType_End - GAME_TYPE_FIRST, "One row per game type, in enum order");
 
 // Its modes, by number and name: what a level names (game_mode "Battle") and the editor lists.
 static const game_mode_type_desc_t k_game_mode_types[] =
@@ -43,31 +43,16 @@ static const game_mode_type_desc_t k_game_mode_types[] =
 };
 static_assert((ArrayCount(k_game_mode_types)) == GameModeType_Num - 1, "One row per game mode (but None)");
 
-// Its classes of asset (asset_types.h, game_assets.h): their files' word, folder, struct and lists.
-static const game_asset_list_desc_t k_dialog_lists[] =
-{
-	{ "speakers", "speaker", MetaType_dialog_speaker_t },
-	{ "lines",    "line",    MetaType_dialog_line_t    },
-};
-
-static const game_asset_type_desc_t k_game_asset_types[] =
-{
-	{ GameAssetType_Dialog, "Dialog", "dialogs", MetaType_dialog_asset_t, (game_asset_list_desc_t*)k_dialog_lists, ArrayCount(k_dialog_lists) },
-};
-static_assert((ArrayCount(k_game_asset_types)) == GameAssetType_End - GAME_ASSET_TYPE_FIRST, "One row per game asset class, in enum order");
-
-GAME_EXPORT GAME_TYPES(GameTypes)
+GAME_EXPORT GAME_MODULE_DATA(GameModuleData)
 {
 	// k_ tables are the only const: the casts live here, at the border.
-	types->components = (game_component_type_desc_t*)k_game_component_types;
-	types->component_count = ArrayCount(k_game_component_types);
+	types->types = (game_type_desc_t*)k_game_types;
+	types->type_count = ArrayCount(k_game_types);
 	types->reflection = (type_definition**)all_type_definitions;
 	types->reflection_count = ArrayCount(all_type_definitions);
 	types->game_modes = (game_mode_type_desc_t*)k_game_mode_types;
 	types->game_mode_count = ArrayCount(k_game_mode_types);
 	types->game_mode_default = GameModeType_Explore;
-	types->asset_types = (game_asset_type_desc_t*)k_game_asset_types;
-	types->asset_type_count = ArrayCount(k_game_asset_types);
 }
 
 /////////////

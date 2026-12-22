@@ -23,10 +23,10 @@ static const char *k_assets_skipped_folders[] =
 global_f asset_type_desc_t*
 AssetTypeDesc(u32 type)
 {
-	if(type >= GAME_ASSET_TYPE_FIRST)
+	// The game's, from its own numbers.
+	if(type >= GAME_TYPE_FIRST)
 	{
-		game_asset_type_t *game_type = GameTypesFindAssetType(type);
-		return game_type ? &game_type->desc : 0;
+		return GameModuleDataFindAssetType(type);
 	}
 	if(type >= AssetType_Num)
 	{
@@ -34,6 +34,24 @@ AssetTypeDesc(u32 type)
 	}
 	// The table is const: the one cast of this file.
 	return (asset_type_desc_t*)&k_asset_types[type];
+}
+
+global_f u32
+AssetTypeCount()
+{
+	return (AssetType_Num - 1) + GameModuleDataAssetTypeCount();
+}
+
+global_f asset_type_desc_t*
+AssetTypeAt(u32 idx)
+{
+	// The engine's first (without None), then the game's.
+	u32 engine_count = AssetType_Num - 1;
+	if(idx < engine_count)
+	{
+		return AssetTypeDesc(AssetType_None + 1 + idx);
+	}
+	return GameModuleDataAssetTypeAt(idx - engine_count);
 }
 
 global_f b32

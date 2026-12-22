@@ -32,10 +32,10 @@ struct component_type_desc_t
 	component_changed_callback_t on_changed;     // makes an edit show (the renderer's copy); 0 = cannot be edited yet:
 	                                             // the editor shows its properties read only
 	component_destroy_callback_t on_destroy;     // lets go of what it made (proxies, GPU meshes); 0 = made nothing
-	void *defaults;                              // the game's components (game_types.h): what a new one has, in place of init
+	void *defaults;                              // the game's components (game_module_data.h): what a new one has, in place of init
 };
 
-/** The engine's components (k_component_types) and the game's (game_types.h). 0 if there is no such type. */
+/** The engine's components (k_component_types) and the game's (game_module_data.h). 0 if there is no such type. */
 global_f component_type_desc_t*
 ComponentFindType(u8 type);
 

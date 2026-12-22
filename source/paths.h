@@ -28,6 +28,15 @@ global_f char* ScreenshotsDir();
 global_f char* TracesDir();
 global_f char* LoadedDir();        // the copies of the game's library that are loaded (hot reload)
 
+/* The game's folders: the configuration says where (game.dir in engine.config), so they hold from ConfigBoot on; asked before, it is a
+ * mistake of the programmer (assert). Relative to bin/, ending in '/'. */
+global_f char* GameDir();          // the game's folder
+global_f char* GameAssetDir();     // where its assets are, and new ones go (a dialog of the game asset tool): in GameDir()
+
+/** What GameDir() is (ConfigBoot calls it): copied, with a '/' at the end if it has none. Too long or empty: logged, and AssetsDir(). */
+global_f void
+PathsSetGameDir(char *dir);
+
 /** dir + relative into out ("../data/" + "textures/crate.png"), with a '/' between them if dir does not end with one ("" stays
  * ""): out, or 0 (logged) if it does not fit. */
 global_f char*

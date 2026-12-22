@@ -6,6 +6,11 @@
 
 #include "mayorana.h"
 
+// The reflection's types (member_definition: game_api.h measures it). Its printers say printf: ours here, no CRT.
+#define printf console_print
+#include "reflection_includes.h"
+#undef printf
+
 #include "math_lib.h"       // vec3_t, transform_t
 #include "name.h"           // name_t: the texts it keeps (in the engine's string table)
 #include "asset_types.h"    // soft_asset_t, and its own classes of asset
@@ -19,7 +24,7 @@
 #include "event_types.h"        // a listener and its handle (EventManagerBind)
 #include "input_types.h"        // devices and their codes: the bindings of its actions
 #include "action_types.h"       // its action sets, and the registered ones it reads
-#include "game_mode_types.h"    // its game modes: declared in GameTypes, what each one does registered in GameInit
+#include "game_mode_types.h"    // its game modes: declared in GameModuleData, what each one does registered in GameInit
 #include "perf_budget_types.h"  // its performance budgets (GamePerfBudgets)
 #include "config_types.h"       // the configuration: CONFIG(shared_data, Engine) (and its own, phase 4 of plans/engine_config.md)
 #include "debug_draw_types.h"   // what it paints on the world (DEBUG_COLOR, the lists of a game mode's frame)
@@ -29,6 +34,7 @@
 #include "game_api.h"
 #include "engine_api_game.h"    // the engine's functions by their own names, LOG and TRACE
 
+#include "game/game_module_data.h"
 #include "game/game_components.h"
 #include "game/game_assets.h"
 #include "game/dialog/dialog_types.h"
@@ -42,7 +48,6 @@
 
 // The game's reflection (generate_reflection.sh): after every type it describes. Its printers say printf: ours here, no CRT.
 #define printf console_print
-#include "reflection_includes.h"
 #include "game/generated/game_reflection_generated.h"
 #undef printf
 

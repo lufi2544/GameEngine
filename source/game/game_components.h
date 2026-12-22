@@ -1,22 +1,9 @@
 /* date = December 20th 2026 */
 
 /* The game's own components: data in an actor, saved in the level and edited in the editor like the engine's ones. The engine
- * knows them by what GameTypes says (game.cpp), never by their structs. Only data: no game code runs for them in the editor.
- *
- * A new one: its number here + its struct (MY_STRUCT, MY_PROPERTY on what is saved) + its default values and its row in
- * k_game_component_types (game.cpp). Numbers at the end: a level only says its name, but the actors in memory keep the number. */
-
-enum enum_game_component
-{
-	GameComponentType_Health = GAME_COMPONENT_TYPE_FIRST,
-	GameComponentType_Unit,
-	GameComponentType_BattleGrid,
-	GameComponentType_Obstacle,
-	GameComponentType_DialogTrigger,
-
-	GameComponentType_End
-};
-static_assert(GameComponentType_End - GAME_COMPONENT_TYPE_FIRST <= GAME_COMPONENT_TYPES_MAX, "Too many game components");
+ * knows them by what GameModuleData says (game.cpp), never by their structs. Only data: no game code runs for them in the editor.
+ * Their numbers: game_module_data.h. No lists in a component (the engine refuses them: actors are copied member by member).
+ */
 
 /* Each component's struct by its name, for GAME_ACTOR_FIND_COMPONENT: as component_<Type>_t is for the engine's. */
 struct health_component_t;
@@ -31,7 +18,7 @@ typedef obstacle_component_t    game_component_Obstacle_t;
 typedef dialog_trigger_component_t game_component_DialogTrigger_t;
 
 /** The first component of that game type of an actor, with its type (game_component_Health_t*...); 0 if it has none. */
-#define GAME_ACTOR_FIND_COMPONENT(actor, name) ((game_component_##name##_t*)ActorFindComponent((actor), GameComponentType_##name))
+#define GAME_ACTOR_FIND_COMPONENT(actor, name) ((game_component_##name##_t*)ActorFindComponent((actor), GameType_##name))
 
 /* How much a character can take. What it has left during a fight is the game's, not the component's (the level keeps the
  * starting value). */

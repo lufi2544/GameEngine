@@ -131,6 +131,9 @@ struct engine_config_game_t
 
 	MY_PROPERTY()
 	name_t library; // the game's code, relative to bin/, without its extension: each platform adds its own
+
+	MY_PROPERTY()
+	name_t dir; // the game's folder, relative to bin/ (GameDir, paths.h): its assets are in it (GameAssetDir)
 };
 
 MY_STRUCT()

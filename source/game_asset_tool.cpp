@@ -17,16 +17,24 @@ GameAssetToolNotify(game_asset_tool_t *tool, u32 verbosity, char *format, ...)
 //// What is edited: the struct, then each list's room
 
 internal_f u32
-GameAssetToolStructSize(game_asset_type_t *type)
+GameAssetToolStructSize(asset_type_desc_t *asset_type_desc)
 {
-	type_definition *struct_type = type ? SerializerFindType(type->desc.meta_type) : 0;
+	type_definition *struct_type = asset_type_desc ? SerializerFindType(asset_type_desc->meta_type) : 0;
 	return struct_type ? struct_type->size : 0;
 }
 
-internal_f buffer_t*
-GameAssetToolBuffer(game_asset_tool_t *tool, u32 list)
+/** Where a list's pointer is, in a block (the working one, the one read aside). */
+internal_f u8**
+GameAssetToolListPointer(game_asset_tool_t *tool, u8 *block, u32 list)
 {
-	return (buffer_t*)(tool->working + tool->type->lists[list].offset);
+	return (u8**)(block + tool->lists[list].member->offset);
+}
+
+/** Where a list's count is, in a block. */
+internal_f u32*
+GameAssetToolListCount(game_asset_tool_t *tool, u8 *block, u32 list)
+{
+	return (u32*)(block + tool->lists[list].member->count_offset);
 }
 
 internal_f u8*
@@ -38,17 +46,17 @@ GameAssetToolRoom(game_asset_tool_t *tool, u32 list)
 internal_f u32
 GameAssetToolCapacity(game_asset_tool_t *tool, u32 list)
 {
-	return GAME_ASSET_TOOL_LIST_SIZE / tool->type->lists[list].element_size;
+	return GAME_ASSET_TOOL_LIST_SIZE / tool->lists[list].element_size;
 }
 
 global_f u32
 GameAssetToolCount(game_asset_tool_t *tool, u32 list)
 {
-	if(!tool->type || (list >= tool->type->list_count))
+	if(!tool->asset_type_desc || (list >= tool->list_count))
 	{
 		return 0;
 	}
-	return (u32)(GameAssetToolBuffer(tool, list)->size / tool->type->lists[list].element_size);
+	return *GameAssetToolListCount(tool, tool->working, list);
 }
 
 global_f void*
@@ -58,32 +66,40 @@ GameAssetToolElement(game_asset_tool_t *tool, u32 list, u32 element)
 	{
 		return 0;
 	}
-	return GameAssetToolRoom(tool, list) + (u64)element * tool->type->lists[list].element_size;
+	return GameAssetToolRoom(tool, list) + (u64)element * tool->lists[list].element_size;
 }
 
-/** The block empty: the struct zeroed, every list empty in its room. */
+/** Each list's pointer to its room (its elements are edited there, whatever the struct said). */
+internal_f void
+GameAssetToolPointListsAtRooms(game_asset_tool_t *tool)
+{
+	for(u32 list = 0;
+		list < tool->list_count;
+		++list)
+	{
+		*GameAssetToolListPointer(tool, tool->working, list) = GameAssetToolRoom(tool, list);
+	}
+}
+
+/** The block empty: the struct with its class's default values (or zero), every list empty in its room. */
 internal_f void
 GameAssetToolClear(game_asset_tool_t *tool)
 {
 	bytes_set(tool->working, 0, tool->block_size);
-	for(u32 list = 0;
-		list < tool->type->list_count;
-		++list)
+	if(tool->asset_type_desc->defaults)
 	{
-		buffer_t *buffer = GameAssetToolBuffer(tool, list);
-		buffer->data = GameAssetToolRoom(tool, list);
-		buffer->size = 0;
+		bytes_copy(tool->working, tool->asset_type_desc->defaults, GameAssetToolStructSize(tool->asset_type_desc)); // its lists empty
 	}
+	GameAssetToolPointListsAtRooms(tool);
 }
 
-/** A list's count changed to count: its size said, and what is past it zeroed (so two equal assets are equal bytes). */
+/** A list's count changed to count: its count said, and what is past it zeroed (so two equal assets are equal bytes). */
 internal_f void
 GameAssetToolSetCount(game_asset_tool_t *tool, u32 list, u32 count)
 {
-	u32 element_size = tool->type->lists[list].element_size;
-	buffer_t *buffer = GameAssetToolBuffer(tool, list);
-	buffer->size = (u64)count * element_size;
-	bytes_set(GameAssetToolRoom(tool, list) + buffer->size, 0, (u32)(GAME_ASSET_TOOL_LIST_SIZE - buffer->size));
+	u64 size = (u64)count * tool->lists[list].element_size;
+	*GameAssetToolListCount(tool, tool->working, list) = count;
+	bytes_set(GameAssetToolRoom(tool, list) + size, 0, (u32)(GAME_ASSET_TOOL_LIST_SIZE - size));
 }
 
 /////////////////////
@@ -133,9 +149,9 @@ GameAssetToolGoTo(game_asset_tool_t *tool, u32 position)
 {
 	tool->history_position = position;
 	bytes_copy(tool->working, GameAssetToolHistoryEntry(tool, position), tool->block_size);
-	if((tool->selected_list < tool->type->list_count) && (tool->selected_element >= GameAssetToolCount(tool, tool->selected_list)))
+	if((tool->selected_list < tool->list_count) && (tool->selected_element >= GameAssetToolCount(tool, tool->selected_list)))
 	{
-		tool->selected_list = tool->type->list_count;
+		tool->selected_list = tool->list_count;
 	}
 }
 
@@ -166,31 +182,68 @@ GameAssetToolRedo(game_asset_tool_t *tool)
 /////////////////////
 //// Files
 
+/** The lists of the class: its struct's pointers with a count (MY_PROPERTY(count=...)), from its reflection. False if it has more than the
+ * tool has room for. */
+internal_f b32
+GameAssetToolFindLists(game_asset_tool_t *tool, type_definition *struct_type)
+{
+	tool->list_count = 0;
+	for(u32 idx = 0;
+		idx < struct_type->member_count;
+		++idx)
+	{
+		member_definition *member = (member_definition*)&struct_type->members[idx];
+		type_definition *element_type = (member->flags & MemberFlag_HasCount) ? SerializerFindType(member->meta_type) : 0;
+		if(!element_type)
+		{
+			continue;
+		}
+		if(tool->list_count == GAME_ASSET_TOOL_LISTS_MAX)
+		{
+			return false;
+		}
+		game_asset_tool_list_t *list = &tool->lists[tool->list_count++];
+		list->member = member;
+		list->element_size = element_type->size;
+	}
+	return true;
+}
+
 global_f void
 GameAssetToolInit(game_asset_tool_t *tool, arena_t *memory, asset_registry_t *asset_registry, string_table_t *string_table,
-                  arena_t *scratch_arena, game_asset_type_t *type, char *type_name)
+                  arena_t *scratch_arena, asset_type_desc_t *asset_type_desc, char *type_name)
 {
 	*tool = {};
 	tool->asset_registry = asset_registry;
 	tool->string_table = string_table;
 	tool->scratch = scratch_arena;
 	text_format(tool->type_name, sizeof(tool->type_name), (char*)"%s", type_name ? type_name : (char*)"");
-	u32 struct_size = GameAssetToolStructSize(type);
-	if(!type || (struct_size == 0) || (struct_size > GAME_ASSET_TOOL_STRUCT_MAX))
+
+	// A class of a reflected struct that fits, with no more lists than the tool has rooms for; if not, said on screen.
+	u32 struct_size = GameAssetToolStructSize(asset_type_desc);
+	if(!asset_type_desc || (struct_size == 0) || (struct_size > GAME_ASSET_TOOL_STRUCT_MAX))
 	{
-		if(type)
+		if(asset_type_desc)
 		{
-			LOG(LogEditor, Error, "The struct of %s is %u bytes: more than the tool has (GAME_ASSET_TOOL_STRUCT_MAX)", type->desc.name,
+			LOG(LogEditor, Error, "The struct of %s is %u bytes: more than the tool has (GAME_ASSET_TOOL_STRUCT_MAX)", asset_type_desc->name,
 			    struct_size);
 		}
-		return; // tool->type 0: said on screen
+		return;
 	}
-	tool->type = type;
-	tool->block_size = GAME_ASSET_TOOL_STRUCT_MAX + type->list_count * GAME_ASSET_TOOL_LIST_SIZE;
+	if(!GameAssetToolFindLists(tool, SerializerFindType(asset_type_desc->meta_type)))
+	{
+		LOG(LogEditor, Error, "%s has more lists than the tool has (GAME_ASSET_TOOL_LISTS_MAX)", asset_type_desc->name);
+		tool->list_count = 0;
+		return;
+	}
+
+	// Its block, the one read aside and the history.
+	tool->asset_type_desc = asset_type_desc;
+	tool->block_size = GAME_ASSET_TOOL_STRUCT_MAX + tool->list_count * GAME_ASSET_TOOL_LIST_SIZE;
 	tool->working = (u8*)push_size(memory, tool->block_size);
 	tool->loading = (u8*)push_size(memory, tool->block_size);
 	tool->history = (u8*)push_size(memory, (u64)tool->block_size * GAME_ASSET_TOOL_UNDO_MAX);
-	tool->selected_list = type->list_count;
+	tool->selected_list = tool->list_count;
 	GameAssetToolClear(tool);
 }
 
@@ -205,58 +258,90 @@ GameAssetToolHistoryStart(game_asset_tool_t *tool)
 	bytes_copy(tool->history, tool->working, tool->block_size);
 }
 
+/** The field of a new one starts with the folder of the one open, under GameAssetDir() ("dialogs/"): usually only its name is typed. */
+internal_f void
+GameAssetToolSuggestFolder(game_asset_tool_t *tool, name_t file)
+{
+	char *path = NameText(file);
+	char *root = GameAssetDir();
+	u32 root_length = cstr_size(root);
+	if((cstr_size(path) < root_length) || !bytes_compare(path, root, root_length))
+	{
+		return;
+	}
+	char *folder = path + root_length;
+	char *folder_end = folder;
+	for(char *at = folder;
+		*at;
+		++at)
+	{
+		if(*at == '/')
+		{
+			folder_end = at + 1;
+		}
+	}
+	u32 length = (u32)(folder_end - folder);
+	length = (length < sizeof(tool->new_name) - 1) ? length : (u32)(sizeof(tool->new_name) - 1);
+	bytes_copy(tool->new_name, folder, length);
+	tool->new_name[length] = 0;
+}
+
 global_f b32
 GameAssetToolOpen(game_asset_tool_t *tool, name_t file)
 {
-	if(!tool->type)
+	if(!tool->asset_type_desc)
 	{
 		return false;
 	}
 	char *name = EditorFileName(NameText(file));
+
 	// Read aside, its lists one after another; copied into the rooms only if all of it is good.
 	arena_t lists = {};
 	lists.data = tool->loading + GAME_ASSET_TOOL_STRUCT_MAX;
 	lists.size = tool->block_size - GAME_ASSET_TOOL_STRUCT_MAX;
 	char error[SERIALIZER_ERROR_MAX];
 	u32 warning_count = 0;
-	if(!GameAssetLoad(tool->scratch, NameText(file), tool->string_table, tool->type->desc.type, tool->loading, &lists, error,
-	                  &warning_count))
+	if(!AssetFileLoadReflected(tool->scratch, NameText(file), tool->string_table, tool->asset_type_desc->asset_type, tool->loading, &lists,
+	                           error, &warning_count))
 	{
 		LOG(LogEditor, Error, "%s could not be opened: %s", NameText(file), error);
 		GameAssetToolNotify(tool, LogVerbosity_Error, "NOT opened, %s: %s", name, error);
 		return false;
 	}
+
+	// Each list in its room.
 	for(u32 list = 0;
-		list < tool->type->list_count;
+		list < tool->list_count;
 		++list)
 	{
-		buffer_t *buffer = (buffer_t*)(tool->loading + tool->type->lists[list].offset);
-		if(buffer->size > GAME_ASSET_TOOL_LIST_SIZE)
+		if(*GameAssetToolListCount(tool, tool->loading, list) > GameAssetToolCapacity(tool, list))
 		{
 			GameAssetToolNotify(tool, LogVerbosity_Error, "NOT opened, %s: its %s do not fit in the tool (GAME_ASSET_TOOL_LIST_SIZE)", name,
-			                    tool->type->lists[list].member);
+			                    tool->lists[list].member->name);
 			return false;
 		}
 	}
 
+	// Copied in: the struct, then each list into its room.
 	bytes_set(tool->working, 0, tool->block_size);
-	bytes_copy(tool->working, tool->loading, GameAssetToolStructSize(tool->type));
+	bytes_copy(tool->working, tool->loading, GameAssetToolStructSize(tool->asset_type_desc));
+	GameAssetToolPointListsAtRooms(tool);
 	for(u32 list = 0;
-		list < tool->type->list_count;
+		list < tool->list_count;
 		++list)
 	{
-		buffer_t *loaded = (buffer_t*)(tool->loading + tool->type->lists[list].offset);
-		buffer_t *buffer = GameAssetToolBuffer(tool, list);
-		buffer->data = GameAssetToolRoom(tool, list);
-		buffer->size = loaded->size;
-		if(loaded->size > 0)
+		u32 count = *GameAssetToolListCount(tool, tool->loading, list);
+		if(count > 0)
 		{
-			bytes_copy(buffer->data, loaded->data, (u32)loaded->size);
+			bytes_copy(GameAssetToolRoom(tool, list), *GameAssetToolListPointer(tool, tool->loading, list),
+			           count * tool->lists[list].element_size);
 		}
 	}
+
 	tool->file = file;
+	GameAssetToolSuggestFolder(tool, file);
 	tool->b_unknown_keys = (warning_count > 0);
-	tool->selected_list = tool->type->list_count;
+	tool->selected_list = tool->list_count;
 	GameAssetToolHistoryStart(tool);
 	if(tool->b_unknown_keys)
 	{
@@ -279,7 +364,7 @@ GameAssetToolSave(game_asset_tool_t *tool)
 		return false;
 	}
 	char *name = EditorFileName(NameText(tool->file));
-	if(!GameAssetSave(tool->scratch, NameText(tool->file), tool->type->desc.type, tool->working))
+	if(!AssetFileSaveReflected(tool->scratch, NameText(tool->file), tool->asset_type_desc->asset_type, tool->working))
 	{
 		LOG(LogEditor, Error, "Could NOT write %s", NameText(tool->file));
 		GameAssetToolNotify(tool, LogVerbosity_Error, "NOT saved: %s could not be written", name);
@@ -317,34 +402,58 @@ GameAssetToolMayClose(game_asset_tool_t *tool)
 }
 
 global_f b32
-GameAssetToolNew(game_asset_tool_t *tool, char *name)
+GameAssetToolNew(game_asset_tool_t *tool, char *relative_path)
 {
-	if(!tool->type || !GameAssetToolMayDiscard(tool))
+	if(!tool->asset_type_desc || !GameAssetToolMayDiscard(tool))
 	{
 		return false;
 	}
+
+	// "dialogs/bar_fight": its folder under GameAssetDir() and its name; a new file there, never over another.
 	char folder[PLATFORM_MAX_PATH];
+	char relative_folder[PLATFORM_MAX_PATH];
 	char path[PLATFORM_MAX_PATH];
 	char *reason = 0;
-	if(!PathsJoin(folder, sizeof(folder), AssetsDir(), tool->type->folder) || !AssetFileNewPath(path, folder, name, &reason))
+	char *name = relative_path;
+	for(char *at = relative_path;
+		*at;
+		++at)
 	{
-		GameAssetToolNotify(tool, LogVerbosity_Error, "NOT made: %s", reason ? reason : (char*)"its folder's path is too long");
+		if((*at == '/') || (*at == '\\'))
+		{
+			name = at + 1;
+		}
+	}
+	u32 folder_length = (u32)(name - relative_path);
+	if(folder_length >= sizeof(relative_folder))
+	{
+		GameAssetToolNotify(tool, LogVerbosity_Error, "NOT made: its folder's path is too long");
 		return false;
 	}
-	// An empty one, written as the class says.
+	bytes_copy(relative_folder, relative_path, folder_length);
+	relative_folder[folder_length] = 0;
+	if(!name[0] || !PathsJoin(folder, sizeof(folder), GameAssetDir(), relative_folder) || !AssetFileNewPath(path, folder, name, &reason))
+	{
+		GameAssetToolNotify(tool, LogVerbosity_Error, "NOT made: %s", reason ? reason : (char*)"it needs a name, and a path that is not too long");
+		return false;
+	}
+
+	// One with its class's default values, written as the class says.
 	GameAssetToolClear(tool);
-	if(!GameAssetSave(tool->scratch, path, tool->type->desc.type, tool->working))
+	if(!AssetFileSaveReflected(tool->scratch, path, tool->asset_type_desc->asset_type, tool->working))
 	{
 		GameAssetToolNotify(tool, LogVerbosity_Error, "NOT made: %s could not be written", path);
 		return false;
 	}
+
+	// In the registry, and open.
 	SCRATCH_ARENA(tool->scratch);
 	AssetRegistryScan(tool->asset_registry, AssetsDir(), tool->string_table, temp_arena);
 	if(!GameAssetToolOpen(tool, NameFromText(tool->string_table, path)))
 	{
 		return false;
 	}
-	GameAssetToolNotify(tool, LogVerbosity_Log, "New %s: %s", tool->type->desc.name, EditorFileName(path));
+	GameAssetToolNotify(tool, LogVerbosity_Log, "New %s: %s", tool->asset_type_desc->name, EditorFileName(path));
 	return true;
 }
 
@@ -354,14 +463,14 @@ GameAssetToolNew(game_asset_tool_t *tool, char *name)
 global_f b32
 GameAssetToolAdd(game_asset_tool_t *tool, u32 list)
 {
-	if(NameIsNone(tool->file) || !tool->type || (list >= tool->type->list_count))
+	if(NameIsNone(tool->file) || !tool->asset_type_desc || (list >= tool->list_count))
 	{
 		return false;
 	}
 	u32 count = GameAssetToolCount(tool, list);
 	if(count >= GameAssetToolCapacity(tool, list))
 	{
-		GameAssetToolNotify(tool, LogVerbosity_Error, "No room for more %s (GAME_ASSET_TOOL_LIST_SIZE)", tool->type->lists[list].member);
+		GameAssetToolNotify(tool, LogVerbosity_Error, "No room for more %s (GAME_ASSET_TOOL_LIST_SIZE)", tool->lists[list].member->name);
 		return false;
 	}
 	GameAssetToolSetCount(tool, list, count + 1); // the new one is zeroed already
@@ -379,7 +488,7 @@ GameAssetToolDuplicate(game_asset_tool_t *tool, u32 list, u32 element)
 		return false;
 	}
 	// The ones after it move down one, and the copy goes right after it.
-	u32 element_size = tool->type->lists[list].element_size;
+	u32 element_size = tool->lists[list].element_size;
 	u32 count = GameAssetToolCount(tool, list);
 	for(u32 idx = count - 1;
 		idx > element + 1;
@@ -400,7 +509,7 @@ GameAssetToolDelete(game_asset_tool_t *tool, u32 list, u32 element)
 	{
 		return;
 	}
-	u32 element_size = tool->type->lists[list].element_size;
+	u32 element_size = tool->lists[list].element_size;
 	for(u32 idx = element;
 		idx + 1 < count;
 		++idx)
@@ -410,7 +519,7 @@ GameAssetToolDelete(game_asset_tool_t *tool, u32 list, u32 element)
 	GameAssetToolSetCount(tool, list, count - 1);
 	if(count - 1 == 0)
 	{
-		tool->selected_list = tool->type->list_count;
+		tool->selected_list = tool->list_count;
 	}
 	else
 	{
@@ -428,7 +537,7 @@ GameAssetToolMove(game_asset_tool_t *tool, u32 list, u32 element, b32 b_up)
 		return false;
 	}
 	u32 other = b_up ? (element - 1) : (element + 1);
-	u32 element_size = tool->type->lists[list].element_size;
+	u32 element_size = tool->lists[list].element_size;
 	SCRATCH_ARENA(tool->scratch);
 	u8 *held = (u8*)push_size(temp_arena, element_size);
 	bytes_copy(held, GameAssetToolElement(tool, list, element), element_size);
@@ -457,7 +566,7 @@ GameAssetToolButton(ui_state_t *ui, char *text, b32 b_enabled)
 internal_f void
 GameAssetToolElementLabel(game_asset_tool_t *tool, u32 list, u32 element, char *out, u32 capacity)
 {
-	type_definition *type = SerializerFindType(tool->type->lists[list].element_meta_type);
+	type_definition *type = SerializerFindType(tool->lists[list].member->meta_type);
 	u8 *data = (u8*)GameAssetToolElement(tool, list, element);
 	for(u32 idx = 0;
 		type && data && (idx < type->member_count);
@@ -481,7 +590,7 @@ internal_f void
 GameAssetToolBuildFilePanel(game_asset_tool_t *tool, ui_state_t *ui, f32 width)
 {
 	ui_rect_t rect = { GAME_ASSET_TOOL_MARGIN, GAME_ASSET_TOOL_MARGIN, width - GAME_ASSET_TOOL_MARGIN, GAME_ASSET_TOOL_MARGIN };
-	UIPanelBegin(ui, tool->type->desc.name, rect);
+	UIPanelBegin(ui, tool->asset_type_desc->name, rect);
 	UIRowBegin(ui, "");
 	char *current = !NameIsNone(tool->file) ? EditorFileName(NameText(tool->file)) : (char*)"(none)";
 	name_t open = NAME_NONE;
@@ -492,7 +601,7 @@ GameAssetToolBuildFilePanel(game_asset_tool_t *tool, ui_state_t *ui, f32 width)
 			++idx)
 		{
 			asset_t *asset = &tool->asset_registry->assets[idx];
-			if(asset->type != tool->type->desc.type)
+			if(asset->type != tool->asset_type_desc->asset_type)
 			{
 				continue;
 			}
@@ -519,16 +628,17 @@ GameAssetToolBuildFilePanel(game_asset_tool_t *tool, ui_state_t *ui, f32 width)
 		GameAssetToolRedo(tool);
 	}
 	UISpacer(ui, 16.0f);
-	if(UITextField(ui, "New one, called###new_name", tool->new_name, cstr_size(tool->new_name)).b_committed)
+	if(UITextField(ui, "New one, at###new_name", tool->new_name, cstr_size(tool->new_name)).b_committed)
 	{
 		u32 length = 0;
 		char *text = UIEditText(ui, &length);
 		text_format(tool->new_name, sizeof(tool->new_name), "%.*s", (int)length, text);
 	}
 	UISpacer(ui, 4.0f);
-	if(GameAssetToolButton(ui, "Create", tool->new_name[0] != 0) && GameAssetToolNew(tool, tool->new_name))
+	// Made and open: the field keeps its folder for the next one (GameAssetToolOpen).
+	if(GameAssetToolButton(ui, "Create", tool->new_name[0] != 0))
 	{
-		tool->new_name[0] = 0;
+		GameAssetToolNew(tool, tool->new_name);
 	}
 	UISpacer(ui, 12.0f);
 	if(GameAssetToolIsDirty(tool))
@@ -550,7 +660,7 @@ GameAssetToolBuildLists(game_asset_tool_t *tool, ui_state_t *ui, ui_rect_t rect)
 {
 	UIPanelBegin(ui, "Lists###lists", rect);
 	b32 b_open = !NameIsNone(tool->file);
-	b32 b_picked = (tool->selected_list < tool->type->list_count);
+	b32 b_picked = (tool->selected_list < tool->list_count);
 	UIRowBegin(ui, "");
 	b32 b_duplicate = GameAssetToolButton(ui, "Duplicate", b_picked);
 	b32 b_delete = GameAssetToolButton(ui, "Delete", b_picked);
@@ -559,19 +669,19 @@ GameAssetToolBuildLists(game_asset_tool_t *tool, ui_state_t *ui, ui_rect_t rect)
 	UIRowEnd(ui);
 	UISeparator(ui);
 
-	u32 add_list = tool->type->list_count;
+	u32 add_list = tool->list_count;
 	for(u32 list = 0;
-		list < tool->type->list_count;
+		list < tool->list_count;
 		++list)
 	{
-		game_asset_list_t *desc = &tool->type->lists[list];
+		member_definition *member = tool->lists[list].member;
 		u32 count = GameAssetToolCount(tool, list);
 		UIRowBegin(ui, "");
 		char title[GAME_ASSET_TOOL_NAME_MAX + 32];
-		text_format(title, sizeof(title), (char*)"%s (%u)", desc->member, count);
+		text_format(title, sizeof(title), (char*)"%s (%u)", member->name, count);
 		UILabel(ui, title);
 		char add[GAME_ASSET_TOOL_NAME_MAX + 32];
-		text_format(add, sizeof(add), (char*)"Add %s###add_%u", desc->element_name, list);
+		text_format(add, sizeof(add), (char*)"Add to %s###add_%u", member->name, list);
 		if(GameAssetToolButton(ui, add, b_open))
 		{
 			add_list = list;
@@ -598,7 +708,7 @@ GameAssetToolBuildLists(game_asset_tool_t *tool, ui_state_t *ui, ui_rect_t rect)
 	}
 	UIPanelEnd(ui);
 
-	if(add_list < tool->type->list_count)
+	if(add_list < tool->list_count)
 	{
 		GameAssetToolAdd(tool, add_list);
 	}
@@ -636,23 +746,23 @@ GameAssetToolBuildFields(game_asset_tool_t *tool, ui_state_t *ui, ui_rect_t rect
 	context.asset_registry = tool->asset_registry;
 
 	UIColumnBegin(ui, "###asset_fields");
-	UILabel(ui, tool->type->desc.name);
-	EditorDrawEditableProperties(ui, tool->type->desc.meta_type, tool->working, mono_font, &context);
+	UILabel(ui, tool->asset_type_desc->name);
+	EditorDrawEditableProperties(ui, tool->asset_type_desc->meta_type, tool->working, mono_font, &context);
 	UIColumnEnd(ui);
 
-	void *element = (tool->selected_list < tool->type->list_count) ?
+	void *element = (tool->selected_list < tool->list_count) ?
 	                GameAssetToolElement(tool, tool->selected_list, tool->selected_element) : 0;
 	if(element)
 	{
 		UISeparator(ui);
-		game_asset_list_t *list = &tool->type->lists[tool->selected_list];
+		member_definition *member = tool->lists[tool->selected_list].member;
 		char key[GAME_ASSET_TOOL_NAME_MAX + 32];
 		text_format(key, sizeof(key), (char*)"###element_fields_%u_%u", tool->selected_list, tool->selected_element);
 		UIColumnBegin(ui, key);
 		char title[GAME_ASSET_TOOL_NAME_MAX + 16];
-		text_format(title, sizeof(title), (char*)"%s %u", list->element_name, tool->selected_element + 1);
+		text_format(title, sizeof(title), (char*)"%s %u", member->name, tool->selected_element + 1);
 		UILabel(ui, title);
-		EditorDrawEditableProperties(ui, list->element_meta_type, element, mono_font, &context);
+		EditorDrawEditableProperties(ui, member->meta_type, element, mono_font, &context);
 		UIColumnEnd(ui);
 	}
 	UIPanelEnd(ui);
@@ -713,7 +823,7 @@ GameAssetToolUpdate(game_asset_tool_t *tool, ui_state_t *ui, ui_input_t *input, 
 
 	f32 margin = GAME_ASSET_TOOL_MARGIN;
 	f32 bottom = input->window_height - margin;
-	if(!tool->type)
+	if(!tool->asset_type_desc)
 	{
 		ui_rect_t rect = { margin, margin, input->window_width - margin, margin };
 		UIPanelBegin(ui, "Game asset", rect);
@@ -740,7 +850,7 @@ GameAssetToolUpdate(game_asset_tool_t *tool, ui_state_t *ui, ui_input_t *input, 
 	UIEndFrame(ui);
 	EditorNoticeDraw(&tool->notice, ui, dt, draw, font, margin, input->window_width - margin, bottom - margin);
 
-	if(tool->type && (ui->active_key == 0))
+	if(tool->asset_type_desc && (ui->active_key == 0))
 	{
 		GameAssetToolRecord(tool); // a whole drag is a single change
 	}
@@ -758,31 +868,33 @@ GameAssetToolStart(engine_t *engine, memory_manager_t *memory)
 	GameModuleReadTypes(CommandLineGet("game"));
 	EngineScanAssets(engine);
 
+	// The class by its word: any reflected class of asset, the engine's or the game's.
 	char *type_name = CommandLineGet("type");
-	game_asset_type_t *type = 0;
+	asset_type_desc_t *asset_type_desc = 0;
 	for(u32 idx = 0;
-		type_name && (idx < GameTypesAssetTypeCount());
+		type_name && (idx < AssetTypeCount());
 		++idx)
 	{
-		if(cstr_compare(GameTypesAssetTypeAt(idx)->desc.file_name, type_name))
+		asset_type_desc_t *candidate = AssetTypeAt(idx);
+		if(candidate->file_name && (candidate->meta_type != MetaType_none) && cstr_compare(candidate->file_name, type_name))
 		{
-			type = GameTypesAssetTypeAt(idx);
+			asset_type_desc = candidate;
 		}
 	}
-	if(!type)
+	if(!asset_type_desc)
 	{
-		LOG(LogEditor, Error, "--type %s: the game has no such class of asset", type_name ? type_name : "(none)");
+		LOG(LogEditor, Error, "--type %s: there is no such reflected class of asset", type_name ? type_name : "(none)");
 	}
 	else
 	{
-		WindowSetTitle(&engine->main_window, type->desc.name);
+		WindowSetTitle(&engine->main_window, asset_type_desc->name);
 	}
 
 	game_asset_tool_t *tool = &g_game_asset_tool;
 	asset_registry_t *asset_registry = SUBSYSTEM(&engine->shared_data, AssetRegistry);
 	GameAssetToolInit(tool, MemoryManagerRequest(memory, GameAssetToolSandbox_Blocks), asset_registry,
-	                  SUBSYSTEM(&engine->shared_data, StringTable), &g_memory.transient, type, type_name);
-	if(!tool->type)
+	                  SUBSYSTEM(&engine->shared_data, StringTable), &g_memory.transient, asset_type_desc, type_name);
+	if(!tool->asset_type_desc)
 	{
 		return;
 	}
@@ -795,7 +907,7 @@ GameAssetToolStart(engine_t *engine, memory_manager_t *memory)
 		idx < asset_registry->count;
 		++idx)
 	{
-		if(asset_registry->assets[idx].type == type->desc.type)
+		if(asset_registry->assets[idx].type == asset_type_desc->asset_type)
 		{
 			GameAssetToolOpen(tool, asset_registry->assets[idx].path);
 			return;

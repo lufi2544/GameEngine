@@ -112,15 +112,16 @@ WidgetAssetLoad(arena_t *scratch_arena, char *path, string_table_t *string_table
 global_f b32
 WidgetAssetSave(arena_t *scratch_arena, char *path, widget_asset_t *widget);
 
-/** One of the game's classes of asset (asset_types.h, game_asset_file.h): the file -> data, its struct (zeroed first), and its lists'
- * elements in arena. False, with error, if it is not an asset of that class, or it does not fit. warning_count (optional): unknown keys,
- * that saving it would lose. */
+/** An asset of a reflected class (the game's: a dialog; asset_type_desc_t::meta_type): the file -> data, its struct (zeroed first), and
+ * its lists' elements in arena. False, with error, if it is not an asset of that class, or it does not fit (the arena as it was).
+ * warning_count (optional): unknown keys, that saving it would lose. */
 global_f b32
-GameAssetLoad(arena_t *scratch_arena, char *path, string_table_t *string_table, u32 type, void *data, arena_t *arena, char *error,
-              u32 *warning_count = 0);
+AssetFileLoadReflected(arena_t *scratch_arena, char *path, string_table_t *string_table, u32 asset_type, void *data, arena_t *arena,
+                       char *error, u32 *warning_count = 0);
 
+/** Its struct, its lists as blocks of elements (serializer.h). */
 global_f b32
-GameAssetSave(arena_t *scratch_arena, char *path, u32 type, void *data);
+AssetFileSaveReflected(arena_t *scratch_arena, char *path, u32 asset_type, void *data);
 
 /** The path (PLATFORM_MAX_PATH chars) of a new asset of this folder (made if it is not there): "crate.asset", or
  * "crate_2.asset"... if it is taken. Characters a file name cannot have are written as '_'. False, with reason. */

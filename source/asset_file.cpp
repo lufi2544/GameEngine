@@ -3,6 +3,7 @@
 #define ASSET_FILE_MAX_SIZE       Kilobyte(16)  // text of the biggest asset we write...
 #define ADDON_SHAPE_FILE_MAX_SIZE Kilobyte(512) // ... but this one: a line per point, 4096 at most
 #define ANIMATION_FILE_MAX_SIZE   Kilobyte(64)  // ... and this one: 32 states, each up to two long names
+#define REFLECTED_ASSET_FILE_MAX_SIZE Kilobyte(256) // ... and a reflected class with lists (a dialog)
 
 /** Where the block goes, for the types whose block is not a reflected struct. */
 struct asset_file_blocks_t
@@ -11,32 +12,21 @@ struct asset_file_blocks_t
 	addon_shape_t *shape;      // 0 = only checked
 	animation_t *animation;
 	widget_asset_t *widget;    // 0 = only checked
-	void *game;                // one of the game's classes (its struct); 0 = skipped
-	arena_t *game_arena;       // where its lists go
+	void *reflected;           // a reflected class that is not in asset_desc_t (the game's: a dialog), its struct; 0 = skipped
 };
 
 /** The type called this in asset files ("Texture"), the engine's or one of the game's ("Dialog"); 0 if there is none. */
 internal_f asset_type_desc_t*
 AssetFileFindType(serializer_token_t name)
 {
-	for(u32 type = AssetType_None + 1;
-		type < AssetType_Num;
-		++type)
-	{
-		asset_type_desc_t *desc = AssetTypeDesc(type);
-		if(desc->file_name && SerializerTokenEquals(name, desc->file_name))
-		{
-			return desc;
-		}
-	}
 	for(u32 idx = 0;
-		idx < GameTypesAssetTypeCount();
+		idx < AssetTypeCount();
 		++idx)
 	{
-		asset_type_desc_t *desc = &GameTypesAssetTypeAt(idx)->desc;
-		if(SerializerTokenEquals(name, desc->file_name))
+		asset_type_desc_t *asset_type_desc = AssetTypeAt(idx);
+		if(asset_type_desc->file_name && SerializerTokenEquals(name, asset_type_desc->file_name))
 		{
-			return desc;
+			return asset_type_desc;
 		}
 	}
 	return 0;
@@ -75,7 +65,16 @@ AssetFileSetSource(asset_desc_t *asset, name_t source)
 	}
 }
 
-/** The whole file. */
+/** The whole file. Our own asset format, text:
+ *
+ *     version 1                 the first line: nothing after it can be trusted if it is not ours
+ *     asset Texture             the class, by its word (asset_type_desc_t::file_name: the engine's or one of the game's)
+ *     {
+ *         source "../data/textures/crate.png"
+ *     }
+ *
+ * The block is the class's: a reflected struct read by its members (Texture, Mesh, the game's: a dialog, with its lists), or one with
+ * a reader of its own (an actor, an addon shape, an animation, a widget). One asset per file: nothing after the block. */
 internal_f b32
 AssetFileReadAll(serializer_reader_t *reader, asset_desc_t *asset, asset_file_blocks_t *blocks)
 {
@@ -115,52 +114,37 @@ AssetFileReadAll(serializer_reader_t *reader, asset_desc_t *asset, asset_file_bl
 	{
 		return false;
 	}
-	asset_type_desc_t *type = AssetFileFindType(name);
-	if(!type)
+	asset_type_desc_t *asset_type_desc = AssetFileFindType(name);
+	if(!asset_type_desc)
 	{
 		SerializerReaderFail(reader, "unknown asset type", name);
 		return false;
 	}
 
-	// Every member of the union starts at the same address: it is the block's struct, whatever the type.
-	asset->type = type->type;
-	if(type->type == AssetType_Actor)
+	// The block: a class with a reader of its own...
+	asset->type = asset_type_desc->asset_type;
+	if(asset_type_desc->asset_type == AssetType_Actor)
 	{
 		if(!LevelActorRead(reader, blocks->actor))
 		{
 			return false;
 		}
 	}
-	else if(type->type == AssetType_AddonShape)
+	else if(asset_type_desc->asset_type == AssetType_AddonShape)
 	{
 		if(!AddonShapeRead(reader, blocks->shape))
 		{
 			return false;
 		}
 	}
-	else if(type->type == AssetType_Animation)
+	else if(asset_type_desc->asset_type == AssetType_Animation)
 	{
 		if(!AnimationRead(reader, blocks->animation))
 		{
 			return false;
 		}
 	}
-	else if(type->type >= GAME_ASSET_TYPE_FIRST)
-	{
-		// One of the game's: read whole only where it is used (GameAssetLoad); here, to know what it is.
-		if(blocks->game)
-		{
-			if(!GameAssetRead(reader, GameTypesFindAssetType(type->type), blocks->game, blocks->game_arena))
-			{
-				return false;
-			}
-		}
-		else
-		{
-			SerializerSkipValue(reader);
-		}
-	}
-	else if(type->type == AssetType_Widget)
+	else if(asset_type_desc->asset_type == AssetType_Widget)
 	{
 		static widget_asset_t checked; // big; engine thread only (scans and loads)
 		if(!WidgetRead(reader, blocks->widget ? blocks->widget : &checked))
@@ -168,11 +152,25 @@ AssetFileReadAll(serializer_reader_t *reader, asset_desc_t *asset, asset_file_bl
 			return false;
 		}
 	}
-	else if(!SerializerReadValue(reader, type->meta_type, &asset->texture))
+	else
 	{
-		return false;
+		// ... or a reflected struct: the engine's are members of the union (they all start at the same address), the others go where the
+		// caller says; with nowhere to go (a scan only needs its class) it is skipped.
+		void *reflected = blocks->reflected;
+		if(!reflected && (asset_type_desc->asset_type < AssetType_Num))
+		{
+			reflected = &asset->texture;
+		}
+		if(!reflected)
+		{
+			SerializerSkipValue(reader);
+		}
+		else if(!SerializerReadValue(reader, asset_type_desc->meta_type, reflected))
+		{
+			return false;
+		}
 	}
-	if(type->source_extension && NameIsNone(AssetFileSource(asset)))
+	if(asset_type_desc->source_extension && NameIsNone(AssetFileSource(asset)))
 	{
 		SerializerReaderFail(reader, "the asset has no source", name);
 		return false;
@@ -199,31 +197,32 @@ AssetFileRead(serializer_reader_t *reader, asset_desc_t *asset)
 }
 
 internal_f void
-AssetFileWriteHeader(serializer_writer_t *writer, asset_type_desc_t *type)
+AssetFileWriteHeader(serializer_writer_t *writer, asset_type_desc_t *asset_type_desc)
 {
 	u32 version = ASSET_FILE_VERSION;
 	SerializerWriteValue(writer, "version", MetaType_u32, &version);
-	SerializerWriteBlockBegin(writer, "asset", type->file_name);
+	SerializerWriteBlockBegin(writer, "asset", asset_type_desc->file_name);
 }
 
 global_f void
 AssetFileWrite(serializer_writer_t *writer, asset_desc_t *asset)
 {
-	asset_type_desc_t *type = AssetTypeDesc(asset->type);
-	if(!type || (type->meta_type == MetaType_none)) // they have their own: ActorAssetSave...
+	asset_type_desc_t *asset_type_desc = AssetTypeDesc(asset->type);
+	if(!asset_type_desc || (asset_type_desc->meta_type == MetaType_none)) // they have their own: ActorAssetSave...
 	{
 		LOG(LogAssetFile, Warning, "Type %u cannot be written like this", asset->type);
 		writer->b_error = true;
 		return;
 	}
 
-	AssetFileWriteHeader(writer, type);
-	SerializerWriteMembers(writer, type->meta_type, &asset->texture);
+	AssetFileWriteHeader(writer, asset_type_desc);
+	SerializerWriteMembers(writer, asset_type_desc->meta_type, &asset->texture);
 	SerializerWriteBlockEnd(writer);
 }
 
+/** The file read and checked. arena: where the lists of a reflected class go (0 if it has none). */
 internal_f b32
-AssetFileLoadAll(arena_t *scratch_arena, char *path, string_table_t *string_table, asset_desc_t *asset,
+AssetFileLoadAll(arena_t *scratch_arena, char *path, string_table_t *string_table, arena_t *arena, asset_desc_t *asset,
                  asset_file_blocks_t *blocks, char *error)
 {
 	error[0] = 0;
@@ -238,7 +237,7 @@ AssetFileLoadAll(arena_t *scratch_arena, char *path, string_table_t *string_tabl
 		return false;
 	}
 
-	serializer_reader_t reader = SerializerReaderBegin(file, string_table);
+	serializer_reader_t reader = SerializerReaderBegin(file, string_table, arena);
 	if(!AssetFileReadAll(&reader, asset, blocks))
 	{
 		SerializerCopyError(error, reader.error);
@@ -267,7 +266,7 @@ AssetFileLoad(arena_t *scratch_arena, char *path, string_table_t *string_table, 
 	level_actor_desc_t actor; // both read to know the file is right, and dropped
 	animation_t animation;
 	asset_file_blocks_t blocks = { &actor, 0, &animation };
-	return AssetFileLoadAll(scratch_arena, path, string_table, asset, &blocks, error);
+	return AssetFileLoadAll(scratch_arena, path, string_table, 0, asset, &blocks, error);
 }
 
 global_f b32
@@ -276,7 +275,7 @@ ActorAssetLoad(arena_t *scratch_arena, char *path, string_table_t *string_table,
 	asset_desc_t asset;
 	animation_t animation; // not its type: an error below
 	asset_file_blocks_t blocks = { actor, 0, &animation };
-	if(!AssetFileLoadAll(scratch_arena, path, string_table, &asset, &blocks, error))
+	if(!AssetFileLoadAll(scratch_arena, path, string_table, 0, &asset, &blocks, error))
 	{
 		return false;
 	}
@@ -317,7 +316,7 @@ AddonShapeAssetLoad(arena_t *scratch_arena, char *path, string_table_t *string_t
 	level_actor_desc_t actor; // not its type: an error below, and the same with this one
 	animation_t animation;
 	asset_file_blocks_t blocks = { &actor, shape, &animation };
-	if(!AssetFileLoadAll(scratch_arena, path, string_table, &asset, &blocks, error))
+	if(!AssetFileLoadAll(scratch_arena, path, string_table, 0, &asset, &blocks, error))
 	{
 		return false;
 	}
@@ -355,7 +354,7 @@ AnimationAssetLoad(arena_t *scratch_arena, char *path, string_table_t *string_ta
 	asset_desc_t asset;
 	level_actor_desc_t actor; // not its type: an error below
 	asset_file_blocks_t blocks = { &actor, 0, animation };
-	if(!AssetFileLoadAll(scratch_arena, path, string_table, &asset, &blocks, error))
+	if(!AssetFileLoadAll(scratch_arena, path, string_table, 0, &asset, &blocks, error))
 	{
 		return false;
 	}
@@ -378,7 +377,7 @@ WidgetAssetLoad(arena_t *scratch_arena, char *path, string_table_t *string_table
 	asset_desc_t asset;
 	level_actor_desc_t actor; // not its type: an error below
 	asset_file_blocks_t blocks = { &actor, 0, 0, widget };
-	if(!AssetFileLoadAll(scratch_arena, path, string_table, &asset, &blocks, error))
+	if(!AssetFileLoadAll(scratch_arena, path, string_table, 0, &asset, &blocks, error))
 	{
 		return false;
 	}
@@ -411,32 +410,32 @@ WidgetAssetSave(arena_t *scratch_arena, char *path, widget_asset_t *widget)
 }
 
 global_f b32
-GameAssetLoad(arena_t *scratch_arena, char *path, string_table_t *string_table, u32 type, void *data, arena_t *arena, char *error,
-              u32 *warning_count)
+AssetFileLoadReflected(arena_t *scratch_arena, char *path, string_table_t *string_table, u32 asset_type, void *data, arena_t *arena,
+                       char *error, u32 *warning_count)
 {
-	game_asset_type_t *game_type = GameTypesFindAssetType(type);
-	type_definition *struct_type = game_type ? SerializerFindType(game_type->desc.meta_type) : 0;
-	if(!struct_type)
+	// A reflected class: its struct.
+	asset_type_desc_t *asset_type_desc = AssetTypeDesc(asset_type);
+	type_definition *struct_type = asset_type_desc ? SerializerFindType(asset_type_desc->meta_type) : 0;
+	if(!struct_type || !(struct_type->flags & TypeFlag_IsStruct))
 	{
-		SerializerCopyError(error, "the game has no such class of asset");
+		SerializerCopyError(error, "there is no reflected class of asset of that number");
 		return false;
 	}
 	bytes_set(data, 0, struct_type->size);
 
-	asset_desc_t asset;
-	level_actor_desc_t actor; // not its type: an error below
-	animation_t animation;
-	asset_file_blocks_t blocks = { &actor, 0, &animation, 0, 0, 0 };
 	// Its lists are read before it is known to be of this class: the arena gets back what they took if it is not.
+	asset_desc_t asset;
+	level_actor_desc_t actor; // not its class: an error below
+	animation_t animation;
+	asset_file_blocks_t blocks = { &actor, 0, &animation, 0, data };
 	arena_t before = *arena;
-	blocks.game = data;
-	blocks.game_arena = arena;
-	if(!AssetFileLoadAll(scratch_arena, path, string_table, &asset, &blocks, error))
+	if(!AssetFileLoadAll(scratch_arena, path, string_table, arena, &asset, &blocks, error))
 	{
 		*arena = before;
+		bytes_set(data, 0, struct_type->size);
 		return false;
 	}
-	if(asset.type != type)
+	if(asset.type != asset_type)
 	{
 		*arena = before;
 		bytes_set(data, 0, struct_type->size);
@@ -451,18 +450,20 @@ GameAssetLoad(arena_t *scratch_arena, char *path, string_table_t *string_table, 
 }
 
 global_f b32
-GameAssetSave(arena_t *scratch_arena, char *path, u32 type, void *data)
+AssetFileSaveReflected(arena_t *scratch_arena, char *path, u32 asset_type, void *data)
 {
-	game_asset_type_t *game_type = GameTypesFindAssetType(type);
-	if(!game_type)
+	asset_type_desc_t *asset_type_desc = AssetTypeDesc(asset_type);
+	if(!asset_type_desc || (asset_type_desc->meta_type == MetaType_none))
 	{
-		LOG(LogAssetFile, Warning, "The game has no class of asset %u: %s not saved", type, path);
+		LOG(LogAssetFile, Warning, "There is no reflected class of asset %u: %s not saved", asset_type, path);
 		return false;
 	}
+
+	// The header, its members (its lists as blocks), the end.
 	SCRATCH_ARENA(scratch_arena);
-	serializer_writer_t writer = SerializerWriterBegin(temp_arena, GAME_ASSET_FILE_MAX_SIZE);
-	AssetFileWriteHeader(&writer, &game_type->desc);
-	GameAssetWriteBlock(&writer, game_type, data);
+	serializer_writer_t writer = SerializerWriterBegin(temp_arena, REFLECTED_ASSET_FILE_MAX_SIZE);
+	AssetFileWriteHeader(&writer, asset_type_desc);
+	SerializerWriteMembers(&writer, asset_type_desc->meta_type, data);
 	SerializerWriteBlockEnd(&writer);
 	if(writer.b_error)
 	{

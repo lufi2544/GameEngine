@@ -31,36 +31,28 @@ struct dialog_asset_t
 	MY_PROPERTY()
 	soft_asset_t widget; // the widget it is shown in (its elements called speaker, text and next: DialogWidgetId)
 
-	MY_PROPERTY()
-	buffer_t speakers;   // dialog_speaker_t
+	MY_PROPERTY(count=speaker_count)
+	dialog_speaker_t *speakers;
 
 	MY_PROPERTY()
-	buffer_t lines;      // dialog_line_t
+	u32 speaker_count;
+
+	MY_PROPERTY(count=line_count)
+	dialog_line_t *lines;
+
+	MY_PROPERTY()
+	u32 line_count;
 };
-
-inline u32
-DialogLineCount(dialog_asset_t *dialog)
-{
-	return (u32)(dialog->lines.size / sizeof(dialog_line_t));
-}
-
-/** Its line idx, 0 if there is none. */
-inline dialog_line_t*
-DialogLine(dialog_asset_t *dialog, u32 idx)
-{
-	return (idx < DialogLineCount(dialog)) ? (dialog_line_t*)dialog->lines.data + idx : 0;
-}
 
 /** The speaker of this name, 0 if it has none (a line that names nobody it lists). */
 inline dialog_speaker_t*
 DialogFindSpeaker(dialog_asset_t *dialog, name_t name)
 {
-	u32 count = (u32)(dialog->speakers.size / sizeof(dialog_speaker_t));
 	for(u32 idx = 0;
-		idx < count;
+		idx < dialog->speaker_count;
 		++idx)
 	{
-		dialog_speaker_t *speaker = (dialog_speaker_t*)dialog->speakers.data + idx;
+		dialog_speaker_t *speaker = &dialog->speakers[idx];
 		if(NameEquals(speaker->name, name))
 		{
 			return speaker;

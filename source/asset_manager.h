@@ -10,7 +10,14 @@
  * order, so a proxy that uses a handle always comes after the command that made it.
  *
  * Destroying an actor leaves its mesh for the others (or for undo). What nobody uses goes when the level changes
- * (AssetManagerUnloadUnused), and its handle is free for another file. */
+ * (AssetManagerUnloadUnused), and its handle is free for another file.
+ *
+ * It keeps too the assets of the reflected classes the game asks for (a dialog: asset_type_desc_t::meta_type), read and kept by path:
+ * AssetManagerGet. A slot per asset, each with memory of its own (REFLECTED_ASSET_SIZE_MAX: its struct, then its lists). The struct it
+ * gives is good while the game runs: the slot is not given to another asset until the game stops (AssetManagerClearReflected). If its
+ * file changes it is read again in place (AssetManagerUpdate, every REFLECTED_ASSET_RELOAD_SECONDS): the struct stays where it was, its
+ * lists may be others, so the game does not keep pointers to their elements between frames. If the new file is wrong, the struct is left
+ * empty (zeroed: no lists), logged. */
 
 struct asset_registry_t;
 struct actor_manager_t;
@@ -30,6 +37,20 @@ struct loaded_mesh_t
 	vec3_t max;
 };
 
+#define REFLECTED_ASSETS_MAX           64
+#define REFLECTED_ASSET_SIZE_MAX       Kilobyte(64) // one asset's struct and lists
+#define REFLECTED_ASSET_RELOAD_SECONDS 0.5f
+
+/* An asset of a reflected class, read. */
+struct reflected_asset_slot_t
+{
+	name_t path;    // NAME_NONE = free
+	u32 asset_type; // its class
+	u64 write_time; // of the file when it was read
+	arena_t memory; // REFLECTED_ASSET_SIZE_MAX of its own (none: the asset manager was given no memory)
+	void *data;     // its struct, at the start of memory
+};
+
 struct loaded_texture_t
 {
 	name_t file;
@@ -45,12 +66,16 @@ struct asset_manager_t
 	u32 mesh_count;
 	loaded_texture_t textures[ASSET_MANAGER_MAX_TEXTURES];
 	u32 texture_count;
+
+	reflected_asset_slot_t reflected[REFLECTED_ASSETS_MAX];
+	f32 reflected_reload_seconds;
 };
 
 struct engine_shared_data_t;
 
 /** A subsystem (subsystem.h): nothing loaded. The list is in its struct; the meshes are read into the geometry sandbox
- * (engine->shared_data). memory: not used. */
+ * (engine->shared_data). memory: the reflected assets' slots (REFLECTED_ASSETS_MAX * REFLECTED_ASSET_SIZE_MAX); 0 = none (it loads no
+ * reflected asset). False (logged) if it is given memory that is too small. */
 global_f b32
 AssetManagerInit(asset_manager_t *asset_manager, arena_t *memory, engine_shared_data_t *shared_data);
 
@@ -82,6 +107,20 @@ global_f u32
 AssetManagerUnloadUnused(engine_shared_data_t *shared_data);
 
 // The rows of k_asset_types for meshes and textures.
+/** The asset soft names, of the reflected class asset_type (the game's: a dialog), read the first time and kept: its struct. 0 (logged)
+ * if soft names nothing, is not an asset of that class (AssetRegistryIsOfType), cannot be read or there is no free slot. */
+global_f void*
+AssetManagerGet(asset_manager_t *asset_manager, soft_asset_t soft, u32 asset_type);
+
+/** Every frame: the files of the reflected assets read are looked at every REFLECTED_ASSET_RELOAD_SECONDS; one that changed is read again
+ * in its slot. */
+global_f void
+AssetManagerUpdate(asset_manager_t *asset_manager, f32 dt);
+
+/** Every reflected asset's slot free: the game stopped (its classes may be others next time). */
+global_f void
+AssetManagerClearReflected(asset_manager_t *asset_manager);
+
 global_f void MeshAssetRelease(engine_shared_data_t *shared_data, u32 handle);
 global_f u32 MeshAssetUnloadUnused(engine_shared_data_t *shared_data);
 global_f void TextureAssetRelease(engine_shared_data_t *shared_data, u32 handle);

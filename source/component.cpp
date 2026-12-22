@@ -23,7 +23,7 @@ ComponentFindType(u8 type)
 {
 	if(type >= ArrayCount(k_component_types))
 	{
-		return GameTypesFindComponent(type);
+		return GameModuleDataFindComponent(type);
 	}
 	// k_ tables are the only const: the cast lives here.
 	return (component_type_desc_t*)&k_component_types[type];
@@ -50,7 +50,7 @@ global_f u32
 ComponentTypeCount()
 {
 	// From 1: ComponentType_None is not a component.
-	return ((ArrayCount(k_component_types)) - 1) + GameTypesComponentCount();
+	return ((ArrayCount(k_component_types)) - 1) + GameModuleDataComponentCount();
 }
 
 global_f component_type_desc_t*
@@ -61,7 +61,7 @@ ComponentTypeAt(u32 idx)
 	{
 		return (component_type_desc_t*)&k_component_types[idx + 1];
 	}
-	return GameTypesComponentAt(idx - engine_count);
+	return GameModuleDataComponentAt(idx - engine_count);
 }
 
 global_f void
@@ -158,5 +158,5 @@ ComponentFindTypeByName(char *name, u32 length)
 			return (component_type_desc_t*)&k_component_types[idx];
 		}
 	}
-	return GameTypesFindComponentByName(name, length);
+	return GameModuleDataFindComponentByName(name, length);
 }

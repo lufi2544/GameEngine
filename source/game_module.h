@@ -67,7 +67,7 @@ GameModuleForgetInput(engine_shared_data_t *shared_data);
 global_f b32
 GameModuleLoad(game_module_t *game_module, char *path);
 
-/** Only the types of the game at path (GameTypes, game_types.h), in use: for whoever needs to know them without running the game (a
+/** Only the types of the game at path (GameModuleData, game_module_data.h), in use: for whoever needs to know them without running the game (a
  * tool of the editor). Its code is not kept: a copy is loaded, its types copied, and let go of. False (logged) if it cannot be loaded,
  * is not built for this engine or its types are not valid. */
 global_f b32

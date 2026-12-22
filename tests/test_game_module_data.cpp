@@ -1,10 +1,10 @@
-/* game_types.h: the game's own components and their reflection, copied from the DLL (GameTypes): found like the engine's ones,
+/* game_module_data.h: the game's own components and their reflection, copied from the DLL (GameModuleData): found like the engine's ones,
  * read and written in levels, refused when they are not valid, and a level read again by name when new code changes them. With
  * the test games test_game_components / test_game_components_b (build_tests); the game module's fixture loads them. */
 
-TEST_SUITE_BEGIN("game_types");
+TEST_SUITE_BEGIN("game_module_data");
 
-struct tests_game_types_fixture_t : tests_game_module_fixture_t
+struct tests_game_module_data_fixture_t : tests_game_module_fixture_t
 {
 	void Load(const char *name)
 	{
@@ -18,7 +18,7 @@ struct tests_game_types_fixture_t : tests_game_module_fixture_t
 	}
 };
 
-TEST_CASE_FIXTURE(tests_game_types_fixture_t, "a game's component is found by its number and its name, and a new one has its default values")
+TEST_CASE_FIXTURE(tests_game_module_data_fixture_t, "a game's component is found by its number and its name, and a new one has its default values")
 {
 	Load(TESTS_LIBRARY("test_game_components"));
 	component_type_desc_t *stats = Stats();
@@ -47,7 +47,7 @@ TEST_CASE_FIXTURE(tests_game_types_fixture_t, "a game's component is found by it
 	CHECK_EQ(ComponentFindTypeByName((char*)"Mesh", 4)->type, (u8)ComponentType_Mesh);
 }
 
-TEST_CASE_FIXTURE(tests_game_types_fixture_t, "its reflection: the types the engine has are the engine's, its own come after")
+TEST_CASE_FIXTURE(tests_game_module_data_fixture_t, "its reflection: the types the engine has are the engine's, its own come after")
 {
 	Load(TESTS_LIBRARY("test_game_components"));
 	component_type_desc_t *stats = Stats();
@@ -70,7 +70,7 @@ TEST_CASE_FIXTURE(tests_game_types_fixture_t, "its reflection: the types the eng
 	CHECK_EQ(team->members[1].offset, (u32)TestTeam_Red);
 }
 
-TEST_CASE_FIXTURE(tests_game_types_fixture_t, "a level names it: read, written back the same, and what the file does not say keeps its default")
+TEST_CASE_FIXTURE(tests_game_module_data_fixture_t, "a level names it: read, written back the same, and what the file does not say keeps its default")
 {
 	Load(TESTS_LIBRARY("test_game_components"));
 	level_desc_t *level = TestsLevel(0);
@@ -99,7 +99,7 @@ TEST_CASE_FIXTURE(tests_game_types_fixture_t, "a level names it: read, written b
 	CHECK(NameIsNone(read->label));
 }
 
-TEST_CASE_FIXTURE(tests_game_types_fixture_t, "an actor gets it by its number like an engine one, and the level captures it")
+TEST_CASE_FIXTURE(tests_game_module_data_fixture_t, "an actor gets it by its number like an engine one, and the level captures it")
 {
 	Load(TESTS_LIBRARY("test_game_components"));
 	transform_t transform = TransformIdentity();
@@ -121,17 +121,17 @@ TEST_CASE_FIXTURE(tests_game_types_fixture_t, "an actor gets it by its number li
 }
 
 /* A valid set of types written here, that each case breaks in one place. */
-struct tests_game_types_table_t
+struct tests_game_module_data_table_t
 {
 	s32 defaults[2];
 	member_definition members[1];
 	type_definition types[3];
 	type_definition *table[3];
-	game_component_type_desc_t components[2];
+	game_type_desc_t game_types[2];
 	game_mode_type_desc_t modes[2];
-	game_types_t types_of_game;
+	game_module_data_t types_of_game;
 
-	tests_game_types_table_t()
+	tests_game_module_data_table_t()
 	{
 		defaults[0] = 4;
 		defaults[1] = 0;
@@ -142,13 +142,13 @@ struct tests_game_types_table_t
 		table[0] = 0;
 		table[1] = &types[1];
 		table[2] = &types[2];
-		components[0] = { GAME_COMPONENT_TYPE_FIRST, (char*)"Bad", 2, sizeof(s32), defaults };
-		components[1] = { GAME_COMPONENT_TYPE_FIRST + 1, (char*)"Other", 2, sizeof(s32), defaults };
+		game_types[0] = { GameTypeKind_Component, GAME_TYPE_FIRST,     (char*)"Bad",   2, defaults };
+		game_types[1] = { GameTypeKind_Component, GAME_TYPE_FIRST + 1, (char*)"Other", 2, defaults };
 		modes[0] = { 1, (char*)"One" };
 		modes[1] = { 2, (char*)"Two" };
 		types_of_game = {};
-		types_of_game.components = components;
-		types_of_game.component_count = 1;
+		types_of_game.types = game_types;
+		types_of_game.type_count = 1;
 		types_of_game.reflection = table;
 		types_of_game.reflection_count = 3;
 		types_of_game.game_modes = modes;
@@ -158,173 +158,173 @@ struct tests_game_types_table_t
 
 	b32 Read()
 	{
-		return GameTypesRead(&types_of_game, (char*)"tests");
+		return GameModuleDataRead(&types_of_game, (char*)"tests");
 	}
 };
 
-TEST_CASE_FIXTURE(tests_game_types_fixture_t, "types that are not valid are refused, and the ones in use stay")
+TEST_CASE_FIXTURE(tests_game_module_data_fixture_t, "types that are not valid are refused, and the ones in use stay")
 {
 	Load(TESTS_LIBRARY("test_game_components"));
 	REQUIRE(Stats() != nullptr);
 
-	SUBCASE("too big for a component slot")
+	SUBCASE("too big for a component slot (its struct's size, from the reflection)")
 	{
-		tests_game_types_table_t bad;
-		bad.components[0].size = MAX_COMPONENT_SIZE + 4;
+		tests_game_module_data_table_t bad;
+		bad.types[2].size = MAX_COMPONENT_SIZE + 4;
 		CHECK_FALSE(bad.Read());
 	}
 	SUBCASE("a number below the game's")
 	{
-		tests_game_types_table_t bad;
-		bad.components[0].type = ComponentType_Num;
+		tests_game_module_data_table_t bad;
+		bad.game_types[0].id = ComponentType_Num;
 		CHECK_FALSE(bad.Read());
 	}
 	SUBCASE("two with the same number")
 	{
-		tests_game_types_table_t bad;
-		bad.components[1].type = bad.components[0].type;
-		bad.types_of_game.component_count = 2;
+		tests_game_module_data_table_t bad;
+		bad.game_types[1].id = bad.game_types[0].id;
+		bad.types_of_game.type_count = 2;
 		CHECK_FALSE(bad.Read());
 	}
 	SUBCASE("two with the same name")
 	{
-		tests_game_types_table_t bad;
-		bad.components[1].name = (char*)"Bad";
-		bad.types_of_game.component_count = 2;
+		tests_game_module_data_table_t bad;
+		bad.game_types[1].name = (char*)"Bad";
+		bad.types_of_game.type_count = 2;
 		CHECK_FALSE(bad.Read());
 	}
 	SUBCASE("the name of one of the engine's")
 	{
-		tests_game_types_table_t bad;
-		bad.components[0].name = (char*)"Mesh";
+		tests_game_module_data_table_t bad;
+		bad.game_types[0].name = (char*)"Mesh";
 		CHECK_FALSE(bad.Read());
 	}
 	SUBCASE("a type the engine has, of another size")
 	{
-		tests_game_types_table_t bad;
+		tests_game_module_data_table_t bad;
 		bad.types[1].name = (char*)"vec3_t";
 		CHECK_FALSE(bad.Read());
 	}
 	SUBCASE("a member of a type that is not there")
 	{
-		tests_game_types_table_t bad;
+		tests_game_module_data_table_t bad;
 		bad.members[0].meta_type = 7;
 		CHECK_FALSE(bad.Read());
 	}
-	SUBCASE("a struct that is not the component's size")
+	SUBCASE("a component that is not a struct")
 	{
-		tests_game_types_table_t bad;
-		bad.components[0].size = 2 * sizeof(s32);
+		tests_game_module_data_table_t bad;
+		bad.game_types[0].meta_type = 1; // s32
 		CHECK_FALSE(bad.Read());
 	}
 	SUBCASE("no default values")
 	{
-		tests_game_types_table_t bad;
-		bad.components[0].defaults = 0;
+		tests_game_module_data_table_t bad;
+		bad.game_types[0].defaults = 0;
 		CHECK_FALSE(bad.Read());
 	}
 	SUBCASE("a game mode numbered 0, or past GAME_MODE_TYPES_MAX")
 	{
-		tests_game_types_table_t bad;
+		tests_game_module_data_table_t bad;
 		bad.modes[0].type = 0;
 		CHECK_FALSE(bad.Read());
-		tests_game_types_table_t past;
+		tests_game_module_data_table_t past;
 		past.modes[1].type = GAME_MODE_TYPES_MAX;
 		CHECK_FALSE(past.Read());
 	}
 	SUBCASE("two game modes with the same number, or the same name")
 	{
-		tests_game_types_table_t bad;
+		tests_game_module_data_table_t bad;
 		bad.modes[1].type = bad.modes[0].type;
 		CHECK_FALSE(bad.Read());
-		tests_game_types_table_t named;
+		tests_game_module_data_table_t named;
 		named.modes[1].name = (char*)"One";
 		CHECK_FALSE(named.Read());
 	}
 	SUBCASE("a default that is not one of its game modes")
 	{
-		tests_game_types_table_t bad;
+		tests_game_module_data_table_t bad;
 		bad.types_of_game.game_mode_default = 3;
 		CHECK_FALSE(bad.Read());
-		tests_game_types_table_t none;
+		tests_game_module_data_table_t none;
 		none.types_of_game.game_mode_default = 0;
 		CHECK_FALSE(none.Read());
 	}
-	CHECK_FALSE(GameTypesHasPending());
+	CHECK_FALSE(GameModuleDataHasPending());
 	CHECK(Stats() != nullptr);
 	CHECK(ComponentFindTypeByName((char*)"Bad", 3) == nullptr);
 }
 
-TEST_CASE_FIXTURE(tests_game_types_fixture_t, "valid types read aside are not in use until applied")
+TEST_CASE_FIXTURE(tests_game_module_data_fixture_t, "valid types read aside are not in use until applied")
 {
 	Load(TESTS_LIBRARY("test_game_components"));
-	tests_game_types_table_t good;
+	tests_game_module_data_table_t good;
 	REQUIRE(good.Read());
-	CHECK(GameTypesHasPending());
-	CHECK_FALSE(GameTypesPendingIsSame());
+	CHECK(GameModuleDataHasPending());
+	CHECK_FALSE(GameModuleDataPendingIsSame());
 	CHECK(Stats() != nullptr);
-	GameTypesApplyPending();
-	CHECK_FALSE(GameTypesHasPending());
+	GameModuleDataApplyPending();
+	CHECK_FALSE(GameModuleDataHasPending());
 	CHECK(Stats() == nullptr);
 	REQUIRE(ComponentFindTypeByName((char*)"Bad", 3) != nullptr);
 	CHECK_EQ(*(s32*)ComponentFindTypeByName((char*)"Bad", 3)->defaults, 4);
-	CHECK_EQ(GameTypesFindGameModeByName((char*)"Two", 3), 2u);
-	CHECK_EQ(GameTypesGameModeDefault(), 2u);
+	CHECK_EQ(GameModuleDataFindGameModeByName((char*)"Two", 3), 2u);
+	CHECK_EQ(GameModuleDataGameModeDefault(), 2u);
 }
 
-TEST_CASE_FIXTURE(tests_game_types_fixture_t, "a game without game modes: none, and no default")
+TEST_CASE_FIXTURE(tests_game_module_data_fixture_t, "a game without game modes: none, and no default")
 {
-	tests_game_types_table_t none;
+	tests_game_module_data_table_t none;
 	none.types_of_game.game_mode_count = 0;
 	none.types_of_game.game_mode_default = 0;
 	REQUIRE(none.Read());
-	GameTypesApplyPending();
-	CHECK_EQ(GameTypesGameModeCount(), 0u);
-	CHECK_EQ(GameTypesGameModeDefault(), 0u);
-	CHECK(GameTypesGameModeName(1) == nullptr);
+	GameModuleDataApplyPending();
+	CHECK_EQ(GameModuleDataGameModeCount(), 0u);
+	CHECK_EQ(GameModuleDataGameModeDefault(), 0u);
+	CHECK(GameModuleDataGameModeName(1) == nullptr);
 }
 
-TEST_CASE_FIXTURE(tests_game_types_fixture_t, "only the game modes changed: the types are the same, in use at once")
+TEST_CASE_FIXTURE(tests_game_module_data_fixture_t, "only the game modes changed: the types are the same, in use at once")
 {
-	tests_game_types_table_t before;
+	tests_game_module_data_table_t before;
 	REQUIRE(before.Read());
-	GameTypesApplyPending();
-	tests_game_types_table_t after;
+	GameModuleDataApplyPending();
+	tests_game_module_data_table_t after;
 	after.modes[1].name = (char*)"Twice";
 	REQUIRE(after.Read());
-	CHECK(GameTypesPendingIsSame()); // nothing in memory is laid out as the game modes say
+	CHECK(GameModuleDataPendingIsSame()); // nothing in memory is laid out as the game modes say
 }
 
-TEST_CASE_FIXTURE(tests_game_types_fixture_t, "a reload with the same types puts them in use at once; with other ones they wait")
+TEST_CASE_FIXTURE(tests_game_module_data_fixture_t, "a reload with the same types puts them in use at once; with other ones they wait")
 {
 	LoadA(); // no components
-	u64 fingerprint = GameTypesFingerprint();
+	u64 fingerprint = GameModuleDataFingerprint();
 	Build(TESTS_LIBRARY("test_game_b")); // no components either
 	REQUIRE(GameModuleHotReload(&game_module));
-	CHECK_FALSE(GameTypesHasPending());
-	CHECK_EQ(GameTypesFingerprint(), fingerprint);
+	CHECK_FALSE(GameModuleDataHasPending());
+	CHECK_EQ(GameModuleDataFingerprint(), fingerprint);
 
 	Build(TESTS_LIBRARY("test_game_components"));
 	REQUIRE(GameModuleHotReload(&game_module));
-	CHECK(GameTypesHasPending());
+	CHECK(GameModuleDataHasPending());
 	CHECK(Stats() == nullptr); // the level in memory is still laid out as the old ones say
-	GameTypesApplyPending();
+	GameModuleDataApplyPending();
 	CHECK(Stats() != nullptr);
-	CHECK(GameTypesFingerprint() != fingerprint);
+	CHECK(GameModuleDataFingerprint() != fingerprint);
 }
 
-TEST_CASE_FIXTURE(tests_game_types_fixture_t, "the game starts with types that changed: they are put in use first")
+TEST_CASE_FIXTURE(tests_game_module_data_fixture_t, "the game starts with types that changed: they are put in use first")
 {
 	LoadA();
 	Build(TESTS_LIBRARY("test_game_components"));
 	REQUIRE(GameModuleHotReload(&game_module));
-	REQUIRE(GameTypesHasPending());
+	REQUIRE(GameModuleDataHasPending());
 	Update();
-	CHECK_FALSE(GameTypesHasPending());
+	CHECK_FALSE(GameModuleDataHasPending());
 	CHECK(Stats() != nullptr);
 }
 
-TEST_CASE_FIXTURE(tests_game_types_fixture_t, "new code with other types: the level is read again with them, by name")
+TEST_CASE_FIXTURE(tests_game_module_data_fixture_t, "new code with other types: the level is read again with them, by name")
 {
 	Load(TESTS_LIBRARY("test_game_components"));
 	level_desc_t *level = TestsLevel(0);
@@ -332,7 +332,7 @@ TEST_CASE_FIXTURE(tests_game_types_fixture_t, "new code with other types: the le
 
 	Build(TESTS_LIBRARY("test_game_components_b"));
 	REQUIRE(GameModuleHotReload(&game_module));
-	REQUIRE(GameTypesHasPending());
+	REQUIRE(GameModuleDataHasPending());
 
 	// Where the engine leaves the level to restore: a Level of the test's own.
 	static level_t screen_level;
@@ -342,9 +342,9 @@ TEST_CASE_FIXTURE(tests_game_types_fixture_t, "new code with other types: the le
 	tests_subsystem_scope_t level_scope(Subsystem_Level, &screen_level);
 	live_level_t live = {};
 	live.path = (char*)"boss.level";
-	CHECK(EngineReadLevelWithNewGameTypes(g_tests_engine, level, &live));
+	CHECK(EngineReadLevelWithNewGameModuleData(g_tests_engine, level, &live));
 
-	CHECK_FALSE(GameTypesHasPending());
+	CHECK_FALSE(GameModuleDataHasPending());
 	CHECK(screen_level.change.b_active);
 	CHECK(TestsText(screen_level.change.live.path) == "boss.level");
 	REQUIRE_EQ(restored->actor_count, 1u);
@@ -359,6 +359,113 @@ TEST_CASE_FIXTURE(tests_game_types_fixture_t, "new code with other types: the le
 	REQUIRE(!NameIsNone(stats->label));
 	CHECK(TestsText(NameText(stats->label)) == "big");
 	CHECK_EQ(restored->warning_count, 1u);   // speed is gone
+}
+
+/** True if the struct has a list (MY_PROPERTY(count=...)), its own or inside a struct it has: what a component cannot have. */
+static b32
+TestsTypeHasLists(u32 meta_type)
+{
+	type_definition *type = SerializerFindType(meta_type);
+	if(!type || !(type->flags & TypeFlag_IsStruct))
+	{
+		return false;
+	}
+	if(SerializerTypeHasOwnLists(type))
+	{
+		return true;
+	}
+	for(u32 idx = 0;
+		idx < type->member_count;
+		++idx)
+	{
+		member_definition *member = (member_definition*)&type->members[idx];
+		if(!(member->flags & MemberFlag_IsPointer) && TestsTypeHasLists(member->meta_type))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+TEST_CASE("no component, of the engine or of the game, has lists: actors are copied member by member")
+{
+	for(u32 idx = 0;
+		idx < ComponentTypeCount();
+		++idx)
+	{
+		component_type_desc_t *component = ComponentTypeAt(idx);
+		CAPTURE(component->name);
+		CHECK_FALSE(TestsTypeHasLists(component->meta_type));
+	}
+}
+
+TEST_CASE("its lists (MY_PROPERTY(count=...)): copied with where their count is; one whose count is not a count is refused")
+{
+	// Valid: in use, each list with its count's offset and both flags, the count marked as one.
+	{
+		tests_lists_types_scope_t lists_types;
+		type_definition *lists = SerializerFindType(TestsListsMetaType((char*)"tests_lists_t"));
+		REQUIRE(lists != nullptr);
+		member_definition *lines = (member_definition*)&lists->members[1];
+		member_definition *line_count = (member_definition*)&lists->members[2];
+		CHECK(cstr_compare(lines->name, "lines"));
+		CHECK(lines->meta_type == TestsListsMetaType((char*)"tests_line_t")); // the element's type, by the engine's number
+		CHECK(lines->flags == (MemberFlag_IsPointer | MemberFlag_HasCount));
+		CHECK(lines->count_offset == OFFSET_OF(tests_lists_t, line_count));
+		CHECK(line_count->flags == MemberFlag_IsCount);
+		CHECK(line_count->meta_type == MetaType_u32);
+	}
+
+	// Not valid: the count is not marked as one, is not a u32, is not there, or the list is not a pointer.
+	SUBCASE("its count is not marked as a count")
+	{
+		tests_lists_types_t bad;
+		bad.lists_members[2].flags = 0;
+		CHECK_FALSE(bad.Read());
+	}
+	SUBCASE("its count is not a u32")
+	{
+		tests_lists_types_t bad;
+		bad.lists_members[2].meta_type = TestsListsMeta_f32;
+		CHECK_FALSE(bad.Read());
+	}
+	SUBCASE("its count is not a member")
+	{
+		tests_lists_types_t bad;
+		bad.lists_members[1].count_offset = sizeof(tests_lists_t) + 4;
+		CHECK_FALSE(bad.Read());
+	}
+	SUBCASE("the list is not a pointer")
+	{
+		tests_lists_types_t bad;
+		bad.lists_members[1].flags = MemberFlag_HasCount;
+		CHECK_FALSE(bad.Read());
+	}
+	CHECK_FALSE(GameModuleDataHasPending());
+}
+
+TEST_CASE("a component with a list, its own or inside a struct it has, is refused")
+{
+	SUBCASE("its own")
+	{
+		tests_lists_types_t bad;
+		tests_group_t defaults = {};
+		game_type_desc_t component = { GameTypeKind_Component, GAME_TYPE_FIRST, (char*)"Grouped", TestsListsMeta_group, &defaults };
+		bad.types_of_game.types = &component;
+		bad.types_of_game.type_count = 1;
+		CHECK_FALSE(bad.Read());
+	}
+	SUBCASE("inside a struct it has")
+	{
+		tests_lists_types_t bad;
+		tests_group_holder_t defaults = {};
+		game_type_desc_t component = { GameTypeKind_Component, GAME_TYPE_FIRST, (char*)"Holder", TestsListsMeta_holder, &defaults };
+		bad.types_of_game.types = &component;
+		bad.types_of_game.type_count = 1;
+		CHECK_FALSE(bad.Read());
+	}
+	CHECK_FALSE(GameModuleDataHasPending());
+	TestsUseRealGameModuleData();
 }
 
 TEST_SUITE_END();

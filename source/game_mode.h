@@ -44,7 +44,7 @@ GameModeManagerInit(game_mode_manager_t *game_mode_manager, arena_t *memory, eng
 
 /** What each of the game's modes does (from GameInit): a table, all at once, the block of the game's memory their states use, and
  * the game's temporary memory its callbacks get (game_mode_frame_t::scratch).
- * A row of a mode the game did not declare (GameTypes), or whose state does not fit in the block, is left out (logged). Returns how
+ * A row of a mode the game did not declare (GameModuleData), or whose state does not fit in the block, is left out (logged). Returns how
  * many were registered. */
 global_f u32
 GameModeManagerRegister(game_mode_manager_t *game_mode_manager, game_mode_callbacks_desc_t *callbacks, u32 count,

@@ -38,6 +38,7 @@ static const config_field_desc_t k_engine_config_fields[] =
 	{ "memory.addon_shapes",        ConfigApply_Restart, 1,     256                      },
 	{ "game.start_level",           ConfigApply_Restart, 0,     0                        },
 	{ "game.library",               ConfigApply_Restart, 0,     0                        },
+	{ "game.dir",                   ConfigApply_Restart, 0,     0                        },
 	{ "editor.snap",                ConfigApply_Live,    0.01f, 100                      },
 	{ "editor.rotation_snap",       ConfigApply_Live,    1,     90                       },
 	{ "editor.scale_snap",          ConfigApply_Live,    0.01f, 10                       },
@@ -79,6 +80,7 @@ ConfigEngineDefaults(config_t *config, engine_config_t *out)
 	out->memory.addon_shapes = 16;
 	out->game.start_level = NameFromText(&config->string_table, (char*)"test_alley.level");
 	out->game.library = NameFromText(&config->string_table, (char*)"game");
+	out->game.dir = NameFromText(&config->string_table, (char*)"../data/");
 	out->editor.snap = 0.5f;
 	out->editor.rotation_snap = 15.0f;
 	out->editor.scale_snap = 0.1f;
@@ -101,7 +103,7 @@ ConfigReadText(config_t *config, u32 category, buffer_t text, void *data, char *
 	config_category_t *it = &config->categories[category];
 	*out_warnings = 0;
 	error[0] = 0;
-	serializer_reader_t reader = SerializerReaderBegin(text, &config->string_table);
+	serializer_reader_t reader = SerializerReaderBegin(text, &config->string_table, 0);
 	serializer_token_t key;
 	u32 version = 0;
 	b32 b_read = false;
@@ -319,7 +321,7 @@ ConfigDeclareGame(config_t *config, game_config_desc_t *desc, arena_t *scratch_a
 	{
 		return false;
 	}
-	u32 meta_type = GameTypesFindTypeByName(desc->type_name);
+	u32 meta_type = GameModuleDataFindTypeByName(desc->type_name);
 	type_definition *type = (meta_type != MetaType_none) ? SerializerFindType(meta_type) : 0;
 	if(!type || (type->size != desc->size) || (desc->size > CONFIG_GAME_MAX_SIZE) || (desc->field_count > CONFIG_FIELDS_MAX))
 	{
@@ -609,5 +611,8 @@ ConfigBoot(arena_t *permanent, char *path)
 	}
 	// At the start, every field is used: the file copy is the one in use.
 	config->engine = config->engine_file;
+
+	// The paths that the configuration says (paths.h): from here they can be asked for.
+	PathsSetGameDir(NameText(config->engine.game.dir));
 	return config;
 }

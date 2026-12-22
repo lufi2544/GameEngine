@@ -67,7 +67,7 @@ test_game modes "-DTEST_GAME_MODES" || exit 1
 test_game overlay "-DTEST_GAME_OVERLAY" || exit 1
 test_game widgets "-DTEST_GAME_WIDGETS" || exit 1
 
-# The real game too: the tests that read data/ know its components (game_types.h).
+# The real game too: the tests that read data/ know its components (game_module_data.h).
 "$THIS_DIR/build.sh" dll "$MODE" || exit 1
 
 echo "Building tests $MODE..."

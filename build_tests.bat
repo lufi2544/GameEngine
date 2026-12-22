@@ -68,7 +68,7 @@ if errorlevel 1 exit /b 1
 call :test_game widgets "/DTEST_GAME_WIDGETS"
 if errorlevel 1 exit /b 1
 
-:: The real game too: the tests that read data/ know its components (game_types.h). In a cmd of its own: build.bat sets its own
+:: The real game too: the tests that read data/ know its components (game_module_data.h). In a cmd of its own: build.bat sets its own
 :: variables (CFLAGS...) and goes to its own folder.
 pushd "%THIS_DIR%"
 cmd /c build.bat dll %MODE%

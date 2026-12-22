@@ -44,8 +44,6 @@ static const subsystem_desc_t k_subsystems[] =
 	  (subsystem_init_t*)GameModeManagerInit,   false },
 	{ Subsystem_WidgetManager,     "widget manager",     sizeof(subsystem_WidgetManager_t),     enum_memory_sandbox_widget_manager,
 	  (subsystem_init_t*)WidgetManagerInit,     false },
-	{ Subsystem_GameAssetManager,  "game asset manager", sizeof(subsystem_GameAssetManager_t),  enum_memory_sandbox_game_asset_manager,
-	  (subsystem_init_t*)GameAssetManagerInit,  false },
 	// Read before the memory of the others (it says how big it is), with memory of its own: ConfigBoot.
 	{ Subsystem_Config,            "config",             sizeof(subsystem_Config_t),            enum_memory_sandbox_num,
 	  0,                                        true  },

@@ -2,6 +2,7 @@
  * whom), the turns, a click of the player becoming an order, and what an enemy chooses. Compiled here as they are: the game does not
  * know about the tests. No engine, no GPU. The board is 8 x 6 tiles, tile (0, 0) at world (0, 0). */
 
+#include "game/game_module_data.h"
 #include "game/game_components.h"
 #include "game/game_assets.h"
 #include "game/dialog/dialog_types.h"
@@ -497,7 +498,7 @@ struct tests_battle_mode_t
 	void Grid(u32 width, u32 depth)
 	{
 		battle_grid_component_t grid = { width, depth };
-		REQUIRE(ActorManagerActorAddComponent(&actors.actor_manager, Actor(0.0f, 0.0f), GameComponentType_BattleGrid, &grid));
+		REQUIRE(ActorManagerActorAddComponent(&actors.actor_manager, Actor(0.0f, 0.0f), GameType_BattleGrid, &grid));
 	}
 
 	actor_handle_t Unit(u32 team, f32 x, f32 z, s32 health, u32 move_range, u32 attack_range, s32 attack_damage)
@@ -505,8 +506,8 @@ struct tests_battle_mode_t
 		actor_handle_t actor = Actor(x, z);
 		unit_component_t unit = { (enum_unit_team)team, move_range, attack_range, attack_damage };
 		health_component_t max_health = { health };
-		REQUIRE(ActorManagerActorAddComponent(&actors.actor_manager, actor, GameComponentType_Unit, &unit));
-		REQUIRE(ActorManagerActorAddComponent(&actors.actor_manager, actor, GameComponentType_Health, &max_health));
+		REQUIRE(ActorManagerActorAddComponent(&actors.actor_manager, actor, GameType_Unit, &unit));
+		REQUIRE(ActorManagerActorAddComponent(&actors.actor_manager, actor, GameType_Health, &max_health));
 		return actor;
 	}
 

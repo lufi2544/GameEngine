@@ -78,7 +78,7 @@ cd %BIN_DIR%
 call %BUILD_DIR%/setup_cl_x64.bat
 
 :: Type metadata for the reflection system, rebuilt every time so it never gets out of sync with the code. The engine's
-:: and the game's: game.dll needs its own too (its components, GameTypes).
+:: and the game's: game.dll needs its own too (its components, GameModuleData).
 call "%THIS_DIR%generate_reflection.bat"
 if errorlevel 1 exit /b 1
 

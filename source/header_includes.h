@@ -2,6 +2,12 @@
 
 #include "mayorana.h"
 
+/// REFLECTION
+// Runtime side of the reflection system (type_definition, member_definition...), shared with the tool: first, game_api.h measures
+// member_definition. Its debug printers (and the generated ones) say printf: here it is ours, no CRT. Goes away when the tool is cleaned.
+#define printf console_print
+#include "reflection_includes.h"
+
 #include "globals.h"
 
 /// PLATFORM
@@ -29,7 +35,7 @@
 #include "event_types.h" // a listener and its handle: the game binds too
 #include "input_types.h" // devices, their codes and what happened to them: the game names them in its actions
 #include "action_types.h" // action sets, actions and bindings: the game declares its own
-#include "game_mode_types.h" // game modes: the game declares them (GameTypes) and registers what each one does
+#include "game_mode_types.h" // game modes: the game declares them (GameModuleData) and registers what each one does
 #include "perf_budget_types.h" // performance budgets: the game declares them (GamePerfBudgets)
 #include "perf_budget.h" // ... checked and copied in the loaded code (game_module.h)
 
@@ -41,9 +47,7 @@
 #include "ui_widgets.h"
 
 #include "application_components.h"
-#include "game_types.h" // the game's components and their reflection, copied from game.dll
-#include "game_asset_file.h" // the block of an asset of one of the game's classes
-#include "game_asset_manager.h" // and the ones the game asked for, read and kept (GameAssetGet)
+#include "game_module_data.h" // the game's components and their reflection, copied from game.dll
 #include "game_mode.h"
 #include "widget_manager.h"
 #include "editor_tool.h"
@@ -54,11 +58,6 @@
 #include "game_asset_tool.h"
 
 /// REFLECTION
-// Runtime side of the reflection system (type_definition, member_definition...), shared with the tool.
-// Its debug printers (and the generated ones) say printf: here it is ours, no CRT. Goes away when the tool is cleaned.
-#define printf console_print
-#include "reflection_includes.h"
-
 // Generated on every build by generate_reflection.bat from every MY_STRUCT / MY_ENUM.
 // Must stay the LAST include: it uses sizeof and OFFSET_OF of the reflected types, so they all have to be declared.
 #include "generated/reflection_generated.h"

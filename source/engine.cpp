@@ -62,7 +62,7 @@ EngineInitCore(engine_t *engine, memory_sandbox_desc_t *sandboxes, b32 b_tool)
 		LOG(LogConfig, Error, "The memory the configuration asks for does not fit (see above): the default sizes");
 		EngineMemoryInit(&g_memory.permanent, (memory_sandbox_desc_t*)k_memory_sandboxes);
 	}
-	GameTypesInit(EngineRequestMemory(enum_memory_sandbox_game_types)); // before the subsystems: a level names them
+	GameModuleDataInit(EngineRequestMemory(enum_memory_sandbox_game_module_data)); // before the subsystems: a level names them
 	SubsystemCollectionInit(&engine->shared_data, b_tool, engine->config);
 }
 
@@ -114,7 +114,7 @@ EngineInit(engine_t *engine)
 
 	// Without its code there is no game to run (nor to Play in the editor): it says why and quits. It only loads it: the
 	// game starts with its first frame (EngineGameUpdate), which in the editor is Play. The first thing: the actor assets and the
-	// level name the game's components too (GameTypes, game_types.h).
+	// level name the game's components too (GameModuleData, game_module_data.h).
 	b32 b_game_loaded = GameModuleLoad(SUBSYSTEM(&engine->shared_data, GameModule), CommandLineGet("game"));
 	if(!b_game_loaded)
 	{
@@ -324,13 +324,13 @@ EngineRestoreLevel(engine_t *engine, level_desc_t *level, live_level_t *live)
 }
 
 global_f b32
-EngineReadLevelWithNewGameTypes(engine_t *engine, level_desc_t *level, live_level_t *live)
+EngineReadLevelWithNewGameModuleData(engine_t *engine, level_desc_t *level, live_level_t *live)
 {
-	TRACE(EngineReadLevelWithNewGameTypes);
+	TRACE(EngineReadLevelWithNewGameModuleData);
 	SCRATCH_ARENA(&g_memory.transient);
 	serializer_writer_t writer = SerializerWriterBegin(temp_arena, LEVEL_FILE_MAX_SIZE);
 	LevelFileWrite(&writer, level); // with the types in use: the old ones
-	GameTypesApplyPending();
+	GameModuleDataApplyPending();
 	if(writer.b_error)
 	{
 		LOG(LogLevel, Error, "The level could not be written to read it with the game's new types: it stays as it was");
@@ -344,7 +344,7 @@ EngineReadLevelWithNewGameTypes(engine_t *engine, level_desc_t *level, live_leve
 		EngineRestoreLevel(engine, level, live);
 		return false; // it says why
 	}
-	serializer_reader_t reader = SerializerReaderBegin(SerializerWriterResult(&writer), SUBSYSTEM(&engine->shared_data, StringTable));
+	serializer_reader_t reader = SerializerReaderBegin(SerializerWriterResult(&writer), SUBSYSTEM(&engine->shared_data, StringTable), 0);
 	b32 b_read = LevelFileRead(&reader, again);
 	if(!b_read)
 	{
@@ -987,7 +987,7 @@ EngineUpdateFrame(engine_t *engine, f32 dt_seconds)
 	level_t *screen_level = SUBSYSTEM(&engine->shared_data, Level);
 	TRACE(EngineUpdateFrame);
 	ConfigUpdate(engine->config, dt_seconds, &g_memory.transient); // a file that changed: its Live fields at once
-	GameAssetManagerUpdate(SUBSYSTEM(&engine->shared_data, GameAssetManager), dt_seconds); // the game's assets whose file changed
+	AssetManagerUpdate(SUBSYSTEM(&engine->shared_data, AssetManager), dt_seconds); // the reflected assets whose file changed
 	if(EditorRunFrame(engine, dt_seconds))
 	{
 		return;
@@ -1001,7 +1001,7 @@ EngineUpdateFrame(engine_t *engine, f32 dt_seconds)
 		// New code: the game starts again, with the level as it is in its file (if it can not be read, logged, with the
 		// level as it is). If another level is already on its way, that one.
 		engine->b_game_reloaded = false;
-		GameTypesApplyPending(); // the level comes from its file: nothing in memory to read again with them
+		GameModuleDataApplyPending(); // the level comes from its file: nothing in memory to read again with them
 		EngineScanAssets(engine); // the actor assets, with the game's types as they are now
 		if(!screen_level->change.b_active && screen_level->live.path && EngineRequestLevel(engine, screen_level->live.path))
 		{

@@ -28,11 +28,10 @@ enum enum_memory_sandbox
 	enum_memory_sandbox_input_manager,
 	enum_memory_sandbox_action_manager,
 	enum_memory_sandbox_player_controller,
-	enum_memory_sandbox_game_types,
+	enum_memory_sandbox_game_module_data,
 	enum_memory_sandbox_game_mode_manager,
 	enum_memory_sandbox_game_ui,
 	enum_memory_sandbox_widget_manager,
-	enum_memory_sandbox_game_asset_manager,
 
 	enum_memory_sandbox_num
 };
@@ -66,8 +65,9 @@ static const memory_sandbox_desc_t k_memory_sandboxes[] =
 	{ enum_memory_sandbox_actor_manager,      Megabyte(16), TRACE_NAME("Memory actor manager KB")      },
 	// The project's assets (assets.h): the list is in its struct.
 	{ enum_memory_sandbox_asset_registry,     Megabyte(4),  TRACE_NAME("Memory asset registry KB")     },
-	// The meshes and textures loaded (asset_manager.h): the list is in its struct.
-	{ enum_memory_sandbox_asset_manager,      Megabyte(1),  TRACE_NAME("Memory asset manager KB")      },
+	// The meshes and textures loaded (asset_manager.h): the list is in its struct; and the reflected assets the game asks for (a dialog):
+	// REFLECTED_ASSETS_MAX of REFLECTED_ASSET_SIZE_MAX, 4 MB.
+	{ enum_memory_sandbox_asset_manager,      Megabyte(5),  TRACE_NAME("Memory asset manager KB")      },
 	// The editor's copy of the level for Play / Stop (a level_desc_t, ~60 KB today) and its histories. Reserved in the game
 	// build too: 4 MB of address space is not worth an #if in the engine. A tool runs in a process of its own, and there this
 	// sandbox is the size its table asks for (EditorAsToolInit).
@@ -94,16 +94,14 @@ static const memory_sandbox_desc_t k_memory_sandboxes[] =
 	{ enum_memory_sandbox_action_manager,     Kilobyte(64), TRACE_NAME("Memory action manager KB")     },
 	// The player (player_controller.h): only its struct.
 	{ enum_memory_sandbox_player_controller,  Kilobyte(4),  TRACE_NAME("Memory player controller KB")  },
-	// The game's own types, copied from game.dll (game_types.h): two copies, ~230 KB.
-	{ enum_memory_sandbox_game_types,         Kilobyte(512), TRACE_NAME("Memory game types KB")        },
+	// The game's own types, copied from game.dll (game_module_data.h): two copies, ~230 KB.
+	{ enum_memory_sandbox_game_module_data,         Kilobyte(512), TRACE_NAME("Memory game types KB")        },
 	// The game modes (game_mode.h): only its struct (their states are the game's memory).
 	{ enum_memory_sandbox_game_mode_manager,  Kilobyte(4),  TRACE_NAME("Memory game mode manager KB")  },
 	// The game's UI (engine_ui.h): its ui_state_t (box pool, hits, 1 MB of frame memory), ~1.7 MB.
 	{ enum_memory_sandbox_game_ui,            Megabyte(4),  TRACE_NAME("Memory game ui KB")            },
 	// The game's widgets and the widget assets they use (widget_manager.h): all in its struct, ~400 KB.
 	{ enum_memory_sandbox_widget_manager,     Megabyte(1),  TRACE_NAME("Memory widget manager KB")     },
-	// The assets of the game's classes it asked for (game_asset_manager.h): GAME_ASSETS_MAX of GAME_ASSET_SIZE_MAX, 4 MB.
-	{ enum_memory_sandbox_game_asset_manager, Megabyte(5),  TRACE_NAME("Memory game asset manager KB") },
 };
 static_assert((ArrayCount(k_memory_sandboxes)) == enum_memory_sandbox_num, "Every sandbox needs an entry in k_memory_sandboxes");
 static_assert(enum_memory_sandbox_num <= MEMORY_MANAGER_MAX_SANDBOXES, "Raise MEMORY_MANAGER_MAX_SANDBOXES");
