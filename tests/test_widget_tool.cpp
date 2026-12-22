@@ -29,7 +29,7 @@ struct tests_widget_tool_t
 		memory.size = sizeof(history);
 		tool = &static_tool;
 		WidgetToolInit(tool, &memory, SUBSYSTEM(&g_engine->shared_data, AssetRegistry), SUBSYSTEM(&g_engine->shared_data, AssetManager),
-		               TestsLevelStrings(), &g_memory.transient);
+		               TestsSharedData());
 		window.input.window_width = 1600.0f;
 		window.input.window_height = 900.0f;
 		InputReleaseAll();
@@ -241,7 +241,7 @@ TEST_CASE_FIXTURE(tests_widget_tool_t, "save: written as it is, read back the sa
 	CHECK_FALSE(WidgetToolIsDirty(tool));
 	static widget_asset_t read;
 	char error[SERIALIZER_ERROR_MAX];
-	REQUIRE(WidgetAssetLoad(TestsLevelArena(), (char*)TESTS_WIDGET_TOOL_FILE, TestsLevelStrings(), &read, error));
+	REQUIRE(WidgetAssetLoad(TestsSharedData(), (char*)TESTS_WIDGET_TOOL_FILE, &read, error));
 	CHECK(WidgetAssetEqual(&read, &tool->widget));
 
 	panel->name = NAME_NONE; // nameless: what is wrong is said, and it is not saved

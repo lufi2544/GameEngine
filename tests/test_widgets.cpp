@@ -142,7 +142,7 @@ TEST_CASE("a widget asset: read, written back the same, and its parents found; w
 {
 	static widget_asset_t asset;
 	char error[SERIALIZER_ERROR_MAX];
-	REQUIRE(WidgetAssetLoad(TestsLevelArena(), (char*)TESTS_WIDGET_HUD, TestsLevelStrings(), &asset, error));
+	REQUIRE(WidgetAssetLoad(TestsSharedData(), (char*)TESTS_WIDGET_HUD, &asset, error));
 	REQUIRE_EQ(asset.element_count, 5u);
 	CHECK_EQ(asset.width, 640.0f);
 	CHECK_EQ(asset.elements[1].type, (u32)WidgetElement_Label);
@@ -154,11 +154,11 @@ TEST_CASE("a widget asset: read, written back the same, and its parents found; w
 	CHECK_EQ(WidgetAssetFindElement(&asset, (char*)"button", 6), 3u);
 	CHECK_EQ(WidgetAssetFindElement(&asset, (char*)"butto", 5), (u32)WIDGET_ELEMENTS_MAX);
 
-	REQUIRE(WidgetAssetSave(TestsLevelArena(), (char*)"engine_tests_widget.tmp", &asset));
+	REQUIRE(WidgetAssetSave((char*)"engine_tests_widget.tmp", &asset));
 	static widget_asset_t again;
-	REQUIRE(WidgetAssetLoad(TestsLevelArena(), (char*)"engine_tests_widget.tmp", TestsLevelStrings(), &again, error));
+	REQUIRE(WidgetAssetLoad(TestsSharedData(), (char*)"engine_tests_widget.tmp", &again, error));
 	string_t first = TestsReadTextFile("engine_tests_widget.tmp");
-	REQUIRE(WidgetAssetSave(TestsLevelArena(), (char*)"engine_tests_widget.tmp", &again));
+	REQUIRE(WidgetAssetSave((char*)"engine_tests_widget.tmp", &again));
 	CHECK(TestsReadTextFile("engine_tests_widget.tmp") == first);
 
 	const char *broken[] =
@@ -174,7 +174,7 @@ TEST_CASE("a widget asset: read, written back the same, and its parents found; w
 	{
 		CAPTURE(idx);
 		REQUIRE(PlatformWriteFile((char*)"engine_tests_widget.tmp", (void*)broken[idx], cstr_size((char*)broken[idx])));
-		CHECK_FALSE(WidgetAssetLoad(TestsLevelArena(), (char*)"engine_tests_widget.tmp", TestsLevelStrings(), &again, error));
+		CHECK_FALSE(WidgetAssetLoad(TestsSharedData(), (char*)"engine_tests_widget.tmp", &again, error));
 	}
 	PlatformDeleteFile((char*)"engine_tests_widget.tmp");
 }

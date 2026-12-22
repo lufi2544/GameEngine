@@ -31,7 +31,7 @@ struct tests_game_asset_tool_t
 		static asset_registry_t static_registry; // big: not on the stack
 		asset_registry = &static_registry;
 		AssetRegistryInit(asset_registry, 0, 0);
-		REQUIRE(AssetRegistryScan(asset_registry, (char*)TESTS_GAME_ASSET_TOOL_ROOT, TestsLevelStrings(), &g_memory.transient));
+		REQUIRE(AssetRegistryScan(asset_registry, (char*)TESTS_GAME_ASSET_TOOL_ROOT, TestsSharedData(), &g_memory.transient));
 		static u8 scope_memory[sizeof(tests_subsystem_scope_t)];
 		registry_scope = new(scope_memory) tests_subsystem_scope_t(Subsystem_AssetRegistry, asset_registry);
 
@@ -41,7 +41,7 @@ struct tests_game_asset_tool_t
 		memory.data = memory_data;
 		memory.size = GAME_ASSET_TOOL_MEMORY + 64;
 		tool = &static_tool;
-		GameAssetToolInit(tool, &memory, asset_registry, TestsLevelStrings(), &g_memory.transient,
+		GameAssetToolInit(tool, &memory, asset_registry, TestsSharedData(),
 		                  GameModuleDataFindAssetType(TESTS_GAME_ASSET_TYPE), (char*)"Notes");
 		window.input.window_width = 1600.0f;
 		window.input.window_height = 900.0f;
@@ -214,7 +214,7 @@ TEST_CASE_FIXTURE(tests_game_asset_tool_t, "save: written as it is and read back
 	arena.size = sizeof(memory);
 	tests_notes_asset_t read;
 	char error[SERIALIZER_ERROR_MAX];
-	REQUIRE(AssetFileLoadReflected(&g_memory.transient, (char*)TESTS_GAME_ASSET_TOOL_FILE, TestsLevelStrings(), TESTS_GAME_ASSET_TYPE, &read,
+	REQUIRE(AssetFileLoadReflected(TestsSharedData(), (char*)TESTS_GAME_ASSET_TOOL_FILE, TESTS_GAME_ASSET_TYPE, &read,
 	                      &arena, error));
 	CHECK(read.level == 5);
 	CHECK(read.note_count == 2);
@@ -244,7 +244,7 @@ TEST_CASE_FIXTURE(tests_game_asset_tool_t, "a class the game does not have: noth
 	arena_t memory = {};
 	memory.data = none_memory;
 	memory.size = sizeof(none_memory);
-	GameAssetToolInit(&none, &memory, asset_registry, TestsLevelStrings(), &g_memory.transient, 0, (char*)"Quest");
+	GameAssetToolInit(&none, &memory, asset_registry, TestsSharedData(), 0, (char*)"Quest");
 	CHECK(none.asset_type_desc == nullptr);
 	CHECK_FALSE(GameAssetToolOpen(&none, NameFromText(TestsLevelStrings(), (char*)TESTS_GAME_ASSET_TOOL_FILE)));
 	game_asset_tool_t *kept = tool;

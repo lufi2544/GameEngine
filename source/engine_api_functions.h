@@ -19,7 +19,7 @@ ENGINE_API(b32, ActorManagerActorSetTransform, (actor_manager_t *actor_manager, 
 // A new actor from an actor asset ("../data/actors/kira.asset"), at a place: the game's, never saved (level_file.h).
 // The first component of that type of an actor (actor.h), the engine's or the game's: 0 if it has none. The game casts it to its struct.
 ENGINE_API(void*, ActorFindComponent, (actor_t *actor, u8 type))
-ENGINE_API(actor_handle_t, ActorManagerSpawnActor, (actor_manager_t *actor_manager, string_table_t *string_table, char *asset, transform_t *transform))
+ENGINE_API(actor_handle_t, ActorManagerSpawnActor, (actor_manager_t *actor_manager, char *asset, transform_t *transform))
 // A component of a type (component_types.h) to an actor: its whole struct, or 0 for its defaults.
 ENGINE_API(b32, ActorManagerActorAddComponent, (actor_manager_t *actor_manager, actor_handle_t handle, u32 type, void *data))
 

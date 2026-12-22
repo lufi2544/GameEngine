@@ -782,7 +782,7 @@ TEST_CASE_FIXTURE(tests_save_cycle_fixture_t, "actor types: make one, place it, 
 	REQUIRE(frame.b_save_type_request);
 	static level_actor_desc_t desc;
 	REQUIRE(LevelActorCapture(EditorSelectedActor(&editor), &desc));
-	name_t type = ActorAssetSaveNew(TestsLevelArena(), (char*)TESTS_PREFAB_FOLDER, string_table, &desc);
+	name_t type = ActorAssetSaveNew(TestsSharedData(), (char*)TESTS_PREFAB_FOLDER, &desc);
 	REQUIRE(!NameIsNone(type));
 	EditorSetType(&editor, type);
 	asset_registry = TestsAssets({ { AssetType_Actor, NameText(type) }, { AssetType_Texture, texture } });
@@ -833,7 +833,7 @@ TEST_CASE_FIXTURE(tests_save_cycle_fixture_t, "actor types: make one, place it, 
 	editor.b_changed = true;
 	Step();
 	REQUIRE(LevelActorCapture(EditorTypeActor(&editor), &desc));
-	REQUIRE(ActorAssetSave(TestsLevelArena(), NameText(type), &desc)); // what EngineUpdateActorAsset does
+	REQUIRE(ActorAssetSave(NameText(type), &desc)); // what EngineUpdateActorAsset does
 	EditorMarkSaved(&editor);
 	PressKey(InputKey_Escape);
 	REQUIRE(NameIsNone(editor.type_path));
@@ -841,7 +841,7 @@ TEST_CASE_FIXTURE(tests_save_cycle_fixture_t, "actor types: make one, place it, 
 	CHECK(SavedText() == saved_text);
 
 	char error[SERIALIZER_ERROR_MAX];
-	b32 b_type_read = ActorAssetLoad(TestsLevelArena(), NameText(type), string_table, &desc, error);
+	b32 b_type_read = ActorAssetLoad(TestsSharedData(), NameText(type), &desc, error);
 	string_t type_path = TestsText(NameText(type));
 	PlatformDeleteFile((char*)type_path.to_cstr());
 	TestsRemoveDirectory((char*)TESTS_PREFAB_FOLDER);

@@ -170,7 +170,7 @@ TEST_CASE_FIXTURE(tests_addon_fixture_t, "a full shape paints no more, and what 
 	REQUIRE(AddonShapesSave(addon_shapes));
 	static addon_shape_t read;
 	char error[SERIALIZER_ERROR_MAX];
-	CHECK(AddonShapeAssetLoad(&g_memory.transient, NameText(file), TestsLevelStrings(), &read, error));
+	CHECK(AddonShapeAssetLoad(TestsSharedData(), NameText(file), &read, error));
 	CHECK_EQ(read.strokes[0].point_count, (u32)ADDON_SHAPE_MAX_POINTS);
 }
 
@@ -235,7 +235,7 @@ TEST_CASE_FIXTURE(tests_addon_fixture_t, "what cannot be read is not a shape")
 		CAPTURE(idx);
 		REQUIRE(PlatformWriteFile(NameText(path), (void*)cases[idx].text, cstr_size(cases[idx].text)));
 		char error[SERIALIZER_ERROR_MAX];
-		CHECK_FALSE(AddonShapeAssetLoad(&g_memory.transient, NameText(path), TestsLevelStrings(), &read, error));
+		CHECK_FALSE(AddonShapeAssetLoad(TestsSharedData(), NameText(path), &read, error));
 		CHECK(TestsContains(error, (char*)cases[idx].error));
 		CHECK_EQ(AddonShapesGet(addon_shapes, path), 0u);
 	}

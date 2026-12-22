@@ -19,7 +19,7 @@ struct tests_animation_tool_t : tests_animation_fixture_t
 		memory.size = sizeof(history);
 		tool = &static_tool;
 		assets.AddLoadedTexture("../data/textures/kira.png");
-		AnimationToolInit(tool, &memory, SUBSYSTEM(&g_engine->shared_data, AssetRegistry), SUBSYSTEM(&g_engine->shared_data, AssetManager), TestsLevelStrings(), &g_memory.transient);
+		AnimationToolInit(tool, &memory, SUBSYSTEM(&g_engine->shared_data, AssetRegistry), SUBSYSTEM(&g_engine->shared_data, AssetManager), TestsSharedData());
 		window.input.window_width = 1600.0f;
 		window.input.window_height = 900.0f;
 		InputReleaseAll();
@@ -333,7 +333,7 @@ TEST_CASE_FIXTURE(tests_animation_tool_t, "what is saved is read back; what coul
 	CHECK_EQ(tool->notice.verbosity, (u32)LogVerbosity_Log);
 	CHECK_FALSE(AnimationToolIsDirty(tool));
 	char error[SERIALIZER_ERROR_MAX];
-	REQUIRE(AnimationAssetLoad(&g_memory.transient, (char*)TESTS_ANIMATION_FILE, TestsLevelStrings(), &animation, error));
+	REQUIRE(AnimationAssetLoad(TestsSharedData(), (char*)TESTS_ANIMATION_FILE, &animation, error));
 	CHECK(AnimationEqual(&animation, &tool->animation));
 
 	State(3)->frame_count = 100;
@@ -343,7 +343,7 @@ TEST_CASE_FIXTURE(tests_animation_tool_t, "what is saved is read back; what coul
 	CHECK_FALSE(tool->bad_states[0]);
 	CHECK_FALSE(AnimationToolSave(tool));
 	CHECK(TestsContains(tool->notice.text, "NOT saved"));
-	REQUIRE(AnimationAssetLoad(&g_memory.transient, (char*)TESTS_ANIMATION_FILE, TestsLevelStrings(), &animation, error));
+	REQUIRE(AnimationAssetLoad(TestsSharedData(), (char*)TESTS_ANIMATION_FILE, &animation, error));
 	CHECK_EQ(animation.states[1].frame_count, 2u);
 
 	// Cells bigger than the sheet: nothing to draw, nothing breaks.

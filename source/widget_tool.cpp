@@ -162,14 +162,15 @@ WidgetToolRedo(widget_tool_t *tool)
 
 global_f void
 WidgetToolInit(widget_tool_t *tool, arena_t *memory, asset_registry_t *asset_registry, asset_manager_t *asset_manager,
-               string_table_t *string_table, arena_t *scratch_arena)
+               engine_shared_data_t *shared_data)
 {
 	*tool = {};
 	tool->history = push_array(memory, WIDGET_TOOL_UNDO_MAX, widget_asset_t);
 	tool->asset_registry = asset_registry;
 	tool->asset_manager = asset_manager;
-	tool->string_table = string_table;
-	tool->scratch = scratch_arena;
+	tool->shared_data = shared_data;
+	tool->string_table = SUBSYSTEM(shared_data, StringTable);
+	tool->scratch = &g_memory.transient;
 	tool->selected = WIDGET_ELEMENTS_MAX;
 	tool->scale = 1.0f;
 }
@@ -182,7 +183,7 @@ WidgetToolOpen(widget_tool_t *tool, name_t file)
 	SCRATCH_ARENA(tool->scratch);
 	widget_asset_t *loaded = push_struct(temp_arena, widget_asset_t);
 	char *name = EditorFileName(NameText(file));
-	if(!WidgetAssetLoad(temp_arena, NameText(file), tool->string_table, loaded, error, &warning_count))
+	if(!WidgetAssetLoad(tool->shared_data, NameText(file), loaded, error, &warning_count))
 	{
 		LOG(LogWidget, Error, "%s could not be opened: %s", NameText(file), error);
 		WidgetToolNotify(tool, LogVerbosity_Error, "NOT opened, %s: %s", name, error);
@@ -227,7 +228,7 @@ WidgetToolSave(widget_tool_t *tool)
 		return false;
 	}
 	char *name = EditorFileName(NameText(tool->file));
-	if(!WidgetAssetSave(tool->scratch, NameText(tool->file), &tool->widget))
+	if(!WidgetAssetSave(NameText(tool->file), &tool->widget))
 	{
 		LOG(LogWidget, Error, "Could NOT write %s", NameText(tool->file));
 		WidgetToolNotify(tool, LogVerbosity_Error, "NOT saved: %s could not be written", name);
@@ -289,12 +290,12 @@ WidgetToolNew(widget_tool_t *tool)
 	widget->elements[0].offsets = k_widget_tool_types[WidgetElement_Panel].offsets;
 	widget->elements[0].color = { 0.1f, 0.12f, 0.2f, 0.9f };
 	widget->element_count = 1;
-	if(!WidgetAssetSave(temp_arena, path, widget))
+	if(!WidgetAssetSave(path, widget))
 	{
 		WidgetToolNotify(tool, LogVerbosity_Error, "NOT made: %s could not be written", path);
 		return;
 	}
-	AssetRegistryScan(tool->asset_registry, AssetsDir(), tool->string_table, temp_arena);
+	AssetRegistryScan(tool->asset_registry, AssetsDir(), tool->shared_data, temp_arena);
 	if(WidgetToolOpen(tool, file))
 	{
 		tool->new_name[0] = 0;
@@ -1356,7 +1357,7 @@ WidgetToolStart(engine_t *engine, memory_manager_t *memory)
 
 	widget_tool_t *tool = &g_widget_tool;
 	WidgetToolInit(tool, MemoryManagerRequest(memory, WidgetToolSandbox_History), SUBSYSTEM(&engine->shared_data, AssetRegistry),
-	               SUBSYSTEM(&engine->shared_data, AssetManager), SUBSYSTEM(&engine->shared_data, StringTable), &g_memory.transient);
+	               SUBSYSTEM(&engine->shared_data, AssetManager), &engine->shared_data);
 	if(CommandLineHas("asset"))
 	{
 		WidgetToolOpen(tool, NameFromText(tool->string_table, CommandLineGet("asset")));

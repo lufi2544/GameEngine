@@ -131,14 +131,15 @@ AnimationToolRedo(animation_tool_t *tool)
 
 global_f void
 AnimationToolInit(animation_tool_t *tool, arena_t *memory, asset_registry_t *asset_registry, asset_manager_t *asset_manager,
-                  string_table_t *string_table, arena_t *scratch_arena)
+                  engine_shared_data_t *shared_data)
 {
 	*tool = {};
 	tool->history = push_array(memory, ANIMATION_TOOL_UNDO_MAX, animation_t);
 	tool->asset_registry = asset_registry;
 	tool->asset_manager = asset_manager;
-	tool->string_table = string_table;
-	tool->scratch = scratch_arena;
+	tool->shared_data = shared_data;
+	tool->string_table = SUBSYSTEM(shared_data, StringTable);
+	tool->scratch = &g_memory.transient;
 	tool->b_follow_arrows = true;
 }
 
@@ -168,7 +169,7 @@ AnimationToolOpen(animation_tool_t *tool, name_t file)
 	SCRATCH_ARENA(tool->scratch);
 	animation_t *loaded = push_struct(temp_arena, animation_t);
 	char *name = EditorFileName(NameText(file));
-	if(!AnimationAssetLoad(temp_arena, NameText(file), tool->string_table, loaded, error, &warning_count))
+	if(!AnimationAssetLoad(tool->shared_data, NameText(file), loaded, error, &warning_count))
 	{
 		LOG(LogAnimation, Error, "%s could not be opened: %s", NameText(file), error);
 		AnimationToolNotify(tool, LogVerbosity_Error, "NOT opened, %s: %s", name, error);
@@ -300,7 +301,7 @@ AnimationToolSave(animation_tool_t *tool)
 		return false;
 	}
 	char *name = EditorFileName(NameText(tool->file));
-	if(!AnimationAssetSave(tool->scratch, NameText(tool->file), &tool->animation))
+	if(!AnimationAssetSave(NameText(tool->file), &tool->animation))
 	{
 		LOG(LogAnimation, Error, "Could NOT write %s", NameText(tool->file));
 		AnimationToolNotify(tool, LogVerbosity_Error, "NOT saved: %s could not be written", name);
@@ -360,12 +361,12 @@ AnimationToolNew(animation_tool_t *tool)
 	animation->states[0].name = NameFromText(tool->string_table, (char*)"idle");
 	animation->state_count = 1;
 	animation->initial = 1;
-	if(!AnimationAssetSave(temp_arena, path, animation))
+	if(!AnimationAssetSave(path, animation))
 	{
 		AnimationToolNotify(tool, LogVerbosity_Error, "NOT made: %s could not be written", path);
 		return;
 	}
-	AssetRegistryScan(tool->asset_registry, AssetsDir(), tool->string_table, temp_arena);
+	AssetRegistryScan(tool->asset_registry, AssetsDir(), tool->shared_data, temp_arena);
 	if(AnimationToolOpen(tool, file))
 	{
 		tool->new_name[0] = 0;
@@ -1815,7 +1816,7 @@ AnimationToolStart(engine_t *engine, memory_manager_t *memory)
 
 	animation_tool_t *tool = &g_animation_tool;
 	AnimationToolInit(tool, MemoryManagerRequest(memory, AnimationToolSandbox_History), SUBSYSTEM(&engine->shared_data, AssetRegistry),
-	                  SUBSYSTEM(&engine->shared_data, AssetManager), SUBSYSTEM(&engine->shared_data, StringTable), &g_memory.transient);
+	                  SUBSYSTEM(&engine->shared_data, AssetManager), &engine->shared_data);
 	if(CommandLineHas("asset"))
 	{
 		AnimationToolOpen(tool, NameFromText(tool->string_table, CommandLineGet("asset")));

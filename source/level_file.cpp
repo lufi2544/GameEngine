@@ -413,15 +413,11 @@ LevelCapture(actor_manager_t *actor_manager, camera_t *camera, lighting_t *light
 }
 
 global_f actor_handle_t
-ActorManagerSpawnActor(actor_manager_t *actor_manager, string_table_t *string_table, char *asset, transform_t *transform)
+ActorManagerSpawnActor(actor_manager_t *actor_manager, char *asset, transform_t *transform)
 {
 	static level_actor_desc_t desc; // big for the stack; engine thread only
 	char error[SERIALIZER_ERROR_MAX];
-	b32 b_read = false;
-	{
-		SCRATCH_ARENA(&g_memory.transient);
-		b_read = asset && ActorAssetLoad(temp_arena, asset, string_table, &desc, error);
-	}
+	b32 b_read = asset && ActorAssetLoad(actor_manager->shared_data, asset, &desc, error);
 	if(!b_read)
 	{
 		LOG(LogActor, Error, "Could not spawn %s: %s", asset ? asset : "(no asset)", asset ? error : "");
@@ -429,7 +425,7 @@ ActorManagerSpawnActor(actor_manager_t *actor_manager, string_table_t *string_ta
 	}
 	Vec3Add(desc.transform.position, transform->position, &desc.transform.position);
 	Vec3Add(desc.transform.rotation, transform->rotation, &desc.transform.rotation);
-	desc.type = NameFromText(string_table, asset);
+	desc.type = NameFromText(SUBSYSTEM(actor_manager->shared_data, StringTable), asset);
 	actor_handle_t handle = ActorManagerCreateActor(actor_manager, &desc.transform);
 	if(ActorHandleIsNone(handle))
 	{

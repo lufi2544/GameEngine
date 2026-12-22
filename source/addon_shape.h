@@ -86,6 +86,7 @@ struct addon_shapes_t
 	addon_upload_t uploads[ADDON_UPLOADS_MAX];
 	arena_t *scratch;      // only while a file is read or written
 	string_table_t *string_table;
+	engine_shared_data_t *shared_data; // from its init: what reading its files needs (the string table)
 };
 
 struct engine_shared_data_t;

@@ -1638,7 +1638,7 @@ struct tests_editor_place_fixture_t : tests_editor_fixture_t
 		desc.transform = TransformIdentity();
 		desc.transform.position.y = 0.45f;
 		desc.transform.scale = { 2.0f, 3.0f, 4.0f };
-		REQUIRE(ActorAssetSave(&g_memory.transient, path, &desc));
+		REQUIRE(ActorAssetSave(path, &desc));
 		editor_ui = &ui;
 		string_table = TestsLevelStrings();
 		asset_registry = TestsAssets({ { AssetType_Actor, path }, { AssetType_Mesh, "../data/meshes/cube.asset" } });
@@ -1799,7 +1799,7 @@ TEST_CASE_FIXTURE(tests_editor_place_fixture_t, "placing: a type whose file is g
 
 	level_actor_desc_t desc = {};
 	desc.transform = TransformIdentity();
-	REQUIRE(ActorAssetSave(&g_memory.transient, path, &desc));
+	REQUIRE(ActorAssetSave(path, &desc));
 	while(ActorManagerLiveCount(&actor_manager) < TESTS_MAX_ACTORS)
 	{
 		TestsEditorActor(0.0f, 0.0f, 0.0f);

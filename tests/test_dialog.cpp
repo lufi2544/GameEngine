@@ -62,7 +62,7 @@ struct tests_dialog_t
 		Write(TESTS_DIALOG_EMPTY, "version 1 asset Dialog { widget \"../data/widgets/dialog_widget.asset\" }");
 		Write(TESTS_DIALOG_OTHER, "version 1 asset Texture { source \"../data/a.png\" }");
 		AssetRegistryInit(TestsDialogRegistry(), 0, 0);
-		REQUIRE(AssetRegistryScan(TestsDialogRegistry(), (char*)TESTS_DIALOG_ROOT, TestsLevelStrings(), &g_memory.transient));
+		REQUIRE(AssetRegistryScan(TestsDialogRegistry(), (char*)TESTS_DIALOG_ROOT, TestsSharedData(), &g_memory.transient));
 
 		arena_t memory = TestsReflectedAssetMemory(); // a copy: AssetManagerInit cuts what it takes
 		REQUIRE(AssetManagerInit(TestsDialogAssetManager(), &memory, &g_engine->shared_data));

@@ -37,8 +37,9 @@ struct game_asset_tool_list_t
 struct game_asset_tool_t
 {
 	asset_registry_t *asset_registry;
+	engine_shared_data_t *shared_data; // the subsystems it reads its files with
 	string_table_t *string_table;
-	arena_t *scratch;
+	arena_t *scratch;          // the temporary memory (g_memory.transient)
 	asset_type_desc_t *asset_type_desc; // the class it edits; 0 = the game has none of that name (said on screen)
 	game_asset_tool_list_t lists[GAME_ASSET_TOOL_LISTS_MAX];
 	u32 list_count;
@@ -65,8 +66,8 @@ struct game_asset_tool_t
 
 /** memory: GAME_ASSET_TOOL_MEMORY bytes. type: the class (0: the tool says the game has none called type_name). Nothing open. */
 global_f void
-GameAssetToolInit(game_asset_tool_t *tool, arena_t *memory, asset_registry_t *asset_registry, string_table_t *string_table,
-                  arena_t *scratch_arena, asset_type_desc_t *asset_type_desc, char *type_name);
+GameAssetToolInit(game_asset_tool_t *tool, arena_t *memory, asset_registry_t *asset_registry, engine_shared_data_t *shared_data,
+                  asset_type_desc_t *asset_type_desc, char *type_name);
 
 /** Opens this asset. False, with a notice, if it is not of the class, cannot be read or a list does not fit in its room: the one there
  * was stays. What was not saved is lost: who asks looks at GameAssetToolIsDirty. */

@@ -81,14 +81,10 @@ AssetFileReadAll(serializer_reader_t *reader, asset_desc_t *asset, asset_file_bl
 	*asset = {};
 
 	// The version goes first: nothing after it can be trusted if it is not ours.
-	serializer_token_t key = SerializerPeekToken(reader);
-	if(!SerializerTokenEquals(key, "version"))
+	if(!SerializerReadExpectedKey(reader, "version"))
 	{
-		SerializerReaderFail(reader, "an asset file starts with its version", key);
 		return false;
 	}
-	SerializerReadKey(reader, &key);
-
 	serializer_token_t version_token = SerializerPeekToken(reader);
 	u32 version = 0;
 	if(!SerializerReadValue(reader, MetaType_u32, &version))
@@ -101,14 +97,11 @@ AssetFileReadAll(serializer_reader_t *reader, asset_desc_t *asset, asset_file_bl
 		return false;
 	}
 
-	key = SerializerPeekToken(reader);
-	if(!SerializerTokenEquals(key, "asset"))
+	// Then the class, by its word.
+	if(!SerializerReadExpectedKey(reader, "asset"))
 	{
-		SerializerReaderFail(reader, "expected 'asset'", key);
 		return false;
 	}
-	SerializerReadKey(reader, &key);
-
 	serializer_token_t name;
 	if(!SerializerReadWord(reader, &name))
 	{
@@ -222,13 +215,13 @@ AssetFileWrite(serializer_writer_t *writer, asset_desc_t *asset)
 
 /** The file read and checked. arena: where the lists of a reflected class go (0 if it has none). */
 internal_f b32
-AssetFileLoadAll(arena_t *scratch_arena, char *path, string_table_t *string_table, arena_t *arena, asset_desc_t *asset,
+AssetFileLoadAll(engine_shared_data_t *shared_data, char *path, arena_t *arena, asset_desc_t *asset,
                  asset_file_blocks_t *blocks, char *error)
 {
 	error[0] = 0;
 
 	// The text is only needed while parsing: the strings end up in the string table.
-	SCRATCH_ARENA(scratch_arena);
+	SCRATCH_ARENA(&g_memory.transient); // what is only needed while it works: never the arena of what it gives
 
 	buffer_t file = {};
 	if(!SerializerDiskRead(temp_arena, path, &file))
@@ -237,7 +230,7 @@ AssetFileLoadAll(arena_t *scratch_arena, char *path, string_table_t *string_tabl
 		return false;
 	}
 
-	serializer_reader_t reader = SerializerReaderBegin(file, string_table, arena);
+	serializer_reader_t reader = SerializerReaderBegin(file, SUBSYSTEM(shared_data, StringTable), arena);
 	if(!AssetFileReadAll(&reader, asset, blocks))
 	{
 		SerializerCopyError(error, reader.error);
@@ -247,9 +240,9 @@ AssetFileLoadAll(arena_t *scratch_arena, char *path, string_table_t *string_tabl
 }
 
 global_f b32
-AssetFileSave(arena_t *scratch_arena, char *path, asset_desc_t *asset)
+AssetFileSave(char *path, asset_desc_t *asset)
 {
-	SCRATCH_ARENA(scratch_arena);
+	SCRATCH_ARENA(&g_memory.transient); // what is only needed while it works: never the arena of what it gives
 
 	serializer_writer_t writer = SerializerWriterBegin(temp_arena, ASSET_FILE_MAX_SIZE);
 	AssetFileWrite(&writer, asset);
@@ -261,21 +254,21 @@ AssetFileSave(arena_t *scratch_arena, char *path, asset_desc_t *asset)
 }
 
 global_f b32
-AssetFileLoad(arena_t *scratch_arena, char *path, string_table_t *string_table, asset_desc_t *asset, char *error)
+AssetFileLoad(engine_shared_data_t *shared_data, char *path, asset_desc_t *asset, char *error)
 {
 	level_actor_desc_t actor; // both read to know the file is right, and dropped
 	animation_t animation;
 	asset_file_blocks_t blocks = { &actor, 0, &animation };
-	return AssetFileLoadAll(scratch_arena, path, string_table, 0, asset, &blocks, error);
+	return AssetFileLoadAll(shared_data, path, 0, asset, &blocks, error);
 }
 
 global_f b32
-ActorAssetLoad(arena_t *scratch_arena, char *path, string_table_t *string_table, level_actor_desc_t *actor, char *error)
+ActorAssetLoad(engine_shared_data_t *shared_data, char *path, level_actor_desc_t *actor, char *error)
 {
 	asset_desc_t asset;
 	animation_t animation; // not its type: an error below
 	asset_file_blocks_t blocks = { actor, 0, &animation };
-	if(!AssetFileLoadAll(scratch_arena, path, string_table, 0, &asset, &blocks, error))
+	if(!AssetFileLoadAll(shared_data, path, 0, &asset, &blocks, error))
 	{
 		return false;
 	}
@@ -288,7 +281,7 @@ ActorAssetLoad(arena_t *scratch_arena, char *path, string_table_t *string_table,
 }
 
 global_f b32
-ActorAssetSave(arena_t *scratch_arena, char *path, level_actor_desc_t *actor)
+ActorAssetSave(char *path, level_actor_desc_t *actor)
 {
 	level_actor_desc_t kind = *actor;
 	kind.name = NAME_NONE;
@@ -296,7 +289,7 @@ ActorAssetSave(arena_t *scratch_arena, char *path, level_actor_desc_t *actor)
 	kind.transform.position.x = 0.0f;
 	kind.transform.position.z = 0.0f;
 
-	SCRATCH_ARENA(scratch_arena);
+	SCRATCH_ARENA(&g_memory.transient); // what is only needed while it works: never the arena of what it gives
 
 	serializer_writer_t writer = SerializerWriterBegin(temp_arena, ASSET_FILE_MAX_SIZE);
 	AssetFileWriteHeader(&writer, AssetTypeDesc(AssetType_Actor));
@@ -310,13 +303,13 @@ ActorAssetSave(arena_t *scratch_arena, char *path, level_actor_desc_t *actor)
 }
 
 global_f b32
-AddonShapeAssetLoad(arena_t *scratch_arena, char *path, string_table_t *string_table, addon_shape_t *shape, char *error)
+AddonShapeAssetLoad(engine_shared_data_t *shared_data, char *path, addon_shape_t *shape, char *error)
 {
 	asset_desc_t asset;
 	level_actor_desc_t actor; // not its type: an error below, and the same with this one
 	animation_t animation;
 	asset_file_blocks_t blocks = { &actor, shape, &animation };
-	if(!AssetFileLoadAll(scratch_arena, path, string_table, 0, &asset, &blocks, error))
+	if(!AssetFileLoadAll(shared_data, path, 0, &asset, &blocks, error))
 	{
 		return false;
 	}
@@ -329,9 +322,9 @@ AddonShapeAssetLoad(arena_t *scratch_arena, char *path, string_table_t *string_t
 }
 
 global_f b32
-AddonShapeAssetSave(arena_t *scratch_arena, char *path, addon_shape_t *shape)
+AddonShapeAssetSave(char *path, addon_shape_t *shape)
 {
-	SCRATCH_ARENA(scratch_arena);
+	SCRATCH_ARENA(&g_memory.transient); // what is only needed while it works: never the arena of what it gives
 
 	serializer_writer_t writer = SerializerWriterBegin(temp_arena, ADDON_SHAPE_FILE_MAX_SIZE);
 	AssetFileWriteHeader(&writer, AssetTypeDesc(AssetType_AddonShape));
@@ -348,13 +341,13 @@ AddonShapeAssetSave(arena_t *scratch_arena, char *path, addon_shape_t *shape)
 }
 
 global_f b32
-AnimationAssetLoad(arena_t *scratch_arena, char *path, string_table_t *string_table, animation_t *animation, char *error,
+AnimationAssetLoad(engine_shared_data_t *shared_data, char *path, animation_t *animation, char *error,
                    u32 *warning_count)
 {
 	asset_desc_t asset;
 	level_actor_desc_t actor; // not its type: an error below
 	asset_file_blocks_t blocks = { &actor, 0, animation };
-	if(!AssetFileLoadAll(scratch_arena, path, string_table, 0, &asset, &blocks, error))
+	if(!AssetFileLoadAll(shared_data, path, 0, &asset, &blocks, error))
 	{
 		return false;
 	}
@@ -371,13 +364,13 @@ AnimationAssetLoad(arena_t *scratch_arena, char *path, string_table_t *string_ta
 }
 
 global_f b32
-WidgetAssetLoad(arena_t *scratch_arena, char *path, string_table_t *string_table, widget_asset_t *widget, char *error,
+WidgetAssetLoad(engine_shared_data_t *shared_data, char *path, widget_asset_t *widget, char *error,
                 u32 *warning_count)
 {
 	asset_desc_t asset;
 	level_actor_desc_t actor; // not its type: an error below
 	asset_file_blocks_t blocks = { &actor, 0, 0, widget };
-	if(!AssetFileLoadAll(scratch_arena, path, string_table, 0, &asset, &blocks, error))
+	if(!AssetFileLoadAll(shared_data, path, 0, &asset, &blocks, error))
 	{
 		return false;
 	}
@@ -394,9 +387,9 @@ WidgetAssetLoad(arena_t *scratch_arena, char *path, string_table_t *string_table
 }
 
 global_f b32
-WidgetAssetSave(arena_t *scratch_arena, char *path, widget_asset_t *widget)
+WidgetAssetSave(char *path, widget_asset_t *widget)
 {
-	SCRATCH_ARENA(scratch_arena);
+	SCRATCH_ARENA(&g_memory.transient); // what is only needed while it works: never the arena of what it gives
 
 	serializer_writer_t writer = SerializerWriterBegin(temp_arena, WIDGET_FILE_MAX_SIZE);
 	AssetFileWriteHeader(&writer, AssetTypeDesc(AssetType_Widget));
@@ -410,9 +403,12 @@ WidgetAssetSave(arena_t *scratch_arena, char *path, widget_asset_t *widget)
 }
 
 global_f b32
-AssetFileLoadReflected(arena_t *scratch_arena, char *path, string_table_t *string_table, u32 asset_type, void *data, arena_t *arena,
+AssetFileLoadReflected(engine_shared_data_t *shared_data, char *path, u32 asset_type, void *data, arena_t *arena,
                        char *error, u32 *warning_count)
 {
+	// Its lists go to arena while the file's text is still needed: the text goes to the temporary memory, which cannot be that arena.
+	MAYORANA_ASSERT(arena != &g_memory.transient);
+
 	// A reflected class: its struct.
 	asset_type_desc_t *asset_type_desc = AssetTypeDesc(asset_type);
 	type_definition *struct_type = asset_type_desc ? SerializerFindType(asset_type_desc->meta_type) : 0;
@@ -429,7 +425,7 @@ AssetFileLoadReflected(arena_t *scratch_arena, char *path, string_table_t *strin
 	animation_t animation;
 	asset_file_blocks_t blocks = { &actor, 0, &animation, 0, data };
 	arena_t before = *arena;
-	if(!AssetFileLoadAll(scratch_arena, path, string_table, arena, &asset, &blocks, error))
+	if(!AssetFileLoadAll(shared_data, path, arena, &asset, &blocks, error))
 	{
 		*arena = before;
 		bytes_set(data, 0, struct_type->size);
@@ -450,7 +446,7 @@ AssetFileLoadReflected(arena_t *scratch_arena, char *path, string_table_t *strin
 }
 
 global_f b32
-AssetFileSaveReflected(arena_t *scratch_arena, char *path, u32 asset_type, void *data)
+AssetFileSaveReflected(char *path, u32 asset_type, void *data)
 {
 	asset_type_desc_t *asset_type_desc = AssetTypeDesc(asset_type);
 	if(!asset_type_desc || (asset_type_desc->meta_type == MetaType_none))
@@ -460,7 +456,7 @@ AssetFileSaveReflected(arena_t *scratch_arena, char *path, u32 asset_type, void 
 	}
 
 	// The header, its members (its lists as blocks), the end.
-	SCRATCH_ARENA(scratch_arena);
+	SCRATCH_ARENA(&g_memory.transient); // what is only needed while it works: never the arena of what it gives
 	serializer_writer_t writer = SerializerWriterBegin(temp_arena, REFLECTED_ASSET_FILE_MAX_SIZE);
 	AssetFileWriteHeader(&writer, asset_type_desc);
 	SerializerWriteMembers(&writer, asset_type_desc->meta_type, data);
@@ -473,9 +469,9 @@ AssetFileSaveReflected(arena_t *scratch_arena, char *path, u32 asset_type, void 
 }
 
 global_f b32
-AnimationAssetSave(arena_t *scratch_arena, char *path, animation_t *animation)
+AnimationAssetSave(char *path, animation_t *animation)
 {
-	SCRATCH_ARENA(scratch_arena);
+	SCRATCH_ARENA(&g_memory.transient); // what is only needed while it works: never the arena of what it gives
 
 	serializer_writer_t writer = SerializerWriterBegin(temp_arena, ANIMATION_FILE_MAX_SIZE);
 	AssetFileWriteHeader(&writer, AssetTypeDesc(AssetType_Animation));
@@ -555,7 +551,7 @@ AssetFileNewPath(char *path, char *folder, char *name, char **reason)
 }
 
 global_f name_t
-ActorAssetSaveNew(arena_t *scratch_arena, char *folder, string_table_t *string_table, level_actor_desc_t *actor,
+ActorAssetSaveNew(engine_shared_data_t *shared_data, char *folder, level_actor_desc_t *actor,
                   char **reason)
 {
 	char *unused_reason;
@@ -573,12 +569,12 @@ ActorAssetSaveNew(arena_t *scratch_arena, char *folder, string_table_t *string_t
 	{
 		return NAME_NONE;
 	}
-	if(!ActorAssetSave(scratch_arena, path, actor))
+	if(!ActorAssetSave(path, actor))
 	{
 		*reason = "the file could not be written";
 		LOG(LogAssetFile, Error, "Could NOT write %s", path);
 		return NAME_NONE;
 	}
 	LOG(LogAssetFile, Log, "Saved %s", path);
-	return NameFromText(string_table, path);
+	return NameFromText(SUBSYSTEM(shared_data, StringTable), path);
 }

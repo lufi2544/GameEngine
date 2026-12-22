@@ -61,7 +61,7 @@ WidgetManagerTakeAsset(widget_manager_t *widget_manager, name_t file)
 	widget_asset_slot_t *slot = &widget_manager->assets[free_slot];
 	char error[SERIALIZER_ERROR_MAX];
 	SCRATCH_ARENA(&g_memory.transient);
-	if(!WidgetAssetLoad(temp_arena, NameText(file), SUBSYSTEM(widget_manager->shared_data, StringTable), &slot->asset, error))
+	if(!WidgetAssetLoad(widget_manager->shared_data, NameText(file), &slot->asset, error))
 	{
 		LOG(LogWidget, Error, "The widget %s could not be read: %s", NameText(file), error);
 		*slot = {};
@@ -799,7 +799,7 @@ WidgetManagerReload(widget_manager_t *widget_manager)
 		SCRATCH_ARENA(&g_memory.transient);
 		widget_asset_t *again = push_struct(temp_arena, widget_asset_t);
 		char error[SERIALIZER_ERROR_MAX];
-		if(!WidgetAssetLoad(temp_arena, NameText(slot->file), SUBSYSTEM(widget_manager->shared_data, StringTable), again, error))
+		if(!WidgetAssetLoad(widget_manager->shared_data, NameText(slot->file), again, error))
 		{
 			LOG(LogWidget, Warning, "%s was saved and could not be read: the one there was goes on (%s)", NameText(slot->file), error);
 			continue;

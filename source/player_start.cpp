@@ -44,7 +44,7 @@ ActorManagerSpawnAtPlayerStart(actor_manager_t *actor_manager, string_table_t *s
 		}
 		// Its place: position and rotation (the scale is the asset's).
 		transform_t place = actor->transform;
-		return ActorManagerSpawnActor(actor_manager, string_table, NameText(player_start->actor_type), &place);
+		return ActorManagerSpawnActor(actor_manager, NameText(player_start->actor_type), &place);
 	}
 	return ACTOR_HANDLE_NONE;
 }

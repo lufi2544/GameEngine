@@ -32,7 +32,7 @@
 
 // Of both sides: what the DLL exports here, engine_api_t and the structs the game reads (actor_t, shared_data...). A DLL built
 // against another version is refused.
-#define GAME_API_VERSION 23 // 23: game_type_desc_t (one table of the game's types), AssetManagerGet; 22: member_definition's count_offset
+#define GAME_API_VERSION 24 // 24: ActorManagerSpawnActor without a string table; 23: game_type_desc_t (one table of the game's types), AssetManagerGet; 22: member_definition's count_offset
 
 struct game_memory_t
 {

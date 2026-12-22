@@ -334,7 +334,7 @@ AnimationsManagerRead(animations_manager_t *animations_manager, asset_registry_t
 	char error[SERIALIZER_ERROR_MAX];
 	u64 write_time = 0;
 	PlatformFileWriteTime(NameText(file), &write_time); // before: if it is written while it is read, it is read again
-	if(!AnimationAssetLoad(animations_manager->scratch, NameText(file), animations_manager->string_table, animation, error) ||
+	if(!AnimationAssetLoad(animations_manager->shared_data, NameText(file), animation, error) ||
 	   !AnimationFindSheets(animation, asset_registry, animations_manager->scratch, error))
 	{
 		LOG(LogAnimation, Error, "%s cannot be played: %s", NameText(file), error);

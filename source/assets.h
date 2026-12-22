@@ -79,13 +79,13 @@ AssetRegistryInit(asset_registry_t *asset_registry, arena_t *memory, engine_shar
  * "<root>/<folders>/<name>". scratch_arena: only during the call. False if root cannot be read or the registry
  * filled up (what fit is kept). */
 global_f b32
-AssetRegistryScan(asset_registry_t *asset_registry, char *root, string_table_t *string_table, arena_t *scratch_arena);
+AssetRegistryScan(asset_registry_t *asset_registry, char *root, engine_shared_data_t *shared_data, arena_t *scratch_arena);
 
 /** Writes the .asset of every file under root that can be one (source_extension) and that no asset comes from yet, next
  * to it: "crate.png" -> "crate.asset", or "crate_Texture.asset" if another asset has that name (crate.obj's). Never
  * writes over a file. Scans before and after: the registry ends up with the new ones. Returns how many it wrote. */
 global_f u32
-AssetRegistryImport(asset_registry_t *asset_registry, char *root, string_table_t *string_table, arena_t *scratch_arena);
+AssetRegistryImport(asset_registry_t *asset_registry, char *root, engine_shared_data_t *shared_data, arena_t *scratch_arena);
 
 /** The asset with this path (an interned string), or 0. */
 global_f asset_t*

@@ -124,6 +124,11 @@ SerializerReaderBegin(buffer_t text, string_table_t *string_table, arena_t *aren
 global_f b32
 SerializerReadKey(serializer_reader_t *reader, serializer_token_t *key);
 
+/** The next key, which has to be expected ("version"): read once, and if it is another (or not a key) the reader fails with
+ * "expected 'version'" and its line. */
+global_f b32
+SerializerReadExpectedKey(serializer_reader_t *reader, char *expected);
+
 /** A bare word after a key, e.g. "Mesh" in "component Mesh { ... }". */
 global_f b32
 SerializerReadWord(serializer_reader_t *reader, serializer_token_t *word);

@@ -381,6 +381,29 @@ TEST_CASE("copying and comparing members leave lists out: two structs would shar
 	CHECK_FALSE(SerializerMembersEqual(lists_type, &a, &b));
 }
 
+TEST_CASE("an expected key: read once and the reader goes on after it; another one, or the end, is an error with its line")
+{
+	// The one expected: the next value is read right after it.
+	serializer_reader_t reader = TestsReader((char*)"version 3");
+	CHECK(SerializerReadExpectedKey(&reader, (char*)"version"));
+	u32 version = 0;
+	CHECK(SerializerReadValue(&reader, MetaType_u32, &version));
+	CHECK(version == 3);
+
+	// Another key.
+	reader = TestsReader((char*)"\nasset Texture");
+	CHECK_FALSE(SerializerReadExpectedKey(&reader, (char*)"version"));
+	CAPTURE(reader.error);
+	CHECK(TestsContains(reader.error, (char*)"line 2"));
+	CHECK(TestsContains(reader.error, (char*)"expected 'version'"));
+
+	// Not a key, and the end of the text.
+	reader = TestsReader((char*)"{ }");
+	CHECK_FALSE(SerializerReadExpectedKey(&reader, (char*)"version"));
+	reader = TestsReader((char*)"");
+	CHECK_FALSE(SerializerReadExpectedKey(&reader, (char*)"version"));
+}
+
 /////////////
 /// Lists (MY_PROPERTY(count=...)), with the types of tests_lists_types_t
 

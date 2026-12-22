@@ -407,6 +407,7 @@ AddonShapesInit(addon_shapes_t *addon_shapes, arena_t *memory, engine_shared_dat
 	*addon_shapes = {};
 	addon_shapes->scratch = &g_memory.transient;
 	addon_shapes->string_table = SUBSYSTEM(shared_data, StringTable);
+	addon_shapes->shared_data = shared_data;
 	u64 needed = (u64)sizeof(addon_shape_t) * (ADDON_SHAPES_MAX + 1) +
 		(u64)ADDON_MASK_BYTES * (ADDON_SHAPES_MAX + ADDON_UPLOADS_MAX);
 	if(memory->used + needed > memory->size)
@@ -486,7 +487,7 @@ AddonShapesGet(addon_shapes_t *addon_shapes, name_t file)
 
 	addon_shape_t *shape = &addon_shapes->shapes[handle];
 	char error[SERIALIZER_ERROR_MAX];
-	if(!AddonShapeAssetLoad(addon_shapes->scratch, NameText(file), addon_shapes->string_table, shape, error))
+	if(!AddonShapeAssetLoad(addon_shapes->shared_data, NameText(file), shape, error))
 	{
 		LOG(LogAddon, Error, "%s could not be read: %s", NameText(file), error);
 		return 0;
@@ -509,7 +510,7 @@ AddonShapesNew(addon_shapes_t *addon_shapes, char *folder, char *name, addon_sha
 	{
 		return NAME_NONE;
 	}
-	if(!AddonShapeAssetSave(addon_shapes->scratch, path, copy_from))
+	if(!AddonShapeAssetSave(path, copy_from))
 	{
 		*reason = "the file could not be written";
 		LOG(LogAddon, Error, "Could NOT write %s", path);
@@ -532,7 +533,7 @@ AddonShapesSave(addon_shapes_t *addon_shapes)
 		{
 			continue;
 		}
-		if(!AddonShapeAssetSave(addon_shapes->scratch, NameText(shape->file), shape))
+		if(!AddonShapeAssetSave(NameText(shape->file), shape))
 		{
 			LOG(LogAddon, Error, "Could NOT save %s", NameText(shape->file));
 			b_ok = false;

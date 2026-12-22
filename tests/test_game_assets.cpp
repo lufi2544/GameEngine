@@ -139,7 +139,7 @@ struct tests_game_assets_fixture_t
 		scratch = {};
 		scratch.data = scratch_memory;
 		scratch.size = sizeof(scratch_memory);
-		REQUIRE(AssetRegistryScan(asset_registry, (char*)TESTS_GAME_ASSETS_ROOT, TestsLevelStrings(), &scratch));
+		REQUIRE(AssetRegistryScan(asset_registry, (char*)TESTS_GAME_ASSETS_ROOT, TestsSharedData(), &scratch));
 		static u8 scope_memory[sizeof(tests_subsystem_scope_t)];
 		registry_scope = new(scope_memory) tests_subsystem_scope_t(Subsystem_AssetRegistry, asset_registry);
 
@@ -295,7 +295,7 @@ TEST_CASE_FIXTURE(tests_game_assets_fixture_t, "read: its members by name, its l
 	tests_notes_asset_t asset;
 	char error[SERIALIZER_ERROR_MAX];
 	u32 warnings = 0;
-	REQUIRE(AssetFileLoadReflected(&scratch, (char*)TESTS_GAME_ASSET_NOTES, TestsLevelStrings(), TESTS_GAME_ASSET_TYPE, &asset, &arena,
+	REQUIRE(AssetFileLoadReflected(TestsSharedData(), (char*)TESTS_GAME_ASSET_NOTES, TESTS_GAME_ASSET_TYPE, &asset, &arena,
 	                               error, &warnings));
 	CHECK(asset.level == 3);
 	CHECK(TestsText(NameText(asset.widget.path)) == "../data/widgets/w.asset");
@@ -311,7 +311,7 @@ TEST_CASE_FIXTURE(tests_game_assets_fixture_t, "read: its members by name, its l
 
 	SUBCASE("written back and read again: the same")
 	{
-		REQUIRE(AssetFileSaveReflected(&scratch, (char*)TESTS_GAME_ASSET_SAVED, TESTS_GAME_ASSET_TYPE, &asset));
+		REQUIRE(AssetFileSaveReflected((char*)TESTS_GAME_ASSET_SAVED, TESTS_GAME_ASSET_TYPE, &asset));
 		buffer_t text = {};
 		REQUIRE(SerializerDiskRead(&scratch, (char*)TESTS_GAME_ASSET_SAVED, &text));
 		CHECK(TestsText((char*)text.data, (u32)text.size) ==
@@ -337,7 +337,7 @@ TEST_CASE_FIXTURE(tests_game_assets_fixture_t, "read: its members by name, its l
 		      "\t}\n"
 		      "}\n");
 		tests_notes_asset_t again;
-		REQUIRE(AssetFileLoadReflected(&scratch, (char*)TESTS_GAME_ASSET_SAVED, TestsLevelStrings(), TESTS_GAME_ASSET_TYPE, &again, &arena,
+		REQUIRE(AssetFileLoadReflected(TestsSharedData(), (char*)TESTS_GAME_ASSET_SAVED, TESTS_GAME_ASSET_TYPE, &again, &arena,
 		                               error, &warnings));
 		CHECK(warnings == 0);
 		CHECK(again.level == asset.level);
@@ -351,7 +351,7 @@ TEST_CASE_FIXTURE(tests_game_assets_fixture_t, "read: its members by name, its l
 	SUBCASE("an asset of another class is not read as this one, and the arena gets back what it took")
 	{
 		u64 used = arena.used;
-		CHECK_FALSE(AssetFileLoadReflected(&scratch, (char*)TESTS_GAME_ASSET_OTHER, TestsLevelStrings(), TESTS_GAME_ASSET_TYPE, &asset,
+		CHECK_FALSE(AssetFileLoadReflected(TestsSharedData(), (char*)TESTS_GAME_ASSET_OTHER, TESTS_GAME_ASSET_TYPE, &asset,
 		                                   &arena, error));
 		CHECK(arena.used == used);
 	}
@@ -360,14 +360,14 @@ TEST_CASE_FIXTURE(tests_game_assets_fixture_t, "read: its members by name, its l
 		arena_t small = {};
 		small.data = memory;
 		small.size = sizeof(tests_note_t);
-		CHECK_FALSE(AssetFileLoadReflected(&scratch, (char*)TESTS_GAME_ASSET_NOTES, TestsLevelStrings(), TESTS_GAME_ASSET_TYPE, &asset,
+		CHECK_FALSE(AssetFileLoadReflected(TestsSharedData(), (char*)TESTS_GAME_ASSET_NOTES, TESTS_GAME_ASSET_TYPE, &asset,
 		                                   &small, error));
 		CHECK(small.used == 0);
 	}
 	SUBCASE("no lists: empty")
 	{
 		Write(TESTS_GAME_ASSET_SAVED, "version 1 asset Notes { level 1 }");
-		REQUIRE(AssetFileLoadReflected(&scratch, (char*)TESTS_GAME_ASSET_SAVED, TestsLevelStrings(), TESTS_GAME_ASSET_TYPE, &asset, &arena,
+		REQUIRE(AssetFileLoadReflected(TestsSharedData(), (char*)TESTS_GAME_ASSET_SAVED, TESTS_GAME_ASSET_TYPE, &asset, &arena,
 		                               error));
 		CHECK(asset.note_count == 0);
 		CHECK(asset.notes == nullptr);

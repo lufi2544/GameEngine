@@ -888,6 +888,26 @@ SerializerReadKey(serializer_reader_t *reader, serializer_token_t *key)
 }
 
 global_f b32
+SerializerReadExpectedKey(serializer_reader_t *reader, char *expected)
+{
+	if(reader->b_error)
+	{
+		return false;
+	}
+
+	// One read: a word, and the one expected.
+	serializer_token_t token = SerializerNextToken(reader);
+	if((token.type != enum_serializer_token_word) || !SerializerTokenEquals(token, expected))
+	{
+		char message[64];
+		text_format(message, sizeof(message), (char*)"expected '%s'", expected);
+		SerializerReaderFail(reader, message, token);
+		return false;
+	}
+	return true;
+}
+
+global_f b32
 SerializerReadWord(serializer_reader_t *reader, serializer_token_t *word)
 {
 	if(reader->b_error)

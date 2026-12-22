@@ -68,8 +68,9 @@ struct widget_tool_t
 {
 	asset_registry_t *asset_registry;
 	asset_manager_t *asset_manager;
+	engine_shared_data_t *shared_data; // the subsystems it reads its files with
 	string_table_t *string_table;
-	arena_t *scratch;
+	arena_t *scratch;          // the temporary memory (g_memory.transient)
 
 	widget_asset_t widget;  // what is being edited
 	name_t file;         // its asset, none = none open
@@ -105,7 +106,7 @@ struct widget_tool_t
 /** memory: WIDGET_TOOL_MEMORY bytes. Nothing open. */
 global_f void
 WidgetToolInit(widget_tool_t *tool, arena_t *memory, asset_registry_t *asset_registry, asset_manager_t *asset_manager,
-               string_table_t *string_table, arena_t *scratch_arena);
+               engine_shared_data_t *shared_data);
 
 /** Opens this asset, its elements put in the order of the tree. False, with a notice, if it can not be read: the one there was stays.
  * What was not saved is lost: who asks looks at WidgetToolIsDirty. */

@@ -478,7 +478,7 @@ global_f b32
 EngineScanAssets(engine_t *engine)
 {
 	TRACE(EngineScanAssets);
-	return AssetRegistryScan(SUBSYSTEM(&engine->shared_data, AssetRegistry), AssetsDir(), SUBSYSTEM(&engine->shared_data, StringTable),
+	return AssetRegistryScan(SUBSYSTEM(&engine->shared_data, AssetRegistry), AssetsDir(), &engine->shared_data,
 	                         &g_memory.transient);
 }
 
@@ -498,8 +498,7 @@ EngineReloadAnimations(engine_t *engine, u32 *failed)
 global_f u32
 EngineImportAssets(engine_t *engine)
 {
-	return AssetRegistryImport(SUBSYSTEM(&engine->shared_data, AssetRegistry), AssetsDir(), SUBSYSTEM(&engine->shared_data, StringTable),
-	                           &g_memory.transient);
+	return AssetRegistryImport(SUBSYSTEM(&engine->shared_data, AssetRegistry), AssetsDir(), &engine->shared_data, &g_memory.transient);
 }
 
 global_f b32
@@ -539,8 +538,7 @@ EngineSaveActorAsset(engine_t *engine, actor_t *actor, char **reason)
 		}
 		return NAME_NONE; // it says why
 	}
-	name_t path = ActorAssetSaveNew(&g_memory.transient, ActorsDir(),
-	                                   SUBSYSTEM(&engine->shared_data, StringTable), &desc, reason);
+	name_t path = ActorAssetSaveNew(&engine->shared_data, ActorsDir(), &desc, reason);
 	if(!NameIsNone(path))
 	{
 		EngineSaveAddonShapes(engine, 0); // the type names its shapes: they have to be as they are seen
@@ -554,7 +552,7 @@ EngineUpdateActorAsset(engine_t *engine, name_t path, actor_t *actor)
 {
 	level_actor_desc_t desc;
 	if(!LevelActorCapture(actor, &desc) ||
-	   !ActorAssetSave(&g_memory.transient, NameText(path), &desc))
+	   !ActorAssetSave(NameText(path), &desc))
 	{
 		LOG(LogAssetFile, Error, "Could NOT save %s", NameText(path));
 		return false;

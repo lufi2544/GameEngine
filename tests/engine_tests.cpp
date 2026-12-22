@@ -222,6 +222,16 @@ TestsListsMetaType(char *name)
 	return meta_type;
 }
 
+/** The tests engine's subsystems (its string table is TestsLevelStrings's): what a function that reads files is given. */
+static void TestsInitEngineMemory();
+
+static engine_shared_data_t*
+TestsSharedData()
+{
+	TestsInitEngineMemory();
+	return &g_tests_engine->shared_data;
+}
+
 /** Memory for the reflected assets' slots of an asset manager made by a test (AssetManagerInit cuts them from it: give it a copy). */
 static arena_t
 TestsReflectedAssetMemory()

@@ -210,13 +210,14 @@ GameAssetToolFindLists(game_asset_tool_t *tool, type_definition *struct_type)
 }
 
 global_f void
-GameAssetToolInit(game_asset_tool_t *tool, arena_t *memory, asset_registry_t *asset_registry, string_table_t *string_table,
-                  arena_t *scratch_arena, asset_type_desc_t *asset_type_desc, char *type_name)
+GameAssetToolInit(game_asset_tool_t *tool, arena_t *memory, asset_registry_t *asset_registry, engine_shared_data_t *shared_data,
+                  asset_type_desc_t *asset_type_desc, char *type_name)
 {
 	*tool = {};
 	tool->asset_registry = asset_registry;
-	tool->string_table = string_table;
-	tool->scratch = scratch_arena;
+	tool->shared_data = shared_data;
+	tool->string_table = SUBSYSTEM(shared_data, StringTable);
+	tool->scratch = &g_memory.transient;
 	text_format(tool->type_name, sizeof(tool->type_name), (char*)"%s", type_name ? type_name : (char*)"");
 
 	// A class of a reflected struct that fits, with no more lists than the tool has rooms for; if not, said on screen.
@@ -301,7 +302,7 @@ GameAssetToolOpen(game_asset_tool_t *tool, name_t file)
 	lists.size = tool->block_size - GAME_ASSET_TOOL_STRUCT_MAX;
 	char error[SERIALIZER_ERROR_MAX];
 	u32 warning_count = 0;
-	if(!AssetFileLoadReflected(tool->scratch, NameText(file), tool->string_table, tool->asset_type_desc->asset_type, tool->loading, &lists,
+	if(!AssetFileLoadReflected(tool->shared_data, NameText(file), tool->asset_type_desc->asset_type, tool->loading, &lists,
 	                           error, &warning_count))
 	{
 		LOG(LogEditor, Error, "%s could not be opened: %s", NameText(file), error);
@@ -364,7 +365,7 @@ GameAssetToolSave(game_asset_tool_t *tool)
 		return false;
 	}
 	char *name = EditorFileName(NameText(tool->file));
-	if(!AssetFileSaveReflected(tool->scratch, NameText(tool->file), tool->asset_type_desc->asset_type, tool->working))
+	if(!AssetFileSaveReflected(NameText(tool->file), tool->asset_type_desc->asset_type, tool->working))
 	{
 		LOG(LogEditor, Error, "Could NOT write %s", NameText(tool->file));
 		GameAssetToolNotify(tool, LogVerbosity_Error, "NOT saved: %s could not be written", name);
@@ -440,7 +441,7 @@ GameAssetToolNew(game_asset_tool_t *tool, char *relative_path)
 
 	// One with its class's default values, written as the class says.
 	GameAssetToolClear(tool);
-	if(!AssetFileSaveReflected(tool->scratch, path, tool->asset_type_desc->asset_type, tool->working))
+	if(!AssetFileSaveReflected(path, tool->asset_type_desc->asset_type, tool->working))
 	{
 		GameAssetToolNotify(tool, LogVerbosity_Error, "NOT made: %s could not be written", path);
 		return false;
@@ -448,7 +449,7 @@ GameAssetToolNew(game_asset_tool_t *tool, char *relative_path)
 
 	// In the registry, and open.
 	SCRATCH_ARENA(tool->scratch);
-	AssetRegistryScan(tool->asset_registry, AssetsDir(), tool->string_table, temp_arena);
+	AssetRegistryScan(tool->asset_registry, AssetsDir(), tool->shared_data, temp_arena);
 	if(!GameAssetToolOpen(tool, NameFromText(tool->string_table, path)))
 	{
 		return false;
@@ -893,7 +894,7 @@ GameAssetToolStart(engine_t *engine, memory_manager_t *memory)
 	game_asset_tool_t *tool = &g_game_asset_tool;
 	asset_registry_t *asset_registry = SUBSYSTEM(&engine->shared_data, AssetRegistry);
 	GameAssetToolInit(tool, MemoryManagerRequest(memory, GameAssetToolSandbox_Blocks), asset_registry,
-	                  SUBSYSTEM(&engine->shared_data, StringTable), &g_memory.transient, asset_type_desc, type_name);
+	                  &engine->shared_data, asset_type_desc, type_name);
 	if(!tool->asset_type_desc)
 	{
 		return;

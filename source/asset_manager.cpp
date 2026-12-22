@@ -269,7 +269,7 @@ AssetManagerLoadReflected(asset_manager_t *asset_manager, reflected_asset_slot_t
 
 	// The file into it, its lists after it.
 	char error[SERIALIZER_ERROR_MAX];
-	if(!AssetFileLoadReflected(&g_memory.transient, NameText(slot->path), SUBSYSTEM(asset_manager->shared_data, StringTable),
+	if(!AssetFileLoadReflected(asset_manager->shared_data, NameText(slot->path),
 	                           slot->asset_type, slot->data, &slot->memory, error))
 	{
 		LOG(LogAssetManager, Error, "%s: %s", NameText(slot->path), error);

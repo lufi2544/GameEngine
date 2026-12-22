@@ -174,7 +174,7 @@ AssetsIsSkippedFolder(char *name, u32 depth)
 
 /** One folder and, below it, its folders. False if the registry filled up. */
 internal_f b32
-AssetsScanFolder(asset_registry_t *asset_registry, char *folder, u32 depth, string_table_t *string_table, arena_t *scratch_arena)
+AssetsScanFolder(asset_registry_t *asset_registry, char *folder, u32 depth, engine_shared_data_t *shared_data, arena_t *scratch_arena)
 {
 	// The listing only lives while this folder is scanned (its sub folders use the arena after it).
 	u64 used_before = scratch_arena->used;
@@ -201,7 +201,7 @@ AssetsScanFolder(asset_registry_t *asset_registry, char *folder, u32 depth, stri
 		{
 			if(!AssetsIsSkippedFolder(entry->name, depth))
 			{
-				b_ok = AssetsScanFolder(asset_registry, path, depth + 1, string_table, scratch_arena);
+				b_ok = AssetsScanFolder(asset_registry, path, depth + 1, shared_data, scratch_arena);
 			}
 			continue;
 		}
@@ -212,7 +212,7 @@ AssetsScanFolder(asset_registry_t *asset_registry, char *folder, u32 depth, stri
 		{
 			// Its type is inside. A broken one is left out, the rest goes on.
 			char error[SERIALIZER_ERROR_MAX];
-			if(!AssetFileLoad(scratch_arena, path, string_table, &desc, error))
+			if(!AssetFileLoad(shared_data, path, &desc, error))
 			{
 				LOG(LogAssetRegistry, Error, "%s left out: %s", path, error);
 				continue;
@@ -234,7 +234,7 @@ AssetsScanFolder(asset_registry_t *asset_registry, char *folder, u32 depth, stri
 		asset_t *asset = &asset_registry->assets[asset_registry->count++];
 		asset->type = type;
 		asset->desc = desc;
-		asset->path = NameFromText(string_table, path);
+		asset->path = NameFromText(SUBSYSTEM(shared_data, StringTable), path);
 		char *text = NameText(asset->path);
 		asset->name = text + cstr_size(folder) + 1;
 	}
@@ -244,7 +244,7 @@ AssetsScanFolder(asset_registry_t *asset_registry, char *folder, u32 depth, stri
 }
 
 global_f b32
-AssetRegistryScan(asset_registry_t *asset_registry, char *root, string_table_t *string_table, arena_t *scratch_arena)
+AssetRegistryScan(asset_registry_t *asset_registry, char *root, engine_shared_data_t *shared_data, arena_t *scratch_arena)
 {
 	asset_registry->count = 0;
 	asset_registry->b_full = false;
@@ -259,7 +259,7 @@ AssetRegistryScan(asset_registry_t *asset_registry, char *root, string_table_t *
 		return false;
 	}
 
-	b32 b_ok = AssetsScanFolder(asset_registry, root, 0, string_table, scratch_arena);
+	b32 b_ok = AssetsScanFolder(asset_registry, root, 0, shared_data, scratch_arena);
 
 	// Insertion sort: a few hundred assets, once per scan.
 	for(u32 idx = 1;
@@ -337,9 +337,9 @@ AssetsMakeAssetPath(char *dest, char *source_path, char *source_extension, char 
 
 /** One file: writes its .asset if no asset comes from it yet. True if it wrote one. */
 internal_f b32
-AssetsImportFile(asset_registry_t *asset_registry, char *path, u32 type, string_table_t *string_table, arena_t *scratch_arena)
+AssetsImportFile(asset_registry_t *asset_registry, char *path, u32 type, engine_shared_data_t *shared_data, arena_t *scratch_arena)
 {
-	name_t source = NameFromText(string_table, path);
+	name_t source = NameFromText(SUBSYSTEM(shared_data, StringTable), path);
 	for(u32 idx = 0;
 		idx < asset_registry->count;
 		++idx)
@@ -361,7 +361,7 @@ AssetsImportFile(asset_registry_t *asset_registry, char *path, u32 type, string_
 	{
 		// Another asset has the name (a mesh and its texture, crate.obj and crate.png): this one says its type. If it is
 		// not in the registry it is a broken file, maybe this one's: it is fixed by hand, not duplicated.
-		b32 b_other_asset = AssetRegistryFind(asset_registry, NameFromText(string_table, asset_path)) != 0;
+		b32 b_other_asset = AssetRegistryFind(asset_registry, NameFromText(SUBSYSTEM(shared_data, StringTable), asset_path)) != 0;
 		if(!b_other_asset ||
 		   !AssetsMakeAssetPath(asset_path, path, type_desc->source_extension, type_desc->file_name) ||
 		   PlatformFileExists(asset_path))
@@ -374,7 +374,7 @@ AssetsImportFile(asset_registry_t *asset_registry, char *path, u32 type, string_
 	asset_desc_t asset = {};
 	asset.type = type;
 	AssetFileSetSource(&asset, source);
-	if(!AssetFileSave(scratch_arena, asset_path, &asset))
+	if(!AssetFileSave(asset_path, &asset))
 	{
 		LOG(LogAssetRegistry, Error, "Could NOT write %s", asset_path);
 		return false;
@@ -387,7 +387,7 @@ AssetsImportFile(asset_registry_t *asset_registry, char *path, u32 type, string_
 		asset_t *added = &asset_registry->assets[asset_registry->count++];
 		*added = {};
 		added->type = type;
-		added->path = NameFromText(string_table, asset_path);
+		added->path = NameFromText(SUBSYSTEM(shared_data, StringTable), asset_path);
 		added->name = NameText(added->path);
 		added->desc = asset;
 	}
@@ -396,7 +396,7 @@ AssetsImportFile(asset_registry_t *asset_registry, char *path, u32 type, string_
 
 /** One folder and, below it, its folders. Returns how many .asset files it wrote. */
 internal_f u32
-AssetsImportFolder(asset_registry_t *asset_registry, char *folder, u32 depth, string_table_t *string_table, arena_t *scratch_arena)
+AssetsImportFolder(asset_registry_t *asset_registry, char *folder, u32 depth, engine_shared_data_t *shared_data, arena_t *scratch_arena)
 {
 	u64 used_before = scratch_arena->used;
 	platform_directory_list_t list = {};
@@ -422,7 +422,7 @@ AssetsImportFolder(asset_registry_t *asset_registry, char *folder, u32 depth, st
 		{
 			if(!AssetsIsSkippedFolder(entry->name, depth))
 			{
-				imported += AssetsImportFolder(asset_registry, path, depth + 1, string_table, scratch_arena);
+				imported += AssetsImportFolder(asset_registry, path, depth + 1, shared_data, scratch_arena);
 			}
 			continue;
 		}
@@ -432,7 +432,7 @@ AssetsImportFolder(asset_registry_t *asset_registry, char *folder, u32 depth, st
 		{
 			continue;
 		}
-		if(AssetsImportFile(asset_registry, path, type, string_table, scratch_arena))
+		if(AssetsImportFile(asset_registry, path, type, shared_data, scratch_arena))
 		{
 			++imported;
 		}
@@ -443,18 +443,18 @@ AssetsImportFolder(asset_registry_t *asset_registry, char *folder, u32 depth, st
 }
 
 global_f u32
-AssetRegistryImport(asset_registry_t *asset_registry, char *root, string_table_t *string_table, arena_t *scratch_arena)
+AssetRegistryImport(asset_registry_t *asset_registry, char *root, engine_shared_data_t *shared_data, arena_t *scratch_arena)
 {
 	// What is already imported has to be known for sure: with a half read registry it would write duplicates.
-	if(!AssetRegistryScan(asset_registry, root, string_table, scratch_arena))
+	if(!AssetRegistryScan(asset_registry, root, shared_data, scratch_arena))
 	{
 		LOG(LogAssetRegistry, Error, "Nothing imported, the assets could not be read");
 		return 0;
 	}
-	u32 imported = AssetsImportFolder(asset_registry, root, 0, string_table, scratch_arena);
+	u32 imported = AssetsImportFolder(asset_registry, root, 0, shared_data, scratch_arena);
 	if(imported > 0)
 	{
-		AssetRegistryScan(asset_registry, root, string_table, scratch_arena);
+		AssetRegistryScan(asset_registry, root, shared_data, scratch_arena);
 	}
 	LOG(LogAssetRegistry, Log, "%u imported", imported);
 	return imported;

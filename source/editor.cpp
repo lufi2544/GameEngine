@@ -2975,7 +2975,7 @@ EditorLoadType(editor_t *editor, editor_frame_t *frame, name_t path, level_actor
 	{
 		return false;
 	}
-	if(!ActorAssetLoad(&g_memory.transient, NameText(path), frame->string_table, desc, error))
+	if(!ActorAssetLoad(frame->shared_data, NameText(path), desc, error))
 	{
 		LOG(LogEditor, Error, "Could not read %s: %s", NameText(path), error);
 		EditorNotify(editor, LogVerbosity_Error, "Could not read %s: %s", EditorFileName(NameText(path)), error);
