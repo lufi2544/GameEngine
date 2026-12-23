@@ -120,6 +120,7 @@ BattleAiSummon(battle_board_t *board, battle_units_t *units, u32 unit, engine_sh
 			ActorManagerDestroyActor(actor_manager, actor);
 			return false;
 		}
+		BattleActionFaceNearestFoe(board, units, added, shared_data);
 		units->units[added].b_stunned = true; // it arrives now, it acts from the next turn
 		return true;
 	}

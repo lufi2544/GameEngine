@@ -856,6 +856,100 @@ TEST_CASE_FIXTURE(tests_battle_mode_t, "an order and End turn in the same frame:
 	CHECK_EQ(battle.turns.phase, (u32)BattlePhase_PlayerTurn);
 }
 
+TEST_CASE("which way somebody looks: to the side of the screen it goes; straight up, down or nowhere it does not turn")
+{
+	// The isometric camera's: the screen's right goes against x and along z.
+	vec3_t right = { -0.7071f, 0.0f, 0.7071f };
+	CHECK_EQ(CharacterFacingSide({ 1.0f, 0.0f, 0.0f }, right), CharacterSide_Left);
+	CHECK_EQ(CharacterFacingSide({ 0.0f, 0.0f, 5.0f }, right), CharacterSide_Right);
+	CHECK_EQ(CharacterFacingSide({ 1.0f, 0.0f, 1.0f }, right), CharacterSide_Same);
+	CHECK_EQ(CharacterFacingSide({ -3.0f, 0.0f, -3.1f }, right), CharacterSide_Same); // almost straight
+	CHECK_EQ(CharacterFacingSide({}, right), CharacterSide_Same);
+}
+
+/** Which way it is drawn: mirrored = looking to the left. */
+static b32
+TestsBlock24LooksLeft(actor_t *actor)
+{
+	sprite_component_t *sprite = ACTOR_FIND_COMPONENT(actor, Sprite);
+	REQUIRE(sprite != nullptr);
+	return sprite->b_mirrored;
+}
+
+TEST_CASE_FIXTURE(tests_block24_explore_t, "who talks and who listens look at each other, from either side")
+{
+	Enter("block24_plaza");
+	actor_t *jax = Named("Jax");
+	REQUIRE(jax != nullptr);
+	CameraGroundAxes(&camera, &player_controller.view_right, &player_controller.view_up);
+	vec3_t right = player_controller.view_right;
+	for(u32 side = 0;
+		side < 2;
+		++side)
+	{
+		CAPTURE(side);
+		f32 way = (side == 0) ? 0.5f : -0.5f; // the player at his right, then at his left
+		transform_t transform = ActorManagerFindActor(&actors.actor_manager, player)->transform;
+		transform.position = { jax->transform.position.x + right.x * way, 0.0f, jax->transform.position.z + right.z * way };
+		REQUIRE(ActorManagerActorSetTransform(&actors.actor_manager, player, &transform));
+		state.controls.b_interact = true;
+		Tick();
+		CHECK_EQ(TestsBlock24LooksLeft(jax), side == 1);
+		CHECK_EQ(TestsBlock24LooksLeft(ActorManagerFindActor(&actors.actor_manager, player)), side == 0);
+		Listen();
+	}
+	Leave();
+}
+
+TEST_CASE_FIXTURE(tests_block24_t, "in a fight they look at the nearest foe, along the way they walk, and at whom they hit")
+{
+	Load("the_drain");
+	SpawnPlayer();
+	CameraGroundAxes(&camera, &player_controller.view_right, &player_controller.view_up);
+	battle_units_t *units = &battle.units;
+	REQUIRE(BattleUnitsReadLevel(units, &battle.board, &g_engine->shared_data, &g_memory.transient));
+	u32 hero = BATTLE_NO_UNIT;
+	u32 foe = BATTLE_NO_UNIT;
+	for(u32 idx = 0;
+		idx < units->count;
+		++idx)
+	{
+		u32 *whose = (units->units[idx].team == UnitTeam_Player) ? &hero : &foe;
+		*whose = (*whose == BATTLE_NO_UNIT) ? idx : *whose;
+	}
+	REQUIRE(hero != BATTLE_NO_UNIT);
+	REQUIRE(foe != BATTLE_NO_UNIT);
+	battle_unit_t *it = &units->units[foe];
+	actor_t *actor = ActorManagerFindActor(&actors.actor_manager, it->actor);
+
+	// One tile along x is to the left of the screen, one against it to the right.
+	for(s32 way = -1;
+		way <= 1;
+		way += 2)
+	{
+		CAPTURE(way);
+		battle_order_t walk = {};
+		walk.type = BattleOrder_Move;
+		walk.unit = foe;
+		walk.path[0] = { it->tile.x + way, it->tile.z };
+		walk.path_count = 1;
+		battle_tile_t home = it->tile;
+		BattleActionStart(&battle.action, &battle.board, units, &walk, &g_engine->shared_data);
+		REQUIRE(BattleActionUpdate(&battle.action, &battle.board, units, &g_engine->shared_data, 0.05f));
+		CHECK_EQ(TestsBlock24LooksLeft(actor), way > 0);
+		BattleUnitsMove(units, &battle.board, foe, home);
+
+		battle_order_t attack = {};
+		attack.type = BattleOrder_Attack;
+		attack.unit = foe;
+		attack.target = hero;
+		units->units[hero].tile = { it->tile.x - way, it->tile.z }; // behind it
+		BattleActionStart(&battle.action, &battle.board, units, &attack, &g_engine->shared_data);
+		CHECK_EQ(TestsBlock24LooksLeft(actor), way < 0);
+	}
+	battle = {};
+}
+
 TEST_CASE_FIXTURE(tests_block24_t, "who fights has a drawing to stand, to walk, to attack and to be hurt; the last two end, and go back to standing")
 {
 	u32 fighters = 0;

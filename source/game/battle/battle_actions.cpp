@@ -24,6 +24,44 @@ BattleActionPlace(engine_shared_data_t *shared_data, battle_unit_t *unit, f32 x,
 	ActorManagerActorSetTransform(actor_manager, unit->actor, &transform);
 }
 
+/* It looks at a tile (its own: as it was). */
+internal_f void
+BattleActionFaceTile(engine_shared_data_t *shared_data, battle_board_t *board, battle_unit_t *unit, battle_tile_t tile)
+{
+	if((tile.x != unit->tile.x) || (tile.z != unit->tile.z))
+	{
+		CharacterFacePoint(shared_data, unit->actor, BattleBoardTileCentre(board, tile));
+	}
+}
+
+global_f void
+BattleActionFaceNearestFoe(battle_board_t *board, battle_units_t *units, u32 unit, engine_shared_data_t *shared_data)
+{
+	battle_unit_t *it = &units->units[unit];
+	u32 nearest = BATTLE_NO_UNIT;
+	u32 nearest_distance = 0;
+	for(u32 idx = 0;
+		idx < units->count;
+		++idx)
+	{
+		battle_unit_t *other = &units->units[idx];
+		if(!other->b_alive || (other->team == it->team))
+		{
+			continue;
+		}
+		u32 distance = BattleTileDistance(it->tile, other->tile);
+		if((nearest == BATTLE_NO_UNIT) || (distance < nearest_distance))
+		{
+			nearest = idx;
+			nearest_distance = distance;
+		}
+	}
+	if(nearest != BATTLE_NO_UNIT)
+	{
+		BattleActionFaceTile(shared_data, board, it, units->units[nearest].tile);
+	}
+}
+
 global_f void
 BattleActionStart(battle_action_t *action, battle_board_t *board, battle_units_t *units, battle_order_t *order,
                   engine_shared_data_t *shared_data)
@@ -51,6 +89,11 @@ BattleActionStart(battle_action_t *action, battle_board_t *board, battle_units_t
 	if(order->type == BattleOrder_Attack)
 	{
 		unit->b_attacked = true;
+		BattleActionFaceTile(shared_data, board, unit, units->units[order->target].tile);
+	}
+	else
+	{
+		BattleActionFaceTile(shared_data, board, unit, order->tile); // where the card goes
 	}
 	BattleActionAnimate(shared_data, unit, CharacterState_Shoot);
 }
@@ -66,6 +109,7 @@ BattleActionWalk(battle_action_t *action, battle_board_t *board, battle_units_t 
 		vec3_t end = BattleBoardTileCentre(board, order->path[order->path_count - 1]);
 		BattleActionPlace(shared_data, unit, end.x, end.z);
 		BattleActionAnimate(shared_data, unit, CharacterState_Idle);
+		BattleActionFaceNearestFoe(board, units, order->unit, shared_data);
 		return false;
 	}
 	// Between the tile it left and the next one.
@@ -75,6 +119,7 @@ BattleActionWalk(battle_action_t *action, battle_board_t *board, battle_units_t 
 	battle_tile_t b = order->path[segment];
 	vec3_t from = BattleBoardTileCentre(board, a);
 	vec3_t to = BattleBoardTileCentre(board, b);
+	CharacterFaceDirection(shared_data, unit->actor, { to.x - from.x, 0.0f, to.z - from.z });
 	BattleActionPlace(shared_data, unit, from.x + (to.x - from.x) * t, from.z + (to.z - from.z) * t);
 	return true;
 }

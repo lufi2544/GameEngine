@@ -2,6 +2,7 @@
 
 /* The game's code but what the DLL exports (game.cpp): the tests compile it too, as it is. */
 
+#include "game/character_facing.cpp"
 #include "game/dialog/dialog_player.cpp"
 #include "game/deck/deck.cpp"
 #include "game/story/progress.cpp"

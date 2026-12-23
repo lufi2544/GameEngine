@@ -10,6 +10,7 @@
 #include "game/game_assets.h"
 #include "game/game_perf_budgets.h"
 #include "game/game_config.h"
+#include "game/character_facing.h"
 #include "game/dialog/dialog_types.h"
 #include "game/dialog/dialog_player.h"
 #include "game/deck/deck.h"

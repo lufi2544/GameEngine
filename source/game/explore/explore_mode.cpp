@@ -47,6 +47,10 @@ ExplorePlayerUpdate(engine_shared_data_t *shared_data, player_t *player, explore
 			player->jump_time = 0.0f;
 		}
 	}
+	if(b_moving)
+	{
+		CharacterFaceDirection(shared_data, player->actor, direction);
+	}
 	if(b_moving || (transform.position.y != actor->transform.position.y))
 	{
 		ActorManagerActorSetTransform(actor_manager, player->actor, &transform);
@@ -64,6 +68,32 @@ ExplorePlayerUpdate(engine_shared_data_t *shared_data, player_t *player, explore
 	else if((state_now != CharacterState_Shoot) || b_finished)
 	{
 		AnimationsManagerActorSetState(animations_manager, actor_manager, player->actor, b_moving ? CharacterState_Walk : CharacterState_Idle);
+	}
+}
+
+/* Everybody one can talk to looks at the player. */
+internal_f void
+ExploreEverybodyFacePlayer(engine_shared_data_t *shared_data, arena_t *arena, actor_handle_t player)
+{
+	actor_manager_t *actor_manager = SUBSYSTEM(shared_data, ActorManager);
+	actor_t *player_actor = ActorManagerFindActor(actor_manager, player);
+	if(!player_actor)
+	{
+		return;
+	}
+	SCRATCH_ARENA(arena);
+	u32 count = 0;
+	actor_handle_t *alive = ActorManagerAliveActors(temp_arena, actor_manager, &count);
+	for(u32 idx = 0;
+		idx < count;
+		++idx)
+	{
+		actor_t *actor = ActorManagerFindActor(actor_manager, alive[idx]);
+		b32 b_somebody = GAME_ACTOR_FIND_COMPONENT(actor, DialogTrigger) || GAME_ACTOR_FIND_COMPONENT(actor, Unit);
+		if(b_somebody && (alive[idx].value != player.value))
+		{
+			CharacterFacePoint(shared_data, alive[idx], player_actor->transform.position);
+		}
 	}
 }
 
@@ -101,6 +131,7 @@ ExploreModeBegin(void *context, game_mode_frame_t *frame)
 	}
 	state->progress.arrive_door = 0;
 	ExploreFloorRead(&explore->floor, frame->shared_data, frame->arena, possessed);
+	ExploreEverybodyFacePlayer(frame->shared_data, frame->arena, possessed);
 }
 
 internal_f void
@@ -149,6 +180,15 @@ ExploreInteract(game_state_t *state, explore_state_t *explore, engine_shared_dat
 	if(near->trigger)
 	{
 		dialog_trigger_component_t *trigger = near->trigger;
+		// They look at each other.
+		actor_manager_t *actor_manager = SUBSYSTEM(shared_data, ActorManager);
+		actor_t *player = ActorManagerFindActor(actor_manager, explore->player.actor);
+		actor_t *speaker = ActorManagerFindActor(actor_manager, near->actor);
+		if(player && speaker)
+		{
+			CharacterFacePoint(shared_data, player->handle, speaker->transform.position);
+			CharacterFacePoint(shared_data, speaker->handle, player->transform.position);
+		}
 		b32 b_after = (trigger->after != Story_None) && StoryHas(&state->progress, trigger->after) && !NameIsNone(trigger->dialog_after.path);
 		ExploreSay(state, explore, shared_data, b_after ? trigger->dialog_after : trigger->dialog, trigger->sets, trigger->outcome);
 		return;

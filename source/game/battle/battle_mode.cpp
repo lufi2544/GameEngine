@@ -30,6 +30,12 @@ BattleModeBegin(void *context, game_mode_frame_t *frame)
 	// Whoever was walking is a unit now: moved by its orders, and the camera is free.
 	PlayerControllerUnpossess(SUBSYSTEM(frame->shared_data, PlayerController));
 	BattleTurnsBegin(&battle->turns, &battle->units);
+	for(u32 idx = 0;
+		idx < battle->units.count;
+		++idx)
+	{
+		BattleActionFaceNearestFoe(&battle->board, &battle->units, idx, frame->shared_data);
+	}
 
 	// The cards: the ones the heroes bring, else the player's own.
 	u32 cards[BATTLE_DECK_MAX];
