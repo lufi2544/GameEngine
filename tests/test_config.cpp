@@ -10,15 +10,8 @@ TEST_SUITE_BEGIN("config");
 static arena_t*
 TestsConfigArena()
 {
-	static arena_t whole;
 	static arena_t arena;
-	if(!whole.data)
-	{
-		whole = push_arena(&g_memory.permanent, Megabyte(4));
-	}
-	arena = whole;
-	reset_arena(&arena);
-	return &arena;
+	return TestsArenaReset(&arena, Megabyte(4));
 }
 
 /* The engine's config booted with this command line (the program's name first). */
@@ -49,7 +42,7 @@ TestsConfigBoot(const char *arguments)
 static void
 TestsConfigWrite(char *text)
 {
-	REQUIRE(PlatformWriteFile((char*)TESTS_CONFIG_FILE, text, cstr_size(text)));
+	TestsWriteTextFile((char*)TESTS_CONFIG_FILE, (char*)text);
 }
 
 struct tests_config_t
@@ -371,7 +364,7 @@ TEST_CASE_FIXTURE(tests_config_t, "the game's config file: next to the engine's,
 {
 	TestsConfigWrite((char*)"version 1 config Engine { }");
 	char *game_text = (char*)"version 1 config Game { battle { plays_per_turn 5 } }";
-	REQUIRE(PlatformWriteFile((char*)CONFIG_GAME_FILE, game_text, cstr_size(game_text)));
+	TestsWriteTextFile((char*)CONFIG_GAME_FILE, (char*)game_text);
 	config_t *config = TestsConfigBoot("--config " TESTS_CONFIG_FILE);
 	game_config_desc_t desc = TestsGameConfigDesc();
 	REQUIRE(ConfigDeclareGame(config, &desc, &g_memory.transient));

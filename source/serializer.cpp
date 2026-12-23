@@ -63,17 +63,6 @@ SerializerMember(type_definition *type, u32 idx)
 	return (member_definition*)&type->members[idx];
 }
 
-internal_f u32
-SerializerCStringLength(char *text)
-{
-	u32 length = 0;
-	while(text[length])
-	{
-		++length;
-	}
-	return length;
-}
-
 /** Unsigned value of 1, 2 or 4 bytes (enums and unsigned primitives). Little endian, like every target we have. */
 internal_f u32
 SerializerLoadUnsigned(void *data, u32 size)
@@ -165,7 +154,7 @@ SerializerAppend(serializer_writer_t *writer, void *bytes, u64 count)
 internal_f void
 SerializerAppendText(serializer_writer_t *writer, char *text)
 {
-	SerializerAppend(writer, text, SerializerCStringLength(text));
+	SerializerAppend(writer, text, cstr_size(text));
 }
 
 internal_f void
@@ -276,15 +265,10 @@ SerializerIsInlineStruct(type_definition *type)
 	return true;
 }
 
-/** Writes only the value (no name, no line break). data points at the value, or at the pointer for pointers. */
+/** Writes only the value (no name, no line break). */
 internal_f void
-SerializerWriteInlineValue(serializer_writer_t *writer, u32 meta_type, void *data, b32 b_pointer, char *name)
+SerializerWriteInlineValue(serializer_writer_t *writer, u32 meta_type, void *data, char *name)
 {
-	if(b_pointer)
-	{
-		SerializerWriterFail(writer, "pointers cannot be serialized (a text is a name_t)", name);
-		return;
-	}
 	if(SerializerIsText(meta_type))
 	{
 		// A name is its text: a plain string in the file, not a block (name.h). A soft asset is its path, a name.
@@ -333,7 +317,7 @@ SerializerWriteInlineValue(serializer_writer_t *writer, u32 meta_type, void *dat
 		member_definition *member = SerializerMember(type, idx);
 		SerializerAppendText(writer, member->name);
 		SerializerAppend(writer, (char*)" ", 1);
-		SerializerWriteInlineValue(writer, member->meta_type, (u8*)data + member->offset, false, member->name);
+		SerializerWriteInlineValue(writer, member->meta_type, (u8*)data + member->offset, member->name);
 		SerializerAppend(writer, (char*)" ", 1);
 	}
 	SerializerAppend(writer, (char*)"}", 1);
@@ -345,7 +329,7 @@ SerializerWriteMember(serializer_writer_t *writer, member_definition *member, vo
 /** One "name value" line, or a "name { ... }" block for structs with nested structs or strings. name 0: an element of a list, the
  * same without its name ("{ ... }" or the value alone on its line). */
 internal_f void
-SerializerWriteNamed(serializer_writer_t *writer, char *name, u32 meta_type, void *data, b32 b_pointer)
+SerializerWriteNamed(serializer_writer_t *writer, char *name, u32 meta_type, void *data)
 {
 	SerializerAppendIndent(writer);
 	if(name)
@@ -355,7 +339,7 @@ SerializerWriteNamed(serializer_writer_t *writer, char *name, u32 meta_type, voi
 
 	// A name (name.h) is a struct, but in the file it is its text: one line.
 	type_definition *type = ReflectionFindType(meta_type);
-	b32 b_block = !b_pointer && type && (type->flags & TypeFlag_IsStruct) && !SerializerIsText(meta_type) &&
+	b32 b_block = type && (type->flags & TypeFlag_IsStruct) && !SerializerIsText(meta_type) &&
 	              !SerializerIsInlineStruct(type);
 
 	// A value on the line.
@@ -365,7 +349,7 @@ SerializerWriteNamed(serializer_writer_t *writer, char *name, u32 meta_type, voi
 		{
 			SerializerAppend(writer, (char*)" ", 1);
 		}
-		SerializerWriteInlineValue(writer, meta_type, data, b_pointer, name ? name : (char*)"an element");
+		SerializerWriteInlineValue(writer, meta_type, data, name ? name : (char*)"an element");
 		SerializerAppend(writer, (char*)"\n", 1);
 		return;
 	}
@@ -418,6 +402,38 @@ SerializerArrayUsed(member_definition *member, void *struct_data)
 	return 0;
 }
 
+global_f void
+SerializerArrayRemove(member_definition *member, void *struct_data, u32 idx)
+{
+	u32 used = SerializerArrayUsed(member, struct_data);
+	if(idx >= used)
+	{
+		return;
+	}
+	u32 element_size = ReflectionFindType(member->meta_type)->size;
+	u8 *elements = (u8*)struct_data + member->offset;
+	for(u32 at = idx;
+		at + 1 < used;
+		++at)
+	{
+		bytes_copy(elements + (u64)at * element_size, elements + (u64)(at + 1) * element_size, element_size);
+	}
+	bytes_set(elements + (u64)(used - 1) * element_size, 0, element_size);
+}
+
+global_f void
+SerializerArraySwap(member_definition *member, void *struct_data, u32 a, u32 b)
+{
+	SCRATCH_ARENA(&g_memory.transient);
+	u32 element_size = ReflectionFindType(member->meta_type)->size;
+	u8 *element_a = (u8*)struct_data + member->offset + (u64)a * element_size;
+	u8 *element_b = (u8*)struct_data + member->offset + (u64)b * element_size;
+	void *held = push_size(temp_arena, element_size);
+	bytes_copy(held, element_a, element_size);
+	bytes_copy(element_a, element_b, element_size);
+	bytes_copy(element_b, held, element_size);
+}
+
 /** A fixed array (cards[8]): its name, then a value per element up to the last one used, without names, in a block. The zeros after it
  * are not written, nor an array that is all zero: read back, what is not there is zero. */
 internal_f void
@@ -435,17 +451,16 @@ SerializerWriteArray(serializer_writer_t *writer, member_definition *member, voi
 		return;
 	}
 
-	// Its block, each element one level in: without a name (the array's block names them all), and the value itself (not a pointer to it).
+	// Its block, each element one level in: without a name (the array's block names them all).
 	SerializerWriteBlockBegin(writer, member->name, 0);
 	u8 *elements = (u8*)struct_data + member->offset;
 	char *element_name = 0;
-	b32 b_element_is_pointer = false;
 	for(u32 idx = 0;
 		idx < used;
 		++idx)
 	{
 		u8 *element = elements + (u64)idx * element_type->size;
-		SerializerWriteNamed(writer, element_name, member->meta_type, element, b_element_is_pointer);
+		SerializerWriteNamed(writer, element_name, member->meta_type, element);
 	}
 	SerializerWriteBlockEnd(writer);
 }
@@ -459,22 +474,24 @@ SerializerWriteMember(serializer_writer_t *writer, member_definition *member, vo
 		SerializerWriteArray(writer, member, struct_data);
 		return;
 	}
-	b32 b_member_pointer = (member->flags & MemberFlag_IsPointer) != 0;
-	SerializerWriteNamed(writer, member->name, member->meta_type, (u8*)struct_data + member->offset, b_member_pointer);
+	if(member->flags & MemberFlag_IsPointer)
+	{
+		SerializerWriterFail(writer, "pointers cannot be serialized (a text is a name_t)", member->name);
+		return;
+	}
+	SerializerWriteNamed(writer, member->name, member->meta_type, (u8*)struct_data + member->offset);
 }
 
 global_f void
 SerializerWriteValue(serializer_writer_t *writer, char *name, u32 meta_type, void *data)
 {
-	b32 b_data_is_pointer = false; // data is the value itself
-	SerializerWriteNamed(writer, name, meta_type, data, b_data_is_pointer);
+	SerializerWriteNamed(writer, name, meta_type, data);
 }
 
 global_f void
 SerializerWriteNameValue(serializer_writer_t *writer, char *key, name_t value)
 {
-	b32 b_value_is_pointer = false; // &value is the name itself
-	SerializerWriteNamed(writer, key, MetaType_name_t, &value, b_value_is_pointer);
+	SerializerWriteNamed(writer, key, MetaType_name_t, &value);
 }
 
 global_f void
@@ -737,12 +754,7 @@ SerializerPeekToken(serializer_reader_t *reader)
 global_f b32
 SerializerTokenEquals(serializer_token_t token, char *text)
 {
-	u32 idx = 0;
-	while((idx < token.length) && text[idx] && (token.text[idx] == text[idx]))
-	{
-		++idx;
-	}
-	return (idx == token.length) && (text[idx] == 0);
+	return TextEqualsLiteral(token.text, token.length, text);
 }
 
 internal_f void
@@ -775,7 +787,7 @@ SerializerReaderFail(serializer_reader_t *reader, char *message, serializer_toke
 	SerializerErrorAppend(reader, &at, "line ", 5);
 	SerializerErrorAppend(reader, &at, line, line_length);
 	SerializerErrorAppend(reader, &at, ": ", 2);
-	SerializerErrorAppend(reader, &at, message, SerializerCStringLength(message));
+	SerializerErrorAppend(reader, &at, message, cstr_size(message));
 
 	if(token.type == enum_serializer_token_end)
 	{
@@ -1089,9 +1101,6 @@ SerializerReadPrimitive(serializer_reader_t *reader, serializer_primitive_desc_t
 	return false;
 }
 
-internal_f b32
-SerializerReadTyped(serializer_reader_t *reader, u32 meta_type, void *data, b32 b_pointer);
-
 /** A fixed array (cards[8]): all of it to zero, then each value of its block into the next element. More than fit is an error. */
 internal_f b32
 SerializerReadArray(serializer_reader_t *reader, member_definition *member, void *struct_data)
@@ -1124,7 +1133,7 @@ SerializerReadArray(serializer_reader_t *reader, member_definition *member, void
 			SerializerReaderFail(reader, message, SerializerPeekToken(reader));
 			return false;
 		}
-		if(!SerializerReadTyped(reader, member->meta_type, elements + (u64)idx * element_type->size, false))
+		if(!SerializerReadValue(reader, member->meta_type, elements + (u64)idx * element_type->size))
 		{
 			return false;
 		}
@@ -1132,19 +1141,14 @@ SerializerReadArray(serializer_reader_t *reader, member_definition *member, void
 	return SerializerReadBlockEnd(reader);
 }
 
-internal_f b32
-SerializerReadTyped(serializer_reader_t *reader, u32 meta_type, void *data, b32 b_pointer)
+global_f b32
+SerializerReadValue(serializer_reader_t *reader, u32 meta_type, void *data)
 {
 	if(reader->b_error)
 	{
 		return false;
 	}
 
-	if(b_pointer)
-	{
-		SerializerReaderFail(reader, "pointers cannot be serialized (a text is a name_t)", SerializerPeekToken(reader));
-		return false;
-	}
 	if(SerializerIsText(meta_type))
 	{
 		// A name is its text: a plain string in the file (name.h). A soft asset is its path, a name.
@@ -1222,8 +1226,12 @@ SerializerReadTyped(serializer_reader_t *reader, u32 meta_type, void *data, b32 
 			continue;
 		}
 
-		b32 b_member_pointer = (member->flags & MemberFlag_IsPointer) != 0;
-		if(!SerializerReadTyped(reader, member->meta_type, (u8*)data + member->offset, b_member_pointer))
+		if(member->flags & MemberFlag_IsPointer)
+		{
+			SerializerReaderFail(reader, "pointers cannot be serialized (a text is a name_t)", SerializerPeekToken(reader));
+			return false;
+		}
+		if(!SerializerReadValue(reader, member->meta_type, (u8*)data + member->offset))
 		{
 			return false;
 		}
@@ -1233,13 +1241,7 @@ SerializerReadTyped(serializer_reader_t *reader, u32 meta_type, void *data, b32 
 }
 
 global_f b32
-SerializerReadValue(serializer_reader_t *reader, u32 meta_type, void *data)
-{
-	return SerializerReadTyped(reader, meta_type, data, false);
-}
-
-global_f b32
 SerializerReadNameValue(serializer_reader_t *reader, name_t *out)
 {
-	return SerializerReadTyped(reader, MetaType_name_t, out, false);
+	return SerializerReadValue(reader, MetaType_name_t, out);
 }

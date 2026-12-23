@@ -361,7 +361,6 @@ tests_editor_fixture_t::ClickText(const char *text)
 }
 
 
-static string_table_t* TestsLevelStrings(); // test_level_file.cpp: the strings every test shares
 
 // The Inspector's drag field of a transform member of this actor (Inspector / actor_<id> / vector / field).
 // The key the boxes of an editor panel hang from: its contents box (it scrolls, so it is keyed).

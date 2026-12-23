@@ -4,7 +4,6 @@
 
 TEST_SUITE_BEGIN("actors");
 
-static string_table_t* TestsLevelStrings(); // test_level_file.cpp: the strings every test shares
 
 // on_attached that does nothing: the test sets the proxies itself.
 static void

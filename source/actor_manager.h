@@ -18,7 +18,6 @@
 struct actor_slot_t
 {
 	actor_t *actor;
-	u32 index;   // its place in the table: the actor's id
 	u32 version; // of the handles that name its actor now: 1 at first, + 1 when it is destroyed (after the max, 1 again)
 	u32 flags;   // enum_actor_flag
 };

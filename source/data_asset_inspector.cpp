@@ -2,16 +2,6 @@
 
 #if WITH_EDITOR
 
-#define DATA_ASSET_INSPECTOR_RED UI_COLOR(235, 80, 70, 255)
-
-internal_f void
-DataAssetInspectorNotify(data_asset_inspector_t *tool, u32 verbosity, char *format, ...)
-{
-	va_list args;
-	va_start(args, format);
-	EditorNoticeSet(&tool->notice, verbosity, format, args);
-	va_end(args);
-}
 
 /////////////////////
 //// What is edited: the struct, its arrays inside it
@@ -60,50 +50,34 @@ DataAssetInspectorClear(data_asset_inspector_t *tool)
 /////////////////////
 //// Undo
 
-internal_f u8*
-DataAssetInspectorHistoryEntry(data_asset_inspector_t *tool, u32 position)
-{
-	return tool->history + (u64)tool->block_size * ((tool->history_first + position) % DATA_ASSET_INSPECTOR_UNDO_MAX);
-}
-
 /** The asset as it is now, if it changed. */
 internal_f void
 DataAssetInspectorRecord(data_asset_inspector_t *tool)
 {
-	if(NameIsNone(tool->file) || bytes_compare(tool->working, DataAssetInspectorHistoryEntry(tool, tool->history_position), tool->block_size))
+	if(!NameIsNone(tool->file) && !bytes_compare(tool->working, EditorCopiesCurrent(&tool->history), tool->block_size))
 	{
-		return;
+		EditorCopiesPush(&tool->history, tool->working);
 	}
-	// What was undone cannot be done again after another change.
-	tool->history_count = tool->history_position + 1;
-	if(tool->history_saved > (s32)tool->history_position)
-	{
-		tool->history_saved = -1;
-	}
-	if(tool->history_count == DATA_ASSET_INSPECTOR_UNDO_MAX)
-	{
-		tool->history_first = (tool->history_first + 1) % DATA_ASSET_INSPECTOR_UNDO_MAX;
-		--tool->history_count;
-		tool->history_saved = (tool->history_saved > 0) ? (tool->history_saved - 1) : -1;
-	}
-	tool->history_position = tool->history_count++;
-	bytes_copy(DataAssetInspectorHistoryEntry(tool, tool->history_position), tool->working, tool->block_size);
 }
 
 global_f b32
 DataAssetInspectorIsDirty(data_asset_inspector_t *tool)
 {
-	return !NameIsNone(tool->file) &&
-	       ((tool->history_saved != (s32)tool->history_position) ||
-	        !bytes_compare(tool->working, DataAssetInspectorHistoryEntry(tool, tool->history_position), tool->block_size));
+	return !NameIsNone(tool->file) && ((tool->history.saved != (s32)tool->history.position) || !bytes_compare(tool->working, EditorCopiesCurrent(&tool->history), tool->block_size));
 }
 
-/** A copy of the history back. */
+/** The change before (step -1) or after (1) is back, if there is one. */
 internal_f void
-DataAssetInspectorGoTo(data_asset_inspector_t *tool, u32 position)
+DataAssetInspectorStep(data_asset_inspector_t *tool, s32 step)
 {
-	tool->history_position = position;
-	bytes_copy(tool->working, DataAssetInspectorHistoryEntry(tool, position), tool->block_size);
+	DataAssetInspectorRecord(tool);
+	if(NameIsNone(tool->file) || !EditorCopiesCanStep(&tool->history, step))
+	{
+		EditorNoticeSay(&tool->notice, LogVerbosity_Log, (step < 0) ? (char*)"Nothing to undo" : (char*)"Nothing to redo");
+		return;
+	}
+	tool->history.position += step;
+	bytes_copy(tool->working, EditorCopiesCurrent(&tool->history), tool->block_size);
 	if((tool->selected_list < tool->list_count) && (tool->selected_element > DataAssetInspectorCount(tool, tool->selected_list)))
 	{
 		tool->selected_list = tool->list_count;
@@ -113,25 +87,13 @@ DataAssetInspectorGoTo(data_asset_inspector_t *tool, u32 position)
 global_f void
 DataAssetInspectorUndo(data_asset_inspector_t *tool)
 {
-	DataAssetInspectorRecord(tool);
-	if(NameIsNone(tool->file) || (tool->history_position == 0))
-	{
-		DataAssetInspectorNotify(tool, LogVerbosity_Log, "Nothing to undo");
-		return;
-	}
-	DataAssetInspectorGoTo(tool, tool->history_position - 1);
+	DataAssetInspectorStep(tool, -1);
 }
 
 global_f void
 DataAssetInspectorRedo(data_asset_inspector_t *tool)
 {
-	DataAssetInspectorRecord(tool);
-	if(NameIsNone(tool->file) || (tool->history_position + 1 >= tool->history_count))
-	{
-		DataAssetInspectorNotify(tool, LogVerbosity_Log, "Nothing to redo");
-		return;
-	}
-	DataAssetInspectorGoTo(tool, tool->history_position + 1);
+	DataAssetInspectorStep(tool, 1);
 }
 
 /////////////////////
@@ -197,20 +159,9 @@ DataAssetInspectorInit(data_asset_inspector_t *tool, arena_t *memory, engine_sha
 	tool->block_size = struct_size;
 	tool->working = (u8*)push_size(memory, tool->block_size);
 	tool->loading = (u8*)push_size(memory, tool->block_size);
-	tool->history = (u8*)push_size(memory, (u64)tool->block_size * DATA_ASSET_INSPECTOR_UNDO_MAX);
+	EditorCopiesInit(&tool->history, memory, tool->block_size, DATA_ASSET_INSPECTOR_UNDO_MAX);
 	tool->selected_list = tool->list_count;
 	DataAssetInspectorClear(tool);
-}
-
-/** The history starts again with what is open now (as it is in its file). */
-internal_f void
-DataAssetInspectorHistoryStart(data_asset_inspector_t *tool)
-{
-	tool->history_first = 0;
-	tool->history_count = 1;
-	tool->history_position = 0;
-	tool->history_saved = 0;
-	bytes_copy(tool->history, tool->working, tool->block_size);
 }
 
 /** The field of a new one starts with the folder of the one open, under GameAssetDir() ("dialogs/"): usually only its name is typed. */
@@ -256,7 +207,7 @@ DataAssetInspectorOpen(data_asset_inspector_t *tool, name_t file)
 	if(!AssetFileLoadReflected(tool->shared_data, NameText(file), tool->asset_type_desc->asset_type, tool->loading, error, &warning_count))
 	{
 		LOG(LogEditor, Error, "%s could not be opened: %s", NameText(file), error);
-		DataAssetInspectorNotify(tool, LogVerbosity_Error, "NOT opened, %s: %s", name, error);
+		EditorNoticeSay(&tool->notice, LogVerbosity_Error, "NOT opened, %s: %s", name, error);
 		return false;
 	}
 	bytes_copy(tool->working, tool->loading, tool->block_size);
@@ -265,10 +216,10 @@ DataAssetInspectorOpen(data_asset_inspector_t *tool, name_t file)
 	DataAssetInspectorSuggestFolder(tool, file);
 	tool->b_unknown_keys = (warning_count > 0);
 	tool->selected_list = tool->list_count;
-	DataAssetInspectorHistoryStart(tool);
+	EditorCopiesStart(&tool->history, tool->working);
 	if(tool->b_unknown_keys)
 	{
-		DataAssetInspectorNotify(tool, LogVerbosity_Warning, "%s has unknown keys (see the log): it cannot be saved over", name);
+		EditorNoticeSay(&tool->notice, LogVerbosity_Warning, "%s has unknown keys (see the log): it cannot be saved over", name);
 	}
 	return true;
 }
@@ -283,51 +234,32 @@ DataAssetInspectorSave(data_asset_inspector_t *tool)
 	DataAssetInspectorRecord(tool);
 	if(tool->b_unknown_keys)
 	{
-		DataAssetInspectorNotify(tool, LogVerbosity_Error, "NOT saved: the file has unknown keys that would be lost (see the log)");
+		EditorNoticeSay(&tool->notice, LogVerbosity_Error, "NOT saved: the file has unknown keys that would be lost (see the log)");
 		return false;
 	}
 	char *name = EditorFileName(NameText(tool->file));
 	if(!AssetFileSaveReflected(NameText(tool->file), tool->asset_type_desc->asset_type, tool->working))
 	{
 		LOG(LogEditor, Error, "Could NOT write %s", NameText(tool->file));
-		DataAssetInspectorNotify(tool, LogVerbosity_Error, "NOT saved: %s could not be written", name);
+		EditorNoticeSay(&tool->notice, LogVerbosity_Error, "NOT saved: %s could not be written", name);
 		return false;
 	}
-	tool->history_saved = (s32)tool->history_position;
+	tool->history.saved = (s32)tool->history.position;
 	LOG(LogEditor, Log, "Saved %s", NameText(tool->file));
-	DataAssetInspectorNotify(tool, LogVerbosity_Log, "Saved %s", name);
+	EditorNoticeSay(&tool->notice, LogVerbosity_Log, "Saved %s", name);
 	return true;
-}
-
-/** True if what is open can go. False: there are changes, and it has just been said; asked again, they are lost. */
-internal_f b32
-DataAssetInspectorMayDiscard(data_asset_inspector_t *tool)
-{
-	if(!DataAssetInspectorIsDirty(tool) || (tool->notice.b_discard_warning && (tool->notice.seconds_left > 0.0f)))
-	{
-		return true;
-	}
-	DataAssetInspectorNotify(tool, LogVerbosity_Warning, "Unsaved changes: again loses them (Ctrl+S saves)");
-	tool->notice.b_discard_warning = true;
-	return false;
 }
 
 global_f b32
 DataAssetInspectorMayClose(data_asset_inspector_t *tool)
 {
-	if(!DataAssetInspectorIsDirty(tool) || (tool->notice.b_quit_warning && (tool->notice.seconds_left > 0.0f)))
-	{
-		return true;
-	}
-	DataAssetInspectorNotify(tool, LogVerbosity_Warning, "Unsaved changes: again closes WITHOUT saving (Ctrl+S saves)");
-	tool->notice.b_quit_warning = true;
-	return false;
+	return EditorNoticeMayClose(&tool->notice, DataAssetInspectorIsDirty(tool));
 }
 
 global_f b32
 DataAssetInspectorNew(data_asset_inspector_t *tool, char *relative_path)
 {
-	if(!tool->asset_type_desc || !DataAssetInspectorMayDiscard(tool))
+	if(!tool->asset_type_desc || !EditorNoticeMayDiscard(&tool->notice, DataAssetInspectorIsDirty(tool)))
 	{
 		return false;
 	}
@@ -351,7 +283,7 @@ DataAssetInspectorNew(data_asset_inspector_t *tool, char *relative_path)
 	u32 folder_length = (u32)(name - relative_path);
 	if(folder_length >= sizeof(relative_folder))
 	{
-		DataAssetInspectorNotify(tool, LogVerbosity_Error, "NOT made: its folder's path is too long");
+		EditorNoticeSay(&tool->notice, LogVerbosity_Error, "NOT made: its folder's path is too long");
 		return false;
 	}
 	for(u32 idx = 0;
@@ -363,7 +295,7 @@ DataAssetInspectorNew(data_asset_inspector_t *tool, char *relative_path)
 	relative_folder[folder_length] = 0;
 	if(!name[0] || !PathsJoin(folder, sizeof(folder), GameAssetDir(), relative_folder) || !AssetFileNewPath(path, folder, name, &reason))
 	{
-		DataAssetInspectorNotify(tool, LogVerbosity_Error, "NOT made: %s", reason ? reason : (char*)"it needs a name, and a path that is not too long");
+		EditorNoticeSay(&tool->notice, LogVerbosity_Error, "NOT made: %s", reason ? reason : (char*)"it needs a name, and a path that is not too long");
 		return false;
 	}
 
@@ -371,7 +303,7 @@ DataAssetInspectorNew(data_asset_inspector_t *tool, char *relative_path)
 	DataAssetInspectorClear(tool);
 	if(!AssetFileSaveReflected(path, tool->asset_type_desc->asset_type, tool->working))
 	{
-		DataAssetInspectorNotify(tool, LogVerbosity_Error, "NOT made: %s could not be written", path);
+		EditorNoticeSay(&tool->notice, LogVerbosity_Error, "NOT made: %s could not be written", path);
 		return false;
 	}
 
@@ -381,7 +313,7 @@ DataAssetInspectorNew(data_asset_inspector_t *tool, char *relative_path)
 	{
 		return false;
 	}
-	DataAssetInspectorNotify(tool, LogVerbosity_Log, "New %s: %s", tool->asset_type_desc->name, EditorFileName(path));
+	EditorNoticeSay(&tool->notice, LogVerbosity_Log, "New %s: %s", tool->asset_type_desc->name, EditorFileName(path));
 	return true;
 }
 
@@ -398,7 +330,7 @@ DataAssetInspectorAdd(data_asset_inspector_t *tool, u32 list)
 	u32 count = DataAssetInspectorCount(tool, list);
 	if(count >= DataAssetInspectorCapacity(tool, list))
 	{
-		DataAssetInspectorNotify(tool, LogVerbosity_Error, "No room for more %s (%u: its size in the file of sizes)",
+		EditorNoticeSay(&tool->notice, LogVerbosity_Error, "No room for more %s (%u: its size in the file of sizes)",
 		                         tool->lists[list].member->name, DataAssetInspectorCapacity(tool, list));
 		return false;
 	}
@@ -419,7 +351,7 @@ DataAssetInspectorDuplicate(data_asset_inspector_t *tool, u32 list, u32 element)
 	}
 	if(count >= DataAssetInspectorCapacity(tool, list))
 	{
-		DataAssetInspectorNotify(tool, LogVerbosity_Error, "No room for more %s (%u: its size in the file of sizes)",
+		EditorNoticeSay(&tool->notice, LogVerbosity_Error, "No room for more %s (%u: its size in the file of sizes)",
 		                         tool->lists[list].member->name, DataAssetInspectorCapacity(tool, list));
 		return false;
 	}
@@ -447,15 +379,7 @@ DataAssetInspectorDelete(data_asset_inspector_t *tool, u32 list, u32 element)
 		return;
 	}
 
-	// The ones after it move up one, and the last one is empty.
-	u32 element_size = tool->lists[list].element_size;
-	for(u32 idx = element;
-		idx + 1 < count;
-		++idx)
-	{
-		bytes_copy(DataAssetInspectorElement(tool, list, idx), DataAssetInspectorElement(tool, list, idx + 1), element_size);
-	}
-	bytes_set(DataAssetInspectorElement(tool, list, count - 1), 0, element_size);
+	SerializerArrayRemove(tool->lists[list].member, tool->working, element);
 
 	// The one after it picked (or the one before, if it was the last).
 	u32 left = DataAssetInspectorCount(tool, list);
@@ -479,12 +403,7 @@ DataAssetInspectorMove(data_asset_inspector_t *tool, u32 list, u32 element, b32 
 		return false;
 	}
 	u32 other = b_up ? (element - 1) : (element + 1);
-	u32 element_size = tool->lists[list].element_size;
-	SCRATCH_ARENA(&g_memory.transient);
-	u8 *held = (u8*)push_size(temp_arena, element_size);
-	bytes_copy(held, DataAssetInspectorElement(tool, list, element), element_size);
-	bytes_copy(DataAssetInspectorElement(tool, list, element), DataAssetInspectorElement(tool, list, other), element_size);
-	bytes_copy(DataAssetInspectorElement(tool, list, other), held, element_size);
+	SerializerArraySwap(tool->lists[list].member, tool->working, element, other);
 	tool->selected_list = list;
 	tool->selected_element = other;
 	return true;
@@ -492,17 +411,6 @@ DataAssetInspectorMove(data_asset_inspector_t *tool, u32 list, u32 element, b32 
 
 /////////////////////
 //// The UI
-
-internal_f b32
-DataAssetInspectorButton(ui_state_t *ui, char *text, b32 b_enabled)
-{
-	ui_signal_t signal = UIButton(ui, text);
-	if(!b_enabled)
-	{
-		signal.box->text_color = ui->theme.text_weak;
-	}
-	return signal.b_clicked && b_enabled;
-}
 
 /** What an element is called in its list: the text of its first name or soft asset, or its number. */
 internal_f void
@@ -531,68 +439,47 @@ DataAssetInspectorElementLabel(data_asset_inspector_t *tool, u32 list, u32 eleme
 internal_f void
 DataAssetInspectorBuildFilePanel(data_asset_inspector_t *tool, ui_state_t *ui, f32 width)
 {
-	ui_rect_t rect = { DATA_ASSET_INSPECTOR_MARGIN, DATA_ASSET_INSPECTOR_MARGIN, width - DATA_ASSET_INSPECTOR_MARGIN, DATA_ASSET_INSPECTOR_MARGIN };
-	UIPanelBegin(ui, tool->asset_type_desc->name, rect);
-	UIRowBegin(ui, "");
-	char *current = !NameIsNone(tool->file) ? EditorFileName(NameText(tool->file)) : (char*)"(none)";
-	name_t open = NAME_NONE;
-	if(UIDropdownBegin(ui, "File###file", current, cstr_size(current)))
-	{
-		for(u32 idx = 0;
-			tool->asset_registry && (idx < tool->asset_registry->count);
-			++idx)
-		{
-			asset_t *asset = &tool->asset_registry->assets[idx];
-			if(asset->type != tool->asset_type_desc->asset_type)
-			{
-				continue;
-			}
-			char key[PLATFORM_MAX_PATH + 8];
-			text_format(key, sizeof(key), (char*)"%s###%s", asset->name, NameText(asset->path));
-			if(UIDropdownItem(ui, key, NameEquals(asset->path, tool->file)))
-			{
-				open = asset->path;
-			}
-		}
-		UIDropdownEnd(ui);
-	}
-	UISpacer(ui, 8.0f);
-	if(DataAssetInspectorButton(ui, "Save (Ctrl+S)", DataAssetInspectorIsDirty(tool)))
-	{
-		DataAssetInspectorSave(tool);
-	}
-	if(DataAssetInspectorButton(ui, "Undo", tool->history_position > 0))
-	{
-		DataAssetInspectorUndo(tool);
-	}
-	if(DataAssetInspectorButton(ui, "Redo", tool->history_position + 1 < tool->history_count))
-	{
-		DataAssetInspectorRedo(tool);
-	}
-	UISpacer(ui, 16.0f);
-	if(UITextField(ui, "New one, at###new_name", tool->new_name, cstr_size(tool->new_name)).b_committed)
-	{
-		u32 length = 0;
-		char *text = UIEditText(ui, &length);
-		text_format(tool->new_name, sizeof(tool->new_name), "%.*s", (int)length, text);
-	}
-	UISpacer(ui, 4.0f);
-	// Made and open: the field keeps its folder for the next one (DataAssetInspectorOpen).
-	if(DataAssetInspectorButton(ui, "Create", tool->new_name[0] != 0))
-	{
-		DataAssetInspectorNew(tool, tool->new_name);
-	}
-	UISpacer(ui, 12.0f);
-	if(DataAssetInspectorIsDirty(tool))
-	{
-		UILabel(ui, "Not saved");
-	}
-	UIRowEnd(ui);
-	UIPanelEnd(ui);
+	editor_file_panel_t panel = {};
+	panel.title = tool->asset_type_desc->name;
+	panel.margin = DATA_ASSET_INSPECTOR_MARGIN;
+	panel.width = width;
+	panel.button_spacing = 0.0f;
+	panel.asset_registry = tool->asset_registry;
+	panel.asset_type = tool->asset_type_desc->asset_type;
+	panel.file = tool->file;
+	panel.b_dirty = DataAssetInspectorIsDirty(tool);
+	panel.history = &tool->history;
+	panel.new_label = "New one, at###new_name";
+	panel.new_name = tool->new_name;
+	panel.new_name_capacity = sizeof(tool->new_name);
+	panel.error = "";
 
-	if(!NameIsNone(open) && !NameEquals(open, tool->file) && DataAssetInspectorMayDiscard(tool))
+	name_t open = NAME_NONE;
+	switch(EditorFilePanelBuild(ui, &panel, &open))
 	{
-		DataAssetInspectorOpen(tool, open);
+		case EditorFileAction_Save:
+		{
+			DataAssetInspectorSave(tool);
+		} break;
+		case EditorFileAction_Undo:
+		{
+			DataAssetInspectorUndo(tool);
+		} break;
+		case EditorFileAction_Redo:
+		{
+			DataAssetInspectorRedo(tool);
+		} break;
+		case EditorFileAction_New:
+		{
+			DataAssetInspectorNew(tool, tool->new_name);
+		} break;
+		case EditorFileAction_Open:
+		{
+			if(EditorNoticeMayDiscard(&tool->notice, DataAssetInspectorIsDirty(tool)))
+			{
+				DataAssetInspectorOpen(tool, open);
+			}
+		} break;
 	}
 }
 
@@ -604,10 +491,10 @@ DataAssetInspectorBuildLists(data_asset_inspector_t *tool, ui_state_t *ui, ui_re
 	b32 b_open = !NameIsNone(tool->file);
 	b32 b_picked = (tool->selected_list < tool->list_count);
 	UIRowBegin(ui, "");
-	b32 b_duplicate = DataAssetInspectorButton(ui, "Duplicate", b_picked);
-	b32 b_delete = DataAssetInspectorButton(ui, "Delete", b_picked);
-	b32 b_up = DataAssetInspectorButton(ui, "Up", b_picked);
-	b32 b_down = DataAssetInspectorButton(ui, "Down", b_picked);
+	b32 b_duplicate = EditorToolButton(ui, "Duplicate", b_picked);
+	b32 b_delete = EditorToolButton(ui, "Delete", b_picked);
+	b32 b_up = EditorToolButton(ui, "Up", b_picked);
+	b32 b_down = EditorToolButton(ui, "Down", b_picked);
 	UIRowEnd(ui);
 	UISeparator(ui);
 
@@ -624,7 +511,7 @@ DataAssetInspectorBuildLists(data_asset_inspector_t *tool, ui_state_t *ui, ui_re
 		UILabel(ui, title);
 		char add[DATA_ASSET_INSPECTOR_NAME_MAX + 32];
 		text_format(add, sizeof(add), (char*)"Add to %s###add_%u", member->name, list);
-		if(DataAssetInspectorButton(ui, add, b_open))
+		if(EditorToolButton(ui, add, b_open))
 		{
 			add_list = list;
 		}
@@ -766,11 +653,7 @@ DataAssetInspectorUpdate(data_asset_inspector_t *tool, ui_state_t *ui, ui_input_
 	UIPushFont(ui, font);
 	UIPushTextPadding(ui, 4.0f);
 
-	// Nothing of the (empty) level behind.
-	ui_box_t *background = UIBuildBox(ui, UIBoxFlag_DrawBackground | UIBoxFlag_FloatingX | UIBoxFlag_FloatingY, "");
-	background->pref_size[UIAxis_X] = UIPixels(input->window_width, 1.0f);
-	background->pref_size[UIAxis_Y] = UIPixels(input->window_height, 1.0f);
-	background->background_color = UI_COLOR(17, 17, 21, 255);
+	EditorToolBackground(ui, input);
 
 	f32 margin = DATA_ASSET_INSPECTOR_MARGIN;
 	f32 bottom = input->window_height - margin;
@@ -783,7 +666,7 @@ DataAssetInspectorUpdate(data_asset_inspector_t *tool, ui_state_t *ui, ui_input_
 		            tool->type_name);
 		ui_box_t *box = UIBuildBox(ui, UIBoxFlag_DrawText, "");
 		UIBoxSetText(ui, box, text, cstr_size(text));
-		box->text_color = DATA_ASSET_INSPECTOR_RED;
+		box->text_color = EDITOR_TOOL_RED;
 		UIPanelEnd(ui);
 	}
 	else
@@ -849,21 +732,10 @@ DataAssetInspectorStart(engine_t *engine, memory_manager_t *memory)
 	{
 		return;
 	}
-	if(CommandLineHas("asset"))
+	name_t file = EditorToolStartAsset(&engine->shared_data, asset_type_desc->asset_type);
+	if(!NameIsNone(file))
 	{
-		DataAssetInspectorOpen(tool, NameFromText(tool->string_table, CommandLineGet("asset")));
-		return;
-	}
-	asset_registry_t *asset_registry = tool->asset_registry;
-	for(u32 idx = 0;
-		idx < asset_registry->count;
-		++idx)
-	{
-		if(asset_registry->assets[idx].type == asset_type_desc->asset_type)
-		{
-			DataAssetInspectorOpen(tool, asset_registry->assets[idx].path);
-			return;
-		}
+		DataAssetInspectorOpen(tool, file);
 	}
 }
 

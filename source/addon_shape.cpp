@@ -1,21 +1,11 @@
 /* date = December 18th 2026 */
 
-internal_f f32
-AddonClamp(f32 value, f32 min, f32 max)
-{
-	if(!(value > min)) // also what is not a number
-	{
-		return min;
-	}
-	return (value < max) ? value : max;
-}
-
 global_f void
 AddonBrushClamp(addon_brush_t *brush)
 {
-	brush->radius = AddonClamp(brush->radius, ADDON_BRUSH_RADIUS_MIN, ADDON_BRUSH_RADIUS_MAX);
-	brush->hardness = AddonClamp(brush->hardness, 0.0f, 1.0f);
-	brush->strength = AddonClamp(brush->strength, 0.0f, 1.0f);
+	brush->radius = F32Clamp(brush->radius, ADDON_BRUSH_RADIUS_MIN, ADDON_BRUSH_RADIUS_MAX);
+	brush->hardness = F32Clamp(brush->hardness, 0.0f, 1.0f);
+	brush->strength = F32Clamp(brush->strength, 0.0f, 1.0f);
 }
 
 /////////////////////////////
@@ -73,10 +63,10 @@ AddonShapeDrawSegment(addon_shape_t *shape, addon_brush_t *brush, addon_point_t 
 	f32 length_squared = dx * dx + dz * dz;
 
 	f32 last = (f32)(ADDON_MASK_SIZE - 1);
-	s32 x0 = (s32)AddonClamp(((dx < 0.0f) ? ax + dx : ax) - radius, 0.0f, last);
-	s32 x1 = (s32)AddonClamp(((dx < 0.0f) ? ax : ax + dx) + radius, 0.0f, last);
-	s32 z0 = (s32)AddonClamp(((dz < 0.0f) ? az + dz : az) - radius, 0.0f, last);
-	s32 z1 = (s32)AddonClamp(((dz < 0.0f) ? az : az + dz) + radius, 0.0f, last);
+	s32 x0 = (s32)F32Clamp(((dx < 0.0f) ? ax + dx : ax) - radius, 0.0f, last);
+	s32 x1 = (s32)F32Clamp(((dx < 0.0f) ? ax : ax + dx) + radius, 0.0f, last);
+	s32 z0 = (s32)F32Clamp(((dz < 0.0f) ? az + dz : az) - radius, 0.0f, last);
+	s32 z1 = (s32)F32Clamp(((dz < 0.0f) ? az : az + dz) + radius, 0.0f, last);
 	for(s32 z = z0;
 		z <= z1;
 		++z)
@@ -88,7 +78,7 @@ AddonShapeDrawSegment(addon_shape_t *shape, addon_brush_t *brush, addon_point_t 
 		{
 			f32 px = (f32)x + 0.5f - ax;
 			f32 pz = (f32)z + 0.5f - az;
-			f32 along = (length_squared > 0.0f) ? AddonClamp((px * dx + pz * dz) / length_squared, 0.0f, 1.0f) : 0.0f;
+			f32 along = (length_squared > 0.0f) ? F32Clamp((px * dx + pz * dz) / length_squared, 0.0f, 1.0f) : 0.0f;
 			px -= dx * along;
 			pz -= dz * along;
 			f32 distance_squared = px * px + pz * pz;
@@ -96,7 +86,7 @@ AddonShapeDrawSegment(addon_shape_t *shape, addon_brush_t *brush, addon_point_t 
 			{
 				continue;
 			}
-			f32 inside = AddonClamp((radius - F32Sqrt(distance_squared)) / fade, 0.0f, 1.0f);
+			f32 inside = F32Clamp((radius - F32Sqrt(distance_squared)) / fade, 0.0f, 1.0f);
 			f32 amount = inside * inside * (3.0f - 2.0f * inside) * brush->strength;
 			if(brush->b_erase)
 			{
@@ -561,24 +551,6 @@ AddonShapesForgetChanges(addon_shapes_t *addon_shapes)
 	}
 }
 
-global_f u32
-AddonShapesUnload(addon_shapes_t *addon_shapes, b32 *used)
-{
-	u32 unloaded = 0;
-	for(u32 handle = 1;
-		addon_shapes->shapes && (handle <= ADDON_SHAPES_MAX);
-		++handle)
-	{
-		addon_shape_t *shape = &addon_shapes->shapes[handle];
-		if(!NameIsNone(shape->file) && !used[handle] && !shape->b_changed && !shape->b_edited)
-		{
-			shape->file = NAME_NONE;
-			++unloaded;
-		}
-	}
-	return unloaded;
-}
-
 global_f void
 AddonShapeAssetRelease(engine_shared_data_t *shared_data, u32 handle)
 {
@@ -604,14 +576,19 @@ AddonShapeAssetUnloadUnused(engine_shared_data_t *shared_data)
 	{
 		return 0;
 	}
-	b32 used[ADDON_SHAPES_MAX + 1] = {};
+	u32 unloaded = 0;
 	for(u32 handle = 1;
 		handle <= ADDON_SHAPES_MAX;
 		++handle)
 	{
-		used[handle] = (addon_shapes->shapes[handle].ref_count > 0);
+		addon_shape_t *shape = &addon_shapes->shapes[handle];
+		if(!NameIsNone(shape->file) && (shape->ref_count == 0) && !shape->b_changed && !shape->b_edited)
+		{
+			shape->file = NAME_NONE;
+			++unloaded;
+		}
 	}
-	return AddonShapesUnload(addon_shapes, used);
+	return unloaded;
 }
 
 global_f void

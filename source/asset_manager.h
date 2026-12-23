@@ -47,8 +47,7 @@ struct reflected_asset_slot_t
 	name_t path;    // NAME_NONE = free
 	u32 asset_type; // its class
 	u64 write_time; // of the file when it was read
-	arena_t memory; // REFLECTED_ASSET_SIZE_MAX of its own (none: the asset manager was given no memory)
-	void *data;     // its struct, at the start of memory
+	void *data;     // its struct: REFLECTED_ASSET_SIZE_MAX of its own, always the same (0: the asset manager was given no memory)
 };
 
 struct loaded_texture_t

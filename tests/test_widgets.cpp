@@ -38,15 +38,8 @@ static widget_element_name_desc_t g_tests_badge_names[] =
 static arena_t*
 TestsWidgetMemory()
 {
-	static arena_t whole;
 	static arena_t arena;
-	if(!whole.data)
-	{
-		whole = push_arena(&g_memory.permanent, Megabyte(1));
-	}
-	arena = whole;
-	reset_arena(&arena);
-	return &arena;
+	return TestsArenaReset(&arena, Megabyte(1));
 }
 
 static widget_manager_t*
@@ -348,7 +341,7 @@ TEST_CASE_FIXTURE(tests_widgets_t, "an asset saved while it is in use is read ag
 		"element { name \"panel\" type WidgetElement_Panel offsets { x0 0 y0 0 x1 200 y1 100 } } "
 		"element { name \"title\" parent \"panel\" type WidgetElement_Label text \"asset\" } }";
 	PlatformSleep(20); // a newer date than the file's
-	REQUIRE(PlatformWriteFile((char*)"engine_tests_widget_hud.tmp", (void*)changed, cstr_size((char*)changed)));
+	TestsWriteTextFile((char*)"engine_tests_widget_hud.tmp", (char*)changed);
 	Frame(0, WIDGET_RELOAD_SECONDS);
 	Frame();
 	ui_box_t *panel = Box(hud, 0);

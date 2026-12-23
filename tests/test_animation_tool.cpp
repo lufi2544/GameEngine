@@ -391,8 +391,8 @@ TEST_CASE_FIXTURE(tests_animation_tool_t, "undo: what was undone goes with anoth
 		State(1)->fps = 10.0f + (f32)idx;
 		Frame();
 	}
-	CHECK_EQ(tool->history_count, (u32)ANIMATION_TOOL_UNDO_MAX);
-	CHECK_EQ(tool->history_saved, -1);
+	CHECK_EQ(tool->history.count, (u32)ANIMATION_TOOL_UNDO_MAX);
+	CHECK_EQ(tool->history.saved, -1);
 	for(u32 idx = 0;
 		idx < ANIMATION_TOOL_UNDO_MAX + 10;
 		++idx)
@@ -404,7 +404,7 @@ TEST_CASE_FIXTURE(tests_animation_tool_t, "undo: what was undone goes with anoth
 	State(1)->fps = 5.0f;
 	AnimationToolRedo(tool);
 	CHECK_EQ(State(1)->fps, 5.0f);
-	CHECK_EQ(tool->history_count, 2u);
+	CHECK_EQ(tool->history.count, 2u);
 }
 
 TEST_CASE_FIXTURE(tests_animation_tool_t, "the preview goes at its speed, stops, and goes drawing by drawing")

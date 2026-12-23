@@ -414,9 +414,14 @@ struct editor_property_context_t
 
 /** The reflected properties of a struct, editable in place (the inspector, Settings, the Data Asset Inspector): numbers, bools, names, enums
  * as dropdowns, soft assets as a dropdown of every asset, structs inside, arrays as lists (add by filling the empty one after the used
- * ones; Up, Down, Delete); buffer_t members are not shown. True if something changed. */
+ * ones; Up, Down, Delete). True if something changed. */
 global_f b32
 EditorDrawEditableProperties(ui_state_t *ui, u32 meta_type, void *data, font_t *mono_font, editor_property_context_t *context);
+
+/** The assets of a type as items of an open dropdown, by file name. Returns the one picked, NAME_NONE if none. out_count (optional): how
+ * many there are. */
+global_f name_t
+EditorDrawAssetItems(ui_state_t *ui, asset_registry_t *asset_registry, u32 asset_type, name_t current, u32 *out_count);
 
 /** The selected actor is now of this type (the path of its actor asset): an edit like any other, undone with Ctrl+Z
  * (the asset's file stays). */

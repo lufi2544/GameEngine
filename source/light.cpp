@@ -1,21 +1,11 @@
 /* date = December 18th 2026 */
 
-internal_f f32
-LightClampF32(f32 value, f32 min, f32 max)
-{
-	if(!(value > min)) // also what is not a number
-	{
-		return min;
-	}
-	return (value < max) ? value : max;
-}
-
 internal_f void
 LightClampColor(light_color_t *color)
 {
-	color->r = LightClampF32(color->r, 0.0f, 1.0f);
-	color->g = LightClampF32(color->g, 0.0f, 1.0f);
-	color->b = LightClampF32(color->b, 0.0f, 1.0f);
+	color->r = F32Clamp(color->r, 0.0f, 1.0f);
+	color->g = F32Clamp(color->g, 0.0f, 1.0f);
+	color->b = F32Clamp(color->b, 0.0f, 1.0f);
 }
 
 global_f lighting_t
@@ -42,8 +32,8 @@ global_f void
 LightClamp(light_t *light)
 {
 	LightClampColor(&light->color);
-	light->intensity = LightClampF32(light->intensity, 0.0f, LIGHT_INTENSITY_MAX);
-	light->radius = LightClampF32(light->radius, LIGHT_RADIUS_MIN, LIGHT_RADIUS_MAX);
+	light->intensity = F32Clamp(light->intensity, 0.0f, LIGHT_INTENSITY_MAX);
+	light->radius = F32Clamp(light->radius, LIGHT_RADIUS_MIN, LIGHT_RADIUS_MAX);
 }
 
 /** sRGB -> linear, close enough for a light's colour (the real curve needs a power) and exact at 0 and at 1. */

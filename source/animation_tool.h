@@ -77,12 +77,7 @@ struct animation_tool_t
 	b32 b_unknown_keys;     // the file has things that saving would lose: it is not saved over
 	u32 selected;           // id of the state picked, 0 = none
 
-	// history[(history_first + n) % ANIMATION_TOOL_UNDO_MAX]: how it was after each change. The current one is at position.
-	animation_t *history;
-	u32 history_first;
-	u32 history_count;
-	u32 history_position;
-	s32 history_saved;      // the one in the file, -1 = no longer in the list
+	editor_copies_t history; // how it was after each change (ANIMATION_TOOL_UNDO_MAX)
 
 	animation_tool_sheet_t sheets[ANIMATION_TOOL_MAX_SHEETS];
 	u32 sheet_count;

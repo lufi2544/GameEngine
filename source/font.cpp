@@ -114,19 +114,6 @@ FontGlyphIndex(char c)
 	return code - FONT_FIRST_CHAR;
 }
 
-/** Nearest whole number (no CRT): halves go up. */
-internal_f f32
-FontRound(f32 value)
-{
-	f32 shifted = value + 0.5f;
-	s32 whole = (s32)shifted;        // towards zero
-	if((f32)whole > shifted)
-	{
-		whole -= 1;                  // negative values: towards zero went up, floor goes down
-	}
-	return (f32)whole;
-}
-
 /** Room in the atlas for a glyph image, and its uv. */
 internal_f b32
 FontPlaceGlyph(ui_atlas_t *atlas, font_glyph_t *glyph, u32 width, u32 height, u32 *x, u32 *y)
@@ -284,8 +271,8 @@ FontTextWidth(font_t *font, char *text, u32 length)
 global_f void
 FontEmitScaled(ui_draw_list_t *list, font_t *font, f32 x, f32 y, char *text, u32 length, ui_color_t color, f32 scale)
 {
-	f32 pen = FontRound(x);
-	f32 baseline = FontRound(y) + font->ascent * scale;
+	f32 pen = F32Round(x);
+	f32 baseline = F32Round(y) + font->ascent * scale;
 	for(u32 idx = 0;
 		idx < length;
 		++idx)

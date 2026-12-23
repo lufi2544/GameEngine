@@ -44,7 +44,9 @@ FRAMEWORKS="-framework Cocoa -framework Metal -framework QuartzCore -framework C
 mkdir -p "$BIN_DIR"
 cd "$BIN_DIR" || exit 1
 
-"$THIS_DIR/generate_reflection.sh" || exit 1
+# The real game too: the tests that read data/ know its components (game_module_data.h).
+# First: it generates the reflection, which the rest needs.
+"$THIS_DIR/build.sh" dll "$MODE" || exit 1
 
 # test_game <name> <its define> -> test_game_<name>.dylib
 test_game()
@@ -66,9 +68,6 @@ test_game components_b "-DTEST_GAME_COMPONENTS=2" || exit 1
 test_game modes "-DTEST_GAME_MODES" || exit 1
 test_game overlay "-DTEST_GAME_OVERLAY" || exit 1
 test_game widgets "-DTEST_GAME_WIDGETS" || exit 1
-
-# The real game too: the tests that read data/ know its components (game_module_data.h).
-"$THIS_DIR/build.sh" dll "$MODE" || exit 1
 
 echo "Building tests $MODE..."
 # Objective-C++: the engine's macOS layer (Cocoa, Metal) is in the same translation unit.

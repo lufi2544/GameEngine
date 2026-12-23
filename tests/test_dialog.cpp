@@ -58,9 +58,9 @@ struct tests_dialog_t
 		ui.input.window_height = 720.0f;
 
 		PlatformCreateDirectory((char*)TESTS_DIALOG_ROOT);
-		Write(TESTS_DIALOG_FILE, TESTS_DIALOG_TEXT);
-		Write(TESTS_DIALOG_EMPTY, "version 1 asset Dialog { widget \"../data/widgets/dialog_widget.asset\" }");
-		Write(TESTS_DIALOG_OTHER, "version 1 asset Texture { source \"../data/a.png\" }");
+		TestsWriteTextFile(TESTS_DIALOG_FILE, TESTS_DIALOG_TEXT);
+		TestsWriteTextFile(TESTS_DIALOG_EMPTY, "version 1 asset Dialog { widget \"../data/widgets/dialog_widget.asset\" }");
+		TestsWriteTextFile(TESTS_DIALOG_OTHER, "version 1 asset Texture { source \"../data/a.png\" }");
 		AssetRegistryInit(TestsDialogRegistry(), 0, 0);
 		REQUIRE(AssetRegistryScan(TestsDialogRegistry(), (char*)TESTS_DIALOG_ROOT, TestsSharedData()));
 
@@ -91,11 +91,6 @@ struct tests_dialog_t
 	{
 		static asset_registry_t registry; // big: not on the stack
 		return &registry;
-	}
-
-	void Write(char *path, char *text)
-	{
-		REQUIRE(PlatformWriteFile(path, text, cstr_size(text)));
 	}
 
 	soft_asset_t Soft(char *path)
@@ -185,7 +180,7 @@ TEST_CASE_FIXTURE(tests_dialog_t, "what cannot be said is not: another class, no
 	CHECK_FALSE(DialogStart(&g_engine->shared_data, &dialog_player, Soft((char*)TESTS_DIALOG_OTHER)));
 	CHECK_FALSE(DialogStart(&g_engine->shared_data, &dialog_player, Soft((char*)TESTS_DIALOG_EMPTY)));
 	CHECK_FALSE(DialogStart(&g_engine->shared_data, &dialog_player, SOFT_ASSET_NONE));
-	Write(TESTS_DIALOG_EMPTY, "version 1 asset Dialog { widget \"nothing.asset\" lines { { speaker \"A\" text \"b\" } } }");
+	TestsWriteTextFile(TESTS_DIALOG_EMPTY, "version 1 asset Dialog { widget \"nothing.asset\" lines { { speaker \"A\" text \"b\" } } }");
 	AssetManagerClearReflected(TestsDialogAssetManager()); // read again
 	CHECK_FALSE(DialogStart(&g_engine->shared_data, &dialog_player, Soft((char*)TESTS_DIALOG_EMPTY)));
 	CHECK_FALSE(DialogIsActive(&dialog_player));
@@ -208,14 +203,14 @@ TEST_CASE_FIXTURE(tests_dialog_t, "its file changes while it is said: its lines 
 	REQUIRE(DialogStart(&g_engine->shared_data, &dialog_player, Soft((char*)TESTS_DIALOG_FILE)));
 	Frame(false, 10.0f);
 	Frame(true); // line 1
-	Write(TESTS_DIALOG_FILE, "version 1 asset Dialog { widget \"../data/widgets/dialog_widget.asset\" "
+	TestsWriteTextFile(TESTS_DIALOG_FILE, "version 1 asset Dialog { widget \"../data/widgets/dialog_widget.asset\" "
 	                         "lines { { speaker \"Kira\" text \"A.\" } { speaker \"Kira\" text \"New.\" } } }");
 	TestsDialogAssetManager()->reflected[0].write_time = 0; // whatever the clock of the file system says
 	AssetManagerUpdate(TestsDialogAssetManager(), REFLECTED_ASSET_RELOAD_SECONDS);
 	Frame(false, 10.0f);
 	CHECK(Shown(TestsDialogBox_Text) == "New.");
 
-	Write(TESTS_DIALOG_FILE, "version 1 asset Dialog { widget \"../data/widgets/dialog_widget.asset\" lines { { speaker \"K\" text \"x\" } } }");
+	TestsWriteTextFile(TESTS_DIALOG_FILE, "version 1 asset Dialog { widget \"../data/widgets/dialog_widget.asset\" lines { { speaker \"K\" text \"x\" } } }");
 	TestsDialogAssetManager()->reflected[0].write_time = 0;
 	AssetManagerUpdate(TestsDialogAssetManager(), REFLECTED_ASSET_RELOAD_SECONDS);
 	Frame();

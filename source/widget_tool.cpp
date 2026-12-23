@@ -2,7 +2,6 @@
 
 #if WITH_EDITOR
 
-#define WIDGET_TOOL_RED       UI_COLOR(235, 80, 70, 255)
 #define WIDGET_TOOL_PICKED    UI_COLOR(255, 140, 0, 255)  // the one picked: the colour of the editor's selection
 #define WIDGET_TOOL_AREA      UI_COLOR(120, 120, 140, 255)
 #define WIDGET_TOOL_AREA_BACK UI_COLOR(34, 34, 42, 255)
@@ -50,15 +49,6 @@ static_assert((ArrayCount(k_widget_tool_anchor_presets)) == WidgetToolAnchors_Nu
 
 global widget_tool_t *g_widget_tool_drawn; // for the canvas' custom draw, set every frame
 
-internal_f void
-WidgetToolNotify(widget_tool_t *tool, u32 verbosity, char *format, ...)
-{
-	va_list args;
-	va_start(args, format);
-	EditorNoticeSet(&tool->notice, verbosity, format, args);
-	va_end(args);
-}
-
 internal_f widget_element_t*
 WidgetToolSelected(widget_tool_t *tool)
 {
@@ -87,48 +77,34 @@ WidgetToolCheck(widget_tool_t *tool)
 /////////////////////
 //// Undo
 
-internal_f widget_asset_t*
-WidgetToolHistoryEntry(widget_tool_t *tool, u32 position)
-{
-	return &tool->history[(tool->history_first + position) % WIDGET_TOOL_UNDO_MAX];
-}
-
 /** The widget as it is now, if it changed. */
 internal_f void
 WidgetToolRecord(widget_tool_t *tool)
 {
-	if(NameIsNone(tool->file) || WidgetAssetEqual(&tool->widget, WidgetToolHistoryEntry(tool, tool->history_position)))
+	if(!NameIsNone(tool->file) && !WidgetAssetEqual(&tool->widget, (widget_asset_t*)EditorCopiesCurrent(&tool->history)))
 	{
-		return;
+		EditorCopiesPush(&tool->history, &tool->widget);
 	}
-	// What was undone cannot be done again after another change.
-	tool->history_count = tool->history_position + 1;
-	if(tool->history_saved > (s32)tool->history_position)
-	{
-		tool->history_saved = -1;
-	}
-	if(tool->history_count == WIDGET_TOOL_UNDO_MAX)
-	{
-		tool->history_first = (tool->history_first + 1) % WIDGET_TOOL_UNDO_MAX;
-		--tool->history_count;
-		tool->history_saved = (tool->history_saved > 0) ? (tool->history_saved - 1) : -1;
-	}
-	tool->history_position = tool->history_count++;
-	*WidgetToolHistoryEntry(tool, tool->history_position) = tool->widget;
 }
 
 global_f b32
 WidgetToolIsDirty(widget_tool_t *tool)
 {
-	return !NameIsNone(tool->file) && ((tool->history_saved != (s32)tool->history_position) ||
-	                      !WidgetAssetEqual(&tool->widget, WidgetToolHistoryEntry(tool, tool->history_position)));
+	return !NameIsNone(tool->file) && ((tool->history.saved != (s32)tool->history.position) || !WidgetAssetEqual(&tool->widget, (widget_asset_t*)EditorCopiesCurrent(&tool->history)));
 }
 
+/** The change before (step -1) or after (1) is back, if there is one. */
 internal_f void
-WidgetToolGoTo(widget_tool_t *tool, u32 position)
+WidgetToolStep(widget_tool_t *tool, s32 step)
 {
-	tool->history_position = position;
-	tool->widget = *WidgetToolHistoryEntry(tool, position);
+	WidgetToolRecord(tool);
+	if(NameIsNone(tool->file) || !EditorCopiesCanStep(&tool->history, step))
+	{
+		EditorNoticeSay(&tool->notice, LogVerbosity_Log, (step < 0) ? (char*)"Nothing to undo" : (char*)"Nothing to redo");
+		return;
+	}
+	tool->history.position += step;
+	tool->widget = *(widget_asset_t*)EditorCopiesCurrent(&tool->history);
 	tool->drag = WidgetToolDrag_None;
 	WidgetToolCheck(tool);
 }
@@ -136,25 +112,13 @@ WidgetToolGoTo(widget_tool_t *tool, u32 position)
 global_f void
 WidgetToolUndo(widget_tool_t *tool)
 {
-	WidgetToolRecord(tool);
-	if(NameIsNone(tool->file) || (tool->history_position == 0))
-	{
-		WidgetToolNotify(tool, LogVerbosity_Log, "Nothing to undo");
-		return;
-	}
-	WidgetToolGoTo(tool, tool->history_position - 1);
+	WidgetToolStep(tool, -1);
 }
 
 global_f void
 WidgetToolRedo(widget_tool_t *tool)
 {
-	WidgetToolRecord(tool);
-	if(NameIsNone(tool->file) || (tool->history_position + 1 >= tool->history_count))
-	{
-		WidgetToolNotify(tool, LogVerbosity_Log, "Nothing to redo");
-		return;
-	}
-	WidgetToolGoTo(tool, tool->history_position + 1);
+	WidgetToolStep(tool, 1);
 }
 
 /////////////////////
@@ -164,7 +128,7 @@ global_f void
 WidgetToolInit(widget_tool_t *tool, arena_t *memory, engine_shared_data_t *shared_data)
 {
 	*tool = {};
-	tool->history = push_array(memory, WIDGET_TOOL_UNDO_MAX, widget_asset_t);
+	EditorCopiesInit(&tool->history, memory, sizeof(widget_asset_t), WIDGET_TOOL_UNDO_MAX);
 	tool->asset_registry = SUBSYSTEM(shared_data, AssetRegistry);
 	tool->asset_manager = SUBSYSTEM(shared_data, AssetManager);
 	tool->shared_data = shared_data;
@@ -184,7 +148,7 @@ WidgetToolOpen(widget_tool_t *tool, name_t file)
 	if(!WidgetAssetLoad(tool->shared_data, NameText(file), loaded, error, &warning_count))
 	{
 		LOG(LogWidget, Error, "%s could not be opened: %s", NameText(file), error);
-		WidgetToolNotify(tool, LogVerbosity_Error, "NOT opened, %s: %s", name, error);
+		EditorNoticeSay(&tool->notice, LogVerbosity_Error, "NOT opened, %s: %s", name, error);
 		return false;
 	}
 	WidgetAssetSortTree(loaded);
@@ -192,16 +156,12 @@ WidgetToolOpen(widget_tool_t *tool, name_t file)
 	tool->file = file;
 	tool->b_unknown_keys = (warning_count > 0);
 	tool->selected = (tool->widget.element_count > 0) ? 0 : WIDGET_ELEMENTS_MAX;
-	tool->history_first = 0;
-	tool->history_count = 1;
-	tool->history_position = 0;
-	tool->history_saved = 0;
-	tool->history[0] = tool->widget;
+	EditorCopiesStart(&tool->history, &tool->widget);
 	tool->drag = WidgetToolDrag_None;
 	WidgetToolCheck(tool);
 	if(tool->b_unknown_keys)
 	{
-		WidgetToolNotify(tool, LogVerbosity_Warning, "%s has unknown keys (see the log): it cannot be saved over", name);
+		EditorNoticeSay(&tool->notice, LogVerbosity_Warning, "%s has unknown keys (see the log): it cannot be saved over", name);
 	}
 	return true;
 }
@@ -217,57 +177,38 @@ WidgetToolSave(widget_tool_t *tool)
 	WidgetToolCheck(tool);
 	if(tool->b_unknown_keys)
 	{
-		WidgetToolNotify(tool, LogVerbosity_Error, "NOT saved: the file has unknown keys that would be lost (see the log)");
+		EditorNoticeSay(&tool->notice, LogVerbosity_Error, "NOT saved: the file has unknown keys that would be lost (see the log)");
 		return false;
 	}
 	if(tool->error[0])
 	{
-		WidgetToolNotify(tool, LogVerbosity_Error, "NOT saved: %s", tool->error);
+		EditorNoticeSay(&tool->notice, LogVerbosity_Error, "NOT saved: %s", tool->error);
 		return false;
 	}
 	char *name = EditorFileName(NameText(tool->file));
 	if(!WidgetAssetSave(NameText(tool->file), &tool->widget))
 	{
 		LOG(LogWidget, Error, "Could NOT write %s", NameText(tool->file));
-		WidgetToolNotify(tool, LogVerbosity_Error, "NOT saved: %s could not be written", name);
+		EditorNoticeSay(&tool->notice, LogVerbosity_Error, "NOT saved: %s could not be written", name);
 		return false;
 	}
-	tool->history_saved = (s32)tool->history_position;
+	tool->history.saved = (s32)tool->history.position;
 	LOG(LogWidget, Log, "Saved %s", NameText(tool->file));
-	WidgetToolNotify(tool, LogVerbosity_Log, "Saved %s", name);
+	EditorNoticeSay(&tool->notice, LogVerbosity_Log, "Saved %s", name);
 	return true;
-}
-
-/** True if what is open can go. False: there are changes, and it has just been said; asked again, they are lost. */
-internal_f b32
-WidgetToolMayDiscard(widget_tool_t *tool)
-{
-	if(!WidgetToolIsDirty(tool) || (tool->notice.b_discard_warning && (tool->notice.seconds_left > 0.0f)))
-	{
-		return true;
-	}
-	WidgetToolNotify(tool, LogVerbosity_Warning, "Unsaved changes: again loses them (Ctrl+S saves)");
-	tool->notice.b_discard_warning = true;
-	return false;
 }
 
 global_f b32
 WidgetToolMayClose(widget_tool_t *tool)
 {
-	if(!WidgetToolIsDirty(tool) || (tool->notice.b_quit_warning && (tool->notice.seconds_left > 0.0f)))
-	{
-		return true;
-	}
-	WidgetToolNotify(tool, LogVerbosity_Warning, "Unsaved changes: again closes WITHOUT saving (Ctrl+S saves)");
-	tool->notice.b_quit_warning = true;
-	return false;
+	return EditorNoticeMayClose(&tool->notice, WidgetToolIsDirty(tool));
 }
 
 /** A new file, called new_name, with a panel to begin with; and opens it. Never over another. */
 internal_f void
 WidgetToolNew(widget_tool_t *tool)
 {
-	if(!WidgetToolMayDiscard(tool))
+	if(!EditorNoticeMayDiscard(&tool->notice, WidgetToolIsDirty(tool)))
 	{
 		return;
 	}
@@ -275,7 +216,7 @@ WidgetToolNew(widget_tool_t *tool)
 	char *reason = 0;
 	if(!AssetFileNewPath(path, WidgetsDir(), tool->new_name, &reason))
 	{
-		WidgetToolNotify(tool, LogVerbosity_Error, "NOT made: %s", reason);
+		EditorNoticeSay(&tool->notice, LogVerbosity_Error, "NOT made: %s", reason);
 		return;
 	}
 	name_t file = NameFromText(tool->string_table, path);
@@ -290,14 +231,14 @@ WidgetToolNew(widget_tool_t *tool)
 	widget->element_count = 1;
 	if(!WidgetAssetSave(path, widget))
 	{
-		WidgetToolNotify(tool, LogVerbosity_Error, "NOT made: %s could not be written", path);
+		EditorNoticeSay(&tool->notice, LogVerbosity_Error, "NOT made: %s could not be written", path);
 		return;
 	}
 	AssetRegistryScan(tool->asset_registry, AssetsDir(), tool->shared_data);
 	if(WidgetToolOpen(tool, file))
 	{
 		tool->new_name[0] = 0;
-		WidgetToolNotify(tool, LogVerbosity_Log, "New widget: %s", EditorFileName(path));
+		EditorNoticeSay(&tool->notice, LogVerbosity_Log, "New widget: %s", EditorFileName(path));
 	}
 }
 
@@ -393,7 +334,7 @@ WidgetToolAddElement(widget_tool_t *tool, u32 type)
 	}
 	if(tool->widget.element_count >= WIDGET_ELEMENTS_MAX)
 	{
-		WidgetToolNotify(tool, LogVerbosity_Error, "NOT added: a widget has %u elements at most", WIDGET_ELEMENTS_MAX);
+		EditorNoticeSay(&tool->notice, LogVerbosity_Error, "NOT added: a widget has %u elements at most", WIDGET_ELEMENTS_MAX);
 		return WIDGET_ELEMENTS_MAX;
 	}
 	widget_element_t element = WidgetElementDefault();
@@ -449,7 +390,7 @@ WidgetToolDuplicateElement(widget_tool_t *tool, u32 element)
 	}
 	if(tool->widget.element_count >= WIDGET_ELEMENTS_MAX)
 	{
-		WidgetToolNotify(tool, LogVerbosity_Error, "NOT duplicated: a widget has %u elements at most", WIDGET_ELEMENTS_MAX);
+		EditorNoticeSay(&tool->notice, LogVerbosity_Error, "NOT duplicated: a widget has %u elements at most", WIDGET_ELEMENTS_MAX);
 		return WIDGET_ELEMENTS_MAX;
 	}
 	widget_element_t copy = tool->widget.elements[element];
@@ -541,7 +482,7 @@ WidgetToolSetParent(widget_tool_t *tool, u32 element, u32 parent)
 	u32 end = WidgetAssetSubtreeEnd(widget, element);
 	if((parent < widget->element_count) && (parent >= element) && (parent < end))
 	{
-		WidgetToolNotify(tool, LogVerbosity_Error, "An element can not go into itself, nor into what is in it");
+		EditorNoticeSay(&tool->notice, LogVerbosity_Error, "An element can not go into itself, nor into what is in it");
 		return false;
 	}
 	ui_rect_t rects[WIDGET_ELEMENTS_MAX];
@@ -583,13 +524,13 @@ WidgetToolRename(widget_tool_t *tool, u32 element, char *name, u32 length)
 	}
 	if(length == 0)
 	{
-		WidgetToolNotify(tool, LogVerbosity_Error, "An element needs a name");
+		EditorNoticeSay(&tool->notice, LogVerbosity_Error, "An element needs a name");
 		return false;
 	}
 	u32 other = WidgetAssetFindElement(&tool->widget, name, length);
 	if((other != WIDGET_ELEMENTS_MAX) && (other != element))
 	{
-		WidgetToolNotify(tool, LogVerbosity_Error, "Another element is called %.*s", (int)length, name);
+		EditorNoticeSay(&tool->notice, LogVerbosity_Error, "Another element is called %.*s", (int)length, name);
 		return false;
 	}
 	char copy[WIDGET_TOOL_NAME_MAX];
@@ -698,29 +639,19 @@ WidgetToolHandleAt(widget_tool_t *tool, f32 x, f32 y)
 	return WidgetToolDrag_None;
 }
 
-/* The outline of rect, thickness pixels wide, inside it. */
-internal_f void
-WidgetToolDrawFrame(ui_draw_list_t *draw, ui_rect_t rect, f32 thickness, ui_color_t color)
-{
-	UIDrawRect(draw, ui_rect_t{ rect.x0, rect.y0, rect.x1, rect.y0 + thickness }, color);
-	UIDrawRect(draw, ui_rect_t{ rect.x0, rect.y1 - thickness, rect.x1, rect.y1 }, color);
-	UIDrawRect(draw, ui_rect_t{ rect.x0, rect.y0 + thickness, rect.x0 + thickness, rect.y1 - thickness }, color);
-	UIDrawRect(draw, ui_rect_t{ rect.x1 - thickness, rect.y0 + thickness, rect.x1, rect.y1 - thickness }, color);
-}
-
 /* Over the widget: its area, the element picked with its corners, and where it is pinned. */
 internal_f void
 WidgetToolDrawCanvas(ui_draw_list_t *draw, ui_box_t *box)
 {
 	widget_tool_t *tool = g_widget_tool_drawn;
 	ui_rect_t area = tool->area_rect;
-	WidgetToolDrawFrame(draw, area, 1.0f, WIDGET_TOOL_AREA);
+	UIDrawFrame(draw, area, 1.0f, WIDGET_TOOL_AREA);
 	if(tool->selected >= tool->widget.element_count)
 	{
 		return;
 	}
 	ui_rect_t rect = tool->element_rects[tool->selected];
-	WidgetToolDrawFrame(draw, ui_rect_t{ rect.x0 - 1.0f, rect.y0 - 1.0f, rect.x1 + 1.0f, rect.y1 + 1.0f }, 2.0f, WIDGET_TOOL_PICKED);
+	UIDrawFrame(draw, ui_rect_t{ rect.x0 - 1.0f, rect.y0 - 1.0f, rect.x1 + 1.0f, rect.y1 + 1.0f }, 2.0f, WIDGET_TOOL_PICKED);
 	f32 half = WIDGET_TOOL_HANDLE * 0.5f;
 	f32 corners[4][2] = { { rect.x0, rect.y0 }, { rect.x1, rect.y0 }, { rect.x0, rect.y1 }, { rect.x1, rect.y1 } };
 	for(u32 idx = 0;
@@ -877,87 +808,51 @@ WidgetToolBuildCanvas(widget_tool_t *tool, ui_state_t *ui, ui_input_t *input, fo
 /////////////////////
 //// The panels
 
-internal_f b32
-WidgetToolButton(ui_state_t *ui, char *text, b32 b_enabled)
-{
-	ui_signal_t signal = UIButton(ui, text);
-	if(!b_enabled)
-	{
-		signal.box->text_color = ui->theme.text_weak;
-	}
-	return signal.b_clicked && b_enabled;
-}
-
 internal_f void
 WidgetToolBuildFilePanel(widget_tool_t *tool, ui_state_t *ui, f32 width)
 {
-	ui_rect_t rect = { WIDGET_TOOL_MARGIN, WIDGET_TOOL_MARGIN, width - WIDGET_TOOL_MARGIN, WIDGET_TOOL_MARGIN };
-	UIPanelBegin(ui, "Widget", rect);
-	UIRowBegin(ui, "");
-	char *current = !NameIsNone(tool->file) ? EditorFileName(NameText(tool->file)) : (char*)"(none)";
-	name_t open = NAME_NONE;
-	if(UIDropdownBegin(ui, "File###file", current, cstr_size(current)))
-	{
-		for(u32 idx = 0;
-			tool->asset_registry && (idx < tool->asset_registry->count);
-			++idx)
-		{
-			asset_t *asset = &tool->asset_registry->assets[idx];
-			if(asset->type != AssetType_Widget)
-			{
-				continue;
-			}
-			char key[PLATFORM_MAX_PATH + 8];
-			text_format(key, sizeof(key), (char*)"%s###%s", asset->name, NameText(asset->path));
-			if(UIDropdownItem(ui, key, NameEquals(asset->path, tool->file)))
-			{
-				open = asset->path;
-			}
-		}
-		UIDropdownEnd(ui);
-	}
-	UISpacer(ui, 8.0f);
-	if(WidgetToolButton(ui, "Save (Ctrl+S)", WidgetToolIsDirty(tool)))
-	{
-		WidgetToolSave(tool);
-	}
-	if(WidgetToolButton(ui, "Undo", tool->history_position > 0))
-	{
-		WidgetToolUndo(tool);
-	}
-	if(WidgetToolButton(ui, "Redo", tool->history_position + 1 < tool->history_count))
-	{
-		WidgetToolRedo(tool);
-	}
-	UISpacer(ui, 16.0f);
-	if(UITextField(ui, "New one, called###new_name", tool->new_name, cstr_size(tool->new_name)).b_committed)
-	{
-		u32 length = 0;
-		char *text = UIEditText(ui, &length);
-		text_format(tool->new_name, sizeof(tool->new_name), "%.*s", (int)length, text);
-	}
-	UISpacer(ui, 4.0f);
-	if(WidgetToolButton(ui, "Create", tool->new_name[0] != 0))
-	{
-		WidgetToolNew(tool);
-	}
-	UISpacer(ui, 12.0f);
-	if(tool->error[0])
-	{
-		ui_box_t *error = UIBuildBox(ui, UIBoxFlag_DrawText, "");
-		UIBoxSetText(ui, error, tool->error, cstr_size(tool->error));
-		error->text_color = WIDGET_TOOL_RED;
-	}
-	else if(WidgetToolIsDirty(tool))
-	{
-		UILabel(ui, "Not saved");
-	}
-	UIRowEnd(ui);
-	UIPanelEnd(ui);
+	editor_file_panel_t panel = {};
+	panel.title = "Widget";
+	panel.margin = WIDGET_TOOL_MARGIN;
+	panel.width = width;
+	panel.button_spacing = 0.0f;
+	panel.asset_registry = tool->asset_registry;
+	panel.asset_type = AssetType_Widget;
+	panel.file = tool->file;
+	panel.b_dirty = WidgetToolIsDirty(tool);
+	panel.history = &tool->history;
+	panel.new_label = "New one, called###new_name";
+	panel.new_name = tool->new_name;
+	panel.new_name_capacity = sizeof(tool->new_name);
+	panel.error = tool->error;
+	panel.error_color = EDITOR_TOOL_RED;
 
-	if(!NameIsNone(open) && (!NameEquals(open, tool->file)) && WidgetToolMayDiscard(tool))
+	name_t open = NAME_NONE;
+	switch(EditorFilePanelBuild(ui, &panel, &open))
 	{
-		WidgetToolOpen(tool, open);
+		case EditorFileAction_Save:
+		{
+			WidgetToolSave(tool);
+		} break;
+		case EditorFileAction_Undo:
+		{
+			WidgetToolUndo(tool);
+		} break;
+		case EditorFileAction_Redo:
+		{
+			WidgetToolRedo(tool);
+		} break;
+		case EditorFileAction_New:
+		{
+			WidgetToolNew(tool);
+		} break;
+		case EditorFileAction_Open:
+		{
+			if(EditorNoticeMayDiscard(&tool->notice, WidgetToolIsDirty(tool)))
+			{
+				WidgetToolOpen(tool, open);
+			}
+		} break;
 	}
 }
 
@@ -985,10 +880,10 @@ WidgetToolBuildTree(widget_tool_t *tool, ui_state_t *ui, ui_rect_t rect)
 	UIRowEnd(ui);
 	UIRowBegin(ui, "");
 	b32 b_picked = (tool->selected < tool->widget.element_count);
-	b32 b_duplicate = WidgetToolButton(ui, "Duplicate", b_picked);
-	b32 b_delete = WidgetToolButton(ui, "Delete", b_picked);
-	b32 b_up = WidgetToolButton(ui, "Up", b_picked);
-	b32 b_down = WidgetToolButton(ui, "Down", b_picked);
+	b32 b_duplicate = EditorToolButton(ui, "Duplicate", b_picked);
+	b32 b_delete = EditorToolButton(ui, "Delete", b_picked);
+	b32 b_up = EditorToolButton(ui, "Up", b_picked);
+	b32 b_down = EditorToolButton(ui, "Down", b_picked);
 	UIRowEnd(ui);
 	UISeparator(ui);
 
@@ -1303,7 +1198,6 @@ WidgetToolUpdate(widget_tool_t *tool, ui_state_t *ui, ui_input_t *input, ui_draw
 		return; // minimized
 	}
 	g_widget_tool_drawn = tool;
-	tool->font = font;
 
 	UIBeginFrame(ui, input, draw);
 	UIPushFont(ui, font);
@@ -1319,11 +1213,7 @@ WidgetToolUpdate(widget_tool_t *tool, ui_state_t *ui, ui_input_t *input, ui_draw
 
 	WidgetToolUpdateKeys(tool, ui);
 
-	// Nothing of the (empty) level behind.
-	ui_box_t *background = UIBuildBox(ui, UIBoxFlag_DrawBackground | UIBoxFlag_FloatingX | UIBoxFlag_FloatingY, "");
-	background->pref_size[UIAxis_X] = UIPixels(input->window_width, 1.0f);
-	background->pref_size[UIAxis_Y] = UIPixels(input->window_height, 1.0f);
-	background->background_color = UI_COLOR(17, 17, 21, 255);
+	EditorToolBackground(ui, input);
 
 	WidgetToolBuildCanvas(tool, ui, input, mono_font);
 	WidgetToolBuildFilePanel(tool, ui, input->window_width);
@@ -1355,21 +1245,10 @@ WidgetToolStart(engine_t *engine, memory_manager_t *memory)
 
 	widget_tool_t *tool = &g_widget_tool;
 	WidgetToolInit(tool, MemoryManagerRequest(memory, WidgetToolSandbox_History), &engine->shared_data);
-	if(CommandLineHas("asset"))
+	name_t file = EditorToolStartAsset(&engine->shared_data, AssetType_Widget);
+	if(!NameIsNone(file))
 	{
-		WidgetToolOpen(tool, NameFromText(tool->string_table, CommandLineGet("asset")));
-		return;
-	}
-	asset_registry_t *asset_registry = SUBSYSTEM(&engine->shared_data, AssetRegistry);
-	for(u32 idx = 0;
-		idx < asset_registry->count;
-		++idx)
-	{
-		if(asset_registry->assets[idx].type == AssetType_Widget)
-		{
-			WidgetToolOpen(tool, asset_registry->assets[idx].path);
-			return;
-		}
+		WidgetToolOpen(tool, file);
 	}
 }
 

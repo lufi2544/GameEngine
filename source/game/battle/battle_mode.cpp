@@ -116,7 +116,6 @@ BattleModeFrame(game_state_t *state, game_mode_frame_t *frame)
 		return;
 	}
 	TRACE(BattleModeUpdate);
-	battle->turns.seconds += frame->dt;
 	b32 b_was_running = battle->action.b_running;
 	BattleActionUpdate(&battle->action, &battle->board, &battle->units, frame->shared_data, frame->dt);
 	b32 b_action_ended = b_was_running && !battle->action.b_running;

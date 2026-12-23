@@ -349,6 +349,14 @@ TestsNewLevel()
 
 #include "game/test_game.h" // the state and the components of the test games (game_module, game_module_data, editor)
 
+/** The strings every test shares. */
+static string_table_t*
+TestsLevelStrings()
+{
+	TestsInitEngineMemory();
+	return SUBSYSTEM(&g_tests_engine->shared_data, StringTable); // the tests engine's: what the subsystems use too
+}
+
 #include "test_smoke.cpp"
 #include "test_memory.cpp"
 #include "test_subsystem.cpp"

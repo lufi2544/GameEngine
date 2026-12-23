@@ -16,7 +16,6 @@ struct battle_turns_t
 {
 	u32 phase;    // enum_battle_phase
 	u32 turn;     // 1 = the first player's turn; each side's turn counts
-	f32 seconds;  // in this phase
 };
 
 /** The first turn: the player's. */

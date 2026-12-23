@@ -163,6 +163,29 @@ PathsJoin(char *out, u32 capacity, char *dir, char *relative)
 	return out;
 }
 
+global_f char*
+PathsNextFreeName(char *out, u32 capacity, char *folder, char *prefix, char *extension)
+{
+	PlatformCreateDirectory(folder);
+	for(u32 number = 0;
+		number < 1000;
+		++number)
+	{
+		char name[64];
+		text_format(name, sizeof(name), "%s%03u%s", prefix, number, extension);
+		if(!PathsJoin(out, capacity, folder, name))
+		{
+			return 0;
+		}
+		if(!PlatformFileExists(out))
+		{
+			return out;
+		}
+	}
+	LOG(LogPlatform, Warning, "There are already 1000 %s*%s in %s", prefix, extension, folder);
+	return 0;
+}
+
 /** Absolute: starts at the root ('/'), or with a drive ("C:"), or a share ("\\server"). */
 internal_f b32
 PathsIsAbsolute(char *path)

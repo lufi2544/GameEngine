@@ -1675,10 +1675,7 @@ TelemetryUpdate(telemetry_t *telemetry, ui_state_t *ui, ui_input_t *input, ui_dr
 	}
 
 	// Nothing of the (empty) level behind.
-	ui_box_t *background = UIBuildBox(ui, UIBoxFlag_DrawBackground | UIBoxFlag_FloatingX | UIBoxFlag_FloatingY, "");
-	background->pref_size[UIAxis_X] = UIPixels(input->window_width, 1.0f);
-	background->pref_size[UIAxis_Y] = UIPixels(input->window_height, 1.0f);
-	background->background_color = UI_COLOR(17, 17, 21, 255);
+	EditorToolBackground(ui, input);
 
 	f32 right = input->window_width - TELEMETRY_MARGIN;
 	f32 table_top = input->window_height * (1.0f - TELEMETRY_TABLE_SHARE);

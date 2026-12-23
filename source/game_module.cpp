@@ -94,6 +94,21 @@ GameCodeApiMatches(platform_library_t *library, char *path)
 	return true;
 }
 
+/** What the game in this library declares (GameModuleData), read aside. False (logged) if it does not say or it is not valid. */
+internal_f b32
+GameCodeReadTypes(game_module_data_registry_t *module_data, platform_library_t *library, char *path)
+{
+	game_module_data_function_t *types_function = (game_module_data_function_t*)PlatformLibraryFunction(library, (char*)"GameModuleData");
+	if(!types_function)
+	{
+		LOG(LogGameModule, Error, "%s exports no GameModuleData", path);
+		return false;
+	}
+	game_module_data_t types = {};
+	types_function(&types);
+	return GameModuleDataRead(module_data, &types, path);
+}
+
 /** The copy at code->path, already made: loaded and checked, and what it declares read into module_data (waiting). `path` is the DLL it
  * comes from, for the log. False (logged): the copy is deleted. */
 internal_f b32
@@ -127,19 +142,7 @@ GameCodeLoad(game_module_data_registry_t *module_data, game_code_t *code, char *
 	// stays out too.
 	if(b_ok)
 	{
-		game_module_data_function_t *types_function =
-			(game_module_data_function_t*)PlatformLibraryFunction(code->library, (char*)"GameModuleData");
-		game_module_data_t types = {};
-		if(!types_function)
-		{
-			LOG(LogGameModule, Error, "%s exports no GameModuleData", path);
-			b_ok = false;
-		}
-		else
-		{
-			types_function(&types);
-			b_ok = GameModuleDataRead(module_data, &types, path);
-		}
+		b_ok = GameCodeReadTypes(module_data, code->library, path);
 	}
 
 	// Its budgets, if it has them: wrong ones are said, and it plays without them.
@@ -343,19 +346,7 @@ GameModuleReadTypes(game_module_t *game_module, char *path)
 		PlatformDeleteFile(copy);
 		return false;
 	}
-	b32 b_ok = GameCodeApiMatches(library, path);
-	game_module_data_function_t *types_function = (game_module_data_function_t*)PlatformLibraryFunction(library, (char*)"GameModuleData");
-	if(b_ok && !types_function)
-	{
-		LOG(LogGameModule, Error, "%s exports no GameModuleData", path);
-		b_ok = false;
-	}
-	if(b_ok)
-	{
-		game_module_data_t types = {};
-		types_function(&types);
-		b_ok = GameModuleDataRead(&game_module->module_data, &types, path);
-	}
+	b32 b_ok = GameCodeApiMatches(library, path) && GameCodeReadTypes(&game_module->module_data, library, path);
 	if(b_ok)
 	{
 		GameModuleDataApplyPending(&game_module->module_data, game_module->shared_data); // copied: nothing points into the library

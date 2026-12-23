@@ -6,14 +6,7 @@ static arena_t*
 TestsSerializerArena()
 {
 	static arena_t arena;
-	static bool b_initialized = false;
-	if(!b_initialized)
-	{
-		arena = push_arena(&g_memory.permanent, Megabyte(1));
-		b_initialized = true;
-	}
-	reset_arena(&arena);
-	return &arena;
+	return TestsArenaReset(&arena, Megabyte(1));
 }
 
 static string_t

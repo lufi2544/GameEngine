@@ -176,28 +176,6 @@ ComponentAssetProperty(u32 idx)
 	return (component_asset_property_desc_t*)&k_component_asset_properties[idx];
 }
 
-global_f name_t
-ComponentAssetPath(component_memory_t *component, component_asset_property_desc_t *property)
-{
-	component_type_desc_t *desc = (component->type == property->component_type) ? ComponentFindType(component->type) : 0;
-	type_definition *type = desc ? ReflectionFindType(desc->meta_type) : 0;
-	if(!type)
-	{
-		return NAME_NONE;
-	}
-	for(u32 idx = 0;
-		idx < type->member_count;
-		++idx)
-	{
-		member_definition *member = SerializerMember(type, idx);
-		if(cstr_compare(member->name, property->member_name))
-		{
-			return *(name_t*)((u8*)component->component + member->offset);
-		}
-	}
-	return NAME_NONE;
-}
-
 global_f u32
 ComponentAssetPropertyType(u32 component_type, char *member_name)
 {
@@ -217,31 +195,14 @@ ComponentAssetPropertyType(u32 component_type, char *member_name)
 global_f component_type_desc_t*
 ComponentFindTypeByName(char *name, u32 length)
 {
-	// From 1: ComponentType_None is not a component you can put in a file.
-	for(u32 idx = 1;
-		idx < ComponentType_Num;
-		++idx)
-	{
-		char *candidate = g_component_types[idx].name;
-		u32 at = 0;
-		while((at < length) && candidate[at] && (candidate[at] == name[at]))
-		{
-			++at;
-		}
-
-		if((at == length) && (candidate[at] == 0))
-		{
-			return &g_component_types[idx];
-		}
-	}
 	for(u32 idx = 0;
-		idx < g_component_types_added.count;
+		idx < ComponentTypeCount();
 		++idx)
 	{
-		char *candidate = g_component_types_added.rows[idx].name;
-		if((cstr_size(candidate) == length) && bytes_compare(candidate, name, length))
+		component_type_desc_t *type = ComponentTypeAt(idx);
+		if((type->type != ComponentType_None) && TextEqualsLiteral(name, length, type->name)) // None cannot be put in a file
 		{
-			return &g_component_types_added.rows[idx];
+			return type;
 		}
 	}
 	return 0;

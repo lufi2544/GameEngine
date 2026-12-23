@@ -665,17 +665,6 @@ PlatformFontPush(arena_t *arena, u64 size)
 	return push_size(arena, size);
 }
 
-internal_f b32
-PlatformFontNameEquals(char *a, char *b)
-{
-	u32 idx = 0;
-	while(a[idx] && (a[idx] == b[idx]))
-	{
-		++idx;
-	}
-	return a[idx] == b[idx];
-}
-
 /** The glyphs of an open GDI font (selected into dc), into out. */
 internal_f b32
 PlatformFontRasterizeGlyphs(arena_t *arena, HDC dc, u32 first_char, u32 char_count, platform_font_t *out)
@@ -780,7 +769,7 @@ PlatformRasterizeFont(arena_t *arena, char *path, char *family_name, u32 pixel_s
 		// GDI never fails on an unknown name: it silently picks another font. Checked, so a typo is noticed.
 		char face[LF_FACESIZE] = {};
 		GetTextFaceA(dc, LF_FACESIZE, face);
-		if(!PlatformFontNameEquals(face, family_name))
+		if(!cstr_compare(face, family_name))
 		{
 			LOG(LogPlatform, Warning, "PlatformRasterizeFont: %s is not the family \"%s\" (Windows gave \"%s\")", path, family_name, face);
 		}
@@ -843,12 +832,6 @@ PlatformEventSignal(platform_event_t *event)
 	SetEvent(event->handle);
 }
 
-
-global_f void
-PlatformMemoryBarrier()
-{
-	MemoryBarrier();
-}
 
 // On x64 a normal write and a normal read already are release and acquire for the CPU; volatile says it to MSVC.
 global_f void

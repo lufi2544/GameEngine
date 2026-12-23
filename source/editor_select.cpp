@@ -165,7 +165,7 @@ EditorUpdateDrag(editor_t *editor, editor_frame_t *frame, ray_t mouse_ray, s32 m
 		if(b_snap)
 		{
 			f32 *component = EditorVec3Component(&transform.position, axis_index);
-			*component = EditorSnap(*component);
+			*component = EditorSnapTo(*component, EDITOR_SNAP);
 		}
 	}
 	else if(editor->select.gizmo_mode == GizmoMode_Rotate)

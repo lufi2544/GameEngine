@@ -78,19 +78,6 @@ RenderMailBoxInit(render_mailbox_t *mailbox, arena_t *arena, u32 command_max)
 	}
 }
 
-global_f arena_t*
-RenderMailBoxRequestMemoryArena(reserver_t *reserver)
-{
-	if(reserver->id < 0)
-	{
-		LOG(LogRenderCommands, Error, "RenderMailBoxRequestMemoryArena: reserver does not own a buffer.");
-		return 0;
-	}
-	
-	arena_t *buffer_arena = &g_render_mailbox->buffer_memory[reserver->id];	
-	return buffer_arena;
-}
-
 global_f void*
 RenderMailBoxRequestArgsMemory(reserver_t *reserver, u32 size)
 {
@@ -125,6 +112,30 @@ RenderMailBoxCommitCommand(reserver_t *reserver, render_command_t *command)
 	}
 	
 	command_buffer[(*command_current)++] = *command;	
+}
+
+/** Engine thread, while it owns the mailbox: command runs in the render thread with a copy of args. False if it was lost (no
+ * buffer, or a full one: already logged) and it will never run. */
+global_f b32
+RendererSendCommand(command_t command, void *args, u32 args_size)
+{
+	s32 buffer = g_engine_reserver->id;
+	if(buffer < 0)
+	{
+		LOG(LogRenderCommands, Error, "RendererSendCommand: the engine does not own a buffer, command DROPPED.");
+		return false;
+	}
+	if(g_render_mailbox->command_current[buffer] >= g_render_mailbox->command_max)
+	{
+		LOG(LogRenderCommands, Error, "RendererSendCommand: command buffer full (%u commands), command DROPPED.", g_render_mailbox->command_max);
+		return false;
+	}
+	render_command_t render_command = {};
+	render_command.command = command;
+	render_command.user_data = RenderMailBoxRequestArgsMemory(g_engine_reserver, args_size);
+	bytes_copy(render_command.user_data, args, args_size);
+	RenderMailBoxCommitCommand(g_engine_reserver, &render_command);
+	return true;
 }
 
 /** Engine thread: takes a Free buffer to write this frame's commands into. */

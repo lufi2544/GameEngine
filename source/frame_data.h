@@ -42,9 +42,6 @@ struct frame_data_t
 	u32 isolated_entity_id; // only this entity is drawn and picked, on the grid (editor); ENTITY_ID_NONE = all
 	b32 b_measure_gpu;      // the performance overlay is open: the GPU's time of the whole frame is wanted (RendererGPUFrameMs)
 	b32 b_vsync;            // wait for the screen when presenting (frame.b_vsync of the configuration: it may change)
-	
-	scene_proxy_t *scene_proxies;
-	u32 scene_proxies_num;
 };
 
 struct platform_event_t;
@@ -54,7 +51,6 @@ struct frame_pipeline_t
 	frame_data_t buffers[2];
 	
 	u32 game_index;
-	u32 bridge_index;
 	u32 render_index;
 	
 	platform_event_t *engine_event;

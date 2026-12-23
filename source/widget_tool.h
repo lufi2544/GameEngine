@@ -77,12 +77,7 @@ struct widget_tool_t
 	u32 selected;           // the element picked, WIDGET_ELEMENTS_MAX = none
 	char error[SERIALIZER_ERROR_MAX]; // what is wrong (WidgetAssetCheck), empty = it can be saved
 
-	// history[(history_first + n) % WIDGET_TOOL_UNDO_MAX]: how it was after each change. The current one is at position.
-	widget_asset_t *history;
-	u32 history_first;
-	u32 history_count;
-	u32 history_position;
-	s32 history_saved;      // the one in the file, -1 = no longer in the list
+	editor_copies_t history; // how it was after each change (WIDGET_TOOL_UNDO_MAX)
 
 	widget_tool_texture_t textures[WIDGET_TOOL_TEXTURES_MAX];
 	u32 texture_count;
@@ -99,7 +94,6 @@ struct widget_tool_t
 
 	char new_name[WIDGET_TOOL_NAME_MAX];
 	editor_notice_t notice;
-	font_t *font;
 };
 
 /** memory: WIDGET_TOOL_MEMORY bytes. Nothing open. */

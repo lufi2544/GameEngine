@@ -1,6 +1,5 @@
 /* assets.h: the project's assets, found by scanning folders. */
 
-static string_table_t* TestsLevelStrings(); // test_level_file.cpp: the strings every test shares
 
 TEST_SUITE_BEGIN("assets");
 
@@ -57,7 +56,7 @@ struct tests_assets_fixture_t
 			++idx)
 		{
 			const tests_asset_file_t *file = &k_tests_asset_files[idx];
-			REQUIRE(PlatformWriteFile((char*)file->path, (void*)file->text, cstr_size(file->text)));
+			TestsWriteTextFile((char*)file->path, (char*)file->text);
 		}
 		static asset_registry_t static_registry; // big: not on the stack
 		asset_registry = &static_registry;
@@ -109,7 +108,7 @@ TEST_CASE_FIXTURE(tests_assets_fixture_t, "an .asset's type is the one inside it
 	const char *texture_path = TESTS_ASSETS_ROOT "/thing.asset";
 	const char *broken_path = TESTS_ASSETS_ROOT "/broken.asset";
 	char *text = (char*)"version 1 asset Texture { source \"../data/crate.png\" }";
-	REQUIRE(PlatformWriteFile((char*)texture_path, (void*)text, cstr_size(text)));
+	TestsWriteTextFile((char*)texture_path, (char*)text);
 	REQUIRE(PlatformWriteFile((char*)broken_path, (void*)"nope", 4));
 
 	b32 b_ok = AssetRegistryScan(asset_registry, TESTS_ASSETS_ROOT, TestsSharedData());

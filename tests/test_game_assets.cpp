@@ -3,7 +3,6 @@
  * as blocks of elements), and kept by AssetManagerGet, which checks the class the caller expects. The game's tables
  * are made here, as a DLL would give them. */
 
-static string_table_t* TestsLevelStrings(); // test_level_file.cpp: the strings every test shares
 
 TEST_SUITE_BEGIN("game_assets");
 
@@ -123,8 +122,8 @@ struct tests_game_assets_fixture_t
 		TestsInitEngineMemory();
 		REQUIRE(types.Use());
 		PlatformCreateDirectory((char*)TESTS_GAME_ASSETS_ROOT);
-		Write(TESTS_GAME_ASSET_NOTES, TESTS_GAME_ASSET_TEXT);
-		Write(TESTS_GAME_ASSET_OTHER, "version 1 asset Texture { source \"../data/a.png\" }");
+		TestsWriteTextFile(TESTS_GAME_ASSET_NOTES, TESTS_GAME_ASSET_TEXT);
+		TestsWriteTextFile(TESTS_GAME_ASSET_OTHER, "version 1 asset Texture { source \"../data/a.png\" }");
 
 		static asset_registry_t static_registry; // big: not on the stack
 		asset_registry = &static_registry;
@@ -153,11 +152,6 @@ struct tests_game_assets_fixture_t
 		PlatformDeleteFile((char*)TESTS_GAME_ASSET_SAVED);
 		TestsRemoveDirectory((char*)TESTS_GAME_ASSETS_ROOT);
 		TestsUseRealGameModuleData(); // the game's, as every other test expects
-	}
-
-	void Write(char *path, char *text)
-	{
-		REQUIRE(PlatformWriteFile(path, text, cstr_size(text)));
 	}
 
 	soft_asset_t Soft(char *path)
@@ -323,14 +317,14 @@ TEST_CASE_FIXTURE(tests_game_assets_fixture_t, "read: its members by name, its a
 	}
 	SUBCASE("more notes than its array has room for: an error, and it is left empty")
 	{
-		Write(TESTS_GAME_ASSET_SAVED, "version 1 asset Notes { level 2 notes { { count 1 } { count 2 } { count 3 } { count 4 } { count 5 } } }");
+		TestsWriteTextFile(TESTS_GAME_ASSET_SAVED, "version 1 asset Notes { level 2 notes { { count 1 } { count 2 } { count 3 } { count 4 } { count 5 } } }");
 		CHECK_FALSE(AssetFileLoadReflected(TestsSharedData(), (char*)TESTS_GAME_ASSET_SAVED, TESTS_GAME_ASSET_TYPE, &asset, error));
 		CHECK(TestsContains(error, (char*)"notes: more elements than the array has room for (4)"));
 		CHECK(asset.level == 0);
 	}
 	SUBCASE("no arrays in the file: empty")
 	{
-		Write(TESTS_GAME_ASSET_SAVED, "version 1 asset Notes { level 1 }");
+		TestsWriteTextFile(TESTS_GAME_ASSET_SAVED, "version 1 asset Notes { level 1 }");
 		REQUIRE(AssetFileLoadReflected(TestsSharedData(), (char*)TESTS_GAME_ASSET_SAVED, TESTS_GAME_ASSET_TYPE, &asset, error));
 		CHECK(NameIsNone(Note(&asset, 0)->text));
 		CHECK(Note(&asset, 0)->count == 0);
@@ -353,7 +347,7 @@ TEST_CASE_FIXTURE(tests_game_assets_fixture_t, "AssetManagerGet: of the class as
 
 	SUBCASE("its file changes: read again in the same place")
 	{
-		Write(TESTS_GAME_ASSET_NOTES, "version 1 asset Notes { level 9 notes { { text \"only\" } } }");
+		TestsWriteTextFile(TESTS_GAME_ASSET_NOTES, "version 1 asset Notes { level 9 notes { { text \"only\" } } }");
 		asset_manager->reflected[0].write_time = 0; // whatever the clock of the file system says
 		AssetManagerUpdate(asset_manager, REFLECTED_ASSET_RELOAD_SECONDS);
 		CHECK(asset->level == 9);
@@ -363,7 +357,7 @@ TEST_CASE_FIXTURE(tests_game_assets_fixture_t, "AssetManagerGet: of the class as
 	}
 	SUBCASE("its file breaks: empty, in the same place")
 	{
-		Write(TESTS_GAME_ASSET_NOTES, "version 1 asset Notes { level");
+		TestsWriteTextFile(TESTS_GAME_ASSET_NOTES, "version 1 asset Notes { level");
 		asset_manager->reflected[0].write_time = 0;
 		AssetManagerUpdate(asset_manager, REFLECTED_ASSET_RELOAD_SECONDS);
 		CHECK(asset->level == 0);
@@ -372,7 +366,7 @@ TEST_CASE_FIXTURE(tests_game_assets_fixture_t, "AssetManagerGet: of the class as
 	}
 	SUBCASE("not before its time")
 	{
-		Write(TESTS_GAME_ASSET_NOTES, "version 1 asset Notes { level 9 }");
+		TestsWriteTextFile(TESTS_GAME_ASSET_NOTES, "version 1 asset Notes { level 9 }");
 		asset_manager->reflected[0].write_time = 0;
 		AssetManagerUpdate(asset_manager, REFLECTED_ASSET_RELOAD_SECONDS * 0.5f);
 		CHECK(asset->level == 3);

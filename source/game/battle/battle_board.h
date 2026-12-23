@@ -27,8 +27,6 @@ struct battle_board_t
 /* How far every tile is from where a walk starts (BattleBoardReach), and where it is reached from: the way back is the path. */
 struct battle_reach_t
 {
-	battle_tile_t start;
-	u32 max_steps;
 	s16 steps[BATTLE_TILES_MAX];    // -1 = not reached
 	s16 from[BATTLE_TILES_MAX];     // the tile before it on the way, -1 = none (the start, or not reached)
 };

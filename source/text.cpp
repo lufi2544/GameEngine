@@ -129,7 +129,7 @@ TextCopyLiteral(char *dest, char *literal)
 	return length;
 }
 
-internal_f b32
+global_f b32
 TextEqualsLiteral(char *text, u32 length, char *literal)
 {
 	u32 idx = 0;

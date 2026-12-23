@@ -55,12 +55,7 @@ struct data_asset_inspector_t
 	u32 selected_list;       // the list of the element picked, list_count = none
 	u32 selected_element;
 
-	// history + block_size * ((history_first + n) % DATA_ASSET_INSPECTOR_UNDO_MAX): how it was after each change.
-	u8 *history;
-	u32 history_first;
-	u32 history_count;
-	u32 history_position;
-	s32 history_saved;       // the one in the file, -1 = no longer in the list
+	editor_copies_t history; // how it was after each change (DATA_ASSET_INSPECTOR_UNDO_MAX)
 
 	char new_name[DATA_ASSET_INSPECTOR_NAME_MAX];
 	editor_notice_t notice;

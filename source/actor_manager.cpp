@@ -58,7 +58,6 @@ ActorManagerInit(actor_manager_t *actor_manager, arena_t *memory, engine_shared_
 		actor_manager->actors[idx] = {};
 		actor_manager->slots[idx] = {};
 		actor_manager->slots[idx].actor = &actor_manager->actors[idx];
-		actor_manager->slots[idx].index = idx;
 		actor_manager->slots[idx].version = 1;
 	}
 	ActorManagerSortFreeIds(actor_manager);
@@ -252,7 +251,7 @@ ActorManagerDuplicateActor(actor_manager_t *actor_manager, actor_handle_t source
 
 		u8 data[MAX_COMPONENT_SIZE];
 		ComponentCopySaved(type, data, component->component);
-		ActorManagerActorAttachComponent(actor_manager, actor->handle, data, type->size, type->type, type->on_attached);
+		ActorManagerActorAddComponent(actor_manager, actor->handle, type->type, data);
 	}
 	return actor->handle;
 }

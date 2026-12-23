@@ -92,48 +92,5 @@ ComponentAssetPropertyCount();
 global_f component_asset_property_desc_t*
 ComponentAssetProperty(u32 idx);
 
-/** What this component has in that property (a path, maybe NAME_NONE). NAME_NONE too if the property is of another component type. */
-global_f name_t
-ComponentAssetPath(component_memory_t *component, component_asset_property_desc_t *property);
-
-
-global_f component_memory_t 
-CreateComponent(arena_t *_arena, u8 _type, u32 _size)
-{
-	component_memory_t result;
-	result.type = _type;
-	
-	result.component = push_size(_arena, _size);
-	
-	return result;
-}
-
-global_f void* 
-GetComponent(component_memory_t *_component, u8 _type)
-{
-	if(_type != _component->type)
-	{
-		return 0;
-	}
-	
-	return _component->component;
-}
-
-
-
-global_f void 
-AttachComponent(actor_t *actor, component_memory_t to_attach, component_attached_callback_t callback);
-
-internal_f void
-CreateComponent(arena_t *arena, u32 size);
-
-
-#define GET_COMPONENT(component_mem, enum_type, type) \
-(type*)GetComponent(component_mem, enum_type);
-
-#define CREATE_COMPONENT(actor, type) \
-(type*)push_size(arena, sizeof(type)) \
-  
-
 #define ATTACH_COMPONENT(manager, handle, compo_type, compo, compo_enum_type)\
 ActorManagerActorAttachComponent(manager, handle, &compo, sizeof(compo_type), compo_enum_type, &GLUE(compo_type, _OnAttached))

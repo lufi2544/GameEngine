@@ -33,7 +33,7 @@ struct tests_widget_tool_t
 		window.input.window_height = 900.0f;
 		InputReleaseAll();
 		InputBeginFrame();
-		REQUIRE(PlatformWriteFile((char*)TESTS_WIDGET_TOOL_FILE, (void*)TESTS_WIDGET_TOOL_TEXT, cstr_size((char*)TESTS_WIDGET_TOOL_TEXT)));
+		TestsWriteTextFile((char*)TESTS_WIDGET_TOOL_FILE, (char*)TESTS_WIDGET_TOOL_TEXT);
 		REQUIRE(WidgetToolOpen(tool, NameFromText(TestsLevelStrings(), (char*)TESTS_WIDGET_TOOL_FILE)));
 		Frame();
 		Frame();
@@ -133,7 +133,7 @@ TEST_CASE_FIXTURE(tests_widget_tool_t, "the canvas: a click picks what is on top
 	CHECK_EQ(element->offsets.y0, 15.0f);  // 14.5 rounds up
 	CHECK_EQ(element->offsets.y1, 65.0f);
 	CHECK(WidgetToolIsDirty(tool));
-	CHECK_EQ(tool->history_count, 2u); // the whole drag: one change
+	CHECK_EQ(tool->history.count, 2u); // the whole drag: one change
 
 	SetKeyState(InputKey_Ctrl, true);
 	window.input.b_ctrl = true;

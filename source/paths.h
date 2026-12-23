@@ -42,6 +42,11 @@ PathsSetGameDir(char *dir);
 global_f char*
 PathsJoin(char *out, u32 capacity, char *dir, char *relative);
 
+/** The first file of folder that is not there yet of "<prefix>000<extension>", "<prefix>001<extension>"... ("shot_", ".png"): out, or 0
+ * (logged) if the 1000 are taken or it does not fit. The folder is made if it is not there. */
+global_f char*
+PathsNextFreeName(char *out, u32 capacity, char *folder, char *prefix, char *extension);
+
 /** The whole path of a relative one (from bin/), with its "." and ".." resolved: to start a process or to show it. An absolute
  * one stays as it is. out, or 0 (logged) if it does not fit or the executable's folder is not known. */
 global_f char*

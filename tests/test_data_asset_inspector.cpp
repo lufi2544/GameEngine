@@ -26,8 +26,8 @@ struct tests_data_asset_inspector_t
 		TestsInitEngineMemory();
 		REQUIRE(types.Use());
 		PlatformCreateDirectory((char*)TESTS_DATA_ASSET_INSPECTOR_ROOT);
-		Write(TESTS_DATA_ASSET_INSPECTOR_FILE, TESTS_DATA_ASSET_INSPECTOR_TEXT);
-		Write(TESTS_DATA_ASSET_INSPECTOR_OTHER, "version 1 asset Texture { source \"../data/a.png\" }");
+		TestsWriteTextFile(TESTS_DATA_ASSET_INSPECTOR_FILE, TESTS_DATA_ASSET_INSPECTOR_TEXT);
+		TestsWriteTextFile(TESTS_DATA_ASSET_INSPECTOR_OTHER, "version 1 asset Texture { source \"../data/a.png\" }");
 		static asset_registry_t static_registry; // big: not on the stack
 		asset_registry = &static_registry;
 		AssetRegistryInit(asset_registry, 0, 0);
@@ -60,11 +60,6 @@ struct tests_data_asset_inspector_t
 		PlatformDeleteFile((char*)TESTS_DATA_ASSET_INSPECTOR_OTHER);
 		TestsRemoveDirectory((char*)TESTS_DATA_ASSET_INSPECTOR_ROOT);
 		TestsUseRealGameModuleData();
-	}
-
-	void Write(char *path, char *text)
-	{
-		REQUIRE(PlatformWriteFile(path, text, cstr_size(text)));
 	}
 
 	void Frame()
@@ -166,13 +161,13 @@ TEST_CASE_FIXTURE(tests_data_asset_inspector_t, "its elements: add with the mous
 	CHECK_FALSE(DataAssetInspectorMove(tool, 0, 2, false)); // the last one has none below
 	Frame();
 
-	u32 changes = tool->history_count;
+	u32 changes = tool->history.count;
 	DataAssetInspectorUndo(tool);
 	CHECK(TestsText(NameText(Note(0)->text)) == "first");
 	DataAssetInspectorRedo(tool);
 	CHECK(TestsText(NameText(Note(1)->text)) == "first");
-	CHECK(tool->history_count == changes);
-	while(tool->history_position > 0)
+	CHECK(tool->history.count == changes);
+	while(tool->history.position > 0)
 	{
 		DataAssetInspectorUndo(tool);
 	}
@@ -227,7 +222,7 @@ TEST_CASE_FIXTURE(tests_data_asset_inspector_t, "save: written as it is and read
 
 TEST_CASE_FIXTURE(tests_data_asset_inspector_t, "a file with unknown keys is not saved over; one of another class is not opened")
 {
-	Write(TESTS_DATA_ASSET_INSPECTOR_FILE, "version 1 asset Notes { level 1 mystery 2 }");
+	TestsWriteTextFile(TESTS_DATA_ASSET_INSPECTOR_FILE, "version 1 asset Notes { level 1 mystery 2 }");
 	REQUIRE(DataAssetInspectorOpen(tool, NameFromText(TestsLevelStrings(), (char*)TESTS_DATA_ASSET_INSPECTOR_FILE)));
 	CHECK(tool->b_unknown_keys);
 	Asset()->level = 2;

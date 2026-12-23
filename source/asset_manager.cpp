@@ -23,7 +23,7 @@ AssetManagerInit(asset_manager_t *asset_manager, arena_t *memory, engine_shared_
 		idx < REFLECTED_ASSETS_MAX;
 		++idx)
 	{
-		asset_manager->reflected[idx].memory = push_arena(memory, REFLECTED_ASSET_SIZE_MAX);
+		asset_manager->reflected[idx].data = push_size(memory, REFLECTED_ASSET_SIZE_MAX);
 	}
 	return true;
 }
@@ -58,8 +58,7 @@ AssetManagerMesh(asset_manager_t *asset_manager, name_t file)
 		return 0;
 	}
 
-	mesh_importer_data_t data = CreateMeshFromFile(asset_manager->shared_data, EngineRequestMemory(enum_memory_sandbox_geometry),
-	                                               NameText(file));
+	mesh_importer_data_t data = CreateMeshFromFile(EngineRequestMemory(enum_memory_sandbox_geometry), NameText(file));
 	if(data.face_num == 0)
 	{
 		LOG(LogAssetManager, Error, "%s has no faces", NameText(file));
@@ -258,13 +257,11 @@ AssetManagerLoadReflected(asset_manager_t *asset_manager, reflected_asset_slot_t
 	// Its struct at the start of its memory.
 	asset_type_desc_t *asset_type_desc = AssetTypeDesc(slot->asset_type);
 	type_definition *struct_type = asset_type_desc ? ReflectionFindType(asset_type_desc->meta_type) : 0;
-	if(!struct_type || (struct_type->size > slot->memory.size))
+	if(!struct_type || !slot->data || (struct_type->size > REFLECTED_ASSET_SIZE_MAX))
 	{
 		LOG(LogAssetManager, Error, "%s: there is no such reflected class, or its struct does not fit (or no memory)", NameText(slot->path));
 		return false;
 	}
-	reset_arena(&slot->memory);
-	slot->data = push_size_zeroed(&slot->memory, struct_type->size);
 	PlatformFileWriteTime(NameText(slot->path), &slot->write_time);
 
 	// The file into it.
@@ -337,7 +334,6 @@ AssetManagerGet(asset_manager_t *asset_manager, soft_asset_t soft, u32 asset_typ
 	if(!AssetManagerLoadReflected(asset_manager, free_slot))
 	{
 		free_slot->path = NAME_NONE;
-		free_slot->data = 0;
 		return 0;
 	}
 	return free_slot->data;
@@ -390,8 +386,6 @@ AssetManagerClearReflected(asset_manager_t *asset_manager)
 	{
 		reflected_asset_slot_t *slot = &asset_manager->reflected[idx];
 		slot->path = NAME_NONE;
-		slot->data = 0;
-		reset_arena(&slot->memory);
 	}
 	asset_manager->reflected_reload_seconds = 0.0f;
 }

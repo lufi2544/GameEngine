@@ -41,13 +41,6 @@ EngineInitFramePipeline(engine_t *engine)
 }
 
 
-internal_f void
-EngineInitSharedData(engine_t *engine)
-{
-	engine->shared_data.mesh_import_data.pending_importing_meshes = 0;
-}
-
-
 /** What the engine and a tool (editor_tool.h) both need first. sandboxes: k_memory_sandboxes, or a tool's copy of it.
  * b_tool: only the subsystems a tool uses. */
 internal_f void 
@@ -55,7 +48,7 @@ EngineInitCore(engine_t *engine, memory_sandbox_desc_t *sandboxes, b32 b_tool)
 {
 	PlatformInit();
 	ComponentTypesInit();
-	EngineInitSharedData(engine);
+	engine->shared_data.mesh_import_data.pending_importing_meshes = 0;
 	EngineInitFramePipeline(engine);
 	if(!EngineMemoryInit(&g_memory.permanent, sandboxes))
 	{
@@ -143,13 +136,6 @@ EngineInit(engine_t *engine)
 }
 
 global_f void 
-EngineRender(engine_t *engine)
-{
-	RendererUpdate(&engine->shared_data);
-}
-
-
-global_f void 
 EngineShutDown(engine_t *engine)
 {
 	GameModuleUnload(SUBSYSTEM(&engine->shared_data, GameModule));
@@ -159,7 +145,6 @@ EngineShutDown(engine_t *engine)
 }
 
 volatile u32 engine_frame = 0;
-volatile u32 render_frame = 0;
 
 global_f void 
 RenderThreadLoop(void* data)
@@ -205,14 +190,13 @@ RenderThreadLoop(void* data)
 		frame_pipeline_t *pipeline = g_engine->frame_pipeline;
 		TRACE_FRAME(pipeline->buffers[pipeline->render_index].frame_number);
         
-		// What this thread works, without the waits (the engine before, the screen inside EngineRender): the overlay's Render.
+		// What this thread works, without the waits (the engine before, the screen inside RendererUpdate): the overlay's Render.
 		f64 work_begin = PlatformNow();
 		RenderMailBoxProcessCommands();
 		
-		EngineRender(g_engine);
+		RendererUpdate(&g_engine->shared_data);
 		PerfOverlayRenderWork(&g_engine->perf, (f32)(PlatformNow() - work_begin) - RendererFrameWaitMs());
 		
-		++render_frame;
 		g_engine->frame_pipeline->render_index ^= 1;
 		
 		PlatformEventSignal(g_engine->frame_pipeline->engine_event);		
@@ -667,7 +651,7 @@ SyncWithRenderThread(frame_pipeline_t *pipeline)
 }
 
 global_f void
-CreateRenderThread(engine_shared_data_t *shared_data, mythread_t *render_thread, engine_t *engine)
+CreateRenderThread(mythread_t *render_thread)
 {	
 	// TODO Review the thread memory
 	string_t render_thread_name = STRING_V(&g_memory.threads, "render_thread");	
@@ -1050,7 +1034,7 @@ EngineRun(engine_t *engine)
 	EngineInit(engine);		
     
 	mythread_t render_thread;
-	CreateRenderThread(&engine->shared_data, &render_thread, engine);
+	CreateRenderThread(&render_thread);
 	
 	
 	config_Engine_t *config = CONFIG(&engine->shared_data, Engine);

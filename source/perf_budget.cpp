@@ -2,12 +2,12 @@
 
 static const perf_section_desc_t k_perf_sections[] =
 {
-	{ PerfSection_Frame,     "Frame",     PerfSource_EngineFrame, { 0 } },
-	{ PerfSection_Game,      "Game",      PerfSource_Scopes,      { "EngineGameUpdate", 0 } },
-	{ PerfSection_Animation, "Animation", PerfSource_Scopes,      { "AnimationsManagerUpdate", 0 } },
-	{ PerfSection_UI,        "UI",        PerfSource_Scopes,      { "EngineProcessGameUI", 0 } },
-	{ PerfSection_RenderCPU, "RenderCPU", PerfSource_RenderFrame, { 0 } },
-	{ PerfSection_GPU,       "GPU",       PerfSource_GPUFrame,    { 0 } },
+	{ PerfSection_Frame,     "Frame",     PerfSource_EngineFrame, 0 },
+	{ PerfSection_Game,      "Game",      PerfSource_Scope,       "EngineGameUpdate" },
+	{ PerfSection_Animation, "Animation", PerfSource_Scope,       "AnimationsManagerUpdate" },
+	{ PerfSection_UI,        "UI",        PerfSource_Scope,       "EngineProcessGameUI" },
+	{ PerfSection_RenderCPU, "RenderCPU", PerfSource_RenderFrame, 0 },
+	{ PerfSection_GPU,       "GPU",       PerfSource_GPUFrame,    0 },
 };
 static_assert((ArrayCount(k_perf_sections)) == PerfSection_Num, "A row per perf section, in enum order");
 
@@ -126,22 +126,6 @@ PerfSamplesAdd(perf_samples_t *samples, f32 ms, u32 frame, f32 seconds)
 	}
 }
 
-/* Whether a name index is one of a section's zones. */
-internal_f b32
-PerfSectionHasName(u32 *names, u32 count, u32 name)
-{
-	for(u32 idx = 0;
-		idx < count;
-		++idx)
-	{
-		if(names[idx] == name)
-		{
-			return true;
-		}
-	}
-	return false;
-}
-
 /* The frames of one thread: each section measured from it gets a sample per frame numbered first_frame or later. */
 internal_f void
 PerfCutThread(trace_file_t *trace, u32 thread, u32 first_frame, perf_samples_t *samples, u32 source)
@@ -151,29 +135,19 @@ PerfCutThread(trace_file_t *trace, u32 thread, u32 first_frame, perf_samples_t *
 	u32 count = trace->threads[thread].event_count;
 
 	// The zones of the sections measured by zones, as name indices of this file.
-	u32 names[PerfSection_Num][PERF_SECTION_SCOPES_MAX] = {};
-	u32 name_count[PerfSection_Num] = {};
+	u32 names[PerfSection_Num] = {}; // 0 = none
 	for(u32 section = 0;
 		(source == PerfSource_EngineFrame) && (section < PerfSection_Num);
 		++section)
 	{
-		if(k_perf_sections[section].source != PerfSource_Scopes)
+		char *scope = k_perf_sections[section].scope;
+		for(u32 name = 1;
+			scope && !names[section] && (name < TRACE_MAX_NAMES);
+			++name)
 		{
-			continue;
-		}
-		for(u32 scope = 0;
-			(scope < PERF_SECTION_SCOPES_MAX) && k_perf_sections[section].scopes[scope];
-			++scope)
-		{
-			for(u32 name = 1;
-				name < TRACE_MAX_NAMES;
-				++name)
+			if(trace->names[name] && cstr_compare(trace->names[name], scope))
 			{
-				if(trace->names[name] && cstr_compare(trace->names[name], k_perf_sections[section].scopes[scope]))
-				{
-					names[section][name_count[section]++] = name;
-					break;
-				}
+				names[section] = name;
 			}
 		}
 	}
@@ -222,7 +196,7 @@ PerfCutThread(trace_file_t *trace, u32 thread, u32 first_frame, perf_samples_t *
 				section < PerfSection_Num;
 				++section)
 			{
-				if(PerfSectionHasName(names[section], name_count[section], event->name) && (event->end <= scope_outer_begin[section]))
+				if(names[section] && (names[section] == event->name) && (event->end <= scope_outer_begin[section]))
 				{
 					scope_time[section] += event->end - event->begin;
 					scope_outer_begin[section] = event->begin;
@@ -250,7 +224,7 @@ PerfCutThread(trace_file_t *trace, u32 thread, u32 first_frame, perf_samples_t *
 				samples[section].b_seen = true;
 				PerfSamplesAdd(&samples[section], (f32)((f64)time * ms_per_tick), frame->value, seconds);
 			}
-			else if((its_source == PerfSource_Scopes) && (source == PerfSource_EngineFrame))
+			else if((its_source == PerfSource_Scope) && (source == PerfSource_EngineFrame))
 			{
 				PerfSamplesAdd(&samples[section], (f32)((f64)scope_time[section] * ms_per_tick), frame->value, seconds);
 			}

@@ -282,9 +282,6 @@ global_f void
 PlatformEventSignal(platform_event_t *event);
 
 
-global_f void
-PlatformMemoryBarrier();
-
 ///////
 /// Atomics. All of them are full memory barriers: writes done before them are visible to the
 /// other thread before the atomic value itself.

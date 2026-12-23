@@ -74,6 +74,14 @@ SerializerCopyMembers(u32 meta_type, void *dest, void *src);
 global_f u32
 SerializerArrayUsed(member_definition *member, void *struct_data);
 
+/** The element idx of that array out: the ones after it move up one, and the last one used is empty (zero). */
+global_f void
+SerializerArrayRemove(member_definition *member, void *struct_data, u32 idx);
+
+/** Two elements of that array, one in the place of the other. */
+global_f void
+SerializerArraySwap(member_definition *member, void *struct_data, u32 a, u32 b);
+
 /** True if the reflected members of a and b (what levels save) are the same bytes; the other bytes do not count. Arrays element by element. */
 global_f b32
 SerializerMembersEqual(u32 meta_type, void *a, void *b);

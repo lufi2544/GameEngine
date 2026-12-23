@@ -41,24 +41,11 @@ EngineStopTrace(engine_t *engine)
 		LOG(LogTrace, Warning, "No more room for telemetry: it stopped by itself");
 	}
 
-	if(!trace->path[0])
+	if(!trace->path[0] && !PathsNextFreeName(trace->path, sizeof(trace->path), TracesDir(), "trace_", TRACE_FILE_EXTENSION))
 	{
-		// trace_NNN.trace, the first number that is not taken.
-		PlatformCreateDirectory(TracesDir());
-		b32 b_free = false;
-		for(u32 number = 0;
-			!b_free && (number < 1000);
-			++number)
-		{
-			text_format(trace->path, sizeof(trace->path), "%strace_%03u%s", TracesDir(), number, TRACE_FILE_EXTENSION);
-			b_free = !PlatformFileExists(trace->path);
-		}
-		if(!b_free)
-		{
-			LOG(LogTrace, Error, "Trace NOT saved: there are already 1000 in %s", TracesDir());
-			++trace->failed_count;
-			return false;
-		}
+		LOG(LogTrace, Error, "Trace NOT saved");
+		++trace->failed_count;
+		return false;
 	}
 	if(!TraceFileWrite(trace->path))
 	{

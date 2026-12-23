@@ -19,7 +19,6 @@ global scene_t *g_scene;
 
 struct reserver_t;
 global reserver_t *g_engine_reserver;
-global reserver_t *g_render_reserver;
 
 
 #include "engine_limits.h" // the limits (MAX_ACTORS...): apart, for game.dll

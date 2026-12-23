@@ -513,17 +513,10 @@ AnimationComponentTake(engine_shared_data_t *shared_data, actor_t *actor, animat
 	u32 held = component->handle; // let go of after taking the new one: the same animation does not drop to 0 between
 	component->handle = 0;
 	component->player = {};
-	if(!NameIsNone(component->animation))
+	soft_asset_t soft = { component->animation };
+	if(AssetRegistryIsOfType(SUBSYSTEM(shared_data, AssetRegistry), soft, AssetType_Animation)) // it says why
 	{
-		asset_t *asset = SUBSYSTEM(shared_data, AssetRegistry) ? AssetRegistryFind(SUBSYSTEM(shared_data, AssetRegistry), component->animation) : 0;
-		if(asset && (asset->type == AssetType_Animation))
-		{
-			component->handle = AnimationsManagerGet(SUBSYSTEM(shared_data, AnimationsManager), SUBSYSTEM(shared_data, AssetRegistry), component->animation);
-		}
-		else
-		{
-			LOG(LogAnimation, Warning, "%s is not an animation: it is not played", NameText(component->animation));
-		}
+		component->handle = AnimationsManagerGet(SUBSYSTEM(shared_data, AnimationsManager), SUBSYSTEM(shared_data, AssetRegistry), component->animation);
 	}
 	AssetManagerRelease(shared_data, AssetType_Animation, held);
 	animation_t *animation = AnimationsManagerAnimationOf(SUBSYSTEM(shared_data, AnimationsManager), component->handle);

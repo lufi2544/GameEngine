@@ -52,15 +52,6 @@ BattleCardCanTarget(battle_board_t *board, battle_units_t *units, u32 user, u32 
 	return true;
 }
 
-/* The four tiles next to one (battle_board.cpp has its own: these are the card's). */
-static const battle_tile_t k_card_cross[] =
-{
-	{  1,  0 },
-	{ -1,  0 },
-	{  0,  1 },
-	{  0, -1 },
-};
-
 global_f u32
 BattleCardArea(battle_board_t *board, u32 card, battle_tile_t tile, battle_tile_t *out_tiles)
 {
@@ -74,10 +65,10 @@ BattleCardArea(battle_board_t *board, u32 card, battle_tile_t tile, battle_tile_
 	if(desc->shape == CardShape_Cross)
 	{
 		for(u32 idx = 0;
-			idx < ArrayCount(k_card_cross);
+			idx < ArrayCount(k_battle_neighbours);
 			++idx)
 		{
-			battle_tile_t next = { tile.x + k_card_cross[idx].x, tile.z + k_card_cross[idx].z };
+			battle_tile_t next = { tile.x + k_battle_neighbours[idx].x, tile.z + k_battle_neighbours[idx].z };
 			if(BattleBoardInside(board, next))
 			{
 				out_tiles[count++] = next;

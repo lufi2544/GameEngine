@@ -322,17 +322,7 @@ LevelInstantiate(level_desc_t *level, actor_manager_t *actor_manager, camera_t *
 			LOG(LogLevel, Error, "LevelInstantiate: out of actors at actor %u", actor_idx);
 			return false;
 		}
-		actor->name = desc->name;
-		actor->type = desc->type;
-
-		for(u32 component_idx = 0;
-			component_idx < desc->component_count;
-			++component_idx)
-		{
-			level_component_desc_t *component = &desc->components[component_idx];
-			component_type_desc_t *type = ComponentFindType(component->type);
-			ActorManagerActorAttachComponent(actor_manager, actor->handle, component->data, type->size, type->type, type->on_attached);
-		}
+		LevelActorApply(actor_manager, actor->handle, desc);
 	}
 
 	*camera = level->camera;
@@ -488,12 +478,7 @@ LevelActorApply(actor_manager_t *actor_manager, actor_handle_t handle, level_act
 		idx < desc->component_count;
 		++idx)
 	{
-		level_component_desc_t *component = &desc->components[idx];
-		component_type_desc_t *type = ComponentFindType(component->type);
-		if(type)
-		{
-			ActorManagerActorAttachComponent(actor_manager, handle, component->data, type->size, type->type, type->on_attached);
-		}
+		ActorManagerActorAddComponent(actor_manager, handle, desc->components[idx].type, desc->components[idx].data);
 	}
 }
 

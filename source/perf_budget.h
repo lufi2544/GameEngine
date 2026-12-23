@@ -5,11 +5,10 @@
  * measured against them: per section, one sample per frame of its thread, and their average, p99 and worst. The performance tests
  * (context/perf_budgets.md) use it; the telemetry tool may too. */
 
-#define PERF_SECTION_SCOPES_MAX 4
 
 enum enum_perf_source
 {
-	PerfSource_Scopes,       // the time of some TRACE zones of the engine thread
+	PerfSource_Scope,       // the time of a TRACE zone of the engine thread
 	PerfSource_EngineFrame,  // the engine thread's frame, without its waits (TRACE_WAIT)
 	PerfSource_RenderFrame,  // the render thread's frame, without its waits
 	PerfSource_GPUFrame,     // the frame of the GPU row
@@ -20,7 +19,7 @@ struct perf_section_desc_t
 	u32 section;  // enum_perf_section
 	char *name;
 	u32 source;   // enum_perf_source
-	char *scopes[PERF_SECTION_SCOPES_MAX]; // PerfSource_Scopes: the TRACE names it adds up (0 = no more)
+	char *scope;  // PerfSource_Scope: the TRACE it adds up
 };
 
 /* The budgets of a game, by section. */

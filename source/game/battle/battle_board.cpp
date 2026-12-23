@@ -76,8 +76,6 @@ static const battle_tile_t k_battle_neighbours[] =
 global_f void
 BattleBoardReach(battle_board_t *board, battle_tile_t start, u32 max_steps, battle_reach_t *reach)
 {
-	reach->start = start;
-	reach->max_steps = max_steps;
 	for(u32 idx = 0;
 		idx < BATTLE_TILES_MAX;
 		++idx)

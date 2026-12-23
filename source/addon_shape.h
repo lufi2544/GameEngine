@@ -122,11 +122,8 @@ AddonShapesSave(addon_shapes_t *addon_shapes);
 global_f void
 AddonShapesForgetChanges(addon_shapes_t *addon_shapes);
 
-/** Lets go of the shapes nobody uses (used: one per handle, ADDON_SHAPES_MAX + 1), but not of the painted ones. Returns how many. */
-global_f u32
-AddonShapesUnload(addon_shapes_t *addon_shapes, b32 *used);
-
-// Its row of k_asset_types (assets.cpp): let go of a handle that AddonShapesGet gave; unload what nobody holds.
+// Its row of k_asset_types (assets.cpp): let go of a handle that AddonShapesGet gave; unload what nobody holds (not the
+// painted ones: they are not saved, or the undo needs them). Returns how many.
 global_f void AddonShapeAssetRelease(engine_shared_data_t *shared_data, u32 handle);
 global_f u32 AddonShapeAssetUnloadUnused(engine_shared_data_t *shared_data);
 

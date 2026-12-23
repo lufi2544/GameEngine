@@ -5,7 +5,6 @@
 
 TEST_SUITE_BEGIN("actions");
 
-static string_table_t* TestsLevelStrings(); // test_level_file.cpp: the strings every test shares
 
 enum enum_tests_action
 {

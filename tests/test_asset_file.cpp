@@ -1,6 +1,5 @@
 /* asset_file.h: .asset files, text <-> asset_desc_t. */
 
-static string_table_t* TestsLevelStrings(); // test_level_file.cpp: the strings every test shares
 
 TEST_SUITE_BEGIN("asset_file");
 

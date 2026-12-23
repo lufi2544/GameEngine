@@ -55,6 +55,24 @@ F32Floor(f32 value)
 	return (towards_zero > value) ? (towards_zero - 1.0f) : towards_zero;
 }
 
+/** To the nearest whole number; halves go up. */
+global_f f32
+F32Round(f32 value)
+{
+	return F32Floor(value + 0.5f);
+}
+
+/** Inside min..max; what is not a number is min. */
+global_f f32
+F32Clamp(f32 value, f32 min, f32 max)
+{
+	if(!(value > min))
+	{
+		return min;
+	}
+	return (value < max) ? value : max;
+}
+
 /* Sine and cosine: every angle is a number of quarter turns plus a rest of at most 45 degrees to either side. For the
  * rest, a few terms of the series (x - x^3/3! + x^5/5! ...) are enough; the quarter says which of the two it is and
  * its sign. In f64, so that only the last step, to f32, rounds. */
@@ -303,17 +321,6 @@ struct mat4_t
 	
 	f32 d[16];
 };
-
-mat4_t Mat4Identity()
-{
-	mat4_t m = {};
-    m.d[0]  = 1.0f;
-    m.d[5]  = 1.0f;
-    m.d[10] = 1.0f;
-    m.d[15] = 1.0f;
-	
-    return m;
-}
 
 global_f void
 Mat4Identity(mat4_t *m)

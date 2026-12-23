@@ -41,12 +41,7 @@ static arena_t*
 TestsTraceArena()
 {
 	static arena_t arena;
-	if(!arena.data)
-	{
-		arena = push_arena(&g_memory.permanent, Megabyte(4));
-	}
-	reset_arena(&arena);
-	return &arena;
+	return TestsArenaReset(&arena, Megabyte(4));
 }
 
 static u32
