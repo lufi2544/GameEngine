@@ -14,7 +14,7 @@ DataAssetInspectorNotify(data_asset_inspector_t *tool, u32 verbosity, char *form
 }
 
 /////////////////////
-//// What is edited: the struct, then each list's room
+//// What is edited: the struct, its arrays inside it
 
 internal_f u32
 DataAssetInspectorStructSize(asset_type_desc_t *asset_type_desc)
@@ -23,30 +23,11 @@ DataAssetInspectorStructSize(asset_type_desc_t *asset_type_desc)
 	return struct_type ? struct_type->size : 0;
 }
 
-/** Where a list's pointer is, in a block (the working one, the one read aside). */
-internal_f u8**
-DataAssetInspectorListPointer(data_asset_inspector_t *tool, u8 *block, u32 list)
-{
-	return (u8**)(block + tool->lists[list].member->offset);
-}
-
-/** Where a list's count is, in a block. */
-internal_f u32*
-DataAssetInspectorListCount(data_asset_inspector_t *tool, u8 *block, u32 list)
-{
-	return (u32*)(block + tool->lists[list].member->count_offset);
-}
-
-internal_f u8*
-DataAssetInspectorRoom(data_asset_inspector_t *tool, u32 list)
-{
-	return tool->working + DATA_ASSET_INSPECTOR_STRUCT_MAX + (u64)list * DATA_ASSET_INSPECTOR_LIST_SIZE;
-}
-
+/** How many elements an array has room for. */
 internal_f u32
 DataAssetInspectorCapacity(data_asset_inspector_t *tool, u32 list)
 {
-	return DATA_ASSET_INSPECTOR_LIST_SIZE / tool->lists[list].element_size;
+	return tool->lists[list].member->array_count;
 }
 
 global_f u32
@@ -56,46 +37,24 @@ DataAssetInspectorCount(data_asset_inspector_t *tool, u32 list)
 	{
 		return 0;
 	}
-	return *DataAssetInspectorListCount(tool, tool->working, list);
+	return SerializerArrayUsed(tool->lists[list].member, tool->working);
 }
 
 global_f void*
 DataAssetInspectorElement(data_asset_inspector_t *tool, u32 list, u32 element)
 {
-	if(element >= DataAssetInspectorCount(tool, list))
+	if(!tool->asset_type_desc || (list >= tool->list_count) || (element >= DataAssetInspectorCapacity(tool, list)))
 	{
 		return 0;
 	}
-	return DataAssetInspectorRoom(tool, list) + (u64)element * tool->lists[list].element_size;
+	return tool->working + tool->lists[list].member->offset + (u64)element * tool->lists[list].element_size;
 }
 
-/** Each list's pointer to its room (its elements are edited there, whatever the struct said). */
-internal_f void
-DataAssetInspectorPointListsAtRooms(data_asset_inspector_t *tool)
-{
-	for(u32 list = 0;
-		list < tool->list_count;
-		++list)
-	{
-		*DataAssetInspectorListPointer(tool, tool->working, list) = DataAssetInspectorRoom(tool, list);
-	}
-}
-
-/** The block empty: the struct all zero (no default values: what it needs is set in the tool), every list empty in its room. */
+/** The struct empty: all zero (no default values: what it needs is set in the tool), every array empty. */
 internal_f void
 DataAssetInspectorClear(data_asset_inspector_t *tool)
 {
 	bytes_set(tool->working, 0, tool->block_size);
-	DataAssetInspectorPointListsAtRooms(tool);
-}
-
-/** A list's count changed to count: its count said, and what is past it zeroed (so two equal assets are equal bytes). */
-internal_f void
-DataAssetInspectorSetCount(data_asset_inspector_t *tool, u32 list, u32 count)
-{
-	u64 size = (u64)count * tool->lists[list].element_size;
-	*DataAssetInspectorListCount(tool, tool->working, list) = count;
-	bytes_set(DataAssetInspectorRoom(tool, list) + size, 0, (u32)(DATA_ASSET_INSPECTOR_LIST_SIZE - size));
 }
 
 /////////////////////
@@ -139,13 +98,13 @@ DataAssetInspectorIsDirty(data_asset_inspector_t *tool)
 	        !bytes_compare(tool->working, DataAssetInspectorHistoryEntry(tool, tool->history_position), tool->block_size));
 }
 
-/** A copy of the history back: its lists' pointers point into the working block, as when it was taken. */
+/** A copy of the history back. */
 internal_f void
 DataAssetInspectorGoTo(data_asset_inspector_t *tool, u32 position)
 {
 	tool->history_position = position;
 	bytes_copy(tool->working, DataAssetInspectorHistoryEntry(tool, position), tool->block_size);
-	if((tool->selected_list < tool->list_count) && (tool->selected_element >= DataAssetInspectorCount(tool, tool->selected_list)))
+	if((tool->selected_list < tool->list_count) && (tool->selected_element > DataAssetInspectorCount(tool, tool->selected_list)))
 	{
 		tool->selected_list = tool->list_count;
 	}
@@ -178,8 +137,8 @@ DataAssetInspectorRedo(data_asset_inspector_t *tool)
 /////////////////////
 //// Files
 
-/** The lists of the class: its struct's pointers with a count (MY_PROPERTY(count=...)), from its reflection. False, logged, if it has more
- * than the tool has room for, or one whose elements have lists. */
+/** The lists of the class: its struct's arrays (MemberFlag_IsArray), from its reflection. False, logged, if it has more than the tool has
+ * room for. */
 internal_f b32
 DataAssetInspectorFindLists(data_asset_inspector_t *tool, type_definition *struct_type)
 {
@@ -189,27 +148,14 @@ DataAssetInspectorFindLists(data_asset_inspector_t *tool, type_definition *struc
 		++idx)
 	{
 		member_definition *member = (member_definition*)&struct_type->members[idx];
-		type_definition *element_type = (member->flags & MemberFlag_HasCount) ? ReflectionFindType(member->meta_type) : 0;
+		type_definition *element_type = (member->flags & MemberFlag_IsArray) ? ReflectionFindType(member->meta_type) : 0;
 		if(!element_type)
 		{
 			continue;
 		}
-
-		// Its elements without lists of their own: they live in the list's room, and a list inside would point to memory nobody keeps.
-		for(u32 element_idx = 0;
-			(element_type->flags & TypeFlag_IsStruct) && (element_idx < element_type->member_count);
-			++element_idx)
-		{
-			if(element_type->members[element_idx].flags & MemberFlag_HasCount)
-			{
-				LOG(LogEditor, Error, "%s: the elements of %s have a list of their own; the tool cannot edit that", struct_type->name,
-				    member->name);
-				return false;
-			}
-		}
 		if(tool->list_count == DATA_ASSET_INSPECTOR_LISTS_MAX)
 		{
-			LOG(LogEditor, Error, "%s has more lists than the tool has (DATA_ASSET_INSPECTOR_LISTS_MAX)", struct_type->name);
+			LOG(LogEditor, Error, "%s has more arrays than the tool has (DATA_ASSET_INSPECTOR_LISTS_MAX)", struct_type->name);
 			return false;
 		}
 		data_asset_inspector_list_t *list = &tool->lists[tool->list_count++];
@@ -229,7 +175,7 @@ DataAssetInspectorInit(data_asset_inspector_t *tool, arena_t *memory, engine_sha
 	tool->string_table = SUBSYSTEM(shared_data, StringTable);
 	text_format(tool->type_name, sizeof(tool->type_name), (char*)"%s", type_name ? type_name : (char*)"");
 
-	// A class of a reflected struct that fits, with no more lists than the tool has rooms for; if not, said on screen.
+	// A class of a reflected struct that fits, with no more arrays than the tool has room for; if not, said on screen.
 	u32 struct_size = DataAssetInspectorStructSize(asset_type_desc);
 	if(!asset_type_desc || (struct_size == 0) || (struct_size > DATA_ASSET_INSPECTOR_STRUCT_MAX))
 	{
@@ -246,9 +192,9 @@ DataAssetInspectorInit(data_asset_inspector_t *tool, arena_t *memory, engine_sha
 		return;
 	}
 
-	// Its block, the one read aside and the history.
+	// Its struct, the one read aside and the history.
 	tool->asset_type_desc = asset_type_desc;
-	tool->block_size = DATA_ASSET_INSPECTOR_STRUCT_MAX + tool->list_count * DATA_ASSET_INSPECTOR_LIST_SIZE;
+	tool->block_size = struct_size;
 	tool->working = (u8*)push_size(memory, tool->block_size);
 	tool->loading = (u8*)push_size(memory, tool->block_size);
 	tool->history = (u8*)push_size(memory, (u64)tool->block_size * DATA_ASSET_INSPECTOR_UNDO_MAX);
@@ -304,48 +250,16 @@ DataAssetInspectorOpen(data_asset_inspector_t *tool, name_t file)
 	}
 	char *name = EditorFileName(NameText(file));
 
-	// Read aside, its lists one after another; copied into the rooms only if all of it is good.
-	arena_t lists = {};
-	lists.data = tool->loading + DATA_ASSET_INSPECTOR_STRUCT_MAX;
-	lists.size = tool->block_size - DATA_ASSET_INSPECTOR_STRUCT_MAX;
+	// Read aside; copied in only if all of it is good.
 	char error[SERIALIZER_ERROR_MAX];
 	u32 warning_count = 0;
-	if(!AssetFileLoadReflected(tool->shared_data, NameText(file), tool->asset_type_desc->asset_type, tool->loading, &lists,
-	                           error, &warning_count))
+	if(!AssetFileLoadReflected(tool->shared_data, NameText(file), tool->asset_type_desc->asset_type, tool->loading, error, &warning_count))
 	{
 		LOG(LogEditor, Error, "%s could not be opened: %s", NameText(file), error);
 		DataAssetInspectorNotify(tool, LogVerbosity_Error, "NOT opened, %s: %s", name, error);
 		return false;
 	}
-
-	// Each list in its room.
-	for(u32 list = 0;
-		list < tool->list_count;
-		++list)
-	{
-		if(*DataAssetInspectorListCount(tool, tool->loading, list) > DataAssetInspectorCapacity(tool, list))
-		{
-			DataAssetInspectorNotify(tool, LogVerbosity_Error, "NOT opened, %s: its %s do not fit in the tool (DATA_ASSET_INSPECTOR_LIST_SIZE)", name,
-			                    tool->lists[list].member->name);
-			return false;
-		}
-	}
-
-	// Copied in: the struct, then each list into its room.
-	bytes_set(tool->working, 0, tool->block_size);
-	bytes_copy(tool->working, tool->loading, DataAssetInspectorStructSize(tool->asset_type_desc));
-	DataAssetInspectorPointListsAtRooms(tool);
-	for(u32 list = 0;
-		list < tool->list_count;
-		++list)
-	{
-		u32 count = *DataAssetInspectorListCount(tool, tool->loading, list);
-		if(count > 0)
-		{
-			bytes_copy(DataAssetInspectorRoom(tool, list), *DataAssetInspectorListPointer(tool, tool->loading, list),
-			           count * tool->lists[list].element_size);
-		}
-	}
+	bytes_copy(tool->working, tool->loading, tool->block_size);
 
 	tool->file = file;
 	DataAssetInspectorSuggestFolder(tool, file);
@@ -472,7 +386,7 @@ DataAssetInspectorNew(data_asset_inspector_t *tool, char *relative_path)
 }
 
 /////////////////////
-//// The elements of its lists
+//// The elements of its arrays (the used ones: up to the last one that is not zero)
 
 global_f b32
 DataAssetInspectorAdd(data_asset_inspector_t *tool, u32 list)
@@ -484,10 +398,12 @@ DataAssetInspectorAdd(data_asset_inspector_t *tool, u32 list)
 	u32 count = DataAssetInspectorCount(tool, list);
 	if(count >= DataAssetInspectorCapacity(tool, list))
 	{
-		DataAssetInspectorNotify(tool, LogVerbosity_Error, "No room for more %s (DATA_ASSET_INSPECTOR_LIST_SIZE)", tool->lists[list].member->name);
+		DataAssetInspectorNotify(tool, LogVerbosity_Error, "No room for more %s (%u: its size in the file of sizes)",
+		                         tool->lists[list].member->name, DataAssetInspectorCapacity(tool, list));
 		return false;
 	}
-	DataAssetInspectorSetCount(tool, list, count + 1); // the new one is zeroed already
+
+	// The first empty one, picked: it is zero already, and it is counted once something is set in it.
 	tool->selected_list = list;
 	tool->selected_element = count;
 	return true;
@@ -496,21 +412,28 @@ DataAssetInspectorAdd(data_asset_inspector_t *tool, u32 list)
 global_f b32
 DataAssetInspectorDuplicate(data_asset_inspector_t *tool, u32 list, u32 element)
 {
-	u8 *source = (u8*)DataAssetInspectorElement(tool, list, element);
-	if(!source || !DataAssetInspectorAdd(tool, list))
+	u32 count = DataAssetInspectorCount(tool, list);
+	if(NameIsNone(tool->file) || (element >= count))
 	{
 		return false;
 	}
+	if(count >= DataAssetInspectorCapacity(tool, list))
+	{
+		DataAssetInspectorNotify(tool, LogVerbosity_Error, "No room for more %s (%u: its size in the file of sizes)",
+		                         tool->lists[list].member->name, DataAssetInspectorCapacity(tool, list));
+		return false;
+	}
+
 	// The ones after it move down one, and the copy goes right after it.
 	u32 element_size = tool->lists[list].element_size;
-	u32 count = DataAssetInspectorCount(tool, list);
-	for(u32 idx = count - 1;
+	for(u32 idx = count;
 		idx > element + 1;
 		--idx)
 	{
 		bytes_copy(DataAssetInspectorElement(tool, list, idx), DataAssetInspectorElement(tool, list, idx - 1), element_size);
 	}
-	bytes_copy(DataAssetInspectorElement(tool, list, element + 1), source, element_size);
+	bytes_copy(DataAssetInspectorElement(tool, list, element + 1), DataAssetInspectorElement(tool, list, element), element_size);
+	tool->selected_list = list;
 	tool->selected_element = element + 1;
 	return true;
 }
@@ -523,6 +446,8 @@ DataAssetInspectorDelete(data_asset_inspector_t *tool, u32 list, u32 element)
 	{
 		return;
 	}
+
+	// The ones after it move up one, and the last one is empty.
 	u32 element_size = tool->lists[list].element_size;
 	for(u32 idx = element;
 		idx + 1 < count;
@@ -530,15 +455,18 @@ DataAssetInspectorDelete(data_asset_inspector_t *tool, u32 list, u32 element)
 	{
 		bytes_copy(DataAssetInspectorElement(tool, list, idx), DataAssetInspectorElement(tool, list, idx + 1), element_size);
 	}
-	DataAssetInspectorSetCount(tool, list, count - 1);
-	if(count - 1 == 0)
+	bytes_set(DataAssetInspectorElement(tool, list, count - 1), 0, element_size);
+
+	// The one after it picked (or the one before, if it was the last).
+	u32 left = DataAssetInspectorCount(tool, list);
+	if(left == 0)
 	{
 		tool->selected_list = tool->list_count;
 	}
 	else
 	{
 		tool->selected_list = list;
-		tool->selected_element = (element < count - 1) ? element : (count - 2);
+		tool->selected_element = (element < left) ? element : (left - 1);
 	}
 }
 
@@ -692,7 +620,7 @@ DataAssetInspectorBuildLists(data_asset_inspector_t *tool, ui_state_t *ui, ui_re
 		u32 count = DataAssetInspectorCount(tool, list);
 		UIRowBegin(ui, "");
 		char title[DATA_ASSET_INSPECTOR_NAME_MAX + 32];
-		text_format(title, sizeof(title), (char*)"%s (%u)", member->name, count);
+		text_format(title, sizeof(title), (char*)"%s (%u/%u)", member->name, count, DataAssetInspectorCapacity(tool, list));
 		UILabel(ui, title);
 		char add[DATA_ASSET_INSPECTOR_NAME_MAX + 32];
 		text_format(add, sizeof(add), (char*)"Add to %s###add_%u", member->name, list);
@@ -701,12 +629,18 @@ DataAssetInspectorBuildLists(data_asset_inspector_t *tool, ui_state_t *ui, ui_re
 			add_list = list;
 		}
 		UIRowEnd(ui);
+		// The used ones, and the empty one after them while it is the one picked (Add): it counts once something is set in it.
+		b32 b_new_picked = (list == tool->selected_list) && (tool->selected_element == count);
 		for(u32 element = 0;
-			element < count;
+			element < count + (b_new_picked ? 1 : 0);
 			++element)
 		{
 			char label[DATA_ASSET_INSPECTOR_NAME_MAX * 2];
 			DataAssetInspectorElementLabel(tool, list, element, label, sizeof(label));
+			if(element == count)
+			{
+				text_format(label, sizeof(label), (char*)"%u. (new)", element + 1);
+			}
 			char row[DATA_ASSET_INSPECTOR_NAME_MAX * 3];
 			text_format(row, sizeof(row), (char*)"   %s###element_%u_%u", label, list, element);
 			ui_box_t *box = UIBuildBox(ui, UIBoxFlag_Clickable | UIBoxFlag_DrawText | UIBoxFlag_DrawHotEffects, row);
@@ -759,9 +693,12 @@ DataAssetInspectorBuildFields(data_asset_inspector_t *tool, ui_state_t *ui, ui_r
 	context.string_table = tool->string_table;
 	context.asset_registry = tool->asset_registry;
 
+	// The asset's own fields: its arrays are the lists on the left.
 	UIColumnBegin(ui, "###asset_fields");
 	UILabel(ui, tool->asset_type_desc->name);
-	EditorDrawEditableProperties(ui, tool->asset_type_desc->meta_type, tool->working, mono_font, &context);
+	editor_property_context_t asset_context = context;
+	asset_context.b_skip_arrays = true;
+	EditorDrawEditableProperties(ui, tool->asset_type_desc->meta_type, tool->working, mono_font, &asset_context);
 	UIColumnEnd(ui);
 
 	void *element = (tool->selected_list < tool->list_count) ?

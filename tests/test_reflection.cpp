@@ -174,84 +174,26 @@ TEST_CASE("enum values by name")
 
 #define TESTS_REFLECTION_GENERATED "engine_tests_reflection_generated.tmp"
 #define TESTS_REFLECTION_TYPES     "engine_tests_reflection_types.tmp"
+#define TESTS_REFLECTION_SIZES     "engine_tests_reflection_sizes.tmp"
 #define TESTS_REFLECTION_OUTPUT    "engine_tests_reflection_output.tmp"
 
 /** Runs the tool of bin/ (generate_reflection leaves it there) over one test header; its exit code. What it generates goes to
  * TESTS_REFLECTION_GENERATED, what it says to TESTS_REFLECTION_OUTPUT. side ("engine", "game"; 0 = none): the header of types it asks
- * for (-t), to TESTS_REFLECTION_TYPES. */
+ * for (-t), to TESTS_REFLECTION_TYPES. sizes (a file of tests/data/reflection/; 0 = none): its file of sizes (-s), its header to
+ * TESTS_REFLECTION_SIZES. */
 static u32
-TestsRunReflectionTool(char *header, char *side = 0)
+TestsRunReflectionTool(char *header, char *side = 0, char *sizes = 0)
 {
 	string_t types = side ? TestsFormat((char*)"-t %s %s ", TESTS_REFLECTION_TYPES, side) : TestsText((char*)"");
-	string_t command = TestsFormat((char*)"%s -o %s %s../tests/data/reflection/%s", TESTS_PROGRAM("mayorana-reflection"),
-	                               TESTS_REFLECTION_GENERATED, types.to_cstr(), header);
+	string_t sizes_option = sizes ? TestsFormat((char*)"-s ../tests/data/reflection/%s %s ", sizes, TESTS_REFLECTION_SIZES) :
+	                                TestsText((char*)"");
+	string_t command = TestsFormat((char*)"%s -o %s %s%s../tests/data/reflection/%s", TESTS_PROGRAM("mayorana-reflection"),
+	                               TESTS_REFLECTION_GENERATED, types.to_cstr(), sizes_option.to_cstr(), header);
 	platform_process_t *process = PlatformProcessStart(command.to_cstr(), (char*)".", (char*)TESTS_REFLECTION_OUTPUT);
 	REQUIRE(process != nullptr);
 	u32 exit_code = TestsWaitProcess(process);
 	PlatformProcessClose(process);
 	return exit_code;
-}
-
-TEST_CASE("MY_PROPERTY(count=...): a pointer that knows where its count is, and that count marked")
-{
-	PlatformDeleteFile((char*)TESTS_REFLECTION_GENERATED);
-	CHECK_EQ(TestsRunReflectionTool((char*)"counted_lists.h"), 0u);
-
-	string_t generated = TestsReadWholeFile(TESTS_REFLECTION_GENERATED);
-	CAPTURE(generated);
-
-	// The list: its element's type, both flags (one bit each, joined with |) and its count's offset.
-	CHECK(TestsContains(generated.to_cstr(), (char*)"{\"lines\", MetaType_tests_line_t, OFFSET_OF(tests_lists_t, lines), "
-	                    "MemberFlag_IsPointer | MemberFlag_HasCount, OFFSET_OF(tests_lists_t, line_count)}"));
-	CHECK(TestsContains(generated.to_cstr(), (char*)"{\"line_count\", MetaType_u32, OFFSET_OF(tests_lists_t, line_count), "
-	                    "MemberFlag_IsCount, 0}"));
-
-	// Its count declared before it, and a list of a primitive: the same.
-	CHECK(TestsContains(generated.to_cstr(), (char*)"{\"ids\", MetaType_u32, OFFSET_OF(tests_lists_t, ids), "
-	                    "MemberFlag_IsPointer | MemberFlag_HasCount, OFFSET_OF(tests_lists_t, id_count)}"));
-	CHECK(TestsContains(generated.to_cstr(), (char*)"{\"id_count\", MetaType_u32, OFFSET_OF(tests_lists_t, id_count), "
-	                    "MemberFlag_IsCount, 0}"));
-
-	// A pointer with no count, and any other member: no count.
-	CHECK(TestsContains(generated.to_cstr(), (char*)"{\"loose\", MetaType_f32, OFFSET_OF(tests_lists_t, loose), MemberFlag_IsPointer, 0}"));
-	CHECK(TestsContains(generated.to_cstr(), (char*)"{\"value\", MetaType_u32, OFFSET_OF(tests_line_t, value), 0, 0}"));
-
-	PlatformDeleteFile((char*)TESTS_REFLECTION_GENERATED);
-	PlatformDeleteFile((char*)TESTS_REFLECTION_OUTPUT);
-}
-
-TEST_CASE("MY_PROPERTY(count=...) that cannot be: the tool says why and generates nothing")
-{
-	// Each bad header and a piece of what the tool has to say about it.
-	struct tests_reflection_refused_t
-	{
-		char *header;
-		char *says;
-	};
-	tests_reflection_refused_t refused[] =
-	{
-		{ (char*)"count_not_pointer.h",   (char*)"is not a pointer"           },
-		{ (char*)"count_missing.h",       (char*)"is not a reflected member"  },
-		{ (char*)"count_not_reflected.h", (char*)"is not a reflected member"  },
-		{ (char*)"count_not_u32.h",       (char*)"has to be a u32"            },
-		{ (char*)"count_shared.h",        (char*)"the count of another list"  },
-		{ (char*)"count_no_name.h",       (char*)"needs the name of a member" },
-		{ (char*)"unknown_param.h",       (char*)"unknown MY_PROPERTY parameter" },
-	};
-	for(u32 idx = 0;
-		idx < ArrayCount(refused);
-		++idx)
-	{
-		CAPTURE(refused[idx].header);
-		PlatformDeleteFile((char*)TESTS_REFLECTION_GENERATED);
-		CHECK(TestsRunReflectionTool(refused[idx].header) != 0u);
-
-		string_t output = TestsReadWholeFile(TESTS_REFLECTION_OUTPUT);
-		CAPTURE(output);
-		CHECK(TestsContains(output.to_cstr(), refused[idx].says));
-		CHECK_EQ(TestsReadWholeFile(TESTS_REFLECTION_GENERATED), "<missing>");
-	}
-	PlatformDeleteFile((char*)TESTS_REFLECTION_OUTPUT);
 }
 
 TEST_CASE("MY_STRUCT(Component=...) / MY_STRUCT(DataAsset=...) for a game: its enum and names in the header of types, its rows after the reflection")
@@ -331,6 +273,72 @@ TEST_CASE("declared types that cannot be: the tool says why and generates nothin
 		CHECK_EQ(TestsReadWholeFile(TESTS_REFLECTION_GENERATED), "<missing>");
 	}
 	PlatformDeleteFile((char*)TESTS_REFLECTION_TYPES);
+	PlatformDeleteFile((char*)TESTS_REFLECTION_OUTPUT);
+}
+
+TEST_CASE("a fixed array: its flag, and how many fit computed by the compiler, whatever its brackets say")
+{
+	PlatformDeleteFile((char*)TESTS_REFLECTION_SIZES);
+	CHECK_EQ(TestsRunReflectionTool((char*)"arrays.h", 0, (char*)"arrays_sizes.config"), 0u);
+	string_t generated = TestsReadWholeFile(TESTS_REFLECTION_GENERATED);
+	string_t sizes = TestsReadWholeFile(TESTS_REFLECTION_SIZES);
+	CAPTURE(generated);
+
+	// A number, a constant of the code (spaces around it) and a size of the file: the same, the count by sizeof.
+	CHECK(TestsContains(generated.to_cstr(), (char*)"{\"weights\", MetaType_f32, OFFSET_OF(tests_arrays_t, weights), MemberFlag_IsArray, "
+	                    "(u32)(sizeof(((tests_arrays_t*)0)->weights) / sizeof(((tests_arrays_t*)0)->weights[0]))}"));
+	CHECK(TestsContains(generated.to_cstr(), (char*)"{\"points\", MetaType_tests_point_t, OFFSET_OF(tests_arrays_t, points), MemberFlag_IsArray"));
+	CHECK(TestsContains(generated.to_cstr(), (char*)"{\"cards\", MetaType_u32, OFFSET_OF(tests_arrays_t, cards), MemberFlag_IsArray"));
+
+	// A member after an array is a member (the size between the brackets is not one), and not an array.
+	CHECK(TestsContains(generated.to_cstr(), (char*)"{\"after\", MetaType_u32, OFFSET_OF(tests_arrays_t, after), 0, 0}"));
+	CHECK_FALSE(TestsContains(generated.to_cstr(), (char*)"\"TESTS_POINTS_MAX\""));
+
+	// The file of sizes: a #define per size.
+	CHECK(TestsContains(sizes.to_cstr(), (char*)"#define TESTS_CARDS_MAX 8"));
+	CHECK(TestsContains(sizes.to_cstr(), (char*)"#define TESTS_OTHER_MAX 3"));
+
+	PlatformDeleteFile((char*)TESTS_REFLECTION_SIZES);
+	PlatformDeleteFile((char*)TESTS_REFLECTION_GENERATED);
+	PlatformDeleteFile((char*)TESTS_REFLECTION_OUTPUT);
+}
+
+TEST_CASE("arrays and sizes that cannot be: the tool says why and generates nothing")
+{
+	// Each bad header, the file of sizes it is given and a piece of what the tool has to say.
+	struct tests_array_refused_t
+	{
+		char *header;
+		char *sizes;
+		char *says;
+	};
+	tests_array_refused_t refused[] =
+	{
+		{ (char*)"array_empty.h",           (char*)"arrays_sizes.config", (char*)"needs its size between the brackets" },
+		{ (char*)"array_of_pointers.h",     (char*)"arrays_sizes.config", (char*)"an array of pointers"                 },
+		{ (char*)"array_of_arrays.h",       (char*)"arrays_sizes.config", (char*)"an array of arrays"                   },
+		{ (char*)"config_size_not_array.h", (char*)"arrays_sizes.config", (char*)"ConfigSize is for an array"           },
+		{ (char*)"config_size_number.h",    (char*)"arrays_sizes.config", (char*)"needs the name of a size"             },
+		{ (char*)"config_size_missing.h",   (char*)"arrays_sizes.config", (char*)"TESTS_NOT_THERE_MAX is not in"        },
+		{ (char*)"unknown_param.h",         (char*)"arrays_sizes.config", (char*)"unknown MY_PROPERTY parameter"        },
+		{ (char*)"count_unknown.h",         (char*)"arrays_sizes.config", (char*)"unknown MY_PROPERTY parameter \"count\"" },
+		{ (char*)"arrays.h",                0,                            (char*)"not given a file of sizes"            },
+		{ (char*)"arrays.h",                (char*)"sizes_bad.config",    (char*)"needs a number bigger than 0"         },
+	};
+	for(u32 idx = 0;
+		idx < ArrayCount(refused);
+		++idx)
+	{
+		CAPTURE(refused[idx].header);
+		PlatformDeleteFile((char*)TESTS_REFLECTION_GENERATED);
+		CHECK(TestsRunReflectionTool(refused[idx].header, 0, refused[idx].sizes) != 0u);
+
+		string_t output = TestsReadWholeFile(TESTS_REFLECTION_OUTPUT);
+		CAPTURE(output);
+		CHECK(TestsContains(output.to_cstr(), refused[idx].says));
+		CHECK_EQ(TestsReadWholeFile(TESTS_REFLECTION_GENERATED), "<missing>");
+	}
+	PlatformDeleteFile((char*)TESTS_REFLECTION_SIZES);
 	PlatformDeleteFile((char*)TESTS_REFLECTION_OUTPUT);
 }
 

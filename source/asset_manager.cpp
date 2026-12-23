@@ -250,8 +250,8 @@ TextureAssetUnloadUnused(engine_shared_data_t *shared_data)
 /////////////
 /// The assets of reflected classes (a dialog)
 
-/** Reads the slot's file into its memory, from the start: its struct, then its lists. False (logged) if it cannot be read: its struct
- * is left zeroed (no lists). */
+/** Reads the slot's file into its memory, at the start: its struct (its arrays inside it). False (logged) if it cannot be read: its
+ * struct is left zeroed. */
 internal_f b32
 AssetManagerLoadReflected(asset_manager_t *asset_manager, reflected_asset_slot_t *slot)
 {
@@ -267,10 +267,9 @@ AssetManagerLoadReflected(asset_manager_t *asset_manager, reflected_asset_slot_t
 	slot->data = push_size_zeroed(&slot->memory, struct_type->size);
 	PlatformFileWriteTime(NameText(slot->path), &slot->write_time);
 
-	// The file into it, its lists after it.
+	// The file into it.
 	char error[SERIALIZER_ERROR_MAX];
-	if(!AssetFileLoadReflected(asset_manager->shared_data, NameText(slot->path),
-	                           slot->asset_type, slot->data, &slot->memory, error))
+	if(!AssetFileLoadReflected(asset_manager->shared_data, NameText(slot->path), slot->asset_type, slot->data, error))
 	{
 		LOG(LogAssetManager, Error, "%s: %s", NameText(slot->path), error);
 		return false;

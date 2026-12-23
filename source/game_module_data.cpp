@@ -130,31 +130,6 @@ GameModuleDataTableType(game_module_data_table_t *table, u32 meta_type)
 	return (idx < table->type_count) ? &table->types[idx] : 0;
 }
 
-/* True if the struct has a list (MY_PROPERTY(count=...)), its own or inside a struct it has (not through a pointer). By the types of this
- * table: they are not in use yet. A component cannot: actors are copied member by member (duplicate, LevelCapture, undo), and two of
- * them would share one list's memory. */
-internal_f b32
-GameModuleDataTypeHasLists(game_module_data_table_t *table, type_definition *type)
-{
-	// Its own, and the structs it has inside.
-	for(u32 idx = 0;
-		idx < type->member_count;
-		++idx)
-	{
-		member_definition *member = (member_definition*)&type->members[idx];
-		if(member->flags & MemberFlag_HasCount)
-		{
-			return true;
-		}
-		type_definition *member_type = (member->flags & MemberFlag_IsPointer) ? 0 : GameModuleDataTableType(table, member->meta_type);
-		if(member_type && (member_type->flags & TypeFlag_IsStruct) && GameModuleDataTypeHasLists(table, member_type))
-		{
-			return true;
-		}
-	}
-	return false;
-}
-
 /* Logs what is wrong with this DLL's types and leaves the table empty. Always false. */
 internal_f b32
 GameModuleDataFail(game_module_data_table_t *table, char *path, char *what, char *name)
@@ -248,21 +223,26 @@ GameModuleDataReadReflection(game_module_data_table_t *table, game_module_data_t
 			*fingerprint = GameModuleDataHashText(*fingerprint, member_type ? member_type->name : (char*)"");
 			*fingerprint = GameModuleDataHash(*fingerprint, &member->offset, sizeof(member->offset));
 			*fingerprint = GameModuleDataHash(*fingerprint, &member->flags, sizeof(member->flags));
-			*fingerprint = GameModuleDataHash(*fingerprint, &member->count_offset, sizeof(member->count_offset));
+			*fingerprint = GameModuleDataHash(*fingerprint, &member->array_count, sizeof(member->array_count)); // another size, another shape
 		}
 		copy->members = members;
 	}
 
-	// Each list of the new types, a pointer with its count (MY_PROPERTY(count=...)): its reflection may be written by hand.
+	// Each array of the new types holds something, and not pointers: its reflection may be written by hand.
 	for(u32 idx = 0;
 		idx < table->type_count;
 		++idx)
 	{
-		char *bad_member = 0;
-		if(!SerializerTypeListsAreValid(&table->types[idx], &bad_member))
+		type_definition *type = &table->types[idx];
+		for(u32 member_idx = 0;
+			member_idx < type->member_count;
+			++member_idx)
 		{
-			return GameModuleDataFail(table, path, "a list is not a pointer with a u32 count of its struct (MY_PROPERTY(count=...))",
-			                     bad_member);
+			member_definition *member = (member_definition*)&type->members[member_idx];
+			if((member->flags & MemberFlag_IsArray) && ((member->array_count == 0) || (member->flags & MemberFlag_IsPointer)))
+			{
+				return GameModuleDataFail(table, path, "an array of no elements, or of pointers", member->name);
+			}
 		}
 	}
 	return true;
@@ -348,15 +328,10 @@ GameModuleDataCheckType(game_module_data_table_t *table, game_module_data_t *the
 internal_f b32
 GameModuleDataAddComponentType(game_module_data_table_t *table, game_type_desc_t *desc, u32 meta_type, type_definition *type, char *path)
 {
-	// A struct that fits in a component slot, with no list. No default values: a new one is all zero (ComponentTypeInit).
+	// A struct that fits in a component slot (its arrays inside it). No default values: a new one is all zero (ComponentTypeInit).
 	if((type->size == 0) || (type->size > MAX_COMPONENT_SIZE))
 	{
 		return GameModuleDataFail(table, path, "a component does not fit in a component slot (MAX_COMPONENT_SIZE)", desc->name);
-	}
-	if(GameModuleDataTypeHasLists(table, type))
-	{
-		return GameModuleDataFail(table, path, "a component cannot have lists (MY_PROPERTY(count=...)): actors are copied member by member",
-		                          desc->name);
 	}
 
 	// Its row, its name copied: the DLL can go.

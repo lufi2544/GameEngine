@@ -282,7 +282,7 @@ LevelFileLoad(arena_t *scratch_arena, char *path, string_table_t *string_table, 
 		return false;
 	}
 
-	serializer_reader_t reader = SerializerReaderBegin(file, string_table, 0);
+	serializer_reader_t reader = SerializerReaderBegin(file, string_table);
 	if(!LevelFileRead(&reader, level))
 	{
 		SerializerCopyError(error, reader.error);

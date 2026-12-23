@@ -10,7 +10,7 @@ TestsAssetRead(char *text, asset_desc_t *asset, string_t *error = 0)
 	buffer_t buffer = {};
 	buffer.data = (u8*)text;
 	buffer.size = cstr_size(text);
-	serializer_reader_t reader = SerializerReaderBegin(buffer, TestsLevelStrings(), 0);
+	serializer_reader_t reader = SerializerReaderBegin(buffer, TestsLevelStrings());
 	b32 b_ok = AssetFileRead(&reader, asset);
 	if(error)
 	{

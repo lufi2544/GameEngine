@@ -1265,10 +1265,237 @@ EditorDragInteger(ui_state_t *ui, char *name, editor_integer_type_desc_t *type, 
  * today is a file) and, if the property is an asset, a "<" button that assigns the selected asset; nested structs
  * recursively; a soft asset as a dropdown of every asset. Returns true if something changed this frame. */
 global_f b32
+EditorDrawEditableProperties(ui_state_t *ui, u32 meta_type, void *data, font_t *mono_font, editor_property_context_t *context);
+
+/** One value of a reflected type, editable in place: a member, or an element of an array. label: what it is called on screen (and its key);
+ * property_name: the member it is (an element: its array's), for the asset properties of a component. True if it changed. */
+internal_f b32
+EditorDrawEditableValue(ui_state_t *ui, char *label, char *property_name, u32 meta_type, void *value, font_t *mono_font,
+                        editor_property_context_t *context)
+{
+	string_table_t *string_table = context->string_table;
+	b32 b_changed = false;
+
+	// A name (name.h) is edited as its text.
+	b32 b_name = (meta_type == MetaType_name_t);
+	if(b_name)
+	{
+		if(string_table)
+		{
+			name_t *slot = (name_t*)value;
+			u32 asset_type = ComponentAssetPropertyType(context->component_type, property_name);
+			if(asset_type != AssetType_None)
+			{
+				// An asset: picked from a list of the assets of its type (never typed: no path that does not
+				// exist gets in), or the "<" button with the one selected in the Assets panel.
+				UIRowBegin(ui, "");
+				if(EditorDrawAssetDropdown(ui, label, asset_type, context, slot))
+				{
+					b_changed = true;
+				}
+				if(EditorDrawUseAssetButton(ui, label, asset_type, context, slot))
+				{
+					b_changed = true;
+				}
+				UIRowEnd(ui);
+				return b_changed;
+			}
+
+			char *text = NameText(*slot);
+			ui_signal_t signal = UITextField(ui, label, text, cstr_size(text));
+			if(signal.b_committed)
+			{
+				u32 typed_length = 0;
+				char *typed = UIEditText(ui, &typed_length);
+				if(typed_length > 0)
+				{
+					char typed_cstr[UI_EDIT_MAX + 1];
+					bytes_copy(typed_cstr, typed, typed_length);
+					typed_cstr[typed_length] = 0;
+					name_t interned = NameFromText(string_table, typed_cstr);
+					if(!NameEquals(interned, *slot))
+					{
+						*slot = interned;
+						b_changed = true;
+					}
+				}
+			}
+		}
+		return b_changed;
+	}
+
+	if(meta_type == MetaType_bool)
+	{
+		b32 b_value = *(bool*)value;
+		if(UICheckbox(ui, label, &b_value).b_clicked)
+		{
+			*(bool*)value = (b_value != 0);
+			b_changed = true;
+		}
+	}
+	else if(meta_type == MetaType_f32)
+	{
+		f32 before = *(f32*)value;
+		UIPushFont(ui, mono_font);
+		UIDragNumber(ui, label, (f32*)value, EDITOR_UI_VALUE_PER_PIXEL, EDITOR_SNAP);
+		UIPopFont(ui);
+		if(before != *(f32*)value)
+		{
+			b_changed = true;
+		}
+	}
+	else if(EditorFindIntegerType(meta_type))
+	{
+		UIPushFont(ui, mono_font);
+		if(EditorDragInteger(ui, label, EditorFindIntegerType(meta_type), value))
+		{
+			b_changed = true;
+		}
+		UIPopFont(ui);
+	}
+	else
+	{
+		type_definition *member_type = ReflectionFindType(meta_type);
+		if(meta_type == MetaType_soft_asset_t)
+		{
+			if(EditorDrawSoftAssetDropdown(ui, label, context, (soft_asset_t*)value))
+			{
+				b_changed = true;
+			}
+		}
+		else if(meta_type == MetaType_buffer_t)
+		{
+			// Raw memory (a list of an asset of the game: its tool edits it as a list), not a field.
+		}
+		else if(member_type && (member_type->flags & TypeFlag_IsStruct))
+		{
+			UIColumnBegin(ui, label);
+			EditorDrawText(ui, label, cstr_size(label));
+			if(meta_type == MetaType_light_color_t)
+			{
+				// Seen, not only its numbers; a click opens the picker.
+				static_assert(sizeof(light_color_t) == 3 * sizeof(f32), "r, g, b: what UIColorButton takes");
+				UIRowBegin(ui, "");
+				UISpacer(ui, 4.0f); // in line with the labels
+				if(UIColorButton(ui, "###color_picker", (f32*)value))
+				{
+					b_changed = true;
+				}
+				UIRowEnd(ui);
+			}
+			if(EditorDrawEditableProperties(ui, meta_type, value, mono_font, context))
+			{
+				b_changed = true;
+			}
+			UIColumnEnd(ui);
+		}
+		else if(member_type && (member_type->flags & TypeFlag_IsEnum))
+		{
+			if(EditorDrawEnumDropdown(ui, label, member_type, (u32*)value))
+			{
+				b_changed = true;
+			}
+		}
+	}
+	return b_changed;
+}
+
+/** A fixed array as a list: "cards (3/8)", each used element with its fields and Up, Down, Delete, and the empty one after them to fill in
+ * (it counts once something is set in it: zero is empty). Delete moves the ones after it up and leaves the last one empty. True if it
+ * changed. */
+internal_f b32
+EditorDrawEditableArray(ui_state_t *ui, member_definition *member, void *struct_data, font_t *mono_font, editor_property_context_t *context)
+{
+	type_definition *element_type = ReflectionFindType(member->meta_type);
+	if(!element_type)
+	{
+		return false;
+	}
+	u8 *elements = (u8*)struct_data + member->offset;
+	u32 used = SerializerArrayUsed(member, struct_data);
+
+	// Its name and how full it is.
+	b32 b_changed = false;
+	UIColumnBegin(ui, member->name);
+	char title[128];
+	text_format(title, sizeof(title), (char*)"%s (%u/%u)", member->name, used, member->array_count);
+	UILabel(ui, title);
+
+	// The used ones, and one empty after them while there is room.
+	u32 shown = (used < member->array_count) ? (used + 1) : used;
+	u32 move_up = member->array_count;
+	u32 move_down = member->array_count;
+	u32 remove = member->array_count;
+	for(u32 idx = 0;
+		idx < shown;
+		++idx)
+	{
+		u8 *element = elements + (u64)idx * element_type->size;
+		char key[128];
+		text_format(key, sizeof(key), (char*)"###%s_element_%u", member->name, idx);
+		char label[128];
+		text_format(label, sizeof(label), (idx < used) ? (char*)"%u###%s_%u" : (char*)"%u (new)###%s_%u", idx + 1, member->name, idx);
+		UIRowBegin(ui, key);
+		if(EditorDrawEditableValue(ui, label, member->name, member->meta_type, element, mono_font, context))
+		{
+			b_changed = true;
+		}
+
+		// What can be done with a used one.
+		if(idx < used)
+		{
+			char button[128];
+			text_format(button, sizeof(button), (char*)"Up###%s_up_%u", member->name, idx);
+			if((idx > 0) && UIButton(ui, button).b_clicked)
+			{
+				move_up = idx;
+			}
+			text_format(button, sizeof(button), (char*)"Down###%s_down_%u", member->name, idx);
+			if((idx + 1 < used) && UIButton(ui, button).b_clicked)
+			{
+				move_down = idx;
+			}
+			text_format(button, sizeof(button), (char*)"Delete###%s_delete_%u", member->name, idx);
+			if(UIButton(ui, button).b_clicked)
+			{
+				remove = idx;
+			}
+		}
+		UIRowEnd(ui);
+	}
+	UIColumnEnd(ui);
+
+	// What was clicked, after drawing: a swap with the one before or after, or the ones after it up one and the last one empty.
+	SCRATCH_ARENA(&g_memory.transient);
+	u8 *held = (u8*)push_size(temp_arena, element_type->size);
+	u32 swap_a = (move_up < used) ? (move_up - 1) : move_down;
+	if(swap_a < used)
+	{
+		u8 *a = elements + (u64)swap_a * element_type->size;
+		u8 *b = a + element_type->size;
+		bytes_copy(held, a, element_type->size);
+		bytes_copy(a, b, element_type->size);
+		bytes_copy(b, held, element_type->size);
+		b_changed = true;
+	}
+	if(remove < used)
+	{
+		for(u32 idx = remove;
+			idx + 1 < used;
+			++idx)
+		{
+			bytes_copy(elements + (u64)idx * element_type->size, elements + (u64)(idx + 1) * element_type->size, element_type->size);
+		}
+		bytes_set(elements + (u64)(used - 1) * element_type->size, 0, element_type->size);
+		b_changed = true;
+	}
+	return b_changed;
+}
+
+global_f b32
 EditorDrawEditableProperties(ui_state_t *ui, u32 meta_type, void *data, font_t *mono_font,
                              editor_property_context_t *context)
 {
-	string_table_t *string_table = context->string_table;
 	type_definition *type = ReflectionFindType(meta_type);
 	if(!type || !(type->flags & TypeFlag_IsStruct))
 	{
@@ -1283,132 +1510,22 @@ EditorDrawEditableProperties(ui_state_t *ui, u32 meta_type, void *data, font_t *
 		member_definition *member = SerializerMember(type, idx);
 		void *value = (u8*)data + member->offset;
 
-		// A list's count is how many it has: changed by adding and removing, never typed. (The list itself is a pointer.)
-		if(member->flags & MemberFlag_IsCount)
+		// An array, as a list (unless whoever draws edits them elsewhere: the Data Asset Inspector, on its left). Pointers are not edited.
+		if(member->flags & MemberFlag_IsArray)
 		{
-			continue;
-		}
-
-		// A name (name.h) is edited as its text. Pointers are not edited.
-		b32 b_name = (member->meta_type == MetaType_name_t);
-		if(b_name || (member->flags & MemberFlag_IsPointer))
-		{
-			if(b_name && string_table)
+			if(!context->b_skip_arrays && EditorDrawEditableArray(ui, member, data, mono_font, context))
 			{
-				name_t *slot = (name_t*)value;
-				u32 asset_type = ComponentAssetPropertyType(context->component_type, member->name);
-				if(asset_type != AssetType_None)
-				{
-					// An asset: picked from a list of the assets of its type (never typed: no path that does not
-					// exist gets in), or the "<" button with the one selected in the Assets panel.
-					UIRowBegin(ui, "");
-					if(EditorDrawAssetDropdown(ui, member->name, asset_type, context, slot))
-					{
-						b_changed = true;
-					}
-					if(EditorDrawUseAssetButton(ui, member->name, asset_type, context, slot))
-					{
-						b_changed = true;
-					}
-					UIRowEnd(ui);
-					continue;
-				}
-
-				char *text = NameText(*slot);
-				ui_signal_t signal = UITextField(ui, member->name, text, cstr_size(text));
-				if(signal.b_committed)
-				{
-					u32 typed_length = 0;
-					char *typed = UIEditText(ui, &typed_length);
-					if(typed_length > 0)
-					{
-						char typed_cstr[UI_EDIT_MAX + 1];
-						bytes_copy(typed_cstr, typed, typed_length);
-						typed_cstr[typed_length] = 0;
-						name_t interned = NameFromText(string_table, typed_cstr);
-						if(!NameEquals(interned, *slot))
-						{
-							*slot = interned;
-							b_changed = true;
-						}
-					}
-				}
+				b_changed = true;
 			}
 			continue;
 		}
-
-		if(member->meta_type == MetaType_bool)
+		if(member->flags & MemberFlag_IsPointer)
 		{
-			b32 b_value = *(bool*)value;
-			if(UICheckbox(ui, member->name, &b_value).b_clicked)
-			{
-				*(bool*)value = (b_value != 0);
-				b_changed = true;
-			}
+			continue;
 		}
-		else if(member->meta_type == MetaType_f32)
+		if(EditorDrawEditableValue(ui, member->name, member->name, member->meta_type, value, mono_font, context))
 		{
-			f32 before = *(f32*)value;
-			UIPushFont(ui, mono_font);
-			UIDragNumber(ui, member->name, (f32*)value, EDITOR_UI_VALUE_PER_PIXEL, EDITOR_SNAP);
-			UIPopFont(ui);
-			if(before != *(f32*)value)
-			{
-				b_changed = true;
-			}
-		}
-		else if(EditorFindIntegerType(member->meta_type))
-		{
-			UIPushFont(ui, mono_font);
-			if(EditorDragInteger(ui, member->name, EditorFindIntegerType(member->meta_type), value))
-			{
-				b_changed = true;
-			}
-			UIPopFont(ui);
-		}
-		else
-		{
-			type_definition *member_type = ReflectionFindType(member->meta_type);
-			if(member->meta_type == MetaType_soft_asset_t)
-			{
-				if(EditorDrawSoftAssetDropdown(ui, member->name, context, (soft_asset_t*)value))
-				{
-					b_changed = true;
-				}
-			}
-			else if(member->meta_type == MetaType_buffer_t)
-			{
-				// Raw memory (a list of an asset of the game: its tool edits it as a list), not a field.
-			}
-			else if(member_type && (member_type->flags & TypeFlag_IsStruct))
-			{
-				UIColumnBegin(ui, member->name);
-				EditorDrawText(ui, member->name, cstr_size(member->name));
-				if(member->meta_type == MetaType_light_color_t)
-				{
-					// Seen, not only its numbers; a click opens the picker.
-					static_assert(sizeof(light_color_t) == 3 * sizeof(f32), "r, g, b: what UIColorButton takes");
-					UIRowBegin(ui, "");
-					UISpacer(ui, 4.0f); // in line with the labels
-					if(UIColorButton(ui, "###color_picker", (f32*)value))
-					{
-						b_changed = true;
-					}
-					UIRowEnd(ui);
-				}
-				if(EditorDrawEditableProperties(ui, member->meta_type, value, mono_font, context))
-				{
-					b_changed = true;
-				}
-				UIColumnEnd(ui);
-			}
-			else if(member_type && (member_type->flags & TypeFlag_IsEnum))
-			{
-				if(EditorDrawEnumDropdown(ui, member->name, member_type, (u32*)value))
-				{
-					b_changed = true;
-				}
-			}
+			b_changed = true;
 		}
 	}
 	return b_changed;

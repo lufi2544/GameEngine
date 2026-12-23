@@ -13,7 +13,7 @@
  * (AssetManagerUnloadUnused), and its handle is free for another file.
  *
  * It keeps too the assets of the reflected classes the game asks for (a dialog: asset_type_desc_t::meta_type), read and kept by path:
- * AssetManagerGet. A slot per asset, each with memory of its own (REFLECTED_ASSET_SIZE_MAX: its struct, then its lists). The struct it
+ * AssetManagerGet. A slot per asset, each with memory of its own (REFLECTED_ASSET_SIZE_MAX: its struct, with its arrays inside). The struct it
  * gives is good while the game runs: the slot is not given to another asset until the game stops (AssetManagerClearReflected). If its
  * file changes it is read again in place (AssetManagerUpdate, every REFLECTED_ASSET_RELOAD_SECONDS): the struct stays where it was, its
  * lists may be others, so the game does not keep pointers to their elements between frames. If the new file is wrong, the struct is left
@@ -38,7 +38,7 @@ struct loaded_mesh_t
 };
 
 #define REFLECTED_ASSETS_MAX           64
-#define REFLECTED_ASSET_SIZE_MAX       Kilobyte(64) // one asset's struct and lists
+#define REFLECTED_ASSET_SIZE_MAX       Kilobyte(64) // one asset's struct
 #define REFLECTED_ASSET_RELOAD_SECONDS 0.5f
 
 /* An asset of a reflected class, read. */

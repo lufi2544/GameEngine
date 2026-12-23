@@ -258,7 +258,7 @@ SerializerIsText(u32 meta_type)
 	return (meta_type == MetaType_name_t) || (meta_type == MetaType_soft_asset_t);
 }
 
-/** A struct whose members are all primitives or enums is short enough for one line: position { x 0 y 1 z 0 } */
+/** A struct whose members are all primitives or enums (not arrays) is short enough for one line: position { x 0 y 1 z 0 } */
 internal_f b32
 SerializerIsInlineStruct(type_definition *type)
 {
@@ -268,7 +268,7 @@ SerializerIsInlineStruct(type_definition *type)
 	{
 		member_definition *member = SerializerMember(type, idx);
 		type_definition *member_type = ReflectionFindType(member->meta_type);
-		if((member->flags & MemberFlag_IsPointer) || !member_type || (member_type->flags & TypeFlag_IsStruct))
+		if((member->flags & (MemberFlag_IsPointer | MemberFlag_IsArray)) || !member_type || (member_type->flags & TypeFlag_IsStruct))
 		{
 			return false;
 		}
@@ -389,31 +389,59 @@ SerializerWriteNamed(serializer_writer_t *writer, char *name, u32 meta_type, voi
 	SerializerAppendText(writer, "}\n");
 }
 
-/** A list (MY_PROPERTY(count=...)): its name, then a value per element, without names, in a block. Its count is not written (it is how
- * many there are), and neither is an empty list (read back, what is not there stays at zero). */
-internal_f void
-SerializerWriteCountedList(serializer_writer_t *writer, member_definition *member, void *struct_data)
+global_f u32
+SerializerArrayUsed(member_definition *member, void *struct_data)
 {
-	u32 count = *(u32*)((u8*)struct_data + member->count_offset);
-	if(count == 0)
-	{
-		return;
-	}
 	type_definition *element_type = ReflectionFindType(member->meta_type);
-	u8 *elements = *(u8**)((u8*)struct_data + member->offset);
-	MAYORANA_ASSERT(elements); // a count without its elements: the struct was filled wrong
+	if(!(member->flags & MemberFlag_IsArray) || !element_type)
+	{
+		return 0;
+	}
+
+	// From the end: the first element with a byte that is not zero is the last one used.
+	u8 *elements = (u8*)struct_data + member->offset;
+	for(u32 used = member->array_count;
+		used > 0;
+		--used)
+	{
+		u8 *element = elements + (u64)(used - 1) * element_type->size;
+		for(u32 byte = 0;
+			byte < element_type->size;
+			++byte)
+		{
+			if(element[byte] != 0)
+			{
+				return used;
+			}
+		}
+	}
+	return 0;
+}
+
+/** A fixed array (cards[8]): its name, then a value per element up to the last one used, without names, in a block. The zeros after it
+ * are not written, nor an array that is all zero: read back, what is not there is zero. */
+internal_f void
+SerializerWriteArray(serializer_writer_t *writer, member_definition *member, void *struct_data)
+{
+	type_definition *element_type = ReflectionFindType(member->meta_type);
 	if(!element_type)
 	{
-		SerializerWriterFail(writer, "unknown type of the elements of a list", member->name);
+		SerializerWriterFail(writer, "unknown type of the elements of an array", member->name);
+		return;
+	}
+	u32 used = SerializerArrayUsed(member, struct_data);
+	if(used == 0)
+	{
 		return;
 	}
 
-	// Its block, each element one level in: without a name (the list's block names them all), and the value itself (not a pointer to it).
+	// Its block, each element one level in: without a name (the array's block names them all), and the value itself (not a pointer to it).
 	SerializerWriteBlockBegin(writer, member->name, 0);
+	u8 *elements = (u8*)struct_data + member->offset;
 	char *element_name = 0;
 	b32 b_element_is_pointer = false;
 	for(u32 idx = 0;
-		idx < count;
+		idx < used;
 		++idx)
 	{
 		u8 *element = elements + (u64)idx * element_type->size;
@@ -422,17 +450,13 @@ SerializerWriteCountedList(serializer_writer_t *writer, member_definition *membe
 	SerializerWriteBlockEnd(writer);
 }
 
-/** One member of a struct: a list, nothing for a list's count, or its "name value". */
+/** One member of a struct: an array, or its "name value". */
 internal_f void
 SerializerWriteMember(serializer_writer_t *writer, member_definition *member, void *struct_data)
 {
-	if(member->flags & MemberFlag_IsCount)
+	if(member->flags & MemberFlag_IsArray)
 	{
-		return;
-	}
-	if(member->flags & MemberFlag_HasCount)
-	{
-		SerializerWriteCountedList(writer, member, struct_data);
+		SerializerWriteArray(writer, member, struct_data);
 		return;
 	}
 	b32 b_member_pointer = (member->flags & MemberFlag_IsPointer) != 0;
@@ -453,56 +477,6 @@ SerializerWriteNameValue(serializer_writer_t *writer, char *key, name_t value)
 	SerializerWriteNamed(writer, key, MetaType_name_t, &value, b_value_is_pointer);
 }
 
-global_f b32
-SerializerTypeListsAreValid(type_definition *type, char **out_bad_member)
-{
-	*out_bad_member = 0;
-
-	for(u32 idx = 0;
-		idx < type->member_count;
-		++idx)
-	{
-		member_definition *member = SerializerMember(type, idx);
-		if(!(member->flags & MemberFlag_HasCount))
-		{
-			continue;
-		}
-
-		// A list is a pointer...
-		b32 b_valid = (member->flags & MemberFlag_IsPointer) != 0;
-
-		// ... and its count, a u32 member of the same struct marked as a count.
-		member_definition *count = 0;
-		for(u32 other = 0;
-			other < type->member_count;
-			++other)
-		{
-			member_definition *candidate = SerializerMember(type, other);
-			if(candidate->offset == member->count_offset)
-			{
-				count = candidate;
-			}
-		}
-		b_valid = b_valid && count && (count->flags & MemberFlag_IsCount) && (count->meta_type == MetaType_u32) &&
-		          !(count->flags & MemberFlag_IsPointer);
-
-		// ... its own: two lists with one count would read and write each other's length.
-		for(u32 other = 0;
-			b_valid && (other < idx);
-			++other)
-		{
-			member_definition *before = SerializerMember(type, other);
-			b_valid = !((before->flags & MemberFlag_HasCount) && (before->count_offset == member->count_offset));
-		}
-		if(!b_valid)
-		{
-			*out_bad_member = member->name;
-			return false;
-		}
-	}
-	return true;
-}
-
 global_f void
 SerializerCopyMembers(u32 meta_type, void *dest, void *src)
 {
@@ -518,9 +492,7 @@ SerializerCopyMembers(u32 meta_type, void *dest, void *src)
 	{
 		member_definition *member = SerializerMember(type, idx);
 
-		// No lists here: copying one would leave two structs sharing its memory (a component cannot have one: game_module_data.h).
-		MAYORANA_ASSERT(!(member->flags & (MemberFlag_HasCount | MemberFlag_IsCount)));
-
+		// Its bytes: a pointer's, its type's, or every element of an array (they are inside the struct: copied with it).
 		u32 size = sizeof(void*);
 		if(!(member->flags & MemberFlag_IsPointer))
 		{
@@ -529,7 +501,7 @@ SerializerCopyMembers(u32 meta_type, void *dest, void *src)
 			{
 				continue;
 			}
-			size = member_type->size;
+			size = member_type->size * ((member->flags & MemberFlag_IsArray) ? member->array_count : 1);
 		}
 		bytes_copy((u8*)dest + member->offset, (u8*)src + member->offset, size);
 	}
@@ -550,9 +522,6 @@ SerializerMembersEqual(u32 meta_type, void *a, void *b)
 	{
 		member_definition *member = SerializerMember(type, idx);
 
-		// No lists here (nor in SerializerCopyMembers): their elements are not compared.
-		MAYORANA_ASSERT(!(member->flags & (MemberFlag_HasCount | MemberFlag_IsCount)));
-
 		u32 size = sizeof(void*);
 		if(!(member->flags & MemberFlag_IsPointer))
 		{
@@ -561,14 +530,21 @@ SerializerMembersEqual(u32 meta_type, void *a, void *b)
 			{
 				continue;
 			}
-			size = member_type->size;
+			u32 element_count = (member->flags & MemberFlag_IsArray) ? member->array_count : 1;
+			size = member_type->size * element_count;
 
-			// A struct inside: member by member too, its padding does not count either.
+			// A struct inside (or each one of an array of them): member by member too, its padding does not count either.
 			if(member_type->flags & TypeFlag_IsStruct)
 			{
-				if(!SerializerMembersEqual(member->meta_type, (u8*)a + member->offset, (u8*)b + member->offset))
+				for(u32 element = 0;
+					element < element_count;
+					++element)
 				{
-					return false;
+					u64 at = member->offset + (u64)element * member_type->size;
+					if(!SerializerMembersEqual(member->meta_type, (u8*)a + at, (u8*)b + at))
+					{
+						return false;
+					}
 				}
 				continue;
 			}
@@ -630,14 +606,13 @@ SerializerWriteBlockEnd(serializer_writer_t *writer)
 /// READING
 
 global_f serializer_reader_t
-SerializerReaderBegin(buffer_t text, string_table_t *string_table, arena_t *arena)
+SerializerReaderBegin(buffer_t text, string_table_t *string_table)
 {
 	serializer_reader_t reader = {};
 	reader.text = (char*)text.data;
 	reader.size = text.size;
 	reader.line = 1;
 	reader.string_table = string_table;
-	reader.arena = arena;
 	return reader;
 }
 
@@ -1117,119 +1092,44 @@ SerializerReadPrimitive(serializer_reader_t *reader, serializer_primitive_desc_t
 internal_f b32
 SerializerReadTyped(serializer_reader_t *reader, u32 meta_type, void *data, b32 b_pointer);
 
-/** How many values the list block at the reader has, up to its '}'. On a copy of the reader (another cursor over the same text): the
- * reader itself does not move. Only tokens, nothing that fails or logs: a broken text only counts fewer, and the reading for real says the
- * error, with its line. */
-internal_f u32
-SerializerCountListElements(serializer_reader_t *reader)
-{
-	serializer_reader_t counter = *reader;
-	if(SerializerNextToken(&counter).type != enum_serializer_token_open)
-	{
-		return 0;
-	}
-
-	// A value at the list's own level each time: a word, a string, or a block (with whatever it has inside).
-	u32 count = 0;
-	u32 depth = 0;
-	for(;;)
-	{
-		u32 type = SerializerNextToken(&counter).type;
-		if((type == enum_serializer_token_end) || (type == enum_serializer_token_error) || (type == enum_serializer_token_none))
-		{
-			return count;
-		}
-		if(type == enum_serializer_token_open)
-		{
-			count += (depth == 0) ? 1 : 0;
-			++depth;
-		}
-		else if(type == enum_serializer_token_close)
-		{
-			if(depth == 0)
-			{
-				return count; // the list's '}'
-			}
-			--depth;
-		}
-		else if(depth == 0)
-		{
-			++count;
-		}
-	}
-}
-
-/** Room for count elements of the list's type from the reader's arena, at zero and aligned (16: whatever they hold). 0 for an empty list;
- * 0 and the reader's error if there is no arena or it does not fit (never push_size's assert). */
-internal_f u8*
-SerializerPushListElements(serializer_reader_t *reader, type_definition *element_type, u32 count)
-{
-	if(count == 0)
-	{
-		return 0;
-	}
-	if(!reader->arena)
-	{
-		SerializerReaderFail(reader, "a list, but the reader has nowhere to put it", SerializerPeekToken(reader));
-		return 0;
-	}
-
-	// Its start aligned: arenas do not align, and a struct with pointers must not start at an odd address.
-	u64 padding = (16 - (reader->arena->used & 15)) & 15;
-	u64 size = (u64)count * element_type->size;
-	if(reader->arena->used + padding + size > reader->arena->size)
-	{
-		char message[96];
-		text_format(message, sizeof(message), (char*)"the list (%u elements of %u bytes) does not fit in the memory given", count,
-		            element_type->size);
-		SerializerReaderFail(reader, message, SerializerPeekToken(reader));
-		return 0;
-	}
-	push_size(reader->arena, padding);
-	return (u8*)push_size_zeroed(reader->arena, size);
-}
-
-/** A list (MY_PROPERTY(count=...)): how many, room for them, each read with its type; then its pointer and its count. */
+/** A fixed array (cards[8]): all of it to zero, then each value of its block into the next element. More than fit is an error. */
 internal_f b32
-SerializerReadCountedList(serializer_reader_t *reader, member_definition *member, void *struct_data)
+SerializerReadArray(serializer_reader_t *reader, member_definition *member, void *struct_data)
 {
 	type_definition *element_type = ReflectionFindType(member->meta_type);
 	if(!element_type)
 	{
-		SerializerReaderFail(reader, "unknown type of the elements of a list", SerializerPeekToken(reader));
+		SerializerReaderFail(reader, "unknown type of the elements of an array", SerializerPeekToken(reader));
 		return false;
 	}
 
-	// First how many, then their memory: an arena does not grow afterwards.
-	u32 count = SerializerCountListElements(reader);
-	u8 *elements = SerializerPushListElements(reader, element_type, count);
-	if(reader->b_error)
-	{
-		return false;
-	}
+	// The whole array is what the file says: what it does not say is zero (not the defaults of its struct).
+	u8 *elements = (u8*)struct_data + member->offset;
+	bytes_set(elements, 0, element_type->size * member->array_count);
 
-	// Then each one for real, in its place.
+	// Each value in its element, up to the '}'.
 	if(!SerializerReadBlockBegin(reader))
 	{
 		return false;
 	}
 	for(u32 idx = 0;
-		idx < count;
+		SerializerPeekToken(reader).type != enum_serializer_token_close;
 		++idx)
 	{
+		if(idx == member->array_count)
+		{
+			char message[96];
+			text_format(message, sizeof(message), (char*)"%s: more elements than the array has room for (%u)", member->name,
+			            member->array_count);
+			SerializerReaderFail(reader, message, SerializerPeekToken(reader));
+			return false;
+		}
 		if(!SerializerReadTyped(reader, member->meta_type, elements + (u64)idx * element_type->size, false))
 		{
 			return false;
 		}
 	}
-	if(!SerializerReadBlockEnd(reader))
-	{
-		return false;
-	}
-
-	*(u8**)((u8*)struct_data + member->offset) = elements;
-	*(u32*)((u8*)struct_data + member->count_offset) = count;
-	return true;
+	return SerializerReadBlockEnd(reader);
 }
 
 internal_f b32
@@ -1312,20 +1212,10 @@ SerializerReadTyped(serializer_reader_t *reader, u32 meta_type, void *data, b32 
 			continue;
 		}
 
-		// A list's count is how many its list has: it is not read, the list sets it.
-		if(member->flags & MemberFlag_IsCount)
+		// A fixed array: its elements, in the struct.
+		if(member->flags & MemberFlag_IsArray)
 		{
-			LOG(LogSerializer, Warning, "Line %u: '%.*s' is how many a list has: it comes from the list, skipped", key.line,
-			    (int)key.length, key.text);
-			reader->warning_count += 1;
-			SerializerSkipValue(reader);
-			continue;
-		}
-
-		// A list: its elements, then its pointer and its count.
-		if(member->flags & MemberFlag_HasCount)
-		{
-			if(!SerializerReadCountedList(reader, member, data))
+			if(!SerializerReadArray(reader, member, data))
 			{
 				return false;
 			}

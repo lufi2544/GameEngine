@@ -31,25 +31,31 @@ struct dialog_asset_t
 	MY_PROPERTY()
 	soft_asset_t widget; // the widget it is shown in (its elements called speaker, text and next: DialogWidgetId)
 
-	MY_PROPERTY(count=speaker_count)
-	dialog_speaker_t *speakers;
+	MY_PROPERTY(ConfigSize)
+	dialog_speaker_t speakers[DIALOG_SPEAKERS_MAX]; // data/game_sizes.config; an empty one (no name) is none
 
-	MY_PROPERTY()
-	u32 speaker_count;
-
-	MY_PROPERTY(count=line_count)
-	dialog_line_t *lines;
-
-	MY_PROPERTY()
-	u32 line_count;
+	MY_PROPERTY(ConfigSize)
+	dialog_line_t lines[DIALOG_LINES_MAX];          // the same; the lines are up to the last one with text
 };
+
+/** How many lines it says: up to the last one with text (the ones after it are empty, ZII). */
+inline u32
+DialogLineCount(dialog_asset_t *dialog)
+{
+	u32 count = ArrayCount(dialog->lines);
+	while((count > 0) && NameIsNone(dialog->lines[count - 1].text))
+	{
+		--count;
+	}
+	return count;
+}
 
 /** The speaker of this name, 0 if it has none (a line that names nobody it lists). */
 inline dialog_speaker_t*
 DialogFindSpeaker(dialog_asset_t *dialog, name_t name)
 {
 	for(u32 idx = 0;
-		idx < dialog->speaker_count;
+		!NameIsNone(name) && (idx < ArrayCount(dialog->speakers));
 		++idx)
 	{
 		dialog_speaker_t *speaker = &dialog->speakers[idx];

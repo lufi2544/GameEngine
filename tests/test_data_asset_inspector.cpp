@@ -1,5 +1,5 @@
-/* data_asset_inspector.h: an asset of one of the game's classes edited with a simulated mouse and with its functions: opened into its rooms,
- * its lists' elements added, duplicated, deleted and moved, undone, its fields drawn with the reflection (a soft asset as a dropdown of
+/* data_asset_inspector.h: an asset of one of the game's classes edited with a simulated mouse and with its functions: opened, the elements
+ * of its arrays added, duplicated, deleted and moved, undone, its fields drawn with the reflection (a soft asset as a dropdown of
  * every asset), saved and read back the same. The class is the Notes of test_game_assets.cpp. No GPU. */
 #if WITH_EDITOR
 
@@ -109,50 +109,58 @@ struct tests_data_asset_inspector_t
 	}
 };
 
-TEST_CASE_FIXTURE(tests_data_asset_inspector_t, "open: its struct and its lists in their rooms, nothing to save, the lists drawn")
+TEST_CASE_FIXTURE(tests_data_asset_inspector_t, "open: its struct and its arrays, nothing to save, the arrays drawn as lists")
 {
 	REQUIRE(tool->asset_type_desc != nullptr);
-	REQUIRE(tool->list_count == 2); // its MY_PROPERTY(count=...) members, from its reflection
+	REQUIRE(tool->list_count == 2); // its arrays, from its reflection
 	CHECK(TestsText(tool->lists[1].member->name) == "tags");
 	CHECK(tool->lists[1].element_size == sizeof(tests_tag_t));
 	CHECK(Asset()->level == 3);
 	CHECK(DataAssetInspectorCount(tool, 0) == 2);
 	CHECK(DataAssetInspectorCount(tool, 1) == 1);
-	CHECK((u8*)Asset()->notes == tool->working + DATA_ASSET_INSPECTOR_STRUCT_MAX); // its room, not where it was read
 	CHECK(TestsText(NameText(Note(1)->text)) == "second");
 	CHECK(((tests_tag_t*)DataAssetInspectorElement(tool, 1, 0))->value == 7);
 	CHECK_FALSE(DataAssetInspectorIsDirty(tool));
 	CHECK(tool->selected_list == tool->list_count);
 
-	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"notes (2)", false) != nullptr);
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"notes (2/4)", false) != nullptr); // used / room
 	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"   1. first", true) != nullptr); // its first name
 	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"   1.", true) != nullptr);       // a tag has no name: its number
 }
 
 TEST_CASE_FIXTURE(tests_data_asset_inspector_t, "its elements: add with the mouse, pick one, duplicate, delete, up and down; undone and done again")
 {
+	// Add picks the first empty one: shown as new, counted once something is set in it.
 	ClickText((char*)"Add to notes");
-	REQUIRE(DataAssetInspectorCount(tool, 0) == 3);
+	CHECK(DataAssetInspectorCount(tool, 0) == 2);
 	CHECK(tool->selected_list == 0);
 	CHECK(tool->selected_element == 2);
-	CHECK(NameIsNone(Note(2)->text)); // a new one is zeroed
+	Frame();
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"   3. (new)", true) != nullptr);
+	Note(2)->count = 4;
+	CHECK(DataAssetInspectorCount(tool, 0) == 3);
+	Frame();
 	CHECK(DataAssetInspectorIsDirty(tool));
-	CHECK(tool->history_count == 2);
 
+	// Duplicate: a copy right after it, the ones after move down; with the array full, no more.
 	ClickText((char*)"   2. second");
 	CHECK(tool->selected_element == 1);
 	ClickText((char*)"Duplicate");
 	REQUIRE(DataAssetInspectorCount(tool, 0) == 4);
 	CHECK(tool->selected_element == 2);
 	CHECK(NameEquals(Note(2)->text, Note(1)->text));
-	CHECK(NameIsNone(Note(3)->text)); // the new one moved down
+	CHECK(Note(3)->count == 4); // the new one moved down
+	CHECK_FALSE(DataAssetInspectorDuplicate(tool, 0, 0)); // 4 of 4
+	CHECK_FALSE(DataAssetInspectorAdd(tool, 0));
 
+	// Up, Delete (the ones after move up, the last one empty), and moving with the functions.
 	ClickText((char*)"Up");
 	CHECK(tool->selected_element == 1);
 	ClickText((char*)"Delete");
 	CHECK(DataAssetInspectorCount(tool, 0) == 3);
 	CHECK(TestsText(NameText(Note(0)->text)) == "first");
 	CHECK(TestsText(NameText(Note(1)->text)) == "second");
+	CHECK(Note(3)->count == 0);
 	CHECK(DataAssetInspectorMove(tool, 0, 0, false));
 	CHECK(TestsText(NameText(Note(1)->text)) == "first");
 	CHECK_FALSE(DataAssetInspectorMove(tool, 0, 2, false)); // the last one has none below
@@ -207,17 +215,12 @@ TEST_CASE_FIXTURE(tests_data_asset_inspector_t, "save: written as it is and read
 	REQUIRE(DataAssetInspectorSave(tool));
 	CHECK_FALSE(DataAssetInspectorIsDirty(tool));
 
-	static u8 memory[Kilobyte(4)];
-	arena_t arena = {};
-	arena.data = memory;
-	arena.size = sizeof(memory);
 	tests_notes_asset_t read;
 	char error[SERIALIZER_ERROR_MAX];
-	REQUIRE(AssetFileLoadReflected(TestsSharedData(), (char*)TESTS_DATA_ASSET_INSPECTOR_FILE, TESTS_GAME_ASSET_TYPE, &read,
-	                      &arena, error));
+	REQUIRE(AssetFileLoadReflected(TestsSharedData(), (char*)TESTS_DATA_ASSET_INSPECTOR_FILE, TESTS_GAME_ASSET_TYPE, &read, error));
 	CHECK(read.level == 5);
-	CHECK(read.note_count == 2);
-	REQUIRE(read.tag_count == 2);
+	CHECK(TestsText(NameText(read.notes[1].text)) == "second");
+	CHECK(NameIsNone(read.notes[2].text));
 	CHECK(read.tags[1].value == 9);
 	CHECK(NameEquals(read.widget.path, Asset()->widget.path));
 }

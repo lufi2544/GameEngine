@@ -353,114 +353,43 @@ TEST_CASE_FIXTURE(tests_game_module_data_fixture_t, "new code with other types: 
 	CHECK_EQ(restored->warning_count, 1u);   // speed is gone
 }
 
-/** True if the struct has a list (MY_PROPERTY(count=...)), its own or inside a struct it has: what a component cannot have. */
-static b32
-TestsTypeHasLists(u32 meta_type)
+TEST_CASE("its arrays: copied with how many fit; an array of no elements or of pointers is refused")
 {
-	type_definition *type = ReflectionFindType(meta_type);
-	if(!type || !(type->flags & TypeFlag_IsStruct))
+	// Valid: in use, each array with its flag, its count and the element's type by the engine's number.
 	{
-		return false;
-	}
-	for(u32 idx = 0;
-		idx < type->member_count;
-		++idx)
-	{
-		member_definition *member = (member_definition*)&type->members[idx];
-		if(member->flags & MemberFlag_HasCount)
-		{
-			return true;
-		}
-		if(!(member->flags & MemberFlag_IsPointer) && TestsTypeHasLists(member->meta_type))
-		{
-			return true;
-		}
-	}
-	return false;
-}
-
-TEST_CASE("no component, of the engine or of the game, has lists: actors are copied member by member")
-{
-	for(u32 idx = 0;
-		idx < ComponentTypeCount();
-		++idx)
-	{
-		component_type_desc_t *component = ComponentTypeAt(idx);
-		CAPTURE(component->name);
-		CHECK_FALSE(TestsTypeHasLists(component->meta_type));
-	}
-}
-
-TEST_CASE("its lists (MY_PROPERTY(count=...)): copied with where their count is; one whose count is not a count is refused")
-{
-	// Valid: in use, each list with its count's offset and both flags, the count marked as one.
-	{
-		tests_lists_types_scope_t lists_types;
-		type_definition *lists = ReflectionFindType(TestsListsMetaType((char*)"tests_lists_t"));
-		REQUIRE(lists != nullptr);
-		member_definition *lines = (member_definition*)&lists->members[1];
-		member_definition *line_count = (member_definition*)&lists->members[2];
+		tests_arrays_types_scope_t arrays_types;
+		type_definition *arrays = ReflectionFindType(TestsArraysMetaType((char*)"tests_arrays_t"));
+		REQUIRE(arrays != nullptr);
+		member_definition *lines = (member_definition*)&arrays->members[2];
 		CHECK(cstr_compare(lines->name, "lines"));
-		CHECK(lines->meta_type == TestsListsMetaType((char*)"tests_line_t")); // the element's type, by the engine's number
-		CHECK(lines->flags == (MemberFlag_IsPointer | MemberFlag_HasCount));
-		CHECK(lines->count_offset == OFFSET_OF(tests_lists_t, line_count));
-		CHECK(line_count->flags == MemberFlag_IsCount);
-		CHECK(line_count->meta_type == MetaType_u32);
+		CHECK(lines->meta_type == TestsArraysMetaType((char*)"tests_line_t"));
+		CHECK(lines->flags == MemberFlag_IsArray);
+		CHECK(lines->array_count == 3u);
 	}
 
-	// Not valid: the count is not marked as one, is not a u32, is not there, or the list is not a pointer.
-	SUBCASE("its count is not marked as a count")
+	// Not valid (reflection written by hand): an array of nothing, an array of pointers.
+	SUBCASE("an array of no elements")
 	{
-		tests_lists_types_t bad;
-		bad.lists_members[2].flags = 0;
+		tests_arrays_types_t bad;
+		bad.arrays_members[1].array_count = 0;
 		CHECK_FALSE(bad.Read());
 	}
-	SUBCASE("its count is not a u32")
+	SUBCASE("an array of pointers")
 	{
-		tests_lists_types_t bad;
-		bad.lists_members[2].meta_type = TestsListsMeta_f32;
-		CHECK_FALSE(bad.Read());
-	}
-	SUBCASE("its count is not a member")
-	{
-		tests_lists_types_t bad;
-		bad.lists_members[1].count_offset = sizeof(tests_lists_t) + 4;
-		CHECK_FALSE(bad.Read());
-	}
-	SUBCASE("two lists with one count")
-	{
-		tests_lists_types_t bad;
-		bad.lists_members[3].count_offset = OFFSET_OF(tests_lists_t, line_count);
-		CHECK_FALSE(bad.Read());
-	}
-	SUBCASE("the list is not a pointer")
-	{
-		tests_lists_types_t bad;
-		bad.lists_members[1].flags = MemberFlag_HasCount;
+		tests_arrays_types_t bad;
+		bad.arrays_members[1].flags = MemberFlag_IsArray | MemberFlag_IsPointer;
 		CHECK_FALSE(bad.Read());
 	}
 	CHECK_FALSE(GameModuleDataHasPending(TestsModuleData()));
 }
 
-TEST_CASE("a component with a list, its own or inside a struct it has, is refused")
+TEST_CASE("a component with arrays is a component: they are inside it, copied with it")
 {
-	SUBCASE("its own")
-	{
-		tests_lists_types_t bad;
-		game_type_desc_t component = { GameTypeKind_Component, GAME_TYPE_FIRST, (char*)"Grouped", TestsListsMeta_group };
-		bad.types_of_game.types = &component;
-		bad.types_of_game.type_count = 1;
-		CHECK_FALSE(bad.Read());
-	}
-	SUBCASE("inside a struct it has")
-	{
-		tests_lists_types_t bad;
-		game_type_desc_t component = { GameTypeKind_Component, GAME_TYPE_FIRST, (char*)"Holder", TestsListsMeta_holder };
-		bad.types_of_game.types = &component;
-		bad.types_of_game.type_count = 1;
-		CHECK_FALSE(bad.Read());
-	}
-	CHECK_FALSE(GameModuleDataHasPending(TestsModuleData()));
+	tests_arrays_types_t arrays_types;
+	game_type_desc_t component = { GameTypeKind_Component, GAME_TYPE_FIRST, (char*)"Arrays", TestsArraysMeta_arrays };
+	arrays_types.types_of_game.types = &component;
+	arrays_types.types_of_game.type_count = 1;
+	CHECK(arrays_types.Read());
 	TestsUseRealGameModuleData();
 }
 

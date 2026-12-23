@@ -409,10 +409,12 @@ struct editor_property_context_t
 	u32 component_type;               // ComponentType_None: no asset properties
 	name_t selected_asset;            // none = none
 	asset_registry_t *asset_registry; // 0 = none
+	b32 b_skip_arrays;                // whoever draws edits the arrays elsewhere (the Data Asset Inspector, on its left)
 };
 
 /** The reflected properties of a struct, editable in place (the inspector, Settings, the Data Asset Inspector): numbers, bools, names, enums
- * as dropdowns, soft assets as a dropdown of every asset, structs inside; buffer_t members are not shown. True if something changed. */
+ * as dropdowns, soft assets as a dropdown of every asset, structs inside, arrays as lists (add by filling the empty one after the used
+ * ones; Up, Down, Delete); buffer_t members are not shown. True if something changed. */
 global_f b32
 EditorDrawEditableProperties(ui_state_t *ui, u32 meta_type, void *data, font_t *mono_font, editor_property_context_t *context);
 

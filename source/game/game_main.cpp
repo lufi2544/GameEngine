@@ -5,6 +5,7 @@
  * the engine itself (game_api.h says why). */
 
 #include "mayorana.h"
+#include "array.h" // ARRAY_AT: a fixed array indexed with its size checked
 
 // The reflection's types (member_definition: game_api.h measures it). Its printers say printf: ours here, no CRT.
 #define printf console_print
@@ -34,6 +35,7 @@
 #include "game_api.h"
 #include "engine_api_game.h"    // the engine's functions by their own names, LOG and TRACE
 
+#include "game/generated/game_sizes_generated.h" // the sizes of its arrays (data/game_sizes.config, MY_PROPERTY(ConfigSize))
 #include "game/generated/game_types_generated.h" // its types by number and name (MY_STRUCT(Component=...), MY_STRUCT(DataAsset=...))
 #include "game/game_components.h"
 #include "game/game_assets.h"

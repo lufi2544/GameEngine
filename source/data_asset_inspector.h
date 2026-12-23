@@ -10,20 +10,18 @@
  * the game declares without running its code (GameModuleReadTypes). The editor opens it: Tools > the class, or Edit in the Assets panel.
  *
  *   - top: which asset of that class; make a new one, save, undo;
- *   - left: its lists (each MY_PROPERTY(count=...) pointer of its struct), their elements: pick, add, duplicate, delete, up and down;
+ *   - left: its lists (each array of its struct), their elements: pick, add, duplicate, delete, up and down;
  *   - right: the asset's own fields and the picked element's (EditorDrawEditableProperties: a soft asset is a dropdown of every asset).
  *
- * What is edited lives in a block of its own: the struct, then a room of DATA_ASSET_INSPECTOR_LIST_SIZE for each list (its pointer points
- * there). Undo keeps whole copies of that block, so the pointers in a copy are right when it comes back. */
+ * What is edited is the struct itself, its arrays inside it (the used elements: up to the last one that is not zero). Undo keeps whole
+ * copies of it. */
 
 #if WITH_EDITOR
 
 #define DATA_ASSET_INSPECTOR_UNDO_MAX    32
-#define DATA_ASSET_INSPECTOR_STRUCT_MAX  Kilobyte(4)  // the asset's struct
-#define DATA_ASSET_INSPECTOR_LIST_SIZE   Kilobyte(16) // the elements of one list
-#define DATA_ASSET_INSPECTOR_LISTS_MAX   8            // the lists of one class (its MY_PROPERTY(count=...) members)
-#define DATA_ASSET_INSPECTOR_BLOCK_MAX   (DATA_ASSET_INSPECTOR_STRUCT_MAX + DATA_ASSET_INSPECTOR_LISTS_MAX * DATA_ASSET_INSPECTOR_LIST_SIZE)
-#define DATA_ASSET_INSPECTOR_MEMORY      ((u64)DATA_ASSET_INSPECTOR_BLOCK_MAX * (DATA_ASSET_INSPECTOR_UNDO_MAX + 2)) // history, working, loading
+#define DATA_ASSET_INSPECTOR_STRUCT_MAX  Kilobyte(8)  // the asset's struct, its arrays inside it
+#define DATA_ASSET_INSPECTOR_LISTS_MAX   8            // the arrays of one class
+#define DATA_ASSET_INSPECTOR_MEMORY      ((u64)DATA_ASSET_INSPECTOR_STRUCT_MAX * (DATA_ASSET_INSPECTOR_UNDO_MAX + 2)) // history, working, loading
 #define DATA_ASSET_INSPECTOR_NAME_MAX    48
 
 // Places in the window, in pixels.
@@ -31,10 +29,11 @@
 #define DATA_ASSET_INSPECTOR_TOP         72.0f // under the panel of the file
 #define DATA_ASSET_INSPECTOR_LISTS_WIDTH 340.0f
 
-/* A list of the class, from its reflection: a pointer with its count (MY_PROPERTY(count=...)). */
+/* A list of the class, from its reflection: one of its arrays (MemberFlag_IsArray); its used elements are up to the last one that is not
+ * zero. */
 struct data_asset_inspector_list_t
 {
-	member_definition *member; // the pointer: its name, offset, element type and count_offset
+	member_definition *member; // the array: its name, offset, element type and array_count
 	u32 element_size;
 };
 
@@ -47,7 +46,7 @@ struct data_asset_inspector_t
 	data_asset_inspector_list_t lists[DATA_ASSET_INSPECTOR_LISTS_MAX];
 	u32 list_count;
 	char type_name[DATA_ASSET_INSPECTOR_NAME_MAX];
-	u32 block_size;          // the struct's room and its lists': what is edited, and each copy of the history
+	u32 block_size;          // the struct's size: what is edited, and each copy of the history
 
 	u8 *working;             // what is being edited
 	u8 *loading;             // where a file is read before it is copied in
@@ -72,8 +71,7 @@ global_f void
 DataAssetInspectorInit(data_asset_inspector_t *tool, arena_t *memory, engine_shared_data_t *shared_data, asset_type_desc_t *asset_type_desc,
                        char *type_name);
 
-/** Opens this asset. False, with a notice, if it is not of the class, cannot be read or a list does not fit in its room: the one there
- * was stays. What was not saved is lost: who asks looks at DataAssetInspectorIsDirty. */
+/** Opens this asset. False, with a notice, if it is not of the class or cannot be read: the one there was stays. What was not saved is lost: who asks looks at DataAssetInspectorIsDirty. */
 global_f b32
 DataAssetInspectorOpen(data_asset_inspector_t *tool, name_t file);
 
@@ -95,19 +93,19 @@ DataAssetInspectorUndo(data_asset_inspector_t *tool);
 global_f void
 DataAssetInspectorRedo(data_asset_inspector_t *tool);
 
-/** How many elements the list has now. */
+/** How many elements the list uses now: up to the last one that is not zero. */
 global_f u32
 DataAssetInspectorCount(data_asset_inspector_t *tool, u32 list);
 
-/** An element of the list (its struct), 0 if there is no such one. */
+/** An element of the list (its struct), used or not; 0 past the array's size. */
 global_f void*
 DataAssetInspectorElement(data_asset_inspector_t *tool, u32 list, u32 element);
 
-/** A new element at the end of the list, zeroed; it is picked. False, with a notice, if the list's room is full. */
+/** The first empty element of the list, picked (it counts once something is set in it). False, with a notice, if the array is full. */
 global_f b32
 DataAssetInspectorAdd(data_asset_inspector_t *tool, u32 list);
 
-/** A copy of the element right after it; it is picked. */
+/** A copy of the element right after it (the ones after move down); it is picked. False if the array is full. */
 global_f b32
 DataAssetInspectorDuplicate(data_asset_inspector_t *tool, u32 list, u32 element);
 

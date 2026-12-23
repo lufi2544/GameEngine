@@ -1,6 +1,6 @@
 /* The game's classes of asset (game_module_data.h, asset_file.h, asset_manager.h): types the game declares (kind GameTypeKind_DataAsset)
- * with numbers of its own, rows like the engine's classes, found by the scan, read and written with the game's reflection (its lists,
- * MY_PROPERTY(count=...), as blocks of elements), and kept by AssetManagerGet, which checks the class the caller expects. The game's tables
+ * with numbers of its own, rows like the engine's classes, found by the scan, read and written with the game's reflection (its arrays
+ * as blocks of elements), and kept by AssetManagerGet, which checks the class the caller expects. The game's tables
  * are made here, as a DLL would give them. */
 
 static string_table_t* TestsLevelStrings(); // test_level_file.cpp: the strings every test shares
@@ -40,10 +40,8 @@ struct tests_notes_asset_t
 {
 	soft_asset_t widget;
 	u32 level;
-	tests_note_t *notes;
-	u32 note_count;
-	tests_tag_t *tags;
-	u32 tag_count;
+	tests_note_t notes[4];
+	tests_tag_t tags[2];
 };
 
 enum enum_tests_game_meta
@@ -64,7 +62,7 @@ struct tests_game_asset_types_t
 {
 	member_definition note_members[2];
 	member_definition tag_members[1];
-	member_definition notes_members[6];
+	member_definition notes_members[4];
 	type_definition types[TestsGameMeta_num];
 	type_definition *table[TestsGameMeta_num];
 	game_type_desc_t game_types[2];
@@ -77,19 +75,15 @@ struct tests_game_asset_types_t
 		tag_members[0] = { (char*)"value", TestsGameMeta_u32, OFFSET_OF(tests_tag_t, value), 0 };
 		notes_members[0] = { (char*)"widget", TestsGameMeta_soft_asset_t, OFFSET_OF(tests_notes_asset_t, widget), 0 };
 		notes_members[1] = { (char*)"level",  TestsGameMeta_u32,          OFFSET_OF(tests_notes_asset_t, level),  0 };
-		notes_members[2] = { (char*)"notes",      TestsGameMeta_note, OFFSET_OF(tests_notes_asset_t, notes), MemberFlag_IsPointer | MemberFlag_HasCount,
-		                     OFFSET_OF(tests_notes_asset_t, note_count) };
-		notes_members[3] = { (char*)"note_count", TestsGameMeta_u32,  OFFSET_OF(tests_notes_asset_t, note_count), MemberFlag_IsCount, 0 };
-		notes_members[4] = { (char*)"tags",       TestsGameMeta_tag,  OFFSET_OF(tests_notes_asset_t, tags), MemberFlag_IsPointer | MemberFlag_HasCount,
-		                     OFFSET_OF(tests_notes_asset_t, tag_count) };
-		notes_members[5] = { (char*)"tag_count",  TestsGameMeta_u32,  OFFSET_OF(tests_notes_asset_t, tag_count), MemberFlag_IsCount, 0 };
+		notes_members[2] = { (char*)"notes",  TestsGameMeta_note, OFFSET_OF(tests_notes_asset_t, notes), MemberFlag_IsArray, 4 };
+		notes_members[3] = { (char*)"tags",   TestsGameMeta_tag,  OFFSET_OF(tests_notes_asset_t, tags),  MemberFlag_IsArray, 2 };
 		types[TestsGameMeta_none] = {};
 		types[TestsGameMeta_name_t] = { (char*)"name_t", sizeof(name_t), 0, 0, TypeFlag_IsStruct, 0 };
 		types[TestsGameMeta_soft_asset_t] = { (char*)"soft_asset_t", sizeof(soft_asset_t), 0, 0, TypeFlag_IsStruct, 0 };
 		types[TestsGameMeta_u32] = { (char*)"u32", sizeof(u32), 0, 0, TypeFlag_IsPrimitive, 0 };
 		types[TestsGameMeta_note] = { (char*)"tests_note_t", sizeof(tests_note_t), note_members, 2, TypeFlag_IsStruct, 0 };
 		types[TestsGameMeta_tag] = { (char*)"tests_tag_t", sizeof(tests_tag_t), tag_members, 1, TypeFlag_IsStruct, 0 };
-		types[TestsGameMeta_notes] = { (char*)"tests_notes_asset_t", sizeof(tests_notes_asset_t), notes_members, 6, TypeFlag_IsStruct, 0 };
+		types[TestsGameMeta_notes] = { (char*)"tests_notes_asset_t", sizeof(tests_notes_asset_t), notes_members, 4, TypeFlag_IsStruct, 0 };
 		for(u32 idx = 0;
 			idx < TestsGameMeta_num;
 			++idx)
@@ -178,7 +172,7 @@ struct tests_game_assets_fixture_t
 	}
 };
 
-TEST_CASE_FIXTURE(tests_game_assets_fixture_t, "a game's class of asset: a row like the engine's, after them, its lists in its reflection")
+TEST_CASE_FIXTURE(tests_game_assets_fixture_t, "a game's class of asset: a row like the engine's, after them, its arrays in its reflection")
 {
 	asset_type_desc_t *notes = AssetTypeDesc(TESTS_GAME_ASSET_TYPE);
 	REQUIRE(notes != nullptr);
@@ -194,12 +188,12 @@ TEST_CASE_FIXTURE(tests_game_assets_fixture_t, "a game's class of asset: a row l
 	CHECK(AssetTypeAt(0) == AssetTypeDesc(AssetType_Actor));
 	CHECK(AssetTypeAt(AssetType_Num - 1) == notes);
 
-	// Its struct and its lists: the reflection's, nothing said again.
+	// Its struct and its arrays: the reflection's, nothing said again.
 	type_definition *type = ReflectionFindType(notes->meta_type);
 	REQUIRE(type != nullptr);
 	CHECK(type->size == sizeof(tests_notes_asset_t));
-	CHECK(type->members[2].flags == (MemberFlag_IsPointer | MemberFlag_HasCount));
-	CHECK(type->members[2].count_offset == OFFSET_OF(tests_notes_asset_t, note_count));
+	CHECK(type->members[2].flags == MemberFlag_IsArray);
+	CHECK(type->members[2].array_count == 4u);
 }
 
 TEST_CASE_FIXTURE(tests_game_assets_fixture_t, "classes of asset that are not valid are refused")
@@ -262,27 +256,21 @@ TEST_CASE_FIXTURE(tests_game_assets_fixture_t, "the scan knows its files, after 
 	CHECK_FALSE(AssetRegistryIsOfType(asset_registry, SOFT_ASSET_NONE, TESTS_GAME_ASSET_TYPE));
 }
 
-TEST_CASE_FIXTURE(tests_game_assets_fixture_t, "read: its members by name, its lists in order and of their exact size; what it does not have is skipped")
+TEST_CASE_FIXTURE(tests_game_assets_fixture_t, "read: its members by name, its arrays in order, the rest empty; what it does not have is skipped")
 {
-	static u8 memory[Kilobyte(4)];
-	arena_t arena = {};
-	arena.data = memory;
-	arena.size = sizeof(memory);
 	tests_notes_asset_t asset;
 	char error[SERIALIZER_ERROR_MAX];
 	u32 warnings = 0;
-	REQUIRE(AssetFileLoadReflected(TestsSharedData(), (char*)TESTS_GAME_ASSET_NOTES, TESTS_GAME_ASSET_TYPE, &asset, &arena,
-	                               error, &warnings));
+	REQUIRE(AssetFileLoadReflected(TestsSharedData(), (char*)TESTS_GAME_ASSET_NOTES, TESTS_GAME_ASSET_TYPE, &asset, error, &warnings));
 	CHECK(asset.level == 3);
 	CHECK(TestsText(NameText(asset.widget.path)) == "../data/widgets/w.asset");
-	REQUIRE(asset.note_count == 2);
 	CHECK(TestsText(NameText(Note(&asset, 0)->text)) == "first");
 	CHECK(Note(&asset, 0)->count == 1);
 	CHECK(TestsText(NameText(Note(&asset, 1)->text)) == "second");
 	CHECK(Note(&asset, 1)->count == 2);
-	REQUIRE(asset.tag_count == 1);
+	CHECK(NameIsNone(Note(&asset, 2)->text)); // the rest: empty
 	CHECK(asset.tags[0].value == 7);
-	CHECK(arena.used == 2 * sizeof(tests_note_t) + sizeof(tests_tag_t)); // exactly what the file has
+	CHECK(asset.tags[1].value == 0);
 	CHECK(warnings == 1); // mystery
 
 	SUBCASE("written back and read again: the same")
@@ -313,47 +301,39 @@ TEST_CASE_FIXTURE(tests_game_assets_fixture_t, "read: its members by name, its l
 		      "\t}\n"
 		      "}\n");
 		tests_notes_asset_t again;
-		REQUIRE(AssetFileLoadReflected(TestsSharedData(), (char*)TESTS_GAME_ASSET_SAVED, TESTS_GAME_ASSET_TYPE, &again, &arena,
-		                               error, &warnings));
+		REQUIRE(AssetFileLoadReflected(TestsSharedData(), (char*)TESTS_GAME_ASSET_SAVED, TESTS_GAME_ASSET_TYPE, &again, error, &warnings));
 		CHECK(warnings == 0);
 		CHECK(again.level == asset.level);
 		CHECK(NameEquals(again.widget.path, asset.widget.path));
-		REQUIRE(again.note_count == asset.note_count);
 		CHECK(NameEquals(Note(&again, 1)->text, Note(&asset, 1)->text));
 		CHECK(Note(&again, 1)->count == 2);
-		REQUIRE(again.tag_count == asset.tag_count);
+		CHECK(NameIsNone(Note(&again, 2)->text));
 		CHECK(again.tags[0].value == 7);
 	}
-	SUBCASE("an asset of another class is not read as this one, and the arena gets back what it took")
+	SUBCASE("an asset of another class is not read as this one")
 	{
-		u64 used = arena.used;
 		CHECK_FALSE(AssetFileLoadReflected(TestsSharedData(), (char*)TESTS_GAME_ASSET_OTHER, TESTS_GAME_ASSET_TYPE, &asset,
-		                                   &arena, error));
+		                                   error));
 		CHECK(TestsContains(error, (char*)"not an asset of that class")); // not "no source": its block never went into asset
-		CHECK(arena.used == used);
 	}
 	SUBCASE("a class that is not a Data Asset is not read this way")
 	{
-		CHECK_FALSE(AssetFileLoadReflected(TestsSharedData(), (char*)TESTS_GAME_ASSET_OTHER, AssetType_Texture, &asset, &arena,
-		                                   error));
+		CHECK_FALSE(AssetFileLoadReflected(TestsSharedData(), (char*)TESTS_GAME_ASSET_OTHER, AssetType_Texture, &asset, error));
 		CHECK(TestsContains(error, (char*)"no class of Data Asset"));
 	}
-	SUBCASE("lists that do not fit in the arena: an error, nothing taken")
+	SUBCASE("more notes than its array has room for: an error, and it is left empty")
 	{
-		arena_t small = {};
-		small.data = memory;
-		small.size = sizeof(tests_note_t);
-		CHECK_FALSE(AssetFileLoadReflected(TestsSharedData(), (char*)TESTS_GAME_ASSET_NOTES, TESTS_GAME_ASSET_TYPE, &asset,
-		                                   &small, error));
-		CHECK(small.used == 0);
+		Write(TESTS_GAME_ASSET_SAVED, "version 1 asset Notes { level 2 notes { { count 1 } { count 2 } { count 3 } { count 4 } { count 5 } } }");
+		CHECK_FALSE(AssetFileLoadReflected(TestsSharedData(), (char*)TESTS_GAME_ASSET_SAVED, TESTS_GAME_ASSET_TYPE, &asset, error));
+		CHECK(TestsContains(error, (char*)"notes: more elements than the array has room for (4)"));
+		CHECK(asset.level == 0);
 	}
-	SUBCASE("no lists: empty")
+	SUBCASE("no arrays in the file: empty")
 	{
 		Write(TESTS_GAME_ASSET_SAVED, "version 1 asset Notes { level 1 }");
-		REQUIRE(AssetFileLoadReflected(TestsSharedData(), (char*)TESTS_GAME_ASSET_SAVED, TESTS_GAME_ASSET_TYPE, &asset, &arena,
-		                               error));
-		CHECK(asset.note_count == 0);
-		CHECK(asset.notes == nullptr);
+		REQUIRE(AssetFileLoadReflected(TestsSharedData(), (char*)TESTS_GAME_ASSET_SAVED, TESTS_GAME_ASSET_TYPE, &asset, error));
+		CHECK(NameIsNone(Note(&asset, 0)->text));
+		CHECK(Note(&asset, 0)->count == 0);
 		CHECK(NameIsNone(asset.widget.path));
 	}
 }
@@ -364,7 +344,7 @@ TEST_CASE_FIXTURE(tests_game_assets_fixture_t, "AssetManagerGet: of the class as
 	                                                                TESTS_GAME_ASSET_TYPE);
 	REQUIRE(asset != nullptr);
 	CHECK(asset->level == 3);
-	CHECK(asset->note_count == 2);
+	CHECK(Note(asset, 1)->count == 2);
 	CHECK(AssetManagerGet(asset_manager, Soft((char*)TESTS_GAME_ASSET_NOTES), TESTS_GAME_ASSET_TYPE) == asset); // kept
 
 	CHECK(AssetManagerGet(asset_manager, Soft((char*)TESTS_GAME_ASSET_OTHER), TESTS_GAME_ASSET_TYPE) == nullptr); // another class
@@ -377,9 +357,9 @@ TEST_CASE_FIXTURE(tests_game_assets_fixture_t, "AssetManagerGet: of the class as
 		asset_manager->reflected[0].write_time = 0; // whatever the clock of the file system says
 		AssetManagerUpdate(asset_manager, REFLECTED_ASSET_RELOAD_SECONDS);
 		CHECK(asset->level == 9);
-		REQUIRE(asset->note_count == 1);
 		CHECK(TestsText(NameText(Note(asset, 0)->text)) == "only");
-		CHECK(asset->tag_count == 0);
+		CHECK(NameIsNone(Note(asset, 1)->text)); // the second one of before: gone
+		CHECK(asset->tags[0].value == 0);
 	}
 	SUBCASE("its file breaks: empty, in the same place")
 	{
@@ -387,7 +367,7 @@ TEST_CASE_FIXTURE(tests_game_assets_fixture_t, "AssetManagerGet: of the class as
 		asset_manager->reflected[0].write_time = 0;
 		AssetManagerUpdate(asset_manager, REFLECTED_ASSET_RELOAD_SECONDS);
 		CHECK(asset->level == 0);
-		CHECK(asset->note_count == 0);
+		CHECK(NameIsNone(Note(asset, 0)->text));
 		CHECK(AssetManagerGet(asset_manager, Soft((char*)TESTS_GAME_ASSET_NOTES), TESTS_GAME_ASSET_TYPE) == asset);
 	}
 	SUBCASE("not before its time")

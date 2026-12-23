@@ -344,7 +344,7 @@ EngineReadLevelWithNewGameModuleData(engine_t *engine, level_desc_t *level, live
 		EngineRestoreLevel(engine, level, live);
 		return false; // it says why
 	}
-	serializer_reader_t reader = SerializerReaderBegin(SerializerWriterResult(&writer), SUBSYSTEM(&engine->shared_data, StringTable), 0);
+	serializer_reader_t reader = SerializerReaderBegin(SerializerWriterResult(&writer), SUBSYSTEM(&engine->shared_data, StringTable));
 	b32 b_read = LevelFileRead(&reader, again);
 	if(!b_read)
 	{

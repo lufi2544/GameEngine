@@ -113,14 +113,13 @@ WidgetAssetLoad(engine_shared_data_t *shared_data, char *path, widget_asset_t *w
 global_f b32
 WidgetAssetSave(char *path, widget_asset_t *widget);
 
-/** A Data Asset (asset_type_desc_t::b_data_asset, a dialog): the file -> data, its struct (zeroed first), and its lists' elements in
- * arena. A file of another class never writes into data. False, with error, if it is not an asset of that class, or it does not fit (the arena as it was).
+/** A Data Asset (asset_type_desc_t::b_data_asset, a dialog): the file -> data, its struct (zeroed first; its arrays are inside it). A file of
+ * another class never writes into data. False, with error, if it is not an asset of that class or cannot be read (data left zeroed).
  * warning_count (optional): unknown keys, that saving it would lose. */
 global_f b32
-AssetFileLoadReflected(engine_shared_data_t *shared_data, char *path, u32 asset_type, void *data, arena_t *arena,
-                       char *error, u32 *warning_count = 0);
+AssetFileLoadReflected(engine_shared_data_t *shared_data, char *path, u32 asset_type, void *data, char *error, u32 *warning_count = 0);
 
-/** Its struct, its lists as blocks of elements (serializer.h). */
+/** Its struct, its arrays as blocks of elements (serializer.h). */
 global_f b32
 AssetFileSaveReflected(char *path, u32 asset_type, void *data);
 

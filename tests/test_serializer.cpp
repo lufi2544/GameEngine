@@ -27,12 +27,12 @@ TestsWriteValue(char *name, u32 meta_type, void *data)
 }
 
 static serializer_reader_t
-TestsReader(char *text, string_table_t *string_table = 0, arena_t *arena = 0)
+TestsReader(char *text, string_table_t *string_table = 0)
 {
 	buffer_t buffer;
 	buffer.data = (u8*)text;
 	buffer.size = cstr_size(text);
-	return SerializerReaderBegin(buffer, string_table, arena);
+	return SerializerReaderBegin(buffer, string_table);
 }
 
 /** Reads "name value" from text the way a caller does: the key, then the value. */
@@ -347,7 +347,7 @@ TEST_CASE("disk: write the buffer to a file and read it back")
 	PlatformDeleteFile((char*)"engine_tests_serializer.tmp");
 
 	transform_t read = TransformIdentity();
-	serializer_reader_t reader = SerializerReaderBegin(file, 0, 0);
+	serializer_reader_t reader = SerializerReaderBegin(file, 0);
 	REQUIRE(TestsReadNamed(&reader, "transform", MetaType_transform_t, &read));
 	CHECK(TestsSameBits(&read, &original, sizeof(transform_t)));
 
@@ -379,63 +379,42 @@ TEST_CASE("an expected key: read once and the reader goes on after it; another o
 }
 
 /////////////
-/// Lists (MY_PROPERTY(count=...)), with the types of tests_lists_types_t
+/// Fixed arrays (MemberFlag_IsArray), with tests_arrays_t of tests_arrays_types_t
 
-/** A tests_lists_t with something in each list: two lines, three weights, two groups (the first with two ids, the second with none). */
-struct tests_lists_data_t
+/** A tests_arrays_t with zeros in the middle and at the end of its arrays: weights 0.5 0 2 0, two lines of three, one name of two. */
+static tests_arrays_t
+TestsArraysData()
 {
-	tests_line_t lines[2];
-	f32 weights[3];
-	u32 ids[2];
-	tests_group_t groups[2];
-	tests_lists_t lists;
-
-	tests_lists_data_t()
-	{
-		string_table_t *string_table = TestsLevelStrings();
-		lines[0] = { NameFromText(string_table, (char*)"Kira"), 0.5f };
-		lines[1] = { NameFromText(string_table, (char*)"Jax"), 1.0f };
-		weights[0] = 0.25f;
-		weights[1] = 2.0f;
-		weights[2] = -1.0f;
-		ids[0] = 4;
-		ids[1] = 7;
-		groups[0] = { NameFromText(string_table, (char*)"first"), ids, 2 };
-		groups[1] = { NameFromText(string_table, (char*)"empty"), 0, 0 };
-		lists = {};
-		lists.title = NameFromText(string_table, (char*)"Night");
-		lists.lines = lines;
-		lists.line_count = 2;
-		lists.weights = weights;
-		lists.weight_count = 3;
-		lists.groups = groups;
-		lists.group_count = 2;
-	}
-};
-
-/** An arena over a buffer of the test, for the elements a reader reads. */
-static arena_t
-TestsListsArena(u8 *memory, u64 size)
-{
-	arena_t arena = {};
-	arena.data = memory;
-	arena.size = size;
-	return arena;
+	string_table_t *string_table = TestsLevelStrings();
+	tests_arrays_t arrays = {};
+	arrays.title = NameFromText(string_table, (char*)"Night");
+	arrays.weights[0] = 0.5f;
+	arrays.weights[2] = 2.0f;
+	arrays.lines[0] = { NameFromText(string_table, (char*)"Kira"), 0.5f };
+	arrays.lines[1] = { NameFromText(string_table, (char*)"Jax"), 1.0f };
+	arrays.names[0] = NameFromText(string_table, (char*)"first");
+	arrays.after = 7;
+	return arrays;
 }
 
-TEST_CASE("lists: written as a block of values without names, their counts not written, and read back the same")
+TEST_CASE("arrays: up to the last element used, a zero in the middle kept, and read back the same")
 {
-	tests_lists_types_scope_t lists_types;
-	u32 lists_type = TestsListsMetaType((char*)"tests_lists_t");
-	tests_lists_data_t data;
+	tests_arrays_types_scope_t arrays_types;
+	u32 arrays_type = TestsArraysMetaType((char*)"tests_arrays_t");
+	tests_arrays_t data = TestsArraysData();
 
-	// Written: each list a block, its elements one level in (a struct with names in a block, a number on its line); an empty list (the
-	// second group's ids) not written; no count anywhere.
-	string_t text = TestsWriteValue((char*)"lists", lists_type, &data.lists);
+	// Written: each array a block of values without names, up to its last element that is not zero (its zero in the middle written).
+	string_t text = TestsWriteValue((char*)"arrays", arrays_type, &data);
 	CHECK(text == TestsText(
-		"lists\n"
+		"arrays\n"
 		"{\n"
 		"\ttitle \"Night\"\n"
+		"\tweights\n"
+		"\t{\n"
+		"\t\t0.5\n"
+		"\t\t0\n"
+		"\t\t2\n"
+		"\t}\n"
 		"\tlines\n"
 		"\t{\n"
 		"\t\t{\n"
@@ -447,131 +426,103 @@ TEST_CASE("lists: written as a block of values without names, their counts not w
 		"\t\t\tdelay 1\n"
 		"\t\t}\n"
 		"\t}\n"
-		"\tweights\n"
+		"\tnames\n"
 		"\t{\n"
-		"\t\t0.25\n"
-		"\t\t2\n"
-		"\t\t-1\n"
+		"\t\t\"first\"\n"
 		"\t}\n"
-		"\tgroups\n"
-		"\t{\n"
-		"\t\t{\n"
-		"\t\t\tname \"first\"\n"
-		"\t\t\tids\n"
-		"\t\t\t{\n"
-		"\t\t\t\t4\n"
-		"\t\t\t\t7\n"
-		"\t\t\t}\n"
-		"\t\t}\n"
-		"\t\t{\n"
-		"\t\t\tname \"empty\"\n"
-		"\t\t}\n"
-		"\t}\n"
+		"\tafter 7\n"
 		"}\n"));
 
-	// Read back: the elements in the arena given, the same values, the counts set by the lists.
-	u8 memory[1024];
-	arena_t arena = TestsListsArena(memory, sizeof(memory));
-	tests_lists_t read = {};
-	serializer_reader_t reader = TestsReader(text.to_cstr(), TestsLevelStrings(), &arena);
-	REQUIRE(TestsReadNamed(&reader, (char*)"lists", lists_type, &read));
+	// Read back: every element as it was, the ones not written at zero; the same text again.
+	tests_arrays_t read = {};
+	serializer_reader_t reader = TestsReader(text.to_cstr(), TestsLevelStrings());
+	REQUIRE(TestsReadNamed(&reader, (char*)"arrays", arrays_type, &read));
 	CHECK(reader.warning_count == 0);
-	CHECK(NameEquals(read.title, data.lists.title));
-	REQUIRE(read.line_count == 2);
-	CHECK(NameEquals(read.lines[0].speaker, data.lines[0].speaker));
-	CHECK(read.lines[1].delay == 1.0f);
-	REQUIRE(read.weight_count == 3);
-	CHECK(read.weights[2] == -1.0f);
-	REQUIRE(read.group_count == 2);
-	REQUIRE(read.groups[0].id_count == 2);
-	CHECK(read.groups[0].ids[1] == 7);
-	CHECK(read.groups[1].id_count == 0);
-	CHECK(read.groups[1].ids == nullptr);
-	CHECK((u8*)read.lines >= memory);
-	CHECK((u8*)read.lines < memory + sizeof(memory));
+	CHECK(SerializerMembersEqual(arrays_type, &read, &data));
+	CHECK(read.weights[3] == 0.0f);
+	CHECK(NameIsNone(read.lines[2].speaker));
+	CHECK(NameEquals(read.names[0], data.names[0]));
+	CHECK(read.after == 7);
+	CHECK(TestsWriteValue((char*)"arrays", arrays_type, &read) == text);
 
-	// Written again: the same text.
-	CHECK(TestsWriteValue((char*)"lists", lists_type, &read) == text);
+	// How many are used: up to the last that is not zero.
+	type_definition *type = ReflectionFindType(arrays_type);
+	CHECK_EQ(SerializerArrayUsed((member_definition*)&type->members[1], &data), 3u); // weights: 0.5 0 2 (0)
+	CHECK_EQ(SerializerArrayUsed((member_definition*)&type->members[2], &data), 2u); // lines
+	CHECK_EQ(SerializerArrayUsed((member_definition*)&type->members[4], &data), 0u); // after: not an array
 }
 
-TEST_CASE("lists: empty in the text or not there, and a count written by hand")
+TEST_CASE("arrays: all zero is not written, what the file does not say is zero, and more than fit is an error")
 {
-	tests_lists_types_scope_t lists_types;
-	u32 lists_type = TestsListsMetaType((char*)"tests_lists_t");
-	u8 memory[256];
-	arena_t arena = TestsListsArena(memory, sizeof(memory));
+	tests_arrays_types_scope_t arrays_types;
+	u32 arrays_type = TestsArraysMetaType((char*)"tests_arrays_t");
 
-	// "lines { }" and a list that is not there: no elements, nothing taken from the arena.
-	tests_lists_t read = {};
-	serializer_reader_t reader = TestsReader((char*)"lists { title \"x\" lines { } }", TestsLevelStrings(), &arena);
-	REQUIRE(TestsReadNamed(&reader, (char*)"lists", lists_type, &read));
-	CHECK(read.line_count == 0);
-	CHECK(read.lines == nullptr);
-	CHECK(read.weight_count == 0);
-	CHECK(arena.used == 0);
-
-	// A count in the text: a warning, skipped; the list says how many.
-	tests_lists_t counted = {};
-	reader = TestsReader((char*)"lists { line_count 9 weights { 1 2 } }", TestsLevelStrings(), &arena);
-	REQUIRE(TestsReadNamed(&reader, (char*)"lists", lists_type, &counted));
-	CHECK(reader.warning_count == 1);
-	CHECK(counted.line_count == 0);
-	CHECK(counted.weight_count == 2);
-
-	// A member an element does not have: a warning, as in any struct.
-	tests_lists_t unknown = {};
-	reader = TestsReader((char*)"lists { lines { { speaker \"a\" mood 3 } } }", TestsLevelStrings(), &arena);
-	REQUIRE(TestsReadNamed(&reader, (char*)"lists", lists_type, &unknown));
-	CHECK(reader.warning_count == 1);
-	CHECK(unknown.line_count == 1);
-}
-
-TEST_CASE("lists that cannot be read: no arena, no room, a broken text; the reader says why")
-{
-	tests_lists_types_scope_t lists_types;
-	u32 lists_type = TestsListsMetaType((char*)"tests_lists_t");
-	tests_lists_t read = {};
-
-	SUBCASE("a reader with nowhere to put them")
+	SUBCASE("an array all zero: not in the text")
 	{
-		serializer_reader_t reader = TestsReader((char*)"lists { weights { 1 2 } }", TestsLevelStrings(), 0);
-		CHECK_FALSE(TestsReadNamed(&reader, (char*)"lists", lists_type, &read));
-		CHECK(TestsContains(reader.error, (char*)"nowhere to put it"));
+		tests_arrays_t empty = {};
+		empty.after = 1;
+		string_t text = TestsWriteValue((char*)"arrays", arrays_type, &empty);
+		CHECK_FALSE(TestsContains(text.to_cstr(), (char*)"weights"));
+		CHECK_FALSE(TestsContains(text.to_cstr(), (char*)"lines"));
 	}
-	SUBCASE("an arena too small: nothing taken from it")
+	SUBCASE("read over values that were there (a struct's defaults): the whole array is what the file says")
 	{
-		u8 memory[4];
-		arena_t arena = TestsListsArena(memory, sizeof(memory));
-		serializer_reader_t reader = TestsReader((char*)"lists { weights { 1 2 3 } }", TestsLevelStrings(), &arena);
-		CHECK_FALSE(TestsReadNamed(&reader, (char*)"lists", lists_type, &read));
-		CHECK(TestsContains(reader.error, (char*)"does not fit"));
-		CHECK(arena.used == 0);
+		tests_arrays_t read = {};
+		read.weights[0] = 9.0f;
+		read.weights[3] = 9.0f;
+		serializer_reader_t reader = TestsReader((char*)"arrays { weights { 1 } }", TestsLevelStrings());
+		REQUIRE(TestsReadNamed(&reader, (char*)"arrays", arrays_type, &read));
+		CHECK(read.weights[0] == 1.0f);
+		CHECK(read.weights[3] == 0.0f);
 	}
-	SUBCASE("a broken element: the error with its line")
+	SUBCASE("more elements than the array has room for")
 	{
-		u8 memory[256];
-		arena_t arena = TestsListsArena(memory, sizeof(memory));
-		serializer_reader_t reader = TestsReader((char*)"lists\n{\n\tlines\n\t{\n\t\t{ speaker \"a\" delay }\n\t}\n}\n", TestsLevelStrings(),
-		                                         &arena);
-		CHECK_FALSE(TestsReadNamed(&reader, (char*)"lists", lists_type, &read));
-		CAPTURE(reader.error);
-		CHECK(TestsContains(reader.error, (char*)"line 5"));
+		tests_arrays_t read = {};
+		serializer_reader_t reader = TestsReader((char*)"arrays { names { \"a\" \"b\" \"c\" } }", TestsLevelStrings());
+		CHECK_FALSE(TestsReadNamed(&reader, (char*)"arrays", arrays_type, &read));
+		CHECK(TestsContains(reader.error, (char*)"names: more elements than the array has room for (2)"));
 	}
-	SUBCASE("a list key followed by something that is not a block")
+	SUBCASE("an array key followed by something that is not a block")
 	{
-		u8 memory[256];
-		arena_t arena = TestsListsArena(memory, sizeof(memory));
-		serializer_reader_t reader = TestsReader((char*)"lists { weights 5 }", TestsLevelStrings(), &arena);
-		CHECK_FALSE(TestsReadNamed(&reader, (char*)"lists", lists_type, &read));
+		tests_arrays_t read = {};
+		serializer_reader_t reader = TestsReader((char*)"arrays { weights 5 }", TestsLevelStrings());
+		CHECK_FALSE(TestsReadNamed(&reader, (char*)"arrays", arrays_type, &read));
 		CHECK(TestsContains(reader.error, (char*)"expected '{'"));
 	}
-	SUBCASE("a list without its '}'")
+	SUBCASE("an element that cannot be read stops it, with its line")
 	{
-		u8 memory[256];
-		arena_t arena = TestsListsArena(memory, sizeof(memory));
-		serializer_reader_t reader = TestsReader((char*)"lists { weights { 1 2 ", TestsLevelStrings(), &arena);
-		CHECK_FALSE(TestsReadNamed(&reader, (char*)"lists", lists_type, &read));
+		tests_arrays_t read = {};
+		serializer_reader_t reader = TestsReader((char*)"arrays\n{\n\tweights { 1 nope }\n}", TestsLevelStrings());
+		CHECK_FALSE(TestsReadNamed(&reader, (char*)"arrays", arrays_type, &read));
+		CHECK(TestsContains(reader.error, (char*)"line 3"));
 	}
+}
+
+TEST_CASE("arrays: copied with their struct, and compared element by element")
+{
+	tests_arrays_types_scope_t arrays_types;
+	u32 arrays_type = TestsArraysMetaType((char*)"tests_arrays_t");
+	tests_arrays_t data = TestsArraysData();
+
+	// A copy: every element, in its own struct (the same names: a name stays the same name).
+	tests_arrays_t copy = {};
+	SerializerCopyMembers(arrays_type, &copy, &data);
+	CHECK(SerializerMembersEqual(arrays_type, &copy, &data));
+	CHECK(copy.weights[2] == 2.0f);
+	CHECK(NameEquals(copy.lines[1].speaker, data.lines[1].speaker));
+
+	// ARRAY_AT: an element, read and written, its index checked against the array's size.
+	CHECK(ARRAY_AT(copy.weights, 2) == 2.0f);
+	ARRAY_AT(copy.weights, 1) = 5.0f;
+	CHECK(copy.weights[1] == 5.0f);
+	copy.weights[1] = data.weights[1];
+
+	// One element of an array of structs, or of numbers, that is not the same: not equal.
+	copy.lines[1].delay = 3.0f;
+	CHECK_FALSE(SerializerMembersEqual(arrays_type, &copy, &data));
+	copy.lines[1].delay = data.lines[1].delay;
+	copy.weights[3] = 1.0f;
+	CHECK_FALSE(SerializerMembersEqual(arrays_type, &copy, &data));
 }
 
 TEST_SUITE_END();

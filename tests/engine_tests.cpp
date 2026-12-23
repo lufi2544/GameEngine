@@ -111,137 +111,102 @@ struct tests_game_module_data_scope_t
 	}
 };
 
-/* Reflected structs with lists (MY_PROPERTY(count=...)), their reflection written here as the tool writes it, read as a game's types
- * (GameModuleDataRead): what the serializer and the game types' tests use. A line, a group that has a list of its own, and the struct with
- * a list of each (of structs, of a primitive, of elements that have lists). */
+/* A reflected struct with fixed arrays (MemberFlag_IsArray), its reflection written here as the tool writes it, read as a game's types
+ * (GameModuleDataRead): what the serializer and the game types' tests use. A line, and the struct with an array of a primitive, of lines
+ * and of names. */
 struct tests_line_t
 {
 	name_t speaker;
 	f32 delay;
 };
 
-struct tests_group_t
-{
-	name_t name;
-	u32 *ids;
-	u32 id_count;
-};
-
-struct tests_group_holder_t // a list inside a struct it has (by value): a component cannot be this either
-{
-	u32 value;
-	tests_group_t group;
-};
-
-struct tests_lists_t
+struct tests_arrays_t
 {
 	name_t title;
-	tests_line_t *lines;
-	u32 line_count;
-	f32 *weights;
-	u32 weight_count;
-	tests_group_t *groups;
-	u32 group_count;
+	f32 weights[4];
+	tests_line_t lines[3];
+	name_t names[2];
+	u32 after;
 };
 
-enum enum_tests_lists_meta_type
+enum enum_tests_arrays_meta_type
 {
-	TestsListsMeta_none,
-	TestsListsMeta_u32,
-	TestsListsMeta_f32,
-	TestsListsMeta_name_t,
-	TestsListsMeta_line,
-	TestsListsMeta_group,
-	TestsListsMeta_lists,
-	TestsListsMeta_holder,
+	TestsArraysMeta_none,
+	TestsArraysMeta_u32,
+	TestsArraysMeta_f32,
+	TestsArraysMeta_name_t,
+	TestsArraysMeta_line,
+	TestsArraysMeta_arrays,
 
-	TestsListsMeta_num
+	TestsArraysMeta_num
 };
 
-struct tests_lists_types_t
+struct tests_arrays_types_t
 {
 	member_definition line_members[2];
-	member_definition group_members[3];
-	member_definition lists_members[7];
-	member_definition holder_members[2];
-	type_definition types[TestsListsMeta_num];
-	type_definition *table[TestsListsMeta_num];
+	member_definition arrays_members[5];
+	type_definition types[TestsArraysMeta_num];
+	type_definition *table[TestsArraysMeta_num];
 	game_module_data_t types_of_game;
 
-	tests_lists_types_t()
+	tests_arrays_types_t()
 	{
-		line_members[0] = { (char*)"speaker", TestsListsMeta_name_t, OFFSET_OF(tests_line_t, speaker), 0, 0 };
-		line_members[1] = { (char*)"delay",   TestsListsMeta_f32,    OFFSET_OF(tests_line_t, delay),   0, 0 };
+		line_members[0] = { (char*)"speaker", TestsArraysMeta_name_t, OFFSET_OF(tests_line_t, speaker), 0, 0 };
+		line_members[1] = { (char*)"delay",   TestsArraysMeta_f32,    OFFSET_OF(tests_line_t, delay),   0, 0 };
 
-		group_members[0] = { (char*)"name",     TestsListsMeta_name_t, OFFSET_OF(tests_group_t, name), 0, 0 };
-		group_members[1] = { (char*)"ids",      TestsListsMeta_u32,    OFFSET_OF(tests_group_t, ids), MemberFlag_IsPointer | MemberFlag_HasCount,
-		                     OFFSET_OF(tests_group_t, id_count) };
-		group_members[2] = { (char*)"id_count", TestsListsMeta_u32,    OFFSET_OF(tests_group_t, id_count), MemberFlag_IsCount, 0 };
+		arrays_members[0] = { (char*)"title",   TestsArraysMeta_name_t, OFFSET_OF(tests_arrays_t, title),   0, 0 };
+		arrays_members[1] = { (char*)"weights", TestsArraysMeta_f32,    OFFSET_OF(tests_arrays_t, weights), MemberFlag_IsArray, 4 };
+		arrays_members[2] = { (char*)"lines",   TestsArraysMeta_line,   OFFSET_OF(tests_arrays_t, lines),   MemberFlag_IsArray, 3 };
+		arrays_members[3] = { (char*)"names",   TestsArraysMeta_name_t, OFFSET_OF(tests_arrays_t, names),   MemberFlag_IsArray, 2 };
+		arrays_members[4] = { (char*)"after",   TestsArraysMeta_u32,    OFFSET_OF(tests_arrays_t, after),   0, 0 };
 
-		lists_members[0] = { (char*)"title",        TestsListsMeta_name_t, OFFSET_OF(tests_lists_t, title), 0, 0 };
-		lists_members[1] = { (char*)"lines",        TestsListsMeta_line,   OFFSET_OF(tests_lists_t, lines),
-		                     MemberFlag_IsPointer | MemberFlag_HasCount, OFFSET_OF(tests_lists_t, line_count) };
-		lists_members[2] = { (char*)"line_count",   TestsListsMeta_u32,    OFFSET_OF(tests_lists_t, line_count), MemberFlag_IsCount, 0 };
-		lists_members[3] = { (char*)"weights",      TestsListsMeta_f32,    OFFSET_OF(tests_lists_t, weights),
-		                     MemberFlag_IsPointer | MemberFlag_HasCount, OFFSET_OF(tests_lists_t, weight_count) };
-		lists_members[4] = { (char*)"weight_count", TestsListsMeta_u32,    OFFSET_OF(tests_lists_t, weight_count), MemberFlag_IsCount, 0 };
-		lists_members[5] = { (char*)"groups",       TestsListsMeta_group,  OFFSET_OF(tests_lists_t, groups),
-		                     MemberFlag_IsPointer | MemberFlag_HasCount, OFFSET_OF(tests_lists_t, group_count) };
-		lists_members[6] = { (char*)"group_count",  TestsListsMeta_u32,    OFFSET_OF(tests_lists_t, group_count), MemberFlag_IsCount, 0 };
-
-		holder_members[0] = { (char*)"value", TestsListsMeta_u32,   OFFSET_OF(tests_group_holder_t, value), 0, 0 };
-		holder_members[1] = { (char*)"group", TestsListsMeta_group, OFFSET_OF(tests_group_holder_t, group), 0, 0 };
-
-		// The primitives and name_t are the engine's (found by name); the three structs are new.
-		types[TestsListsMeta_none]   = {};
-		types[TestsListsMeta_u32]    = { (char*)"u32",    sizeof(u32),    0, 0, TypeFlag_IsPrimitive, 0 };
-		types[TestsListsMeta_f32]    = { (char*)"f32",    sizeof(f32),    0, 0, TypeFlag_IsPrimitive, 0 };
-		types[TestsListsMeta_name_t] = { (char*)"name_t", sizeof(name_t), 0, 0, TypeFlag_IsStruct,    0 };
-		types[TestsListsMeta_line]   = { (char*)"tests_line_t",  sizeof(tests_line_t),  line_members,  ArrayCount(line_members),  TypeFlag_IsStruct, 0 };
-		types[TestsListsMeta_group]  = { (char*)"tests_group_t", sizeof(tests_group_t), group_members, ArrayCount(group_members), TypeFlag_IsStruct, 0 };
-		types[TestsListsMeta_lists]  = { (char*)"tests_lists_t", sizeof(tests_lists_t), lists_members, ArrayCount(lists_members), TypeFlag_IsStruct, 0 };
-		types[TestsListsMeta_holder] = { (char*)"tests_group_holder_t", sizeof(tests_group_holder_t), holder_members, ArrayCount(holder_members),
-		                                 TypeFlag_IsStruct, 0 };
+		// The primitives and name_t are the engine's (found by name); the structs are new.
+		types[TestsArraysMeta_none]   = {};
+		types[TestsArraysMeta_u32]    = { (char*)"u32",    sizeof(u32),    0, 0, TypeFlag_IsPrimitive, 0 };
+		types[TestsArraysMeta_f32]    = { (char*)"f32",    sizeof(f32),    0, 0, TypeFlag_IsPrimitive, 0 };
+		types[TestsArraysMeta_name_t] = { (char*)"name_t", sizeof(name_t), 0, 0, TypeFlag_IsStruct,    0 };
+		types[TestsArraysMeta_line]   = { (char*)"tests_line_t",   sizeof(tests_line_t),   line_members,   ArrayCount(line_members),   TypeFlag_IsStruct, 0 };
+		types[TestsArraysMeta_arrays] = { (char*)"tests_arrays_t", sizeof(tests_arrays_t), arrays_members, ArrayCount(arrays_members), TypeFlag_IsStruct, 0 };
 		for(u32 idx = 0;
-			idx < TestsListsMeta_num;
+			idx < TestsArraysMeta_num;
 			++idx)
 		{
-			table[idx] = (idx == TestsListsMeta_none) ? 0 : &types[idx];
+			table[idx] = (idx == TestsArraysMeta_none) ? 0 : &types[idx];
 		}
 
 		types_of_game = {};
 		types_of_game.reflection = table;
-		types_of_game.reflection_count = TestsListsMeta_num;
+		types_of_game.reflection_count = TestsArraysMeta_num;
 	}
 
 	b32 Read()
 	{
-		return GameModuleDataRead(TestsModuleData(), &types_of_game, (char*)"tests lists");
+		return GameModuleDataRead(TestsModuleData(), &types_of_game, (char*)"tests arrays");
 	}
 };
 
-/** While it lives, the types of tests_lists_types_t are in use (the game's numbers of tests_lists_t...: TestsListsMetaType); the real
+/** While it lives, the types of tests_arrays_types_t are in use (the game's numbers of tests_arrays_t...: TestsArraysMetaType); the real
  * game's come back at the end. */
-struct tests_lists_types_scope_t
+struct tests_arrays_types_scope_t
 {
-	tests_lists_types_t lists_types;
+	tests_arrays_types_t arrays_types;
 
-	tests_lists_types_scope_t()
+	tests_arrays_types_scope_t()
 	{
 		GameModuleDataClear(TestsModuleData(), TestsSharedData());
-		REQUIRE(lists_types.Read());
+		REQUIRE(arrays_types.Read());
 		GameModuleDataApplyPending(TestsModuleData(), TestsSharedData());
 	}
 
-	~tests_lists_types_scope_t()
+	~tests_arrays_types_scope_t()
 	{
 		TestsUseRealGameModuleData();
 	}
 };
 
-/** The engine's number of one of tests_lists_types_t's structs, by its name ("tests_lists_t"), once they are in use. */
+/** The engine's number of one of tests_arrays_types_t's structs, by its name ("tests_arrays_t"), once they are in use. */
 static u32
-TestsListsMetaType(char *name)
+TestsArraysMetaType(char *name)
 {
 	u32 meta_type = ReflectionFindTypeByName(name);
 	REQUIRE(meta_type != MetaType_none);

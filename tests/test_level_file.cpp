@@ -33,7 +33,7 @@ TestsReadLevel(char *text, level_desc_t *level, serializer_reader_t *out_reader 
 	buffer_t buffer;
 	buffer.data = (u8*)text;
 	buffer.size = cstr_size(text);
-	serializer_reader_t reader = SerializerReaderBegin(buffer, TestsLevelStrings(), 0);
+	serializer_reader_t reader = SerializerReaderBegin(buffer, TestsLevelStrings());
 	b32 b_ok = LevelFileRead(&reader, level);
 	if(out_reader)
 	{
@@ -373,7 +373,7 @@ TEST_CASE("a level_desc_t has room for as many actors as it was made with; a cop
 	{
 		TestsAppend(&text, "actor { }\n");
 	}
-	serializer_reader_t reader = SerializerReaderBegin(TestsText(text.to_cstr()).buffer, TestsLevelStrings(), 0);
+	serializer_reader_t reader = SerializerReaderBegin(TestsText(text.to_cstr()).buffer, TestsLevelStrings());
 	reader.size = text.size;
 	REQUIRE(LevelFileRead(&reader, big));
 	CHECK_EQ(big->actor_count, 200u);

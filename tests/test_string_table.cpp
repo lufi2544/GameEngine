@@ -115,7 +115,7 @@ TEST_CASE("names in the files: a plain string, read back as the same name; none 
 	buffer_t text = SerializerWriterResult(&writer);
 	CHECK(TestsText(text) == "widget \"../data/widgets/dialog_widget.asset\"\nother \"\"\n"); // as a string_t* was: the files do not change
 
-	serializer_reader_t reader = SerializerReaderBegin(text, string_table, 0);
+	serializer_reader_t reader = SerializerReaderBegin(text, string_table);
 	serializer_token_t key;
 	name_t read = NAME_NONE;
 	REQUIRE(SerializerReadKey(&reader, &key));

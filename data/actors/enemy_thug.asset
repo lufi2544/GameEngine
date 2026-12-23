@@ -22,9 +22,5 @@ asset Actor
 		move_range 3
 		attack_range 1
 		attack_damage 3
-		card_0 Card_None
-		card_1 Card_None
-		card_2 Card_None
-		card_3 Card_None
 	}
 }

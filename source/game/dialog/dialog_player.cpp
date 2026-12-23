@@ -29,7 +29,7 @@ internal_f void
 DialogShow(engine_shared_data_t *shared_data, dialog_player_t *dialog_player, dialog_asset_t *dialog)
 {
 	widget_manager_t *widget_manager = SUBSYSTEM(shared_data, WidgetManager);
-	dialog_line_t *line = &dialog->lines[dialog_player->line];
+	dialog_line_t *line = &ARRAY_AT(dialog->lines, dialog_player->line);
 	dialog_speaker_t *speaker = DialogFindSpeaker(dialog, line->speaker);
 	WidgetManagerSetText(widget_manager, dialog_player->widget, DialogWidgetId_Speaker, NameText(line->speaker));
 	color_t white = { 1.0f, 1.0f, 1.0f, 1.0f };
@@ -56,7 +56,7 @@ DialogStart(engine_shared_data_t *shared_data, dialog_player_t *dialog_player, s
 	{
 		return false;
 	}
-	if(asset->line_count == 0)
+	if(DialogLineCount(asset) == 0)
 	{
 		LOG(LogGame, Warning, "%s has no lines: nothing to say", NameText(dialog.path));
 		return false;
@@ -86,13 +86,13 @@ DialogUpdate(engine_shared_data_t *shared_data, dialog_player_t *dialog_player, 
 	// Asked for every frame: kept by the engine, and read again if its file changes (its lines may be others).
 	dialog_asset_t *dialog = ASSET_GET(shared_data, dialog_player->dialog, Dialog);
 	// Over when its file changed and has no line where it was.
-	if(!dialog || (dialog_player->line >= dialog->line_count))
+	if(!dialog || (dialog_player->line >= DialogLineCount(dialog)))
 	{
 		DialogStop(shared_data, dialog_player);
 		return;
 	}
 
-	u32 length = NameSize(dialog->lines[dialog_player->line].text);
+	u32 length = NameSize(ARRAY_AT(dialog->lines, dialog_player->line).text);
 	b32 b_whole = dialog_player->letters >= (f32)length;
 	dialog_player->letters += dt * DIALOG_LETTERS_PER_SECOND;
 	if(b_advance)
@@ -106,7 +106,7 @@ DialogUpdate(engine_shared_data_t *shared_data, dialog_player_t *dialog_player, 
 			// ... the next one goes on.
 			dialog_player->line += 1;
 			dialog_player->letters = 0.0f;
-			if(dialog_player->line >= dialog->line_count)
+			if(dialog_player->line >= DialogLineCount(dialog))
 			{
 				DialogStop(shared_data, dialog_player);
 				return;

@@ -264,12 +264,9 @@ TEST_CASE("every asset type has a category name; the game's data folder scans wi
 		{
 			// A Data Asset (a dialog): only data too, written as the Data Asset Inspector writes it.
 			static u8 data[REFLECTED_ASSET_SIZE_MAX];
-			arena_t lists = {};
-			lists.data = data + Kilobyte(4);
-			lists.size = sizeof(data) - Kilobyte(4);
 			char error[SERIALIZER_ERROR_MAX];
 			SCRATCH_ARENA(&g_memory.transient);
-			REQUIRE(AssetFileLoadReflected(TestsSharedData(), NameText(asset->path), asset->type, data, &lists, error));
+			REQUIRE(AssetFileLoadReflected(TestsSharedData(), NameText(asset->path), asset->type, data, error));
 			REQUIRE(AssetFileSaveReflected((char*)"engine_tests_canonical.tmp", asset->type, data));
 			buffer_t original = {};
 			buffer_t saved = {};

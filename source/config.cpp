@@ -103,7 +103,7 @@ ConfigReadText(config_t *config, u32 category, buffer_t text, void *data, char *
 	config_category_t *it = &config->categories[category];
 	*out_warnings = 0;
 	error[0] = 0;
-	serializer_reader_t reader = SerializerReaderBegin(text, &config->string_table, 0);
+	serializer_reader_t reader = SerializerReaderBegin(text, &config->string_table);
 	serializer_token_t key;
 	u32 version = 0;
 	b32 b_read = false;

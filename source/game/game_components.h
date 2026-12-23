@@ -41,20 +41,24 @@ enum enum_card : u32
 	Card_Num
 };
 
-#define UNIT_CARDS_MAX 4
-
 /* A character that fights in a battle: whose side, how far it walks in a turn, its basic attack, and the cards it brings (heroes). */
 MY_STRUCT(Component=Unit)
 struct unit_component_t
 {
-	MY_PROPERTY() enum_unit_team team;
-	MY_PROPERTY() u32 move_range;   // tiles it may walk in a turn
-	MY_PROPERTY() u32 attack_range; // tiles (counted along the grid) its basic attack reaches
-	MY_PROPERTY() s32 attack_damage;
-	MY_PROPERTY() enum_card card_0; // its cards in the shared deck (Card_None: none). Enemies have none
-	MY_PROPERTY() enum_card card_1;
-	MY_PROPERTY() enum_card card_2;
-	MY_PROPERTY() enum_card card_3;
+	MY_PROPERTY()
+	enum_unit_team team;
+
+	MY_PROPERTY()
+	u32 move_range;   // tiles it may walk in a turn
+
+	MY_PROPERTY()
+	u32 attack_range; // tiles (counted along the grid) its basic attack reaches
+
+	MY_PROPERTY()
+	s32 attack_damage;
+
+	MY_PROPERTY(ConfigSize)
+	enum_card cards[UNIT_CARDS_MAX]; // its cards in the shared deck (data/game_sizes.config; Card_None: none). Enemies have none
 };
 
 /* The board of a battle: its tile (0, 0) is where this actor is (on whole world units: a tile is 1 x 1, the editor's grid), and it

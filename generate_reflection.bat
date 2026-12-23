@@ -6,6 +6,8 @@
 ::     source/game/*/*.h), which game.dll compiles and hands to the engine (GameModuleData, game_api.h).
 :: Each pass also writes its header of types (-t): engine_types_generated.h (the engine's components, MY_STRUCT(Component=Mesh)) and
 :: game_types_generated.h (the game's, MY_STRUCT(Component=Health) / MY_STRUCT(DataAsset=Dialog)): their enum and names for the macros.
+:: And its header of sizes (-s): engine_sizes_generated.h from data\engine_sizes.config, game_sizes_generated.h from data\game_sizes.config
+:: (the arrays marked MY_PROPERTY(ConfigSize)).
 :: Called by build.bat and build_tests.bat after setup_cl (cl must be in PATH). Not meant to be run alone.
 ::   1. Builds the reflection tool into bin/, against the engine's own MayoranaFramework (one framework version).
 ::   2. Runs it over each list of headers. Marking a type is enough, there is no list to update.
@@ -22,10 +24,13 @@ set TOOL_EXE=%BIN_DIR%\mayorana-reflection.exe
 set OUT_DIR=%SRC_DIR%\generated
 set OUT_FILE=%OUT_DIR%\reflection_generated.h
 set TYPES_FILE=%OUT_DIR%\engine_types_generated.h
+set SIZES_FILE=%OUT_DIR%\engine_sizes_generated.h
+set DATA_DIR=%THIS_DIR%data
 set GAME_DIR=%SRC_DIR%\game
 set GAME_OUT_DIR=%GAME_DIR%\generated
 set GAME_OUT_FILE=%GAME_OUT_DIR%\game_reflection_generated.h
 set GAME_TYPES_FILE=%GAME_OUT_DIR%\game_types_generated.h
+set GAME_SIZES_FILE=%GAME_OUT_DIR%\game_sizes_generated.h
 
 if not exist "%BIN_DIR%" mkdir "%BIN_DIR%"
 if not exist "%OUT_DIR%" mkdir "%OUT_DIR%"
@@ -44,7 +49,8 @@ set HEADERS="%MAYORANA_DIR%\mayorana.h"
 for %%f in ("%SRC_DIR%\*.h") do set HEADERS=!HEADERS! "%%f"
 
 rem -t: the components its structs declare (MY_STRUCT(Component=Mesh)), their enum and names in their own header.
-"%TOOL_EXE%" -o "%OUT_FILE%" -t "%TYPES_FILE%" engine %HEADERS%
+rem -s: the sizes of its MY_PROPERTY(ConfigSize) arrays (data\engine_sizes.config), a #define each.
+"%TOOL_EXE%" -o "%OUT_FILE%" -t "%TYPES_FILE%" engine -s "%DATA_DIR%\engine_sizes.config" "%SIZES_FILE%" %HEADERS%
 if errorlevel 1 (
 	echo Reflection: generation FAILED
 	exit /b 1
@@ -62,7 +68,8 @@ for /d %%d in ("%GAME_DIR%\*") do (
 )
 
 rem -t: its types (MY_STRUCT(Component=Health), MY_STRUCT(DataAsset=Dialog)), their enum and names in their own header.
-"%TOOL_EXE%" -o "%GAME_OUT_FILE%" -t "%GAME_TYPES_FILE%" game %GAME_HEADERS%
+rem -s: the sizes of its MY_PROPERTY(ConfigSize) arrays (data\game_sizes.config), a #define each.
+"%TOOL_EXE%" -o "%GAME_OUT_FILE%" -t "%GAME_TYPES_FILE%" game -s "%DATA_DIR%\game_sizes.config" "%GAME_SIZES_FILE%" %GAME_HEADERS%
 if errorlevel 1 (
 	echo Reflection: generation of the game's FAILED
 	exit /b 1

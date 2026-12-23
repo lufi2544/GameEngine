@@ -22,9 +22,12 @@ asset Actor
 		move_range 4
 		attack_range 1
 		attack_damage 5
-		card_0 Card_Strike
-		card_1 Card_Shove
-		card_2 Card_Strike
-		card_3 Card_Dash
+		cards
+		{
+			Card_Strike
+			Card_Shove
+			Card_Strike
+			Card_Dash
+		}
 	}
 }

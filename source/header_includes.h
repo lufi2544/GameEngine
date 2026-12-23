@@ -1,6 +1,7 @@
 /* date = January 21st 2026 3:56 pm */
 
 #include "mayorana.h"
+#include "array.h" // ARRAY_AT: a fixed array indexed with its size checked
 
 /// REFLECTION
 // Runtime side of the reflection system (type_definition, member_definition...), shared with the tool: first, game_api.h measures
