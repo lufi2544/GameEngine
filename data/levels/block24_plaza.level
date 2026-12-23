@@ -1210,6 +1210,10 @@ actor
 		texture_name "../data/textures/jax.asset"
 		height 1.85
 	}
+	component Animation
+	{
+		animation "../data/animations/jax.asset"
+	}
 	component DialogTrigger
 	{
 		dialog "../data/dialogs/block24/plaza_jax.asset"
@@ -1240,6 +1244,10 @@ actor
 		texture_name "../data/textures/jax.asset"
 		height 1.85
 	}
+	component Animation
+	{
+		animation "../data/animations/jax.asset"
+	}
 	component DialogTrigger
 	{
 		dialog "../data/dialogs/block24/plaza_jax_end.asset"
@@ -1268,7 +1276,11 @@ actor
 	component Sprite
 	{
 		texture_name "../data/textures/block24/rook.asset"
-		height 2.14
+		height 2.05
+	}
+	component Animation
+	{
+		animation "../data/animations/rook.asset"
 	}
 	component DialogTrigger
 	{
@@ -1298,7 +1310,11 @@ actor
 	component Sprite
 	{
 		texture_name "../data/textures/block24/rook.asset"
-		height 2.14
+		height 2.05
+	}
+	component Animation
+	{
+		animation "../data/animations/rook.asset"
 	}
 	component DialogTrigger
 	{
@@ -1328,7 +1344,11 @@ actor
 	component Sprite
 	{
 		texture_name "../data/textures/enemy_drone.asset"
-		height 1.6
+		height 1.43
+	}
+	component Animation
+	{
+		animation "../data/animations/enemy_drone.asset"
 	}
 	component DialogTrigger
 	{

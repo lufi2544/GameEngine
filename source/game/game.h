@@ -5,7 +5,8 @@ enum enum_character_state
 {
 	CharacterState_Idle = 1,
 	CharacterState_Walk,
-	CharacterState_Shoot,
+	CharacterState_Shoot, // its attack, whatever it is with
+	CharacterState_Hurt,  // somebody hit it; it goes back to idle by itself
 };
 
 /* The game's modes (game_mode_types.h): the rules of each part of the game. A level says which one it is played with

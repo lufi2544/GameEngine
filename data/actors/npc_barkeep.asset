@@ -10,6 +10,10 @@ asset Actor
 	component Sprite
 	{
 		texture_name "../data/textures/block24/barkeep.asset"
-		height 1.97
+		height 1.94
+	}
+	component Animation
+	{
+		animation "../data/animations/barkeep.asset"
 	}
 }

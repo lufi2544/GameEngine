@@ -10,6 +10,10 @@ asset Actor
 	component Sprite
 	{
 		texture_name "../data/textures/block24/oba_ren.asset"
-		height 1.74
+		height 1.77
+	}
+	component Animation
+	{
+		animation "../data/animations/oba_ren.asset"
 	}
 }

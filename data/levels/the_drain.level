@@ -419,6 +419,10 @@ actor
 		texture_name "../data/textures/jax.asset"
 		height 1.85
 	}
+	component Animation
+	{
+		animation "../data/animations/jax.asset"
+	}
 	component Health
 	{
 		max_health 20
@@ -455,7 +459,11 @@ actor
 	component Sprite
 	{
 		texture_name "../data/textures/block24/barkeep.asset"
-		height 1.97
+		height 1.94
+	}
+	component Animation
+	{
+		animation "../data/animations/barkeep.asset"
 	}
 	component DialogTrigger
 	{
@@ -480,7 +488,11 @@ actor
 	component Sprite
 	{
 		texture_name "../data/textures/block24/big_moth.asset"
-		height 3.26
+		height 3.43
+	}
+	component Animation
+	{
+		animation "../data/animations/big_moth.asset"
 	}
 	component Health
 	{
@@ -523,7 +535,11 @@ actor
 	component Sprite
 	{
 		texture_name "../data/textures/enemy_thug.asset"
-		height 1.91
+		height 1.97
+	}
+	component Animation
+	{
+		animation "../data/animations/enemy_thug.asset"
 	}
 	component Health
 	{
@@ -566,7 +582,11 @@ actor
 	component Sprite
 	{
 		texture_name "../data/textures/enemy_thug.asset"
-		height 1.91
+		height 1.97
+	}
+	component Animation
+	{
+		animation "../data/animations/enemy_thug.asset"
 	}
 	component Health
 	{
@@ -609,7 +629,11 @@ actor
 	component Sprite
 	{
 		texture_name "../data/textures/block24/gunner.asset"
-		height 2.08
+		height 2.05
+	}
+	component Animation
+	{
+		animation "../data/animations/gunner.asset"
 	}
 	component Health
 	{
@@ -652,7 +676,11 @@ actor
 	component Sprite
 	{
 		texture_name "../data/textures/block24/bruiser.asset"
-		height 2.25
+		height 2.14
+	}
+	component Animation
+	{
+		animation "../data/animations/bruiser.asset"
 	}
 	component Health
 	{

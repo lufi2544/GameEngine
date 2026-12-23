@@ -623,7 +623,11 @@ actor
 	component Sprite
 	{
 		texture_name "../data/textures/block24/oba_ren.asset"
-		height 1.74
+		height 1.77
+	}
+	component Animation
+	{
+		animation "../data/animations/oba_ren.asset"
 	}
 	component DialogTrigger
 	{
@@ -650,6 +654,10 @@ actor
 		texture_name "../data/textures/block24/pixel.asset"
 		height 1.69
 	}
+	component Animation
+	{
+		animation "../data/animations/pixel.asset"
+	}
 	component DialogTrigger
 	{
 		dialog "../data/dialogs/block24/market_pixel.asset"
@@ -673,7 +681,11 @@ actor
 	component Sprite
 	{
 		texture_name "../data/textures/block24/doc_wire.asset"
-		height 2.02
+		height 1.94
+	}
+	component Animation
+	{
+		animation "../data/animations/doc_wire.asset"
 	}
 	component DialogTrigger
 	{
@@ -698,7 +710,11 @@ actor
 	component Sprite
 	{
 		texture_name "../data/textures/block24/preacher.asset"
-		height 2.19
+		height 2.11
+	}
+	component Animation
+	{
+		animation "../data/animations/preacher.asset"
 	}
 	component DialogTrigger
 	{

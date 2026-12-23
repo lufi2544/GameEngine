@@ -10,6 +10,10 @@ asset Actor
 	component Sprite
 	{
 		texture_name "../data/textures/block24/sable.asset"
-		height 2.08
+		height 1.91
+	}
+	component Animation
+	{
+		animation "../data/animations/sable.asset"
 	}
 }

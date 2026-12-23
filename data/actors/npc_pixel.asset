@@ -12,4 +12,8 @@ asset Actor
 		texture_name "../data/textures/block24/pixel.asset"
 		height 1.69
 	}
+	component Animation
+	{
+		animation "../data/animations/pixel.asset"
+	}
 }

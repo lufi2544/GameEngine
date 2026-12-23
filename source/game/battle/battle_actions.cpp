@@ -95,11 +95,18 @@ BattleActionRemoveFallen(battle_units_t *units, engine_shared_data_t *shared_dat
 	}
 }
 
-/* What a hit did: the fallen go, and every unit stands on its tile (a card may push). */
+/* What a hit did: the fallen go, every unit stands on its tile (a card may push), and who was hurt shows it. */
 internal_f void
 BattleActionHit(battle_action_t *action, battle_board_t *board, battle_units_t *units, engine_shared_data_t *shared_data)
 {
 	battle_order_t *order = &action->order;
+	s32 health_before[BATTLE_UNITS_MAX];
+	for(u32 idx = 0;
+		idx < units->count;
+		++idx)
+	{
+		health_before[idx] = units->units[idx].health;
+	}
 	u32 fallen = 0;
 	if(order->type == BattleOrder_Card)
 	{
@@ -123,6 +130,10 @@ BattleActionHit(battle_action_t *action, battle_board_t *board, battle_units_t *
 		{
 			vec3_t centre = BattleBoardTileCentre(board, unit->tile);
 			BattleActionPlace(shared_data, unit, centre.x, centre.z);
+			if(unit->health < health_before[idx])
+			{
+				BattleActionAnimate(shared_data, unit, CharacterState_Hurt); // back to idle by itself
+			}
 		}
 	}
 }

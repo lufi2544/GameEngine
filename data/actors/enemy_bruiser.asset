@@ -10,7 +10,11 @@ asset Actor
 	component Sprite
 	{
 		texture_name "../data/textures/block24/bruiser.asset"
-		height 2.25
+		height 2.14
+	}
+	component Animation
+	{
+		animation "../data/animations/bruiser.asset"
 	}
 	component Health
 	{

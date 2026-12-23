@@ -10,7 +10,11 @@ asset Actor
 	component Sprite
 	{
 		texture_name "../data/textures/enemy_thug.asset"
-		height 1.91
+		height 1.97
+	}
+	component Animation
+	{
+		animation "../data/animations/enemy_thug.asset"
 	}
 	component Health
 	{

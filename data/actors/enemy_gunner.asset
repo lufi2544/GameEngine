@@ -10,7 +10,11 @@ asset Actor
 	component Sprite
 	{
 		texture_name "../data/textures/block24/gunner.asset"
-		height 2.08
+		height 2.05
+	}
+	component Animation
+	{
+		animation "../data/animations/gunner.asset"
 	}
 	component Health
 	{

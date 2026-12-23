@@ -48,4 +48,19 @@ asset Animation
 		next 1
 		node { x 0 y 180 }
 	}
+	state
+	{
+		id 4
+		name "hurt"
+		texture "../data/textures/kira_sheet.asset"
+		cell_width 64
+		cell_height 64
+		first_cell 16
+		frame_count 2
+		fps 8
+		directions 1
+		b_loop false
+		next 1
+		node { x 220 y 180 }
+	}
 }

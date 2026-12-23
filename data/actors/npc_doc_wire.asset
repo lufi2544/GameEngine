@@ -10,6 +10,10 @@ asset Actor
 	component Sprite
 	{
 		texture_name "../data/textures/block24/doc_wire.asset"
-		height 2.02
+		height 1.94
+	}
+	component Animation
+	{
+		animation "../data/animations/doc_wire.asset"
 	}
 }

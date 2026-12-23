@@ -171,6 +171,10 @@ actor
 		texture_name "../data/textures/jax.asset"
 		height 1.85
 	}
+	component Animation
+	{
+		animation "../data/animations/jax.asset"
+	}
 	component DialogTrigger
 	{
 		dialog "../data/dialogs/intro.asset"

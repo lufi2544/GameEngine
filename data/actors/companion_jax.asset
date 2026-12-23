@@ -12,6 +12,10 @@ asset Actor
 		texture_name "../data/textures/jax.asset"
 		height 1.85
 	}
+	component Animation
+	{
+		animation "../data/animations/jax.asset"
+	}
 	component Health
 	{
 		max_health 20

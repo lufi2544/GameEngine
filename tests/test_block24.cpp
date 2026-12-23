@@ -856,4 +856,58 @@ TEST_CASE_FIXTURE(tests_battle_mode_t, "an order and End turn in the same frame:
 	CHECK_EQ(battle.turns.phase, (u32)BattlePhase_PlayerTurn);
 }
 
+TEST_CASE_FIXTURE(tests_block24_t, "who fights has a drawing to stand, to walk, to attack and to be hurt; the last two end, and go back to standing")
+{
+	u32 fighters = 0;
+	for(u32 idx = 0;
+		idx < TestsBlock24Registry()->count;
+		++idx)
+	{
+		asset_t *asset = &TestsBlock24Registry()->assets[idx];
+		if(asset->type != AssetType_Actor)
+		{
+			continue;
+		}
+		char *path = NameText(asset->path);
+		INFO(path);
+		level_actor_desc_t actor;
+		char error[SERIALIZER_ERROR_MAX];
+		REQUIRE(ActorAssetLoad(TestsSharedData(), path, &actor, error));
+		b32 b_fights = false;
+		animation_component_t *component = 0;
+		for(u32 component_idx = 0;
+			component_idx < actor.component_count;
+			++component_idx)
+		{
+			b_fights = b_fights || (actor.components[component_idx].type == GameType_Unit);
+			if(actor.components[component_idx].type == ComponentType_Animation)
+			{
+				component = (animation_component_t*)actor.components[component_idx].data;
+			}
+		}
+		if(!b_fights)
+		{
+			continue;
+		}
+		++fighters;
+		REQUIRE(component != nullptr);
+		static animation_t animation; // big: not on the stack
+		REQUIRE(AnimationAssetLoad(TestsSharedData(), NameText(component->animation), &animation, error));
+		CHECK(AnimationFindSheets(&animation, TestsBlock24Registry(), error)); // its drawings fit in its sheet
+		for(u32 state_id = CharacterState_Idle;
+			state_id <= CharacterState_Hurt;
+			++state_id)
+		{
+			CAPTURE(state_id);
+			animation_state_t *state = AnimationFindState(&animation, state_id);
+			REQUIRE(state != nullptr);
+			b32 b_ends = (state_id == CharacterState_Shoot) || (state_id == CharacterState_Hurt);
+			CHECK_EQ((b32)state->b_loop, !b_ends);
+			CHECK_EQ(state->next, b_ends ? (u32)CharacterState_Idle : 0u);
+			CHECK((!b_ends || ((f32)state->frame_count / state->fps <= BATTLE_ATTACK_SECONDS))); // seen whole
+		}
+	}
+	CHECK(fighters >= 10);
+}
+
 TEST_SUITE_END();

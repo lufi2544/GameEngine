@@ -10,6 +10,10 @@ asset Actor
 	component Sprite
 	{
 		texture_name "../data/textures/block24/preacher.asset"
-		height 2.19
+		height 2.11
+	}
+	component Animation
+	{
+		animation "../data/animations/preacher.asset"
 	}
 }

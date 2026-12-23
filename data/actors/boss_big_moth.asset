@@ -10,7 +10,11 @@ asset Actor
 	component Sprite
 	{
 		texture_name "../data/textures/block24/big_moth.asset"
-		height 3.26
+		height 3.43
+	}
+	component Animation
+	{
+		animation "../data/animations/big_moth.asset"
 	}
 	component Health
 	{

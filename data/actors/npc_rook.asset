@@ -10,6 +10,10 @@ asset Actor
 	component Sprite
 	{
 		texture_name "../data/textures/block24/rook.asset"
-		height 2.14
+		height 2.05
+	}
+	component Animation
+	{
+		animation "../data/animations/rook.asset"
 	}
 }
