@@ -1,0 +1,27 @@
+version 1
+asset Dialog
+{
+	widget "../data/widgets/dialog_widget.asset"
+	speakers
+	{
+		{
+			name "Pixel"
+			color { r 1 g 0.5 b 0.8 a 1 }
+		}
+	}
+	lines
+	{
+		{
+			speaker "Pixel"
+			text "You beat MOTH? With that deck? Show me, show me!"
+		}
+		{
+			speaker "Pixel"
+			text "Whoa. That one has no maker's mark. That is Archive work."
+		}
+		{
+			speaker "Pixel"
+			text "If they ever scan me, I want to be the half a dog."
+		}
+	}
+}

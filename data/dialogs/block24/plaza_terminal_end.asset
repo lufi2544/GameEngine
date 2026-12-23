@@ -1,0 +1,27 @@
+version 1
+asset Dialog
+{
+	widget "../data/widgets/dialog_widget.asset"
+	speakers
+	{
+		{
+			name "Terminal"
+			color { r 0.4 g 1 b 0.8 a 1 }
+		}
+	}
+	lines
+	{
+		{
+			speaker "Terminal"
+			text "city_net > block 24 > notices"
+		}
+		{
+			speaker "Terminal"
+			text "Today. 1204 recordings opened their eyes."
+		}
+		{
+			speaker "Terminal"
+			text "Nobody knows whose doorbells to ring. Lend a couch."
+		}
+	}
+}

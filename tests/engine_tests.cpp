@@ -407,6 +407,7 @@ TestsLevelStrings()
 #include "test_editor_tab.cpp" // after the Data Asset of the tests (test_data_asset_inspector)
 #include "test_battle.cpp"
 #include "test_dialog.cpp"
+#include "test_block24.cpp" // after the fixtures of the battle and of the dialogs
 #include "test_config.cpp" // after the game's headers (test_battle) and the game module's fixture
 #include "test_perf_budget.cpp"
 #include "test_functional.cpp"

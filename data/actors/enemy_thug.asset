@@ -10,7 +10,7 @@ asset Actor
 	component Sprite
 	{
 		texture_name "../data/textures/enemy_thug.asset"
-		height 1.8
+		height 1.91
 	}
 	component Health
 	{
@@ -22,5 +22,7 @@ asset Actor
 		move_range 3
 		attack_range 1
 		attack_damage 3
+		attack_push 0
+		bar_height 0
 	}
 }

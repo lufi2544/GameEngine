@@ -1,4 +1,5 @@
 /* date = December 20th 2026 */
+#pragma once
 
 /* The board of a battle: its tiles (1 x 1 world units, the editor's grid), what blocks them and who stands on them, and how far a unit
  * gets walking (a breadth first search over free tiles, four directions). Only rules: no engine call, so the tests use it as it is. */
@@ -57,6 +58,11 @@ BattleBoardIsFree(battle_board_t *board, battle_tile_t tile);
 /** Tiles to walk from a to b along the grid (no diagonals), whatever is in between. */
 global_f u32
 BattleTileDistance(battle_tile_t a, battle_tile_t b);
+
+/** The board of the level: the first actor with BattleGrid, and every Obstacle blocks its tiles. False if there is none (not logged:
+ * not every level has one). Calls the engine, the only one here (battle_board_level.cpp). */
+global_f b32
+BattleBoardReadLevel(battle_board_t *board, engine_shared_data_t *shared_data, arena_t *arena);
 
 /** How many steps every free tile is from start, up to max_steps (the start counts as reached even if somebody is on it: the walker). */
 global_f void

@@ -1,0 +1,23 @@
+version 1
+asset Dialog
+{
+	widget "../data/widgets/dialog_widget.asset"
+	speakers
+	{
+		{
+			name "Jax"
+			color { r 0.4 g 0.85 b 1 a 1 }
+		}
+	}
+	lines
+	{
+		{
+			speaker "Jax"
+			text "So many of them. Is that Mrs. Oduya? She sold me my boots."
+		}
+		{
+			speaker "Jax"
+			text "Kira, whatever he tells you: I know who I walked in with."
+		}
+	}
+}

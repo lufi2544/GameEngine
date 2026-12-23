@@ -1,6 +1,16 @@
 /* date = December 20th 2026 */
+#pragma once
 
-/* The Explore game mode: the possessed character walks "as the screen" (W up the screen), jumps and shoots. The game's default. */
+/* The Explore game mode: the possessed character walks "as the screen" (W up the screen), jumps and shoots. The game's default.
+ *   explore_floor  where it can walk
+ *   explore_near   whom it can talk to and which door it can go through
+ *   explore_hud    what is on the screen
+ * Its interact action talks (and what the dialog leads to: a battle, the shop) and goes through doors to other levels; its deck one opens
+ * the player's cards (deck/cards_screen.h). */
+
+#include "game/explore/explore_floor.h"
+#include "game/explore/explore_near.h"
+#include "game/explore/explore_hud.h"
 
 #define PLAYER_SPEED       3.0f  // world units per second
 #define PLAYER_JUMP_TIME   0.4f  // seconds in the air
@@ -18,4 +28,10 @@ struct player_t
 struct explore_state_t
 {
 	player_t player;
+	explore_floor_t floor;
+	explore_hud_t hud;
+	cards_screen_t cards_screen;
+	b32 b_talking;    // a dialog started here is being said: when it ends, what it leads to
+	enum_story sets;
+	u32 outcome;      // enum_dialog_outcome
 };

@@ -1,0 +1,35 @@
+version 1
+asset Dialog
+{
+	widget "../data/widgets/dialog_widget.asset"
+	speakers
+	{
+		{
+			name "Preacher"
+			color { r 0.75 g 0.6 b 1 a 1 }
+		}
+		{
+			name "Kira"
+			color { r 1 g 0.45 b 0.75 a 1 }
+		}
+	}
+	lines
+	{
+		{
+			speaker "Preacher"
+			text "Rejoice! The body is a draft. The Archive is the print!"
+		}
+		{
+			speaker "Kira"
+			text "And who holds the pen?"
+		}
+		{
+			speaker "Preacher"
+			text "The one who forgets nothing! Up the steps, the cold door."
+		}
+		{
+			speaker "Preacher"
+			text "Bring a deck, sister. He does love a reading."
+		}
+	}
+}

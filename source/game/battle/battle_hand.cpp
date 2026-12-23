@@ -21,18 +21,16 @@ BattleHandShuffle(battle_hand_t *hand)
 		--idx)
 	{
 		u32 other = BattleHandRandom(hand) % idx;
-		battle_card_t swap = hand->deck[idx - 1];
+		u32 swap = hand->deck[idx - 1];
 		hand->deck[idx - 1] = hand->deck[other];
 		hand->deck[other] = swap;
 	}
 }
 
-global_f void
-BattleHandBegin(battle_hand_t *hand, battle_units_t *units, u32 seed, u32 plays_per_turn)
+global_f u32
+BattleHandUnitCards(battle_units_t *units, u32 *out_cards)
 {
-	*hand = {};
-	hand->random = seed ? seed : k_game_config_default.battle.hand_seed; // xorshift never leaves 0
-	hand->plays_per_turn = plays_per_turn;
+	u32 count = 0;
 	for(u32 unit = 0;
 		unit < units->count;
 		++unit)
@@ -46,19 +44,35 @@ BattleHandBegin(battle_hand_t *hand, battle_units_t *units, u32 seed, u32 plays_
 			idx < UNIT_CARDS_MAX;
 			++idx)
 		{
-			if(BattleCardDesc(it->cards[idx]) && (hand->deck_count < BATTLE_DECK_MAX))
+			if(BattleCardDesc(it->cards[idx]) && (count < BATTLE_DECK_MAX))
 			{
-				hand->deck[hand->deck_count].card = it->cards[idx];
-				hand->deck[hand->deck_count].owner = unit;
-				++hand->deck_count;
+				out_cards[count++] = it->cards[idx];
 			}
+		}
+	}
+	return count;
+}
+
+global_f void
+BattleHandBegin(battle_hand_t *hand, u32 *cards, u32 count, u32 seed, u32 plays_per_turn)
+{
+	*hand = {};
+	hand->random = seed ? seed : k_game_config_default.battle.hand_seed; // xorshift never leaves 0
+	hand->plays_per_turn = plays_per_turn;
+	for(u32 idx = 0;
+		(idx < count) && (hand->deck_count < BATTLE_DECK_MAX);
+		++idx)
+	{
+		if(BattleCardDesc(cards[idx]))
+		{
+			hand->deck[hand->deck_count++] = cards[idx];
 		}
 	}
 	BattleHandShuffle(hand);
 }
 
 global_f void
-BattleHandDraw(battle_hand_t *hand, battle_units_t *units)
+BattleHandDraw(battle_hand_t *hand)
 {
 	while(hand->count < BATTLE_HAND_MAX)
 	{
@@ -78,38 +92,36 @@ BattleHandDraw(battle_hand_t *hand, battle_units_t *units)
 			hand->discard_count = 0;
 			BattleHandShuffle(hand);
 		}
-		battle_card_t card = hand->deck[--hand->deck_count];
-		if(!units->units[card.owner].b_alive)
-		{
-			continue; // its hero fell: the card goes with it
-		}
-		hand->cards[hand->count++] = card;
+		hand->cards[hand->count++] = hand->deck[--hand->deck_count];
 	}
 }
 
 global_f void
-BattleHandBeginTurn(battle_hand_t *hand, battle_units_t *units)
+BattleHandBeginTurn(battle_hand_t *hand)
 {
-	// A fallen hero's cards leave the hand too.
-	u32 kept = 0;
-	for(u32 idx = 0;
-		idx < hand->count;
-		++idx)
-	{
-		if(units->units[hand->cards[idx].owner].b_alive)
-		{
-			hand->cards[kept++] = hand->cards[idx];
-		}
-	}
-	hand->count = kept;
 	hand->plays_left = hand->plays_per_turn;
-	BattleHandDraw(hand, units);
+	hand->last_card = Card_None;
+	BattleHandDraw(hand);
+}
+
+global_f u32
+BattleHandCardPlayed(battle_hand_t *hand, u32 slot)
+{
+	if(slot >= hand->count)
+	{
+		return Card_None;
+	}
+	return (hand->cards[slot] == Card_Echo) ? hand->last_card : hand->cards[slot];
 }
 
 global_f b32
-BattleHandCanPlay(battle_hand_t *hand, battle_units_t *units, u32 slot)
+BattleHandCanPlay(battle_hand_t *hand, u32 slot)
 {
-	return (slot < hand->count) && (hand->plays_left > 0) && units->units[hand->cards[slot].owner].b_alive;
+	if(BattleHandCardPlayed(hand, slot) == Card_None)
+	{
+		return false;
+	}
+	return (hand->plays_left > 0) || (hand->cards[slot] == Card_Echo);
 }
 
 global_f void
@@ -118,6 +130,11 @@ BattleHandPlay(battle_hand_t *hand, u32 slot)
 	if(slot >= hand->count)
 	{
 		return;
+	}
+	if(hand->cards[slot] != Card_Echo)
+	{
+		hand->last_card = hand->cards[slot];
+		hand->plays_left = (hand->plays_left > 0) ? (hand->plays_left - 1) : 0;
 	}
 	if(hand->discard_count < BATTLE_DECK_MAX)
 	{
@@ -130,5 +147,4 @@ BattleHandPlay(battle_hand_t *hand, u32 slot)
 		hand->cards[idx - 1] = hand->cards[idx];
 	}
 	--hand->count;
-	hand->plays_left = (hand->plays_left > 0) ? (hand->plays_left - 1) : 0;
 }

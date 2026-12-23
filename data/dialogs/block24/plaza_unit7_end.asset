@@ -1,0 +1,23 @@
+version 1
+asset Dialog
+{
+	widget "../data/widgets/dialog_widget.asset"
+	speakers
+	{
+		{
+			name "Unit 7"
+			color { r 0.7 g 0.75 b 0.85 a 1 }
+		}
+	}
+	lines
+	{
+		{
+			speaker "Unit 7"
+			text "GUEST KIRA. STATUS CORRECTED: RETURNED."
+		}
+		{
+			speaker "Unit 7"
+			text "THE MINIBAR CHARGE FROM BEFORE STILL APPLIES."
+		}
+	}
+}

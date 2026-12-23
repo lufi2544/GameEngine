@@ -1,0 +1,27 @@
+version 1
+asset Dialog
+{
+	widget "../data/widgets/dialog_widget.asset"
+	speakers
+	{
+		{
+			name "Barkeep"
+			color { r 0.8 g 0.7 b 0.5 a 1 }
+		}
+	}
+	lines
+	{
+		{
+			speaker "Barkeep"
+			text "Best night in years. Nobody paid, everybody left."
+		}
+		{
+			speaker "Barkeep"
+			text "Moth got his ghosts from up the hill, you know. A van."
+		}
+		{
+			speaker "Barkeep"
+			text "No plates. Just an eye with a book in it."
+		}
+	}
+}

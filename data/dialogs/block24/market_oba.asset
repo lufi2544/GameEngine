@@ -1,0 +1,35 @@
+version 1
+asset Dialog
+{
+	widget "../data/widgets/dialog_widget.asset"
+	speakers
+	{
+		{
+			name "Oba Ren"
+			color { r 1 g 0.7 b 0.35 a 1 }
+		}
+		{
+			name "Kira"
+			color { r 1 g 0.45 b 0.75 a 1 }
+		}
+	}
+	lines
+	{
+		{
+			speaker "Oba Ren"
+			text "Sit, sit. You eat like you have been dead a week."
+		}
+		{
+			speaker "Kira"
+			text "Why does everybody say that?"
+		}
+		{
+			speaker "Oba Ren"
+			text "Because you always came on Tuesdays. Two Tuesdays, no Kira."
+		}
+		{
+			speaker "Oba Ren"
+			text "Eat. A ghost cannot finish my broth. It is a good test."
+		}
+	}
+}

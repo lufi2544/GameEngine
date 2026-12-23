@@ -1,0 +1,27 @@
+version 1
+asset Dialog
+{
+	widget "../data/widgets/dialog_widget.asset"
+	speakers
+	{
+		{
+			name "Oba Ren"
+			color { r 1 g 0.7 b 0.35 a 1 }
+		}
+	}
+	lines
+	{
+		{
+			speaker "Oba Ren"
+			text "The young man who cut my onions is a card now."
+		}
+		{
+			speaker "Oba Ren"
+			text "Moth sold him to me. I cut onions perfectly. I hate it."
+		}
+		{
+			speaker "Oba Ren"
+			text "Whoever records them, ask why they start with the kind ones."
+		}
+	}
+}

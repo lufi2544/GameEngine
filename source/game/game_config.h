@@ -7,14 +7,17 @@
 MY_STRUCT()
 struct game_config_battle_t
 {
-	MY_PROPERTY() u32 hand_seed;      // the shared deck's shuffle: the same seed, the same draws
-	MY_PROPERTY() u32 plays_per_turn; // cards the heroes may play in a turn
+	MY_PROPERTY()
+	u32 hand_seed;      // the shared deck's shuffle: the same seed, the same draws
+	MY_PROPERTY()
+	u32 plays_per_turn; // cards the heroes may play in a turn
 };
 
 MY_STRUCT()
 struct game_config_t
 {
-	MY_PROPERTY() game_config_battle_t battle;
+	MY_PROPERTY()
+	game_config_battle_t battle;
 };
 
 typedef game_config_t config_Game_t; // CONFIG(shared_data, Game)

@@ -53,6 +53,47 @@ BattleUnitsDamage(battle_units_t *units, battle_board_t *board, u32 unit, s32 da
 	return true;
 }
 
+global_f void
+BattleUnitsPush(battle_units_t *units, battle_board_t *board, u32 unit, battle_tile_t from, s32 tiles)
+{
+	battle_unit_t *it = &units->units[unit];
+	battle_tile_t at = it->tile;
+	s32 dx = at.x - from.x;
+	s32 dz = at.z - from.z;
+	s32 adx = (dx < 0) ? -dx : dx;
+	s32 adz = (dz < 0) ? -dz : dz;
+	b32 b_along_x = (adx >= adz);
+	s32 away = b_along_x ? ((dx < 0) ? -1 : 1) : ((dz < 0) ? -1 : 1);
+
+	// A pull goes the other way, and never past the one who pulls.
+	b32 b_pull = (tiles < 0);
+	s32 steps = b_pull ? -tiles : tiles;
+	s32 gap = b_along_x ? adx : adz;
+	steps = (b_pull && (steps > gap)) ? gap : steps;
+	s32 direction = b_pull ? -away : away;
+
+	battle_tile_t to = at;
+	for(s32 idx = 0;
+		idx < steps;
+		++idx)
+	{
+		battle_tile_t next = to;
+		next.x += b_along_x ? direction : 0;
+		next.z += b_along_x ? 0 : direction;
+		if(!BattleBoardIsFree(board, next))
+		{
+			break;
+		}
+		to = next;
+	}
+	if((to.x != at.x) || (to.z != at.z))
+	{
+		b32 b_moved = it->b_moved; // pushed is not walked: what it may still do stays
+		BattleUnitsMove(units, board, unit, to);
+		it->b_moved = b_moved;
+	}
+}
+
 global_f u32
 BattleUnitsAliveCount(battle_units_t *units, u32 team)
 {
@@ -134,6 +175,7 @@ BattleUnitsBeginTurn(battle_units_t *units, u32 team)
 	{
 		if(units->units[idx].team == team)
 		{
+			units->units[idx].damage_bonus = 0;
 			units->units[idx].b_moved = false;
 			units->units[idx].b_attacked = false;
 		}
@@ -143,112 +185,80 @@ BattleUnitsBeginTurn(battle_units_t *units, u32 team)
 /////////////////////
 //// From the level (calls the engine)
 
-/* The tiles an obstacle covers: size_x x size_z around where its actor is (an even side leans to the positive one). */
-internal_f void
-BattleUnitsBlockObstacle(battle_board_t *board, vec3_t position, obstacle_component_t *obstacle)
+global_f u32
+BattleUnitsAddActor(battle_units_t *units, battle_board_t *board, engine_shared_data_t *shared_data, actor_handle_t handle)
 {
-	u32 size_x = (obstacle->size_x > 0) ? obstacle->size_x : 1;
-	u32 size_z = (obstacle->size_z > 0) ? obstacle->size_z : 1;
-	battle_tile_t centre = {};
-	BattleBoardTileAt(board, position, &centre);
-	s32 first_x = centre.x - (s32)((size_x - 1) / 2);
-	s32 first_z = centre.z - (s32)((size_z - 1) / 2);
-	for(u32 z = 0;
-		z < size_z;
-		++z)
+	actor_manager_t *actor_manager = SUBSYSTEM(shared_data, ActorManager);
+	actor_t *actor = ActorManagerFindActor(actor_manager, handle);
+	unit_component_t *unit_component = actor ? GAME_ACTOR_FIND_COMPONENT(actor, Unit) : 0;
+	if(!unit_component)
 	{
-		for(u32 x = 0;
-			x < size_x;
-			++x)
-		{
-			battle_tile_t tile = { first_x + (s32)x, first_z + (s32)z };
-			if(BattleBoardInside(board, tile))
-			{
-				board->blocked[BattleBoardIndex(board, tile)] = true;
-			}
-		}
+		return BATTLE_NO_UNIT;
 	}
+	health_component_t *health = GAME_ACTOR_FIND_COMPONENT(actor, Health);
+	summon_component_t *summon = GAME_ACTOR_FIND_COMPONENT(actor, Summon);
+	battle_unit_t unit = {};
+	unit.actor = handle;
+	unit.name = actor->name;
+	unit.team = unit_component->team;
+	unit.ground_y = actor->transform.position.y;
+	unit.max_health = (health && (health->max_health > 0)) ? health->max_health : 1;
+	unit.health = unit.max_health;
+	unit.move_range = unit_component->move_range;
+	unit.attack_range = unit_component->attack_range;
+	unit.attack_damage = unit_component->attack_damage;
+	unit.attack_push = unit_component->attack_push;
+	unit.bar_height = unit_component->bar_height;
+	if(summon)
+	{
+		unit.summon_actor = summon->actor;
+		unit.summon_every = summon->every_turns;
+		unit.summon_max = summon->max;
+	}
+	for(u32 card = 0;
+		card < ArrayCount(unit.cards);
+		++card)
+	{
+		unit.cards[card] = unit_component->cards[card]; // the same size: UNIT_CARDS_MAX, data/game_sizes.config
+	}
+	u32 added = BATTLE_NO_UNIT;
+	if(BattleBoardTileAt(board, actor->transform.position, &unit.tile))
+	{
+		added = BattleUnitsAdd(units, board, &unit);
+	}
+	if(added == BATTLE_NO_UNIT)
+	{
+		LOG(LogGame, Warning, "A unit at (%d, %d) is off the board, on a taken tile, or one too many (%u at most): it does not fight",
+		    unit.tile.x, unit.tile.z, BATTLE_UNITS_MAX);
+		return BATTLE_NO_UNIT;
+	}
+	// Right on its tile's centre: where it walks from.
+	transform_t transform = actor->transform;
+	vec3_t centre = BattleBoardTileCentre(board, unit.tile);
+	transform.position.x = centre.x;
+	transform.position.z = centre.z;
+	ActorManagerActorSetTransform(actor_manager, handle, &transform);
+	return added;
 }
 
 global_f b32
-BattleUnitsReadLevel(battle_units_t *units, battle_board_t *board, engine_shared_data_t *shared_data, arena_t *temp)
+BattleUnitsReadLevel(battle_units_t *units, battle_board_t *board, engine_shared_data_t *shared_data, arena_t *arena)
 {
 	*units = {};
-	actor_manager_t *actor_manager = SUBSYSTEM(shared_data, ActorManager);
-	u32 count = 0;
-	actor_handle_t *actors = ActorManagerAliveActors(temp, actor_manager, &count);
-
-	// The board first: the rest is placed on it.
-	b32 b_board = false;
-	for(u32 idx = 0;
-		(idx < count) && !b_board;
-		++idx)
-	{
-		actor_t *actor = ActorManagerFindActor(actor_manager, actors[idx]);
-		battle_grid_component_t *grid = actor ? GAME_ACTOR_FIND_COMPONENT(actor, BattleGrid) : 0;
-		if(grid)
-		{
-			vec3_t at = actor->transform.position;
-			BattleBoardInit(board, (s32)F32Floor(at.x + 0.5f), (s32)F32Floor(at.z + 0.5f), grid->width, grid->depth);
-			b_board = true;
-		}
-	}
-	if(!b_board)
+	// The board first: the units are placed on it.
+	if(!BattleBoardReadLevel(board, shared_data, arena))
 	{
 		LOG(LogGame, Error, "The battle has no board: the level needs an actor with a BattleGrid component");
 		return false;
 	}
-
+	SCRATCH_ARENA(arena);
+	u32 count = 0;
+	actor_handle_t *actors = ActorManagerAliveActors(temp_arena, SUBSYSTEM(shared_data, ActorManager), &count);
 	for(u32 idx = 0;
 		idx < count;
 		++idx)
 	{
-		actor_t *actor = ActorManagerFindActor(actor_manager, actors[idx]);
-		obstacle_component_t *obstacle = actor ? GAME_ACTOR_FIND_COMPONENT(actor, Obstacle) : 0;
-		if(obstacle)
-		{
-			BattleUnitsBlockObstacle(board, actor->transform.position, obstacle);
-		}
-	}
-
-	for(u32 idx = 0;
-		idx < count;
-		++idx)
-	{
-		actor_t *actor = ActorManagerFindActor(actor_manager, actors[idx]);
-		unit_component_t *unit_component = actor ? GAME_ACTOR_FIND_COMPONENT(actor, Unit) : 0;
-		if(!unit_component)
-		{
-			continue;
-		}
-		health_component_t *health = GAME_ACTOR_FIND_COMPONENT(actor, Health);
-		battle_unit_t unit = {};
-		unit.actor = actors[idx];
-		unit.team = unit_component->team;
-		unit.ground_y = actor->transform.position.y;
-		unit.max_health = (health && (health->max_health > 0)) ? health->max_health : 1;
-		unit.health = unit.max_health;
-		unit.move_range = unit_component->move_range;
-		unit.attack_range = unit_component->attack_range;
-		unit.attack_damage = unit_component->attack_damage;
-		for(u32 card = 0;
-			card < ArrayCount(unit.cards);
-			++card)
-		{
-			unit.cards[card] = unit_component->cards[card]; // the same size: UNIT_CARDS_MAX, data/game_sizes.config
-		}
-		if(!BattleBoardTileAt(board, actor->transform.position, &unit.tile) || (BattleUnitsAdd(units, board, &unit) == BATTLE_NO_UNIT))
-		{
-			LOG(LogGame, Warning, "A unit at (%d, %d) is off the board, on a taken tile, or one too many (%u at most): it does not fight",
-			    unit.tile.x, unit.tile.z, BATTLE_UNITS_MAX);
-			continue;
-		}
-		// Right on its tile's centre: where it walks from.
-		transform_t transform = actor->transform;
-		vec3_t centre = BattleBoardTileCentre(board, unit.tile);
-		transform.position.x = centre.x;
-		transform.position.z = centre.z;
-		ActorManagerActorSetTransform(actor_manager, unit.actor, &transform);
+		BattleUnitsAddActor(units, board, shared_data, actors[idx]);
 	}
 	LOG(LogGame, Log, "Battle on %u x %u tiles: %u heroes, %u enemies", board->width, board->depth,
 	    BattleUnitsAliveCount(units, UnitTeam_Player), BattleUnitsAliveCount(units, UnitTeam_Enemy));

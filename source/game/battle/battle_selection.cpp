@@ -20,14 +20,27 @@ BattleSelectionClear(battle_selection_t *selection)
 }
 
 global_f void
-BattleSelectionPickCard(battle_selection_t *selection, battle_hand_t *hand, u32 slot)
+BattleSelectionPickCard(battle_selection_t *selection, battle_units_t *units, battle_hand_t *hand, u32 slot)
 {
 	if(slot >= hand->count)
 	{
 		return;
 	}
 	selection->card_slot = slot;
-	selection->unit = hand->cards[slot].owner;
+	if((selection->unit != BATTLE_NO_UNIT) && units->units[selection->unit].b_alive)
+	{
+		return;
+	}
+	selection->unit = BATTLE_NO_UNIT;
+	for(u32 idx = 0;
+		(idx < units->count) && (selection->unit == BATTLE_NO_UNIT);
+		++idx)
+	{
+		if(units->units[idx].b_alive && (units->units[idx].team == UnitTeam_Player))
+		{
+			selection->unit = idx;
+		}
+	}
 }
 
 global_f void
@@ -47,15 +60,21 @@ BattleSelectionClick(battle_selection_t *selection, battle_board_t *board, battl
 	battle_order_t order = {};
 	if(selection->card_slot < hand->count)
 	{
-		battle_card_t *card = &hand->cards[selection->card_slot];
-		if(BattleHandCanPlay(hand, units, selection->card_slot) && BattleCardCanTarget(board, units, card->owner, card->card, tile))
+		u32 card = BattleHandCardPlayed(hand, selection->card_slot);
+		if(BattleHandCanPlay(hand, selection->card_slot) && BattleCardCanTarget(board, units, selection->unit, card, tile))
 		{
 			order.type = BattleOrder_Card;
-			order.unit = card->owner;
-			order.card = card->card;
+			order.unit = selection->unit;
+			order.card = card;
 			order.card_slot = selection->card_slot;
 			order.tile = tile;
 			selection->card_slot = BATTLE_NO_CARD;
+			return order;
+		}
+		u32 there = BattleUnitsAt(units, board, tile);
+		if((there != BATTLE_NO_UNIT) && (units->units[there].team == UnitTeam_Player))
+		{
+			selection->unit = there; // another hero plays it
 		}
 		return order;
 	}
@@ -77,7 +96,7 @@ BattleSelectionClick(battle_selection_t *selection, battle_board_t *board, battl
 		order.type = BattleOrder_Attack;
 		order.unit = picked;
 		order.target = clicked;
-		order.damage = it->attack_damage;
+		order.damage = it->attack_damage + it->damage_bonus;
 		return order;
 	}
 	if(!it->b_moved && !it->b_attacked && BattleReachHas(board, &selection->reach, tile))
@@ -119,14 +138,13 @@ internal_f void
 BattleSelectionDrawCard(battle_selection_t *selection, battle_board_t *board, battle_units_t *units, battle_hand_t *hand,
                         debug_draw_list_t *list)
 {
-	battle_card_t *card = &hand->cards[selection->card_slot];
-	card_desc_t *desc = BattleCardDesc(card->card);
-	battle_unit_t *owner = &units->units[card->owner];
-	if(!desc || !owner->b_alive)
+	u32 card = BattleHandCardPlayed(hand, selection->card_slot);
+	u32 user = selection->unit;
+	if((card == Card_None) || (user >= units->count) || !units->units[user].b_alive)
 	{
 		return;
 	}
-	BattleDrawTile(list, board, owner->tile, BATTLE_TILE_INSET, BATTLE_COLOR_PICKED);
+	BattleDrawTile(list, board, units->units[user].tile, BATTLE_TILE_INSET, BATTLE_COLOR_PICKED);
 	for(u32 z = 0;
 		z < board->depth;
 		++z)
@@ -136,16 +154,16 @@ BattleSelectionDrawCard(battle_selection_t *selection, battle_board_t *board, ba
 			++x)
 		{
 			battle_tile_t tile = { (s32)x, (s32)z };
-			if(BattleCardCanTarget(board, units, card->owner, card->card, tile))
+			if(BattleCardCanTarget(board, units, user, card, tile))
 			{
 				BattleDrawTile(list, board, tile, BATTLE_TILE_INSET, BATTLE_COLOR_CARD);
 			}
 		}
 	}
-	if(selection->b_hover && BattleCardCanTarget(board, units, card->owner, card->card, selection->hover))
+	if(selection->b_hover && BattleCardCanTarget(board, units, user, card, selection->hover))
 	{
 		battle_tile_t area[BATTLE_CARD_AREA_MAX];
-		u32 count = BattleCardArea(board, card->card, selection->hover, area);
+		u32 count = BattleCardArea(board, card, selection->hover, area);
 		for(u32 idx = 0;
 			idx < count;
 			++idx)

@@ -1,0 +1,34 @@
+version 1
+asset Actor
+{
+	transform
+	{
+		position { x 0 y 0 z 0 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Sprite
+	{
+		texture_name "../data/textures/block24/archivist.asset"
+		height 3.09
+	}
+	component Health
+	{
+		max_health 74
+	}
+	component Unit
+	{
+		team UnitTeam_Enemy
+		move_range 2
+		attack_range 4
+		attack_damage 5
+		attack_push 0
+		bar_height 3.3
+	}
+	component Summon
+	{
+		actor "../data/actors/enemy_warden.asset"
+		every_turns 2
+		max 3
+	}
+}

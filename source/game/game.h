@@ -35,7 +35,8 @@ struct game_controls_t
 	b32 b_cancel;
 	b32 b_end_turn;
 	b32 b_advance; // a dialog's next letters or line
-	b32 b_interact; // talk to whoever is near
+	b32 b_interact; // talk to whoever is near, or go through a door
+	b32 b_deck; // the player's cards
 };
 
 /** The one-shot controls go at the end of a mode's frame, used or not: one that this mode does not use is not the next one's. */
@@ -49,6 +50,7 @@ GameControlsEndFrame(game_controls_t *controls)
 	controls->b_end_turn = false;
 	controls->b_advance = false;
 	controls->b_interact = false;
+	controls->b_deck = false;
 }
 
 /* The game's state: at the start of game_memory_t::permanent, all zero every time the game starts. Only what every mode shares:
@@ -57,6 +59,7 @@ struct game_state_t
 {
 	f32 seconds_played; // since the game started (in the editor, since Play)
 	game_controls_t controls;
+	progress_t progress;           // what the player has done and has (story/progress.h)
 	dialog_player_t dialog_player; // the dialog being said, whatever the mode (dialog/dialog_player.h)
 };
 

@@ -18,6 +18,7 @@ enum enum_card_shape
 {
 	CardShape_Single, // the tile aimed at
 	CardShape_Cross,  // ... and the four next to it
+	CardShape_Around, // ... and the eight around it
 };
 
 struct card_desc_t
@@ -30,8 +31,12 @@ struct card_desc_t
 	u32 shape;      // enum_card_shape
 	s32 damage;     // to the enemies of the user in the area
 	s32 heal;       // to the units of its side in the area
-	u32 push;       // tiles the units hit are pushed away from the user
+	s32 push;       // tiles the enemies hit are pushed away from the user; negative: pulled toward it
 	b32 b_move_again; // the user may walk again this turn
+	b32 b_stun;     // the enemies hit lose their next turn
+	s32 boost;      // more damage of the user, the rest of this turn
+	u32 price;      // credits in the shop; 0 = not for sale, nor bought
+	char *text;     // what it does, for the player (< 48 letters)
 };
 
 /** Its row; 0 for Card_None or a number out of the table. */
@@ -46,6 +51,6 @@ BattleCardCanTarget(battle_board_t *board, battle_units_t *units, u32 user, u32 
 global_f u32
 BattleCardArea(battle_board_t *board, u32 card, battle_tile_t tile, battle_tile_t *out_tiles);
 
-/** Carries it out: damage, healing, pushes, walking again. out_fallen: the units it killed, a bit each. */
+/** Carries it out: damage, healing, pushes, walking again, stuns, hitting harder. out_fallen: the units it killed, a bit each. */
 global_f void
 BattleCardApply(battle_board_t *board, battle_units_t *units, u32 user, u32 card, battle_tile_t tile, u32 *out_fallen);

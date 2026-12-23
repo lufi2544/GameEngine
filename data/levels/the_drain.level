@@ -1,0 +1,675 @@
+camera
+{
+	target { x -0.5 y 0 z -0.5 }
+	view_height 12.5
+}
+lighting
+{
+	ambient { r 0.3 g 0.36 b 0.38 }
+}
+actor
+{
+	name "floor"
+	transform
+	{
+		position { x 0 y 0 z 0 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/block24/drain_floor.asset"
+		texture_name "../data/textures/block24/drain_floor.asset"
+		emissive 0
+		wetness 0.45
+	}
+}
+actor
+{
+	name "wall_back"
+	transform
+	{
+		position { x -0.5 y 0 z -6 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/block24/drain_wall_x.asset"
+		texture_name "../data/textures/block24/drain_wall_x.asset"
+		emissive 1.5
+		wetness 0
+	}
+}
+actor
+{
+	name "wall_left"
+	transform
+	{
+		position { x -6 y 0 z -0.5 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/block24/drain_wall_z.asset"
+		texture_name "../data/textures/block24/drain_wall_z.asset"
+		emissive 1.5
+		wetness 0
+	}
+}
+actor
+{
+	name "counter"
+	transform
+	{
+		position { x -5 y 0 z -1 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/block24/drain_counter.asset"
+		texture_name "../data/textures/block24/drain_counter.asset"
+		emissive 1.6
+		wetness 0
+	}
+	component Obstacle
+	{
+		size_x 1
+		size_z 4
+	}
+	component Light
+	{
+		light
+		{
+			color { r 0.667 g 0.353 b 1 }
+			intensity 1.6
+			radius 3.5
+			offset { x 0.9 y 0.5 z 0 }
+			b_shadows false
+		}
+	}
+}
+actor
+{
+	name "speaker_1"
+	transform
+	{
+		position { x -5 y 0 z -5 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/block24/speaker.asset"
+		texture_name "../data/textures/block24/speaker.asset"
+		emissive 1.6
+		wetness 0
+	}
+	component Obstacle
+	{
+		size_x 1
+		size_z 1
+	}
+}
+actor
+{
+	name "speaker_2"
+	transform
+	{
+		position { x 4 y 0 z -5 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/block24/speaker.asset"
+		texture_name "../data/textures/block24/speaker.asset"
+		emissive 1.6
+		wetness 0
+	}
+	component Obstacle
+	{
+		size_x 1
+		size_z 1
+	}
+	component Light
+	{
+		light
+		{
+			color { r 1 g 0.235 b 0.588 }
+			intensity 1.8
+			radius 4
+			offset { x 0 y 1.2 z 1 }
+			b_shadows false
+		}
+	}
+}
+actor
+{
+	name "table_1"
+	transform
+	{
+		position { x -3 y 0 z 2 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/block24/table.asset"
+		texture_name "../data/textures/block24/table.asset"
+		emissive 1.5
+		wetness 0
+	}
+	component Obstacle
+	{
+		size_x 1
+		size_z 1
+	}
+	component Light
+	{
+		light
+		{
+			color { r 0.314 g 1 b 0.588 }
+			intensity 1
+			radius 2.5
+			offset { x 0 y 1.2 z 0 }
+			b_shadows false
+		}
+	}
+}
+actor
+{
+	name "table_2"
+	transform
+	{
+		position { x 2 y 0 z 3 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/block24/table.asset"
+		texture_name "../data/textures/block24/table.asset"
+		emissive 1.5
+		wetness 0
+	}
+	component Obstacle
+	{
+		size_x 1
+		size_z 1
+	}
+	component Light
+	{
+		light
+		{
+			color { r 0.314 g 1 b 0.588 }
+			intensity 1
+			radius 2.5
+			offset { x 0 y 1.2 z 0 }
+			b_shadows false
+		}
+	}
+}
+actor
+{
+	name "table_3"
+	transform
+	{
+		position { x 0 y 0 z -1 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/block24/table.asset"
+		texture_name "../data/textures/block24/table.asset"
+		emissive 1.5
+		wetness 0
+	}
+	component Obstacle
+	{
+		size_x 1
+		size_z 1
+	}
+	component Light
+	{
+		light
+		{
+			color { r 0.314 g 1 b 0.588 }
+			intensity 1
+			radius 2.5
+			offset { x 0 y 1.2 z 0 }
+			b_shadows false
+		}
+	}
+}
+actor
+{
+	name "sign"
+	transform
+	{
+		position { x -1.5 y 2.5 z -5.95 }
+		rotation { x 0 y -1.570796 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/block24/sign_drain.asset"
+		texture_name "../data/textures/block24/sign_drain.asset"
+		emissive 2.4
+		wetness 0
+	}
+	component Light
+	{
+		light
+		{
+			color { r 0.314 g 1 b 0.588 }
+			intensity 3.4
+			radius 8
+			offset { x 1.2 y -0.3 z 0 }
+			b_shadows true
+		}
+	}
+}
+actor
+{
+	name "light_stage"
+	transform
+	{
+		position { x 1 y 2.6 z -4 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Light
+	{
+		light
+		{
+			color { r 0.667 g 0.353 b 1 }
+			intensity 3.2
+			radius 6
+			offset { x 0 y 0 z 0 }
+			b_shadows false
+		}
+	}
+}
+actor
+{
+	name "light_bar"
+	transform
+	{
+		position { x -4 y 2.4 z 3 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Light
+	{
+		light
+		{
+			color { r 1 g 0.69 b 0.251 }
+			intensity 2.4
+			radius 6
+			offset { x 0 y 0 z 0 }
+			b_shadows false
+		}
+	}
+}
+actor
+{
+	name "light_door"
+	transform
+	{
+		position { x 4 y 2.2 z 3 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Light
+	{
+		light
+		{
+			color { r 1 g 0.235 b 0.588 }
+			intensity 1.8
+			radius 5
+			offset { x 0 y 0 z 0 }
+			b_shadows false
+		}
+	}
+}
+actor
+{
+	name "board"
+	transform
+	{
+		position { x -5 y 0 z -5 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component BattleGrid
+	{
+		width 10
+		depth 10
+	}
+	component BattleReward
+	{
+		story Story_MothDefeated
+		credits 80
+		card Card_Echo
+		dialog "../data/dialogs/block24/drain_echo.asset"
+		level "the_drain"
+	}
+}
+actor
+{
+	name "player_start"
+	transform
+	{
+		position { x 3 y 0 z 1 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component PlayerStart
+	{
+		actor_type "../data/actors/player_kira.asset"
+	}
+}
+actor
+{
+	name "Way out"
+	transform
+	{
+		position { x 4 y 0 z 4 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Door
+	{
+		level "block24_plaza"
+		label "Way out"
+		id 1
+		target_door 1
+		radius 1.3
+		needs Story_None
+		locked_dialog ""
+	}
+	component Light
+	{
+		light
+		{
+			color { r 0.235 g 0.882 b 1 }
+			intensity 1
+			radius 2.2
+			offset { x 0 y 0.3 z 0 }
+			b_shadows false
+		}
+	}
+}
+actor
+{
+	name "Jax"
+	type "../data/actors/companion_jax.asset"
+	transform
+	{
+		position { x 3 y 0 z -1 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Sprite
+	{
+		texture_name "../data/textures/jax.asset"
+		height 1.85
+	}
+	component Health
+	{
+		max_health 20
+	}
+	component Unit
+	{
+		team UnitTeam_Player
+		move_range 4
+		attack_range 1
+		attack_damage 5
+		attack_push 0
+		bar_height 0
+	}
+	component DialogTrigger
+	{
+		dialog "../data/dialogs/block24/drain_jax.asset"
+		radius 1.6
+		after Story_MothDefeated
+		dialog_after "../data/dialogs/block24/drain_jax_after.asset"
+		sets Story_None
+		outcome DialogOutcome_None
+	}
+}
+actor
+{
+	name "Barkeep"
+	type "../data/actors/npc_barkeep.asset"
+	transform
+	{
+		position { x -4 y 0 z 3 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Sprite
+	{
+		texture_name "../data/textures/block24/barkeep.asset"
+		height 1.97
+	}
+	component DialogTrigger
+	{
+		dialog "../data/dialogs/block24/drain_barkeep.asset"
+		radius 1.6
+		after Story_MothDefeated
+		dialog_after "../data/dialogs/block24/drain_barkeep_after.asset"
+		sets Story_None
+		outcome DialogOutcome_None
+	}
+}
+actor
+{
+	name "Big Moth"
+	type "../data/actors/boss_big_moth.asset"
+	transform
+	{
+		position { x -1 y 0 z -4 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Sprite
+	{
+		texture_name "../data/textures/block24/big_moth.asset"
+		height 3.26
+	}
+	component Health
+	{
+		max_health 55
+	}
+	component Unit
+	{
+		team UnitTeam_Enemy
+		move_range 2
+		attack_range 1
+		attack_damage 6
+		attack_push 2
+		bar_height 3.4
+	}
+	component DialogTrigger
+	{
+		dialog "../data/dialogs/block24/drain_moth.asset"
+		radius 2.2
+		after Story_None
+		dialog_after ""
+		sets Story_None
+		outcome DialogOutcome_Battle
+	}
+	component StoryGate
+	{
+		story Story_MothDefeated
+		b_after false
+	}
+}
+actor
+{
+	name "Thug"
+	type "../data/actors/enemy_thug.asset"
+	transform
+	{
+		position { x -3 y 0 z -2 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Sprite
+	{
+		texture_name "../data/textures/enemy_thug.asset"
+		height 1.91
+	}
+	component Health
+	{
+		max_health 12
+	}
+	component Unit
+	{
+		team UnitTeam_Enemy
+		move_range 3
+		attack_range 1
+		attack_damage 4
+		attack_push 0
+		bar_height 0
+	}
+	component DialogTrigger
+	{
+		dialog "../data/dialogs/block24/drain_thug.asset"
+		radius 1.6
+		after Story_None
+		dialog_after ""
+		sets Story_None
+		outcome DialogOutcome_None
+	}
+	component StoryGate
+	{
+		story Story_MothDefeated
+		b_after false
+	}
+}
+actor
+{
+	name "Thug"
+	type "../data/actors/enemy_thug.asset"
+	transform
+	{
+		position { x 1 y 0 z -3 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Sprite
+	{
+		texture_name "../data/textures/enemy_thug.asset"
+		height 1.91
+	}
+	component Health
+	{
+		max_health 12
+	}
+	component Unit
+	{
+		team UnitTeam_Enemy
+		move_range 3
+		attack_range 1
+		attack_damage 4
+		attack_push 0
+		bar_height 0
+	}
+	component DialogTrigger
+	{
+		dialog "../data/dialogs/block24/drain_thug.asset"
+		radius 1.6
+		after Story_None
+		dialog_after ""
+		sets Story_None
+		outcome DialogOutcome_None
+	}
+	component StoryGate
+	{
+		story Story_MothDefeated
+		b_after false
+	}
+}
+actor
+{
+	name "Gunner"
+	type "../data/actors/enemy_gunner.asset"
+	transform
+	{
+		position { x -3 y 0 z 0 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Sprite
+	{
+		texture_name "../data/textures/block24/gunner.asset"
+		height 2.08
+	}
+	component Health
+	{
+		max_health 10
+	}
+	component Unit
+	{
+		team UnitTeam_Enemy
+		move_range 3
+		attack_range 4
+		attack_damage 3
+		attack_push 0
+		bar_height 2.3
+	}
+	component DialogTrigger
+	{
+		dialog "../data/dialogs/block24/drain_gunner.asset"
+		radius 1.6
+		after Story_None
+		dialog_after ""
+		sets Story_None
+		outcome DialogOutcome_None
+	}
+	component StoryGate
+	{
+		story Story_MothDefeated
+		b_after false
+	}
+}
+actor
+{
+	name "Bruiser"
+	type "../data/actors/enemy_bruiser.asset"
+	transform
+	{
+		position { x 2 y 0 z -4 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Sprite
+	{
+		texture_name "../data/textures/block24/bruiser.asset"
+		height 2.25
+	}
+	component Health
+	{
+		max_health 18
+	}
+	component Unit
+	{
+		team UnitTeam_Enemy
+		move_range 2
+		attack_range 1
+		attack_damage 5
+		attack_push 0
+		bar_height 2.45
+	}
+	component StoryGate
+	{
+		story Story_MothDefeated
+		b_after false
+	}
+}

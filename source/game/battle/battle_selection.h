@@ -29,7 +29,7 @@ struct battle_order_t
 struct battle_selection_t
 {
 	u32 unit;            // BATTLE_NO_UNIT = nobody picked
-	u32 card_slot;       // a card of the hand picked (its hero is unit): BATTLE_NO_CARD = none
+	u32 card_slot;       // a card of the hand picked (unit plays it): BATTLE_NO_CARD = none
 	battle_reach_t reach; // where the picked one can walk (if it has not moved)
 	b32 b_hover;         // the mouse is over a tile of the board
 	battle_tile_t hover;
@@ -42,12 +42,12 @@ BattleSelectionClear(battle_selection_t *selection);
 global_f void
 BattleSelectionPick(battle_selection_t *selection, battle_board_t *board, battle_units_t *units, u32 unit);
 
-/** A card of the hand picked: its hero is the unit picked, the board shows where it reaches. */
+/** A card of the hand picked: the hero picked plays it (nobody picked: the first one alive), the board shows where it reaches. */
 global_f void
-BattleSelectionPickCard(battle_selection_t *selection, battle_hand_t *hand, u32 slot);
+BattleSelectionPickCard(battle_selection_t *selection, battle_units_t *units, battle_hand_t *hand, u32 slot);
 
 /** A click on a tile in the player's turn: picks a hero, or gives the picked one an order (its tile reached: walk; an enemy in range:
- * attack), or lets it go. With a card picked: played there if it can be (else the card stays picked). The order, BattleOrder_None if
+ * attack), or lets it go. With a card picked: played there if it can be; else a hero there is who plays it now, and the card stays picked. The order, BattleOrder_None if
  * the click only picked or let go. */
 global_f battle_order_t
 BattleSelectionClick(battle_selection_t *selection, battle_board_t *board, battle_units_t *units, battle_hand_t *hand, battle_tile_t tile);

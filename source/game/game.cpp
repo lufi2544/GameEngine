@@ -119,6 +119,12 @@ PlayerOnInteract(void *context, void *payload)
 	((game_state_t*)context)->controls.b_interact = true;
 }
 
+internal_f void
+PlayerOnDeck(void *context, void *payload)
+{
+	((game_state_t*)context)->controls.b_deck = true;
+}
+
 static const action_callback_desc_t k_player_actions[] =
 {
 	{ GameAction_MoveX, PlayerOnMoveX },
@@ -130,6 +136,7 @@ static const action_callback_desc_t k_player_actions[] =
 	{ GameAction_EndTurn, PlayerOnEndTurn },
 	{ GameAction_Advance, PlayerOnAdvance },
 	{ GameAction_Interact, PlayerOnInteract },
+	{ GameAction_Deck, PlayerOnDeck },
 };
 
 /////////////
@@ -137,8 +144,8 @@ static const action_callback_desc_t k_player_actions[] =
 
 static const game_mode_callbacks_desc_t k_game_mode_callbacks[] =
 {
-	{ GameModeType_Explore, sizeof(explore_state_t), ExploreModeBegin, ExploreModeUpdate, 0             },
-	{ GameModeType_Battle,  sizeof(battle_state_t),  BattleModeBegin,  BattleModeUpdate,  BattleModeEnd },
+	{ GameModeType_Explore, sizeof(explore_state_t), ExploreModeBegin, ExploreModeUpdate, ExploreModeEnd },
+	{ GameModeType_Battle,  sizeof(battle_state_t),  BattleModeBegin,  BattleModeUpdate,  BattleModeEnd  },
 };
 static_assert(sizeof(explore_state_t) <= GAME_MODE_STATE_MAX_SIZE, "explore_state_t does not fit in the game mode block");
 static_assert(sizeof(battle_state_t) <= GAME_MODE_STATE_MAX_SIZE, "battle_state_t does not fit in the game mode block");
@@ -150,6 +157,7 @@ GAME_EXPORT GAME_INIT(GameInit)
 {
 	GAME_ENTRY(api);
 	game_state_t *state = push_struct(&memory->permanent, game_state_t); // already zero
+	ProgressStart(&state->progress);
 	event_manager_t *event_manager = SUBSYSTEM(shared_data, EventManager);
 	action_manager_t *action_manager = SUBSYSTEM(shared_data, ActionManager);
 	action_set_t *character = ActionManagerRegisterSet(action_manager, event_manager, (action_set_desc_t*)&k_character_set);
@@ -186,7 +194,10 @@ GAME_EXPORT GAME_LEVEL_LOADED(GameLevelLoaded)
 	GAME_ENTRY(api);
 	// The actors of before are gone: the engine possesses the new player and begins the new level's mode right after this. What was
 	// being said is not of the new level.
-	DialogStop(shared_data, &GameState(memory)->dialog_player);
+	game_state_t *state = GameState(memory);
+	DialogStop(shared_data, &state->dialog_player);
+	// Who is in it depends on what has happened.
+	StoryApplyGates(shared_data, &memory->transient, &state->progress);
 }
 
 GAME_EXPORT GAME_SHUTDOWN(GameShutdown)

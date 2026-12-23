@@ -1,0 +1,39 @@
+version 1
+asset Dialog
+{
+	widget "../data/widgets/dialog_widget.asset"
+	speakers
+	{
+		{
+			name "Unit 7"
+			color { r 0.7 g 0.75 b 0.85 a 1 }
+		}
+		{
+			name "Kira"
+			color { r 1 g 0.45 b 0.75 a 1 }
+		}
+	}
+	lines
+	{
+		{
+			speaker "Unit 7"
+			text "HOTEL MIRAI WELCOMES YOU BACK, GUEST KIRA."
+		}
+		{
+			speaker "Kira"
+			text "I do not have a room."
+		}
+		{
+			speaker "Unit 7"
+			text "CORRECT. YOUR ROOM WAS CLEARED ELEVEN DAYS AGO."
+		}
+		{
+			speaker "Kira"
+			text "...Cleared by whom?"
+		}
+		{
+			speaker "Unit 7"
+			text "NEXT OF KIN: NONE. ENJOY THE LOBBY."
+		}
+	}
+}

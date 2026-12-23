@@ -1,8 +1,12 @@
 /* date = December 20th 2026 */
 
+#include "game/explore/explore_floor.cpp"
+#include "game/explore/explore_near.cpp"
+#include "game/explore/explore_hud.cpp"
+
 /** The possessed actor's frame: moves "as the screen", jumps, shoots, and its animation says so. Uses the one-shot controls. */
 internal_f void
-ExplorePlayerUpdate(engine_shared_data_t *shared_data, player_t *player, game_controls_t *controls, f32 dt)
+ExplorePlayerUpdate(engine_shared_data_t *shared_data, player_t *player, explore_floor_t *floor, game_controls_t *controls, f32 dt)
 {
 	actor_manager_t *actor_manager = SUBSYSTEM(shared_data, ActorManager);
 	animations_manager_t *animations_manager = SUBSYSTEM(shared_data, AnimationsManager);
@@ -24,8 +28,7 @@ ExplorePlayerUpdate(engine_shared_data_t *shared_data, player_t *player, game_co
 		direction.x /= length; // diagonals as fast as the rest
 		direction.z /= length;
 	}
-	transform.position.x += direction.x * PLAYER_SPEED * dt;
-	transform.position.z += direction.z * PLAYER_SPEED * dt;
+	transform.position = ExploreFloorStep(floor, transform.position, direction.x * PLAYER_SPEED * dt, direction.z * PLAYER_SPEED * dt);
 
 	if(controls->b_jump && (player->jump_time == 0.0f))
 	{
@@ -71,6 +74,98 @@ ExploreModeBegin(void *context, game_mode_frame_t *frame)
 	// A jump asked in another mode is not this one's.
 	state->controls.b_jump = false;
 	state->controls.b_shoot = false;
+	explore_state_t *explore = GAME_MODE_STATE(frame, explore_state_t);
+	if(!explore)
+	{
+		return;
+	}
+
+	// In by a door: the player is at it, not where the level's player start says.
+	actor_manager_t *actor_manager = SUBSYSTEM(frame->shared_data, ActorManager);
+	actor_handle_t possessed = PlayerControllerPossessed(SUBSYSTEM(frame->shared_data, PlayerController));
+	actor_t *actor = ActorManagerFindActor(actor_manager, possessed);
+	if(actor && (state->progress.arrive_door != 0))
+	{
+		actor_t *door = ActorManagerFindActor(actor_manager, ExploreFindDoor(frame->shared_data, frame->arena, state->progress.arrive_door));
+		if(door)
+		{
+			transform_t transform = actor->transform;
+			transform.position.x = door->transform.position.x;
+			transform.position.z = door->transform.position.z;
+			ActorManagerActorSetTransform(actor_manager, possessed, &transform);
+		}
+		else
+		{
+			LOG(LogGame, Warning, "The level has no door %u to come in by: at its player start", state->progress.arrive_door);
+		}
+	}
+	state->progress.arrive_door = 0;
+	ExploreFloorRead(&explore->floor, frame->shared_data, frame->arena, possessed);
+}
+
+internal_f void
+ExploreModeEnd(void *context, game_mode_frame_t *frame)
+{
+	explore_state_t *explore = GAME_MODE_STATE(frame, explore_state_t);
+	if(!explore)
+	{
+		return;
+	}
+	ExploreHudEnd(&explore->hud, frame->shared_data);
+	CardsScreenClose(&explore->cards_screen, frame->shared_data);
+}
+
+/* A dialog begins, with what happens when it has been said. */
+internal_f void
+ExploreSay(game_state_t *state, explore_state_t *explore, engine_shared_data_t *shared_data, soft_asset_t dialog, enum_story sets, u32 outcome)
+{
+	// One that cannot be said (the engine says why) leads to the same: a missing file does not stop the story.
+	DialogStart(shared_data, &state->dialog_player, dialog);
+	explore->b_talking = true;
+	explore->sets = sets;
+	explore->outcome = outcome;
+}
+
+/* The dialog is over: what it led to. */
+internal_f void
+ExploreAfterDialog(game_state_t *state, explore_state_t *explore, engine_shared_data_t *shared_data)
+{
+	explore->b_talking = false;
+	StorySet(&state->progress, explore->sets);
+	if(explore->outcome == DialogOutcome_Battle)
+	{
+		GameModeManagerRequest(SUBSYSTEM(shared_data, GameModeManager), GameModeType_Battle); // the next frame, in this level
+	}
+	else if(explore->outcome == DialogOutcome_Shop)
+	{
+		CardsScreenOpen(&explore->cards_screen, shared_data, CardsPage_Buy);
+	}
+}
+
+/* The interact action on what is near: talking, or through the door. */
+internal_f void
+ExploreInteract(game_state_t *state, explore_state_t *explore, engine_shared_data_t *shared_data, explore_near_t *near)
+{
+	if(near->trigger)
+	{
+		dialog_trigger_component_t *trigger = near->trigger;
+		b32 b_after = (trigger->after != Story_None) && StoryHas(&state->progress, trigger->after) && !NameIsNone(trigger->dialog_after.path);
+		ExploreSay(state, explore, shared_data, b_after ? trigger->dialog_after : trigger->dialog, trigger->sets, trigger->outcome);
+		return;
+	}
+	door_component_t *door = near->door;
+	if(!StoryHas(&state->progress, door->needs))
+	{
+		if(!NameIsNone(door->locked_dialog.path))
+		{
+			ExploreSay(state, explore, shared_data, door->locked_dialog, Story_None, DialogOutcome_None);
+		}
+		return;
+	}
+	if(LevelRequestChange(shared_data, NameText(door->level))) // it says why not
+	{
+		state->progress.arrive_door = door->target_door;
+	}
 }
 
 /* What Explore does in a frame (its controls are let go of after it, ExploreModeUpdate). */
@@ -85,29 +180,14 @@ ExploreModeFrame(game_state_t *state, game_mode_frame_t *frame)
 	TRACE(ExploreModeUpdate);
 
 	// Who to move is the engine's: the one the player controller possesses.
-	actor_handle_t possessed = PlayerControllerPossessed(SUBSYSTEM(frame->shared_data, PlayerController));
-	if(ActorHandleIsNone(possessed))
+	engine_shared_data_t *shared_data = frame->shared_data;
+	actor_handle_t possessed = PlayerControllerPossessed(SUBSYSTEM(shared_data, PlayerController));
+	actor_t *actor = ActorManagerFindActor(SUBSYSTEM(shared_data, ActorManager), possessed);
+	if(!actor)
 	{
 		return;
 	}
 	player_t *player = &explore->player;
-	if(DialogIsActive(&state->dialog_player))
-	{
-		// Listening: still (a dialog ends with a press, which is not a jump).
-		AnimationsManagerActorSetState(SUBSYSTEM(frame->shared_data, AnimationsManager), SUBSYSTEM(frame->shared_data, ActorManager),
-		                               possessed, CharacterState_Idle);
-		return;
-	}
-	// Talking to whoever is near: the dialog takes over from this frame (it ends with its own presses).
-	actor_t *actor = ActorManagerFindActor(SUBSYSTEM(frame->shared_data, ActorManager), possessed);
-	if(state->controls.b_interact && actor)
-	{
-		dialog_trigger_component_t *trigger = DialogTriggerNear(frame->shared_data, frame->arena, actor->transform.position, possessed);
-		if(trigger && DialogStart(frame->shared_data, &state->dialog_player, trigger->dialog))
-		{
-			return;
-		}
-	}
 	if(player->actor.value != possessed.value)
 	{
 		// Another one (or the first): what the last one was doing (a jump) is not this one's. What the axes say still holds.
@@ -115,7 +195,53 @@ ExploreModeFrame(game_state_t *state, game_mode_frame_t *frame)
 		player->actor = possessed;
 		LOG(LogGame, Log, "Moving the possessed actor %08x", possessed.value);
 	}
-	ExplorePlayerUpdate(frame->shared_data, player, &state->controls, frame->dt);
+
+	// What was being said is over: what it led to. Then what waits to be said (after a fight).
+	b32 b_in_dialog = DialogIsActive(&state->dialog_player);
+	if(!b_in_dialog && explore->b_talking)
+	{
+		ExploreAfterDialog(state, explore, shared_data);
+	}
+	else if(!b_in_dialog && !NameIsNone(state->progress.next_dialog.path))
+	{
+		soft_asset_t next_dialog = state->progress.next_dialog;
+		state->progress.next_dialog = SOFT_ASSET_NONE;
+		ExploreSay(state, explore, shared_data, next_dialog, Story_None, DialogOutcome_None);
+	}
+
+	// The player's cards: open and closed with the deck action, never in the middle of a jump or a dialog.
+	b32 b_on_ground = (player->jump_time == 0.0f);
+	if(CardsScreenIsOpen(&explore->cards_screen))
+	{
+		CardsScreenUpdate(&explore->cards_screen, shared_data, &state->progress,
+		                  state->controls.b_deck || state->controls.b_interact || state->controls.b_cancel);
+	}
+	else if(b_on_ground && !explore->b_talking && (state->controls.b_deck || (state->progress.card_waiting != Card_None)))
+	{
+		CardsScreenOpen(&explore->cards_screen, shared_data, CardsPage_Deck);
+	}
+	else if(b_on_ground && !explore->b_talking && state->controls.b_interact)
+	{
+		explore_near_t to_use = ExploreFindNear(shared_data, frame->arena, actor->transform.position, possessed);
+		if(!ActorHandleIsNone(to_use.actor))
+		{
+			ExploreInteract(state, explore, shared_data, &to_use);
+		}
+	}
+
+	b32 b_free = !DialogIsActive(&state->dialog_player) && !CardsScreenIsOpen(&explore->cards_screen);
+	if(b_free)
+	{
+		ExplorePlayerUpdate(shared_data, player, &explore->floor, &state->controls, frame->dt);
+	}
+	else
+	{
+		// Listening, or looking at the cards: still (a dialog ends with a press, which is not a jump).
+		AnimationsManagerActorSetState(SUBSYSTEM(shared_data, AnimationsManager), SUBSYSTEM(shared_data, ActorManager), possessed,
+		                               CharacterState_Idle);
+	}
+	explore_near_t near = ExploreFindNear(shared_data, frame->arena, actor->transform.position, possessed);
+	ExploreHudUpdate(&explore->hud, shared_data, &state->progress, &near, b_free);
 }
 
 internal_f void

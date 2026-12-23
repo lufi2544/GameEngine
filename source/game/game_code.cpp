@@ -1,0 +1,12 @@
+/* date = December 23rd 2026 */
+
+/* The game's code but what the DLL exports (game.cpp): the tests compile it too, as it is. */
+
+#include "game/dialog/dialog_player.cpp"
+#include "game/deck/deck.cpp"
+#include "game/story/progress.cpp"
+#include "game/deck/shop.cpp"
+#include "game/deck/card_widget.cpp"
+#include "game/deck/cards_screen.cpp"
+#include "game/battle/battle_mode.cpp"
+#include "game/explore/explore_mode.cpp"

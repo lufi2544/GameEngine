@@ -1,4 +1,5 @@
 /* date = December 20th 2026 */
+#pragma once
 
 /* The Battle game mode: the fight by turns on a board of tiles, with cards (plans/battle_cards.md). Everything of a fight lives in
  * its state, split by what each part does; battle_mode.cpp only connects them:
@@ -6,12 +7,14 @@
  *   battle_units        the units: tile, health left, what they did this turn (read from the level: Unit, Health, BattleGrid, Obstacle)
  *   battle_turns        whose turn it is, victory and defeat
  *   battle_cards        what each card does (k_cards) and the one resolver of their effects
- *   battle_hand         the heroes' shared deck and hand, its draw, the plays of a turn
+ *   battle_hand         the deck and hand of the fight, its draw, the plays of a turn
  *   battle_selection    what the player picked (a hero, a card) and what the board shows; a click becomes an order
  *   battle_actions      an order carried out over a few frames (walking, attacking, a card)
  *   battle_ai           the enemies' turn
  *   battle_hud          its widgets: turn, unit, End turn, result, health bars
- *   battle_hand_widgets the hand on the screen: a widget per card */
+ *   battle_hand_widgets the hand on the screen: a widget per card
+ *   battle_result       won or lost, in a level with a BattleReward: what was won, and on to the next level
+ * The cards are the player's (progress_t::deck), or the heroes' of the level if they bring any (a battle opened alone). */
 
 #include "game/battle/battle_board.h"
 #include "game/battle/battle_units.h"
@@ -23,6 +26,7 @@
 #include "game/battle/battle_ai.h"
 #include "game/battle/battle_hud.h"
 #include "game/battle/battle_hand_widgets.h"
+#include "game/battle/battle_result.h"
 
 /* Its state (the game mode block, zero at its begin). */
 struct battle_state_t
@@ -37,4 +41,5 @@ struct battle_state_t
 	battle_ai_t ai;
 	battle_hud_t hud;
 	battle_hand_widgets_t hand_widgets;
+	battle_result_t result;
 };

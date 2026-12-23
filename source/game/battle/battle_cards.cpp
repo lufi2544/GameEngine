@@ -2,14 +2,20 @@
 
 static const card_desc_t k_cards[] =
 {
-	//  card          name       art                                      target             range shape              dmg heal push move again
-	{ Card_None,    "",        "",                                       CardTarget_Self,   0,    CardShape_Single,  0,  0,   0,   false },
-	{ Card_Strike,  "Strike",  "../data/textures/cards/strike.asset",    CardTarget_Enemy,  1,    CardShape_Single,  6,  0,   0,   false },
-	{ Card_Snipe,   "Snipe",   "../data/textures/cards/snipe.asset",     CardTarget_Enemy,  5,    CardShape_Single,  4,  0,   0,   false },
-	{ Card_Grenade, "Grenade", "../data/textures/cards/grenade.asset",   CardTarget_Tile,   4,    CardShape_Cross,   3,  0,   0,   false },
-	{ Card_Shove,   "Shove",   "../data/textures/cards/shove.asset",     CardTarget_Enemy,  1,    CardShape_Single,  2,  0,   2,   false },
-	{ Card_Patch,   "Patch",   "../data/textures/cards/patch.asset",     CardTarget_Ally,   3,    CardShape_Single,  0,  5,   0,   false },
-	{ Card_Dash,    "Dash",    "../data/textures/cards/dash.asset",      CardTarget_Self,   0,    CardShape_Single,  0,  0,   0,   true  },
+	//  card            name         art                                        target            range shape             dmg heal push  move   stun  boost price text
+	{ Card_None,      "",          "",                                         CardTarget_Self,  0, CardShape_Single, 0, 0,  0, false, false, 0, 0,  "" },
+	{ Card_Strike,    "Strike",    "../data/textures/cards/strike.asset",      CardTarget_Enemy, 1, CardShape_Single, 6, 0,  0, false, false, 0, 20, "A hard hit on an enemy next to the hero" },
+	{ Card_Snipe,     "Snipe",     "../data/textures/cards/snipe.asset",       CardTarget_Enemy, 5, CardShape_Single, 4, 0,  0, false, false, 0, 30, "A shot at an enemy far away" },
+	{ Card_Grenade,   "Grenade",   "../data/textures/cards/grenade.asset",     CardTarget_Tile,  4, CardShape_Cross,  3, 0,  0, false, false, 0, 40, "Hits every enemy in a cross of tiles" },
+	{ Card_Shove,     "Shove",     "../data/textures/cards/shove.asset",       CardTarget_Enemy, 1, CardShape_Single, 2, 0,  2, false, false, 0, 20, "Pushes an enemy two tiles away" },
+	{ Card_Patch,     "Patch",     "../data/textures/cards/patch.asset",       CardTarget_Ally,  3, CardShape_Single, 0, 5,  0, false, false, 0, 30, "Heals a hero" },
+	{ Card_Dash,      "Dash",      "../data/textures/cards/dash.asset",        CardTarget_Self,  0, CardShape_Single, 0, 0,  0, true,  false, 0, 25, "The hero may walk again this turn" },
+	{ Card_Hook,      "Hook",      "../data/textures/cards/hook.asset",        CardTarget_Enemy, 4, CardShape_Single, 2, 0, -3, false, false, 0, 40, "Pulls an enemy up to three tiles closer" },
+	{ Card_Nova,      "Nova",      "../data/textures/cards/nova.asset",        CardTarget_Self,  0, CardShape_Around, 5, 0,  0, false, false, 0, 60, "Hits every enemy around the hero" },
+	{ Card_FieldKit,  "Medkit", "../data/textures/cards/field_kit.asset",   CardTarget_Tile,  3, CardShape_Cross,  0, 4,  0, false, false, 0, 55, "Heals the heroes in a cross of tiles" },
+	{ Card_Emp,       "EMP",       "../data/textures/cards/emp.asset",         CardTarget_Enemy, 4, CardShape_Single, 1, 0,  0, false, true,  0, 70, "The enemy loses its next turn" },
+	{ Card_Overclock, "Boost", "../data/textures/cards/overclock.asset",   CardTarget_Self,  0, CardShape_Single, 0, 0,  0, false, false, 3, 50, "The hero hits 3 harder this turn" },
+	{ Card_Echo,      "Echo",      "../data/textures/cards/echo.asset",        CardTarget_Self,  0, CardShape_Single, 0, 0,  0, false, false, 0, 0,  "Repeats the turn's last card, for free" },
 };
 static_assert((ArrayCount(k_cards)) == Card_Num, "A row per card, in enum order");
 
@@ -75,45 +81,25 @@ BattleCardArea(battle_board_t *board, u32 card, battle_tile_t tile, battle_tile_
 			}
 		}
 	}
-	return count;
-}
-
-/* Pushed tiles away from from, along the grid's axis it is most away on, until something is in the way. */
-internal_f void
-BattleCardPush(battle_board_t *board, battle_units_t *units, u32 unit, battle_tile_t from, u32 tiles)
-{
-	battle_tile_t at = units->units[unit].tile;
-	s32 dx = at.x - from.x;
-	s32 dz = at.z - from.z;
-	s32 adx = (dx < 0) ? -dx : dx;
-	s32 adz = (dz < 0) ? -dz : dz;
-	battle_tile_t step = {};
-	if(adx >= adz)
+	if(desc->shape == CardShape_Around)
 	{
-		step.x = (dx < 0) ? -1 : 1;
-	}
-	else
-	{
-		step.z = (dz < 0) ? -1 : 1;
-	}
-	battle_tile_t to = at;
-	for(u32 idx = 0;
-		idx < tiles;
-		++idx)
-	{
-		battle_tile_t next = { to.x + step.x, to.z + step.z };
-		if(!BattleBoardIsFree(board, next))
+		for(s32 z = -1;
+			z <= 1;
+			++z)
 		{
-			break;
+			for(s32 x = -1;
+				x <= 1;
+				++x)
+			{
+				battle_tile_t next = { tile.x + x, tile.z + z };
+				if(((x != 0) || (z != 0)) && BattleBoardInside(board, next))
+				{
+					out_tiles[count++] = next;
+				}
+			}
 		}
-		to = next;
 	}
-	if((to.x != at.x) || (to.z != at.z))
-	{
-		b32 b_moved = units->units[unit].b_moved; // pushed is not walked: what it may still do stays
-		BattleUnitsMove(units, board, unit, to);
-		units->units[unit].b_moved = b_moved;
-	}
+	return count;
 }
 
 global_f void
@@ -145,18 +131,23 @@ BattleCardApply(battle_board_t *board, battle_units_t *units, u32 user, u32 card
 			unit->health = (unit->health < unit->max_health) ? unit->health : unit->max_health;
 			continue;
 		}
-		if((desc->damage > 0) && BattleUnitsDamage(units, board, there, desc->damage))
+		if((desc->damage > 0) && BattleUnitsDamage(units, board, there, desc->damage + it->damage_bonus))
 		{
 			*out_fallen |= (1u << there);
 			continue;
 		}
-		if(desc->push > 0)
+		if(desc->push != 0)
 		{
-			BattleCardPush(board, units, there, from, desc->push);
+			BattleUnitsPush(units, board, there, from, desc->push);
+		}
+		if(desc->b_stun)
+		{
+			unit->b_stunned = true;
 		}
 	}
 	if(desc->b_move_again)
 	{
 		it->b_moved = false;
 	}
+	it->damage_bonus += desc->boost;
 }

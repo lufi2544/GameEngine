@@ -1,0 +1,35 @@
+version 1
+asset Dialog
+{
+	widget "../data/widgets/dialog_widget.asset"
+	speakers
+	{
+		{
+			name "Doc Wire"
+			color { r 0.5 g 1 b 0.65 a 1 }
+		}
+		{
+			name "Kira"
+			color { r 1 g 0.45 b 0.75 a 1 }
+		}
+	}
+	lines
+	{
+		{
+			speaker "Doc Wire"
+			text "Come here. Pupils. Hm. Say the alphabet backwards."
+		}
+		{
+			speaker "Kira"
+			text "Can you?"
+		}
+		{
+			speaker "Doc Wire"
+			text "No. But you started to. Faster than a person should."
+		}
+		{
+			speaker "Doc Wire"
+			text "Come by when you want to know. Or do not. Many do not."
+		}
+	}
+}

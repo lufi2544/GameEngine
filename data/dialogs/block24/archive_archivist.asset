@@ -1,0 +1,67 @@
+version 1
+asset Dialog
+{
+	widget "../data/widgets/dialog_widget.asset"
+	speakers
+	{
+		{
+			name "The Archivist"
+			color { r 0.4 g 0.95 b 1 a 1 }
+		}
+		{
+			name "Kira"
+			color { r 1 g 0.45 b 0.75 a 1 }
+		}
+	}
+	lines
+	{
+		{
+			speaker "The Archivist"
+			text "Ah. The copy came back to the shelf by itself."
+		}
+		{
+			speaker "Kira"
+			text "What did you call me?"
+		}
+		{
+			speaker "The Archivist"
+			text "Kira Vale. Fell in the plaza, eleven days ago."
+		}
+		{
+			speaker "The Archivist"
+			text "I reached her in time. I always do. I pressed her twice."
+		}
+		{
+			speaker "The Archivist"
+			text "One I kept as a card. The other one I let walk."
+		}
+		{
+			speaker "The Archivist"
+			text "I wanted to know if a ghost would notice."
+		}
+		{
+			speaker "Kira"
+			text "I noticed."
+		}
+		{
+			speaker "The Archivist"
+			text "The block will be erased one day. Not here. Not mine."
+		}
+		{
+			speaker "The Archivist"
+			text "Come. Lie down between the pages. It does not hurt."
+		}
+		{
+			speaker "Kira"
+			text "You left one thing out of the copy."
+		}
+		{
+			speaker "The Archivist"
+			text "Impossible. What?"
+		}
+		{
+			speaker "Kira"
+			text "Permission."
+		}
+	}
+}

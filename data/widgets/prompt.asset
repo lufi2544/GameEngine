@@ -1,0 +1,38 @@
+version 1
+asset Widget
+{
+	width 128
+	height 20
+	element
+	{
+		name "back"
+		parent ""
+		type WidgetElement_Panel
+		anchors { min_x 0 min_y 0 max_x 0 max_y 0 }
+		offsets { x0 -62 y0 -16 x1 62 y1 0 }
+		color { r 0.04 g 0.05 b 0.1 a 0.85 }
+		back_color { r 0.1 g 0.1 b 0.12 a 1 }
+		texture ""
+		text ""
+		text_scale 1
+		b_center_text false
+		value 0
+		b_visible true
+	}
+	element
+	{
+		name "text"
+		parent "back"
+		type WidgetElement_Label
+		anchors { min_x 0 min_y 0 max_x 1 max_y 1 }
+		offsets { x0 2 y0 0 x1 -2 y1 0 }
+		color { r 1 g 0.85 b 0.5 a 1 }
+		back_color { r 0.1 g 0.1 b 0.12 a 1 }
+		texture ""
+		text "[E] Talk"
+		text_scale 1
+		b_center_text true
+		value 0
+		b_visible true
+	}
+}

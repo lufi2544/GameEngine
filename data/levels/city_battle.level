@@ -1265,7 +1265,7 @@ actor
 	component Sprite
 	{
 		texture_name "../data/textures/enemy_thug.asset"
-		height 1.8
+		height 1.91
 	}
 	component Health
 	{
@@ -1292,7 +1292,7 @@ actor
 	component Sprite
 	{
 		texture_name "../data/textures/enemy_thug.asset"
-		height 1.8
+		height 1.91
 	}
 	component Health
 	{

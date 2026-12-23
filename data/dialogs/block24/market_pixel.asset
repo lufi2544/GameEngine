@@ -1,0 +1,35 @@
+version 1
+asset Dialog
+{
+	widget "../data/widgets/dialog_widget.asset"
+	speakers
+	{
+		{
+			name "Pixel"
+			color { r 1 g 0.5 b 0.8 a 1 }
+		}
+		{
+			name "Kira"
+			color { r 1 g 0.45 b 0.75 a 1 }
+		}
+	}
+	lines
+	{
+		{
+			speaker "Pixel"
+			text "Psst! Batteries, eyes, half a dog. What do you need?"
+		}
+		{
+			speaker "Kira"
+			text "Information."
+		}
+		{
+			speaker "Pixel"
+			text "Second Hand buys cards at half. The deck holds twenty-five."
+		}
+		{
+			speaker "Pixel"
+			text "Only fifteen in a fight, though. More, and your nose bleeds."
+		}
+	}
+}

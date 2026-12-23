@@ -2,7 +2,7 @@
 
 /* The enemies' turn: one after another, each walks toward the nearest hero and hits the weakest one in its range. Choosing (where to
  * go, whom to hit) is only rules; the turn itself starts actions (battle_actions.h) and waits for them, with a pause between, so the
- * player sees what happens. */
+ * player sees what happens. A stunned one loses its turn; one with Summon calls others before it acts. */
 
 #define BATTLE_AI_THINK_SECONDS 0.35f
 
@@ -28,6 +28,11 @@ BattleAiPickTarget(battle_units_t *units, u32 unit);
  * already in its range, or nothing it reaches is nearer. */
 global_f battle_order_t
 BattleAiPickMove(battle_board_t *board, battle_units_t *units, u32 unit);
+
+/** One who calls others (Summon) has a new one next to it, if it is its turn for it and there is room: it waits a turn before it acts.
+ * True if it came. Calls the engine. */
+global_f b32
+BattleAiSummon(battle_board_t *board, battle_units_t *units, u32 unit, engine_shared_data_t *shared_data);
 
 global_f void
 BattleAiBegin(battle_ai_t *ai);

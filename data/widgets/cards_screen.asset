@@ -1,0 +1,118 @@
+version 1
+asset Widget
+{
+	width 640
+	height 360
+	element
+	{
+		name "shade"
+		parent ""
+		type WidgetElement_Panel
+		anchors { min_x 0 min_y 0 max_x 1 max_y 1 }
+		offsets { x0 0 y0 0 x1 0 y1 0 }
+		color { r 0 g 0 b 0.02 a 0.6 }
+		back_color { r 0.1 g 0.1 b 0.12 a 1 }
+		texture ""
+		text ""
+		text_scale 1
+		b_center_text false
+		value 0
+		b_visible true
+	}
+	element
+	{
+		name "panel"
+		parent ""
+		type WidgetElement_Panel
+		anchors { min_x 0.5 min_y 0.5 max_x 0.5 max_y 0.5 }
+		offsets { x0 -314 y0 -166 x1 314 y1 166 }
+		color { r 0.05 g 0.06 b 0.1 a 0.97 }
+		back_color { r 0.1 g 0.1 b 0.12 a 1 }
+		texture ""
+		text ""
+		text_scale 1
+		b_center_text false
+		value 0
+		b_visible true
+	}
+	element
+	{
+		name "title"
+		parent "panel"
+		type WidgetElement_Label
+		anchors { min_x 0 min_y 0 max_x 1 max_y 0 }
+		offsets { x0 14 y0 8 x1 -14 y1 26 }
+		color { r 1 g 0.45 b 0.75 a 1 }
+		back_color { r 0.1 g 0.1 b 0.12 a 1 }
+		texture ""
+		text "YOUR DECK"
+		text_scale 1
+		b_center_text false
+		value 0
+		b_visible true
+	}
+	element
+	{
+		name "counts"
+		parent "panel"
+		type WidgetElement_Label
+		anchors { min_x 0 min_y 0 max_x 1 max_y 0 }
+		offsets { x0 14 y0 26 x1 -14 y1 44 }
+		color { r 0.75 g 0.85 b 1 a 1 }
+		back_color { r 0.1 g 0.1 b 0.12 a 1 }
+		texture ""
+		text "10/25 cards   10/15 in use   60 credits"
+		text_scale 1
+		b_center_text false
+		value 0
+		b_visible true
+	}
+	element
+	{
+		name "hint"
+		parent "panel"
+		type WidgetElement_Label
+		anchors { min_x 0 min_y 1 max_x 1 max_y 1 }
+		offsets { x0 14 y0 -30 x1 -190 y1 -10 }
+		color { r 1 g 0.85 b 0.5 a 1 }
+		back_color { r 0.1 g 0.1 b 0.12 a 1 }
+		texture ""
+		text "Click a card to use it in fights, or to leave it out"
+		text_scale 1
+		b_center_text false
+		value 0
+		b_visible true
+	}
+	element
+	{
+		name "other"
+		parent "panel"
+		type WidgetElement_Button
+		anchors { min_x 1 min_y 1 max_x 1 max_y 1 }
+		offsets { x0 -180 y0 -32 x1 -100 y1 -10 }
+		color { r 0.2 g 0.3 b 0.45 a 1 }
+		back_color { r 0.1 g 0.1 b 0.12 a 1 }
+		texture ""
+		text "Sell"
+		text_scale 1
+		b_center_text true
+		value 0
+		b_visible true
+	}
+	element
+	{
+		name "close"
+		parent "panel"
+		type WidgetElement_Button
+		anchors { min_x 1 min_y 1 max_x 1 max_y 1 }
+		offsets { x0 -92 y0 -32 x1 -12 y1 -10 }
+		color { r 0.45 g 0.2 b 0.3 a 1 }
+		back_color { r 0.1 g 0.1 b 0.12 a 1 }
+		texture ""
+		text "Close"
+		text_scale 1
+		b_center_text true
+		value 0
+		b_visible true
+	}
+}

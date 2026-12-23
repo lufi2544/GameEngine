@@ -109,6 +109,10 @@ BattleActionHit(battle_action_t *action, battle_board_t *board, battle_units_t *
 	{
 		fallen = (1u << order->target);
 	}
+	else if(units->units[order->unit].attack_push > 0)
+	{
+		BattleUnitsPush(units, board, order->target, units->units[order->unit].tile, (s32)units->units[order->unit].attack_push);
+	}
 	BattleActionRemoveFallen(units, shared_data, fallen);
 	for(u32 idx = 0;
 		idx < units->count;
