@@ -158,6 +158,7 @@ TEST_CASE("--script: the scripts of tests/data/editor")
 		{ "game_reload",   TESTS_SCRIPT_SIZE " --game " TESTS_SCRIPT_GAME },
 		{ "layout",        TESTS_SCRIPT_SIZE },
 		{ "layout",        "--width 1920 --height 1080" }, // made smaller if the screen is
+		{ "layout",        "--width 900 --height 600" },
 	};
 	TestsDeleteScriptFiles();
 	REQUIRE(PlatformCopyFile((char*)"../data/animations/test_kira.asset", (char*)TESTS_SCRIPT_COPY));
@@ -173,6 +174,40 @@ TEST_CASE("--script: the scripts of tests/data/editor")
 		CHECK(TestsRunScriptFile(file.to_cstr(), (char*)scripts[idx].options) == "");
 	}
 	TestsDeleteScriptFiles();
+}
+
+TEST_CASE("goldens of the editor: the browser's cards, an editor of each kind and a window of its own")
+{
+	// golden_<name>.script leaves the image. Only test_* assets in them. Of the browser only the cards: its folders and its filters say
+	// what the whole of data/ has, and would change with every asset of the game.
+	struct { const char *name; u32 x; u32 y; u32 width; u32 height; } goldens[] = // width 0: the whole of it
+	{
+		{ "editor_browser",   194, 490, 724, 220 },
+		{ "editor_actor",     0, 0, 0, 0 },
+		{ "editor_animation", 0, 0, 0, 0 },
+		{ "editor_widget",    0, 0, 0, 0 },
+		{ "editor_dialog",    0, 0, 0, 0 },
+		{ "editor_window",    0, 0, 0, 0 },
+	};
+	for(u32 idx = 0;
+		idx < ArrayCount(goldens);
+		++idx)
+	{
+		reset_arena(TestsImagesArena());
+		PlatformDeleteFile((char*)TESTS_RENDER_SCREENSHOT);
+		string_t file = TestsFormat(TESTS_SCRIPTS "golden_%s.script", (char*)goldens[idx].name);
+		string_t failure = TestsRunScriptFile(file.to_cstr(), (char*)(TESTS_SCRIPT_SIZE " " TESTS_RENDER_DEVICE " --time-step 16"));
+		CHECK(failure == "");
+		tests_image_t image;
+		b32 b_loaded = (failure == "") && TestsLoadPNG(TESTS_RENDER_SCREENSHOT, &image);
+		PlatformDeleteFile((char*)TESTS_RENDER_SCREENSHOT);
+		CHECK(b_loaded);
+		if(b_loaded)
+		{
+			tests_image_t shown = goldens[idx].width ? TestsCropImage(&image, goldens[idx].x, goldens[idx].y, goldens[idx].width, goldens[idx].height) : image;
+			TestsCheckGolden((char*)goldens[idx].name, &shown);
+		}
+	}
 }
 
 TEST_CASE("--script: what is not as it says, one badly written, and one that is not there, are an exit code of their own")

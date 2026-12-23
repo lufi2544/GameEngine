@@ -435,10 +435,11 @@ struct renderer_t
 	id<MTLTexture> empty_array;
 	id<MTLTexture> empty_cube_array;
 
-	// Screenshot of the main window (renderer_view_t: where the CPU reads it).
+	// Screenshot of a window (renderer_view_t: where the CPU reads it).
 	b32 screenshot_pending;          // render thread only (set by the mailbox command)
 	screenshot_callback_t screenshot_callback;
 	void *screenshot_user_data;
+	u32 screenshot_window;           // window_manager.h
 
 	// What the asset manager has loaded, by its handles (0 = none: an empty mesh, no texture).
 	gpu_mesh_t meshes[ASSET_MANAGER_MAX_MESHES];
@@ -2273,7 +2274,7 @@ RenderViewUI(renderer_t *renderer, frame_data_t *frame)
 	RenderUI(renderer, &frame->ui_draw, renderer->view->ui_vertex_buffers[renderer->frame_slot]);
 }
 
-/** Render thread: the end of the frame, with every view drawn. The screenshot (of the main one), the copy of each one to its window, and the
+/** Render thread: the end of the frame, with every view drawn. The screenshot (of one of them), the copy of each one to its window, and the
  * frame goes to the GPU. */
 internal_f void
 EndFrame(renderer_t *renderer, frame_data_t *frame)
@@ -2282,7 +2283,9 @@ EndFrame(renderer_t *renderer, frame_data_t *frame)
 	b32 b_screenshot = renderer->screenshot_pending;
 	if(b_screenshot)
 	{
+		renderer->view = RendererScreenshotView(renderer);
 		RendererCopyScreenshot(renderer);
+		renderer->view = &renderer->views[WINDOW_MAIN];
 	}
 
 	BOOL b_vsync = frame->b_vsync ? YES : NO;
@@ -2337,7 +2340,9 @@ EndFrame(renderer_t *renderer, frame_data_t *frame)
 
 	if(b_screenshot)
 	{
+		renderer->view = RendererScreenshotView(renderer);
 		RendererFinishScreenshot(renderer, command_buffer);
+		renderer->view = &renderer->views[WINDOW_MAIN];
 	}
 }
 

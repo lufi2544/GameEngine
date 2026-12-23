@@ -67,7 +67,7 @@ global_f EDITOR_APPLY_SCRIPT(EditorApplyScript);
 #define EDITOR_PLAYER_START_ARROW     0.8f  // world units: the arrow on the ground, where the one born looks
 #define EDITOR_PLAYER_START_PIXELS    3.0f  // thickness of its lines
 #define EDITOR_UI_TOOLS_WIDTH         140.0f // the Tools list
-#define EDITOR_UI_PANEL_WIDTH         320.0f
+#define EDITOR_UI_PANEL_WIDTH         336.0f
 #define EDITOR_UI_LIST_WIDTH          240.0f // the Actors panel, on the left
 #define EDITOR_UI_MARGIN              8.0f
 #define EDITOR_UI_VALUE_PER_PIXEL     0.01f

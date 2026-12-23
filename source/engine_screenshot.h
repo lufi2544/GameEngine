@@ -16,11 +16,11 @@ struct engine_screenshot_t
 struct engine_t;
 
 /** Engine thread, only while it owns the mailbox (input/update). Saves the internal image of this frame
- * as a PNG at path. Returns false if another screenshot is still being written. */
+ * of a window (WINDOW_MAIN or a child) as a PNG at path. Returns false if another screenshot is still being written. */
 global_f b32
-EngineRequestScreenshot(engine_t *engine, char *path);
+EngineRequestScreenshot(engine_t *engine, char *path, u32 window);
 
-/** Same, with the next free name: screenshots/shot_000.png, shot_001.png... */
+/** The main window, with the next free name: screenshots/shot_000.png, shot_001.png... */
 global_f b32
 EngineRequestScreenshotNextName(engine_t *engine);
 

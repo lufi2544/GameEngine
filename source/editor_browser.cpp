@@ -760,10 +760,32 @@ EditorBrowserBuildPath(editor_browser_t *browser, string_table_t *string_table, 
 	}
 }
 
-/** A button per class the project has assets of, with how many: pressed, only those are shown (and of the others pressed). */
+/** Room for a button with this text in the row of filters, x pixels long so far: in another row if it does not fit in this one. */
 internal_f void
-EditorBrowserBuildFilters(editor_browser_t *browser, asset_registry_t *asset_registry, ui_state_t *ui)
+EditorBrowserFilterRoom(ui_state_t *ui, char *text, f32 width, f32 *x, u32 *row_count)
 {
+	f32 needed = FontTextWidth(UI_STACK_TOP(ui, font), text, UIDisplayLength(text)) + 2.0f * UI_STACK_TOP(ui, text_padding) + 4.0f;
+	if((*x > 4.0f) && (*x + needed > width))
+	{
+		UIRowEnd(ui);
+		UISpacer(ui, 4.0f);
+		UIRowBegin(ui, "");
+		UISpacer(ui, 4.0f);
+		*x = 4.0f;
+		++*row_count;
+	}
+	*x += needed;
+}
+
+/** A button per class the project has assets of, with how many: pressed, only those are shown (and of the others pressed). In as many rows
+ * as they need in this width: returns how many. */
+internal_f u32
+EditorBrowserBuildFilters(editor_browser_t *browser, asset_registry_t *asset_registry, ui_state_t *ui, f32 width)
+{
+	u32 row_count = 1;
+	f32 x = 4.0f;
+	UIRowBegin(ui, "");
+	UISpacer(ui, 4.0f);
 	for(u32 idx = 0;
 		idx < AssetTypeCount();
 		++idx)
@@ -783,6 +805,7 @@ EditorBrowserBuildFilters(editor_browser_t *browser, asset_registry_t *asset_reg
 		}
 		char text[96];
 		text_format(text, sizeof(text), "%s %u###filter_%u", EditorAssetTypeName(desc->asset_type), count, desc->asset_type);
+		EditorBrowserFilterRoom(ui, text, width, &x, &row_count);
 		ui_signal_t signal = UIButton(ui, text);
 		signal.box->background_color = *b_on ? EditorAssetTypeDarkColor(desc->asset_type) : ui->theme.button_background;
 		signal.box->border_color = *b_on ? EditorAssetTypeColor(desc->asset_type) : ui->theme.border;
@@ -793,10 +816,17 @@ EditorBrowserBuildFilters(editor_browser_t *browser, asset_registry_t *asset_reg
 		}
 		UISpacer(ui, 4.0f);
 	}
-	if(EditorBrowserIsFiltering(browser) && UIButton(ui, "Clear filters###browser_clear").b_clicked)
+	if(EditorBrowserIsFiltering(browser))
 	{
-		EditorBrowserClearFilters(browser);
+		char *text = (char*)"Clear filters###browser_clear";
+		EditorBrowserFilterRoom(ui, text, width, &x, &row_count);
+		if(UIButton(ui, text).b_clicked)
+		{
+			EditorBrowserClearFilters(browser);
+		}
 	}
+	UIRowEnd(ui);
+	return row_count;
 }
 
 /** The list of New: its name first, then what it is. */
@@ -948,16 +978,13 @@ EditorBuildBrowser(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, ui_r
 	EditorBrowserBuildPath(browser, string_table, ui);
 	UIRowEnd(ui);
 	UISpacer(ui, 4.0f);
-	UIRowBegin(ui, "");
-	UISpacer(ui, 4.0f);
-	EditorBrowserBuildFilters(browser, asset_registry, ui);
-	UIRowEnd(ui);
+	u32 filter_rows = EditorBrowserBuildFilters(browser, asset_registry, ui, rect.x1 - rect.x0);
 	UISpacer(ui, 4.0f);
 
 	// The folders and what is in the open one.
 	u32 count = 0;
 	editor_browser_item_t *items = EditorBrowserFind(temp_arena, browser, asset_registry, folders, folder_count, &count);
-	f32 body_height = (rect.y1 - rect.y0) - (5.0f + 2.0f * UITextBoxHeight(ui) + 12.0f);
+	f32 body_height = (rect.y1 - rect.y0) - (5.0f + UITextBoxHeight(ui) + 8.0f + (f32)filter_rows * (UITextBoxHeight(ui) + 4.0f));
 	body_height = (body_height > 1.0f) ? body_height : 1.0f;
 	UIRowBegin(ui, "");
 	EditorBrowserBuildTree(browser, ui, folders, folder_count, body_height);

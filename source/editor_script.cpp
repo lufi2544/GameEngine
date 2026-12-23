@@ -667,6 +667,25 @@ EditorScriptCopyFile(editor_script_t *script, engine_t *engine, editor_script_co
 	return PlatformCopyFile(command->arguments[0], command->arguments[1]) ? EditorScriptResult_Done : EditorScriptResult_Waiting;
 }
 
+/** The script's window as a PNG, once every mesh is in. Done when the file is written. */
+internal_f u32
+EditorScriptScreenshot(editor_script_t *script, engine_t *engine, editor_script_command_t *command)
+{
+	if(script->step == 0)
+	{
+		EditorScriptReason(script, "there are meshes still loading, or another screenshot being written");
+		if((PlatformAtomicLoad(&engine->shared_data.mesh_import_data.pending_importing_meshes) != 0) ||
+		   !EngineRequestScreenshot(engine, command->arguments[0], script->window))
+		{
+			return EditorScriptResult_Waiting;
+		}
+		++script->step;
+		return EditorScriptResult_Working;
+	}
+	EditorScriptReason(script, "it was not written");
+	return EditorScriptExpect(PlatformAtomicLoad(&engine->screenshot.b_in_flight) == 0);
+}
+
 /////////////////////
 //// The commands
 
@@ -696,6 +715,7 @@ static const editor_script_command_desc_t k_editor_script_commands[] =
 	{ "drag_tab_to_window", "tn", EditorScriptDragTabToWindow }, // to its tabs
 	{ "close_window",   "n",   EditorScriptCloseWindow    }, // its X
 	{ "copy_file",      "tt",  EditorScriptCopyFile       }, // over another one
+	{ "screenshot",     "t",   EditorScriptScreenshot     }, // of the window it is in
 	{ "expect windows", "n",   EditorScriptExpectWindows  },
 	{ "expect tab",     "twn", EditorScriptExpectTab      },
 	{ "expect no_tab",  "t",   EditorScriptExpectNoTab    },

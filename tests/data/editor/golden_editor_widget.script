@@ -1,0 +1,4 @@
+open ../data/widgets/test_bar.asset
+expect front ../data/widgets/test_bar.asset
+wait 30
+screenshot engine_tests_render.tmp

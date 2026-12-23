@@ -1,0 +1,4 @@
+open ../data/dialogs/test_talk.asset
+expect front ../data/dialogs/test_talk.asset
+wait 30
+screenshot engine_tests_render.tmp

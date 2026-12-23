@@ -1,0 +1,5 @@
+click "Search"
+type test_
+key Enter
+wait 60               # its pictures are loaded
+screenshot engine_tests_render.tmp

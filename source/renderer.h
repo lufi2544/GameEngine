@@ -211,11 +211,18 @@ struct image_t
  * copy or save the pixels inside it. */
 typedef void (*screenshot_callback_t)(image_t *image, void *user_data);
 
-/** Engine thread: asks the render thread to capture the scene image (window size, before post processing)
- * at the end of the frame being built now.
+/** Engine thread: asks the render thread to capture the image of a window (WINDOW_MAIN or a child, open) at the end of the
+ * frame being built now.
  * user_data has to stay alive until the callback runs (at most one frame later). */
 global_f void
-RendererRequestScreenshot(screenshot_callback_t callback, void *user_data);
+RendererRequestScreenshot(screenshot_callback_t callback, void *user_data, u32 window);
+
+struct renderer_t;
+struct renderer_view_t;
+
+/** Render thread: the view of the window the screenshot is of. The main one if that window is not drawn. */
+global_f renderer_view_t*
+RendererScreenshotView(renderer_t *renderer);
 
 /** Render thread, after RendererUpdate: how long that frame waited (for the screen, or for the GPU to be done with an older one).
  * Not work: the performance overlay takes it out of the render thread's time. */

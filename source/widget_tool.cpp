@@ -628,6 +628,7 @@ WidgetToolDrawCanvas(ui_draw_list_t *draw, ui_box_t *box)
 {
 	widget_tool_t *tool = g_widget_tool_drawn;
 	ui_rect_t area = tool->area_rect;
+	UIDrawSetClip(draw, box->visible_rect); // the frame of one that is out of the canvas is cut too
 	UIDrawFrame(draw, area, 1.0f, WIDGET_TOOL_AREA);
 	if(tool->selected >= tool->widget.element_count)
 	{
@@ -695,7 +696,6 @@ WidgetToolBuildCanvas(widget_tool_t *tool, ui_state_t *ui, ui_input_t *input, fo
 	ui_box_t *area_back = UIBuildBoxAt(ui, UIBoxFlag_DrawBackground | UIBoxFlag_NoMouse, (char*)"",
 	                                   ui_rect_t{ area.x0 - canvas.x0, area.y0 - canvas.y0, area.x1 - canvas.x0, area.y1 - canvas.y0 });
 	area_back->background_color = WIDGET_TOOL_AREA_BACK;
-	UIPopParent(ui);
 
 	if(!NameIsNone(tool->file))
 	{
@@ -707,17 +707,17 @@ WidgetToolBuildCanvas(widget_tool_t *tool, ui_state_t *ui, ui_input_t *input, fo
 		{
 			textures[idx] = WidgetToolTexture(tool, tool->widget.elements[idx].texture);
 		}
-		UIPushFont(ui, mono_font);
-		if(tool->error[0])
+		// In the canvas, which cuts what is out of it: from its corner. Where they are in the window is for the mouse and the frame.
+		WidgetAssetLayout(&tool->widget, area, tool->scale, tool->element_rects);
+		if(!tool->error[0]) // with something wrong it is not drawn
 		{
-			WidgetAssetLayout(&tool->widget, tool->area_rect, tool->scale, tool->element_rects); // not drawn: something is wrong
+			ui_rect_t in_canvas = { area.x0 - canvas.x0, area.y0 - canvas.y0, area.x1 - canvas.x0, area.y1 - canvas.y0 };
+			UIPushFont(ui, mono_font);
+			WidgetAssetBuild(ui, &tool->widget, textures, in_canvas, tool->scale, 0, UIBoxFlag_NoMouse, 0);
+			UIPopFont(ui);
 		}
-		else
-		{
-			WidgetAssetBuild(ui, &tool->widget, textures, tool->area_rect, tool->scale, 0, UIBoxFlag_NoMouse, tool->element_rects);
-		}
-		UIPopFont(ui);
 	}
+	UIPopParent(ui);
 
 	// On top of it: what takes the mouse, and draws the element picked.
 	ui_box_t *over = UIBuildBoxAt(ui, UIBoxFlag_Clickable | UIBoxFlag_Clip, (char*)"###canvas", canvas);
@@ -964,11 +964,20 @@ WidgetToolBuildProperties(widget_tool_t *tool, ui_state_t *ui, ui_rect_t rect, f
 	}
 	UILabel(ui, "Widget, in design pixels (the tool's preview)");
 	UIPushFont(ui, mono_font);
-	UIDragNumber(ui, "width###widget_width", &tool->widget.width, 1.0f, 8.0f);
-	UIDragNumber(ui, "height###widget_height", &tool->widget.height, 1.0f, 8.0f);
+	f32 width = tool->widget.width;
+	f32 height = tool->widget.height;
+	UIDragNumber(ui, "width###widget_width", &width, 1.0f, 8.0f);
+	UIDragNumber(ui, "height###widget_height", &height, 1.0f, 8.0f);
 	UIPopFont(ui);
-	tool->widget.width = (tool->widget.width > 16.0f) ? tool->widget.width : 16.0f;
-	tool->widget.height = (tool->widget.height > 16.0f) ? tool->widget.height : 16.0f;
+	// The limit is for what is typed or dragged: a widget just opened stays as its file says.
+	if(width != tool->widget.width)
+	{
+		tool->widget.width = (width > 1.0f) ? width : 1.0f;
+	}
+	if(height != tool->widget.height)
+	{
+		tool->widget.height = (height > 1.0f) ? height : 1.0f;
+	}
 	UISeparator(ui);
 
 	u32 picked = tool->selected;

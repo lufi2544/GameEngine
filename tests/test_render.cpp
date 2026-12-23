@@ -187,6 +187,60 @@ TestsDiffImage(tests_image_t *golden, tests_image_t *actual)
 	return diff;
 }
 
+/** What is inside this rectangle of an image. */
+static tests_image_t
+TestsCropImage(tests_image_t *image, u32 x, u32 y, u32 width, u32 height)
+{
+	REQUIRE(((x + width <= image->width) && (y + height <= image->height)));
+	tests_image_t crop = TestsMakeImage(width, height);
+	for(u32 row = 0;
+		row < height;
+		++row)
+	{
+		bytes_copy(crop.pixels + (u64)row * width * 4, image->pixels + ((u64)(y + row) * image->width + x) * 4, width * 4);
+	}
+	return crop;
+}
+
+/** Checks an image against the golden <name>.png: if it is not like it, it is left as its candidate, with the differences. */
+static void
+TestsCheckGolden(char *name, tests_image_t *actual)
+{
+	string_t golden_path = TestsFormat(TESTS_RENDER_DATA TESTS_RENDER_PLATFORM "/%s.png", name);
+	string_t candidate_path = TestsFormat(TESTS_RENDER_DATA TESTS_RENDER_PLATFORM "/%s.candidate.png", name);
+	string_t diff_path = TestsFormat(TESTS_RENDER_FAILURES "/%s_diff.png", name);
+	CAPTURE(name);
+	PlatformDeleteFile((char*)candidate_path.to_cstr());
+	PlatformDeleteFile((char*)diff_path.to_cstr());
+
+	if(!PlatformFileExists(golden_path.to_cstr()))
+	{
+		PlatformCreateDirectory(TESTS_RENDER_DATA TESTS_RENDER_PLATFORM); // the first golden of a platform
+		REQUIRE(TestsSavePNG(candidate_path.to_cstr(), actual));
+		FAIL_CHECK("no golden yet: review " << candidate_path << " and, if it is right, rename it to " << TestsText(name) << ".png");
+		return;
+	}
+
+	tests_image_t golden;
+	REQUIRE_MESSAGE(TestsLoadPNG(golden_path.to_cstr(), &golden), "could not read the golden " << golden_path);
+
+	tests_image_compare_t compare = TestsCompareImages(&golden, actual);
+	if(!TestsImagesMatch(&compare))
+	{
+		CHECK(TestsSavePNG(candidate_path.to_cstr(), actual));
+		if(compare.b_same_size)
+		{
+			PlatformCreateDirectory(TESTS_RENDER_FAILURES);
+			tests_image_t diff = TestsDiffImage(&golden, actual);
+			TestsSavePNG(diff_path.to_cstr(), &diff);
+		}
+	}
+
+	CHECK_MESSAGE(compare.b_same_size, "size " << actual->width << "x" << actual->height << ", golden " << golden.width << "x" << golden.height);
+	CHECK_MESSAGE(TestsImagesMatch(&compare), compare.different_pixels << " pixels differ (" << compare.different_fraction * 100.0f
+		<< "%, max channel difference " << compare.max_channel_diff << "): review " << candidate_path << " (if it is right, rename it to " << TestsText(name) << ".png) and bin/" << diff_path);
+}
+
 /** Renders tests/data/render/levels/<level_name>.level with the game, with extra_arguments added to the command line,
  * and checks it against the golden <name>.png. */
 static void
@@ -194,14 +248,7 @@ TestsRenderLevelWith(char *name, char *level_name, char *extra_arguments)
 {
 	reset_arena(TestsImagesArena());
 	string_t level = TestsFormat(TESTS_RENDER_DATA "levels/%s.level", level_name);
-	string_t golden_path = TestsFormat(TESTS_RENDER_DATA TESTS_RENDER_PLATFORM "/%s.png", name);
-	string_t candidate_path = TestsFormat(TESTS_RENDER_DATA TESTS_RENDER_PLATFORM "/%s.candidate.png", name);
-	string_t diff_path = TestsFormat(TESTS_RENDER_FAILURES "/%s_diff.png", name);
-	CAPTURE(name);
-
 	REQUIRE_MESSAGE(PlatformFileExists(level.to_cstr()), "missing level " << level);
-	PlatformDeleteFile((char*)candidate_path.to_cstr());
-	PlatformDeleteFile((char*)diff_path.to_cstr());
 	PlatformDeleteFile((char*)TESTS_RENDER_SCREENSHOT);
 
 	s32 exit_code = TestsRunEngine(TestsFormat("--level %s " TESTS_RENDER_ARGUMENTS " --screenshot " TESTS_RENDER_SCREENSHOT
@@ -212,32 +259,7 @@ TestsRenderLevelWith(char *name, char *level_name, char *extra_arguments)
 	b32 b_actual_loaded = TestsLoadPNG(TESTS_RENDER_SCREENSHOT, &actual);
 	PlatformDeleteFile((char*)TESTS_RENDER_SCREENSHOT);
 	REQUIRE_MESSAGE(b_actual_loaded, "the game did not write a readable screenshot");
-
-	if(!PlatformFileExists(golden_path.to_cstr()))
-	{
-		PlatformCreateDirectory(TESTS_RENDER_DATA TESTS_RENDER_PLATFORM); // the first golden of a platform
-		REQUIRE(TestsSavePNG(candidate_path.to_cstr(), &actual));
-		FAIL("no golden yet: review " << candidate_path << " and, if it is right, rename it to " << TestsText(name) << ".png");
-	}
-
-	tests_image_t golden;
-	REQUIRE_MESSAGE(TestsLoadPNG(golden_path.to_cstr(), &golden), "could not read the golden " << golden_path);
-
-	tests_image_compare_t compare = TestsCompareImages(&golden, &actual);
-	if(!TestsImagesMatch(&compare))
-	{
-		CHECK(TestsSavePNG(candidate_path.to_cstr(), &actual));
-		if(compare.b_same_size)
-		{
-			PlatformCreateDirectory(TESTS_RENDER_FAILURES);
-			tests_image_t diff = TestsDiffImage(&golden, &actual);
-			TestsSavePNG(diff_path.to_cstr(), &diff);
-		}
-	}
-
-	CHECK_MESSAGE(compare.b_same_size, "size " << actual.width << "x" << actual.height << ", golden " << golden.width << "x" << golden.height);
-	CHECK_MESSAGE(TestsImagesMatch(&compare), compare.different_pixels << " pixels differ (" << compare.different_fraction * 100.0f
-		<< "%, max channel difference " << compare.max_channel_diff << "): review " << candidate_path << " (if it is right, rename it to " << TestsText(name) << ".png) and bin/" << diff_path);
+	TestsCheckGolden(name, &actual);
 }
 
 /** Renders tests/data/render/levels/<name>.level and checks it against the golden <name>.png. */

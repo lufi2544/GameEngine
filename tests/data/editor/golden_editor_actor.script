@@ -1,0 +1,4 @@
+open ../data/actors/test_crate.asset
+expect front ../data/actors/test_crate.asset
+wait 30
+screenshot engine_tests_render.tmp

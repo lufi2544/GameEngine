@@ -246,10 +246,11 @@ struct renderer_t
 	ID3D11PixelShader  *blit_ps;
 	ID3D11SamplerState *sampler_point_clamp;
 	
-	// Screenshot of the main window (renderer_view_t: where the CPU reads it).
+	// Screenshot of a window (renderer_view_t: where the CPU reads it).
 	b32                    screenshot_pending;  // render thread only (set by the mailbox command)
 	screenshot_callback_t  screenshot_callback;
 	void                  *screenshot_user_data;
+	u32                    screenshot_window;   // window_manager.h
 	
 	ID3D11DepthStencilState* ds_wireframe_overlay;
 	
@@ -2363,7 +2364,7 @@ RenderViewUI(renderer_t *renderer, frame_data_t *frame)
 	RenderUI(renderer, &frame->ui_draw);
 }
 
-/** Render thread: the end of the frame, with every view drawn. The screenshot (of the main one), the copy of each one to its window, and all
+/** Render thread: the end of the frame, with every view drawn. The screenshot (of one of them), the copy of each one to its window, and all
  * of them shown. */
 internal_f void
 EndFrame(renderer_t *renderer, frame_data_t *frame)
@@ -2371,7 +2372,9 @@ EndFrame(renderer_t *renderer, frame_data_t *frame)
 	TRACE(EndFrame);
 	if(renderer->screenshot_pending)
 	{
+		renderer->view = RendererScreenshotView(renderer);
 		RendererCaptureScreenshot(renderer);
+		renderer->view = &renderer->views[WINDOW_MAIN];
 	}
 
 	for(u32 idx = 0;

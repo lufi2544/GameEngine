@@ -2,7 +2,7 @@ version 1
 asset Widget
 {
 	width 32
-	height 16
+	height 8
 	element
 	{
 		name "frame"

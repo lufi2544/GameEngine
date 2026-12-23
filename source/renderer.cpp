@@ -609,12 +609,13 @@ RendererDestroyAddon(addon_component_t *component)
 //// Logic of the frame that does not call the graphics API.
 
 global_f void
-RendererRequestScreenshot(screenshot_callback_t callback, void *user_data)
+RendererRequestScreenshot(screenshot_callback_t callback, void *user_data, u32 window)
 {
 	struct request_screenshot_t
 	{
 		screenshot_callback_t callback;
 		void *user_data;
+		u32 window;
 	};
 
 	// Runs on the render thread before the frame is drawn, the capture itself happens at the end of the frame.
@@ -624,12 +625,21 @@ RendererRequestScreenshot(screenshot_callback_t callback, void *user_data)
 		g_renderer.screenshot_pending = true;
 		g_renderer.screenshot_callback = args->callback;
 		g_renderer.screenshot_user_data = args->user_data;
+		g_renderer.screenshot_window = args->window;
 	};
 
 	request_screenshot_t args = {};
 	args.callback = callback;
 	args.user_data = user_data;
+	args.window = window;
 	RendererSendCommand(command, &args, sizeof(args));
+}
+
+global_f renderer_view_t*
+RendererScreenshotView(renderer_t *renderer)
+{
+	renderer_view_t *view = &renderer->views[renderer->screenshot_window];
+	return view->window ? view : &renderer->views[WINDOW_MAIN];
 }
 
 global_f void
