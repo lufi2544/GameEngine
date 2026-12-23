@@ -448,7 +448,9 @@ UIBeginFrame(ui_state_t *ui, ui_input_t *input, ui_draw_list_t *draw)
 	{
 		b32 b_declared = ui->popup_declared_frame == (ui->frame_index - 1);
 		b32 b_press_outside = input->b_left_pressed && !UIRectContains(ui->popup_rect, input->mouse_x, input->mouse_y);
-		if(!b_declared || input->b_escape_pressed || b_press_outside)
+		// The right button outside closes it too, but it is not eaten: it may open the menu of what it was pressed on.
+		b32 b_right_outside = input->b_right_pressed && !UIRectContains(ui->popup_rect, input->mouse_x, input->mouse_y);
+		if(!b_declared || input->b_escape_pressed || b_press_outside || b_right_outside)
 		{
 			ui->popup_key = 0;
 		}
@@ -494,6 +496,8 @@ UIPopupOpen(ui_state_t *ui, u64 key)
 	ui->popup_key = key;
 	ui->popup_declared_frame = ui->frame_index; // it may be declared later this frame, or from the next one on
 	ui->popup_rect = {};
+	ui->popup_open_x = ui->input.mouse_x;
+	ui->popup_open_y = ui->input.mouse_y;
 }
 
 global_f b32
@@ -537,6 +541,12 @@ UIPopupBegin(ui_state_t *ui, u64 key, ui_rect_t anchor)
 	return true;
 }
 
+global_f b32
+UIPopupBeginAtMouse(ui_state_t *ui, u64 key, f32 width)
+{
+	return UIPopupBegin(ui, key, ui_rect_t{ ui->popup_open_x, ui->popup_open_y, ui->popup_open_x + width, ui->popup_open_y });
+}
+
 global_f void
 UIPopupEnd(ui_state_t *ui)
 {
@@ -547,13 +557,13 @@ UIPopupEnd(ui_state_t *ui)
 global_f b32
 UIWantsMouse(ui_state_t *ui)
 {
-	return ui->b_mouse_over_ui || (ui->active_key != 0);
+	return ui->b_mouse_over_ui || (ui->active_key != 0) || ui->input.b_mouse_elsewhere;
 }
 
 global_f b32
 UIWantsKeyboard(ui_state_t *ui)
 {
-	return (ui->focus_key != 0) || (ui->popup_key != 0); // an open popup takes Esc (it closes it)
+	return (ui->focus_key != 0) || (ui->popup_key != 0) || ui->input.b_keyboard_elsewhere; // an open popup takes Esc (it closes it)
 }
 
 global_f void
@@ -768,6 +778,7 @@ UISignalFromBox(ui_state_t *ui, ui_box_t *box)
 	ui_input_t *input = &ui->input;
 	signal.b_hovering = (ui->hot_key == key) && ((ui->active_key == 0) || (ui->active_key == key));
 
+	signal.b_right_clicked = signal.b_hovering && input->b_right_pressed;
 	if(signal.b_hovering && input->b_left_pressed && ((ui->active_key == 0) || (ui->active_key == key)))
 	{
 		signal.b_pressed = true;
@@ -796,6 +807,8 @@ UISignalFromBox(ui_state_t *ui, ui_box_t *box)
 			// active_key is cleared at UIEndFrame: every signal of this box this frame says the same.
 			signal.b_released = true;
 			signal.b_clicked = (ui->hot_key == key);
+			signal.b_double_clicked = signal.b_clicked && (ui->click_key == key) && !ui->b_drag_started &&
+			                          (input->time - ui->click_time <= UI_DOUBLE_CLICK_SECONDS);
 		}
 		else
 		{
@@ -1214,6 +1227,13 @@ UIEndFrame(ui_state_t *ui)
 			popup->rel_position[UIAxis_Y] = top;
 			UILayoutRects(popup_root, window);
 		}
+		// Past its right side: against it.
+		if(popup && (popup->rect.x1 > window.x1))
+		{
+			f32 left = window.x1 - (popup->rect.x1 - popup->rect.x0);
+			popup->rel_position[UIAxis_X] = (left > 0.0f) ? left : 0.0f;
+			UILayoutRects(popup_root, window);
+		}
 		UIDrawBox(ui, popup_root, window, false);
 	}
 	ui->popup_rect = ui->popup_box ? ui->popup_box->rect : ui_rect_t{};
@@ -1222,6 +1242,11 @@ UIEndFrame(ui_state_t *ui)
 	// Signals of this frame have seen the release: nothing is active from now on.
 	if(ui->input.b_left_released)
 	{
+		// The click of now, to know the next one is the second. After a double click it starts again: a third is not another.
+		b32 b_click = (ui->active_key != 0) && (ui->active_key == ui->hot_key) && !ui->b_drag_started;
+		b32 b_double = b_click && (ui->click_key == ui->active_key) && (ui->input.time - ui->click_time <= UI_DOUBLE_CLICK_SECONDS);
+		ui->click_key = (b_click && !b_double) ? ui->active_key : 0;
+		ui->click_time = ui->input.time;
 		ui->active_key = 0;
 	}
 }

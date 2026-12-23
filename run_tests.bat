@@ -135,13 +135,20 @@ call :boot_one engine --perf on
 if errorlevel 1 exit /b 1
 call :boot_one editor --perf on
 if errorlevel 1 exit /b 1
-:: The editor's tools, each in a window of its own.
+:: The telemetry tool, in a window of its own; and an asset of each kind of tab.
 call :boot_one editor --tool telemetry
 if errorlevel 1 exit /b 1
-call :boot_one editor --tool animation
+call :boot_one editor --asset ../data/actors/hero_kira.asset
 if errorlevel 1 exit /b 1
-call :boot_one editor --tool widget
-call :boot_one editor --tool data_asset --type Dialog
+call :boot_one editor --asset ../data/animations/kira.asset
+if errorlevel 1 exit /b 1
+call :boot_one editor --asset ../data/widgets/battle_hud.asset
+if errorlevel 1 exit /b 1
+call :boot_one editor --asset ../data/dialogs/intro.asset
+if errorlevel 1 exit /b 1
+call :boot_one editor --asset ../data/meshes/drone.asset
+if errorlevel 1 exit /b 1
+call :boot_one editor --asset ../data/textures/crab.asset
 if errorlevel 1 exit /b 1
 exit /b 0
 

@@ -135,11 +135,14 @@ boot()
 	# The performance overlay (F3) open, in both builds: it draws with the engine's UI.
 	boot_one engine --perf on || return 1
 	boot_one editor --perf on || return 1
-	# The editor's tools, each in a window of its own.
+	# The telemetry tool, in a window of its own; and an asset of each kind of tab.
 	boot_one editor --tool telemetry || return 1
-	boot_one editor --tool animation || return 1
-	boot_one editor --tool widget || return 1
-	boot_one editor --tool data_asset --type Dialog || return 1
+	boot_one editor --asset ../data/actors/hero_kira.asset || return 1
+	boot_one editor --asset ../data/animations/kira.asset || return 1
+	boot_one editor --asset ../data/widgets/battle_hud.asset || return 1
+	boot_one editor --asset ../data/dialogs/intro.asset || return 1
+	boot_one editor --asset ../data/meshes/drone.asset || return 1
+	boot_one editor --asset ../data/textures/crab.asset || return 1
 	return 0
 }
 

@@ -47,6 +47,7 @@ struct tests_ui_t
 		// Mouse events, text and key presses last one frame, like InputBeginFrame does.
 		input.b_left_pressed = false;
 		input.b_left_released = false;
+		input.b_right_pressed = false;
 		input.text = 0;
 		input.text_count = 0;
 		input.b_enter_pressed = false;
@@ -1458,5 +1459,135 @@ TEST_SUITE("ui")
 		build();
 		CHECK(UIFindBox(&t.ui, UIKeyFromString(picker, "###square")) == nullptr);
 		CHECK(rgb[1] == 1.0f);
+	}
+
+	TEST_CASE("double click: two clicks soon on the same box; not slow ones, not on two boxes, and a third is not another")
+	{
+		tests_ui_t t;
+		f32 height = 0.0f;
+		auto click = [&](f32 y, f64 time) -> u32 // 1 = the first button double clicked, 2 = the second
+		{
+			u32 result = 0;
+			for(u32 step = 0;
+				step < 3;
+				++step)
+			{
+				t.input.time = time;
+				t.MoveMouse(4.0f, y);
+				if(step == 1)
+				{
+					t.Press();
+				}
+				if(step == 2)
+				{
+					t.Release();
+				}
+				t.Begin();
+				UIColumnBegin(&t.ui, "");
+				ui_signal_t one = UIButton(&t.ui, "one");
+				ui_signal_t two = UIButton(&t.ui, "two");
+				UIColumnEnd(&t.ui);
+				t.End();
+				height = one.box->rect.y1;
+				result = one.b_double_clicked ? 1 : (two.b_double_clicked ? 2 : result);
+			}
+			return result;
+		};
+		CHECK_EQ(click(2.0f, 1.0), 0u);
+		CHECK_EQ(click(2.0f, 1.2), 1u);
+		CHECK_EQ(click(2.0f, 1.3), 0u); // the third
+		CHECK_EQ(click(2.0f, 3.0), 0u);
+		CHECK_EQ(click(2.0f, 3.5), 0u); // too late
+		CHECK_EQ(click(height + 2.0f, 3.6), 0u); // another box
+		CHECK_EQ(click(height + 2.0f, 3.7), 2u);
+	}
+
+	TEST_CASE("right click: opens a menu at the mouse, kept inside the window; a press elsewhere closes it")
+	{
+		tests_ui_t t;
+		b32 b_open = false;
+		ui_rect_t menu = {};
+		auto build = [&]()
+		{
+			t.Begin();
+			ui_box_t *box = UIBuildBox(&t.ui, UIBoxFlag_Clickable, "thing");
+			box->pref_size[UIAxis_X] = UIPixels(800.0f, 1.0f);
+			box->pref_size[UIAxis_Y] = UIPixels(600.0f, 1.0f);
+			if(UISignalFromBox(&t.ui, box).b_right_clicked)
+			{
+				UIPopupOpen(&t.ui, box->key);
+			}
+			b_open = UIPopupBeginAtMouse(&t.ui, box->key, 100.0f);
+			if(b_open)
+			{
+				UIDropdownItem(&t.ui, "Open", false);
+				UIDropdownEnd(&t.ui);
+			}
+			t.End();
+			menu = t.ui.popup_rect;
+		};
+		build();
+		t.MoveMouse(200.0f, 100.0f);
+		t.input.b_right_pressed = true;
+		build();
+		CHECK(b_open);
+		CHECK(menu.x0 == 200.0f);
+		CHECK(menu.y0 == 100.0f);
+
+		// The mouse goes and it stays; the right button in the corner opens it there, whole.
+		t.MoveMouse(790.0f, 595.0f);
+		build();
+		CHECK(menu.x0 == 200.0f);
+		t.input.b_right_pressed = true;
+		build();
+		CHECK(b_open);
+		CHECK(menu.x1 == 800.0f);
+		CHECK(menu.y1 <= 600.0f);
+
+		t.MoveMouse(10.0f, 10.0f);
+		t.Press();
+		build();
+		CHECK_FALSE(b_open);
+	}
+
+	TEST_CASE("search field: the text changes while it is typed; Enter leaves it, Esc empties it")
+	{
+		tests_ui_t t;
+		char text[8] = "";
+		b32 b_changed = false;
+		auto build = [&]()
+		{
+			t.Begin();
+			b_changed = UISearchField(&t.ui, "Search###search", text, sizeof(text), 100.0f);
+			t.End();
+		};
+		build();
+		t.MoveMouse(4.0f, 4.0f);
+		t.Press();
+		build();
+		t.Release();
+		build();
+		CHECK(UIWantsKeyboard(&t.ui));
+		CHECK_FALSE(b_changed);
+		t.Type((char*)"ca");
+		build();
+		CHECK(b_changed);
+		CHECK(cstr_compare(text, (char*)"ca"));
+		t.Type((char*)"rdsandmore"); // cut: it does not write past its end
+		build();
+		CHECK(cstr_compare(text, (char*)"cardsan"));
+		t.input.b_enter_pressed = true;
+		build();
+		CHECK_FALSE(UIWantsKeyboard(&t.ui));
+		CHECK(cstr_compare(text, (char*)"cardsan"));
+
+		t.Press();
+		build();
+		t.Release();
+		build();
+		t.input.b_escape_pressed = true;
+		build();
+		CHECK(b_changed);
+		CHECK_EQ(text[0], 0);
 	}
 }

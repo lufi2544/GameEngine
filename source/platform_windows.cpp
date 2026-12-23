@@ -540,6 +540,35 @@ PlatformSetClipboardText(char *text, u32 length)
 }
 
 global_f b32
+PlatformShowInFolder(char *path)
+{
+	// Explorer wants the whole path, with its own '\\'.
+	char whole[PLATFORM_MAX_PATH];
+	char command[PLATFORM_MAX_PATH + 32];
+	if(!PlatformFileExists(path) || !PathsAbsolute(whole, sizeof(whole), path))
+	{
+		return false;
+	}
+	for(char *at = whole;
+		*at;
+		++at)
+	{
+		*at = (*at == '/') ? '\\' : *at;
+	}
+	text_format(command, sizeof(command), "explorer.exe /select,\"%s\"", whole);
+	STARTUPINFOA startup = {};
+	startup.cb = sizeof(startup);
+	PROCESS_INFORMATION process = {};
+	if(!CreateProcessA(0, command, 0, 0, FALSE, 0, 0, 0, &startup, &process))
+	{
+		return false;
+	}
+	CloseHandle(process.hThread);
+	CloseHandle(process.hProcess);
+	return true;
+}
+
+global_f b32
 PlatformCreateDirectory(const char *path)
 {
 	if(CreateDirectoryA(path, 0))

@@ -3,7 +3,7 @@
 
 /* The project's assets: every .asset file under the data folder (asset_file.h: its type is inside it) and every
  * level, found by scanning the folders (assets.cpp). What they come from (.png, .obj) is not loaded here: the registry
- * knows where it is (AssetSource). The components name their assets; the editor shows the list (Assets panel) and
+ * knows where it is (AssetSource). The components name their assets; the editor shows them (its browser, editor_browser.h) and
  * assigns them.
  *
  * An asset's path is a string of the string table, written like the components write theirs

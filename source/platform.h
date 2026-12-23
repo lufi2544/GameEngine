@@ -161,6 +161,10 @@ PlatformClock();
 global_f b32
 PlatformSetClipboardText(char *text, u32 length);
 
+/** Opens the system's file browser (Explorer, Finder) with this file or folder selected. */
+global_f b32
+PlatformShowInFolder(char *path);
+
 /** Creates one directory (not the whole chain). Returns true if it exists afterwards. */
 global_f b32
 PlatformCreateDirectory(const char *path);

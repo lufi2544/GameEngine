@@ -11,9 +11,8 @@ static const command_line_option_desc_t k_command_line_options[] =
 	{ "log",        CommandLineKind_Text, WITH_EDITOR ? (char*)"editor.log" : (char*)"engine.log", 0, "file the log goes to; the last run's is kept as *_prev.log", LogsDir },
 	{ "trace",      CommandLineKind_Text, 0, 0, "record telemetry (trace.h) from the start, to this .trace" },
 #if WITH_EDITOR
-	{ "tool",       CommandLineKind_Text, 0, 0, "open a tool in this window, instead of the editor (telemetry, animation: editor_tool.cpp)" },
-	{ "asset",      CommandLineKind_Text, 0, 0, "with --tool animation, widget or data_asset: the .asset it starts with (default: the first one)" },
-	{ "type",       CommandLineKind_Text, 0, 0, "with --tool data_asset: the class of Data Asset it edits (\"Dialog\": the word of its files)" },
+	{ "tool",       CommandLineKind_Text, 0, 0, "open a tool in this window, instead of the editor (telemetry: editor_tool.cpp)" },
+	{ "asset",      CommandLineKind_Text, 0, 0, "an .asset the editor starts with, open in its tab (\"../data/widgets/hud.asset\")" },
 #endif
 	{ "time-step",  CommandLineKind_U32,  0, 0, "milliseconds each frame lasts for the game, whatever it took (default: what it took): the same frame N every time" },
 	{ "game",       CommandLineKind_Text, "game" PLATFORM_LIBRARY_EXTENSION, 0, "the game's code (a library built by build.bat / build.sh, relative to bin/)" },

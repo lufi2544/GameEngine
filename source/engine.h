@@ -75,6 +75,7 @@ struct engine_t
 {
 	config_t *config;         // read first (ConfigBoot, config.h): what it gives the subsystems
 	window_t main_window;
+	window_manager_t window_manager; // that one and its children
 	volatile bool is_running; // written by the engine thread, read by the render thread
 	engine_shared_data_t shared_data;
 
@@ -101,6 +102,11 @@ EngineUIDraw(engine_t *engine);
 /** This frame's list of the game's UI (frame_data_t::game_ui_draw): under the editor's and the engine's. */
 global_f ui_draw_list_t*
 EngineGameUIDraw(engine_t *engine);
+
+/** What the render thread will draw in this window (window_manager.h) with this frame. A child's is empty and not shown until whoever has
+ * something in it says so (b_shown), every frame. */
+global_f frame_data_t*
+EngineWindowFrame(engine_t *engine, u32 window);
 
 /** Engine thread, during input / update: the debug drawing list of the frame being built (debug_draw.h).
  * Emptied at the start of every frame: draw again every frame what has to stay on screen. */

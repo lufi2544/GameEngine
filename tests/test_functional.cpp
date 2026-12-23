@@ -210,10 +210,9 @@ TEST_CASE("a tool that does not exist is a wrong command line; the game has none
 	CHECK_EQ(TestsRunEngine("--tool telemetry", TESTS_ENGINE_EXE), EngineExitCode_BadCommandLine);
 }
 
-TEST_CASE("the X of the animation tool closes it, when there is nothing to save")
+TEST_CASE("the X of a tool closes it")
 {
-	platform_process_t *tool = TestsStartEngine("--tool animation --asset ../data/animations/kira.asset --frames 1200",
-	                                            TESTS_EDITOR_EXE);
+	platform_process_t *tool = TestsStartEngine("--tool telemetry --frames 1200", TESTS_EDITOR_EXE);
 	b32 b_asked = false;
 	for(u32 idx = 0;
 		(idx < 100) && !b_asked;
@@ -786,11 +785,10 @@ TEST_CASE_FIXTURE(tests_save_cycle_fixture_t, "actor types: make one, place it, 
 	REQUIRE(!NameIsNone(type));
 	EditorSetType(&editor, type);
 	asset_registry = TestsAssets({ { AssetType_Actor, NameText(type) }, { AssetType_Texture, texture } });
-	Step();
-	Step();
+	OpenFolder(TESTS_PREFAB_FOLDER);
 
-	// Dragged from the panel to the floor, with Ctrl (snap).
-	ui_box_t *row = TestsEditorFindUIBox(&editor.ui, (char*)"  guard.asset", true);
+	// Dragged from the browser to the floor, with Ctrl (snap).
+	ui_box_t *row = TestsEditorCard(&editor.ui, NameText(type));
 	REQUIRE(row);
 	s32 x = (s32)row->rect.x0 + 20;
 	s32 y = (s32)row->rect.y0 + 5;
@@ -823,20 +821,17 @@ TEST_CASE_FIXTURE(tests_save_cycle_fixture_t, "actor types: make one, place it, 
 	Update();
 	string_t saved_text = SavedText();
 
-	// The type is edited after: taller. What is placed, and the level, do not notice.
-	button = TestsEditorFindUIBox(&editor.ui, (char*)"Edit", true);
-	REQUIRE(button);
+	// The type is edited after, with an editor of its own as its tab does: taller. What is placed, and the level, do not notice.
+	OpenAsset(NameText(type));
 	REQUIRE(NameEquals(editor.selected_asset, type));
-	Click((s32)button->rect.x0 + 5, (s32)button->rect.y0 + 5);
-	REQUIRE(NameEquals(editor.type_path, type));
-	((sprite_component_t*)EditorTypeActor(&editor)->components[0].component)->height = 4.0f;
-	editor.b_changed = true;
-	Step();
-	REQUIRE(LevelActorCapture(EditorTypeActor(&editor), &desc));
+	static editor_t type_editor;
+	static editor_command_t type_history[EDITOR_UNDO_MAX];
+	EditorStateInit(&type_editor, 0, type_history);
+	REQUIRE(EditorTypeBegin(&type_editor, &frame, type, 0));
+	((sprite_component_t*)EditorTypeActor(&type_editor)->components[0].component)->height = 4.0f;
+	REQUIRE(LevelActorCapture(EditorTypeActor(&type_editor), &desc));
 	REQUIRE(ActorAssetSave(NameText(type), &desc)); // what EngineUpdateActorAsset does
-	EditorMarkSaved(&editor);
-	PressKey(InputKey_Escape);
-	REQUIRE(NameIsNone(editor.type_path));
+	EditorTypeEnd(&type_editor);
 	REQUIRE(LiveLevelSave(&live, TestsLevelArena(), &actor_manager, &camera, &lighting, NAME_NONE));
 	CHECK(SavedText() == saved_text);
 

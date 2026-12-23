@@ -154,6 +154,18 @@ AnimationToolOpen(animation_tool_t *tool, name_t file)
 	return true;
 }
 
+global_f void
+AnimationToolClose(animation_tool_t *tool)
+{
+	for(u32 idx = 0;
+		idx < tool->sheet_count;
+		++idx)
+	{
+		AssetManagerRelease(tool->shared_data, AssetType_Texture, tool->sheets[idx].handle);
+	}
+	tool->sheet_count = 0;
+}
+
 /** The picture of a Texture asset. Read the first time it is asked for. 0 = there is none, or it cannot be read. */
 internal_f animation_tool_sheet_t*
 AnimationToolSheet(animation_tool_t *tool, name_t texture)
@@ -173,7 +185,7 @@ AnimationToolSheet(animation_tool_t *tool, name_t texture)
 	}
 	if(tool->sheet_count == ANIMATION_TOOL_MAX_SHEETS)
 	{
-		tool->sheet_count = 0; // the ones still in use are measured again; their pictures are already loaded
+		AnimationToolClose(tool); // the ones still in use are taken again
 	}
 	animation_tool_sheet_t *sheet = &tool->sheets[tool->sheet_count++];
 	*sheet = {};
@@ -273,45 +285,16 @@ AnimationToolSave(animation_tool_t *tool)
 }
 
 global_f b32
-AnimationToolMayClose(animation_tool_t *tool)
+AnimationToolWriteNew(string_table_t *string_table, char *path)
 {
-	return EditorNoticeMayClose(&tool->notice, AnimationToolIsDirty(tool));
-}
-
-/** A new file, called new_name, with a state to begin with; and opens it. Never over another. */
-internal_f void
-AnimationToolNew(animation_tool_t *tool)
-{
-	if(!EditorNoticeMayDiscard(&tool->notice, AnimationToolIsDirty(tool)))
-	{
-		return;
-	}
-	char path[PLATFORM_MAX_PATH];
-	char *reason = 0;
-	if(!AssetFileNewPath(path, AnimationsDir(), tool->new_name, &reason))
-	{
-		EditorNoticeSay(&tool->notice, LogVerbosity_Error, "NOT made: %s", reason);
-		return;
-	}
-	name_t file = NameFromText(tool->string_table, path);
 	SCRATCH_ARENA(&g_memory.transient);
 	animation_t *animation = push_struct_zeroed(temp_arena, animation_t);
 	animation->states[0] = AnimationStateDefault();
 	animation->states[0].id = 1;
-	animation->states[0].name = NameFromText(tool->string_table, (char*)"idle");
+	animation->states[0].name = NameFromText(string_table, (char*)"idle");
 	animation->state_count = 1;
 	animation->initial = 1;
-	if(!AnimationAssetSave(path, animation))
-	{
-		EditorNoticeSay(&tool->notice, LogVerbosity_Error, "NOT made: %s could not be written", path);
-		return;
-	}
-	AssetRegistryScan(tool->asset_registry, AssetsDir(), tool->shared_data);
-	if(AnimationToolOpen(tool, file))
-	{
-		tool->new_name[0] = 0;
-		EditorNoticeSay(&tool->notice, LogVerbosity_Log, "New animation: %s", EditorFileName(path));
-	}
+	return AnimationAssetSave(path, animation);
 }
 
 /////////////////////
@@ -916,19 +899,13 @@ AnimationToolBuildFilePanel(animation_tool_t *tool, ui_state_t *ui, f32 width)
 	panel.margin = ANIMATION_TOOL_MARGIN;
 	panel.width = width;
 	panel.button_spacing = 4.0f;
-	panel.asset_registry = tool->asset_registry;
-	panel.asset_type = AssetType_Animation;
 	panel.file = tool->file;
 	panel.b_dirty = AnimationToolIsDirty(tool);
 	panel.history = &tool->history;
-	panel.new_label = "New one, called###new_name";
-	panel.new_name = tool->new_name;
-	panel.new_name_capacity = sizeof(tool->new_name);
 	panel.error = tool->error;
 	panel.error_color = ANIMATION_TOOL_RED;
 
-	name_t open = NAME_NONE;
-	switch(EditorFilePanelBuild(ui, &panel, &open))
+	switch(EditorFilePanelBuild(ui, &panel))
 	{
 		case EditorFileAction_Save:
 		{
@@ -941,17 +918,6 @@ AnimationToolBuildFilePanel(animation_tool_t *tool, ui_state_t *ui, f32 width)
 		case EditorFileAction_Redo:
 		{
 			AnimationToolRedo(tool);
-		} break;
-		case EditorFileAction_New:
-		{
-			AnimationToolNew(tool);
-		} break;
-		case EditorFileAction_Open:
-		{
-			if(EditorNoticeMayDiscard(&tool->notice, AnimationToolIsDirty(tool)))
-			{
-				AnimationToolOpen(tool, open);
-			}
 		} break;
 	}
 }
@@ -1691,38 +1657,6 @@ AnimationToolUpdate(animation_tool_t *tool, ui_state_t *ui, ui_input_t *input, u
 	{
 		AnimationToolRecord(tool); // a whole drag is a single change
 	}
-}
-
-/////////////////////
-//// As a tool
-
-global animation_tool_t g_animation_tool;
-
-global_f void
-AnimationToolStart(engine_t *engine, memory_manager_t *memory)
-{
-	// The assets' subsystems a tool also has (b_tools): empty until scanned.
-	EngineScanAssets(engine);
-
-	animation_tool_t *tool = &g_animation_tool;
-	AnimationToolInit(tool, MemoryManagerRequest(memory, AnimationToolSandbox_History), &engine->shared_data);
-	name_t file = EditorToolStartAsset(&engine->shared_data, AssetType_Animation);
-	if(!NameIsNone(file))
-	{
-		AnimationToolOpen(tool, file);
-	}
-}
-
-global_f void
-AnimationToolRun(editor_tool_frame_t *frame)
-{
-	AnimationToolUpdate(&g_animation_tool, frame->ui, frame->input, frame->draw, frame->font, frame->dt);
-}
-
-global_f b32
-AnimationToolCanClose()
-{
-	return AnimationToolMayClose(&g_animation_tool);
 }
 
 #endif // WITH_EDITOR

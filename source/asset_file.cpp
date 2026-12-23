@@ -197,6 +197,19 @@ AssetFileWrite(serializer_writer_t *writer, asset_desc_t *asset)
 	SerializerWriteBlockEnd(writer);
 }
 
+/** The text of a file read and checked (asset_type, data: AssetFileReadAll). */
+internal_f b32
+AssetFileParse(engine_shared_data_t *shared_data, buffer_t text, asset_desc_t *asset, u32 asset_type, void *data, char *error)
+{
+	serializer_reader_t reader = SerializerReaderBegin(text, SUBSYSTEM(shared_data, StringTable));
+	if(!AssetFileReadAll(&reader, asset, asset_type, data))
+	{
+		SerializerCopyError(error, reader.error);
+		return false;
+	}
+	return true;
+}
+
 /** The file read and checked (asset_type, data: AssetFileReadAll). */
 internal_f b32
 AssetFileLoadAll(engine_shared_data_t *shared_data, char *path, asset_desc_t *asset, u32 asset_type, void *data, char *error)
@@ -213,13 +226,7 @@ AssetFileLoadAll(engine_shared_data_t *shared_data, char *path, asset_desc_t *as
 		return false;
 	}
 
-	serializer_reader_t reader = SerializerReaderBegin(file, SUBSYSTEM(shared_data, StringTable));
-	if(!AssetFileReadAll(&reader, asset, asset_type, data))
-	{
-		SerializerCopyError(error, reader.error);
-		return false;
-	}
-	return true;
+	return AssetFileParse(shared_data, file, asset, asset_type, data, error);
 }
 
 /** The file of an asset of this class into data. False, with error, if it is of another one (not_that_class) or cannot be read. */
@@ -381,6 +388,36 @@ AssetFileSaveReflected(char *path, u32 asset_type, void *data)
 	return AssetFileSaveEnd(&writer, path);
 }
 
+global_f b32
+AssetFileWriteText(arena_t *arena, u32 asset_type, void *data, buffer_t *text)
+{
+	asset_type_desc_t *asset_type_desc = AssetTypeDesc(asset_type);
+	if(!asset_type_desc || ((asset_type != AssetType_Actor) && (asset_type_desc->meta_type == MetaType_none)))
+	{
+		return false;
+	}
+	serializer_writer_t writer = AssetFileSaveBegin(arena, asset_type, REFLECTED_ASSET_FILE_MAX_SIZE);
+	if(asset_type == AssetType_Actor)
+	{
+		LevelActorWriteMembers(&writer, (level_actor_desc_t*)data);
+	}
+	else
+	{
+		SerializerWriteMembers(&writer, asset_type_desc->meta_type, data);
+	}
+	SerializerWriteBlockEnd(&writer);
+	*text = SerializerWriterResult(&writer);
+	return !writer.b_error;
+}
+
+global_f b32
+AssetFileReadText(engine_shared_data_t *shared_data, buffer_t text, u32 asset_type, void *data, char *error)
+{
+	asset_desc_t asset = {};
+	error[0] = 0;
+	return AssetFileParse(shared_data, text, &asset, asset_type, data, error);
+}
+
 /** Letters, digits, '-', '_', '.', ' ': fine in a file name on every system. */
 internal_f b32
 AssetFileIsNameChar(char c)
@@ -392,11 +429,11 @@ AssetFileIsNameChar(char c)
 #define ASSET_FILE_MAX_SAME_NAME 999
 
 global_f b32
-AssetFileNewPath(char *path, char *folder, char *name, char **reason)
+AssetFileNewPath(char *path, char *folder, char *name, char **reason, char *extension)
 {
 	u32 folder_length = cstr_size(folder);
 	u32 name_length = cstr_size(name);
-	u32 extension_length = cstr_size(ASSET_FILE_EXTENSION);
+	u32 extension_length = cstr_size(extension);
 	// '/', '_' and the number, and the 0 at the end.
 	if(folder_length + 1 + name_length + 1 + TEXT_NUMBER_MAX_CHARS + extension_length + 1 > PLATFORM_MAX_PATH)
 	{
@@ -436,7 +473,7 @@ AssetFileNewPath(char *path, char *folder, char *name, char **reason)
 			*end++ = '_';
 			end += TextWriteU32(end, TEXT_NUMBER_MAX_CHARS, number);
 		}
-		bytes_copy(end, (void*)ASSET_FILE_EXTENSION, extension_length + 1); // with the 0
+		bytes_copy(end, extension, extension_length + 1); // with the 0
 		if(!PlatformFileExists(path))
 		{
 			return true;

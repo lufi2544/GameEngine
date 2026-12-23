@@ -25,7 +25,11 @@ enum enum_handle_kind
 {
 	HandleKind_None = 0,
 	HandleKind_Actor = 1,
-	// 2 - 14: free
+	// The worlds of the editor's own (a tab with an actor), one kind for each: so two of them never mix, nor with the level, where they are
+	// not drawn (RendererIsEntityInView).
+	HandleKind_PreviewFirst = 2,
+	HandleKind_PreviewLast = 9,
+	// 10 - 14: free
 	HandleKind_EditorPick = 15, // the editor's pick ids (gizmo handles, editor_select.h): drawn in the ID buffer like actors
 };
 

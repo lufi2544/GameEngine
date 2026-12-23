@@ -67,10 +67,10 @@ static const memory_sandbox_desc_t k_memory_sandboxes[] =
 	// The meshes and textures loaded (asset_manager.h): the list is in its struct; and the reflected assets the game asks for (a dialog):
 	// REFLECTED_ASSETS_MAX of REFLECTED_ASSET_SIZE_MAX, 4 MB.
 	{ enum_memory_sandbox_asset_manager,      Megabyte(5),  TRACE_NAME("Memory asset manager KB")      },
-	// The editor's copy of the level for Play / Stop (a level_desc_t, ~60 KB today) and its histories. Reserved in the game
-	// build too: 4 MB of address space is not worth an #if in the engine. A tool runs in a process of its own, and there this
+	// The editor's copy of the level for Play / Stop (a level_desc_t, ~60 KB today), its history and its tabs (editor_tab.h). Reserved in
+	// the game build too: address space nobody touches is not worth an #if in the engine. A tool runs in a process of its own, and there this
 	// sandbox is the size its table asks for (EditorAsToolInit).
-	{ enum_memory_sandbox_editor,             Megabyte(4),  TRACE_NAME("Memory editor KB")             },
+	{ enum_memory_sandbox_editor,             Megabyte(32),  TRACE_NAME("Memory editor KB")             },
 	// UI (ui_draw.h, font.h): the atlas (1 MB) and the scratch for rasterizing fonts. The editor and the tools.
 	{ enum_memory_sandbox_ui,                 Megabyte(8),  TRACE_NAME("Memory ui KB")                 },
 	// The engine's side of game.dll (game_module.h): its struct and the two copies of what the DLL declares (game_module_data.h), ~230 KB.

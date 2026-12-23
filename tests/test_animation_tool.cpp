@@ -167,7 +167,7 @@ TEST_CASE_FIXTURE(tests_animation_tool_t, "without anything open it draws, and n
 	ClickText("New state");
 	CHECK_EQ(tool->animation.state_count, 0u);
 	CHECK_FALSE(AnimationToolIsDirty(tool));
-	CHECK(AnimationToolMayClose(tool));
+	CHECK(EditorNoticeMayClose(&tool->notice, AnimationToolIsDirty(tool)));
 	CHECK_FALSE(AnimationToolOpen(tool, NameFromText(TestsLevelStrings(), (char*)"engine_tests_no_such.asset")));
 	CHECK(NameIsNone(tool->file));
 	CHECK_EQ(tool->notice.verbosity, (u32)LogVerbosity_Error);
@@ -365,19 +365,19 @@ TEST_CASE_FIXTURE(tests_animation_tool_t, "a file with unknown keys opens, and i
 TEST_CASE_FIXTURE(tests_animation_tool_t, "closing with something not saved asks for it twice, while the warning is there")
 {
 	Open();
-	CHECK(AnimationToolMayClose(tool));
+	CHECK(EditorNoticeMayClose(&tool->notice, AnimationToolIsDirty(tool)));
 	State(1)->fps = 9.0f;
-	CHECK_FALSE(AnimationToolMayClose(tool));
-	CHECK(AnimationToolMayClose(tool));
+	CHECK_FALSE(EditorNoticeMayClose(&tool->notice, AnimationToolIsDirty(tool)));
+	CHECK(EditorNoticeMayClose(&tool->notice, AnimationToolIsDirty(tool)));
 	for(u32 idx = 0;
 		idx < 60;
 		++idx)
 	{
 		Frame(0.1f);
 	}
-	CHECK_FALSE(AnimationToolMayClose(tool)); // the warning is gone: again
+	CHECK_FALSE(EditorNoticeMayClose(&tool->notice, AnimationToolIsDirty(tool))); // the warning is gone: again
 	REQUIRE(AnimationToolSave(tool));
-	CHECK(AnimationToolMayClose(tool));
+	CHECK(EditorNoticeMayClose(&tool->notice, AnimationToolIsDirty(tool)));
 }
 
 TEST_CASE_FIXTURE(tests_animation_tool_t, "undo: what was undone goes with another change, and the oldest one when it is full")

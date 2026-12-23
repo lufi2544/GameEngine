@@ -152,6 +152,19 @@ RendererCountDraw(renderer_t *renderer, u32 triangles);
 internal_f void
 RendererTraceCounters(renderer_t *renderer);
 
+/** Whether what belongs to this actor is drawn: only only_entity_id, if there is one. If not, the level: everything except the actors of
+ * the editor's own worlds (HandleKind_PreviewFirst...), which are only seen alone, in their tab. */
+internal_f b32
+RendererIsEntityInView(u32 entity_id, u32 only_entity_id)
+{
+	if(only_entity_id != ENTITY_ID_NONE)
+	{
+		return entity_id == only_entity_id;
+	}
+	u32 kind = ActorHandleKind({ entity_id });
+	return (kind < HandleKind_PreviewFirst) || (kind > HandleKind_PreviewLast);
+}
+
 /////////////////////
 //// Meshes: from what a .obj says to what the GPU draws.
 
@@ -782,7 +795,7 @@ RendererChooseShadowLights(renderer_t *renderer, b32 b_shadow_maps)
 		++idx)
 	{
 		light_proxy_t *light = &g_scene->light_proxies[idx];
-		if(!light->b_in_use || !light->light.b_shadows)
+		if(!light->b_in_use || !light->light.b_shadows || !RendererIsEntityInView(light->entity_id, ENTITY_ID_NONE))
 		{
 			continue;
 		}
@@ -815,10 +828,10 @@ RendererFillLighting(renderer_t *renderer, frame_data_t *frame, camera_t *camera
 	cb->camera_forward[0] = forward.x;
 	cb->camera_forward[1] = forward.y;
 	cb->camera_forward[2] = forward.z;
-	cb->one_over_window[0] = 1.0f / (f32)renderer->backbuffer_width;
-	cb->one_over_window[1] = 1.0f / (f32)renderer->backbuffer_height;
+	cb->one_over_window[0] = 1.0f / (f32)renderer->view->backbuffer_width;
+	cb->one_over_window[1] = 1.0f / (f32)renderer->view->backbuffer_height;
 	cb->one_over_view_height = 1.0f / camera->view_height;
-	cb->reflection_pixels = renderer->b_reflection ? ((f32)renderer->reflection_height / camera->view_height) : 0.0f;
+	cb->reflection_pixels = renderer->b_reflection ? ((f32)renderer->view->reflection_height / camera->view_height) : 0.0f;
 
 	// Those with shadows first (the isolated view has none), then the rest.
 	u32 count = renderer->shadow_light_count;
@@ -827,7 +840,7 @@ RendererFillLighting(renderer_t *renderer, frame_data_t *frame, camera_t *camera
 		++idx)
 	{
 		light_proxy_t *proxy = &g_scene->light_proxies[idx];
-		if(!proxy->b_in_use)
+		if(!proxy->b_in_use || !RendererIsEntityInView(proxy->entity_id, ENTITY_ID_NONE))
 		{
 			continue;
 		}
@@ -868,7 +881,7 @@ RendererSpriteLight(renderer_t *renderer, frame_data_t *frame, sprite_proxy_t *s
 		++idx)
 	{
 		light_proxy_t *proxy = &g_scene->light_proxies[idx];
-		if(!proxy->b_in_use)
+		if(!proxy->b_in_use || !RendererIsEntityInView(proxy->entity_id, ENTITY_ID_NONE))
 		{
 			continue;
 		}

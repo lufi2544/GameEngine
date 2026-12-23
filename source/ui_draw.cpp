@@ -28,6 +28,24 @@ UIDrawClear(ui_draw_list_t *list)
 	list->b_full = false;
 }
 
+global_f void
+UIDrawMoveDown(ui_draw_list_t *list, f32 dy)
+{
+	for(u32 idx = 0;
+		idx < list->vertex_count;
+		++idx)
+	{
+		list->vertices[idx].y += dy;
+	}
+	for(u32 idx = 0;
+		idx < list->batch_count;
+		++idx)
+	{
+		list->batches[idx].clip.y0 += dy;
+		list->batches[idx].clip.y1 += dy;
+	}
+}
+
 /** What is drawn from now on has this clip and this texture. False if there are no batches left. */
 internal_f b32
 UIDrawSetBatch(ui_draw_list_t *list, ui_rect_t clip, u32 texture)

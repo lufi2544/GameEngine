@@ -114,6 +114,14 @@ RenderMailBoxCommitCommand(reserver_t *reserver, render_command_t *command)
 	command_buffer[(*command_current)++] = *command;	
 }
 
+/** If the engine has a buffer to write commands in this frame. When the render thread is late with all of them there is none, and what is
+ * sent is lost: who can wait (a picture of the editor) asks first. */
+inline b32
+RendererCanSendCommands()
+{
+	return g_engine_reserver && (g_engine_reserver->id >= 0);
+}
+
 /** Engine thread, while it owns the mailbox: command runs in the render thread with a copy of args. False if it was lost (no
  * buffer, or a full one: already logged) and it will never run. */
 global_f b32

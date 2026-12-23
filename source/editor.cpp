@@ -207,7 +207,6 @@ EditorHistoryPush(editor_t *editor, u32 type, void *payload, u32 size)
 		return;
 	}
 
-	editor->b_type_discard_armed = false; // there is something new to lose
 	if(editor->history.saved > (s32)editor->history.position)
 	{
 		editor->history.saved = -1;
@@ -522,7 +521,6 @@ EditorNotifyHistory(editor_t *editor, char *action, char *description, u32 count
 internal_f void
 EditorHistoryAfterApply(editor_t *editor)
 {
-	editor->b_type_discard_armed = false;
 	editor->select.drag_axis = GizmoAxis_None;
 	editor->pending_click_frame = 0;
 	if(!ActorHandleIsNone(editor->selected) && !EditorSelectedActor(editor))
@@ -693,17 +691,17 @@ EditorVec3Component(vec3_t *v, u32 axis)
 }
 
 global_f void
-EditorStateInit(editor_t *editor, level_desc_t *snapshot, editor_command_t *history, editor_command_t *type_history)
+EditorStateInit(editor_t *editor, level_desc_t *snapshot, editor_command_t *history)
 {
 	*editor = {};
 	editor->snapshot = snapshot;
 	editor->history.entries = history;
-	editor->type_commands = type_history;
 	editor->lighting_before = LightingDefault();
 	editor->b_log_follow = true;
 	editor->log_category = LogCategory_EngineNum;
 	editor->log_verbosity = LogVerbosity_Verbose;
-	editor->asset_category_open[AssetType_Actor] = true; // the ones that are placed; the rest, folded
+	editor->browser.b_open = true;
+	editor->browser.height = EDITOR_BROWSER_HEIGHT;
 	EditorSelectInit(&editor->select);
 	EditorBrushInit(&editor->brush);
 }
@@ -917,7 +915,7 @@ EditorDrawAssetItems(ui_state_t *ui, asset_registry_t *asset_registry, u32 asset
 	return picked;
 }
 
-/** The "<" button next to an asset property: assigns the asset selected in the Assets panel, if it is of the type
+/** The "<" button next to an asset property: assigns the asset selected in the browser, if it is of the type
  * the property takes (dimmed and inert otherwise). Returns true if it assigned. */
 internal_f b32
 EditorDrawUseAssetButton(ui_state_t *ui, char *member_name, u32 asset_type, editor_property_context_t *context,
@@ -1206,7 +1204,7 @@ EditorDrawEditableValue(ui_state_t *ui, char *label, char *property_name, u32 me
 			if(asset_type != AssetType_None)
 			{
 				// An asset: picked from a list of the assets of its type (never typed: no path that does not
-				// exist gets in), or the "<" button with the one selected in the Assets panel.
+				// exist gets in), or the "<" button with the one selected in the browser.
 				UIRowBegin(ui, "");
 				if(EditorDrawAssetDropdown(ui, label, asset_type, context, slot))
 				{
@@ -1521,12 +1519,11 @@ EditorActorLabel(actor_t *actor, char *dest, u32 capacity)
 }
 
 /** The Actors panel: every live actor in creation order (click = select), Duplicate and Delete for the selected one.
- * Only decides: what was clicked goes into the frame. Returns the panel box. */
+ * Only decides: what was clicked goes into the frame. As tall as they need, down to bottom at most. Returns the panel box. */
 internal_f ui_box_t*
-EditorBuildActorList(editor_t *editor, editor_frame_t *frame, ui_state_t *ui)
+EditorBuildActorList(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, f32 bottom)
 {
-	// At most EDITOR_UI_LIST_MAX_SHARE of the window: the Assets panel goes below it.
-	f32 bottom = EDITOR_UI_MARGIN + (f32)frame->window_height * EDITOR_UI_LIST_MAX_SHARE;
+	bottom = (bottom > EDITOR_UI_MARGIN + 1.0f) ? bottom : (EDITOR_UI_MARGIN + 1.0f);
 	ui_rect_t rect = { EDITOR_UI_MARGIN, EDITOR_UI_MARGIN, EDITOR_UI_MARGIN + EDITOR_UI_LIST_WIDTH, bottom };
 	ui_box_t *contents = UIPanelBegin(ui, "Actors", rect);
 
@@ -1586,14 +1583,6 @@ EditorBuildActorList(editor_t *editor, editor_frame_t *frame, ui_state_t *ui)
 global_f void
 EditorForgetLevel(editor_t *editor)
 {
-	if(!NameIsNone(editor->type_path))
-	{
-		editor->history = editor->level_history;
-		editor->type_path = NAME_NONE;
-		editor->type_actor = ACTOR_HANDLE_NONE;
-		editor->type_previous_selected = ACTOR_HANDLE_NONE;
-		editor->b_type_discard_armed = false;
-	}
 	editor->selected = ACTOR_HANDLE_NONE;
 	editor->isolated = ACTOR_HANDLE_NONE;
 	editor->select.drag_axis = GizmoAxis_None;
@@ -1723,184 +1712,7 @@ EditorBuildSettings(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, fon
 	}
 }
 
-/* What the Assets panel's Edit does with an asset of each class. */
-enum enum_editor_asset_edit
-{
-	EditorAssetEdit_None,      // nothing: it is not edited from here (a mesh or a texture: from its file; what is painted: with the brush)
-	EditorAssetEdit_ActorType, // the actor's edit view: a temporary actor, alone (EditorTypeBegin)
-	EditorAssetEdit_OpenLevel, // opened as the level (Open)
-	EditorAssetEdit_Tool,      // in its tool: another window and process (EditorOpenTool)
-};
-
-struct editor_asset_edit_desc_t
-{
-	u32 asset_type; // enum_asset_type
-	u32 edit;       // enum_editor_asset_edit
-	u32 tool;       // enum_editor_tool, with EditorAssetEdit_Tool
-};
-
-/* The engine's classes. The ones added after them (what the game declares) are Data Assets: the Data Asset Inspector (EditorAssetEdit). */
-static const editor_asset_edit_desc_t k_editor_asset_edits[] =
-{
-	{ AssetType_None,       EditorAssetEdit_None,      EditorTool_None      },
-	{ AssetType_Actor,      EditorAssetEdit_ActorType, EditorTool_None      },
-	{ AssetType_Mesh,       EditorAssetEdit_None,      EditorTool_None      },
-	{ AssetType_Texture,    EditorAssetEdit_None,      EditorTool_None      },
-	{ AssetType_AddonShape, EditorAssetEdit_None,      EditorTool_None      },
-	{ AssetType_Animation,  EditorAssetEdit_Tool,      EditorTool_Animation },
-	{ AssetType_Widget,     EditorAssetEdit_Tool,      EditorTool_Widget    },
-	{ AssetType_Level,      EditorAssetEdit_OpenLevel, EditorTool_None      },
-};
-static_assert((ArrayCount(k_editor_asset_edits)) == AssetType_Num, "One row per class of asset of the engine, in enum order");
-
-/** What Edit does with an asset of this class: its row, or for a Data Asset (b_data_asset) the Data Asset Inspector. */
-internal_f editor_asset_edit_desc_t
-EditorAssetEdit(u32 asset_type)
-{
-	if(asset_type < AssetType_Num)
-	{
-		return k_editor_asset_edits[asset_type];
-	}
-	asset_type_desc_t *asset_type_desc = AssetTypeDesc(asset_type);
-	editor_asset_edit_desc_t asset_edit = { asset_type, EditorAssetEdit_None, EditorTool_None };
-	if(asset_type_desc && asset_type_desc->b_data_asset)
-	{
-		asset_edit.edit = EditorAssetEdit_Tool;
-		asset_edit.tool = EditorTool_DataAsset;
-	}
-	return asset_edit;
-}
-
-/** The Assets panel, below the Actors one (top = where that one ended last frame): one foldable header per asset type
- * ("> Meshes (12)"), its assets by file name; a click selects one. Refresh scans again. What
- * does not fit scrolls. Returns the panel box. */
-internal_f ui_box_t*
-EditorBuildAssetsPanel(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, f32 top)
-{
-	// Down to the bottom of the window at most.
-	f32 bottom = (f32)frame->window_height - EDITOR_UI_MARGIN;
-	if(bottom < top + 1.0f)
-	{
-		bottom = top + 1.0f;
-	}
-	ui_rect_t rect = { EDITOR_UI_MARGIN, top, EDITOR_UI_MARGIN + EDITOR_UI_LIST_WIDTH, bottom };
-	ui_box_t *contents = UIPanelBegin(ui, "Assets", rect);
-
-	UIRowBegin(ui, "");
-	if(UIButton(ui, "Refresh").b_clicked)
-	{
-		frame->b_refresh_assets = true;
-	}
-	UISpacer(ui, 4.0f);
-	if(UIButton(ui, "Import").b_clicked)
-	{
-		frame->b_import_assets = true;
-	}
-	UISpacer(ui, 4.0f);
-	// What Edit does with the selected one: its class says (k_editor_asset_edits). While a type is edited, nothing else opens in this
-	// window (a tool is a window of its own: it can).
-	asset_t *selected_asset = !NameIsNone(editor->selected_asset) ? AssetRegistryFind(frame->asset_registry, editor->selected_asset) : 0;
-	editor_asset_edit_desc_t asset_edit = EditorAssetEdit(selected_asset ? selected_asset->type : AssetType_None);
-	b32 b_editing_type = !NameIsNone(editor->type_path);
-	b32 b_can_edit = (asset_edit.edit == EditorAssetEdit_Tool) || ((asset_edit.edit != EditorAssetEdit_None) && !b_editing_type);
-	b32 b_open = (asset_edit.edit == EditorAssetEdit_OpenLevel);
-	ui_signal_t edit = UIButton(ui, b_open ? (char*)"Open###asset_open" : (char*)"Edit###asset_open");
-	if(!b_can_edit)
-	{
-		edit.box->text_color = ui->theme.text_weak;
-	}
-
-	// Clicked: what EditorUpdate and EditorRunFrame do with it.
-	if(edit.b_clicked && b_can_edit)
-	{
-		if(asset_edit.edit == EditorAssetEdit_ActorType)
-		{
-			frame->b_edit_type_clicked = true;
-		}
-		else if(asset_edit.edit == EditorAssetEdit_OpenLevel)
-		{
-			frame->b_open_level_clicked = true;
-		}
-		else
-		{
-			frame->edit_in_tool = selected_asset->path;
-		}
-	}
-	UIRowEnd(ui);
-	UISeparator(ui);
-
-	asset_registry_t *asset_registry = frame->asset_registry;
-	u32 first = 0;
-	for(u32 type = AssetType_None + 1;
-		type < AssetType_Num;
-		++type)
-	{
-		// The assets are sorted by type: this type's are [first, end).
-		u32 end = first;
-		while((end < asset_registry->count) && (asset_registry->assets[end].type == type))
-		{
-			++end;
-		}
-
-		// Two parts: the kinds of actor, which are placed in the level, and what they are made of.
-		if(type == AssetType_Actor + 1)
-		{
-			UISeparator(ui);
-			UILabel(ui, "Resources");
-		}
-
-		asset_type_desc_t *desc = AssetTypeDesc(type);
-		b32 b_open = editor->asset_category_open[type];
-		char header[64];
-		u32 length = text_format(header, sizeof(header), "%s %s (%u)", b_open ? (char*)"v" : (char*)">", desc->name, end - first);
-		char key[32];
-		text_format(key, sizeof(key), "###asset_category_%u", type);
-		u32 flags = UIBoxFlag_Clickable | UIBoxFlag_DrawBackground | UIBoxFlag_DrawText | UIBoxFlag_DrawHotEffects;
-		ui_box_t *header_box = UIBuildBox(ui, flags, key);
-		header_box->pref_size[UIAxis_X] = UIParentPct(1.0f, 0.0f);
-		header_box->background_color = ui->theme.title_background;
-		UIBoxSetText(ui, header_box, header, length);
-		if(UISignalFromBox(ui, header_box).b_clicked)
-		{
-			editor->asset_category_open[type] = !b_open;
-		}
-
-		if(b_open)
-		{
-			for(u32 idx = first;
-				idx < end;
-				++idx)
-			{
-				asset_t *asset = &asset_registry->assets[idx];
-				// Keyed by the path: the same row after a Refresh, whatever its index.
-				char row_key[PLATFORM_MAX_PATH + 16];
-				text_format(row_key, sizeof(row_key), "###asset_%s", NameText(asset->path));
-				ui_box_t *row = UIBuildBox(ui, flags, row_key);
-				row->pref_size[UIAxis_X] = UIParentPct(1.0f, 0.0f);
-				char label[PLATFORM_MAX_PATH];
-				u32 label_length = text_format(label, sizeof(label), "  %s", asset->name);
-				UIBoxSetText(ui, row, label, label_length);
-
-				b32 b_selected = (NameEquals(asset->path, editor->selected_asset));
-				row->background_color = b_selected ? ui->theme.title_background : ui->theme.panel_background;
-				row->text_color = b_selected ? ui->theme.accent : ui->theme.text;
-				ui_signal_t signal = UISignalFromBox(ui, row);
-				if(signal.b_clicked)
-				{
-					frame->asset_clicked = asset->path;
-				}
-				if(signal.b_drag_started && (type == AssetType_Actor))
-				{
-					frame->asset_dragged = asset->path;
-				}
-			}
-		}
-		first = end;
-	}
-
-	UIPanelEnd(ui);
-	return contents->parent;
-}
+#include "editor_browser.cpp"
 
 struct editor_log_verbosity_desc_t
 {
@@ -2299,7 +2111,7 @@ EditorBuildLevelInspector(editor_t *editor, editor_frame_t *frame, ui_state_t *u
 }
 
 /** This frame's mouse, keys and text, for a UI. */
-internal_f ui_input_t
+global_f ui_input_t
 EditorUIInput(u32 window_width, u32 window_height)
 {
 	ui_input_t input = {};
@@ -2311,7 +2123,9 @@ EditorUIInput(u32 window_width, u32 window_height)
 	input.b_left_down = IsMouseButtonPressed(MouseButton_Left);
 	input.b_left_pressed = IsMouseButtonJustPressed(MouseButton_Left);
 	input.b_left_released = IsMouseButtonJustReleased(MouseButton_Left);
+	input.b_right_pressed = IsMouseButtonJustPressed(MouseButton_Right);
 	input.b_ctrl = IsKeyPressed(InputKey_Ctrl);
+	input.time = PlatformNow() / 1000.0;
 	input.text = InputText(&input.text_count);
 	input.b_enter_pressed = IsKeyJustPressed(InputKey_Enter);
 	input.b_escape_pressed = IsKeyJustPressed(InputKey_Escape);
@@ -2319,6 +2133,95 @@ EditorUIInput(u32 window_width, u32 window_height)
 	input.window_height = (f32)window_height;
 	input.wheel = InputMouseWheel();
 	return input;
+}
+
+/** At the bottom of the window: the browser or the log, one of the two, with their buttons on top. Where the buttons start. */
+internal_f f32
+EditorBuildDrawer(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, f32 drawer_right, f32 panel_bottom, ui_box_t **out_drawer,
+                  ui_box_t **out_tabs)
+{
+	// At the bottom, up to the Inspector: the browser or the log, one of the two, with their buttons on top. The log in Play too.
+	f32 drawer_top = panel_bottom;
+	b32 b_can_browse = frame->asset_registry && !editor->b_playing;
+	if(b_can_browse && editor->browser.b_open && (drawer_right - EDITOR_UI_MARGIN > EDITOR_BROWSER_TREE_WIDTH + EDITOR_BROWSER_CARD_WIDTH))
+	{
+		f32 most = (f32)frame->window_height * EDITOR_BROWSER_HEIGHT_MAX_SHARE;
+		editor_browser_t *browser = &editor->browser;
+		browser->height = (browser->height > most) ? most : browser->height;
+		browser->height = (browser->height < EDITOR_BROWSER_HEIGHT_MIN) ? EDITOR_BROWSER_HEIGHT_MIN : browser->height;
+		drawer_top = panel_bottom - F32Round(browser->height);
+		*out_drawer = EditorBuildBrowser(editor, frame, ui, ui_rect_t{ EDITOR_UI_MARGIN, drawer_top, drawer_right, panel_bottom });
+	}
+	else if(editor->b_log_open)
+	{
+		*out_drawer = EditorBuildLogPanel(editor, frame, ui, EDITOR_UI_MARGIN, drawer_right, panel_bottom);
+		drawer_top = *out_drawer ? (*out_drawer)->fixed_position[UIAxis_Y] : panel_bottom;
+	}
+	f32 tabs_top = drawer_top - UITextBoxHeight(ui);
+	ui_rect_t tabs_rect = { EDITOR_UI_MARGIN, tabs_top, EDITOR_UI_MARGIN + EDITOR_UI_DRAWER_TABS_WIDTH, drawer_top };
+	ui_box_t *drawer_tabs = UIBuildBoxAt(ui, 0, "###drawer_tabs", tabs_rect);
+	drawer_tabs->child_layout_axis = UIAxis_X;
+	UIPushParent(ui, drawer_tabs);
+	if(b_can_browse)
+	{
+		ui_signal_t content = UIButton(ui, "Content (Ctrl+B)###browser_toggle");
+		content.box->text_color = editor->browser.b_open ? ui->theme.accent : ui->theme.text;
+		frame->b_browser_clicked = content.b_clicked;
+		UISpacer(ui, 4.0f);
+	}
+	ui_signal_t log = UIButton(ui, "Log (F1)###log_toggle");
+	log.box->text_color = editor->b_log_open ? ui->theme.accent : ui->theme.text;
+	frame->b_log_clicked = log.b_clicked;
+	UIPopParent(ui);
+	*out_tabs = drawer_tabs;
+	return tabs_top;
+}
+
+/** Play, Build game and Tools: the top of the level's Inspector. */
+internal_f void
+EditorBuildGameButtons(editor_t *editor, editor_frame_t *frame, ui_state_t *ui)
+{
+	UIRowBegin(ui, "");
+	frame->b_play_stop_clicked = UIButton(ui, editor->b_playing ? (char*)"Stop###play_stop" : (char*)"Play###play_stop").b_clicked;
+	UISpacer(ui, 4.0f);
+	if(frame->b_game_building)
+	{
+		ui_signal_t building = UIButton(ui, "Building...###build_game");
+		building.box->text_color = ui->theme.text_weak;
+	}
+	else
+	{
+		frame->b_build_game_clicked = UIButton(ui, "Build game (F10)###build_game").b_clicked;
+	}
+	UISpacer(ui, 4.0f);
+	ui_signal_t tools = UIButton(ui, "Tools###tools");
+	if(tools.b_clicked)
+	{
+		UIPopupOpen(ui, tools.box->key);
+	}
+	UIRowEnd(ui);
+	// Wider than its button, to the left: on the right the window ends.
+	ui_rect_t tools_anchor = tools.box->rect;
+	tools_anchor.x0 = tools_anchor.x1 - EDITOR_UI_TOOLS_WIDTH;
+	if(!UIPopupBegin(ui, tools.box->key, tools_anchor))
+	{
+		return;
+	}
+	// The configuration, here in the editor (it changes the engine that runs); the tools below, each a program of its own.
+	if(UIDropdownItem(ui, editor->b_settings_open ? (char*)"Close settings###settings" : (char*)"Settings###settings", false))
+	{
+		editor->b_settings_open = !editor->b_settings_open;
+	}
+	for(u32 tool = EditorTool_None + 1;
+		tool < EditorTool_Num;
+		++tool)
+	{
+		if(UIDropdownItem(ui, EditorToolDesc(tool)->title, false))
+		{
+			frame->open_tool = tool;
+		}
+	}
+	UIDropdownEnd(ui);
 }
 
 global_f void
@@ -2331,10 +2234,9 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 		return;
 	}
 
-	ui_input_t input = EditorUIInput(frame->window_width, frame->window_height);
+	ui_input_t input = frame->ui_input ? *frame->ui_input : EditorUIInput(frame->window_width, frame->window_height);
 
 	ui_state_t *ui = &editor->ui;
-	frame->b_ui_had_keyboard = UIWantsKeyboard(ui);
 	UIBeginFrame(ui, &input, draw);
 	UIPushFont(ui, font);
 	UIPushTextPadding(ui, 4.0f);
@@ -2357,80 +2259,9 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 	ui_rect_t panel_rect = { panel_x, EDITOR_UI_MARGIN, panel_x + panel_width, panel_bottom };
 	ui_box_t *contents = UIPanelBegin(ui, "Inspector", panel_rect);
 	ui_box_t *panel = contents->parent;
-	UIRowBegin(ui, "");
-	if(editor->b_playing)
+	if(NameIsNone(editor->type_path)) // an actor type is not played
 	{
-		frame->b_play_stop_clicked = UIButton(ui, "Stop###play_stop").b_clicked;
-	}
-	else
-	{
-		ui_signal_t play = UIButton(ui, "Play###play_stop");
-		if(!NameIsNone(editor->type_path))
-		{
-			play.box->text_color = ui->theme.text_weak;
-		}
-		frame->b_play_stop_clicked = play.b_clicked && NameIsNone(editor->type_path);
-	}
-	UISpacer(ui, 4.0f);
-	frame->b_log_clicked = UIButton(ui, "Log (F1)###log_toggle").b_clicked;
-	UISpacer(ui, 4.0f);
-	if(frame->b_game_building)
-	{
-		ui_signal_t building = UIButton(ui, "Building...###build_game");
-		building.box->text_color = ui->theme.text_weak;
-	}
-	else
-	{
-		frame->b_build_game_clicked = UIButton(ui, "Build game (F10)###build_game").b_clicked;
-	}
-	UISpacer(ui, 4.0f);
-	ui_signal_t tools = UIButton(ui, "Tools###tools");
-	if(tools.b_clicked)
-	{
-		UIPopupOpen(ui, tools.box->key);
-	}
-	UIRowEnd(ui);
-	// Wider than its button, to the left: on the right the window ends.
-	ui_rect_t tools_anchor = tools.box->rect;
-	tools_anchor.x0 = tools_anchor.x1 - EDITOR_UI_TOOLS_WIDTH;
-	if(UIPopupBegin(ui, tools.box->key, tools_anchor))
-	{
-		// The configuration, here in the editor (it changes the engine that runs); the tools below, each a window of its own.
-		if(UIDropdownItem(ui, editor->b_settings_open ? (char*)"Close settings###settings" : (char*)"Settings###settings", false))
-		{
-			editor->b_settings_open = !editor->b_settings_open;
-		}
-		for(u32 tool = EditorTool_None + 1;
-			tool < EditorTool_Num;
-			++tool)
-		{
-			if(tool == EditorTool_DataAsset)
-			{
-				continue; // one entry per class of Data Asset, below
-			}
-			if(UIDropdownItem(ui, EditorToolDesc(tool)->title, false))
-			{
-				frame->open_tool = tool;
-			}
-		}
-		for(u32 idx = 0;
-			idx < AssetTypeCount();
-			++idx)
-		{
-			// One entry per class of Data Asset, whoever's it is.
-			asset_type_desc_t *asset_type_desc = AssetTypeAt(idx);
-			if(!asset_type_desc->b_data_asset)
-			{
-				continue;
-			}
-			char item[96];
-			text_format(item, sizeof(item), (char*)"%s###data_asset_%u", asset_type_desc->name, asset_type_desc->asset_type);
-			if(UIDropdownItem(ui, item, false))
-			{
-				frame->open_data_asset_type = asset_type_desc->asset_type;
-			}
-		}
-		UIDropdownEnd(ui);
+		EditorBuildGameButtons(editor, frame, ui);
 	}
 
 	if(editor->b_settings_open)
@@ -2461,18 +2292,7 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 			{
 				// A type has no name or id: it is its file.
 				EditorDrawReadOnlyRow(ui, "Editing type", EditorFileName(NameText(editor->type_path)));
-				UIRowBegin(ui, "");
 				frame->b_save_edited_type_clicked = UIButton(ui, "Save (Ctrl+S)###type_save").b_clicked;
-				UISpacer(ui, 4.0f);
-				char *leave_text = editor->b_type_discard_armed ? (char*)"Discard changes (Esc)###type_leave" :
-					(char*)"Back to level (Esc)###type_leave";
-				ui_signal_t leave = UIButton(ui, leave_text);
-				if(editor->b_type_discard_armed)
-				{
-					leave.box->text_color = ui->theme.accent;
-				}
-				frame->b_leave_type_clicked = leave.b_clicked;
-				UIRowEnd(ui);
 			}
 			else
 			{
@@ -2623,48 +2443,30 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 
 	UIPanelEnd(ui);
 
+	// The level's: what opens at the bottom, and the actors in the rest of the left side. An actor type has only its Inspector.
+	ui_box_t *drawer = 0;
+	ui_box_t *drawer_tabs = 0;
 	ui_box_t *list_panel = 0;
-	ui_box_t *assets_panel = 0;
-	if(!editor->b_playing)
+	f32 tabs_top = panel_bottom;
+	if(NameIsNone(editor->type_path))
 	{
-		if(NameIsNone(editor->type_path)) // editing a type, the level's actors are out of reach
+		tabs_top = EditorBuildDrawer(editor, frame, ui, panel_x - EDITOR_UI_MARGIN, panel_bottom, &drawer, &drawer_tabs);
+		if(!editor->b_playing)
 		{
-			list_panel = EditorBuildActorList(editor, frame, ui);
+			list_panel = EditorBuildActorList(editor, frame, ui, tabs_top - EDITOR_UI_MARGIN);
 		}
-		if(frame->asset_registry)
-		{
-			// Below the Actors panel as it was laid out last frame (its height changes with the actors).
-			f32 top = EDITOR_UI_MARGIN;
-			if(list_panel && (list_panel->rect.y1 > list_panel->rect.y0)) // first frame: no layout yet
-			{
-				top = list_panel->rect.y1 + EDITOR_UI_MARGIN;
-			}
-			assets_panel = EditorBuildAssetsPanel(editor, frame, ui, top);
-		}
-	}
-
-	// Between the side panels, in Play too.
-	ui_box_t *log_panel = 0;
-	if(editor->b_log_open)
-	{
-		f32 log_left = EDITOR_UI_MARGIN + EDITOR_UI_LIST_WIDTH + EDITOR_UI_MARGIN;
-		log_panel = EditorBuildLogPanel(editor, frame, ui, log_left, panel_x - EDITOR_UI_MARGIN, panel_bottom);
 	}
 
 	UIPopTextPadding(ui);
 	UIPopFont(ui);
 	UIEndFrame(ui);
 
-	f32 notice_bottom = panel_bottom;
-	if(log_panel)
-	{
-		notice_bottom = log_panel->rect.y0 - EDITOR_UI_MARGIN;
-	}
+	f32 notice_bottom = tabs_top - EDITOR_UI_MARGIN;
 	EditorNoticeDraw(&editor->notice, ui, frame->dt, draw, font, EDITOR_UI_MARGIN + EDITOR_UI_LIST_WIDTH, panel_x, notice_bottom);
 
 	// UIWantsMouse uses the previous layout for hit testing. The panels are stationary, so include their new rects
 	// too; on the first frame this prevents a click through a panel while its first layout is being built.
-	ui_box_t *panels[4] = { panel, list_panel, assets_panel, log_panel };
+	ui_box_t *panels[4] = { panel, list_panel, drawer, drawer_tabs };
 	b32 b_over_current_panel = false;
 	for(u32 idx = 0;
 		idx < ArrayCount(panels);
@@ -2678,6 +2480,14 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 	frame->b_mouse_over_panels = b_over_current_panel;
 	frame->b_ui_wants_mouse = UIWantsMouse(ui) || b_over_current_panel;
 	frame->b_ui_wants_keyboard = UIWantsKeyboard(ui);
+
+	// A level opened in the browser takes the place of this one; the rest have their tabs (EditorRunLevel asks for them).
+	asset_t *opened = !NameIsNone(frame->asset_opened) ? AssetRegistryFind(frame->asset_registry, frame->asset_opened) : 0;
+	frame->b_open_level_clicked = opened && (opened->type == AssetType_Level);
+	if(opened)
+	{
+		editor->selected_asset = opened->path;
+	}
 }
 
 /** Camera: the same controls as the game. Not while Ctrl is held (Ctrl+S must not pan down) nor while typing into the
@@ -2955,14 +2765,12 @@ EditorSetType(editor_t *editor, name_t type)
 	}
 }
 
-/** Something to save: an edit in progress, or a history that is not where it was saved. The level too, while a type is
- * being edited: quitting would lose it just the same. */
+/** Something to save: an edit in progress, or a history that is not where it was saved. */
 internal_f void
 EditorUpdateDirty(editor_t *editor)
 {
 	editor->b_dirty = editor->b_changed || editor->b_lighting_changed || editor->b_game_mode_changed ||
-		(editor->history.saved != (s32)editor->history.position) ||
-		(!NameIsNone(editor->type_path) && (editor->level_history.saved != (s32)editor->level_history.position));
+		(editor->history.saved != (s32)editor->history.position);
 }
 
 /** What the actor type's asset says. False (logged) if it cannot be read. */
@@ -2983,72 +2791,53 @@ EditorLoadType(editor_t *editor, editor_frame_t *frame, name_t path, level_actor
 	return true;
 }
 
-/** Edit: the selected actor type is opened (see editor.h). The level stays as it is, its history aside. */
-internal_f void
-EditorTypeBegin(editor_t *editor, editor_frame_t *frame)
+global_f b32
+EditorTypeBegin(editor_t *editor, editor_frame_t *frame, name_t path, level_actor_desc_t *desc)
 {
-	static level_actor_desc_t desc; // big for the stack; engine thread only
-	if(!EditorLoadType(editor, frame, editor->selected_asset, &desc))
+	SCRATCH_ARENA(&g_memory.transient);
+	if(!desc)
 	{
-		return;
+		desc = push_struct_zeroed(temp_arena, level_actor_desc_t);
+		if(!EditorLoadType(editor, frame, path, desc))
+		{
+			return false;
+		}
 	}
-	actor_t *actor = ActorManagerFindActor(frame->actor_manager, ActorManagerCreateActor(frame->actor_manager, &desc.transform));
+	actor_t *actor = ActorManagerFindActor(frame->actor_manager, ActorManagerCreateActor(frame->actor_manager, &desc->transform));
 	if(!actor)
 	{
-		LOG(LogEditor, Warning, "No free actor to edit a type with (limits.max_actors %u)", frame->actor_manager->max_actors);
-		EditorNotify(editor, LogVerbosity_Warning, "The level is full: %u actors at most", frame->actor_manager->max_actors);
-		return;
+		LOG(LogEditor, Error, "No actor to edit %s with", NameText(path));
+		return false;
 	}
-	LevelActorApply(frame->actor_manager, ActorHandleOf(actor), &desc);
+	LevelActorApply(frame->actor_manager, ActorHandleOf(actor), desc);
 
-	EditorHistoryFlush(editor); // the edit in progress is the level's
-	EditorIsolate(editor, frame, false);
-	editor->type_previous_selected = editor->selected;
-	editor->level_history = editor->history;
-	editor->history = {};
-	editor->history.entries = editor->type_commands;
-	editor->type_path = editor->selected_asset;
+	editor->shared_data = frame->shared_data;
+	editor->actor_manager = frame->actor_manager;
+	editor->type_path = path;
 	editor->type_actor = ActorHandleOf(actor);
-	editor->b_type_discard_armed = false;
-	editor->pending_click_frame = 0;
-	editor->select.hot_axis = GizmoAxis_None;
 	EditorSelect(editor, actor);
 	EditorIsolate(editor, frame, true);
-	LOG(LogEditor, Log, "Editing the type %s", NameText(editor->type_path));
+	LOG(LogEditor, Log, "Editing the type %s", NameText(path));
+	return true;
 }
 
-/** Back to the level. With changes not saved, the first time only warns. */
-internal_f void
-EditorTypeLeave(editor_t *editor, editor_frame_t *frame)
+global_f void
+EditorTypeEnd(editor_t *editor)
 {
-	EditorHistoryFlush(editor);
-	if((editor->history.saved != (s32)editor->history.position) && !editor->b_type_discard_armed)
+	if(EditorTypeActor(editor))
 	{
-		editor->b_type_discard_armed = true;
-		LOG(LogEditor, Warning, "The type has unsaved changes: again leaves WITHOUT saving them (Ctrl+S saves)");
-		EditorNotify(editor, LogVerbosity_Warning, "Unsaved changes: again leaves WITHOUT saving them (Ctrl+S saves)");
-		return;
+		ActorManagerDestroyActor(editor->actor_manager, editor->type_actor);
 	}
-
-	LOG(LogEditor, Log, "Done with the type %s", NameText(editor->type_path));
-	EditorIsolate(editor, frame, false);
-	EditorSelect(editor, 0);
-	ActorManagerDestroyActor(frame->actor_manager, editor->type_actor);
-	editor->history = editor->level_history;
 	editor->type_path = NAME_NONE;
 	editor->type_actor = ACTOR_HANDLE_NONE;
-	editor->b_type_discard_armed = false;
-	editor->pending_click_frame = 0;
-	editor->select.hot_axis = GizmoAxis_None;
-	EditorSelect(editor, EditorActor(editor, editor->type_previous_selected)); // nothing could delete it meanwhile
-	editor->type_previous_selected = ACTOR_HANDLE_NONE;
+	editor->selected = ACTOR_HANDLE_NONE;
+	editor->isolated = ACTOR_HANDLE_NONE;
 }
 
 global_f void
 EditorMarkSaved(editor_t *editor)
 {
 	editor->history.saved = (s32)editor->history.position;
-	editor->b_type_discard_armed = false;
 	EditorUpdateDirty(editor);
 }
 
@@ -3224,10 +3013,21 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 	editor->lighting = frame->lighting;
 	editor->game_mode = frame->game_mode;
 
-	// F1 is not text: it works while typing too, and in Play.
-	if(IsKeyJustPressed(InputKey_F1) || frame->b_log_clicked)
+	// F1 is not text: it works while typing too, and in Play. Not from another window, nor behind another tab.
+	b32 b_drawer_keys = !frame->b_hidden && !(frame->ui_input && frame->ui_input->b_keyboard_elsewhere);
+	if((b_drawer_keys && IsKeyJustPressed(InputKey_F1)) || frame->b_log_clicked)
 	{
-		editor->b_log_open = !editor->b_log_open;
+		editor->b_log_open = !editor->b_log_open || editor->browser.b_open; // in the browser's place
+		editor->browser.b_open = false;
+	}
+	if((b_drawer_keys && IsKeyPressed(InputKey_Ctrl) && IsKeyJustPressed(InputKey_B)) || frame->b_browser_clicked)
+	{
+		editor->browser.b_open = !editor->browser.b_open;
+		editor->b_log_open = false;
+	}
+	if(!editor->browser.b_open)
+	{
+		EditorBrowserReleaseThumbnails(&editor->browser, frame->shared_data);
 	}
 	// F10 neither. Also in Play: when it is built, the new code stops the game (b_game_reloaded).
 	frame->b_build_game_request = (IsKeyJustPressed(InputKey_F10) || frame->b_build_game_clicked) &&
@@ -3235,6 +3035,17 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 
 	if(frame->b_level_changing)
 	{
+		EditorUpdateOutput(editor, frame);
+		return;
+	}
+
+	// Behind another tab: everything waits as it is, but new game code ends Play also there.
+	if(frame->b_hidden)
+	{
+		if(editor->b_playing && frame->b_game_reloaded)
+		{
+			EditorTogglePlay(editor, frame);
+		}
 		EditorUpdateOutput(editor, frame);
 		return;
 	}
@@ -3332,18 +3143,6 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 		{
 			EditorDuplicateSelected(editor, frame);
 		}
-
-		// Into an actor type, and back (the Esc that cancels typing or closes a list is not for leaving).
-		b32 b_escape = IsKeyJustPressed(InputKey_Escape) && b_keys && !frame->b_ui_had_keyboard;
-		if(!b_editing_type && frame->b_edit_type_clicked)
-		{
-			EditorTypeBegin(editor, frame);
-		}
-		else if(b_editing_type && (frame->b_leave_type_clicked || b_escape))
-		{
-			EditorTypeLeave(editor, frame);
-		}
-		b_editing_type = !NameIsNone(editor->type_path);
 	}
 
 	// B or the Inspector's buttons: the mode. Not in the middle of a gizmo drag.
@@ -3503,60 +3302,38 @@ EditorInitUI(engine_ui_t *engine_ui, editor_ui_resources_t *resources, ui_state_
 	return UIInit(ui, ui_memory);
 }
 
-/** A tool, in its own window: this same program in another process. Each one once at a time; the Data Asset Inspector once per
- * class (data_asset_type), so a dialog's window and a card's can be open together. asset: what it starts with, 0 = what it wants. */
+/** A tool, in its own window: this same program in another process. Each one once at a time. */
 internal_f void
-EditorOpenTool(editor_t *editor, u32 tool, name_t asset, u32 data_asset_type)
+EditorOpenTool(editor_t *editor, u32 tool)
 {
-	// Its window: the tool's, or the one of that class of Data Asset.
 	editor_tool_desc_t *desc = EditorToolDesc(tool);
 	platform_process_t **process = &editor->tool_processes[tool];
-	asset_type_desc_t *asset_type_desc = AssetTypeDesc(data_asset_type);
-	b32 b_data_asset = asset_type_desc && asset_type_desc->b_data_asset && (data_asset_type >= GAME_TYPE_FIRST) &&
-	                   (data_asset_type < GAME_TYPE_FIRST + GAME_TYPES_MAX);
-	if(b_data_asset)
-	{
-		process = &editor->data_asset_processes[data_asset_type - GAME_TYPE_FIRST];
-	}
 	u32 exit_code = 0;
 	if(*process && !PlatformProcessPoll(*process, &exit_code))
 	{
-		EditorNotify(editor, LogVerbosity_Log, "%s is already open, in its window", b_data_asset ? asset_type_desc->name : desc->title);
+		EditorNotify(editor, LogVerbosity_Log, "%s is already open, in its window", desc->title);
 		return;
 	}
 	PlatformProcessClose(*process);
 	*process = 0;
 
-	// Its logs by its name: a Data Asset Inspector's with its class, two windows never write the same file.
-	char log_name[64];
-	text_format(log_name, sizeof(log_name), b_data_asset ? (char*)"%s_%s" : (char*)"%s", desc->name,
-	            b_data_asset ? asset_type_desc->file_name : (char*)"");
+	// Its logs by its name.
 	char path[PLATFORM_MAX_PATH];
 	char command[PLATFORM_MAX_PATH * 2 + 128];
 	char output[PLATFORM_MAX_PATH];
 	if(PlatformExecutablePath(path, sizeof(path)))
 	{
-		text_format(command, sizeof(command), "\"%s\" --tool %s --log \"%s%s.log\"", path, desc->name, LogsDir(), log_name);
-		if(!NameIsNone(asset))
-		{
-			u32 length = cstr_size(command);
-			text_format(command + length, sizeof(command) - length, " --asset \"%s\"", NameText(asset));
-		}
-		if(b_data_asset)
-		{
-			u32 length = cstr_size(command);
-			text_format(command + length, sizeof(command) - length, " --type %s", asset_type_desc->file_name);
-		}
-		text_format(output, sizeof(output), "%s%s_output.log", LogsDir(), log_name);
+		text_format(command, sizeof(command), "\"%s\" --tool %s --log \"%s%s.log\"", path, desc->name, LogsDir(), desc->name);
+		text_format(output, sizeof(output), "%s%s_output.log", LogsDir(), desc->name);
 		*process = PlatformProcessStart(command, BinDir(), output);
 	}
 	if(!*process)
 	{
-		EditorNotify(editor, LogVerbosity_Error, "%s could NOT be opened: see Log (F1)", b_data_asset ? asset_type_desc->name : desc->title);
+		EditorNotify(editor, LogVerbosity_Error, "%s could NOT be opened: see Log (F1)", desc->title);
 	}
 }
 
-/** The animation tool saves in its own process: here it is seen by the time of the files, also in Play. */
+/** An animation is saved in its tab, or by another program: here it is seen by the time of the files, also in Play. */
 internal_f void
 EditorReloadAnimations(editor_t *editor, engine_t *engine, f32 dt)
 {
@@ -3611,25 +3388,17 @@ EditorNotifyTrace(editor_t *editor, engine_trace_t *trace)
 	}
 }
 
-global_f EDITOR_INIT(EditorInit)
-{
-	arena_t *memory = EngineRequestMemory(enum_memory_sandbox_editor);
-	level_desc_t *snapshot = LevelDescCreate(memory, CONFIG(&engine->shared_data, Engine)->limits.max_actors);
-	editor_command_t *history = push_array(memory, EDITOR_UNDO_MAX, editor_command_t);
-	editor_command_t *type_history = push_array(memory, EDITOR_UNDO_MAX, editor_command_t);
-	EditorStateInit(&g_editor, snapshot, history, type_history);
-	g_editor.b_ui_ready = EditorInitUI(&engine->ui, &g_editor_ui, &g_editor.ui);
-}
-
 global_f EDITOR_LEVEL_CHANGING(EditorLevelChanging)
 {
 	EditorForgetLevel(&g_editor);
 }
 
-global_f EDITOR_RUN_FRAME(EditorRunFrame)
+global_f void
+EditorRunLevel(engine_t *engine, editor_tabs_t *editor_tabs, editor_tab_frame_t *tab_frame, b32 b_hidden)
 {
 	level_t *screen_level = SUBSYSTEM(&engine->shared_data, Level);
 	editor_t *editor = &g_editor;
+	f32 dt = tab_frame->dt;
 
 	editor_frame_t frame = {};
 	frame.shared_data = &engine->shared_data;
@@ -3637,7 +3406,10 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 	frame.camera = g_engine_camera;
 	frame.lighting = &screen_level->lighting;
 	frame.game_mode = &screen_level->game_mode;
-	WindowGetClientSize(&engine->main_window, &frame.window_width, &frame.window_height);
+	frame.window_width = tab_frame->window_width;
+	frame.window_height = tab_frame->window_height;
+	frame.ui_input = tab_frame->ui_input;
+	frame.b_hidden = b_hidden;
 	frame.frame_number = EngineFrameNumber(engine);
 	frame.b_pick_answer = RendererGetPickResult(&frame.picked_id, &frame.picked_frame);
 	frame.debug_draw = EngineDebugDraw(engine);
@@ -3649,8 +3421,10 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 	frame.b_game_reloaded = engine->b_game_reloaded;
 	frame.b_game_building = (engine->game_build.process != 0);
 
-	EditorBuildUI(editor, &frame, EngineUIDraw(engine), &g_editor_ui.fonts[EditorFont_UI],
-	              &g_editor_ui.fonts[EditorFont_Mono]);
+	if(!b_hidden)
+	{
+		EditorTabBuildEditorUI(tab_frame, editor, &frame);
+	}
 	b32 b_was_playing = editor->b_playing;
 	EditorUpdate(editor, &frame);
 
@@ -3739,8 +3513,11 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 		}
 		editor->b_level_restoring = false;
 		editor->b_level_keeps_unsaved = editor->b_dirty;
+		// What the tabs have open is bytes of the old types too: as text through the change, like the level.
+		buffer_t *kept = EditorTabsWriteTexts(temp_arena, editor_tabs);
 		b32 b_read = EngineReadLevelWithNewGameModuleData(engine, level, &live);
 		EngineScanAssets(engine); // the actor assets with the new types too
+		EditorTabsReadTexts(editor_tabs, engine, kept);
 		if(b_read)
 		{
 			EditorNotify(editor, LogVerbosity_Warning, "The game's components changed: the level was read again, undo history cleared");
@@ -3775,26 +3552,13 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 			EditorNotify(editor, LogVerbosity_Log, "Opened %s", name);
 		}
 	}
-	if(frame.b_save_edited_type_request)
-	{
-		char *name = EditorFileName(NameText(editor->type_path));
-		if(EngineUpdateActorAsset(engine, editor->type_path, EditorTypeActor(editor)))
-		{
-			EditorMarkSaved(editor);
-			EditorNotify(editor, LogVerbosity_Log, "Saved %s", name);
-		}
-		else
-		{
-			EditorNotify(editor, LogVerbosity_Error, "NOT saved: %s could not be written (see the log)", name);
-		}
-	}
 	if(frame.b_save_type_request)
 	{
 		name_t type = EngineSaveActorAsset(engine, EditorSelectedActor(editor), &reason);
 		if(!NameIsNone(type))
 		{
 			EditorSetType(editor, type);
-			editor->selected_asset = type; // seen at once in the Assets panel
+			editor->selected_asset = type; // seen at once in the browser
 			editor->b_dirty = true;
 			EditorNotify(editor, LogVerbosity_Log, "Saved as the type %s", EditorFileName(NameText(type)));
 		}
@@ -3830,19 +3594,40 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 	{
 		EngineScanAssets(engine);
 	}
+	if(frame.new_asset_type != AssetType_None)
+	{
+		editor_browser_t *browser = &editor->browser;
+		name_t path = EditorBrowserNewAsset(&engine->shared_data, NameText(browser->folder), browser->new_name, frame.new_asset_type, &reason);
+		if(!NameIsNone(path))
+		{
+			// Seen at once: selected, and nothing in the way.
+			EngineScanAssets(engine);
+			EditorBrowserClearFilters(browser);
+			editor->selected_asset = path;
+			browser->new_name[0] = 0;
+			EditorNotify(editor, LogVerbosity_Log, "New: %s", EditorFileName(NameText(path)));
+		}
+		else
+		{
+			EditorNotify(editor, LogVerbosity_Error, "NOT made: %s", reason);
+		}
+	}
+	if(!NameIsNone(frame.path_copied))
+	{
+		b32 b_copied = PlatformSetClipboardText(NameText(frame.path_copied), NameSize(frame.path_copied));
+		EditorNotify(editor, b_copied ? LogVerbosity_Log : LogVerbosity_Error, b_copied ? (char*)"Copied %s" : (char*)"NOT copied: %s", NameText(frame.path_copied));
+	}
+	if(!NameIsNone(frame.path_shown) && !PlatformShowInFolder(NameText(frame.path_shown)))
+	{
+		EditorNotify(editor, LogVerbosity_Error, "%s could NOT be shown in its folder", NameText(frame.path_shown));
+	}
 	if(frame.open_tool != EditorTool_None)
 	{
-		EditorOpenTool(editor, frame.open_tool, NAME_NONE, AssetType_None);
+		EditorOpenTool(editor, frame.open_tool);
 	}
-	if(frame.open_data_asset_type != AssetType_None)
+	if(!NameIsNone(frame.asset_opened) && !frame.b_open_level_clicked)
 	{
-		EditorOpenTool(editor, EditorTool_DataAsset, NAME_NONE, frame.open_data_asset_type);
-	}
-	if(!NameIsNone(frame.edit_in_tool))
-	{
-		asset_t *asset = AssetRegistryFind(SUBSYSTEM(&engine->shared_data, AssetRegistry), frame.edit_in_tool);
-		u32 asset_type = asset ? asset->type : AssetType_None;
-		EditorOpenTool(editor, EditorAssetEdit(asset_type).tool, frame.edit_in_tool, asset_type); // its tool: k_editor_asset_edits
+		EditorTabsAskOpen(editor_tabs, frame.asset_opened, frame.b_open_in_window);
 	}
 	EditorReloadAnimations(editor, engine, dt);
 	EditorNotifyTrace(editor, &engine->trace);
@@ -3862,17 +3647,13 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 	}
 	engine->quit.b_armed = EditorUpdateQuitWarning(editor, engine->quit.b_armed);
 	engine->quit.b_unsaved_changes = editor->b_dirty;
-	engine->quit.b_keyboard_captured = frame.b_ui_wants_keyboard ||
-		(editor->place_state != EditorPlace_None) || !NameIsNone(editor->type_path) || // Esc cancels, or leaves the type
+	engine->quit.b_keyboard_captured = frame.b_ui_wants_keyboard || (editor->place_state != EditorPlace_None) || // Esc cancels
 		editor->b_mode_busy; // and does not quit in the middle of what the mode does (a stroke)
 
-	if(frame.b_pick_request)
+	if(!b_hidden)
 	{
-		EngineRequestPick(engine, frame.pick_x, frame.pick_y);
+		EditorTabShowEntities(tab_frame, &frame, frame.b_run_game ? 0 : frame.camera);
 	}
-	engine->view.selected_entity_id = frame.selected_entity_id;
-	engine->view.isolated_entity_id = frame.b_run_game ? ENTITY_ID_NONE : frame.isolated_entity_id;
-	return true;
 }
 
 #endif // WITH_EDITOR

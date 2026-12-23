@@ -386,6 +386,7 @@ TestsLevelStrings()
 #include "test_addon.cpp"
 #include "test_animation.cpp"
 #include "test_editor.cpp"
+#include "test_editor_browser.cpp"
 #include "test_telemetry.cpp"
 #include "test_animation_tool.cpp"
 #include "test_reflection.cpp"
@@ -403,6 +404,7 @@ TestsLevelStrings()
 #include "test_widgets.cpp"
 #include "test_widget_tool.cpp"
 #include "test_data_asset_inspector.cpp"
+#include "test_editor_tab.cpp" // after the Data Asset of the tests (test_data_asset_inspector)
 #include "test_battle.cpp"
 #include "test_dialog.cpp"
 #include "test_config.cpp" // after the game's headers (test_battle) and the game module's fixture

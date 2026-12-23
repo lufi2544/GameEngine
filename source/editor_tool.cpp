@@ -72,18 +72,6 @@ EditorNoticeSay(editor_notice_t *notice, u32 verbosity, char *format, ...)
 }
 
 global_f b32
-EditorNoticeMayDiscard(editor_notice_t *notice, b32 b_dirty)
-{
-	if(!b_dirty || (notice->b_discard_warning && (notice->seconds_left > 0.0f)))
-	{
-		return true;
-	}
-	EditorNoticeSay(notice, LogVerbosity_Warning, "Unsaved changes: again loses them (Ctrl+S saves)");
-	notice->b_discard_warning = true;
-	return false;
-}
-
-global_f b32
 EditorNoticeMayClose(editor_notice_t *notice, b32 b_dirty)
 {
 	if(!b_dirty || (notice->b_quit_warning && (notice->seconds_left > 0.0f)))
@@ -115,46 +103,16 @@ EditorToolBackground(ui_state_t *ui, ui_input_t *input)
 	background->background_color = UI_COLOR(17, 17, 21, 255);
 }
 
-global_f name_t
-EditorToolStartAsset(engine_shared_data_t *shared_data, u32 asset_type)
-{
-	if(CommandLineHas("asset"))
-	{
-		return NameFromText(SUBSYSTEM(shared_data, StringTable), CommandLineGet("asset"));
-	}
-	asset_registry_t *asset_registry = SUBSYSTEM(shared_data, AssetRegistry);
-	for(u32 idx = 0;
-		idx < asset_registry->count;
-		++idx)
-	{
-		if(asset_registry->assets[idx].type == asset_type)
-		{
-			return asset_registry->assets[idx].path;
-		}
-	}
-	return NAME_NONE;
-}
-
 global_f u32
-EditorFilePanelBuild(ui_state_t *ui, editor_file_panel_t *panel, name_t *out_open)
+EditorFilePanelBuild(ui_state_t *ui, editor_file_panel_t *panel)
 {
 	u32 action = EditorFileAction_None;
 	ui_rect_t rect = { panel->margin, panel->margin, panel->width - panel->margin, panel->margin };
 	UIPanelBegin(ui, panel->title, rect);
 	UIRowBegin(ui, "");
 
-	// Which one: every asset of its class.
-	char *current = !NameIsNone(panel->file) ? EditorFileName(NameText(panel->file)) : (char*)"(none)";
-	if(UIDropdownBegin(ui, "File###file", current, cstr_size(current)))
-	{
-		name_t picked = EditorDrawAssetItems(ui, panel->asset_registry, panel->asset_type, panel->file, 0);
-		if(!NameIsNone(picked) && !NameEquals(picked, panel->file))
-		{
-			*out_open = picked;
-			action = EditorFileAction_Open;
-		}
-		UIDropdownEnd(ui);
-	}
+	// Which one.
+	UILabel(ui, !NameIsNone(panel->file) ? EditorFileName(NameText(panel->file)) : (char*)"(none)");
 	UISpacer(ui, 8.0f);
 
 	// What can be done with it.
@@ -182,20 +140,6 @@ EditorFilePanelBuild(ui_state_t *ui, editor_file_panel_t *panel, name_t *out_ope
 	}
 	UISpacer(ui, 16.0f);
 
-	// A new one.
-	if(UITextField(ui, panel->new_label, panel->new_name, cstr_size(panel->new_name)).b_committed)
-	{
-		u32 length = 0;
-		char *text = UIEditText(ui, &length);
-		text_format(panel->new_name, panel->new_name_capacity, "%.*s", (int)length, text);
-	}
-	UISpacer(ui, 4.0f);
-	if(EditorToolButton(ui, "Create", panel->new_name[0] != 0))
-	{
-		action = EditorFileAction_New;
-	}
-	UISpacer(ui, 12.0f + panel->button_spacing);
-
 	// How it is.
 	if(panel->error[0])
 	{
@@ -214,14 +158,8 @@ EditorFilePanelBuild(ui_state_t *ui, editor_file_panel_t *panel, name_t *out_ope
 
 static const editor_tool_desc_t k_editor_tools[] =
 {
-	{ EditorTool_Telemetry, "telemetry", "Telemetry", TelemetryToolInit, TelemetryToolUpdate, 0,
+	{ EditorTool_Telemetry, "telemetry", "Telemetry", TelemetryToolInit, TelemetryToolUpdate,
 	  (memory_sandbox_desc_t*)k_telemetry_sandboxes, ArrayCount(k_telemetry_sandboxes) },
-	{ EditorTool_Animation, "animation", "Animation", AnimationToolStart, AnimationToolRun, AnimationToolCanClose,
-	  (memory_sandbox_desc_t*)k_animation_tool_sandboxes, ArrayCount(k_animation_tool_sandboxes) },
-	{ EditorTool_Widget,    "widget",    "Widget",    WidgetToolStart,    WidgetToolRun,    WidgetToolCanClose,
-	  (memory_sandbox_desc_t*)k_widget_tool_sandboxes, ArrayCount(k_widget_tool_sandboxes) },
-	{ EditorTool_DataAsset, "data_asset", "Data asset", DataAssetInspectorStart, DataAssetInspectorRun, DataAssetInspectorCanClose,
-	  (memory_sandbox_desc_t*)k_data_asset_inspector_sandboxes, ArrayCount(k_data_asset_inspector_sandboxes) },
 };
 static_assert((ArrayCount(k_editor_tools)) == EditorTool_Num - 1, "Every tool has its row (all but None)");
 
@@ -301,7 +239,6 @@ EditorAsToolInit(engine_t *engine, editor_tool_window_t *window, editor_tool_des
 		return false;
 	}
 
-	engine->main_window.b_asks_to_close = (tool->can_close != 0);
 	tool->init(engine, &window->memory);
 	return true;
 }
@@ -322,10 +259,7 @@ EditorAsToolLoop(engine_t *engine, editor_tool_window_t *window, editor_tool_des
 	ui_input_t input = EditorUIInput(width, height);
 
 	// Esc closes an open list first, and only then the window.
-	b32 b_close = IsKeyJustPressed(InputKey_Escape) && !UIWantsKeyboard(&window->ui);
-	b_close = b_close || engine->main_window.b_close_asked;
-	engine->main_window.b_close_asked = false;
-	if(b_close && (!tool->can_close || tool->can_close()))
+	if(IsKeyJustPressed(InputKey_Escape) && !UIWantsKeyboard(&window->ui))
 	{
 		engine->is_running = false;
 	}

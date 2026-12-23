@@ -15,6 +15,7 @@
 #include "platform.h"
 
 #include "window.h"
+#include "window_manager.h"
 #include "math_lib.h"
 #include "name.h" // name_t: the texts the engine keeps (before everything that has one)
 #include "asset_types.h" // soft_asset_t and the game's classes of asset: the game sees them too
@@ -58,6 +59,7 @@
 #include "animation_tool.h"
 #include "widget_tool.h"
 #include "data_asset_inspector.h"
+#include "editor_tab.h"
 
 /// REFLECTION
 // Generated on every build by generate_reflection.bat from every MY_STRUCT / MY_ENUM.
