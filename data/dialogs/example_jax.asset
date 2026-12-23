@@ -1,0 +1,43 @@
+version 1
+asset Dialog
+{
+	widget "../data/widgets/dialog_widget.asset"
+	speakers
+	{
+		{
+			name "Jax"
+			color { r 0.4 g 0.85 b 1 a 1 }
+		}
+		{
+			name "Kira"
+			color { r 1 g 0.45 b 0.75 a 1 }
+		}
+	}
+	lines
+	{
+		{
+			speaker "Jax"
+			text "There you are. Welcome to block 24."
+		}
+		{
+			speaker "Kira"
+			text "Nice lights. Who are we waiting for?"
+		}
+		{
+			speaker "Jax"
+			text "Nobody. Ask around first, then we move."
+		}
+		{
+			speaker "Jax"
+			text "Rook is at the bar. The drone guards the hotel."
+		}
+		{
+			speaker "Kira"
+			text "And the terminal by the garage?"
+		}
+		{
+			speaker "Jax"
+			text "Old city network. It still talks, sometimes."
+		}
+	}
+}

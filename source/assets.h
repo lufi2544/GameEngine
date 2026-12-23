@@ -91,6 +91,11 @@ AssetRegistryImport(asset_registry_t *asset_registry, char *root, engine_shared_
 global_f asset_t*
 AssetRegistryFind(asset_registry_t *asset_registry, name_t path);
 
+/** The asset of this class with this name: its file's, without folders nor extension ("city" for "../data/levels/city.level"). 0 if there is
+ * none. With two of the same name in different folders, the first one by path (logged). */
+global_f asset_t*
+AssetRegistryFindByName(asset_registry_t *asset_registry, u32 type, char *name);
+
 /** The soft asset (asset_types.h) is an asset of the project of this class (enum_asset_type, or one of the game's): what whoever loads
  * one checks, with the class it expects. False, logged, if it is not in the registry or it is of another class; false too, silent,
  * if it names nothing. */

@@ -68,6 +68,7 @@ test_game components_b "-DTEST_GAME_COMPONENTS=2" || exit 1
 test_game modes "-DTEST_GAME_MODES" || exit 1
 test_game overlay "-DTEST_GAME_OVERLAY" || exit 1
 test_game widgets "-DTEST_GAME_WIDGETS" || exit 1
+test_game travel "-DTEST_GAME_TRAVEL" || exit 1
 
 echo "Building tests $MODE..."
 # Objective-C++: the engine's macOS layer (Cocoa, Metal) is in the same translation unit.

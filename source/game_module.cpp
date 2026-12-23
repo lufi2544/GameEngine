@@ -555,6 +555,7 @@ GameModuleStop(game_module_t *game_module)
 	((game_shutdown_t*)game_module->code.functions[GameFunction_Shutdown])(&game_module->memory, 0, &game_module->api);
 	GameModuleForgetInput(shared_data);
 	GameModeManagerForget(game_mode_manager); // its callbacks are code of the DLL, as its listeners
+	LevelForgetRequest(shared_data); // the editor puts its own level back: the one the game wanted does not come after it
 	WidgetManagerClear(SUBSYSTEM(shared_data, WidgetManager)); // its widgets are the game's (their names tables, code of the DLL)
 	AssetManagerClearReflected(SUBSYSTEM(shared_data, AssetManager)); // the assets it asked for: its classes may be others next time
 	ActorManagerDestroySpawned(SUBSYSTEM(shared_data, ActorManager)); // what was born for the game goes with it

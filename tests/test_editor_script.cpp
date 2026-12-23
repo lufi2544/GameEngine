@@ -156,6 +156,7 @@ TEST_CASE("--script: the scripts of tests/data/editor")
 		{ "browser",       TESTS_SCRIPT_SIZE },
 		{ "eight_tabs",    TESTS_SCRIPT_SIZE },
 		{ "game_reload",   TESTS_SCRIPT_SIZE " --game " TESTS_SCRIPT_GAME },
+		{ "game_travels",  TESTS_SCRIPT_SIZE " --game " TESTS_LIBRARY("test_game_travel") },
 		{ "layout",        TESTS_SCRIPT_SIZE },
 		{ "layout",        "--width 1920 --height 1080" }, // made smaller if the screen is
 		{ "layout",        "--width 900 --height 600" },

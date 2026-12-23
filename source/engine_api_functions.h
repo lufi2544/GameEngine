@@ -54,6 +54,9 @@ ENGINE_API(u32, GameModeManagerRegister, (game_mode_manager_t *game_mode_manager
 ENGINE_API(b32, GameModeManagerRequest, (game_mode_manager_t *game_mode_manager, u32 type))
 ENGINE_API(u32, GameModeManagerActive, (game_mode_manager_t *game_mode_manager))
 
+// The level (level.h): another one in place of the one on screen, by its name ("city"). It comes some frames later: GameLevelLoaded.
+ENGINE_API(b32, LevelRequestChange, (engine_shared_data_t *shared_data, char *name))
+
 // The game's widgets (widget_manager.h): made from a widget asset, for a player, in the screen or in an element of another one; what
 // the game sets on the elements it named (its ids); where they are; their event (clicks and the mouse over buttons).
 ENGINE_API(widget_handle_t, WidgetManagerSpawn, (widget_manager_t *widget_manager, player_controller_t *owner, char *asset, widget_handle_t parent, u32 parent_id, widget_element_name_desc_t *names, u32 count))

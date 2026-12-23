@@ -42,6 +42,7 @@ global engine_api_t *g_engine_api;
 #define DebugDrawLine                  g_engine_api->DebugDrawLine
 #define GameModeManagerRegister        g_engine_api->GameModeManagerRegister
 #define GameModeManagerRequest         g_engine_api->GameModeManagerRequest
+#define LevelRequestChange             g_engine_api->LevelRequestChange
 #define GameModeManagerActive          g_engine_api->GameModeManagerActive
 #define WidgetManagerSpawn             g_engine_api->WidgetManagerSpawn
 #define WidgetManagerDestroy           g_engine_api->WidgetManagerDestroy

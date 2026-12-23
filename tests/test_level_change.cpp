@@ -93,6 +93,8 @@ struct tests_level_change_fixture_t
 		*EngineRequestMemory(enum_memory_sandbox_actor_manager) = actors_sandbox_before;
 		PlatformDeleteFile((char*)TESTS_LEVEL_A);
 		PlatformDeleteFile((char*)TESTS_LEVEL_B);
+		PlatformDeleteFile((char*)"./tests_travel_a.level");
+		PlatformDeleteFile((char*)"./tests_travel_b.level");
 		char saved_as[PLATFORM_MAX_PATH];
 		PathsJoin(saved_as, sizeof(saved_as), LevelsDir(), (char*)TESTS_LEVEL_SAVED_AS_FILE);
 		PlatformDeleteFile(saved_as);
@@ -107,6 +109,24 @@ struct tests_level_change_fixture_t
 		asset->name = NameText(asset->path);
 		asset->desc.type = AssetType_Texture;
 		asset->desc.texture.source = NameFromText(SUBSYSTEM(&engine->shared_data, StringTable), (char*)source);
+	}
+
+	// The two levels as files of the project, for who asks by name.
+	void AddLevels()
+	{
+		char *paths[] = { (char*)"./tests_travel_a.level", (char*)"./tests_travel_b.level" };
+		char *files[] = { (char*)TESTS_LEVEL_A, (char*)TESTS_LEVEL_B };
+		for(u32 idx = 0;
+			idx < ArrayCount(paths);
+			++idx)
+		{
+			REQUIRE(PlatformCopyFile(files[idx], paths[idx]));
+			asset_t *asset = &SUBSYSTEM(&engine->shared_data, AssetRegistry)->assets[SUBSYSTEM(&engine->shared_data, AssetRegistry)->count++];
+			*asset = {};
+			asset->type = AssetType_Level;
+			asset->path = NameFromText(SUBSYSTEM(&engine->shared_data, StringTable), paths[idx]);
+			asset->name = NameText(asset->path) + 2;
+		}
 	}
 
 	void Write(const char *path, const char *text)
@@ -267,6 +287,53 @@ TEST_CASE_FIXTURE(tests_level_change_fixture_t, "two requests, also half way: th
 	Finish();
 	CHECK_EQ(ActorCount(), 2u);
 	CHECK(cstr_compare(SUBSYSTEM(&engine->shared_data, Level)->live.path, TESTS_LEVEL_A));
+}
+
+TEST_CASE_FIXTURE(tests_level_change_fixture_t, "the game asks for another level: noted, read at the start of the next frame, and only once")
+{
+	level_t *level = SUBSYSTEM(&engine->shared_data, Level);
+	AddLevels();
+	LevelRequestChange(&engine->shared_data, (char*)"tests_travel_a");
+	CHECK_FALSE(level->change.b_active); // the game is still in the middle of its frame
+	Frame();
+	CHECK(NameIsNone(level->change.requested));
+	Finish();
+	CHECK_EQ(ActorCount(), 2u);
+	CHECK(cstr_compare(level->live.path, "./tests_travel_a.level"));
+
+	// Twice in a frame: the last one.
+	LevelRequestChange(&engine->shared_data, (char*)"tests_travel_a");
+	LevelRequestChange(&engine->shared_data, (char*)"tests_travel_b");
+	Frame();
+	Finish();
+	CHECK(cstr_compare(level->live.path, "./tests_travel_b.level"));
+	Frame();
+	CHECK_FALSE(level->change.b_active);
+}
+
+TEST_CASE_FIXTURE(tests_level_change_fixture_t, "the game asks for a level that is not there, for none, or stops before it is read: the level stays")
+{
+	level_t *level = SUBSYSTEM(&engine->shared_data, Level);
+	AddLevels();
+	REQUIRE(EngineRequestLevel(engine, (char*)TESTS_LEVEL_A));
+	Finish();
+	CHECK_FALSE(LevelRequestChange(&engine->shared_data, (char*)"tests_no_such"));
+	CHECK_FALSE(LevelRequestChange(&engine->shared_data, (char*)"tests_shared")); // an asset, but not a level
+	CHECK_FALSE(LevelRequestChange(&engine->shared_data, (char*)""));
+	CHECK_FALSE(LevelRequestChange(&engine->shared_data, 0));
+	CHECK(NameIsNone(level->change.requested));
+
+	// In the registry, but its file is gone: said when it is read.
+	PlatformDeleteFile((char*)"./tests_travel_b.level");
+	CHECK(LevelRequestChange(&engine->shared_data, (char*)"tests_travel_b"));
+	Frame();
+	CHECK_FALSE(level->change.b_active);
+	LevelRequestChange(&engine->shared_data, (char*)"tests_travel_b");
+	LevelForgetRequest(&engine->shared_data);
+	Frame();
+	CHECK_FALSE(level->change.b_active);
+	CHECK_EQ(ActorCount(), 2u);
+	CHECK(cstr_compare(level->live.path, TESTS_LEVEL_A));
 }
 
 TEST_CASE_FIXTURE(tests_level_change_fixture_t, "a new level has no file until Save as, which never writes over another")

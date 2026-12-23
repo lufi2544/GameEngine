@@ -374,6 +374,13 @@ EngineUpdateLevelChange(engine_t *engine)
 		u32 unloaded = AssetManagerUnloadUnused(&engine->shared_data);
 		LOG(LogLevel, Log, "Assets unloaded: %u", unloaded);
 	}
+	if(!NameIsNone(change->requested))
+	{
+		// What the game asked for last frame: from here on, a change like any other (a broken file: logged, and the level stays).
+		char *path = NameText(change->requested);
+		change->requested = NAME_NONE;
+		EngineRequestLevel(engine, path);
+	}
 	if(!change->b_active)
 	{
 		return;

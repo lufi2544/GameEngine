@@ -19,6 +19,7 @@ struct level_change_t
 	b32 b_active;
 	b32 b_emptied;
 	b32 b_unload;
+	name_t requested;       // the path of the one the game asked for (LevelRequestChange): read at the start of the next frame; none = nothing asked
 	char error[SERIALIZER_ERROR_MAX]; // why the last request was refused
 };
 
@@ -36,3 +37,14 @@ struct engine_shared_data_t;
  * it does not fit. shared_data: not used. */
 global_f b32
 LevelInit(level_t *level, arena_t *memory, engine_shared_data_t *shared_data);
+
+/** Another level, by its name ("city"), in place of the one on screen: for the game (engine_api.h), which has no engine_t. Its file is looked
+ * for in the asset registry: false (logged) if there is no level called that. Only noted: the engine reads it at the start of the next
+ * frame (EngineUpdateLevelChange), and the game is told when it is there (GameLevelLoaded). If the file is broken, the log says why and
+ * the level on screen stays. Asked twice in a frame, the last one. */
+global_f b32
+LevelRequestChange(engine_shared_data_t *shared_data, char *name);
+
+/** Forgets what the game asked for and nobody has read yet (the game stops: its level is no longer wanted). */
+global_f void
+LevelForgetRequest(engine_shared_data_t *shared_data);

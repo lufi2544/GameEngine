@@ -12,7 +12,8 @@
  *   test_game_components_b.dll            TEST_GAME_COMPONENTS 2: the same component, with other members
  *   test_game_modes.dll                   TEST_GAME_MODES: game modes Walk and Fight that count what the engine does with them
  *   test_game_overlay.dll                 TEST_GAME_OVERLAY: a mode that paints a board of tiles on the world overlay
- *   test_game_widgets.dll                 TEST_GAME_WIDGETS: makes widgets when it starts (a HUD, a child in it, a bar over an actor) */
+ *   test_game_widgets.dll                 TEST_GAME_WIDGETS: makes widgets when it starts (a HUD, a child in it, a bar over an actor)
+ *   test_game_travel.dll                  TEST_GAME_TRAVEL: goes from one level to the other every TEST_GAME_TRAVEL_UPDATES frames */
 
 #include "mayorana.h"
 
@@ -366,6 +367,13 @@ GAME_EXPORT GAME_UPDATE(GameUpdate)
 	GAME_ENTRY(api);
 	TRACE(TestGameUpdate);
 	++TestGameState(memory)->updates;
+#ifdef TEST_GAME_TRAVEL
+	if((TestGameState(memory)->updates % TEST_GAME_TRAVEL_UPDATES) == 0)
+	{
+		b32 b_away = (TestGameState(memory)->levels_loaded % 2) == 0;
+		LevelRequestChange(shared_data, b_away ? (char*)TEST_GAME_TRAVEL_AWAY : (char*)TEST_GAME_TRAVEL_HOME);
+	}
+#endif
 #ifdef TEST_GAME_ANIMATE
 	AnimationsManagerActorState(SUBSYSTEM(shared_data, AnimationsManager), SUBSYSTEM(shared_data, ActorManager),
 	                            TestGameFirstActor(memory, shared_data), &TestGameState(memory)->animation_state,
@@ -378,6 +386,10 @@ GAME_EXPORT GAME_LEVEL_LOADED(GameLevelLoaded)
 {
 	GAME_ENTRY(api);
 	++TestGameState(memory)->levels_loaded;
+#ifdef TEST_GAME_TRAVEL
+	// What it counted before the change is still in its memory.
+	LOG(LogGame, Log, "Travelled: level %u after %u updates", TestGameState(memory)->levels_loaded, TestGameState(memory)->updates);
+#endif
 }
 
 GAME_EXPORT GAME_SHUTDOWN(GameShutdown)

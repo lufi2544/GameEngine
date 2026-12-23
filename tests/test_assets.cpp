@@ -103,6 +103,26 @@ TEST_CASE_FIXTURE(tests_assets_fixture_t, "a scan finds the assets in every fold
 	CHECK_EQ(g_memory.transient.used, transient_used); // the listings only live during the scan
 }
 
+TEST_CASE_FIXTURE(tests_assets_fixture_t, "an asset by its class and its name, without folders nor extension")
+{
+	REQUIRE(AssetRegistryScan(asset_registry, TESTS_ASSETS_ROOT, TestsSharedData()));
+	asset_t *level = AssetRegistryFindByName(asset_registry, AssetType_Level, (char*)"old");
+	REQUIRE(level != nullptr);
+	CHECK(TestsText(NameText(level->path)) == TESTS_ASSETS_ROOT "/levels/deep/old.level");
+	CHECK(AssetRegistryFindByName(asset_registry, AssetType_Texture, (char*)"old") == nullptr); // of another class
+	CHECK(AssetRegistryFindByName(asset_registry, AssetType_Level, (char*)"ol") == nullptr);
+	CHECK(AssetRegistryFindByName(asset_registry, AssetType_Level, (char*)"old.level") == nullptr);
+	CHECK(AssetRegistryFindByName(asset_registry, AssetType_Level, (char*)"") == nullptr);
+
+	// Two of the same name: the first one by path.
+	TestsWriteTextFile((char*)TESTS_ASSETS_ROOT "/levels/deep/alley.level", (char*)"x");
+	REQUIRE(AssetRegistryScan(asset_registry, TESTS_ASSETS_ROOT, TestsSharedData()));
+	PlatformDeleteFile((char*)TESTS_ASSETS_ROOT "/levels/deep/alley.level");
+	level = AssetRegistryFindByName(asset_registry, AssetType_Level, (char*)"alley");
+	REQUIRE(level != nullptr);
+	CHECK(TestsText(NameText(level->path)) == TESTS_ASSETS_ROOT "/levels/alley.level");
+}
+
 TEST_CASE_FIXTURE(tests_assets_fixture_t, "an .asset's type is the one inside it; a broken one is left out and the rest goes on")
 {
 	const char *texture_path = TESTS_ASSETS_ROOT "/thing.asset";

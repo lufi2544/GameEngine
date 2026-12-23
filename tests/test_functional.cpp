@@ -360,6 +360,17 @@ TEST_CASE("the dialog level: it starts in Explore, Jax and his DialogTrigger rea
 	CHECK(TestsContains(text.to_cstr(), "dialog \"../data/dialogs/intro.asset\""));
 }
 
+TEST_CASE("the game goes to another level and comes back: the engine loads each one, and the game keeps its memory")
+{
+	REQUIRE(TestsRunEngine("--game " TESTS_LIBRARY("test_game_travel") " --level ../data/levels/" TEST_GAME_TRAVEL_HOME ".level --frames 270")
+	        == EngineExitCode_Ok);
+	string_t log = TestsReadTextFile(TESTS_FUNCTIONAL_LOG);
+	CHECK(TestsContains(log.to_cstr(), "Level: ../data/levels/" TEST_GAME_TRAVEL_AWAY ".level"));
+	CHECK(TestsContains(log.to_cstr(), "Travelled: level 1 after 120 updates"));
+	CHECK(TestsContains(log.to_cstr(), "Level: ../data/levels/" TEST_GAME_TRAVEL_HOME ".level"));
+	CHECK(TestsContains(log.to_cstr(), "Travelled: level 2 after 240 updates"));
+}
+
 TEST_CASE("the game moves the level's actors in engine.exe, and never in the editor before Play")
 {
 	vec3_t played = TestsRunMoveGame(TESTS_ENGINE_EXE);

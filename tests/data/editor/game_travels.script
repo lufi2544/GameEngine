@@ -1,0 +1,14 @@
+# The game goes to another level while it plays: Stop puts back the one that was being edited, and nothing is left to save. The game is
+# test_game_travel: it leaves the alley after 120 frames.
+expect box "test_alley.level"
+expect saved level
+click "Play"
+wait 100
+expect box "city.level"
+wait 20
+click "Stop"
+expect box "test_alley.level"
+expect box "Play"
+wait 150
+expect box "test_alley.level"
+expect saved level

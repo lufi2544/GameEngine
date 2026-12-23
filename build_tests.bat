@@ -72,6 +72,8 @@ call :test_game overlay "/DTEST_GAME_OVERLAY"
 if errorlevel 1 exit /b 1
 call :test_game widgets "/DTEST_GAME_WIDGETS"
 if errorlevel 1 exit /b 1
+call :test_game travel "/DTEST_GAME_TRAVEL"
+if errorlevel 1 exit /b 1
 
 echo Building tests %MODE%...
 
