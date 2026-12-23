@@ -1,0 +1,87 @@
+# Two characters, one with an animation and one with only a Sprite, each followed by the same one mirrored (the game mirrors every
+# second actor with a Sprite). The floor is wet: the reflections are mirrored too.
+camera
+{
+	target { x 0 y 0.5 z 0 }
+	view_height 6
+}
+actor
+{
+	transform
+	{
+		position { x -1.8 y 0 z 1.8 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Sprite
+	{
+		texture_name "../data/textures/kira.asset"
+		height 1.8
+	}
+	component Animation
+	{
+		animation "../data/animations/test_kira.asset"
+	}
+}
+actor
+{
+	transform
+	{
+		position { x -0.6 y 0 z 0.6 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Sprite
+	{
+		texture_name "../data/textures/kira.asset"
+		height 1.8
+	}
+	component Animation
+	{
+		animation "../data/animations/test_kira.asset"
+	}
+}
+actor
+{
+	transform
+	{
+		position { x 0.6 y 0 z -0.6 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Sprite
+	{
+		texture_name "../data/textures/jax.asset"
+		height 1.8
+	}
+}
+actor
+{
+	transform
+	{
+		position { x 1.8 y 0 z -1.8 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Sprite
+	{
+		texture_name "../data/textures/jax.asset"
+		height 1.8
+	}
+}
+actor
+{
+	transform
+	{
+		position { x 0 y -0.1 z 0 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 4 y 0.1 z 4 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/cube_simple_uv.asset"
+		texture_name "../data/textures/floor_tiles.asset"
+		emissive 0
+		wetness 0.6
+	}
+}

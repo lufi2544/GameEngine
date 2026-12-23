@@ -2666,6 +2666,13 @@ RenderSprites(renderer_t *renderer, frame_data_t *frame, enum_draw_pass pass, u3
 		cb.uv_limits[1] = cb.uv[1] + texel_v * 0.5f;
 		cb.uv_limits[2] = cb.uv[2] - texel_u * 0.5f;
 		cb.uv_limits[3] = cb.uv[3] - texel_v * 0.5f;
+		if(sprite->b_mirrored)
+		{
+			// The quad's left reads the right of the drawing. uv_limits stays: it is where it may read, not in which order.
+			f32 left = cb.uv[0];
+			cb.uv[0] = cb.uv[2];
+			cb.uv[2] = left;
+		}
 
 		id<MTLRenderCommandEncoder> encoder = RendererEncoder(renderer);
 		[encoder setRenderPipelineState:renderer->pipelines[pipeline]];

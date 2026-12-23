@@ -308,6 +308,11 @@ TEST_CASE("render: animated characters, each in its state, cut from their sheet 
 	TestsRenderLevelWith("animation", "animation", "--game " TESTS_LIBRARY("test_game_animate") " --time-step 90");
 }
 
+TEST_CASE("render: characters as they are drawn, each next to itself mirrored, on a floor that reflects them")
+{
+	TestsRenderLevelWith("mirror", "mirror", "--game " TESTS_LIBRARY("test_game_mirror"));
+}
+
 TEST_CASE("render: a board painted on the world overlay, behind the crate and the character that stand on it")
 {
 	// The game paints its tiles every frame (test_game_overlay): with the scene's depth, not on top of everything.

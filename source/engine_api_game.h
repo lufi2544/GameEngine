@@ -60,6 +60,7 @@ global engine_api_t *g_engine_api;
 
 #define AnimationsManagerActorSetState g_engine_api->AnimationsManagerActorSetState
 #define AnimationsManagerActorState    g_engine_api->AnimationsManagerActorState
+#define SpriteActorSetMirrored         g_engine_api->SpriteActorSetMirrored
 #define AddonAt                        g_engine_api->AddonAt
 #define ConfigGet                      g_engine_api->ConfigGet
 #define LogIsEnabled                   g_engine_api->LogIsEnabled

@@ -80,6 +80,9 @@ ENGINE_API(void*, AssetManagerGet, (asset_manager_t *asset_manager, soft_asset_t
 ENGINE_API(b32, AnimationsManagerActorSetState, (animations_manager_t *animations_manager, actor_manager_t *actor_manager, actor_handle_t handle, u32 state))
 ENGINE_API(b32, AnimationsManagerActorState, (animations_manager_t *animations_manager, actor_manager_t *actor_manager, actor_handle_t handle, u32 *out_state, b32 *out_finished))
 
+// The actor's sprites (sprite.h): drawn mirrored, left to right, or as they are in their file.
+ENGINE_API(b32, SpriteActorSetMirrored, (actor_manager_t *actor_manager, actor_handle_t handle, b32 b_mirrored))
+
 // What is painted on the level (addon.h): how much of an effect there is where something stands, 0 .. 1.
 ENGINE_API(f32, AddonAt, (addon_shapes_t *addon_shapes, actor_manager_t *actor_manager, vec3_t position, u32 effect))
 

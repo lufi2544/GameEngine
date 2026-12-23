@@ -643,13 +643,14 @@ RendererScreenshotView(renderer_t *renderer)
 }
 
 global_f void
-RendererSetSprite(sprite_component_t *component, u32 texture, animation_cell_t cell, vec3_t feet, u32 entity_id)
+RendererSetSprite(sprite_component_t *component, u32 texture, animation_cell_t cell, b32 b_mirrored, vec3_t feet, u32 entity_id)
 {
 	struct create_sprite_t
 	{
 		sprite_component_t *component;
 		u32 texture;
 		animation_cell_t cell;
+		b32 b_mirrored;
 		f32 height;
 		vec3_t feet;
 		u32 entity_id;
@@ -666,6 +667,7 @@ RendererSetSprite(sprite_component_t *component, u32 texture, animation_cell_t c
 		{
 			existing->texture = args->texture;
 			existing->cell = args->cell;
+			existing->b_mirrored = args->b_mirrored;
 			existing->feet = args->feet;
 			existing->height = args->height;
 			existing->entity_id = args->entity_id;
@@ -699,6 +701,7 @@ RendererSetSprite(sprite_component_t *component, u32 texture, animation_cell_t c
 		proxy->height = args->height;
 		proxy->texture = args->texture;
 		proxy->cell = args->cell;
+		proxy->b_mirrored = args->b_mirrored;
 		proxy->entity_id = args->entity_id;
 
 		args->component->proxy = proxy;
@@ -708,6 +711,7 @@ RendererSetSprite(sprite_component_t *component, u32 texture, animation_cell_t c
 	args.component = component;
 	args.texture = texture;
 	args.cell = cell;
+	args.b_mirrored = b_mirrored;
 	args.height = component->height;
 	args.feet = feet;
 	args.entity_id = entity_id;

@@ -13,6 +13,7 @@ struct sprite_proxy_t
 	f32 height;       // world units
 	u32 texture;      // renderer_t::textures (the asset manager's handle), shared
 	animation_cell_t cell; // the piece of the texture that is drawn, width 0 = all of it
+	b32 b_mirrored;   // its left drawn on its right
 	u32 entity_id;    // who this sprite belongs to (ActorEntityId), ENTITY_ID_NONE if nobody
 	b32 b_in_use;     // false: a free slot (its sprite was destroyed), skipped and taken by the next sprite
 };
