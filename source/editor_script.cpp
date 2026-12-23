@@ -37,10 +37,18 @@ EditorScriptTab(engine_t *engine, char *asset)
 	return EditorTabsFind(&g_editor_tabs, NameFromText(SUBSYSTEM(&engine->shared_data, StringTable), asset));
 }
 
-/** The box with this text in the script's window, in the tabs or under them, and how far down its UI starts. count: how many there are. */
+/** The box with this text in the script's window, in the tabs or under them, and how far down its UI starts. count: how many there are.
+ * "###browser_new_name" is the box with that key: for what has no text, or one that changes. */
 internal_f ui_box_t*
 EditorScriptFindText(editor_script_t *script, char *text, b32 b_clickable, u32 *count, f32 *top)
 {
+	if((cstr_size(text) > 3) && bytes_compare(text, (char*)"###", 3))
+	{
+		ui_box_t *box = UIFindBoxByKey(EditorScriptContentUI(script->window), text);
+		*count = box ? 1 : 0;
+		*top = EDITOR_TABS_HEIGHT;
+		return box;
+	}
 	u32 content_count = 0;
 	u32 tabs_count = 0;
 	ui_box_t *content = UIFindBoxByText(EditorScriptContentUI(script->window), text, b_clickable, &content_count);
@@ -576,6 +584,89 @@ EditorScriptExpectNotice(editor_script_t *script, engine_t *engine, editor_scrip
 	return EditorScriptResult_Waiting;
 }
 
+/** If something of this UI is not in its place: a box to press that is cut, or (b_panels) two panels one over the other. Its reason is set. */
+internal_f b32
+EditorScriptLayoutIsWrong(editor_script_t *script, ui_state_t *ui, b32 b_panels)
+{
+	ui_box_t *box = ui->root;
+	while(box)
+	{
+		// What a canvas has inside is wherever it was dragged to: it is not looked at.
+		b32 b_floating = (box->flags & (UIBoxFlag_FloatingX | UIBoxFlag_FloatingY)) != 0;
+		b32 b_in_canvas = b_floating && box->parent && (box->parent != ui->root) && (box->parent->flags & UIBoxFlag_Clip) &&
+		                  !(box->parent->flags & UIBoxFlag_ScrollY);
+		if(b_in_canvas)
+		{
+			ui_box_t *last = box;
+			while(last->last)
+			{
+				last = last->last;
+			}
+			box = UIBoxAfter(last, ui->root);
+			continue;
+		}
+
+		// To press: seen from side to side, and from top to bottom but in what scrolls.
+		b32 b_scrolls = false;
+		for(ui_box_t *parent = box->parent;
+			parent;
+			parent = parent->parent)
+		{
+			b_scrolls = b_scrolls || (parent->flags & UIBoxFlag_ScrollY);
+		}
+		b32 b_seen = UIBoxIsSeen(box);
+		b32 b_cut_x = (box->visible_rect.x0 > box->rect.x0 + 1.0f) || (box->visible_rect.x1 < box->rect.x1 - 1.0f);
+		b32 b_cut_y = (box->visible_rect.y0 > box->rect.y0 + 1.0f) || (box->visible_rect.y1 < box->rect.y1 - 1.0f);
+		if((box->flags & UIBoxFlag_Clickable) && ((b_seen && b_cut_x) || (!b_scrolls && (!b_seen || b_cut_y))))
+		{
+			EditorScriptReason(script, "\"%.*s\" is cut: it is at %d %d - %d %d and only %d %d - %d %d is seen", (s32)box->text_length, box->text,
+			                   (s32)box->rect.x0, (s32)box->rect.y0, (s32)box->rect.x1, (s32)box->rect.y1, (s32)box->visible_rect.x0,
+			                   (s32)box->visible_rect.y0, (s32)box->visible_rect.x1, (s32)box->visible_rect.y1);
+			return true;
+		}
+
+		// A panel: against the ones after it. One as big as the window is what is behind the others.
+		b32 b_behind = (box->rect.x1 - box->rect.x0 >= ui->root->rect.x1 - ui->root->rect.x0) &&
+		               (box->rect.y1 - box->rect.y0 >= ui->root->rect.y1 - ui->root->rect.y0);
+		for(ui_box_t *other = (b_panels && !b_behind && (box->parent == ui->root)) ? box->next : 0;
+			other;
+			other = other->next)
+		{
+			b32 b_are_panels = (box->flags & other->flags & UIBoxFlag_DrawBackground) && !((box->flags | other->flags) & UIBoxFlag_NoMouse);
+			ui_rect_t both = UIRectIntersect(box->visible_rect, other->visible_rect);
+			if(b_are_panels && (both.x1 > both.x0 + 1.0f) && (both.y1 > both.y0 + 1.0f))
+			{
+				EditorScriptReason(script, "two panels are one over the other: %d %d - %d %d and %d %d - %d %d", (s32)box->rect.x0, (s32)box->rect.y0,
+				                   (s32)box->rect.x1, (s32)box->rect.y1, (s32)other->rect.x0, (s32)other->rect.y0, (s32)other->rect.x1, (s32)other->rect.y1);
+				return true;
+			}
+		}
+		box = UIBoxAfter(box, ui->root);
+	}
+	return false;
+}
+
+/** Everything of the script's window is in its place. */
+internal_f u32
+EditorScriptExpectLayout(editor_script_t *script, engine_t *engine, editor_script_command_t *command)
+{
+	// A tab just opened is not drawn yet: a frame for it.
+	if(script->step++ < 2)
+	{
+		return EditorScriptResult_Working;
+	}
+	return EditorScriptExpect(!EditorScriptLayoutIsWrong(script, &g_editor_tabs.windows[script->window].ui, false) && // its tabs are over a bar
+	                          !EditorScriptLayoutIsWrong(script, EditorScriptContentUI(script->window), true));
+}
+
+/** A file over another one, as a build does with the game's library. */
+internal_f u32
+EditorScriptCopyFile(editor_script_t *script, engine_t *engine, editor_script_command_t *command)
+{
+	EditorScriptReason(script, "it could not be copied (error %u)", PlatformLastError());
+	return PlatformCopyFile(command->arguments[0], command->arguments[1]) ? EditorScriptResult_Done : EditorScriptResult_Waiting;
+}
+
 /////////////////////
 //// The commands
 
@@ -604,6 +695,7 @@ static const editor_script_command_desc_t k_editor_script_commands[] =
 	{ "drag_tab",       "tnn", EditorScriptDragTab        }, // to a point, in pixels of its window
 	{ "drag_tab_to_window", "tn", EditorScriptDragTabToWindow }, // to its tabs
 	{ "close_window",   "n",   EditorScriptCloseWindow    }, // its X
+	{ "copy_file",      "tt",  EditorScriptCopyFile       }, // over another one
 	{ "expect windows", "n",   EditorScriptExpectWindows  },
 	{ "expect tab",     "twn", EditorScriptExpectTab      },
 	{ "expect no_tab",  "t",   EditorScriptExpectNoTab    },
@@ -613,6 +705,7 @@ static const editor_script_command_desc_t k_editor_script_commands[] =
 	{ "expect box",     "t",   EditorScriptExpectBox      },
 	{ "expect no_box",  "t",   EditorScriptExpectNoBox    },
 	{ "expect notice",  "t",   EditorScriptExpectNotice   },
+	{ "expect layout",  "",    EditorScriptExpectLayout   }, // nothing cut, no panel over another
 };
 
 /** The next word of a line, or what is between quotes, with a 0 after it; at goes past it. 0 = the line ended (or a # starts a comment).
@@ -833,7 +926,7 @@ global_f EDITOR_APPLY_SCRIPT(EditorApplyScript)
 	}
 	if((result == EditorScriptResult_Failed) || (script->waited > EDITOR_SCRIPT_WAIT_FRAMES))
 	{
-		LOG(LogEditor, Error, "%s:%u: %s %s: %s", script->file, command->line, desc->name, command->arguments[0], script->reason);
+		LOG(LogEditor, Error, "%s:%u: %s %s: %s", script->file, command->line, desc->name, command->arguments[0] ? command->arguments[0] : (char*)"", script->reason);
 		EditorScriptEnd(script, engine, false);
 	}
 	else if(result == EditorScriptResult_Done)

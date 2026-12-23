@@ -65,17 +65,16 @@ TEST_SUITE_BEGIN("editor_live");
 
 #define TESTS_SCRIPT_FILE   "engine_tests_script.tmp"
 #define TESTS_SCRIPT_CONFIG "engine_tests_script_config.tmp"
-#define TESTS_SCRIPT_KIRA  "../data/animations/test_kira.asset"
+#define TESTS_SCRIPTS       "../tests/data/editor/" // from bin/
+#define TESTS_SCRIPT_LEVEL  "--level ../data/levels/test_alley.level"
 
-/** The editor following this script, at 240 frames per second: a script is counted in frames, and at 60 it would take four times as long.
- * Returns what it says when it fails ("engine_tests_script.tmp:3: expect..."), or its exit code if it says nothing. Empty: all done. */
+/** The editor following the script of this file, at 240 frames per second: a script is counted in frames, and at 60 it would take four times
+ * as long. Returns what it says when it fails ("tab_to_window.script:3: expect..."), or its exit code if it says nothing. Empty: all done. */
 static string_t
-TestsRunScript(const char *script, const char *size = "--width 1280 --height 720")
+TestsRunScriptFile(char *file, char *options)
 {
-	TestsWriteTextFile(TESTS_SCRIPT_FILE, (char*)script);
 	TestsWriteTextFile(TESTS_SCRIPT_CONFIG, (char*)"version 1 config Engine { frame { target_fps 240 b_vsync false } }");
-	s32 exit_code = TestsRunEngine(TestsFormat("--script " TESTS_SCRIPT_FILE " --config " TESTS_SCRIPT_CONFIG " %s", size).to_cstr(), TESTS_EDITOR_EXE);
-	PlatformDeleteFile((char*)TESTS_SCRIPT_FILE);
+	s32 exit_code = TestsRunEngine(TestsFormat("--script %s --config " TESTS_SCRIPT_CONFIG " " TESTS_SCRIPT_LEVEL " %s", file, options).to_cstr(), TESTS_EDITOR_EXE);
 	PlatformDeleteFile((char*)TESTS_SCRIPT_CONFIG);
 	if(exit_code == EngineExitCode_Ok)
 	{
@@ -105,7 +104,7 @@ TestsRunScript(const char *script, const char *size = "--width 1280 --height 720
 				++length;
 			}
 			string_t line = TestsText(text, length);
-			if(TestsContains(line.to_cstr(), TESTS_SCRIPT_FILE))
+			if(TestsContains(line.to_cstr(), file))
 			{
 				return line;
 			}
@@ -114,70 +113,66 @@ TestsRunScript(const char *script, const char *size = "--width 1280 --height 720
 	return TestsFormat("exit code %d", exit_code);
 }
 
-TEST_CASE("--script: opens an asset with the mouse, changes it, undoes it and closes it")
+/** The same, with a script written here. */
+static string_t
+TestsRunScript(const char *script)
 {
-	CHECK(TestsRunScript("expect windows 1\n"
-	                        "expect front level\n"
-	                        "open " TESTS_SCRIPT_KIRA "\n"
-	                        "expect tab " TESTS_SCRIPT_KIRA " window 0\n"
-	                        "expect front " TESTS_SCRIPT_KIRA "\n"
-	                        "expect saved " TESTS_SCRIPT_KIRA "\n"
-	                        "click \"Duplicate (Ctrl+D)\"\n"
-	                        "expect dirty " TESTS_SCRIPT_KIRA "\n"
-	                        "show level\n"
-	                        "expect front level\n"
-	                        "expect no_box \"Duplicate (Ctrl+D)\"\n"
-	                        "open " TESTS_SCRIPT_KIRA "\n"
-	                        "expect front " TESTS_SCRIPT_KIRA "\n"
-	                        "expect dirty " TESTS_SCRIPT_KIRA "\n"
-	                        "key Ctrl+Z\n"
-	                        "expect saved " TESTS_SCRIPT_KIRA "\n"
-	                        "key Ctrl+W\n"
-	                        "expect no_tab " TESTS_SCRIPT_KIRA "\n") == "");
+	TestsWriteTextFile(TESTS_SCRIPT_FILE, (char*)script);
+	string_t result = TestsRunScriptFile((char*)TESTS_SCRIPT_FILE, (char*)"--width 1280 --height 720");
+	PlatformDeleteFile((char*)TESTS_SCRIPT_FILE);
+	return result;
 }
 
-TEST_CASE("--script: a tab goes to a window of its own, back to the main one, and out again, closed with its X")
+#define TESTS_SCRIPT_SIZE   "--width 1280 --height 720"
+#define TESTS_SCRIPT_GAME   "engine_tests_script_game.tmp"
+#define TESTS_SCRIPT_GAME_B "engine_tests_script_game_b.tmp"
+#define TESTS_SCRIPT_COPY   "../data/animations/test_script_copy.asset"
+#define TESTS_SCRIPT_NEW    "../data/animations/test_script_new.asset"
+#define TESTS_SCRIPT_STATS  "../data/actors/test_script_stats.asset"
+
+/* The files the scripts write: deleted before (one that crashed left them) and after. */
+static const char *k_tests_script_files[] = { TESTS_SCRIPT_COPY, TESTS_SCRIPT_NEW, TESTS_SCRIPT_STATS, TESTS_SCRIPT_GAME, TESTS_SCRIPT_GAME_B };
+
+static void
+TestsDeleteScriptFiles()
 {
-	CHECK(TestsRunScript("open " TESTS_SCRIPT_KIRA "\n"
-	                        "drag_tab " TESTS_SCRIPT_KIRA " 600 400\n"
-	                        "expect windows 2\n"
-	                        "expect tab " TESTS_SCRIPT_KIRA " window 1\n"
-	                        "expect front level\n"
-	                        "expect box \"New state\"\n" // the script is in the new window
-	                        "drag_tab_to_window " TESTS_SCRIPT_KIRA " 0\n"
-	                        "expect tab " TESTS_SCRIPT_KIRA " window 0\n"
-	                        "expect front " TESTS_SCRIPT_KIRA "\n"
-	                        "expect windows 1\n"
-	                        "drag_tab " TESTS_SCRIPT_KIRA " 600 400\n"
-	                        "expect windows 2\n"
-	                        "close_window 1\n"
-	                        "expect windows 1\n"
-	                        "expect no_tab " TESTS_SCRIPT_KIRA "\n"
-	                        "expect front level\n", "--width 900 --height 560") == ""); // smaller than the new one: their tabs are not in the same place
+	for(u32 idx = 0;
+		idx < ArrayCount(k_tests_script_files);
+		++idx)
+	{
+		PlatformDeleteFile((char*)k_tests_script_files[idx]);
+	}
 }
 
-TEST_CASE("--script: opened with Ctrl in its window, what is done there is not done in the main one")
+TEST_CASE("--script: the scripts of tests/data/editor")
 {
-	CHECK(TestsRunScript("open_window " TESTS_SCRIPT_KIRA "\n"
-	                        "expect windows 2\n"
-	                        "expect tab " TESTS_SCRIPT_KIRA " window 1\n"
-	                        "click \"Duplicate (Ctrl+D)\"\n"
-	                        "expect dirty " TESTS_SCRIPT_KIRA "\n"
-	                        "expect saved level\n"
-	                        "window 0\n"
-	                        "key Ctrl+Z\n"       // the level has nothing to undo
-	                        "wait 5\n"
-	                        "expect dirty " TESTS_SCRIPT_KIRA "\n"
-	                        "window 1\n"
-	                        "key Ctrl+Z\n"
-	                        "expect saved " TESTS_SCRIPT_KIRA "\n"
-	                        "key Ctrl+Y\n"
-	                        "expect dirty " TESTS_SCRIPT_KIRA "\n"
-	                        "close_window 1\n"   // not saved: it only says so
-	                        "expect notice \"nsaved\"\n"
-	                        "expect windows 2\n"
-	                        "close_window 1\n"
-	                        "expect windows 1\n") == "");
+	struct { const char *name; const char *options; } scripts[] =
+	{
+		{ "open_each",     TESTS_SCRIPT_SIZE },
+		{ "tab_to_window", "--width 900 --height 560" }, // smaller than the new window: their tabs are not in the same place
+		{ "two_windows",   TESTS_SCRIPT_SIZE },
+		{ "unsaved",       TESTS_SCRIPT_SIZE },
+		{ "save",          TESTS_SCRIPT_SIZE },
+		{ "browser",       TESTS_SCRIPT_SIZE },
+		{ "eight_tabs",    TESTS_SCRIPT_SIZE },
+		{ "game_reload",   TESTS_SCRIPT_SIZE " --game " TESTS_SCRIPT_GAME },
+		{ "layout",        TESTS_SCRIPT_SIZE },
+		{ "layout",        "--width 1920 --height 1080" }, // made smaller if the screen is
+	};
+	TestsDeleteScriptFiles();
+	REQUIRE(PlatformCopyFile((char*)"../data/animations/test_kira.asset", (char*)TESTS_SCRIPT_COPY));
+	REQUIRE(PlatformCopyFile((char*)TESTS_LIBRARY("test_game_components"), (char*)TESTS_SCRIPT_GAME));
+	REQUIRE(PlatformCopyFile((char*)TESTS_LIBRARY("test_game_components_b"), (char*)TESTS_SCRIPT_GAME_B));
+	TestsWriteTextFile(TESTS_SCRIPT_STATS, (char*)"version 1 asset Actor { component Stats { lives 4321 speed 1 team TestTeam_Red label \"a\" } }");
+	for(u32 idx = 0;
+		idx < ArrayCount(scripts);
+		++idx)
+	{
+		INFO(TestsText((char*)scripts[idx].options));
+		string_t file = TestsFormat(TESTS_SCRIPTS "%s.script", (char*)scripts[idx].name);
+		CHECK(TestsRunScriptFile(file.to_cstr(), (char*)scripts[idx].options) == "");
+	}
+	TestsDeleteScriptFiles();
 }
 
 TEST_CASE("--script: what is not as it says, one badly written, and one that is not there, are an exit code of their own")

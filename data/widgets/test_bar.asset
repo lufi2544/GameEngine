@@ -1,0 +1,38 @@
+version 1
+asset Widget
+{
+	width 32
+	height 16
+	element
+	{
+		name "frame"
+		parent ""
+		type WidgetElement_Panel
+		anchors { min_x 0 min_y 0 max_x 0 max_y 0 }
+		offsets { x0 -13 y0 -6 x1 13 y1 0 }
+		color { r 0 g 0 b 0 a 0.7 }
+		back_color { r 0.1 g 0.1 b 0.12 a 1 }
+		texture ""
+		text ""
+		text_scale 1
+		b_center_text false
+		value 0
+		b_visible true
+	}
+	element
+	{
+		name "health"
+		parent "frame"
+		type WidgetElement_ProgressBar
+		anchors { min_x 0 min_y 0 max_x 1 max_y 1 }
+		offsets { x0 1 y0 1 x1 -1 y1 -1 }
+		color { r 0.25 g 0.85 b 0.35 a 1 }
+		back_color { r 0.15 g 0.05 b 0.05 a 1 }
+		texture ""
+		text ""
+		text_scale 1
+		b_center_text false
+		value 1
+		b_visible true
+	}
+}

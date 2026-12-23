@@ -1,0 +1,18 @@
+# A tab goes to a window of its own, back to the main one, and out again, closed with its X.
+open ../data/animations/test_kira.asset
+drag_tab ../data/animations/test_kira.asset 600 400
+expect windows 2
+expect tab ../data/animations/test_kira.asset window 1
+expect front level
+expect box "New state"   # the script is in the new window
+expect layout
+drag_tab_to_window ../data/animations/test_kira.asset 0
+expect tab ../data/animations/test_kira.asset window 0
+expect front ../data/animations/test_kira.asset
+expect windows 1
+drag_tab ../data/animations/test_kira.asset 600 400
+expect windows 2
+close_window 1
+expect windows 1
+expect no_tab ../data/animations/test_kira.asset
+expect front level

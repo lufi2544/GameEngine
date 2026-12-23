@@ -1,0 +1,43 @@
+# An asset of each class opens in its editor, asked for again it is the same tab, and a level takes the place of the one on screen.
+open ../data/actors/test_crate.asset
+expect front ../data/actors/test_crate.asset
+expect saved ../data/actors/test_crate.asset
+open ../data/meshes/cube_simple_uv.asset
+expect front ../data/meshes/cube_simple_uv.asset
+expect saved ../data/meshes/cube_simple_uv.asset
+open ../data/textures/test_kira_sheet.asset
+expect front ../data/textures/test_kira_sheet.asset
+expect saved ../data/textures/test_kira_sheet.asset
+open ../data/animations/test_kira.asset
+expect front ../data/animations/test_kira.asset
+expect saved ../data/animations/test_kira.asset
+open ../data/widgets/test_bar.asset
+expect front ../data/widgets/test_bar.asset
+expect saved ../data/widgets/test_bar.asset
+open ../data/dialogs/test_talk.asset
+expect front ../data/dialogs/test_talk.asset
+expect saved ../data/dialogs/test_talk.asset
+open ../data/actors/test_crate.asset
+expect front ../data/actors/test_crate.asset
+show ../data/actors/test_crate.asset
+key Ctrl+W
+expect no_tab ../data/actors/test_crate.asset
+show ../data/meshes/cube_simple_uv.asset
+key Ctrl+W
+expect no_tab ../data/meshes/cube_simple_uv.asset
+show ../data/textures/test_kira_sheet.asset
+key Ctrl+W
+expect no_tab ../data/textures/test_kira_sheet.asset
+show ../data/animations/test_kira.asset
+key Ctrl+W
+expect no_tab ../data/animations/test_kira.asset
+show ../data/widgets/test_bar.asset
+key Ctrl+W
+expect no_tab ../data/widgets/test_bar.asset
+show ../data/dialogs/test_talk.asset
+key Ctrl+W
+expect no_tab ../data/dialogs/test_talk.asset
+open ../data/levels/test_alley.level
+expect notice "Opened test_alley.level"
+expect windows 1
+expect front level

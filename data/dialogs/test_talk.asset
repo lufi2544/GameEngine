@@ -1,0 +1,19 @@
+version 1
+asset Dialog
+{
+	widget "../data/widgets/dialog_widget.asset"
+	speakers
+	{
+		{
+			name "Test"
+			color { r 1 g 1 b 1 a 1 }
+		}
+	}
+	lines
+	{
+		{
+			speaker "Test"
+			text "One line."
+		}
+	}
+}
