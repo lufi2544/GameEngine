@@ -11,6 +11,7 @@ enum enum_log_category_engine
 	LogEngine,
 	LogCommandLine,
 	LogPlatform,
+	LogCook,
 	LogWindow,
 	LogInput,
 	LogMemory,
@@ -44,6 +45,7 @@ static const log_category_desc_t k_log_categories_engine[] =
 	{ LogEngine,         "LogEngine",         LogVerbosity_Log },
 	{ LogCommandLine,    "LogCommandLine",    LogVerbosity_Log },
 	{ LogPlatform,       "LogPlatform",       LogVerbosity_Log },
+	{ LogCook,           "LogCook",           LogVerbosity_Log },
 	{ LogWindow,         "LogWindow",         LogVerbosity_Log },
 	{ LogInput,          "LogInput",          LogVerbosity_Log }, // Verbose: every key
 	{ LogMemory,         "LogMemory",         LogVerbosity_Log },

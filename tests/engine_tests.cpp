@@ -412,6 +412,7 @@ TestsLevelStrings()
 #include "test_perf_budget.cpp"
 #include "test_functional.cpp"
 #include "test_render.cpp"
+#include "test_cook.cpp" // after the functions that launch the engine and read images
 #include "test_editor_script.cpp" // after the functions that launch the editor (test_functional) and compare images (test_render)
 #include "test_perf.cpp" // run_tests performance only
 

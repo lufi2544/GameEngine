@@ -35,6 +35,8 @@ set CATEGORY_render=render
 set BOOT_IN_render=1
 :: performance: the performance tests (context/perf_budgets.md). Only when asked: left out of the quick check and of all.
 set CATEGORY_performance=performance
+:: cook: what is marked and the pack (cook, in all too), and the game cook.bat makes (cook_live, only when asked).
+set CATEGORY_cook=cook,cook_live
 
 set SUITES=
 set DOCTEST_OPTIONS=
@@ -45,6 +47,7 @@ set B_BOOT=0
 set B_RUN_DOCTEST=0
 set B_PERF=0
 set B_EDITOR=0
+set B_COOK=0
 
 :parse_args
 if "%~1"=="" goto args_done
@@ -71,6 +74,7 @@ if "!ARG:~0,1!"=="-" (
 ) else if defined CATEGORY_!ARG! (
 	if /i "!ARG!"=="performance" set B_PERF=1
 	if /i "!ARG!"=="editor" set B_EDITOR=1
+	if /i "!ARG!"=="cook" set B_COOK=1
 	set B_ANY_SELECTION=1
 	set B_RUN_DOCTEST=1
 	set SUITES=!SUITES!,!CATEGORY_%ARG%!
@@ -90,6 +94,20 @@ if "%B_ANY_SELECTION%"=="0" (
 	set B_BOOT=1
 )
 
+:: The game as it is given: cooked, and copied to another folder.
+set COOK_TEST_DIR=%~dp0cooked\windows_test
+if "%B_COOK%"=="1" (
+	if exist "%COOK_TEST_DIR%" rmdir /s /q "%COOK_TEST_DIR%"
+	call "%~dp0cook.bat"
+	if errorlevel 1 (
+		echo [run_tests] FAILED
+		exit /b 1
+	)
+	mkdir "%COOK_TEST_DIR%"
+	for %%f in ("%~dp0cooked\windows\*.zip") do "%SystemRoot%\System32\tar.exe" -x -f "%%f" -C "%COOK_TEST_DIR%"
+	if errorlevel 1 exit /b 1
+)
+
 cd /d %~dp0bin
 set TESTS_RESULT=0
 
@@ -97,6 +115,7 @@ set TESTS_RESULT=0
 set LEFT_OUT=
 if "%B_PERF%"=="0" set LEFT_OUT=!LEFT_OUT!,performance
 if "%B_EDITOR%"=="0" set LEFT_OUT=!LEFT_OUT!,editor_live
+if "%B_COOK%"=="0" set LEFT_OUT=!LEFT_OUT!,cook_live
 set LEFT_OUT_FILTER=
 if defined LEFT_OUT set LEFT_OUT_FILTER="-tse=!LEFT_OUT:~1!"
 
@@ -127,6 +146,15 @@ if "%B_EDITOR%"=="1" (
 )
 
 cd /d %~dp0
+if "%B_COOK%"=="1" (
+	:: Playing it wrote nothing next to it.
+	if exist "%COOK_TEST_DIR%\logs" (
+		echo [cook] FAILED: it wrote in its own folder
+		set TESTS_RESULT=1
+	)
+	dir /s /b "%COOK_TEST_DIR%" | findstr /i /c:"\logs" /c:"\screenshots" /c:"\loaded" > NUL && set TESTS_RESULT=1
+	rmdir /s /q "%COOK_TEST_DIR%"
+)
 if "%TESTS_RESULT%"=="0" (
 	echo [run_tests] OK
 ) else (

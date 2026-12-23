@@ -11,6 +11,11 @@
 
 #include "globals.h"
 
+// 1 = the game that is given to people (build.sh cooked, cook.h): its content comes from game.pack, and nothing of who makes it.
+#ifndef BUILD_COOKED
+#define BUILD_COOKED 0
+#endif
+
 /// PLATFORM
 #include "platform.h"
 
@@ -22,6 +27,7 @@
 #include "text.h"
 #include "log.h"
 #include "paths.h"
+#include "content.h" // what is read of data/: from its folders, or from game.pack
 #include "trace.h"
 #include "trace_file.h"
 #include "command_line.h"
@@ -53,6 +59,8 @@
 #include "application_components.h"
 #include "game_mode.h"
 #include "widget_manager.h"
+#include "cook_settings.h" // what goes in the cooked game
+#include "cook.h"
 #include "editor_tool.h"
 #include "editor.h"
 #include "telemetry.h"

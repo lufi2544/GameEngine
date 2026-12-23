@@ -200,7 +200,8 @@ FontLoad(font_t *font, ui_atlas_t *atlas, arena_t *scratch_arena, char *path, ch
 	SCRATCH_ARENA(scratch_arena);
 
 	platform_font_t raster = {};
-	if(!PlatformRasterizeFont(temp_arena, path, family_name, pixel_size, FONT_FIRST_CHAR, FONT_GLYPH_COUNT, &raster))
+	buffer_t file = {};
+	if(!ContentRead(temp_arena, path, &file) || !PlatformRasterizeFont(temp_arena, file, path, family_name, pixel_size, FONT_FIRST_CHAR, FONT_GLYPH_COUNT, &raster))
 	{
 		u32 scale = (pixel_size + FONT_FALLBACK_SIZE / 2) / FONT_FALLBACK_SIZE;
 		LOG(LogUI, Warning, "FontLoad: %s did not load, using the built in font at %ux", path, (scale > 0) ? scale : 1);

@@ -29,7 +29,8 @@ enum enum_game_function
 struct game_code_t
 {
 	platform_library_t *library;       // 0: the stubs
-	char path[GAME_PATH_MAX];          // loaded/game_<pid>_<0 or 1>.dll
+	char path[GAME_PATH_MAX];          // loaded/game_<pid>_<0 or 1>.dll; the library itself in the cooked game
+	b32 b_copy;                        // path is a copy: deleted when it is let go of
 	void *functions[GameFunction_Num]; // enum_game_function: the DLL's, or the stubs
 	perf_budget_table_t perf_budgets;  // what it declares (GamePerfBudgets), copied: none for the stubs
 	game_config_function_t *config_function; // GameConfig: asked when the game starts. 0 = it has none (the stubs)

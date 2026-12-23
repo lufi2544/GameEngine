@@ -13,6 +13,8 @@
 #                                never in the quick check nor in all). One: run_tests.sh performance -tc="perf: meshes"
 #   run_tests.sh editor          the editor: also the scripts that use the real one, and a start with each kind of tab. Only here:
 #                                never in the quick check nor in all (run it when the editor is touched)
+#   run_tests.sh cook            the cook: makes the game to give (cook.sh), copies it to a folder nobody can write in and plays every level
+#                                from there. Only here too (run it when the cook, or how files are read, is touched)
 #   run_tests.sh data -s         options starting with - go to doctest as they are
 #
 # Runs from bin/ like the game, so ../data paths resolve the same way. Returns 0 only if everything passed.
@@ -36,6 +38,8 @@ CATEGORY_render=render
 BOOT_IN_render=1
 # performance: the performance tests (context/perf_budgets.md). Only when asked: left out of the quick check and of all.
 CATEGORY_performance=performance
+# cook: what is marked and the pack (cook, in all too), and the game cook.sh makes (cook_live, only when asked).
+CATEGORY_cook=cook,cook_live
 
 THIS_DIR="$(cd "$(dirname "$0")" && pwd)"
 
@@ -48,6 +52,7 @@ B_BOOT=0
 B_RUN_DOCTEST=0
 B_PERF=0
 B_EDITOR=0
+B_COOK=0
 
 for argument in "$@"; do
 	category_variable="CATEGORY_$argument"
@@ -69,6 +74,9 @@ for argument in "$@"; do
 		fi
 		if [ "$argument" = "editor" ]; then
 			B_EDITOR=1
+		fi
+		if [ "$argument" = "cook" ]; then
+			B_COOK=1
 		fi
 		B_ANY_SELECTION=1
 		B_RUN_DOCTEST=1
@@ -92,6 +100,21 @@ fi
 cd "$THIS_DIR/bin" || exit 1
 TESTS_RESULT=0
 
+# The game as it is given: cooked, and copied to another folder that cannot be written.
+COOK_TEST_DIR="$THIS_DIR/cooked/macos_test"
+remove_cook_copy()
+{
+	if [ -d "$COOK_TEST_DIR" ]; then
+		chmod -R u+w "$COOK_TEST_DIR"
+		rm -rf "$COOK_TEST_DIR"
+	fi
+}
+if [ "$B_COOK" = "1" ]; then
+	remove_cook_copy
+	"$THIS_DIR/cook.sh" > "$THIS_DIR/bin/run_tests_cook.log" 2>&1 || { tail -n 20 "$THIS_DIR/bin/run_tests_cook.log"; echo "[run_tests] FAILED"; exit 1; }
+	mkdir -p "$COOK_TEST_DIR" && ditto -x -k "$THIS_DIR"/cooked/macos/*.zip "$COOK_TEST_DIR" && chmod -R a-w "$COOK_TEST_DIR" || exit 1
+fi
+
 # The performance tests, and the ones that use the real editor, only when asked for.
 LEFT_OUT=""
 if [ "$B_PERF" = "0" ]; then
@@ -99,6 +122,9 @@ if [ "$B_PERF" = "0" ]; then
 fi
 if [ "$B_EDITOR" = "0" ]; then
 	LEFT_OUT="$LEFT_OUT,editor_live"
+fi
+if [ "$B_COOK" = "0" ]; then
+	LEFT_OUT="$LEFT_OUT,cook_live"
 fi
 LEFT_OUT_FILTER=()
 if [ -n "$LEFT_OUT" ]; then
@@ -187,6 +213,12 @@ if [ "$B_BOOT" = "1" ]; then
 fi
 if [ "$B_EDITOR" = "1" ]; then
 	boot_tabs || TESTS_RESULT=1
+fi
+
+if [ "$B_COOK" = "1" ]; then
+	# Playing it did not change it: its signature still holds.
+	codesign --verify --deep --strict "$COOK_TEST_DIR"/*.app || { echo "[cook] FAILED: something changed inside the .app"; TESTS_RESULT=1; }
+	remove_cook_copy
 fi
 
 if [ "$TESTS_RESULT" = "0" ]; then

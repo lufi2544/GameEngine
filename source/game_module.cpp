@@ -49,6 +49,15 @@ GameCodeUseStubs(game_code_t *code)
 }
 
 internal_f void
+GameCodeDeleteCopy(game_code_t *code)
+{
+	if(code->b_copy)
+	{
+		PlatformDeleteFile(code->path);
+	}
+}
+
+internal_f void
 GameCodeUnload(game_code_t *code)
 {
 	if(code->library)
@@ -56,7 +65,7 @@ GameCodeUnload(game_code_t *code)
 		PlatformLibraryUnload(code->library);
 		code->library = 0;
 		// Only once unloaded: Windows does not let a DLL in use be deleted.
-		PlatformDeleteFile(code->path);
+		GameCodeDeleteCopy(code);
 	}
 	GameCodeUseStubs(code);
 }
@@ -118,7 +127,7 @@ GameCodeLoad(game_module_data_registry_t *module_data, game_code_t *code, char *
 	if(!code->library)
 	{
 		LOG(LogGameModule, Error, "%s could not be loaded as a library (error %u)", path, PlatformLastError());
-		PlatformDeleteFile(code->path);
+		GameCodeDeleteCopy(code);
 		return false;
 	}
 
@@ -304,6 +313,11 @@ GameModuleLoad(game_module_t *game_module, char *path)
 	bytes_copy(game_module->path, path, length + 1);
 	text_format(game_module->lock_path, sizeof(game_module->lock_path), (char*)"%s.lock", path);
 
+#if BUILD_COOKED
+	// Nobody builds it again: itself, and nothing is written (its folder may be read only).
+	bytes_copy(game_module->code.path, path, length + 1);
+	game_module->code.b_copy = false;
+#else
 	PlatformCreateDirectory(LoadedDir());
 	GameModuleDeleteOldCopies();
 
@@ -311,12 +325,14 @@ GameModuleLoad(game_module_t *game_module, char *path)
 	PlatformFileWriteTime(path, &game_module->write_time);
 	game_module->copy_index = 0;
 	GameModuleCopyPath(game_module->code.path, game_module->copy_index);
+	game_module->code.b_copy = true;
 	if(!PlatformCopyFile(path, game_module->code.path))
 	{
 		LOG(LogGameModule, Error, "%s could not be copied to %s (error %u): is it built? (build.bat dll)", path,
 		    game_module->code.path, PlatformLastError());
 		return false;
 	}
+#endif
 	if(!GameCodeLoad(&game_module->module_data, &game_module->code, path))
 	{
 		return false;
@@ -394,6 +410,7 @@ GameModuleHotReload(game_module_t *game_module)
 	game_code_t code = {};
 	u32 copy_index = 1 - game_module->copy_index;
 	GameModuleCopyPath(code.path, copy_index);
+	code.b_copy = true;
 	if(!PlatformCopyFile(game_module->path, code.path))
 	{
 		// Somebody has it open (an antivirus looks at every new file): write_time stays, so the next frame tries again.

@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 
-# Usage: build.sh [all|editor|engine|dll] [debug|release]   (defaults: all, debug; any order)
+# Usage: build.sh [all|editor|engine|dll|cooked] [debug|release]   (defaults: all, debug; any order)
 #   editor -> bin/editor (WITH_EDITOR=1): opens the level in the editor, Play to run the game.
 #   engine -> bin/engine (WITH_EDITOR=0): runs the game, nothing of the editor compiled in.
 #   dll    -> bin/game.dylib only: the game's code (source/game/), which both executables load.
-#   all    -> everything (what the tests need, and what to build before a commit).
+#   cooked -> bin/cooked/: the game that is given to people, always release (BUILD_COOKED=1): its content comes from game.pack, for the
+#             two kinds of Mac. cook.sh calls it and packs it.
+#   all    -> everything but cooked (what the tests need, and what to build before a commit).
 # editor and engine build game.dylib too: without it they do not start.
 # build_editor.sh / build_engine.sh call this one: the flags live only here. The macOS twin of build.bat.
 
@@ -21,14 +23,19 @@ TARGET=all
 MODE=debug
 for argument in "$@"; do
 	case "$argument" in
-		all|editor|engine|dll) TARGET="$argument" ;;
+		all|editor|engine|dll|cooked) TARGET="$argument" ;;
 		debug|release)         MODE="$argument" ;;
 		*)
-			echo "build.sh: unknown argument \"$argument\". Usage: build.sh [all|editor|engine|dll] [debug|release]"
+			echo "build.sh: unknown argument \"$argument\". Usage: build.sh [all|editor|engine|dll|cooked] [debug|release]"
 			exit 1
 			;;
 	esac
 done
+
+if [ "$TARGET" = "cooked" ]; then
+	MODE=release
+	BIN_DIR="$THIS_DIR/bin/cooked"
+fi
 
 # Apple's compiler: the one that knows the SDK and its frameworks (a clang from Homebrew may come first in the PATH).
 # The Mac's own CPU, whoever launches the script: an editor running under Rosetta (4coder is x86_64) would make clang
@@ -37,6 +44,10 @@ if [ "$(sysctl -n hw.optional.arm64 2> /dev/null)" = "1" ]; then
 	ARCH="-arch arm64"
 else
 	ARCH="-arch x86_64"
+fi
+if [ "$TARGET" = "cooked" ]; then
+	# Any Mac, from this version on (cook.sh says the same in Info.plist).
+	ARCH="-arch arm64 -arch x86_64 -mmacosx-version-min=14.0"
 fi
 CXX="xcrun clang++ $ARCH"
 
@@ -61,6 +72,10 @@ if [ "$MODE" = "release" ]; then
 	CFLAGS="$CFLAGS -O2 -DWITH_CRT=0 -DBUILD_RELEASE=1"
 else
 	CFLAGS="$CFLAGS -O0 -DWITH_CRT=1 -DBUILD_RELEASE=0"
+fi
+
+if [ "$TARGET" = "cooked" ]; then
+	CFLAGS="$CFLAGS -DBUILD_COOKED=1"
 fi
 
 FRAMEWORKS="-framework Cocoa -framework Metal -framework QuartzCore -framework CoreText -framework CoreGraphics"
@@ -97,6 +112,11 @@ compile()
 # The game's code first: the executables do not start without it.
 compile_dll || exit 1
 if [ "$TARGET" = "dll" ]; then
+	exit 0
+fi
+
+if [ "$TARGET" = "cooked" ]; then
+	compile engine 0 || exit 1
 	exit 0
 fi
 

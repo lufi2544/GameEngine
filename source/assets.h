@@ -66,6 +66,7 @@ struct asset_registry_t
 	asset_t assets[ASSETS_MAX]; // sorted by type, then by path
 	u32 count;
 	u32 capacity;               // ASSETS_MAX (AssetRegistryInit); tests make it smaller
+	u32 broken_count;           // .asset files that could not be read in the last scan: left out (logged)
 	b32 b_full;                 // the last scan found more assets than fit: the rest were left out (logged)
 };
 

@@ -18,6 +18,7 @@
 #include "input.cpp"
 #include "platform.cpp"
 #include "paths.cpp"
+#include "content.cpp"
 
 #include "image_writer.cpp"
 #include "image_reader.cpp"
@@ -61,6 +62,8 @@
 #include "controllable.cpp"
 #include "player_start.cpp"
 #include "subsystem.cpp"
+#include "cook_settings.cpp"
+#include "cook.cpp"
 #include "editor.cpp"
 #include "telemetry.cpp"
 #include "animation_tool.cpp"

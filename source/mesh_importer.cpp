@@ -95,7 +95,7 @@ CreateMeshFromFile(arena_t *memory, char *file_name)
 	mesh_importer_data_t result = {};
 	SCRATCH_ARENA(&g_memory.transient);
 	buffer_t buffer = {};
-	if(!file_name || !PlatformReadFile(temp_arena, file_name, &buffer))
+	if(!file_name || !ContentRead(temp_arena, file_name, &buffer))
 	{
 		return result;
 	}

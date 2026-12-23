@@ -101,15 +101,22 @@ WindowSizeForClientSize(u32 client_width, u32 client_height, u32 *out_width, u32
 internal_f void
 WindowLoadIcon(HWND window)
 {
+#if BUILD_COOKED
+	// In the .exe itself (build.bat cooked): there are no files.
+	char *path = MAKEINTRESOURCEA(1);
+	HINSTANCE module = GetModuleHandleA(0);
+	u32 flags = 0;
+#else
 	char path[PLATFORM_MAX_PATH];
 	PathsJoin(path, sizeof(path), EngineContentDir(), (char*)WINDOW_ICON_FILE);
-	HANDLE big_icon = LoadImageA(0, path, IMAGE_ICON, GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON),
-	                             LR_LOADFROMFILE);
-	HANDLE small_icon = LoadImageA(0, path, IMAGE_ICON, GetSystemMetrics(SM_CXSMICON),
-	                               GetSystemMetrics(SM_CYSMICON), LR_LOADFROMFILE);
+	HINSTANCE module = 0;
+	u32 flags = LR_LOADFROMFILE;
+#endif
+	HANDLE big_icon = LoadImageA(module, path, IMAGE_ICON, GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), flags);
+	HANDLE small_icon = LoadImageA(module, path, IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), flags);
 	if(!big_icon || !small_icon)
 	{
-		LOG(LogWindow, Warning, "The window has no icon: %s could not be loaded", path);
+		LOG(LogWindow, Warning, "The window has no icon: " WINDOW_ICON_FILE " could not be loaded");
 		return;
 	}
 	SendMessageA(window, WM_SETICON, ICON_BIG, (LPARAM)big_icon);

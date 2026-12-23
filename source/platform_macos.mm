@@ -365,6 +365,18 @@ PlatformFileWriteTime(char *path, u64 *out_time)
 	return true;
 }
 
+global_f b32
+PlatformFileSize(char *path, u64 *out_size)
+{
+	struct stat info;
+	if(stat(path, &info) != 0)
+	{
+		return false;
+	}
+	*out_size = (u64)info.st_size;
+	return true;
+}
+
 global_f platform_library_t*
 PlatformLibraryLoad(char *path)
 {
@@ -845,6 +857,83 @@ PlatformListDirectory(arena_t *arena, char *path, platform_directory_list_t *out
 }
 
 /////////////////////
+//// THE SHIPPED GAME
+
+global_f b32
+PlatformMapFile(char *path, buffer_t *out)
+{
+	*out = {};
+	int file = open(path, O_RDONLY);
+	if(file < 0)
+	{
+		return false;
+	}
+	struct stat info = {};
+	void *data = MAP_FAILED;
+	if((fstat(file, &info) == 0) && (info.st_size > 0))
+	{
+		data = mmap(0, (size_t)info.st_size, PROT_READ, MAP_PRIVATE, file, 0);
+	}
+	close(file); // the map keeps it
+	if(data == MAP_FAILED)
+	{
+		return false;
+	}
+	out->data = (u8*)data;
+	out->size = (u64)info.st_size;
+	return true;
+}
+
+global_f void
+PlatformUnmapFile(buffer_t *file)
+{
+	if(file->data)
+	{
+		munmap(file->data, (size_t)file->size);
+	}
+	*file = {};
+}
+
+global_f b32
+PlatformUserDir(char *out_path, u32 capacity)
+{
+	b32 b_ok = false;
+	@autoreleasepool
+	{
+		NSArray *folders = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES);
+		char *folder = ([folders count] > 0) ? (char*)[[folders objectAtIndex:0] fileSystemRepresentation] : 0;
+		u32 length = folder ? cstr_size(folder) : 0;
+		if((length > 0) && (length + 1 <= capacity))
+		{
+			bytes_copy(out_path, folder, length + 1);
+			b_ok = true;
+		}
+	}
+	return b_ok;
+}
+
+global_f void
+PlatformShowMessage(char *title, char *text)
+{
+	// Not Cocoa's: this one works also before there is an application.
+	CFStringRef header = CFStringCreateWithCString(0, title, kCFStringEncodingUTF8);
+	CFStringRef message = CFStringCreateWithCString(0, text, kCFStringEncodingUTF8);
+	if(header && message)
+	{
+		CFOptionFlags response = 0;
+		CFUserNotificationDisplayAlert(0, kCFUserNotificationStopAlertLevel, 0, 0, 0, header, message, 0, 0, 0, &response);
+	}
+	if(header)
+	{
+		CFRelease(header);
+	}
+	if(message)
+	{
+		CFRelease(message);
+	}
+}
+
+/////////////////////
 //// FONTS (CoreText)
 
 /** push_size asserts when the arena is full: fonts check first and fail softly. */
@@ -858,13 +947,13 @@ PlatformFontPush(arena_t *arena, u64 size)
 	return push_size(arena, size);
 }
 
-/** The descriptor of the font of that family in the file, 0 if it has none (retained: the caller releases it). */
+/** The descriptor of the font of that family in the file (its bytes), 0 if it has none (retained: the caller releases it). */
 internal_f CTFontDescriptorRef
-PlatformFontFindFamily(char *path, char *family_name)
+PlatformFontFindFamily(buffer_t file, char *family_name)
 {
 	CTFontDescriptorRef result = 0;
-	CFURLRef url = CFURLCreateFromFileSystemRepresentation(0, (u8*)path, cstr_size(path), false);
-	CFArrayRef descriptors = url ? CTFontManagerCreateFontDescriptorsFromURL(url) : 0;
+	CFDataRef data = CFDataCreate(0, file.data, (CFIndex)file.size);
+	CFArrayRef descriptors = data ? CTFontManagerCreateFontDescriptorsFromData(data) : 0;
 	CFStringRef wanted = CFStringCreateWithCString(0, family_name, kCFStringEncodingASCII);
 	if(descriptors && wanted)
 	{
@@ -892,9 +981,9 @@ PlatformFontFindFamily(char *path, char *family_name)
 	{
 		CFRelease(descriptors);
 	}
-	if(url)
+	if(data)
 	{
-		CFRelease(url);
+		CFRelease(data);
 	}
 	return result;
 }
@@ -977,18 +1066,13 @@ PlatformFontRasterizeGlyphs(arena_t *arena, CTFontRef font, u32 first_char, u32 
 }
 
 global_f b32
-PlatformRasterizeFont(arena_t *arena, char *path, char *family_name, u32 pixel_size, u32 first_char, u32 char_count,
+PlatformRasterizeFont(arena_t *arena, buffer_t file, char *path, char *family_name, u32 pixel_size, u32 first_char, u32 char_count,
                       platform_font_t *out)
 {
 	*out = {};
 
-	if(!PlatformFileExists(path))
-	{
-		LOG(LogPlatform, Error, "PlatformRasterizeFont: could not load %s", path);
-		return false;
-	}
-	// Only from that file and only for this process: nothing is installed in the system.
-	CTFontDescriptorRef descriptor = PlatformFontFindFamily(path, family_name);
+	// Only from those bytes and only for this process: nothing is installed in the system.
+	CTFontDescriptorRef descriptor = PlatformFontFindFamily(file, family_name);
 	if(!descriptor)
 	{
 		LOG(LogPlatform, Warning, "PlatformRasterizeFont: %s is not the family \"%s\" (or could not be read)", path, family_name);

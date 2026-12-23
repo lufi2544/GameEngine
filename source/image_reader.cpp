@@ -751,7 +751,7 @@ ImageReadPNG(arena_t *arena, char *path, image_t *out)
 {
 	*out = {};
 	buffer_t file = {};
-	if(!PlatformReadFile(arena, path, &file))
+	if(!ContentRead(arena, path, &file))
 	{
 		return "the file could not be read";
 	}
@@ -765,7 +765,7 @@ ImagePNGSize(arena_t *scratch_arena, char *path, u32 *width, u32 *height)
 {
 	SCRATCH_ARENA(scratch_arena);
 	buffer_t file = {};
-	if(!PlatformReadFile(temp_arena, path, &file))
+	if(!ContentRead(temp_arena, path, &file))
 	{
 		return "the file could not be read";
 	}

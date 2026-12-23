@@ -145,6 +145,10 @@ ConfigU32(config_t *config, u32 category, char *path, u32 fallback);
 global_f void
 ConfigSandboxes(config_t *config, memory_sandbox_desc_t *out);
 
+/** The path of the first level the configuration says (game.start_level). False (logged) if it does not fit. */
+global_f b32
+ConfigStartLevelPath(config_t *config, char *out, u32 capacity);
+
 /** A field whose value in the file is not the one in use: it waits for the next start (Restart). */
 global_f b32
 ConfigFieldPending(config_t *config, u32 category, u32 field);

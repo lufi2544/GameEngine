@@ -1,6 +1,7 @@
 /* tests_platform.h for macOS. */
 
 #define TESTS_PROGRAM(name) "./" name
+#define TESTS_COOKED_PROGRAM "../cooked/macos_test/%s.app/Contents/MacOS/%s" // the copy run_tests.sh cook makes; twice the game's name
 
 #define TESTS_RENDER_PLATFORM "macos"             // tests/data/render/<this>/: its goldens
 #define TESTS_RENDER_DEVICE   "--device hardware" // the GPU: there is no software Metal

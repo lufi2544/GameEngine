@@ -52,7 +52,7 @@ AssetManagerMesh(asset_manager_t *asset_manager, name_t file)
 		LOG(LogAssetManager, Error, "No room for another mesh (%u), %s not loaded", ASSET_MANAGER_MAX_MESHES, NameText(file));
 		return 0;
 	}
-	if(!PlatformFileExists(NameText(file)))
+	if(!ContentExists(NameText(file)))
 	{
 		LOG(LogAssetManager, Error, "%s does not exist", NameText(file));
 		return 0;

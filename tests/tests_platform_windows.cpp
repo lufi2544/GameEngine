@@ -1,6 +1,7 @@
 /* tests_platform.h for Windows. */
 
 #define TESTS_PROGRAM(name) name ".exe"
+#define TESTS_COOKED_PROGRAM "..\\cooked\\windows_test\\%s\\%s.exe" // the copy run_tests.bat cook makes; twice the game's name
 
 #define TESTS_RENDER_PLATFORM "windows"       // tests/data/render/<this>/: its goldens
 #define TESTS_RENDER_DEVICE   "--device warp" // D3D11 in software: the same image on every PC

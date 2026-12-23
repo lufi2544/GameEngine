@@ -215,7 +215,7 @@ AssetsScanFolder(asset_registry_t *asset_registry, char *folder, u32 depth, engi
 	// The listing only lives while this folder is scanned (its sub folders use the temporary memory after it).
 	SCRATCH_ARENA(&g_memory.transient);
 	platform_directory_list_t list = {};
-	if(!PlatformListDirectory(temp_arena, folder, &list))
+	if(!ContentListDirectory(temp_arena, folder, &list))
 	{
 		return true; // a folder that cannot be read is left out, the rest goes on
 	}
@@ -251,6 +251,7 @@ AssetsScanFolder(asset_registry_t *asset_registry, char *folder, u32 depth, engi
 			if(!AssetFileLoad(shared_data, path, &desc, error))
 			{
 				LOG(LogAssetRegistry, Error, "%s left out: %s", path, error);
+				++asset_registry->broken_count;
 				continue;
 			}
 			type = desc.type;
@@ -282,13 +283,14 @@ global_f b32
 AssetRegistryScan(asset_registry_t *asset_registry, char *root, engine_shared_data_t *shared_data)
 {
 	asset_registry->count = 0;
+	asset_registry->broken_count = 0;
 	asset_registry->b_full = false;
 
 	b32 b_root_exists = false;
 	{
 		SCRATCH_ARENA(&g_memory.transient);
 		platform_directory_list_t probe = {};
-		b_root_exists = PlatformListDirectory(temp_arena, root, &probe);
+		b_root_exists = ContentListDirectory(temp_arena, root, &probe);
 	}
 	if(!b_root_exists)
 	{

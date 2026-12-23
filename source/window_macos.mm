@@ -122,8 +122,13 @@ WindowMacOSInitApplication()
 	// The Dock's icon. Without the file the program has the system's.
 	char path[PLATFORM_MAX_PATH];
 	PathsJoin(path, sizeof(path), EngineContentDir(), (char*)WINDOW_ICON_FILE);
-	NSString *icon_path = [NSString stringWithUTF8String:path];
-	NSImage *icon = [[NSImage alloc] initWithContentsOfFile:icon_path];
+	SCRATCH_ARENA(&g_memory.transient);
+	buffer_t file = {};
+	NSImage *icon = nil;
+	if(ContentRead(temp_arena, path, &file))
+	{
+		icon = [[NSImage alloc] initWithData:[NSData dataWithBytes:file.data length:file.size]];
+	}
 	if(icon)
 	{
 		[g_app setApplicationIconImage:icon];

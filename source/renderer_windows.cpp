@@ -664,17 +664,25 @@ internal_f ID3DBlob*
 RendererCompileShader(char *file_name, char *target)
 {
 	char path[PLATFORM_MAX_PATH];
-	wchar_t wide_path[PLATFORM_MAX_PATH]; // D3DCompileFromFile only takes them wide
+	SCRATCH_ARENA(RendererGetMemory());
 	if(!PathsJoin(path, sizeof(path), ShadersDir(), file_name) ||
-	   !MultiByteToWideChar(CP_UTF8, 0, path, -1, wide_path, PLATFORM_MAX_PATH))
+	   (temp_arena->used + RENDERER_SHADER_SOURCE_MAX > temp_arena->size))
 	{
-		LOG(LogRenderer, Error, "Shader %s: its path does not fit", file_name);
+		LOG(LogRenderer, Error, "Shader %s: its path or its text does not fit", file_name);
 		return 0;
+	}
+
+	// Its text with its includes in place.
+	char *source = (char*)push_size(temp_arena, RENDERER_SHADER_SOURCE_MAX);
+	u32 length = RendererShaderExpand(temp_arena, file_name, source, RENDERER_SHADER_SOURCE_MAX, 0);
+	if(length == 0)
+	{
+		return 0; // it says why
 	}
 
 	ID3DBlob *blob = 0;
 	ID3DBlob *errors = 0;
-	HRESULT hr = D3DCompileFromFile(wide_path, 0, D3D_COMPILE_STANDARD_FILE_INCLUDE, "main", target, 0, 0, &blob, &errors);
+	HRESULT hr = D3DCompile(source, length, path, 0, 0, "main", target, 0, 0, &blob, &errors);
 	if(errors)
 	{
 		// With text but compiled: only warnings.

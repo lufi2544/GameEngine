@@ -38,6 +38,9 @@ EngineInitFramePipeline(engine_t *engine)
 		LOG(LogEngine, Warning, "--width and --height go together and above 0: using the usual window");
 	}
 	engine->main_window = CreateAWindow(200, 200, window_height, window_width);
+#if BUILD_COOKED
+	WindowSetTitle(&engine->main_window, PathsExecutableName());
+#endif
 	WindowManagerInit(&engine->window_manager, &engine->main_window);
 	for(u32 idx = 0;
 		idx < 2;
@@ -135,7 +138,14 @@ EngineInit(engine_t *engine)
 	EngineUIInit(&engine->ui);
 	EditorInit(engine);
 	EngineUIUpload(&engine->ui);
-	if(b_game_loaded && !EngineLoadLevel(engine, CommandLineGet("level")))
+	// The first level: the configuration's, or --level.
+	char start_level[PLATFORM_MAX_PATH];
+	char *level_path = CommandLineGet("level");
+	if(!CommandLineHas("level") && ConfigStartLevelPath(engine->config, start_level, sizeof(start_level)))
+	{
+		level_path = NameText(NameFromText(SUBSYSTEM(&engine->shared_data, StringTable), start_level));
+	}
+	if(b_game_loaded && !EngineLoadLevel(engine, level_path))
 	{
 		engine->exit_code = EngineExitCode_LevelLoadFailed;
 	}
@@ -409,6 +419,11 @@ EngineUpdateLevelChange(engine_t *engine)
 	{
 		return;
 	}
+	if(change->b_unload_before)
+	{
+		change->b_unload_before = false;
+		AssetManagerUnloadUnused(&engine->shared_data);
+	}
 	b32 b_made = LiveLevelMake(&screen_level->live, change->live.path, change->level, actor_manager, g_engine_camera,
 	                           &screen_level->lighting, &screen_level->game_mode);
 	if(b_made && (change->live.state != LiveLevel_None))
@@ -680,6 +695,10 @@ CreateRenderThread(mythread_t *render_thread)
 	start_thread(render_thread, &g_memory.threads, render_thread_name, RenderThreadLoop, 0);
 }
 
+#if BUILD_COOKED && (WITH_EDITOR || !BUILD_RELEASE)
+#error "The cooked game is a release build without the editor (build.bat cooked)"
+#endif
+
 #if !defined(BUILD_RELEASE)
 #error "BUILD_RELEASE must be 0 or 1: build.bat defines it (debug / release)"
 #endif
@@ -902,6 +921,7 @@ EngineBeginFrame(engine_t *engine)
 	{
 		EngineStopTrace(engine);
 	}
+#if !BUILD_COOKED
 	if(GameModuleHotReload(SUBSYSTEM(&engine->shared_data, GameModule)))
 	{
 		// The new code has other TRACEs in the same numbers.
@@ -909,6 +929,7 @@ EngineBeginFrame(engine_t *engine)
 		TraceForgetGameNames();
 		engine->b_game_reloaded = true;
 	}
+#endif
 	
 	EngineOpenFrame(engine);
 	EditorApplyScript(engine);
@@ -1016,8 +1037,10 @@ EngineUpdateFrame(engine_t *engine, f32 dt_seconds)
 {
 	level_t *screen_level = SUBSYSTEM(&engine->shared_data, Level);
 	TRACE(EngineUpdateFrame);
+#if !BUILD_COOKED // what is in game.pack does not change
 	ConfigUpdate(engine->config, dt_seconds, &g_memory.transient); // a file that changed: its Live fields at once
 	AssetManagerUpdate(SUBSYSTEM(&engine->shared_data, AssetManager), dt_seconds); // the reflected assets whose file changed
+#endif
 	if(EditorRunFrame(engine, dt_seconds))
 	{
 		return;

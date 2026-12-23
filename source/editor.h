@@ -154,6 +154,7 @@ struct editor_frame_t
 	b32 b_save_level_as_request; // ... to a new file called level_name
 	name_t open_level_request; // this level in place of the one on screen, none = no
 	b32 b_new_level_request;
+	b32 b_play_cooked_clicked;
 	b32 b_restore_level_request; // Stop, and the actors are not the ones Play started with: the engine makes the snapshot
 	u32 new_shape_request; // enum_editor_new_shape: make that file (the engine does it), then EditorBrushShapeReady
 	b32 b_pick_request;    // ask for the entity under (pick_x, pick_y) this frame
@@ -290,6 +291,21 @@ struct editor_notice_t
 	b32 b_quit_warning;        // it is the "Esc again quits" one (EditorUpdateQuitWarning)
 };
 
+// The tabs of Settings: the categories of the configuration, and the cook.
+#define EDITOR_SETTINGS_COOK ConfigCategory_Num
+#define EDITOR_SETTINGS_TABS (ConfigCategory_Num + 1)
+
+/* Settings > Cook (cook_settings.h): what goes in the game that is given to people. */
+struct editor_cook_t
+{
+	cook_settings_t settings;
+	b32 b_loaded;          // read from its file, the first time it is needed
+	name_t open_folder;    // the one whose assets are shown, none = all closed
+	char search[64];
+	u64 sizes[ASSETS_MAX]; // of each asset of the registry with the file it comes from, bytes
+	u32 sizes_count;       // for how many assets they were looked at: another number, again
+};
+
 struct editor_t
 {
 	b32 b_dirty;               // changes since the last save (the history is not where it was saved, or an edit is
@@ -314,6 +330,7 @@ struct editor_t
 	b32 b_playing;
 	level_desc_t *snapshot;    // the level when Play was pressed (LevelCapture), restored by Stop
 	live_level_t play_level;   // ... and which one it was
+	b32 b_playing_cooked;      // ... with only what is marked in the cook (Play cooked)
 	b32 b_level_changed_in_play; // the game went to another level: Stop has to bring this one back
 	b32 b_level_restoring;     // that is what the next change of level is: the history is still good
 	b32 b_level_keeps_unsaved; // the next change of level is this level read again (the game's types changed): its history
@@ -334,8 +351,9 @@ struct editor_t
 
 	// The Settings panel (the configuration, config.h): in the Inspector's place while it is open.
 	b32 b_settings_open;
-	u32 settings_category;     // enum_config_category: the tab shown
-	b32 b_settings_dirty;      // edited and not saved (what is edited is the file copy)
+	u32 settings_category;     // enum_config_category: the tab shown; EDITOR_SETTINGS_COOK = the cook's
+	b32 b_settings_dirty[EDITOR_SETTINGS_TABS]; // each tab: edited and not saved (what is edited is the file copy)
+	editor_cook_t cook;
 
 	// The Log panel (F1): the engine's log (log.h), read only. Only the rows on screen are built: a box per line of the
 	// log would use up the UI's.

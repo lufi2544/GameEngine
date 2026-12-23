@@ -255,6 +255,84 @@ MeshBuildVertices(arena_t *arena, mesh_importer_data_t *importer_data)
 	return result;
 }
 
+#define RENDERER_SHADER_SOURCE_MAX Kilobyte(256) // a shader with its includes
+
+/** The text of a shader with its includes put in place ('#include "x"' lines), for both renderers: the
+ * compilers get one text and never look for files, which may be in the game's pack (content.h). Returns the length written, 0 on failure. */
+internal_f u32
+RendererShaderExpand(arena_t *arena, char *file, char *out, u32 capacity, u32 depth)
+{
+	if(depth > 4)
+	{
+		LOG(LogRenderer, Error, "Shader %s: includes inside includes too deep", file);
+		return 0;
+	}
+	char path[PLATFORM_MAX_PATH];
+	PathsJoin(path, sizeof(path), ShadersDir(), file);
+	buffer_t source = {};
+	if(!ContentRead(arena, path, &source))
+	{
+		LOG(LogRenderer, Error, "Shader %s could not be read", path);
+		return 0;
+	}
+
+	u32 length = 0;
+	char *text = (char*)source.data;
+	u64 at = 0;
+	while(at < source.size)
+	{
+		u64 line_end = at;
+		while((line_end < source.size) && (text[line_end] != '\n'))
+		{
+			++line_end;
+		}
+		// '#include "name"': the name between the quotes.
+		char *line = text + at;
+		u32 line_length = (u32)(line_end - at);
+		u32 first = 0;
+		while((first < line_length) && ((line[first] == ' ') || (line[first] == '\t')))
+		{
+			++first;
+		}
+		b32 b_include = (line_length - first > 10) && bytes_compare(line + first, (char*)"#include \"", 10);
+		if(b_include)
+		{
+			char name[PLATFORM_MAX_PATH];
+			u32 name_length = 0;
+			for(u32 idx = first + 10;
+				(idx < line_length) && (line[idx] != '"') && (name_length + 1 < sizeof(name));
+				++idx)
+			{
+				name[name_length++] = line[idx];
+			}
+			name[name_length] = 0;
+			u32 written = RendererShaderExpand(arena, name, out + length, capacity - length, depth + 1);
+			if(written == 0)
+			{
+				return 0;
+			}
+			length += written;
+		}
+		else
+		{
+			if(length + line_length + 1 > capacity)
+			{
+				LOG(LogRenderer, Error, "Shader %s: more than %u bytes with its includes", file, capacity);
+				return 0;
+			}
+			bytes_copy(out + length, line, line_length);
+			length += line_length;
+		}
+		if(length + 1 > capacity)
+		{
+			return 0;
+		}
+		out[length++] = '\n';
+		at = line_end + 1;
+	}
+	return length;
+}
+
 #ifdef _WINDOWS
 #include "renderer_windows.cpp"
 #endif // _WINDOWS

@@ -730,9 +730,11 @@ EditorIsolate(editor_t *editor, editor_frame_t *frame, b32 b_on)
 
 /** P: Play saves the level as it is and hands the frames to the game; Stop puts it back: each actor as it
  * was (LevelActorApply) and the camera. If the game went to another level, or created or destroyed actors, the engine makes
- * them all again from the copy (b_restore_level_request). */
+ * them all again from the copy (b_restore_level_request).
+ * b_cooked: with only what is marked in the cook. The level is made again from the copy at once, so that what it uses is looked for
+ * again; the engine takes the rest away (EditorApplyPlayCooked). */
 internal_f void
-EditorTogglePlay(editor_t *editor, editor_frame_t *frame)
+EditorTogglePlay(editor_t *editor, editor_frame_t *frame, b32 b_cooked)
 {
 	if(!editor->b_playing)
 	{
@@ -750,7 +752,9 @@ EditorTogglePlay(editor_t *editor, editor_frame_t *frame)
 		editor->select.drag_axis = GizmoAxis_None;
 		editor->pending_click_frame = 0;
 		editor->select.hot_axis = GizmoAxis_None;
-		LOG(LogEditor, Log, "Play");
+		editor->b_playing_cooked = b_cooked;
+		frame->b_restore_level_request = b_cooked;
+		LOG(LogEditor, Log, "%s", b_cooked ? (char*)"Play cooked" : (char*)"Play");
 		return;
 	}
 
@@ -766,7 +770,7 @@ EditorTogglePlay(editor_t *editor, editor_frame_t *frame)
 	{
 		count += (ActorManagerActorFlags(frame->actor_manager, alive[idx]) & ActorFlag_Spawned) ? 0 : 1;
 	}
-	if(editor->b_level_changed_in_play || (count != editor->snapshot->actor_count))
+	if(editor->b_playing_cooked || editor->b_level_changed_in_play || (count != editor->snapshot->actor_count))
 	{
 		editor->b_level_changed_in_play = false;
 		editor->b_level_restoring = true;
@@ -1617,6 +1621,9 @@ EditorForgetLevel(editor_t *editor)
 	editor->b_level_keeps_unsaved = false;
 }
 
+#include "editor_browser.cpp"
+#include "editor_cook.cpp"
+
 /* The Settings panel (config.h): a tab per category, its file copy edited with its reflection (in its range), what waits for a
  * restart, and Save (the file, and its Live fields at once). */
 internal_f void
@@ -1630,23 +1637,28 @@ EditorBuildSettings(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, fon
 	}
 	UIRowBegin(ui, "");
 	for(u32 category = 0;
-		category < ConfigCategory_Num;
+		category < EDITOR_SETTINGS_TABS;
 		++category)
 	{
 		char key[48];
-		text_format(key, sizeof(key), (char*)"%s###settings_tab_%u", config->categories[category].name, category);
+		char *name = (category == EDITOR_SETTINGS_COOK) ? (char*)"Cook" : config->categories[category].name;
+		text_format(key, sizeof(key), (char*)"%s%s###settings_tab_%u", name, editor->b_settings_dirty[category] ? "*" : "", category);
 		ui_signal_t tab = UIButton(ui, key);
 		if(category == editor->settings_category)
 		{
 			tab.box->text_color = ui->theme.accent;
 		}
-		if(tab.b_clicked && (category != editor->settings_category))
+		if(tab.b_clicked)
 		{
 			editor->settings_category = category;
-			editor->b_settings_dirty = false;
 		}
 	}
 	UIRowEnd(ui);
+	if(editor->settings_category == EDITOR_SETTINGS_COOK)
+	{
+		EditorBuildCook(editor, frame, ui, mono_font);
+		return;
+	}
 
 	config_category_t *it = &config->categories[editor->settings_category];
 	if(!it->running || !it->file)
@@ -1655,7 +1667,7 @@ EditorBuildSettings(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, fon
 		return;
 	}
 	// Save and what waits for a restart first: seen without scrolling down the fields.
-	b32 b_can_save = editor->b_settings_dirty && (it->path[0] != 0);
+	b32 b_can_save = editor->b_settings_dirty[editor->settings_category] && (it->path[0] != 0);
 	UIRowBegin(ui, "");
 	ui_signal_t save = UIButton(ui, "Save###settings_save");
 	if(!b_can_save)
@@ -1667,7 +1679,7 @@ EditorBuildSettings(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, fon
 	{
 		UILabel(ui, "No file (--config none)");
 	}
-	else if(editor->b_settings_dirty)
+	else if(editor->b_settings_dirty[editor->settings_category])
 	{
 		UILabel(ui, "Not saved");
 	}
@@ -1694,7 +1706,7 @@ EditorBuildSettings(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, fon
 	if(EditorDrawEditableProperties(ui, it->meta_type, it->file, mono_font, &context))
 	{
 		ConfigClamp(config, editor->settings_category, it->file);
-		editor->b_settings_dirty = true;
+		editor->b_settings_dirty[editor->settings_category] = true;
 	}
 	UIColumnEnd(ui);
 	if(save.b_clicked && b_can_save)
@@ -1702,7 +1714,7 @@ EditorBuildSettings(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, fon
 		if(ConfigSave(config, editor->settings_category, &g_memory.transient))
 		{
 			ConfigApplyLive(config, editor->settings_category);
-			editor->b_settings_dirty = false;
+			editor->b_settings_dirty[editor->settings_category] = false;
 			EditorNotify(editor, LogVerbosity_Log, "Saved %s", it->path);
 		}
 		else
@@ -1711,8 +1723,6 @@ EditorBuildSettings(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, fon
 		}
 	}
 }
-
-#include "editor_browser.cpp"
 
 struct editor_log_verbosity_desc_t
 {
@@ -2184,6 +2194,11 @@ EditorBuildGameButtons(editor_t *editor, editor_frame_t *frame, ui_state_t *ui)
 	UIRowBegin(ui, "");
 	frame->b_play_stop_clicked = UIButton(ui, editor->b_playing ? (char*)"Stop###play_stop" : (char*)"Play###play_stop").b_clicked;
 	UISpacer(ui, 4.0f);
+	if(!editor->b_playing)
+	{
+		frame->b_play_cooked_clicked = UIButton(ui, "Play cooked###play_cooked").b_clicked;
+		UISpacer(ui, 4.0f);
+	}
 	if(frame->b_game_building)
 	{
 		ui_signal_t building = UIButton(ui, "Building...###build_game");
@@ -3044,7 +3059,7 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 	{
 		if(editor->b_playing && frame->b_game_reloaded)
 		{
-			EditorTogglePlay(editor, frame);
+			EditorTogglePlay(editor, frame, false);
 		}
 		EditorUpdateOutput(editor, frame);
 		return;
@@ -3081,14 +3096,14 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 
 	// The key and the button do the same; both in one frame toggle once.
 	b32 b_keys = !frame->b_ui_wants_keyboard; // typing into the UI: the letters are text, not editor keys
-	b32 b_toggle_play = !b_editing_type && ((b_keys && IsKeyJustPressed(InputKey_P)) || frame->b_play_stop_clicked);
+	b32 b_toggle_play = !b_editing_type && ((b_keys && IsKeyJustPressed(InputKey_P)) || frame->b_play_stop_clicked || frame->b_play_cooked_clicked);
 	if(editor->b_playing && frame->b_game_reloaded)
 	{
 		b_toggle_play = true;
 	}
 	if(b_toggle_play)
 	{
-		EditorTogglePlay(editor, frame);
+		EditorTogglePlay(editor, frame, !editor->b_playing && frame->b_play_cooked_clicked);
 	}
 	if(frame->b_restore_level_request)
 	{
@@ -3487,6 +3502,10 @@ EditorRunLevel(engine_t *engine, editor_tabs_t *editor_tabs, editor_tab_frame_t 
 		{
 			EditorNotify(editor, LogVerbosity_Error, "NOT saved: %s", reason);
 		}
+	}
+	if(frame.b_restore_level_request)
+	{
+		EditorApplyPlayCooked(editor, engine);
 	}
 	// New game code with other types: its components in memory are bytes laid out as the old ones say. The level that stays (what
 	// Stop puts back, or what is being edited) is read again with the new ones, and its history goes: its commands are bytes too.

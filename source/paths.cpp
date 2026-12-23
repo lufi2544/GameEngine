@@ -52,9 +52,38 @@ static_assert((ArrayCount(k_engine_paths)) == EnginePath_Num, "Every engine path
 // The executable's folder, whole, without the last '/': written once by PathsInit, read-only after (any thread).
 global char g_paths_bin_folder[PLATFORM_MAX_PATH];
 
+// What the executable is called, without its extension: the same.
+global char g_paths_executable_name[PLATFORM_MAX_PATH];
+
+/* The folders that are in the user's own once there is one (PathsSetUserDir). */
+struct paths_user_folder_t
+{
+	u32 path;       // enum_engine_path
+	char *relative; // in the user's folder, ending in '/'
+};
+
+static const paths_user_folder_t k_paths_user_folders[] =
+{
+	{ EnginePath_Logs,        "logs/"        },
+	{ EnginePath_Screenshots, "screenshots/" },
+	{ EnginePath_Traces,      "traces/"      },
+};
+
+global char g_paths_user_folders[ArrayCount(k_paths_user_folders)][PLATFORM_MAX_PATH]; // whole; "" = next to the program
+global b32 g_paths_has_user_dir;
+
 internal_f char*
 PathsDir(u32 path)
 {
+	for(u32 idx = 0;
+		g_paths_has_user_dir && (idx < ArrayCount(k_paths_user_folders));
+		++idx)
+	{
+		if(k_paths_user_folders[idx].path == path)
+		{
+			return g_paths_user_folders[idx];
+		}
+	}
 	return k_engine_paths[path].relative; // k_ tables are the only const: the string is never written
 }
 
@@ -73,6 +102,34 @@ global_f char* LogsDir()          { return PathsDir(EnginePath_Logs); }
 global_f char* ScreenshotsDir()   { return PathsDir(EnginePath_Screenshots); }
 global_f char* TracesDir()        { return PathsDir(EnginePath_Traces); }
 global_f char* LoadedDir()        { return PathsDir(EnginePath_Loaded); }
+
+global_f char*
+PathsExecutableName()
+{
+	return g_paths_executable_name;
+}
+
+global_f b32
+PathsSetUserDir(char *dir)
+{
+	g_paths_has_user_dir = false;
+	if(!PlatformCreateDirectory(dir))
+	{
+		LOG(LogPlatform, Error, "The user's folder %s could not be made", dir);
+		return false;
+	}
+	for(u32 idx = 0;
+		idx < ArrayCount(k_paths_user_folders);
+		++idx)
+	{
+		if(!PathsJoin(g_paths_user_folders[idx], PLATFORM_MAX_PATH, dir, k_paths_user_folders[idx].relative))
+		{
+			return false; // it says why
+		}
+	}
+	g_paths_has_user_dir = true;
+	return true;
+}
 
 // The game's folder, from the configuration: written once by PathsSetGameDir (ConfigBoot), read-only after (any thread).
 global char g_paths_game_dir[PLATFORM_MAX_PATH];
@@ -133,6 +190,18 @@ PathsInit()
 	{
 		--length;
 	}
+
+	// What it is called: after it, up to the extension.
+	char *name = executable + length;
+	u32 name_length = cstr_size(name);
+	u32 extension_length = cstr_size((char*)PLATFORM_EXE(""));
+	if((name_length > extension_length) && cstr_compare(name + name_length - extension_length, (char*)PLATFORM_EXE("")))
+	{
+		name_length -= extension_length;
+	}
+	bytes_copy(g_paths_executable_name, name, name_length);
+	g_paths_executable_name[name_length] = 0;
+
 	if(length > 0)
 	{
 		--length; // without the separator

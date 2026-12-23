@@ -19,6 +19,7 @@ struct level_change_t
 	b32 b_active;
 	b32 b_emptied;
 	b32 b_unload;
+	b32 b_unload_before;    // what the level of now uses is let go of before making the new one, also what both use: it is read again
 	name_t requested;       // the path of the one the game asked for (LevelRequestChange): read at the start of the next frame; none = nothing asked
 	char error[SERIALIZER_ERROR_MAX]; // why the last request was refused
 };

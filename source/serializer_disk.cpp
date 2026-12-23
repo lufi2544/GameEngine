@@ -9,5 +9,5 @@ SerializerDiskWrite(char *path, buffer_t buffer)
 global_f b32
 SerializerDiskRead(arena_t *arena, char *path, buffer_t *out)
 {
-	return PlatformReadFile(arena, path, out);
+	return ContentRead(arena, path, out);
 }

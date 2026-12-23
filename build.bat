@@ -1,11 +1,13 @@
 @echo off
 setlocal
 
-:: Usage: build.bat [all|editor|engine|dll] [debug|release]   (defaults: all, debug; any order)
+:: Usage: build.bat [all|editor|engine|dll|cooked] [debug|release]   (defaults: all, debug; any order)
 ::   editor -> bin/editor.exe (WITH_EDITOR=1): opens the level in the editor, Play to run the game.
 ::   engine -> bin/engine.exe (WITH_EDITOR=0): runs the game, nothing of the editor compiled in.
 ::   dll    -> bin/game.dll   only: the game's code (source/game/), which both executables load.
-::   all    -> everything (what the tests need, and what to build before a commit).
+::   cooked -> bin/cooked/: the game that is given to people, always release (BUILD_COOKED=1): its content comes from game.pack, without
+::             a console and with its icon inside. cook.bat calls it and packs it.
+::   all    -> everything but cooked (what the tests need, and what to build before a commit).
 :: editor and engine build game.dll too: without it they do not start.
 :: build_editor.bat / build_engine.bat call this one: the flags live only here.
 
@@ -32,17 +34,29 @@ if /i "%~1"=="all" (
 	set TARGET=engine
 ) else if /i "%~1"=="dll" (
 	set TARGET=dll
+) else if /i "%~1"=="cooked" (
+	set TARGET=cooked
 ) else if /i "%~1"=="debug" (
 	set MODE=debug
 ) else if /i "%~1"=="release" (
 	set MODE=release
 ) else (
-	echo build.bat: unknown argument "%~1". Usage: build.bat [all^|editor^|engine^|dll] [debug^|release]
+	echo build.bat: unknown argument "%~1". Usage: build.bat [all^|editor^|engine^|dll^|cooked] [debug^|release]
 	exit /b 1
 )
 shift
 goto parse_arguments
 :arguments_done
+
+set SUBSYSTEM_FLAGS=/SUBSYSTEM:CONSOLE
+set ICON_FILE=
+if "%TARGET%"=="cooked" (
+	set MODE=release
+	set BIN_DIR=bin\cooked
+	REM Without a console; it starts where the others do (win32_crt.cpp).
+	set SUBSYSTEM_FLAGS=/SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup
+	set ICON_FILE=icon.res
+)
 
 :: Common flags: C++17, debug info always (also in release, to debug crashes), warning level 4.
 :: /FC full paths in errors (clickable in 4coder), /Oi intrinsics.
@@ -70,6 +84,8 @@ if "%MODE%"=="release" (
 	set DLL_LINK_FLAGS=
 )
 
+if "%TARGET%"=="cooked" set CFLAGS=%CFLAGS% /DBUILD_COOKED=1
+
 if not exist %BIN_DIR% mkdir %BIN_DIR%
 
 cd %BIN_DIR%
@@ -86,6 +102,15 @@ if errorlevel 1 exit /b 1
 call :compile_dll
 if errorlevel 1 exit /b 1
 if "%TARGET%"=="dll" exit /b 0
+
+if "%TARGET%"=="cooked" (
+	echo 1 ICON "%THIS_DIR:\=/%data/engine/engine.ico"> icon.rc
+	rc /nologo /fo icon.res icon.rc
+	if errorlevel 1 exit /b 1
+	call :compile engine 0
+	if errorlevel 1 exit /b 1
+	exit /b 0
+)
 
 if not "%TARGET%"=="engine" (
 	call :compile editor 1
@@ -114,5 +139,5 @@ exit /b %DLL_RESULT%
 :: Each executable has its own .obj and compiler .pdb (/Fo, /Fd) so the two builds never overwrite each other's.
 :compile
 echo Building %1 (%MODE%)...
-cl /Fe:%1 /Fo:%1.obj /Fd:%1_vc.pdb %CFLAGS% -I%SRC_DIR% -I%TESTS_DIR% -I%MAYORANA_DIR% -I%MAYORANA_REF% %MAIN_FILE% -D%FLAGS% -DWITH_EDITOR=%2 /link user32.lib gdi32.lib D3D11.lib d3dcompiler.lib winmm.lib /SUBSYSTEM:CONSOLE %LINK_FLAGS% /nologo
+cl /Fe:%1 /Fo:%1.obj /Fd:%1_vc.pdb %CFLAGS% -I%SRC_DIR% -I%TESTS_DIR% -I%MAYORANA_DIR% -I%MAYORANA_REF% %MAIN_FILE% -D%FLAGS% -DWITH_EDITOR=%2 /link user32.lib gdi32.lib D3D11.lib d3dcompiler.lib winmm.lib %ICON_FILE% %SUBSYSTEM_FLAGS% %LINK_FLAGS% /nologo
 exit /b %errorlevel%

@@ -388,6 +388,13 @@ ConfigFindField(config_t *config, u32 category, char *path)
 	return 0;
 }
 
+global_f b32
+ConfigStartLevelPath(config_t *config, char *out, u32 capacity)
+{
+	// What its file says now, also when it was changed in Settings: it is for the next start.
+	return PathsJoin(out, capacity, LevelsDir(), NameText(config->engine_file.game.start_level)) != 0;
+}
+
 global_f u32
 ConfigU32(config_t *config, u32 category, char *path, u32 fallback)
 {

@@ -33,6 +33,7 @@ EngineHotkeys(engine_t *engine)
 		EngineRequestScreenshotNextName(engine);
 	}
 
+#if !BUILD_COOKED // the keys of who makes the game
 	// F9: records telemetry, and again stops and saves it. Not text: also while typing.
 	if(IsKeyJustPressed(InputKey_F9))
 	{
@@ -57,6 +58,7 @@ EngineHotkeys(engine_t *engine)
 	{
 		engine->view.render_view = (engine->view.render_view + 1) % RenderView_Num;
 	}
+#endif
 	
 	// G: debug grid overlay on / off.
 	if(b_keyboard_free && IsKeyJustPressed(InputKey_G))

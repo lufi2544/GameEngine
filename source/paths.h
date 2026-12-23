@@ -33,6 +33,14 @@ global_f char* LoadedDir();        // the copies of the game's library that are 
 global_f char* GameDir();          // the game's folder
 global_f char* GameAssetDir();     // where its assets are, and new ones go (a dialog made in the Data Asset Inspector): in GameDir()
 
+/** What the executable is called, without its extension ("engine"; the cooked game's, its title: "Block 24"). "" before PathsInit. */
+global_f char* PathsExecutableName();
+
+/** The logs, screenshots and traces go to this folder from now on (made if it is not there), instead of next to the program: the cooked
+ * game, whose own folder is not written. False (logged): they stay where they were. */
+global_f b32
+PathsSetUserDir(char *dir);
+
 /** What GameDir() is (ConfigBoot calls it): copied, with a '/' at the end if it has none. Too long or empty: logged, and AssetsDir(). */
 global_f void
 PathsSetGameDir(char *dir);

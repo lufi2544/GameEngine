@@ -14,6 +14,7 @@
  *   PLATFORM_LINE_END           how the lines of a text file the user reads end (the log)
  *   PLATFORM_RENDER_DEVICES     what --device accepts
  *   PLATFORM_BUILD_GAME_COMMAND the command that builds only the game's library, from engine/, in this mode
+ *   PLATFORM_PACK_FILE          the cooked game's content (content.h), from the executable's folder
  *   PLATFORM_SHADERS_FOLDER     where this renderer's shaders are, under data/ (paths.h, ShadersDir) */
 #ifdef _WINDOWS
 #define PLATFORM_EXE(name)          name ".exe"
@@ -22,6 +23,7 @@
 #define PLATFORM_RENDER_DEVICES     "hardware|warp" // --device: the GPU, or WARP (D3D11 in software)
 // The variable emptied: if whoever started the engine has it set, cmd does not run what is in the current folder.
 #define PLATFORM_BUILD_GAME_COMMAND(mode) "cmd /c \"set NoDefaultCurrentDirectoryInExePath=&& .\\build.bat dll " mode "\""
+#define PLATFORM_PACK_FILE          "game.pack"     // next to the .exe
 #define PLATFORM_SHADERS_FOLDER     ""              // the .hlsl, in data/ itself
 #endif // _WINDOWS
 
@@ -31,6 +33,7 @@
 #define PLATFORM_LINE_END           "\n"
 #define PLATFORM_RENDER_DEVICES     "hardware"      // --device: only the GPU, macOS has no software renderer
 #define PLATFORM_BUILD_GAME_COMMAND(mode) "./build.sh dll " mode
+#define PLATFORM_PACK_FILE          "../Resources/game.pack" // in the .app
 #define PLATFORM_SHADERS_FOLDER     "metal/"        // the .metal, in data/metal/
 #endif // _APPLE
 
@@ -103,6 +106,14 @@ PlatformWriteFile(char *path, void *data, u64 size);
 global_f b32
 PlatformReadFile(arena_t *arena, char *path, buffer_t *out);
 
+/** The whole file in memory, only to read: the OS brings each part when it is looked at. Until PlatformUnmapFile. False if it does not
+ * exist, is empty or cannot be. */
+global_f b32
+PlatformMapFile(char *path, buffer_t *out);
+
+global_f void
+PlatformUnmapFile(buffer_t *file);
+
 global_f b32
 PlatformFileExists(const char *path);
 
@@ -126,6 +137,10 @@ PlatformLastError();
  * file does not exist. */
 global_f b32
 PlatformFileWriteTime(char *path, u64 *out_time);
+
+/** How many bytes it has. False if it does not exist. */
+global_f b32
+PlatformFileSize(char *path, u64 *out_size);
 
 /* A file that is written a piece at a time, always at its end (the log). Each append is one call to the OS: whole even
  * with several threads, and safe there if the program crashes right after. Others can read it meanwhile, not write it. */
@@ -209,6 +224,15 @@ PlatformLibraryUnload(platform_library_t *library);
 global_f b32
 PlatformExecutablePath(char *out_path, u32 capacity);
 
+/** The folder where the user's programs keep what they write, without a '/' at its end: %LOCALAPPDATA% on Windows, ~/Library/Application
+ * Support on macOS. False if it is not known or does not fit. */
+global_f b32
+PlatformUserDir(char *out_path, u32 capacity);
+
+/** A message of the system with an OK, and waits for it: for when there is no window to say it in (the game cannot start). */
+global_f void
+PlatformShowMessage(char *title, char *text);
+
 /** The process' working folder from now on (relative paths start there). False (logged) if it is not a folder. paths.h puts it
  * in the executable's folder at start. */
 global_f b32
@@ -263,11 +287,11 @@ struct platform_font_t
 	u32 glyph_count;
 };
 
-/** Draws the characters first_char .. first_char + char_count - 1 of the font file at path, its em at pixel_size
- * pixels, antialiased. family_name: the name inside the file ("Inter"); Windows needs it to pick the font. Everything
+/** Draws the characters first_char .. first_char + char_count - 1 of a font file, whole in memory (path: only for the
+ * log), its em at pixel_size pixels, antialiased. family_name: the name inside the file ("Inter"); Windows needs it to pick the font. Everything
  * goes in the arena. False (with a log) if the file does not load or is not that family: the caller falls back. */
 global_f b32
-PlatformRasterizeFont(arena_t *arena, char *path, char *family_name, u32 pixel_size, u32 first_char, u32 char_count,
+PlatformRasterizeFont(arena_t *arena, buffer_t file, char *path, char *family_name, u32 pixel_size, u32 first_char, u32 char_count,
                       platform_font_t *out);
 
 ///////

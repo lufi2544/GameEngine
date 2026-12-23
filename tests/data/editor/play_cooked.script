@@ -1,0 +1,13 @@
+# Play cooked: the level plays with only what is marked in the cook, and Stop brings everything back, with nothing to save. The alley is a
+# test's, not marked: it plays, and it says so.
+expect box "test_alley.level"
+click "Play cooked"
+expect box "Stop"
+expect no_box "Play cooked"
+expect notice "is not marked"
+wait 60
+click "Stop"
+expect box "Play cooked"
+expect box "test_alley.level"
+wait 30
+expect saved level

@@ -274,7 +274,7 @@ TEST_CASE("opened from another folder, the engine finds everything: it starts by
 	REQUIRE(PathsAbsolute(engine_path, sizeof(engine_path), (char*)TESTS_ENGINE_EXE));
 	REQUIRE(PathsAbsolute(engine_folder, sizeof(engine_folder), EngineDir()));
 	PlatformDeleteFile((char*)TESTS_FUNCTIONAL_DUMP);
-	string_t command_line = TestsFormat("\"%s\" --window minimized --log " TESTS_FUNCTIONAL_LOG " --frames " TESTS_FUNCTIONAL_FRAMES
+	string_t command_line = TestsFormat("\"%s\" --window minimized --config none --log " TESTS_FUNCTIONAL_LOG " --frames " TESTS_FUNCTIONAL_FRAMES
 	                                    " --dump " TESTS_FUNCTIONAL_DUMP, engine_path);
 	platform_process_t *process = PlatformProcessStart(command_line.to_cstr(), engine_folder, (char*)TESTS_FUNCTIONAL_OUTPUT);
 	REQUIRE_MESSAGE(process != nullptr, "could not launch " << command_line);

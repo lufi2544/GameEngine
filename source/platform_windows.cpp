@@ -296,6 +296,59 @@ PlatformReadFile(arena_t *arena, char *path, buffer_t *out)
 }
 
 global_f b32
+PlatformMapFile(char *path, buffer_t *out)
+{
+	*out = {};
+	HANDLE file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, 0);
+	if(file == INVALID_HANDLE_VALUE)
+	{
+		return false;
+	}
+	LARGE_INTEGER file_size = {};
+	void *data = 0;
+	if(GetFileSizeEx(file, &file_size) && (file_size.QuadPart > 0))
+	{
+		HANDLE mapping = CreateFileMappingA(file, 0, PAGE_READONLY, 0, 0, 0);
+		if(mapping)
+		{
+			data = MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0);
+			CloseHandle(mapping); // the view keeps it
+		}
+	}
+	CloseHandle(file);
+	if(!data)
+	{
+		return false;
+	}
+	out->data = (u8*)data;
+	out->size = (u64)file_size.QuadPart;
+	return true;
+}
+
+global_f void
+PlatformUnmapFile(buffer_t *file)
+{
+	if(file->data)
+	{
+		UnmapViewOfFile(file->data);
+	}
+	*file = {};
+}
+
+global_f b32
+PlatformUserDir(char *out_path, u32 capacity)
+{
+	DWORD length = GetEnvironmentVariableA("LOCALAPPDATA", out_path, capacity);
+	return (length > 0) && (length < capacity); // it does not fit: the size it needs
+}
+
+global_f void
+PlatformShowMessage(char *title, char *text)
+{
+	MessageBoxA(0, text, title, MB_OK | MB_ICONERROR);
+}
+
+global_f b32
 PlatformFileExists(const char *path)
 {
 	DWORD attributes = GetFileAttributesA(path);
@@ -335,6 +388,18 @@ PlatformFileWriteTime(char *path, u64 *out_time)
 		return false;
 	}
 	*out_time = ((u64)data.ftLastWriteTime.dwHighDateTime << 32) | (u64)data.ftLastWriteTime.dwLowDateTime;
+	return true;
+}
+
+global_f b32
+PlatformFileSize(char *path, u64 *out_size)
+{
+	WIN32_FILE_ATTRIBUTE_DATA data;
+	if(!GetFileAttributesExA(path, GetFileExInfoStandard, &data))
+	{
+		return false;
+	}
+	*out_size = ((u64)data.nFileSizeHigh << 32) | (u64)data.nFileSizeLow;
 	return true;
 }
 
@@ -773,13 +838,15 @@ PlatformFontRasterizeGlyphs(arena_t *arena, HDC dc, u32 first_char, u32 char_cou
 }
 
 global_f b32
-PlatformRasterizeFont(arena_t *arena, char *path, char *family_name, u32 pixel_size, u32 first_char, u32 char_count,
+PlatformRasterizeFont(arena_t *arena, buffer_t file, char *path, char *family_name, u32 pixel_size, u32 first_char, u32 char_count,
                       platform_font_t *out)
 {
 	*out = {};
 
-	// FR_PRIVATE: the font exists only for this process while we use it, nothing is installed in the system.
-	if(AddFontResourceExA(path, FR_PRIVATE, 0) == 0)
+	// From memory: the font exists only for this process while we use it, nothing is installed in the system.
+	DWORD font_count = 0;
+	HANDLE font_resource = AddFontMemResourceEx(file.data, (DWORD)file.size, 0, &font_count);
+	if(!font_resource)
 	{
 		LOG(LogPlatform, Error, "PlatformRasterizeFont: could not load %s", path);
 		return false;
@@ -822,7 +889,7 @@ PlatformRasterizeFont(arena_t *arena, char *path, char *family_name, u32 pixel_s
 	{
 		DeleteDC(dc);
 	}
-	RemoveFontResourceExA(path, FR_PRIVATE, 0);
+	RemoveFontMemResourceEx(font_resource);
 
 	if(!b_ok)
 	{

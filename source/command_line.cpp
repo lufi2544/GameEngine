@@ -3,7 +3,7 @@
 static const command_line_option_desc_t k_command_line_options[] =
 {
 	{ "config",     CommandLineKind_Text, CONFIG_ENGINE_FILE, 0, "the engine's configuration (config.h), or none: its defaults (the tests)", AssetsDir },
-	{ "level",      CommandLineKind_Text, "test_alley.level", 0, "starting level (.level file, relative to bin/)", LevelsDir },
+	{ "level",      CommandLineKind_Text, "test_alley.level", 0, "starting level (.level file, relative to bin/); without it, the configuration's (game.start_level)", LevelsDir },
 	{ "frames",     CommandLineKind_U32,  0, 0, "quit after N frames (with --screenshot: take it at frame N, once every mesh is loaded)" },
 	{ "seconds",    CommandLineKind_U32,  0, 0, "quit after N seconds from the first frame (a time, whatever the frames take: the performance tests)" },
 	{ "screenshot", CommandLineKind_Text, 0, 0, "save a frame as PNG at this path and quit" },
@@ -12,6 +12,7 @@ static const command_line_option_desc_t k_command_line_options[] =
 	{ "trace",      CommandLineKind_Text, 0, 0, "record telemetry (trace.h) from the start, to this .trace" },
 #if WITH_EDITOR
 	{ "tool",       CommandLineKind_Text, 0, 0, "open a tool in this window, instead of the editor (telemetry: editor_tool.cpp)" },
+	{ "cook",       CommandLineKind_Text, 0, 0, "write what is marked in Settings > Cook to this file, the game's pack, and quit: no window (cook.h)" },
 	{ "asset",      CommandLineKind_Text, 0, 0, "an .asset the editor starts with, open in its tab (\"../data/widgets/hud.asset\")" },
 	{ "script",     CommandLineKind_Text, 0, 0, "a file with what to do in the editor, and what there has to be then (editor_script.h). It quits at its end" },
 #endif

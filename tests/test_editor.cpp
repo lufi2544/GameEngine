@@ -2985,6 +2985,38 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Play: the game runs, without gizmo, o
 	CHECK(EditorSelectedActor(&editor) == first);
 }
 
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "Play cooked: a button of its own; the level is made again when it starts and when it ends")
+{
+	tests_editor_ui_t ui(&editor);
+	editor_ui = &ui;
+	Step();
+	ui_box_t *button = TestsEditorFindUIBox(&editor.ui, "Play cooked", true);
+	REQUIRE(button != nullptr);
+	Click((s32)button->rect.x0 + 5, (s32)button->rect.y0 + 5);
+	REQUIRE(editor.b_playing);
+	CHECK(editor.b_playing_cooked);
+	CHECK(frame.b_restore_level_request); // what it uses is looked for again
+	Step();
+	CHECK_FALSE(frame.b_restore_level_request);
+	CHECK(TestsEditorFindUIBox(&editor.ui, "Play cooked", true) == nullptr);
+
+	BeginFrame();
+	SetKeyState(InputKey_P, true);
+	Update();
+	CHECK_FALSE(editor.b_playing);
+	CHECK(frame.b_restore_level_request); // though nothing moved: everything exists again
+	BeginFrame();
+	SetKeyState(InputKey_P, false);
+	Update();
+
+	// A normal Play is as always.
+	editor.b_playing_cooked = false; // the engine's part (EditorApplyPlayCooked)
+	PressKey(InputKey_P);
+	REQUIRE(editor.b_playing);
+	CHECK_FALSE(editor.b_playing_cooked);
+	CHECK_FALSE(frame.b_restore_level_request);
+}
+
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "Stop: actors and camera back to how they were at Play, selection kept")
 {
 	SelectFirst();
@@ -3868,7 +3900,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Settings: the configuration in the In
 	TypeInto(fps, "90");
 	CHECK_EQ(config->engine_file.frame.target_fps, 90u);
 	CHECK_EQ(config->engine.frame.target_fps, 60u); // not saved yet
-	CHECK(editor.b_settings_dirty);
+	CHECK(editor.b_settings_dirty[ConfigCategory_Engine]);
 	TypeInto(TestsEditorFindUIKey(&editor.ui, UIKeyFromString(UIKeyFromString(column, "frame"), "target_fps")), "5");
 	CHECK_EQ(config->engine_file.frame.target_fps, 15u); // its least
 	TypeInto(TestsEditorFindUIKey(&editor.ui, UIKeyFromString(UIKeyFromString(column, "frame"), "target_fps")), "90");
@@ -3879,8 +3911,16 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Settings: the configuration in the In
 	TestsEditorCountTreeText(editor.ui.root, (char*)"window.width: at the next start", &pending, &keyed); // keyless: only in the tree
 	CHECK_EQ(pending, 1u);
 
+	// Another tab and back: still not saved.
+	editor.settings_category = ConfigCategory_Game;
+	Step();
+	CHECK_FALSE(editor.b_settings_dirty[ConfigCategory_Game]);
+	editor.settings_category = ConfigCategory_Engine;
+	Step();
+	CHECK(editor.b_settings_dirty[ConfigCategory_Engine]);
+
 	ClickText("Save");
-	CHECK_FALSE(editor.b_settings_dirty);
+	CHECK_FALSE(editor.b_settings_dirty[ConfigCategory_Engine]);
 	CHECK_EQ(config->engine.frame.target_fps, 90u);    // Live: at once
 	CHECK_EQ(config->engine.window.width, 0u); // Restart: the next start
 	SCRATCH_ARENA(&g_memory.transient);

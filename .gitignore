@@ -1,6 +1,8 @@
 .DS_Store
 bin/*
 build/
+# What cook.sh / cook.bat make: the game to give to people.
+cooked/
 
 screenshots/
 logs/
