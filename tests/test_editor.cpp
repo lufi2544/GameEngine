@@ -317,28 +317,11 @@ struct tests_editor_fixture_t
 	}
 };
 
+/** The first box that says it, on screen (UIFindBoxByText). */
 static ui_box_t*
 TestsEditorFindUIBox(ui_state_t *ui, char *text, b32 b_clickable)
 {
-	for(u32 idx = 0;
-		idx < UI_MAX_BOXES;
-		++idx)
-	{
-		ui_box_t *box = &ui->boxes[idx];
-		if(!box->b_in_use || (box->text_length != cstr_size(text)))
-		{
-			continue;
-		}
-		if(b_clickable && !(box->flags & UIBoxFlag_Clickable))
-		{
-			continue;
-		}
-		if(TestsText(box->text, box->text_length) == text)
-		{
-			return box;
-		}
-	}
-	return 0;
+	return UIFindBoxByText(ui, text, b_clickable, 0);
 }
 
 

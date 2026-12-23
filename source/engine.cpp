@@ -904,6 +904,7 @@ EngineBeginFrame(engine_t *engine)
 	}
 	
 	EngineOpenFrame(engine);
+	EditorApplyScript(engine);
 }
 
 /** The game's UI opens its frame, at the start of a frame of the game: with what it drew last frame it knows whether the mouse is its

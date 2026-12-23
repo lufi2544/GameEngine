@@ -375,6 +375,15 @@ UIScaleForHeight(f32 window_height, f32 design_height);
 global_f u64
 UIKeyFromString(u64 seed, char *string);
 
+/** The box of the last frame whose shown text is this one, among the ones that are seen. An open list is looked at first: what is under it
+ * does not count if it is there. count (optional): how many there are, the first one is returned. Until the next UIBeginFrame. */
+global_f ui_box_t*
+UIFindBoxByText(ui_state_t *ui, char *text, b32 b_clickable, u32 *count);
+
+/** The one built with this string ("###tab_3"), whatever it is in. 0 if it is not seen. */
+global_f ui_box_t*
+UIFindBoxByKey(ui_state_t *ui, char *string);
+
 /** Sizes. */
 global_f ui_size_t UIPixels(f32 pixels, f32 strictness);
 global_f ui_size_t UITextContent(f32 strictness);

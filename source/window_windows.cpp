@@ -243,7 +243,21 @@ global_f void
 WindowClientToScreen(window_t *window, s32 x, s32 y, s32 *out_x, s32 *out_y)
 {
 	POINT point = { x, y };
-	ClientToScreen(window->handle, &point);
+	if(IsIconic(window->handle))
+	{
+		// Minimized, Windows has it far out of the screen: where it goes back to, plus its left border and its title bar.
+		WINDOWPLACEMENT placement = {};
+		placement.length = sizeof(placement);
+		GetWindowPlacement(window->handle, &placement);
+		RECT borders = {};
+		AdjustWindowRectEx(&borders, WS_OVERLAPPEDWINDOW, FALSE, 0);
+		point.x += placement.rcNormalPosition.left - borders.left;
+		point.y += placement.rcNormalPosition.top - borders.top;
+	}
+	else
+	{
+		ClientToScreen(window->handle, &point);
+	}
 	*out_x = point.x;
 	*out_y = point.y;
 }

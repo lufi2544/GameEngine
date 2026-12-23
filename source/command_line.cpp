@@ -13,6 +13,7 @@ static const command_line_option_desc_t k_command_line_options[] =
 #if WITH_EDITOR
 	{ "tool",       CommandLineKind_Text, 0, 0, "open a tool in this window, instead of the editor (telemetry: editor_tool.cpp)" },
 	{ "asset",      CommandLineKind_Text, 0, 0, "an .asset the editor starts with, open in its tab (\"../data/widgets/hud.asset\")" },
+	{ "script",     CommandLineKind_Text, 0, 0, "a file with what to do in the editor, and what there has to be then (editor_script.h). It quits at its end" },
 #endif
 	{ "time-step",  CommandLineKind_U32,  0, 0, "milliseconds each frame lasts for the game, whatever it took (default: what it took): the same frame N every time" },
 	{ "game",       CommandLineKind_Text, "game" PLATFORM_LIBRARY_EXTENSION, 0, "the game's code (a library built by build.bat / build.sh, relative to bin/)" },

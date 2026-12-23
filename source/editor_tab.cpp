@@ -1370,6 +1370,7 @@ global_f EDITOR_INIT(EditorInit)
 	g_editor.shared_data = &engine->shared_data;
 	b32 b_ui = EditorInitUI(&engine->ui, &g_editor_ui, &g_editor.ui);
 	g_editor.b_ui_ready = EditorTabsInit(&g_editor_tabs, memory) && b_ui;
+	EditorScriptStart(engine);
 }
 
 global_f EDITOR_RUN_FRAME(EditorRunFrame)

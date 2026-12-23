@@ -38,6 +38,9 @@
 // The level on screen is about to go (EngineUpdateLevelChange): none of its actors can be pointed to any more.
 #define EDITOR_LEVEL_CHANGING(name) void name(engine_t *engine)
 
+// This frame's input was read: with --script (editor_script.h), it is the script's.
+#define EDITOR_APPLY_SCRIPT(name) void name(engine_t *engine)
+
 typedef EDITOR_INIT(editor_init_t);
 typedef EDITOR_RUN_FRAME(editor_run_frame_t);
 typedef EDITOR_LEVEL_CHANGING(editor_level_changing_t);
@@ -47,6 +50,7 @@ typedef EDITOR_LEVEL_CHANGING(editor_level_changing_t);
 global_f EDITOR_INIT(EditorInit);
 global_f EDITOR_RUN_FRAME(EditorRunFrame);
 global_f EDITOR_LEVEL_CHANGING(EditorLevelChanging);
+global_f EDITOR_APPLY_SCRIPT(EditorApplyScript);
 
 #define EDITOR_SNAP                   0.5f  // world units, with Ctrl while dragging
 #define EDITOR_ROTATION_SNAP          15.0f // degrees, with Ctrl while dragging a rotation (inspector and gizmo)
@@ -464,6 +468,10 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 }
 
 global_f EDITOR_LEVEL_CHANGING(EditorLevelChanging)
+{
+}
+
+global_f EDITOR_APPLY_SCRIPT(EditorApplyScript)
 {
 }
 

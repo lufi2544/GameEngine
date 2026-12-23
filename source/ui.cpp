@@ -593,6 +593,92 @@ UIClearFocus(ui_state_t *ui)
 }
 
 /////////////////////
+//// Finding boxes
+
+/** The key that what is in this box starts from: its own, or its nearest ancestor's with one. */
+internal_f u64
+UIBoxSeed(ui_box_t *box)
+{
+	while(box && !box->key)
+	{
+		box = box->parent;
+	}
+	return box ? box->key : 0;
+}
+
+/** The one after this in the tree of root: its first child, its next one, or the next one of who it is in. 0 = it was the last. */
+internal_f ui_box_t*
+UIBoxAfter(ui_box_t *box, ui_box_t *root)
+{
+	if(box->first)
+	{
+		return box->first;
+	}
+	while((box != root) && !box->next)
+	{
+		box = box->parent;
+	}
+	return (box != root) ? box->next : 0;
+}
+
+internal_f b32
+UIBoxIsSeen(ui_box_t *box)
+{
+	return (box->visible_rect.x1 > box->visible_rect.x0) && (box->visible_rect.y1 > box->visible_rect.y0);
+}
+
+global_f ui_box_t*
+UIFindBoxByText(ui_state_t *ui, char *text, b32 b_clickable, u32 *count)
+{
+	ui_box_t *roots[] = { ui->popup_root, ui->root };
+	ui_box_t *found = 0;
+	u32 found_count = 0;
+	u32 length = cstr_size(text);
+	for(u32 root_idx = 0;
+		(root_idx < ArrayCount(roots)) && !found;
+		++root_idx)
+	{
+		for(ui_box_t *box = roots[root_idx];
+			box;
+			box = UIBoxAfter(box, roots[root_idx]))
+		{
+			b32 b_says_it = (box->text_length == length) && bytes_compare(box->text, text, length);
+			if(b_says_it && (!b_clickable || (box->flags & UIBoxFlag_Clickable)) && UIBoxIsSeen(box))
+			{
+				found = found ? found : box;
+				++found_count;
+			}
+		}
+	}
+	if(count)
+	{
+		*count = found_count;
+	}
+	return found;
+}
+
+global_f ui_box_t*
+UIFindBoxByKey(ui_state_t *ui, char *string)
+{
+	ui_box_t *roots[] = { ui->popup_root, ui->root };
+	for(u32 root_idx = 0;
+		root_idx < ArrayCount(roots);
+		++root_idx)
+	{
+		for(ui_box_t *box = roots[root_idx];
+			box;
+			box = UIBoxAfter(box, roots[root_idx]))
+		{
+			if(box->key && (box->key == UIKeyFromString(UIBoxSeed(box->parent), string)) && UIBoxIsSeen(box))
+			{
+				return box;
+			}
+		}
+	}
+	return 0;
+}
+
+/////////////////////
 //// Building
 
 global_f ui_box_t*

@@ -410,6 +410,7 @@ TestsLevelStrings()
 #include "test_config.cpp" // after the game's headers (test_battle) and the game module's fixture
 #include "test_perf_budget.cpp"
 #include "test_functional.cpp"
+#include "test_editor_script.cpp" // after the functions that launch the editor (test_functional)
 #include "test_perf.cpp" // run_tests performance only
 #include "test_render.cpp"
 

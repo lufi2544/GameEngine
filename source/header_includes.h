@@ -60,6 +60,7 @@
 #include "widget_tool.h"
 #include "data_asset_inspector.h"
 #include "editor_tab.h"
+#include "editor_script.h"
 
 /// REFLECTION
 // Generated on every build by generate_reflection.bat from every MY_STRUCT / MY_ENUM.

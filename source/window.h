@@ -72,6 +72,6 @@ WindowDestroy(window_t *window);
 global_f void
 WindowBringToFront(window_t *window);
 
-/** Where a point of its drawing area is on the screen, as CreateAWindow takes it. */
+/** Where a point of its drawing area is on the screen, as CreateAWindow takes it. Minimized: where it is when it is not. */
 global_f void
 WindowClientToScreen(window_t *window, s32 x, s32 y, s32 *out_x, s32 *out_y);

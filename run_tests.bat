@@ -12,6 +12,8 @@ setlocal EnableDelayedExpansion
 ::   run_tests.bat all             everything: every suite, the slow tests and boot (not performance)
 ::   run_tests.bat performance     only the performance tests: the real game in scenarios against its budgets (release build;
 ::                                 never in the quick check nor in all). One: run_tests.bat performance -tc="perf: meshes"
+::   run_tests.bat editor          the editor: also the scripts that use the real one, and a start with each kind of tab. Only here:
+::                                 never in the quick check nor in all (run it when the editor is touched)
 ::   run_tests.bat data -s         options starting with - go to doctest as they are
 ::
 :: Runs from bin/ like the game, so ../data paths resolve the same way. Returns 0 only if everything passed.
@@ -20,8 +22,9 @@ setlocal EnableDelayedExpansion
 set CATEGORY_core=smoke,log,memory,subsystem,perf,math,light,string_table,platform,window,input,paths,events,input_manager,actions,player_controller,player_start,camera,debug_draw,picking,image_writer,image_reader,command_line,ui,assets,asset_file,addon,animation,widgets,perf_budget,config,game_assets
 set CATEGORY_threading=trace,mailbox,actors,game_module,game_module_data,game_mode
 set CATEGORY_data=text,reflection,serializer,level_file,level_change
-:: editor: the editor logic, with simulated mouse, keys and pick answers (engine_tests is built with the editor).
-set CATEGORY_editor=editor,telemetry,animation_tool,widget_tool,data_asset_inspector
+:: editor: the editor logic, with simulated mouse, keys and pick answers (engine_tests is built with the editor); and editor_live, the real
+:: editor following scripts (--script). That one only when asked: left out of the quick check and of all.
+set CATEGORY_editor=editor,editor_browser,editor_tab,editor_script,editor_live,telemetry,animation_tool,widget_tool,data_asset_inspector
 :: game: the game's rules (source\game\battle\...), compiled into engine_tests as they are.
 set CATEGORY_game=battle,dialog
 :: functional: launches the real game (bin/engine.exe + game.dll, build.bat) with levels and checks exit code and --dump.
@@ -41,6 +44,7 @@ set B_SLOW_ONLY=0
 set B_BOOT=0
 set B_RUN_DOCTEST=0
 set B_PERF=0
+set B_EDITOR=0
 
 :parse_args
 if "%~1"=="" goto args_done
@@ -66,6 +70,7 @@ if "!ARG:~0,1!"=="-" (
 	set B_BOOT=1
 ) else if defined CATEGORY_!ARG! (
 	if /i "!ARG!"=="performance" set B_PERF=1
+	if /i "!ARG!"=="editor" set B_EDITOR=1
 	set B_ANY_SELECTION=1
 	set B_RUN_DOCTEST=1
 	set SUITES=!SUITES!,!CATEGORY_%ARG%!
@@ -88,29 +93,36 @@ if "%B_ANY_SELECTION%"=="0" (
 cd /d %~dp0bin
 set TESTS_RESULT=0
 
-:: The performance tests only when asked for.
-set PERF_FILTER="-tse=performance"
-if "%B_PERF%"=="1" set PERF_FILTER=
+:: The performance tests, and the ones that use the real editor, only when asked for.
+set LEFT_OUT=
+if "%B_PERF%"=="0" set LEFT_OUT=!LEFT_OUT!,performance
+if "%B_EDITOR%"=="0" set LEFT_OUT=!LEFT_OUT!,editor_live
+set LEFT_OUT_FILTER=
+if defined LEFT_OUT set LEFT_OUT_FILTER="-tse=!LEFT_OUT:~1!"
 
 if "%B_ALL%"=="1" (
-	.\engine_tests.exe !PERF_FILTER! %DOCTEST_OPTIONS%
+	.\engine_tests.exe !LEFT_OUT_FILTER! %DOCTEST_OPTIONS%
 	if errorlevel 1 set TESTS_RESULT=1
 	set B_BOOT=1
 ) else (
 	if "%B_RUN_DOCTEST%"=="1" (
 		set SUITE_FILTER=
 		if defined SUITES set SUITE_FILTER=-ts=!SUITES:~1!
-		.\engine_tests.exe !SUITE_FILTER! !PERF_FILTER! "-tce=*(slow)" %DOCTEST_OPTIONS%
+		.\engine_tests.exe !SUITE_FILTER! !LEFT_OUT_FILTER! "-tce=*(slow)" %DOCTEST_OPTIONS%
 		if errorlevel 1 set TESTS_RESULT=1
 	)
 	if "%B_SLOW_ONLY%"=="1" (
-		.\engine_tests.exe "-tc=*(slow)" !PERF_FILTER! %DOCTEST_OPTIONS%
+		.\engine_tests.exe "-tc=*(slow)" !LEFT_OUT_FILTER! %DOCTEST_OPTIONS%
 		if errorlevel 1 set TESTS_RESULT=1
 	)
 )
 
 if "%B_BOOT%"=="1" (
 	call :boot
+	if errorlevel 1 set TESTS_RESULT=1
+)
+if "%B_EDITOR%"=="1" (
+	call :boot_tabs
 	if errorlevel 1 set TESTS_RESULT=1
 )
 
@@ -135,9 +147,13 @@ call :boot_one engine --perf on
 if errorlevel 1 exit /b 1
 call :boot_one editor --perf on
 if errorlevel 1 exit /b 1
-:: The telemetry tool, in a window of its own; and an asset of each kind of tab.
+:: The telemetry tool, in a window of its own.
 call :boot_one editor --tool telemetry
 if errorlevel 1 exit /b 1
+exit /b 0
+
+:: The editor with an asset of each kind of tab.
+:boot_tabs
 call :boot_one editor --asset ../data/actors/hero_kira.asset
 if errorlevel 1 exit /b 1
 call :boot_one editor --asset ../data/animations/kira.asset

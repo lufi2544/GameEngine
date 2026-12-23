@@ -68,6 +68,7 @@
 #include "data_asset_inspector.cpp"
 #include "editor_tool.cpp"
 #include "editor_tab.cpp"
+#include "editor_script.cpp"
 #include "engine_main.cpp" // how it starts, for every platform's main
 
 TRACE_CHECK_NAMES();
