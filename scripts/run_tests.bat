@@ -1,6 +1,10 @@
 @echo off
 setlocal EnableDelayedExpansion
 
+:: The project's folder, above this one.
+set SCRIPTS_DIR=%~dp0
+for %%d in ("%~dp0..") do set THIS_DIR=%%~fd\
+
 :: Usage: run_tests.bat [category|suite ...] [doctest options]
 ::
 ::   run_tests.bat                 quick check: every suite except the slow tests, plus boot
@@ -95,20 +99,20 @@ if "%B_ANY_SELECTION%"=="0" (
 )
 
 :: The game as it is given: cooked, and copied to another folder.
-set COOK_TEST_DIR=%~dp0cooked\windows_test
+set COOK_TEST_DIR=%THIS_DIR%cooked\windows_test
 if "%B_COOK%"=="1" (
 	if exist "%COOK_TEST_DIR%" rmdir /s /q "%COOK_TEST_DIR%"
-	call "%~dp0cook.bat"
+	call "%SCRIPTS_DIR%cook.bat"
 	if errorlevel 1 (
 		echo [run_tests] FAILED
 		exit /b 1
 	)
 	mkdir "%COOK_TEST_DIR%"
-	for %%f in ("%~dp0cooked\windows\*.zip") do "%SystemRoot%\System32\tar.exe" -x -f "%%f" -C "%COOK_TEST_DIR%"
+	for %%f in ("%THIS_DIR%cooked\windows\*.zip") do "%SystemRoot%\System32\tar.exe" -x -f "%%f" -C "%COOK_TEST_DIR%"
 	if errorlevel 1 exit /b 1
 )
 
-cd /d %~dp0bin
+cd /d "%THIS_DIR%bin"
 set TESTS_RESULT=0
 
 :: The performance tests, and the ones that use the real editor, only when asked for.
@@ -145,7 +149,7 @@ if "%B_EDITOR%"=="1" (
 	if errorlevel 1 set TESTS_RESULT=1
 )
 
-cd /d %~dp0
+cd /d "%THIS_DIR%"
 if "%B_COOK%"=="1" (
 	:: Playing it wrote nothing next to it.
 	if exist "%COOK_TEST_DIR%\logs" (
@@ -202,7 +206,7 @@ exit /b 0
 set BOOT_EXE=%1.exe
 set BOOT_ARGS=
 if not "%~2"=="" set BOOT_ARGS='%~2','%~3',
-set BOOT_SHOT=%~dp0bin\run_tests_boot_%1.png
+set BOOT_SHOT=%THIS_DIR%bin\run_tests_boot_%1.png
 if exist "%BOOT_SHOT%" del "%BOOT_SHOT%"
 powershell -NoProfile -Command "$p = Start-Process -FilePath '.\%BOOT_EXE%' -ArgumentList %BOOT_ARGS%'--window','minimized','--log','run_tests_boot.log','--screenshot','\"%BOOT_SHOT%\"','--frames','30' -PassThru -WindowStyle Minimized; if(-not $p.WaitForExit(30000)) { $p.Kill(); exit 2 }; exit $p.ExitCode"
 set BOOT_RESULT=%ERRORLEVEL%

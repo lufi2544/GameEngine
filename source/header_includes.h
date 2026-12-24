@@ -1,6 +1,7 @@
 /* date = January 21st 2026 3:56 pm */
 
 #include "mayorana.h"
+#include "windows_names.h" // near and far: windows.h takes them as macros
 #include "array.h" // ARRAY_AT: a fixed array indexed with its size checked
 
 /// REFLECTION

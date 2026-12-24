@@ -22,7 +22,7 @@
 #define PLATFORM_LINE_END           "\r\n"
 #define PLATFORM_RENDER_DEVICES     "hardware|warp" // --device: the GPU, or WARP (D3D11 in software)
 // The variable emptied: if whoever started the engine has it set, cmd does not run what is in the current folder.
-#define PLATFORM_BUILD_GAME_COMMAND(mode) "cmd /c \"set NoDefaultCurrentDirectoryInExePath=&& .\\build.bat dll " mode "\""
+#define PLATFORM_BUILD_GAME_COMMAND(mode) "cmd /c \"set NoDefaultCurrentDirectoryInExePath=&& .\\scripts\\build.bat dll " mode "\""
 #define PLATFORM_PACK_FILE          "game.pack"     // next to the .exe
 #define PLATFORM_SHADERS_FOLDER     ""              // the .hlsl, in data/ itself
 #endif // _WINDOWS
@@ -32,7 +32,7 @@
 #define PLATFORM_LIBRARY_EXTENSION  ".dylib"
 #define PLATFORM_LINE_END           "\n"
 #define PLATFORM_RENDER_DEVICES     "hardware"      // --device: only the GPU, macOS has no software renderer
-#define PLATFORM_BUILD_GAME_COMMAND(mode) "./build.sh dll " mode
+#define PLATFORM_BUILD_GAME_COMMAND(mode) "./scripts/build.sh dll " mode
 #define PLATFORM_PACK_FILE          "../Resources/game.pack" // in the .app
 #define PLATFORM_SHADERS_FOLDER     "metal/"        // the .metal, in data/metal/
 #endif // _APPLE

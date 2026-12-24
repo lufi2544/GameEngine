@@ -5,6 +5,7 @@
  * the engine itself (game_api.h says why). */
 
 #include "mayorana.h"
+#include "windows_names.h" // near and far: windows.h takes them as macros
 #include "array.h" // ARRAY_AT: a fixed array indexed with its size checked
 
 // The reflection's types (member_definition: game_api.h measures it). Its printers say printf: ours here, no CRT.

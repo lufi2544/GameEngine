@@ -1,0 +1,4 @@
+# Every file as it is in the repository, whatever core.autocrlf says (the installer of Git for Windows turns it on).
+* -text
+# cmd can lose a label (goto, call :label) in a .bat whose lines end only in \n.
+*.bat text eol=crlf

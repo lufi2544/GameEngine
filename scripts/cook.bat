@@ -10,7 +10,10 @@ setlocal
 ::   3. puts the folder together and compresses it.
 :: The name of the game is the line of data\game_name.txt. If something fails, what there was in cooked\ stays as it was.
 
-cd /d "%~dp0"
+:: This folder, and the project's, above it: everything here is from that one.
+set SCRIPTS_DIR=%~dp0
+for %%d in ("%~dp0..") do set THIS_DIR=%%~fd\
+cd /d "%THIS_DIR%"
 set OUT_DIR=cooked\windows
 set WORK_DIR=cooked\windows_work
 
@@ -21,19 +24,19 @@ if "%NAME%"=="" (
 	exit /b 1
 )
 
-call build.bat editor
+call "%SCRIPTS_DIR%build.bat" editor
 if errorlevel 1 goto failed
-cd /d "%~dp0"
-call build.bat cooked
+cd /d "%THIS_DIR%"
+call "%SCRIPTS_DIR%build.bat" cooked
 if errorlevel 1 goto failed
-cd /d "%~dp0"
+cd /d "%THIS_DIR%"
 
 if exist "%WORK_DIR%" rmdir /s /q "%WORK_DIR%"
 mkdir "%WORK_DIR%\%NAME%"
 if errorlevel 1 goto failed
 
 echo Cooking...
-bin\editor.exe --cook "%~dp0%WORK_DIR%\%NAME%\game.pack" --log "%~dp0logs\cook.log"
+bin\editor.exe --cook "%THIS_DIR%%WORK_DIR%\%NAME%\game.pack" --log "%THIS_DIR%logs\cook.log"
 if errorlevel 1 goto failed
 
 copy /y bin\cooked\engine.exe "%WORK_DIR%\%NAME%\%NAME%.exe" > NUL

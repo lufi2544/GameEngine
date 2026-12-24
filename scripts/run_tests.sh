@@ -41,7 +41,7 @@ CATEGORY_performance=performance
 # cook: what is marked and the pack (cook, in all too), and the game cook.sh makes (cook_live, only when asked).
 CATEGORY_cook=cook,cook_live
 
-THIS_DIR="$(cd "$(dirname "$0")" && pwd)"
+THIS_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 
 SUITES=""
 DOCTEST_OPTIONS=()
@@ -111,7 +111,7 @@ remove_cook_copy()
 }
 if [ "$B_COOK" = "1" ]; then
 	remove_cook_copy
-	"$THIS_DIR/cook.sh" > "$THIS_DIR/bin/run_tests_cook.log" 2>&1 || { tail -n 20 "$THIS_DIR/bin/run_tests_cook.log"; echo "[run_tests] FAILED"; exit 1; }
+	"$THIS_DIR/scripts/cook.sh" > "$THIS_DIR/bin/run_tests_cook.log" 2>&1 || { tail -n 20 "$THIS_DIR/bin/run_tests_cook.log"; echo "[run_tests] FAILED"; exit 1; }
 	mkdir -p "$COOK_TEST_DIR" && ditto -x -k "$THIS_DIR"/cooked/macos/*.zip "$COOK_TEST_DIR" && chmod -R a-w "$COOK_TEST_DIR" || exit 1
 fi
 
