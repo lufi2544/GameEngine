@@ -30,7 +30,7 @@ set CATEGORY_data=text,reflection,serializer,level_file,level_change
 :: editor following scripts (--script). That one only when asked: left out of the quick check and of all.
 set CATEGORY_editor=editor,editor_browser,editor_tab,editor_script,editor_live,telemetry,animation_tool,widget_tool,data_asset_inspector,blueprint_editor
 :: game: the game's rules (source\game\battle\...), compiled into engine_tests as they are.
-set CATEGORY_game=battle,dialog,quest
+set CATEGORY_game=battle,dialog,quest,block24
 :: functional: launches the real game (bin/engine.exe + game.dll, build.bat) with levels and checks exit code and --dump.
 set CATEGORY_functional=functional
 set BOOT_IN_functional=1

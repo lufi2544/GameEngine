@@ -29,7 +29,7 @@ CATEGORY_data=text,reflection,serializer,level_file,level_change
 # editor following scripts (--script). That one only when asked: left out of the quick check and of all.
 CATEGORY_editor=editor,editor_browser,editor_tab,editor_script,editor_live,telemetry,animation_tool,widget_tool,data_asset_inspector,blueprint_editor
 # game: the game's rules (source/game/battle/...), compiled into engine_tests as they are.
-CATEGORY_game=battle,dialog,quest
+CATEGORY_game=battle,dialog,quest,block24
 # functional: launches the real game (bin/engine + game.dylib, build.sh) with levels and checks exit code and --dump.
 CATEGORY_functional=functional
 BOOT_IN_functional=1
