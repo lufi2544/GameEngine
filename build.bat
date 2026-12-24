@@ -5,8 +5,8 @@ setlocal
 ::   editor -> bin/editor.exe (WITH_EDITOR=1): opens the level in the editor, Play to run the game.
 ::   engine -> bin/engine.exe (WITH_EDITOR=0): runs the game, nothing of the editor compiled in.
 ::   dll    -> bin/game.dll   only: the game's code (source/game/), which both executables load.
-::   cooked -> bin/cooked/: the game that is given to people, always release (BUILD_COOKED=1): its content comes from game.pack, without
-::             a console and with its icon inside. cook.bat calls it and packs it.
+::   cooked -> bin/cooked/: engine to give to people: release, without a console and with its icon inside. The same code: that it is the
+::             cooked game it sees by itself, by its game.pack (ContentIsCooked). cook.bat calls it and packs it.
 ::   all    -> everything but cooked (what the tests need, and what to build before a commit).
 :: editor and engine build game.dll too: without it they do not start.
 :: build_editor.bat / build_engine.bat call this one: the flags live only here.
@@ -83,8 +83,6 @@ if "%MODE%"=="release" (
 	set LINK_FLAGS=
 	set DLL_LINK_FLAGS=
 )
-
-if "%TARGET%"=="cooked" set CFLAGS=%CFLAGS% /DBUILD_COOKED=1
 
 if not exist %BIN_DIR% mkdir %BIN_DIR%
 

@@ -36,6 +36,11 @@ struct pack_footer_t
 global_f b32
 ContentOpenPack(char *path);
 
+/** Whether this is the cooked game: a pack is open. Known from the start of main, before the log, the configuration and the memory. False in
+ * the editor, also in its Play cooked (that is a filter over the folders). Any thread. */
+global_f b32
+ContentIsCooked();
+
 /** Back to the folders. */
 global_f void
 ContentClosePack();

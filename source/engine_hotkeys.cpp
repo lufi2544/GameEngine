@@ -33,32 +33,34 @@ EngineHotkeys(engine_t *engine)
 		EngineRequestScreenshotNextName(engine);
 	}
 
-#if !BUILD_COOKED // the keys of who makes the game
-	// F9: records telemetry, and again stops and saves it. Not text: also while typing.
-	if(IsKeyJustPressed(InputKey_F9))
+	// The keys of who makes the game: not in the cooked one.
+	if(!ContentIsCooked())
 	{
-		if(g_trace.recording)
+		// F9: records telemetry, and again stops and saves it. Not text: also while typing.
+		if(IsKeyJustPressed(InputKey_F9))
 		{
-			EngineStopTrace(engine);
+			if(g_trace.recording)
+			{
+				EngineStopTrace(engine);
+			}
+			else
+			{
+				EngineStartTrace(engine, 0);
+			}
 		}
-		else
+
+		// F3: the performance overlay (perf_overlay.h). Not text: also while typing.
+		if(IsKeyJustPressed(InputKey_F3))
 		{
-			EngineStartTrace(engine, 0);
+			engine->perf.b_open = !engine->perf.b_open;
+		}
+
+		// F2: next render view (normal -> ids -> normal).
+		if(IsKeyJustPressed(InputKey_F2))
+		{
+			engine->view.render_view = (engine->view.render_view + 1) % RenderView_Num;
 		}
 	}
-
-	// F3: the performance overlay (perf_overlay.h). Not text: also while typing.
-	if(IsKeyJustPressed(InputKey_F3))
-	{
-		engine->perf.b_open = !engine->perf.b_open;
-	}
-
-	// F2: next render view (normal -> ids -> normal).
-	if(IsKeyJustPressed(InputKey_F2))
-	{
-		engine->view.render_view = (engine->view.render_view + 1) % RenderView_Num;
-	}
-#endif
 	
 	// G: debug grid overlay on / off.
 	if(b_keyboard_free && IsKeyJustPressed(InputKey_G))

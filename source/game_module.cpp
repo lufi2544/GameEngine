@@ -313,26 +313,29 @@ GameModuleLoad(game_module_t *game_module, char *path)
 	bytes_copy(game_module->path, path, length + 1);
 	text_format(game_module->lock_path, sizeof(game_module->lock_path), (char*)"%s.lock", path);
 
-#if BUILD_COOKED
-	// Nobody builds it again: itself, and nothing is written (its folder may be read only).
-	bytes_copy(game_module->code.path, path, length + 1);
-	game_module->code.b_copy = false;
-#else
-	PlatformCreateDirectory(LoadedDir());
-	GameModuleDeleteOldCopies();
-
-	// The date before the copy: a build that ends in between is seen as new, and loaded again next frame.
-	PlatformFileWriteTime(path, &game_module->write_time);
-	game_module->copy_index = 0;
-	GameModuleCopyPath(game_module->code.path, game_module->copy_index);
-	game_module->code.b_copy = true;
-	if(!PlatformCopyFile(path, game_module->code.path))
+	if(ContentIsCooked())
 	{
-		LOG(LogGameModule, Error, "%s could not be copied to %s (error %u): is it built? (build.bat dll)", path,
-		    game_module->code.path, PlatformLastError());
-		return false;
+		// Nobody builds it again: itself, and nothing is written (its folder may be read only).
+		bytes_copy(game_module->code.path, path, length + 1);
+		game_module->code.b_copy = false;
 	}
-#endif
+	else
+	{
+		PlatformCreateDirectory(LoadedDir());
+		GameModuleDeleteOldCopies();
+
+		// The date before the copy: a build that ends in between is seen as new, and loaded again next frame.
+		PlatformFileWriteTime(path, &game_module->write_time);
+		game_module->copy_index = 0;
+		GameModuleCopyPath(game_module->code.path, game_module->copy_index);
+		game_module->code.b_copy = true;
+		if(!PlatformCopyFile(path, game_module->code.path))
+		{
+			LOG(LogGameModule, Error, "%s could not be copied to %s (error %u): is it built? (build.bat dll)", path,
+			    game_module->code.path, PlatformLastError());
+			return false;
+		}
+	}
 	if(!GameCodeLoad(&game_module->module_data, &game_module->code, path))
 	{
 		return false;

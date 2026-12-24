@@ -145,7 +145,9 @@ TEST_CASE_FIXTURE(tests_cook_fixture_t, "the pack: what is marked with its image
 	REQUIRE(CookMark(settings, Name(TESTS_COOK_TEXTURE), true));
 	REQUIRE(Cook());
 	CHECK_FALSE(PlatformFileExists((char*)TESTS_COOK_PACK ".tmp"));
+	CHECK_FALSE(ContentIsCooked()); // made, but not open
 	REQUIRE(ContentOpenPack((char*)TESTS_COOK_PACK));
+	CHECK(ContentIsCooked());
 
 	CHECK(ContentExists((char*)TESTS_COOK_TEXTURE));
 	CHECK(ContentExists((char*)TESTS_COOK_LEVEL));
@@ -210,7 +212,87 @@ TEST_CASE_FIXTURE(tests_cook_fixture_t, "a pack that is cut, or is not one, does
 	TestsWriteTextFile(TESTS_COOK_PACK, (char*)"no");
 	CHECK_FALSE(ContentOpenPack((char*)TESTS_COOK_PACK));
 	CHECK_FALSE(ContentOpenPack((char*)"engine_tests_no_such_pack.tmp"));
+	CHECK_FALSE(ContentIsCooked());
 	CHECK(ContentExists((char*)TESTS_COOK_OUT)); // still the folders
+}
+
+#define TESTS_ALONE_ROOT    "engine_tests_alone.tmp"
+#define TESTS_ALONE_BIN     TESTS_ALONE_ROOT "/bin"
+#define TESTS_ALONE_NAME    "engine_tests_alone"
+#define TESTS_ALONE_PROGRAM TESTS_ALONE_BIN "/" TESTS_PROGRAM(TESTS_ALONE_NAME)
+#define TESTS_ALONE_PACK    TESTS_ALONE_BIN "/" PLATFORM_PACK_FILE
+#define TESTS_ALONE_LIBRARY TESTS_ALONE_BIN "/" TESTS_LIBRARY("game")
+#define TESTS_ALONE_LOADED  TESTS_ALONE_BIN "/loaded" // the copies of the game's code, for the hot reload
+#define TESTS_ALONE_LOG     "engine_tests_alone.log"
+
+/** The game's executable copied to a folder of its own, as the one that is given: no data/ next to it. Its pack is put by each test. */
+struct tests_alone_fixture_t
+{
+	tests_alone_fixture_t()
+	{
+		TestsInitPlatform();
+		PlatformCreateDirectory((char*)TESTS_ALONE_ROOT);
+		PlatformCreateDirectory((char*)TESTS_ALONE_BIN);
+		PlatformCreateDirectory((char*)TESTS_ALONE_ROOT "/Resources"); // where the pack goes on macOS
+		REQUIRE(PlatformCopyFile((char*)TESTS_ENGINE_EXE, (char*)TESTS_ALONE_PROGRAM));
+	}
+
+	~tests_alone_fixture_t()
+	{
+		PlatformDeleteFile((char*)TESTS_ALONE_PACK);
+		PlatformDeleteFile((char*)TESTS_ALONE_PROGRAM);
+		PlatformDeleteFile((char*)TESTS_ALONE_LOG);
+		TestsRemoveDirectory((char*)TESTS_ALONE_ROOT "/data");
+		TestsRemoveDirectory((char*)TESTS_ALONE_ROOT "/Resources");
+		PlatformDeleteFile((char*)TESTS_ALONE_LIBRARY);
+		TestsRemoveDirectory((char*)TESTS_ALONE_LOADED); // the game that is not cooked makes it
+		TestsRemoveDirectory((char*)TESTS_ALONE_BIN);
+		TestsRemoveDirectory((char*)TESTS_ALONE_ROOT);
+
+		// The user's folder it makes for itself.
+		char user_dir[PLATFORM_MAX_PATH];
+		char game_dir[PLATFORM_MAX_PATH];
+		if(PlatformUserDir(user_dir, sizeof(user_dir)) && PathsJoin(game_dir, sizeof(game_dir), user_dir, (char*)TESTS_ALONE_NAME))
+		{
+			TestsRemoveDirectory(game_dir);
+		}
+	}
+
+	s32 Run()
+	{
+		char program[PLATFORM_MAX_PATH];
+		char log[PLATFORM_MAX_PATH];
+		REQUIRE(PathsAbsolute(program, sizeof(program), (char*)TESTS_ALONE_PROGRAM));
+		REQUIRE(PathsAbsolute(log, sizeof(log), (char*)TESTS_ALONE_LOG));
+		string_t command_line = TestsFormat("\"%s\" --window minimized --frames 3 --log \"%s\"", program, log);
+		platform_process_t *process = PlatformProcessStart(command_line.to_cstr(), (char*)".", (char*)TESTS_FUNCTIONAL_OUTPUT);
+		REQUIRE(process != nullptr);
+		return TestsWaitEngine(process);
+	}
+};
+
+TEST_CASE_FIXTURE(tests_alone_fixture_t, "the game finds out at start whether it is cooked: by its pack, and a broken one is an error also with data/")
+{
+	SUBCASE("neither a pack nor data/")
+	{
+		CHECK_EQ(Run(), (s32)EngineExitCode_PackFailed);
+	}
+	SUBCASE("a broken pack")
+	{
+		TestsWriteTextFile(TESTS_ALONE_PACK, (char*)"no");
+		CHECK_EQ(Run(), (s32)EngineExitCode_PackFailed);
+	}
+	SUBCASE("a broken pack, with data/")
+	{
+		PlatformCreateDirectory((char*)TESTS_ALONE_ROOT "/data");
+		TestsWriteTextFile(TESTS_ALONE_PACK, (char*)"no");
+		CHECK_EQ(Run(), (s32)EngineExitCode_PackFailed);
+	}
+	SUBCASE("no pack, with data/: it is not cooked, and goes on (here, until it does not find the game's code)")
+	{
+		PlatformCreateDirectory((char*)TESTS_ALONE_ROOT "/data");
+		CHECK_EQ(Run(), (s32)EngineExitCode_GameLoadFailed);
+	}
 }
 
 TEST_CASE_FIXTURE(tests_cook_fixture_t, "an asset that is broken stops the cook, and the pack of before stays")
@@ -276,9 +358,9 @@ TEST_SUITE_BEGIN("cook_live");
 #define TESTS_COOKED_IMAGE_B "engine_tests_cooked_b.png"
 #define TESTS_COOKED_SCREEN "--width 960 --height 540 --time-step 16 " TESTS_RENDER_DEVICE " --frames 40"
 
-/** Runs the copy run_tests cook left in cooked/. What it writes is asked for with whole paths: its own folder is not to be written. */
-static s32
-TestsRunCooked(char *arguments)
+/** The executable of the copy run_tests cook left in cooked/. */
+static string_t
+TestsCookedProgram()
 {
 	TestsInitPlatform();
 	buffer_t name = {};
@@ -291,6 +373,14 @@ TestsRunCooked(char *arguments)
 	string_t game = TestsText((char*)name.data, length);
 	string_t program = TestsFormat(TESTS_COOKED_PROGRAM, game.to_cstr(), game.to_cstr());
 	REQUIRE_MESSAGE(PlatformFileExists(program.to_cstr()), "it is not there: run_tests cook makes it");
+	return program;
+}
+
+/** Runs it. What it writes is asked for with whole paths: its own folder is not to be written. */
+static s32
+TestsRunCooked(char *arguments)
+{
+	string_t program = TestsCookedProgram();
 	char log[PLATFORM_MAX_PATH];
 	REQUIRE(PathsAbsolute(log, sizeof(log), (char*)TESTS_COOKED_LOG));
 	string_t command_line = TestsFormat("\"%s\" --window minimized --log \"%s\" %s", program.to_cstr(), log, arguments);
@@ -371,6 +461,27 @@ TEST_CASE("the cooked game looks the same as the one that is worked on, from its
 	PlatformDeleteFile((char*)TESTS_COOKED_IMAGE);
 	PlatformDeleteFile((char*)TESTS_COOKED_IMAGE_B);
 	PlatformDeleteFile((char*)TESTS_COOKED_LOG);
+}
+
+TEST_CASE_FIXTURE(tests_alone_fixture_t, "the engine that is worked on, with a pack in its place, is the cooked game too: also in debug")
+{
+	reset_arena(TestsImagesArena());
+
+	// The pack of the cooked game: from its executable's folder, as the engine looks for it.
+	string_t program = TestsCookedProgram();
+	char *text = program.to_cstr();
+	u32 folder_length = cstr_size(text);
+	while((folder_length > 0) && (text[folder_length - 1] != '/') && (text[folder_length - 1] != '\\'))
+	{
+		--folder_length;
+	}
+	string_t folder = TestsText(text, folder_length);
+	string_t pack = TestsFormat("%s%s", folder.to_cstr(), PLATFORM_PACK_FILE);
+	REQUIRE(PlatformCopyFile(pack.to_cstr(), (char*)TESTS_ALONE_PACK));
+	REQUIRE(PlatformCopyFile((char*)TESTS_LIBRARY("game"), (char*)TESTS_ALONE_LIBRARY));
+
+	CHECK_EQ(Run(), (s32)EngineExitCode_Ok);
+	CHECK_FALSE(PlatformFileExists((char*)TESTS_ALONE_LOADED)); // its code is loaded as it is, not copied for the hot reload
 }
 
 TEST_CASE("the cooked game with a level that does not exist, or an option of the editor, says it with its exit code")

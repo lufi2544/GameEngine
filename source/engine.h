@@ -50,7 +50,7 @@ enum enum_engine_exit_code
 	EngineExitCode_GameLoadFailed = 4,  // the game (--game, game.dll) could not be loaded: nothing runs
 	EngineExitCode_TraceFailed = 5,     // --trace could not be written
 	EngineExitCode_ToolFailed = 6,      // --tool could not start (no GPU, no UI)
-	EngineExitCode_PackFailed = 8,      // the cooked game: its game.pack is not there or is broken
+	EngineExitCode_PackFailed = 8,      // the cooked game: its game.pack is broken, or there is neither it nor data/
 	EngineExitCode_CookFailed = 9,      // --cook: something could not be cooked (the log: what), there is no pack
 	EngineExitCode_ScriptFailed = 7,    // --script: badly written, or something in it was not as it says (the log: which line)
 };

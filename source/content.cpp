@@ -101,6 +101,12 @@ ContentOpenPack(char *path)
 	return true;
 }
 
+global_f b32
+ContentIsCooked()
+{
+	return g_content.pack.data != 0;
+}
+
 global_f void
 ContentClosePack()
 {

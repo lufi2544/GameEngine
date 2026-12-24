@@ -11,11 +11,6 @@
 
 #include "globals.h"
 
-// 1 = the game that is given to people (build.sh cooked, cook.h): its content comes from game.pack, and nothing of who makes it.
-#ifndef BUILD_COOKED
-#define BUILD_COOKED 0
-#endif
-
 /// PLATFORM
 #include "platform.h"
 

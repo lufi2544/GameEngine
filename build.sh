@@ -4,8 +4,8 @@
 #   editor -> bin/editor (WITH_EDITOR=1): opens the level in the editor, Play to run the game.
 #   engine -> bin/engine (WITH_EDITOR=0): runs the game, nothing of the editor compiled in.
 #   dll    -> bin/game.dylib only: the game's code (source/game/), which both executables load.
-#   cooked -> bin/cooked/: the game that is given to people, always release (BUILD_COOKED=1): its content comes from game.pack, for the
-#             two kinds of Mac. cook.sh calls it and packs it.
+#   cooked -> bin/cooked/: engine to give to people: release, for the two kinds of Mac. The same code: that it is the cooked game it sees by
+#             itself, by its game.pack (ContentIsCooked). cook.sh calls it and packs it.
 #   all    -> everything but cooked (what the tests need, and what to build before a commit).
 # editor and engine build game.dylib too: without it they do not start.
 # build_editor.sh / build_engine.sh call this one: the flags live only here. The macOS twin of build.bat.
@@ -72,10 +72,6 @@ if [ "$MODE" = "release" ]; then
 	CFLAGS="$CFLAGS -O2 -DWITH_CRT=0 -DBUILD_RELEASE=1"
 else
 	CFLAGS="$CFLAGS -O0 -DWITH_CRT=1 -DBUILD_RELEASE=0"
-fi
-
-if [ "$TARGET" = "cooked" ]; then
-	CFLAGS="$CFLAGS -DBUILD_COOKED=1"
 fi
 
 FRAMEWORKS="-framework Cocoa -framework Metal -framework QuartzCore -framework CoreText -framework CoreGraphics"

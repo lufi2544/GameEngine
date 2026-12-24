@@ -38,9 +38,10 @@ EngineInitFramePipeline(engine_t *engine)
 		LOG(LogEngine, Warning, "--width and --height go together and above 0: using the usual window");
 	}
 	engine->main_window = CreateAWindow(200, 200, window_height, window_width);
-#if BUILD_COOKED
-	WindowSetTitle(&engine->main_window, PathsExecutableName());
-#endif
+	if(ContentIsCooked())
+	{
+		WindowSetTitle(&engine->main_window, PathsExecutableName()); // the game's name
+	}
 	WindowManagerInit(&engine->window_manager, &engine->main_window);
 	for(u32 idx = 0;
 		idx < 2;
@@ -695,10 +696,6 @@ CreateRenderThread(mythread_t *render_thread)
 	start_thread(render_thread, &g_memory.threads, render_thread_name, RenderThreadLoop, 0);
 }
 
-#if BUILD_COOKED && (WITH_EDITOR || !BUILD_RELEASE)
-#error "The cooked game is a release build without the editor (build.bat cooked)"
-#endif
-
 #if !defined(BUILD_RELEASE)
 #error "BUILD_RELEASE must be 0 or 1: build.bat defines it (debug / release)"
 #endif
@@ -921,15 +918,14 @@ EngineBeginFrame(engine_t *engine)
 	{
 		EngineStopTrace(engine);
 	}
-#if !BUILD_COOKED
-	if(GameModuleHotReload(SUBSYSTEM(&engine->shared_data, GameModule)))
+	// The game's code, if it was built again. In the cooked game nobody builds it.
+	if(!ContentIsCooked() && GameModuleHotReload(SUBSYSTEM(&engine->shared_data, GameModule)))
 	{
 		// The new code has other TRACEs in the same numbers.
 		EngineStopTrace(engine);
 		TraceForgetGameNames();
 		engine->b_game_reloaded = true;
 	}
-#endif
 	
 	EngineOpenFrame(engine);
 	EditorApplyScript(engine);
@@ -1037,10 +1033,11 @@ EngineUpdateFrame(engine_t *engine, f32 dt_seconds)
 {
 	level_t *screen_level = SUBSYSTEM(&engine->shared_data, Level);
 	TRACE(EngineUpdateFrame);
-#if !BUILD_COOKED // what is in game.pack does not change
-	ConfigUpdate(engine->config, dt_seconds, &g_memory.transient); // a file that changed: its Live fields at once
-	AssetManagerUpdate(SUBSYSTEM(&engine->shared_data, AssetManager), dt_seconds); // the reflected assets whose file changed
-#endif
+	if(!ContentIsCooked()) // what is in game.pack does not change
+	{
+		ConfigUpdate(engine->config, dt_seconds, &g_memory.transient); // a file that changed: its Live fields at once
+		AssetManagerUpdate(SUBSYSTEM(&engine->shared_data, AssetManager), dt_seconds); // the reflected assets whose file changed
+	}
 	if(EditorRunFrame(engine, dt_seconds))
 	{
 		return;
