@@ -18,7 +18,7 @@ struct tests_animation_tool_t : tests_animation_fixture_t
 		memory.data = history;
 		memory.size = sizeof(history);
 		tool = &static_tool;
-		assets.AddLoadedTexture("../data/textures/kira.png");
+		assets.AddLoadedTexture("../data/textures/golden_kira.png");
 		AnimationToolInit(tool, &memory, TestsSharedData());
 		window.input.window_width = 1600.0f;
 		window.input.window_height = 900.0f;
