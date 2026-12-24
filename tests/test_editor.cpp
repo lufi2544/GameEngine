@@ -361,7 +361,6 @@ tests_editor_fixture_t::ClickText(const char *text)
 }
 
 
-static string_table_t* TestsLevelStrings(); // test_level_file.cpp: the strings every test shares
 
 // The Inspector's drag field of a transform member of this actor (Inspector / actor_<id> / vector / field).
 // The key the boxes of an editor panel hang from: its contents box (it scrolls, so it is keyed).
@@ -1638,7 +1637,7 @@ struct tests_editor_place_fixture_t : tests_editor_fixture_t
 		desc.transform = TransformIdentity();
 		desc.transform.position.y = 0.45f;
 		desc.transform.scale = { 2.0f, 3.0f, 4.0f };
-		REQUIRE(ActorAssetSave(&g_memory.transient, path, &desc));
+		REQUIRE(ActorAssetSave(path, &desc));
 		editor_ui = &ui;
 		string_table = TestsLevelStrings();
 		asset_registry = TestsAssets({ { AssetType_Actor, path }, { AssetType_Mesh, "../data/meshes/cube.asset" } });
@@ -1799,7 +1798,7 @@ TEST_CASE_FIXTURE(tests_editor_place_fixture_t, "placing: a type whose file is g
 
 	level_actor_desc_t desc = {};
 	desc.transform = TransformIdentity();
-	REQUIRE(ActorAssetSave(&g_memory.transient, path, &desc));
+	REQUIRE(ActorAssetSave(path, &desc));
 	while(ActorManagerLiveCount(&actor_manager) < TESTS_MAX_ACTORS)
 	{
 		TestsEditorActor(0.0f, 0.0f, 0.0f);
@@ -1935,14 +1934,14 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Edit with an animation selected asks 
 	ui_box_t *edit = TestsEditorFindUIBox(&editor.ui, "Edit", true);
 	REQUIRE(edit);
 	Click((s32)edit->rect.x0 + 3, (s32)edit->rect.y0 + 3);
-	CHECK(NameIsNone(frame.edit_animation)); // nothing selected
+	CHECK(NameIsNone(frame.edit_in_tool)); // nothing selected
 	editor.selected_asset = path;
 	Step();
 	Click((s32)edit->rect.x0 + 3, (s32)edit->rect.y0 + 3);
-	CHECK(NameEquals(frame.edit_animation, path));
+	CHECK(NameEquals(frame.edit_in_tool, path)); // an animation: its tool (k_editor_asset_edits)
 	CHECK_FALSE(frame.b_edit_type_clicked);
 	Step();
-	CHECK(NameIsNone(frame.edit_animation));
+	CHECK(NameIsNone(frame.edit_in_tool));
 }
 
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "Build game: F10 and the button ask for it, also in Play; not while one is running")
@@ -2331,9 +2330,9 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "New makes an empty actor where the ca
 	g_engine_reserver = previous_reserver;
 }
 
-TEST_CASE_FIXTURE(tests_editor_fixture_t, "a game's component: in Add component with its defaults, and its integers dragged and typed whole")
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "a game's component: in Add component, all zero, and its integers dragged and typed whole")
 {
-	tests_game_types_scope_t types(TESTS_LIBRARY("test_game_components"));
+	tests_game_module_data_scope_t types(TESTS_LIBRARY("test_game_components"));
 	SelectFirst();
 	tests_editor_ui_t ui(&editor);
 	editor_ui = &ui;
@@ -2353,7 +2352,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "a game's component: in Add component 
 	u32 stats_index = first->components_num - 1;
 	CHECK_EQ(first->components[stats_index].type, (u8)TEST_GAME_STATS_TYPE);
 	test_stats_component_t *stats = (test_stats_component_t*)first->components[stats_index].component;
-	CHECK_EQ(stats->lives, 3);
+	CHECK_EQ(stats->lives, 0); // all zero: no default values
 	Step();
 
 	string_t component_key_text = TestsFormat("###component_%u", stats_index);
@@ -3879,6 +3878,131 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Settings: the configuration in the In
 	bytes_copy(engine->path, path_before, sizeof(path_before));
 	config->engine = running_before;
 	config->engine_file = file_before;
+}
+
+/////////////
+/// Arrays in the properties (EditorDrawEditableProperties): a list, filled through the empty one after the used ones
+
+/* EditorDrawEditableProperties alone in a panel, over a tests_arrays_t (weights[4], lines[3], names[2]). */
+struct tests_editable_arrays_t
+{
+	tests_ui_t window;
+	tests_arrays_types_scope_t arrays_types;
+	u32 arrays_type;
+	tests_arrays_t data;
+	b32 b_changed;     // in any frame since it was cleared
+	b32 b_skip_arrays; // as the Data Asset Inspector draws its own fields
+
+	tests_editable_arrays_t()
+	{
+		arrays_type = TestsArraysMetaType((char*)"tests_arrays_t");
+		data = {};
+		data.weights[0] = 1.0f;
+		data.weights[1] = 2.0f;
+		data.weights[2] = 3.0f;
+		b_changed = false;
+		b_skip_arrays = false;
+		Frame();
+	}
+
+	void Frame()
+	{
+		window.Begin();
+		ui_rect_t rect = { 8.0f, 8.0f, 790.0f, 8.0f };
+		UIPanelBegin(&window.ui, "Properties", rect);
+		editor_property_context_t context = {};
+		context.string_table = TestsLevelStrings();
+		context.b_skip_arrays = b_skip_arrays;
+		if(EditorDrawEditableProperties(&window.ui, arrays_type, &data, &window.font, &context))
+		{
+			b_changed = true;
+		}
+		UIPanelEnd(&window.ui);
+		window.End();
+	}
+
+	/** The n-th box (from the top) showing this text: the buttons of the rows of an array have the same text. */
+	ui_box_t *Nth(char *text, u32 n)
+	{
+		ui_box_t *found[16] = {};
+		u32 count = 0;
+		for(u32 idx = 0;
+			(idx < UI_MAX_BOXES) && (count < ArrayCount(found));
+			++idx)
+		{
+			ui_box_t *box = &window.ui.boxes[idx];
+			if(box->b_in_use && (box->flags & UIBoxFlag_Clickable) && (TestsText(box->text, box->text_length) == text))
+			{
+				// In order from the top.
+				u32 at = count++;
+				while((at > 0) && (found[at - 1]->rect.y0 > box->rect.y0))
+				{
+					found[at] = found[at - 1];
+					--at;
+				}
+				found[at] = box;
+			}
+		}
+		return (n < count) ? found[n] : 0;
+	}
+
+	void Click(ui_box_t *box)
+	{
+		REQUIRE(box);
+		window.MoveMouse(box->rect.x0 + 3.0f, box->rect.y0 + 3.0f);
+		window.Press();
+		Frame();
+		window.Release();
+		Frame();
+		Frame(); // what the click did is acted on after drawing: seen in the next frame
+	}
+};
+
+TEST_CASE_FIXTURE(tests_editable_arrays_t, "an array in the properties: how full it is, its used elements and the empty one to fill in")
+{
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"weights (3/4)", false) != nullptr);
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"lines (0/3)", false) != nullptr);
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"1 (new)", false) != nullptr); // lines: the empty one to fill in
+	CHECK(Nth((char*)"Delete", 2) != nullptr);  // one per used weight...
+	CHECK(Nth((char*)"Delete", 3) == nullptr);  // ... none for the empty one, nor for the empty arrays
+	CHECK(Nth((char*)"Up", 0) != nullptr);      // the second and the third
+	CHECK(Nth((char*)"Up", 2) == nullptr);
+	CHECK_FALSE(b_changed);
+}
+
+TEST_CASE_FIXTURE(tests_editable_arrays_t, "an array in the properties: up, down, delete (the ones after move up, the last one empty)")
+{
+	Click(Nth((char*)"Up", 1)); // the third
+	CHECK(b_changed);
+	CHECK(data.weights[1] == 3.0f);
+	CHECK(data.weights[2] == 2.0f);
+
+	Click(Nth((char*)"Down", 0)); // the first
+	CHECK(data.weights[0] == 3.0f);
+	CHECK(data.weights[1] == 1.0f);
+
+	Click(Nth((char*)"Delete", 0));
+	CHECK(data.weights[0] == 1.0f);
+	CHECK(data.weights[1] == 2.0f);
+	CHECK(data.weights[2] == 0.0f);
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"weights (2/4)", false) != nullptr);
+
+	// Full: no empty one to fill in.
+	data.weights[2] = 1.0f;
+	data.weights[3] = 1.0f;
+	Frame();
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"weights (4/4)", false) != nullptr);
+	CHECK(Nth((char*)"Delete", 3) != nullptr); // the four used ones...
+	CHECK(Nth((char*)"Delete", 4) == nullptr); // ... and no empty one after them
+}
+
+TEST_CASE_FIXTURE(tests_editable_arrays_t, "the Data Asset Inspector's own fields leave the arrays out: they are its lists")
+{
+	b_skip_arrays = true;
+	Frame();
+	Frame(); // the boxes of the frame before are gone
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"weights (3/4)", false) == nullptr);
+	CHECK(Nth((char*)"Delete", 0) == nullptr);
 }
 
 TEST_SUITE_END();

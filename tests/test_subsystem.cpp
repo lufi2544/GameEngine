@@ -65,7 +65,7 @@ TEST_CASE_FIXTURE(tests_subsystem_fixture_t, "every subsystem starts, its struct
 TEST_CASE_FIXTURE(tests_subsystem_fixture_t, "a subsystem gets the ones above it in its init")
 {
 	REQUIRE(SubsystemCollectionInit(&engine->shared_data, false, g_tests_engine->config));
-	CHECK_EQ(SUBSYSTEM(&engine->shared_data, AnimationsManager)->string_table, SUBSYSTEM(&engine->shared_data, StringTable));
+	CHECK_EQ(SUBSYSTEM(&engine->shared_data, AnimationsManager)->shared_data, &engine->shared_data);
 	CHECK_EQ(SUBSYSTEM(&engine->shared_data, AddonShapes)->string_table, SUBSYSTEM(&engine->shared_data, StringTable));
 	CHECK_EQ(SUBSYSTEM(&engine->shared_data, GameModule)->shared_data, &engine->shared_data);
 	CHECK_EQ(SUBSYSTEM(&engine->shared_data, AssetManager)->shared_data, &engine->shared_data);
@@ -96,7 +96,7 @@ TEST_CASE_FIXTURE(tests_subsystem_fixture_t, "a tool starts only the subsystems 
 	CHECK_EQ(SUBSYSTEM(&engine->shared_data, ActorManager), nullptr);
 	CHECK_EQ(SUBSYSTEM(&engine->shared_data, AddonShapes), nullptr);
 	CHECK_EQ(SUBSYSTEM(&engine->shared_data, AnimationsManager), nullptr);
-	CHECK_EQ(SUBSYSTEM(&engine->shared_data, GameModule), nullptr);
+	CHECK_NE(SUBSYSTEM(&engine->shared_data, GameModule), nullptr); // a tool reads what the game declares (GameModuleReadTypes)
 }
 
 TEST_CASE_FIXTURE(tests_subsystem_fixture_t, "a sandbox without room: that one stays 0, the others start")

@@ -111,7 +111,7 @@ struct tests_level_change_fixture_t
 
 	void Write(const char *path, const char *text)
 	{
-		REQUIRE(PlatformWriteFile((char*)path, (void*)text, cstr_size((char*)text)));
+		TestsWriteTextFile((char*)path, (char*)text);
 	}
 
 	// The start of an engine frame. Its commands are thrown away: there is no GPU to run them.

@@ -69,20 +69,15 @@ struct animation_tool_t
 {
 	asset_registry_t *asset_registry;
 	asset_manager_t *asset_manager;
+	engine_shared_data_t *shared_data; // the subsystems it reads its files with
 	string_table_t *string_table;
-	arena_t *scratch;
 
 	animation_t animation;  // what is being edited
 	name_t file;         // its asset, none = none open
 	b32 b_unknown_keys;     // the file has things that saving would lose: it is not saved over
 	u32 selected;           // id of the state picked, 0 = none
 
-	// history[(history_first + n) % ANIMATION_TOOL_UNDO_MAX]: how it was after each change. The current one is at position.
-	animation_t *history;
-	u32 history_first;
-	u32 history_count;
-	u32 history_position;
-	s32 history_saved;      // the one in the file, -1 = no longer in the list
+	editor_copies_t history; // how it was after each change (ANIMATION_TOOL_UNDO_MAX)
 
 	animation_tool_sheet_t sheets[ANIMATION_TOOL_MAX_SHEETS];
 	u32 sheet_count;
@@ -135,8 +130,7 @@ struct animation_tool_t
 
 /** memory: ANIMATION_TOOL_MEMORY bytes. Nothing open. */
 global_f void
-AnimationToolInit(animation_tool_t *tool, arena_t *memory, asset_registry_t *asset_registry, asset_manager_t *asset_manager,
-                  string_table_t *string_table, arena_t *scratch_arena);
+AnimationToolInit(animation_tool_t *tool, arena_t *memory, engine_shared_data_t *shared_data);
 
 /** Opens this asset. False, with a notice, if it cannot be read: the one there was stays. What was not saved is lost: who
  * asks has to look at AnimationToolIsDirty. */

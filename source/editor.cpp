@@ -678,12 +678,6 @@ EditorAxisParameterUnderRay(ray_t ray, vec3_t origin, vec3_t axis, f32 *out_para
 	return true;
 }
 
-internal_f f32
-EditorSnap(f32 value)
-{
-	return F32Floor(value / EDITOR_SNAP + 0.5f) * EDITOR_SNAP;
-}
-
 internal_f f32*
 EditorVec3Component(vec3_t *v, u32 axis)
 {
@@ -701,61 +695,15 @@ EditorVec3Component(vec3_t *v, u32 axis)
 global_f void
 EditorStateInit(editor_t *editor, level_desc_t *snapshot, editor_command_t *history, editor_command_t *type_history)
 {
-	editor->b_changed = false;
-	editor->shared_data = 0;
-	editor->actor_manager = 0;
-	editor->lighting = 0;
-	editor->b_lighting_changed = false;
-	editor->lighting_before = LightingDefault();
-	editor->game_mode = 0;
-	editor->b_game_mode_changed = false;
-	editor->game_mode_before = NAME_NONE;
-	editor->history = {};
+	*editor = {};
+	editor->snapshot = snapshot;
 	editor->history.entries = history;
-	editor->level_history = {};
 	editor->type_commands = type_history;
-	editor->type_path = NAME_NONE;
-	editor->type_actor = ACTOR_HANDLE_NONE;
-	editor->type_previous_selected = ACTOR_HANDLE_NONE;
-	editor->notice = {};
-	editor->b_quit_warned = false;
-	editor->b_log_open = false;
-	editor->b_settings_open = false;
-	editor->settings_category = ConfigCategory_Engine;
-	editor->b_settings_dirty = false;
+	editor->lighting_before = LightingDefault();
 	editor->b_log_follow = true;
-	editor->log_last_line = 0;
-	editor->log_first_line = 0;
-	editor->b_log_selected = false;
-	editor->log_select_from = 0;
-	editor->log_select_to = 0;
 	editor->log_category = LogCategory_EngineNum;
 	editor->log_verbosity = LogVerbosity_Verbose;
-	editor->b_type_discard_armed = false;
-	editor->b_dirty = false;
-	editor->ui = {};
-	editor->b_ui_ready = false;
-	editor->b_playing = false;
-	editor->snapshot = snapshot;
-	editor->play_level = {};
-	editor->b_level_changed_in_play = false;
-	editor->b_level_restoring = false;
-	editor->b_level_keeps_unsaved = false;
-	editor->level_name[0] = 0;
-	editor->selected = ACTOR_HANDLE_NONE;
-	editor->isolated = ACTOR_HANDLE_NONE;
-	editor->selected_asset = NAME_NONE;
-	for(u32 idx = 0;
-		idx < AssetType_Num;
-		++idx)
-	{
-		editor->asset_category_open[idx] = (idx == AssetType_Actor); // the ones that are placed; the rest, folded
-	}
-	editor->pending_click_frame = 0;
-	editor->place_state = EditorPlace_None;
-	editor->place_actor = ACTOR_HANDLE_NONE;
-	editor->mode = EditorMode_Select;
-	editor->b_mode_busy = false;
+	editor->asset_category_open[AssetType_Actor] = true; // the ones that are placed; the rest, folded
 	EditorSelectInit(&editor->select);
 	EditorBrushInit(&editor->brush);
 }
@@ -899,7 +847,7 @@ EditorFileName(char *path)
 internal_f void
 EditorDrawReadOnlyProperties(ui_state_t *ui, u32 meta_type, void *data)
 {
-	type_definition *type = SerializerFindType(meta_type);
+	type_definition *type = ReflectionFindType(meta_type);
 	if(!type || !(type->flags & TypeFlag_IsStruct))
 	{
 		return;
@@ -911,9 +859,9 @@ EditorDrawReadOnlyProperties(ui_state_t *ui, u32 meta_type, void *data)
 	{
 		member_definition *member = SerializerMember(type, idx);
 		void *value = (u8*)data + member->offset;
-		if(member->meta_type == MetaType_name_t)
+		if((member->meta_type == MetaType_name_t) || (member->meta_type == MetaType_soft_asset_t))
 		{
-			name_t name = *(name_t*)value;
+			name_t name = *(name_t*)value; // a soft asset is its path
 			EditorDrawReadOnlyRow(ui, member->name, NameIsNone(name) ? (char*)"(none)" : NameText(name));
 		}
 		else if(member->meta_type == MetaType_f32)
@@ -925,7 +873,7 @@ EditorDrawReadOnlyProperties(ui_state_t *ui, u32 meta_type, void *data)
 		}
 		else
 		{
-			type_definition *member_type = SerializerFindType(member->meta_type);
+			type_definition *member_type = ReflectionFindType(member->meta_type);
 			if(member_type && (member_type->flags & TypeFlag_IsStruct) && !(member->flags & MemberFlag_IsPointer))
 			{
 				UIColumnBegin(ui, "");
@@ -937,50 +885,37 @@ EditorDrawReadOnlyProperties(ui_state_t *ui, u32 meta_type, void *data)
 	}
 }
 
-/** "###<prefix><number>": the key of a box that stands for one numbered thing (an actor, a component). */
-internal_f void
-EditorNumberedKey(char *dest, u32 capacity, char *prefix, u32 number)
+/** The assets of a type as items of a dropdown, by file name. Returns the one picked, NAME_NONE if none. out_count (optional): how many
+ * there are. */
+global_f name_t
+EditorDrawAssetItems(ui_state_t *ui, asset_registry_t *asset_registry, u32 asset_type, name_t current, u32 *out_count)
 {
-	u32 length = 0;
-	char *keyed = "###";
-	for(char *at = keyed;
-		*at && (length + 1 < capacity);
-		++at)
+	name_t picked = NAME_NONE;
+	u32 count = 0;
+	for(u32 idx = 0;
+		asset_registry && (idx < asset_registry->count);
+		++idx)
 	{
-		dest[length++] = *at;
+		asset_t *asset = &asset_registry->assets[idx];
+		if(asset->type != asset_type)
+		{
+			continue;
+		}
+		++count;
+		// "name###path": shown by file name, keyed by path (two folders can have the same file name).
+		char item[PLATFORM_MAX_PATH * 2];
+		text_format(item, sizeof(item), "%s###%s", asset->name, NameText(asset->path));
+		if(UIDropdownItem(ui, item, NameEquals(asset->path, current)))
+		{
+			picked = asset->path;
+		}
 	}
-	for(char *at = prefix;
-		*at && (length + 1 < capacity);
-		++at)
+	if(out_count)
 	{
-		dest[length++] = *at;
+		*out_count = count;
 	}
-	length += TextWriteU32(dest + length, capacity - length - 1, number);
-	dest[length] = 0;
+	return picked;
 }
-
-/** Appends text to dest[length..capacity - 1]. Returns the new length. */
-internal_f u32
-EditorAppend(char *dest, u32 length, u32 capacity, char *text)
-{
-	for(char *at = text;
-		*at && (length + 1 < capacity);
-		++at)
-	{
-		dest[length++] = *at;
-	}
-	return length;
-}
-
-/** Where the editable properties come from and what they can take: the component type (its asset properties,
- * ComponentAssetPropertyType) and the asset selected in the Assets panel. */
-struct editor_property_context_t
-{
-	string_table_t *string_table;  // 0: strings are not shown
-	u32 component_type;       // ComponentType_None: no asset properties
-	name_t selected_asset; // none = none
-	asset_registry_t *asset_registry; // 0 = none
-};
 
 /** The "<" button next to an asset property: assigns the asset selected in the Assets panel, if it is of the type
  * the property takes (dimmed and inert otherwise). Returns true if it assigned. */
@@ -996,9 +931,7 @@ EditorDrawUseAssetButton(ui_state_t *ui, char *member_name, u32 asset_type, edit
 	b32 b_usable = selected && (selected->type == asset_type);
 
 	char key[64];
-	u32 length = EditorAppend(key, 0, sizeof(key), "<###use_");
-	length = EditorAppend(key, length, sizeof(key), member_name);
-	key[length] = 0;
+	text_format(key, sizeof(key), "<###use_%s", member_name);
 	ui_signal_t signal = UIButton(ui, key);
 	if(!b_usable)
 	{
@@ -1027,37 +960,68 @@ EditorDrawAssetDropdown(ui_state_t *ui, char *member_name, u32 asset_type, edito
 	}
 
 	b32 b_changed = false;
-	b32 b_any = false;
-	if(context->asset_registry)
+	u32 count = 0;
+	name_t picked = EditorDrawAssetItems(ui, context->asset_registry, asset_type, *slot, &count);
+	if(!NameIsNone(picked) && !NameEquals(picked, *slot))
 	{
-		for(u32 idx = 0;
-			idx < context->asset_registry->count;
-			++idx)
-		{
-			asset_t *asset = &context->asset_registry->assets[idx];
-			if(asset->type != asset_type)
-			{
-				continue;
-			}
-			b_any = true;
-			// "name###path": shown by file name, keyed by path (two folders can have the same file name).
-			char item[PLATFORM_MAX_PATH * 2];
-			u32 length = EditorAppend(item, 0, sizeof(item), asset->name);
-			length = EditorAppend(item, length, sizeof(item), "###");
-			length = EditorAppend(item, length, sizeof(item), NameText(asset->path));
-			item[length] = 0;
-			if(UIDropdownItem(ui, item, NameEquals(asset->path, *slot)) && !NameEquals(asset->path, *slot))
-			{
-				*slot = asset->path;
-				b_changed = true;
-			}
-		}
+		*slot = picked;
+		b_changed = true;
 	}
-	if(!b_any)
+	if(count == 0)
 	{
 		ui_box_t *none = UIBuildBox(ui, UIBoxFlag_DrawText, "");
 		UIBoxSetText(ui, none, "No assets of this type", cstr_size("No assets of this type"));
 		none->text_color = ui->theme.text_weak;
+	}
+	UIDropdownEnd(ui);
+	return b_changed;
+}
+
+/** A soft asset (asset_types.h) as a dropdown: it does not know its class (whoever loads it does), so it lists every asset of the
+ * project, a title for each class (the registry is sorted by class). Shows the current one's file name (the whole path if it is not a
+ * known asset). Returns true if another one was picked, or (none). */
+internal_f b32
+EditorDrawSoftAssetDropdown(ui_state_t *ui, char *member_name, editor_property_context_t *context, soft_asset_t *slot)
+{
+	asset_t *current = context->asset_registry ? AssetRegistryFind(context->asset_registry, slot->path) : 0;
+	char *shown = current ? current->name : (NameIsNone(slot->path) ? (char*)"(none)" : NameText(slot->path));
+	if(!UIDropdownBegin(ui, member_name, shown, cstr_size(shown)))
+	{
+		return false;
+	}
+
+	b32 b_changed = false;
+	if(UIDropdownItem(ui, "(none)###none", NameIsNone(slot->path)) && !NameIsNone(slot->path))
+	{
+		slot->path = NAME_NONE;
+		b_changed = true;
+	}
+	u32 last_type = AssetType_None;
+	for(u32 idx = 0;
+		context->asset_registry && (idx < context->asset_registry->count);
+		++idx)
+	{
+		asset_t *asset = &context->asset_registry->assets[idx];
+		asset_type_desc_t *type = AssetTypeDesc(asset->type);
+		if(!type || (asset->type == AssetType_None))
+		{
+			continue;
+		}
+		if(asset->type != last_type)
+		{
+			last_type = asset->type;
+			ui_box_t *title = UIBuildBox(ui, UIBoxFlag_DrawText, "");
+			UIBoxSetText(ui, title, type->name, cstr_size(type->name));
+			title->text_color = ui->theme.text_weak;
+		}
+		// "name###path": shown by file name, keyed by path (two folders can have the same file name).
+		char item[PLATFORM_MAX_PATH * 2];
+		text_format(item, sizeof(item), "   %s###%s", asset->name, NameText(asset->path));
+		if(UIDropdownItem(ui, item, NameEquals(asset->path, slot->path)) && !NameEquals(asset->path, slot->path))
+		{
+			slot->path = asset->path;
+			b_changed = true;
+		}
 	}
 	UIDropdownEnd(ui);
 	return b_changed;
@@ -1218,13 +1182,224 @@ EditorDragInteger(ui_state_t *ui, char *name, editor_integer_type_desc_t *type, 
  * whole and inside their type), name_t with
  * UITextField (typed; the accepted text goes through the string table, empty is refused: every string property
  * today is a file) and, if the property is an asset, a "<" button that assigns the selected asset; nested structs
- * recursively. Returns true if something changed this frame. */
+ * recursively; a soft asset as a dropdown of every asset. Returns true if something changed this frame. */
+global_f b32
+EditorDrawEditableProperties(ui_state_t *ui, u32 meta_type, void *data, font_t *mono_font, editor_property_context_t *context);
+
+/** One value of a reflected type, editable in place: a member, or an element of an array. label: what it is called on screen (and its key);
+ * property_name: the member it is (an element: its array's), for the asset properties of a component. True if it changed. */
 internal_f b32
+EditorDrawEditableValue(ui_state_t *ui, char *label, char *property_name, u32 meta_type, void *value, font_t *mono_font,
+                        editor_property_context_t *context)
+{
+	string_table_t *string_table = context->string_table;
+	b32 b_changed = false;
+
+	// A name (name.h) is edited as its text.
+	b32 b_name = (meta_type == MetaType_name_t);
+	if(b_name)
+	{
+		if(string_table)
+		{
+			name_t *slot = (name_t*)value;
+			u32 asset_type = ComponentAssetPropertyType(context->component_type, property_name);
+			if(asset_type != AssetType_None)
+			{
+				// An asset: picked from a list of the assets of its type (never typed: no path that does not
+				// exist gets in), or the "<" button with the one selected in the Assets panel.
+				UIRowBegin(ui, "");
+				if(EditorDrawAssetDropdown(ui, label, asset_type, context, slot))
+				{
+					b_changed = true;
+				}
+				if(EditorDrawUseAssetButton(ui, label, asset_type, context, slot))
+				{
+					b_changed = true;
+				}
+				UIRowEnd(ui);
+				return b_changed;
+			}
+
+			char *text = NameText(*slot);
+			ui_signal_t signal = UITextField(ui, label, text, cstr_size(text));
+			if(signal.b_committed)
+			{
+				u32 typed_length = 0;
+				char *typed = UIEditText(ui, &typed_length);
+				if(typed_length > 0)
+				{
+					char typed_cstr[UI_EDIT_MAX + 1];
+					bytes_copy(typed_cstr, typed, typed_length);
+					typed_cstr[typed_length] = 0;
+					name_t interned = NameFromText(string_table, typed_cstr);
+					if(!NameEquals(interned, *slot))
+					{
+						*slot = interned;
+						b_changed = true;
+					}
+				}
+			}
+		}
+		return b_changed;
+	}
+
+	if(meta_type == MetaType_bool)
+	{
+		b32 b_value = *(bool*)value;
+		if(UICheckbox(ui, label, &b_value).b_clicked)
+		{
+			*(bool*)value = (b_value != 0);
+			b_changed = true;
+		}
+	}
+	else if(meta_type == MetaType_f32)
+	{
+		f32 before = *(f32*)value;
+		UIPushFont(ui, mono_font);
+		UIDragNumber(ui, label, (f32*)value, EDITOR_UI_VALUE_PER_PIXEL, EDITOR_SNAP);
+		UIPopFont(ui);
+		if(before != *(f32*)value)
+		{
+			b_changed = true;
+		}
+	}
+	else if(EditorFindIntegerType(meta_type))
+	{
+		UIPushFont(ui, mono_font);
+		if(EditorDragInteger(ui, label, EditorFindIntegerType(meta_type), value))
+		{
+			b_changed = true;
+		}
+		UIPopFont(ui);
+	}
+	else
+	{
+		type_definition *member_type = ReflectionFindType(meta_type);
+		if(meta_type == MetaType_soft_asset_t)
+		{
+			if(EditorDrawSoftAssetDropdown(ui, label, context, (soft_asset_t*)value))
+			{
+				b_changed = true;
+			}
+		}
+		else if(member_type && (member_type->flags & TypeFlag_IsStruct))
+		{
+			UIColumnBegin(ui, label);
+			EditorDrawText(ui, label, cstr_size(label));
+			if(meta_type == MetaType_light_color_t)
+			{
+				// Seen, not only its numbers; a click opens the picker.
+				static_assert(sizeof(light_color_t) == 3 * sizeof(f32), "r, g, b: what UIColorButton takes");
+				UIRowBegin(ui, "");
+				UISpacer(ui, 4.0f); // in line with the labels
+				if(UIColorButton(ui, "###color_picker", (f32*)value))
+				{
+					b_changed = true;
+				}
+				UIRowEnd(ui);
+			}
+			if(EditorDrawEditableProperties(ui, meta_type, value, mono_font, context))
+			{
+				b_changed = true;
+			}
+			UIColumnEnd(ui);
+		}
+		else if(member_type && (member_type->flags & TypeFlag_IsEnum))
+		{
+			if(EditorDrawEnumDropdown(ui, label, member_type, (u32*)value))
+			{
+				b_changed = true;
+			}
+		}
+	}
+	return b_changed;
+}
+
+/** A fixed array as a list: "cards (3/8)", each used element with its fields and Up, Down, Delete, and the empty one after them to fill in
+ * (it counts once something is set in it: zero is empty). Delete moves the ones after it up and leaves the last one empty. True if it
+ * changed. */
+internal_f b32
+EditorDrawEditableArray(ui_state_t *ui, member_definition *member, void *struct_data, font_t *mono_font, editor_property_context_t *context)
+{
+	type_definition *element_type = ReflectionFindType(member->meta_type);
+	if(!element_type)
+	{
+		return false;
+	}
+	u8 *elements = (u8*)struct_data + member->offset;
+	u32 used = SerializerArrayUsed(member, struct_data);
+
+	// Its name and how full it is.
+	b32 b_changed = false;
+	UIColumnBegin(ui, member->name);
+	char title[128];
+	text_format(title, sizeof(title), (char*)"%s (%u/%u)", member->name, used, member->array_count);
+	UILabel(ui, title);
+
+	// The used ones, and one empty after them while there is room.
+	u32 shown = (used < member->array_count) ? (used + 1) : used;
+	u32 move_up = member->array_count;
+	u32 move_down = member->array_count;
+	u32 remove = member->array_count;
+	for(u32 idx = 0;
+		idx < shown;
+		++idx)
+	{
+		u8 *element = elements + (u64)idx * element_type->size;
+		char key[128];
+		text_format(key, sizeof(key), (char*)"###%s_element_%u", member->name, idx);
+		char label[128];
+		text_format(label, sizeof(label), (idx < used) ? (char*)"%u###%s_%u" : (char*)"%u (new)###%s_%u", idx + 1, member->name, idx);
+		UIRowBegin(ui, key);
+		if(EditorDrawEditableValue(ui, label, member->name, member->meta_type, element, mono_font, context))
+		{
+			b_changed = true;
+		}
+
+		// What can be done with a used one.
+		if(idx < used)
+		{
+			char button[128];
+			text_format(button, sizeof(button), (char*)"Up###%s_up_%u", member->name, idx);
+			if((idx > 0) && UIButton(ui, button).b_clicked)
+			{
+				move_up = idx;
+			}
+			text_format(button, sizeof(button), (char*)"Down###%s_down_%u", member->name, idx);
+			if((idx + 1 < used) && UIButton(ui, button).b_clicked)
+			{
+				move_down = idx;
+			}
+			text_format(button, sizeof(button), (char*)"Delete###%s_delete_%u", member->name, idx);
+			if(UIButton(ui, button).b_clicked)
+			{
+				remove = idx;
+			}
+		}
+		UIRowEnd(ui);
+	}
+	UIColumnEnd(ui);
+
+	// What was clicked, after drawing: a swap with the one before or after, or the ones after it up one and the last one empty.
+	u32 swap_a = (move_up < used) ? (move_up - 1) : move_down;
+	if(swap_a < used)
+	{
+		SerializerArraySwap(member, struct_data, swap_a, swap_a + 1);
+		b_changed = true;
+	}
+	if(remove < used)
+	{
+		SerializerArrayRemove(member, struct_data, remove);
+		b_changed = true;
+	}
+	return b_changed;
+}
+
+global_f b32
 EditorDrawEditableProperties(ui_state_t *ui, u32 meta_type, void *data, font_t *mono_font,
                              editor_property_context_t *context)
 {
-	string_table_t *string_table = context->string_table;
-	type_definition *type = SerializerFindType(meta_type);
+	type_definition *type = ReflectionFindType(meta_type);
 	if(!type || !(type->flags & TypeFlag_IsStruct))
 	{
 		return false;
@@ -1237,115 +1412,23 @@ EditorDrawEditableProperties(ui_state_t *ui, u32 meta_type, void *data, font_t *
 	{
 		member_definition *member = SerializerMember(type, idx);
 		void *value = (u8*)data + member->offset;
-		// A name (name.h) is edited as its text. Pointers are not edited.
-		b32 b_name = (member->meta_type == MetaType_name_t);
-		if(b_name || (member->flags & MemberFlag_IsPointer))
-		{
-			if(b_name && string_table)
-			{
-				name_t *slot = (name_t*)value;
-				u32 asset_type = ComponentAssetPropertyType(context->component_type, member->name);
-				if(asset_type != AssetType_None)
-				{
-					// An asset: picked from a list of the assets of its type (never typed: no path that does not
-					// exist gets in), or the "<" button with the one selected in the Assets panel.
-					UIRowBegin(ui, "");
-					if(EditorDrawAssetDropdown(ui, member->name, asset_type, context, slot))
-					{
-						b_changed = true;
-					}
-					if(EditorDrawUseAssetButton(ui, member->name, asset_type, context, slot))
-					{
-						b_changed = true;
-					}
-					UIRowEnd(ui);
-					continue;
-				}
 
-				char *text = NameText(*slot);
-				ui_signal_t signal = UITextField(ui, member->name, text, cstr_size(text));
-				if(signal.b_committed)
-				{
-					u32 typed_length = 0;
-					char *typed = UIEditText(ui, &typed_length);
-					if(typed_length > 0)
-					{
-						char typed_cstr[UI_EDIT_MAX + 1];
-						bytes_copy(typed_cstr, typed, typed_length);
-						typed_cstr[typed_length] = 0;
-						name_t interned = NameFromText(string_table, typed_cstr);
-						if(!NameEquals(interned, *slot))
-						{
-							*slot = interned;
-							b_changed = true;
-						}
-					}
-				}
+		// An array, as a list (unless whoever draws edits them elsewhere: the Data Asset Inspector, on its left). Pointers are not edited.
+		if(member->flags & MemberFlag_IsArray)
+		{
+			if(!context->b_skip_arrays && EditorDrawEditableArray(ui, member, data, mono_font, context))
+			{
+				b_changed = true;
 			}
 			continue;
 		}
-
-		if(member->meta_type == MetaType_bool)
+		if(member->flags & MemberFlag_IsPointer)
 		{
-			b32 b_value = *(bool*)value;
-			if(UICheckbox(ui, member->name, &b_value).b_clicked)
-			{
-				*(bool*)value = (b_value != 0);
-				b_changed = true;
-			}
+			continue;
 		}
-		else if(member->meta_type == MetaType_f32)
+		if(EditorDrawEditableValue(ui, member->name, member->name, member->meta_type, value, mono_font, context))
 		{
-			f32 before = *(f32*)value;
-			UIPushFont(ui, mono_font);
-			UIDragNumber(ui, member->name, (f32*)value, EDITOR_UI_VALUE_PER_PIXEL, EDITOR_SNAP);
-			UIPopFont(ui);
-			if(before != *(f32*)value)
-			{
-				b_changed = true;
-			}
-		}
-		else if(EditorFindIntegerType(member->meta_type))
-		{
-			UIPushFont(ui, mono_font);
-			if(EditorDragInteger(ui, member->name, EditorFindIntegerType(member->meta_type), value))
-			{
-				b_changed = true;
-			}
-			UIPopFont(ui);
-		}
-		else
-		{
-			type_definition *member_type = SerializerFindType(member->meta_type);
-			if(member_type && (member_type->flags & TypeFlag_IsStruct))
-			{
-				UIColumnBegin(ui, member->name);
-				EditorDrawText(ui, member->name, cstr_size(member->name));
-				if(member->meta_type == MetaType_light_color_t)
-				{
-					// Seen, not only its numbers; a click opens the picker.
-					static_assert(sizeof(light_color_t) == 3 * sizeof(f32), "r, g, b: what UIColorButton takes");
-					UIRowBegin(ui, "");
-					UISpacer(ui, 4.0f); // in line with the labels
-					if(UIColorButton(ui, "###color_picker", (f32*)value))
-					{
-						b_changed = true;
-					}
-					UIRowEnd(ui);
-				}
-				if(EditorDrawEditableProperties(ui, member->meta_type, value, mono_font, context))
-				{
-					b_changed = true;
-				}
-				UIColumnEnd(ui);
-			}
-			else if(member_type && (member_type->flags & TypeFlag_IsEnum))
-			{
-				if(EditorDrawEnumDropdown(ui, member->name, member_type, (u32*)value))
-				{
-					b_changed = true;
-				}
-			}
+			b_changed = true;
 		}
 	}
 	return b_changed;
@@ -1421,29 +1504,8 @@ EditorDrawTransform(ui_state_t *ui, transform_t *transform, font_t *mono_font)
 internal_f u32
 EditorActorLabel(actor_t *actor, char *dest, u32 capacity)
 {
-	u32 length = 0;
-	char *name = NameIsNone(actor->name) ? 0 : NameText(actor->name);
-	if(name)
-	{
-		for(char *at = name;
-			*at && (length + 1 < capacity);
-			++at)
-		{
-			dest[length++] = *at;
-		}
-	}
-	else
-	{
-		char *prefix = "Actor ";
-		for(char *at = prefix;
-			*at && (length + 1 < capacity);
-			++at)
-		{
-			dest[length++] = *at;
-		}
-		length += TextWriteU32(dest + length, capacity - length - 1, actor->id);
-	}
-
+	u32 length = NameIsNone(actor->name) ? text_format(dest, capacity, "Actor %u", actor->id)
+	                                     : text_format(dest, capacity, "%s", NameText(actor->name));
 	for(u32 idx = 0;
 		idx < actor->components_num;
 		++idx)
@@ -1453,19 +1515,7 @@ EditorActorLabel(actor_t *actor, char *dest, u32 capacity)
 		{
 			continue;
 		}
-		char *separator = (idx == 0) ? (char*)"  " : (char*)", ";
-		for(char *at = separator;
-			*at && (length + 1 < capacity);
-			++at)
-		{
-			dest[length++] = *at;
-		}
-		for(char *at = type->name;
-			*at && (length + 1 < capacity);
-			++at)
-		{
-			dest[length++] = *at;
-		}
+		length += text_format(dest + length, capacity - length, "%s%s", (idx == 0) ? (char*)"  " : (char*)", ", type->name);
 	}
 	return length;
 }
@@ -1507,7 +1557,7 @@ EditorBuildActorList(editor_t *editor, editor_frame_t *frame, ui_state_t *ui)
 	{
 		actor_t *actor = ActorManagerFindActor(frame->actor_manager, alive[idx]);
 		char key[32];
-		EditorNumberedKey(key, sizeof(key), "list_actor_", actor->id);
+		text_format(key, sizeof(key), "###list_actor_%u", actor->id);
 		u32 flags = UIBoxFlag_Clickable | UIBoxFlag_DrawBackground | UIBoxFlag_DrawText | UIBoxFlag_DrawHotEffects;
 		ui_box_t *row = UIBuildBox(ui, flags, key);
 		row->pref_size[UIAxis_X] = UIParentPct(1.0f, 0.0f);
@@ -1673,6 +1723,53 @@ EditorBuildSettings(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, fon
 	}
 }
 
+/* What the Assets panel's Edit does with an asset of each class. */
+enum enum_editor_asset_edit
+{
+	EditorAssetEdit_None,      // nothing: it is not edited from here (a mesh or a texture: from its file; what is painted: with the brush)
+	EditorAssetEdit_ActorType, // the actor's edit view: a temporary actor, alone (EditorTypeBegin)
+	EditorAssetEdit_OpenLevel, // opened as the level (Open)
+	EditorAssetEdit_Tool,      // in its tool: another window and process (EditorOpenTool)
+};
+
+struct editor_asset_edit_desc_t
+{
+	u32 asset_type; // enum_asset_type
+	u32 edit;       // enum_editor_asset_edit
+	u32 tool;       // enum_editor_tool, with EditorAssetEdit_Tool
+};
+
+/* The engine's classes. The ones added after them (what the game declares) are Data Assets: the Data Asset Inspector (EditorAssetEdit). */
+static const editor_asset_edit_desc_t k_editor_asset_edits[] =
+{
+	{ AssetType_None,       EditorAssetEdit_None,      EditorTool_None      },
+	{ AssetType_Actor,      EditorAssetEdit_ActorType, EditorTool_None      },
+	{ AssetType_Mesh,       EditorAssetEdit_None,      EditorTool_None      },
+	{ AssetType_Texture,    EditorAssetEdit_None,      EditorTool_None      },
+	{ AssetType_AddonShape, EditorAssetEdit_None,      EditorTool_None      },
+	{ AssetType_Animation,  EditorAssetEdit_Tool,      EditorTool_Animation },
+	{ AssetType_Widget,     EditorAssetEdit_Tool,      EditorTool_Widget    },
+	{ AssetType_Level,      EditorAssetEdit_OpenLevel, EditorTool_None      },
+};
+static_assert((ArrayCount(k_editor_asset_edits)) == AssetType_Num, "One row per class of asset of the engine, in enum order");
+
+/** What Edit does with an asset of this class: its row, or for a Data Asset (AssetTypeIsDataAsset) the Data Asset Inspector. */
+internal_f editor_asset_edit_desc_t
+EditorAssetEdit(u32 asset_type)
+{
+	if(asset_type < AssetType_Num)
+	{
+		return k_editor_asset_edits[asset_type];
+	}
+	editor_asset_edit_desc_t asset_edit = { asset_type, EditorAssetEdit_None, EditorTool_None };
+	if(AssetTypeIsDataAsset(asset_type))
+	{
+		asset_edit.edit = EditorAssetEdit_Tool;
+		asset_edit.tool = EditorTool_DataAsset;
+	}
+	return asset_edit;
+}
+
 /** The Assets panel, below the Actors one (top = where that one ended last frame): one foldable header per asset type
  * ("> Meshes (12)"), its assets by file name; a click selects one. Refresh scans again. What
  * does not fit scrolls. Returns the panel box. */
@@ -1699,25 +1796,34 @@ EditorBuildAssetsPanel(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, 
 		frame->b_import_assets = true;
 	}
 	UISpacer(ui, 4.0f);
+	// What Edit does with the selected one: its class says (k_editor_asset_edits). While a type is edited, nothing else opens in this
+	// window (a tool is a window of its own: it can).
 	asset_t *selected_asset = !NameIsNone(editor->selected_asset) ? AssetRegistryFind(frame->asset_registry, editor->selected_asset) : 0;
-	b32 b_can_edit = selected_asset && (selected_asset->type == AssetType_Actor) && NameIsNone(editor->type_path);
-	b32 b_can_open = selected_asset && (selected_asset->type == AssetType_Level) && NameIsNone(editor->type_path);
-	b32 b_can_animate = selected_asset && (selected_asset->type == AssetType_Animation);
-	b32 b_can_widget = selected_asset && (selected_asset->type == AssetType_Widget);
-	ui_signal_t edit = UIButton(ui, b_can_open ? (char*)"Open###asset_open" : (char*)"Edit###asset_open");
-	if(!b_can_edit && !b_can_open && !b_can_animate && !b_can_widget)
+	editor_asset_edit_desc_t asset_edit = EditorAssetEdit(selected_asset ? selected_asset->type : AssetType_None);
+	b32 b_editing_type = !NameIsNone(editor->type_path);
+	b32 b_can_edit = (asset_edit.edit == EditorAssetEdit_Tool) || ((asset_edit.edit != EditorAssetEdit_None) && !b_editing_type);
+	b32 b_open = (asset_edit.edit == EditorAssetEdit_OpenLevel);
+	ui_signal_t edit = UIButton(ui, b_open ? (char*)"Open###asset_open" : (char*)"Edit###asset_open");
+	if(!b_can_edit)
 	{
 		edit.box->text_color = ui->theme.text_weak;
 	}
-	frame->b_edit_type_clicked = edit.b_clicked && b_can_edit;
-	frame->b_open_level_clicked = edit.b_clicked && b_can_open;
-	if(edit.b_clicked && b_can_animate)
+
+	// Clicked: what EditorUpdate and EditorRunFrame do with it.
+	if(edit.b_clicked && b_can_edit)
 	{
-		frame->edit_animation = selected_asset->path;
-	}
-	if(edit.b_clicked && b_can_widget)
-	{
-		frame->edit_widget = selected_asset->path;
+		if(asset_edit.edit == EditorAssetEdit_ActorType)
+		{
+			frame->b_edit_type_clicked = true;
+		}
+		else if(asset_edit.edit == EditorAssetEdit_OpenLevel)
+		{
+			frame->b_open_level_clicked = true;
+		}
+		else
+		{
+			frame->edit_in_tool = selected_asset->path;
+		}
 	}
 	UIRowEnd(ui);
 	UISeparator(ui);
@@ -1745,13 +1851,9 @@ EditorBuildAssetsPanel(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, 
 		asset_type_desc_t *desc = AssetTypeDesc(type);
 		b32 b_open = editor->asset_category_open[type];
 		char header[64];
-		u32 length = EditorAppend(header, 0, sizeof(header), b_open ? (char*)"v " : (char*)"> ");
-		length = EditorAppend(header, length, sizeof(header), desc->name);
-		length = EditorAppend(header, length, sizeof(header), " (");
-		length += TextWriteU32(header + length, sizeof(header) - length - 1, end - first);
-		length = EditorAppend(header, length, sizeof(header), ")");
+		u32 length = text_format(header, sizeof(header), "%s %s (%u)", b_open ? (char*)"v" : (char*)">", desc->name, end - first);
 		char key[32];
-		EditorNumberedKey(key, sizeof(key), "asset_category_", type);
+		text_format(key, sizeof(key), "###asset_category_%u", type);
 		u32 flags = UIBoxFlag_Clickable | UIBoxFlag_DrawBackground | UIBoxFlag_DrawText | UIBoxFlag_DrawHotEffects;
 		ui_box_t *header_box = UIBuildBox(ui, flags, key);
 		header_box->pref_size[UIAxis_X] = UIParentPct(1.0f, 0.0f);
@@ -1771,14 +1873,11 @@ EditorBuildAssetsPanel(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, 
 				asset_t *asset = &asset_registry->assets[idx];
 				// Keyed by the path: the same row after a Refresh, whatever its index.
 				char row_key[PLATFORM_MAX_PATH + 16];
-				u32 key_length = EditorAppend(row_key, 0, sizeof(row_key), "###asset_");
-				key_length = EditorAppend(row_key, key_length, sizeof(row_key), NameText(asset->path));
-				row_key[key_length] = 0;
+				text_format(row_key, sizeof(row_key), "###asset_%s", NameText(asset->path));
 				ui_box_t *row = UIBuildBox(ui, flags, row_key);
 				row->pref_size[UIAxis_X] = UIParentPct(1.0f, 0.0f);
 				char label[PLATFORM_MAX_PATH];
-				u32 label_length = EditorAppend(label, 0, sizeof(label), "  ");
-				label_length = EditorAppend(label, label_length, sizeof(label), asset->name);
+				u32 label_length = text_format(label, sizeof(label), "  %s", asset->name);
 				UIBoxSetText(ui, row, label, label_length);
 
 				b32 b_selected = (NameEquals(asset->path, editor->selected_asset));
@@ -2049,7 +2148,7 @@ EditorBuildLogPanel(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, f32
 		++row)
 	{
 		char key[32];
-		EditorNumberedKey(key, sizeof(key), "log_row_", row);
+		text_format(key, sizeof(key), "###log_row_%u", row);
 		ui_box_t *box = UIBuildBox(ui, UIBoxFlag_DrawText | UIBoxFlag_Clickable, key);
 		box->pref_size[UIAxis_X] = UIParentPct(1.0f, 0.0f);
 
@@ -2094,7 +2193,7 @@ EditorBuildLogPanel(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, f32
 
 /** Builds this frame's editor panel. The UI owns input over its panel, so the world cannot also consume that mouse.
  * Only decides: what was clicked goes into the frame and EditorUpdate applies it. */
-/** The rules the level is played with: one of the game's modes (GameTypes, game_mode.h), by name, or the game's default. A name
+/** The rules the level is played with: one of the game's modes (GameModuleData, game_mode.h), by name, or the game's default. A name
  * the game does not have (it was renamed) is shown as it is: Play uses the default then. */
 internal_f void
 EditorBuildGameModeDropdown(editor_t *editor, editor_frame_t *frame, ui_state_t *ui)
@@ -2104,7 +2203,8 @@ EditorBuildGameModeDropdown(editor_t *editor, editor_frame_t *frame, ui_state_t 
 		return;
 	}
 	UISeparator(ui);
-	char *default_name = GameTypesGameModeName(GameTypesGameModeDefault());
+	game_mode_manager_t *game_mode_manager = SUBSYSTEM(frame->shared_data, GameModeManager);
+	char *default_name = GameModeManagerModeName(game_mode_manager, GameModeManagerDefaultMode(game_mode_manager));
 	char default_text[64];
 	text_format(default_text, sizeof(default_text), "Default (%s)", default_name ? default_name : "none");
 	name_t now = *frame->game_mode;
@@ -2121,10 +2221,10 @@ EditorBuildGameModeDropdown(editor_t *editor, editor_frame_t *frame, ui_state_t 
 		b_chosen = true;
 	}
 	for(u32 idx = 0;
-		idx < GameTypesGameModeCount();
+		idx < GameModeManagerModeCount(game_mode_manager);
 		++idx)
 	{
-		char *name = GameTypesGameModeName(GameTypesGameModeAt(idx));
+		char *name = GameModeManagerModeName(game_mode_manager, GameModeManagerModeAt(game_mode_manager, idx));
 		b32 b_now = !NameIsNone(now) && cstr_compare(NameText(now), name);
 		if(UIDropdownItem(ui, name, b_now) && frame->string_table)
 		{
@@ -2224,40 +2324,6 @@ global_f void
 EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, font_t *font, font_t *mono_font)
 {
 	TRACE(EditorBuildUI);
-	frame->b_ui_wants_mouse = false;
-	frame->b_play_stop_clicked = false;
-	frame->b_isolate_clicked = false;
-	frame->b_save_type_clicked = false;
-	frame->b_ui_wants_keyboard = false;
-	frame->list_clicked = 0;
-	frame->b_duplicate_clicked = false;
-	frame->b_delete_clicked = false;
-	frame->asset_clicked = NAME_NONE;
-	frame->asset_dragged = NAME_NONE;
-	frame->b_log_clicked = false;
-	frame->open_tool = EditorTool_None;
-	frame->edit_animation = NAME_NONE;
-	frame->edit_widget = NAME_NONE;
-	frame->b_build_game_clicked = false;
-	frame->log_copy = 0;
-	frame->log_copy_length = 0;
-	frame->log_copy_lines = 0;
-	frame->b_edit_type_clicked = false;
-	frame->b_open_level_clicked = false;
-	frame->b_new_level_clicked = false;
-	frame->b_save_level_as_clicked = false;
-	frame->b_save_edited_type_clicked = false;
-	frame->b_leave_type_clicked = false;
-	frame->b_ui_had_keyboard = false;
-	frame->b_mouse_over_panels = false;
-	frame->b_refresh_assets = false;
-	frame->b_import_assets = false;
-	frame->b_new_clicked = false;
-	frame->b_new_player_start_clicked = false;
-	frame->remove_component_plus_one = 0;
-	frame->add_component_type = ComponentType_None;
-	frame->mode_clicked_plus_one = 0;
-	frame->b_unique_shape_clicked = false;
 	if(!editor->b_ui_ready || !draw || !font || !mono_font || (frame->window_width == 0) ||
 		(frame->window_height == 0))
 	{
@@ -2337,9 +2403,30 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 			tool < EditorTool_Num;
 			++tool)
 		{
+			if(tool == EditorTool_DataAsset)
+			{
+				continue; // one entry per class of Data Asset, below
+			}
 			if(UIDropdownItem(ui, EditorToolDesc(tool)->title, false))
 			{
 				frame->open_tool = tool;
+			}
+		}
+		for(u32 idx = 0;
+			idx < AssetTypeCount();
+			++idx)
+		{
+			// One entry per class of Data Asset, whoever's it is.
+			asset_type_desc_t *asset_type_desc = AssetTypeAt(idx);
+			if(!AssetTypeIsDataAsset(asset_type_desc->asset_type))
+			{
+				continue;
+			}
+			char item[96];
+			text_format(item, sizeof(item), (char*)"%s###data_asset_%u", asset_type_desc->name, asset_type_desc->asset_type);
+			if(UIDropdownItem(ui, item, false))
+			{
+				frame->open_data_asset_type = asset_type_desc->asset_type;
 			}
 		}
 		UIDropdownEnd(ui);
@@ -2367,7 +2454,7 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 			// Everything of the actor hangs from a key with its id: another selection is other boxes, so a value
 			// being dragged or typed is let go instead of being written into the newly selected actor.
 			char actor_key[32];
-			EditorNumberedKey(actor_key, sizeof(actor_key), "actor_", EditorSelectedActor(editor)->id);
+			text_format(actor_key, sizeof(actor_key), "###actor_%u", EditorSelectedActor(editor)->id);
 			UIColumnBegin(ui, actor_key);
 			if(!NameIsNone(editor->type_path))
 			{
@@ -2437,10 +2524,7 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 			if(!EditorBrushIsOn(editor)) // the brush has no gizmo
 			{
 				char gizmo_text[48];
-				u32 gizmo_length = EditorAppend(gizmo_text, 0, sizeof(gizmo_text), "Gizmo: ");
-				gizmo_length = EditorAppend(gizmo_text, gizmo_length, sizeof(gizmo_text), EditorGizmoModeName(editor->select.gizmo_mode));
-				gizmo_length = EditorAppend(gizmo_text, gizmo_length, sizeof(gizmo_text), " (Space)");
-				gizmo_text[gizmo_length] = 0;
+				text_format(gizmo_text, sizeof(gizmo_text), "Gizmo: %s (Space)", EditorGizmoModeName(editor->select.gizmo_mode));
 				EditorDrawReadOnlyRow(ui, "", gizmo_text);
 			}
 			transform_t edited_transform = EditorSelectedActor(editor)->transform;
@@ -2466,7 +2550,7 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 
 				b_has_component = true;
 				char component_key[32];
-				EditorNumberedKey(component_key, sizeof(component_key), "component_", idx);
+				text_format(component_key, sizeof(component_key), "###component_%u", idx);
 				UIColumnBegin(ui, component_key);
 				UIRowBegin(ui, "");
 				EditorDrawText(ui, component_type->name, cstr_size(component_type->name));
@@ -2508,7 +2592,7 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 				char *add_text = "Choose...";
 				if(UIDropdownBegin(ui, "Add component###add_component", add_text, cstr_size(add_text)))
 				{
-					// The engine's and the game's (game_types.h).
+					// The engine's and the game's (game_module_data.h).
 					for(u32 idx = 0;
 						idx < ComponentTypeCount();
 						++idx)
@@ -2818,7 +2902,7 @@ EditorNewActor(editor_t *editor, editor_frame_t *frame, u32 component_type)
 	EditorSelect(editor, actor);
 }
 
-/** Add component: a new one of this type with its defaults (assets empty: chosen in its dropdowns), attached with its
+/** Add component: a new one of this type, as ComponentTypeInit makes it (assets empty: chosen in its dropdowns), attached with its
  * on_attached (nothing is drawn until it has its assets). */
 internal_f void
 EditorAddComponent(editor_t *editor, u32 type)
@@ -2832,7 +2916,7 @@ EditorAddComponent(editor_t *editor, u32 type)
 	u8 data[MAX_COMPONENT_SIZE];
 	bytes_set(data, 0, sizeof(data));
 	ComponentTypeInit(desc, data);
-	if(ActorManagerActorAttachComponent(editor->actor_manager, ActorHandleOf(actor), data, desc->size, desc->type, desc->on_attached))
+	if(ActorManagerActorAddComponent(editor->actor_manager, ActorHandleOf(actor), desc->type, data))
 	{
 		LOG(LogEditor, Log, "%s added to actor %u", desc->name, actor->id);
 		editor->b_changed = true;
@@ -2889,7 +2973,7 @@ EditorLoadType(editor_t *editor, editor_frame_t *frame, name_t path, level_actor
 	{
 		return false;
 	}
-	if(!ActorAssetLoad(&g_memory.transient, NameText(path), frame->string_table, desc, error))
+	if(!ActorAssetLoad(frame->shared_data, NameText(path), desc, error))
 	{
 		LOG(LogEditor, Error, "Could not read %s: %s", NameText(path), error);
 		EditorNotify(editor, LogVerbosity_Error, "Could not read %s: %s", EditorFileName(NameText(path)), error);
@@ -3020,8 +3104,8 @@ EditorPlaceMove(editor_t *editor, editor_frame_t *frame)
 	}
 	if(IsKeyPressed(InputKey_Ctrl))
 	{
-		floor_point.x = EditorSnap(floor_point.x);
-		floor_point.z = EditorSnap(floor_point.z);
+		floor_point.x = EditorSnapTo(floor_point.x, EDITOR_SNAP);
+		floor_point.z = EditorSnapTo(floor_point.z, EDITOR_SNAP);
 	}
 	transform_t *transform = &editor->place_desc.transform;
 	transform->position.x = floor_point.x;
@@ -3138,21 +3222,6 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 	editor->actor_manager = frame->actor_manager;
 	editor->lighting = frame->lighting;
 	editor->game_mode = frame->game_mode;
-	frame->b_run_game = false;
-	frame->b_build_game_request = false;
-	frame->b_save_request = false;
-	frame->b_save_level_as_request = false;
-	frame->open_level_request = NAME_NONE;
-	frame->b_new_level_request = false;
-	frame->b_restore_level_request = false;
-	frame->b_save_type_request = false;
-	frame->b_save_edited_type_request = false;
-	frame->new_shape_request = EditorNewShape_None;
-	frame->b_pick_request = false;
-	frame->pick_x = 0;
-	frame->pick_y = 0;
-	frame->selected_entity_id = ENTITY_ID_NONE;
-	frame->isolated_entity_id = ENTITY_ID_NONE;
 
 	// F1 is not text: it works while typing too, and in Play.
 	if(IsKeyJustPressed(InputKey_F1) || frame->b_log_clicked)
@@ -3433,39 +3502,56 @@ EditorInitUI(engine_ui_t *engine_ui, editor_ui_resources_t *resources, ui_state_
 	return UIInit(ui, ui_memory);
 }
 
-/** A tool, in its own window: this same program in another process. Each one once at a time. asset: what it starts with, 0 =
- * what it wants. */
+/** A tool, in its own window: this same program in another process. Each one once at a time; the Data Asset Inspector once per
+ * class (data_asset_type), so a dialog's window and a card's can be open together. asset: what it starts with, 0 = what it wants. */
 internal_f void
-EditorOpenTool(editor_t *editor, u32 tool, name_t asset)
+EditorOpenTool(editor_t *editor, u32 tool, name_t asset, u32 data_asset_type)
 {
+	// Its window: the tool's, or the one of that class of Data Asset.
 	editor_tool_desc_t *desc = EditorToolDesc(tool);
 	platform_process_t **process = &editor->tool_processes[tool];
+	asset_type_desc_t *asset_type_desc = AssetTypeDesc(data_asset_type);
+	b32 b_data_asset = AssetTypeIsDataAsset(data_asset_type) && (data_asset_type >= GAME_TYPE_FIRST) &&
+	                   (data_asset_type < GAME_TYPE_FIRST + GAME_TYPES_MAX);
+	if(b_data_asset)
+	{
+		process = &editor->data_asset_processes[data_asset_type - GAME_TYPE_FIRST];
+	}
 	u32 exit_code = 0;
 	if(*process && !PlatformProcessPoll(*process, &exit_code))
 	{
-		EditorNotify(editor, LogVerbosity_Log, "%s is already open, in its window", desc->title);
+		EditorNotify(editor, LogVerbosity_Log, "%s is already open, in its window", b_data_asset ? asset_type_desc->name : desc->title);
 		return;
 	}
 	PlatformProcessClose(*process);
 	*process = 0;
 
+	// Its logs by its name: a Data Asset Inspector's with its class, two windows never write the same file.
+	char log_name[64];
+	text_format(log_name, sizeof(log_name), b_data_asset ? (char*)"%s_%s" : (char*)"%s", desc->name,
+	            b_data_asset ? asset_type_desc->file_name : (char*)"");
 	char path[PLATFORM_MAX_PATH];
 	char command[PLATFORM_MAX_PATH * 2 + 128];
-	char output[64];
+	char output[PLATFORM_MAX_PATH];
 	if(PlatformExecutablePath(path, sizeof(path)))
 	{
-		text_format(command, sizeof(command), "\"%s\" --tool %s --log \"%s%s.log\"", path, desc->name, LogsDir(), desc->name);
+		text_format(command, sizeof(command), "\"%s\" --tool %s --log \"%s%s.log\"", path, desc->name, LogsDir(), log_name);
 		if(!NameIsNone(asset))
 		{
 			u32 length = cstr_size(command);
 			text_format(command + length, sizeof(command) - length, " --asset \"%s\"", NameText(asset));
 		}
-		text_format(output, sizeof(output), "%s%s_output.log", LogsDir(), desc->name);
+		if(b_data_asset)
+		{
+			u32 length = cstr_size(command);
+			text_format(command + length, sizeof(command) - length, " --type %s", asset_type_desc->file_name);
+		}
+		text_format(output, sizeof(output), "%s%s_output.log", LogsDir(), log_name);
 		*process = PlatformProcessStart(command, BinDir(), output);
 	}
 	if(!*process)
 	{
-		EditorNotify(editor, LogVerbosity_Error, "%s could NOT be opened: see Log (F1)", desc->title);
+		EditorNotify(editor, LogVerbosity_Error, "%s could NOT be opened: see Log (F1)", b_data_asset ? asset_type_desc->name : desc->title);
 	}
 }
 
@@ -3630,7 +3716,8 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 	// New game code with other types: its components in memory are bytes laid out as the old ones say. The level that stays (what
 	// Stop puts back, or what is being edited) is read again with the new ones, and its history goes: its commands are bytes too.
 	// Between two levels it waits: the new one is still read with the old types.
-	b32 b_read_again = GameTypesHasPending() && !frame.b_level_changing && !screen_level->change.b_active;
+	b32 b_read_again = GameModuleHasPendingData(SUBSYSTEM(&engine->shared_data, GameModule)) && !frame.b_level_changing &&
+	                   !screen_level->change.b_active;
 	if(b_read_again)
 	{
 		SCRATCH_ARENA(&g_memory.transient);
@@ -3651,7 +3738,7 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 		}
 		editor->b_level_restoring = false;
 		editor->b_level_keeps_unsaved = editor->b_dirty;
-		b32 b_read = EngineReadLevelWithNewGameTypes(engine, level, &live);
+		b32 b_read = EngineReadLevelWithNewGameModuleData(engine, level, &live);
 		EngineScanAssets(engine); // the actor assets with the new types too
 		if(b_read)
 		{
@@ -3744,15 +3831,17 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 	}
 	if(frame.open_tool != EditorTool_None)
 	{
-		EditorOpenTool(editor, frame.open_tool, NAME_NONE);
+		EditorOpenTool(editor, frame.open_tool, NAME_NONE, AssetType_None);
 	}
-	if(!NameIsNone(frame.edit_animation))
+	if(frame.open_data_asset_type != AssetType_None)
 	{
-		EditorOpenTool(editor, EditorTool_Animation, frame.edit_animation);
+		EditorOpenTool(editor, EditorTool_DataAsset, NAME_NONE, frame.open_data_asset_type);
 	}
-	if(!NameIsNone(frame.edit_widget))
+	if(!NameIsNone(frame.edit_in_tool))
 	{
-		EditorOpenTool(editor, EditorTool_Widget, frame.edit_widget);
+		asset_t *asset = AssetRegistryFind(SUBSYSTEM(&engine->shared_data, AssetRegistry), frame.edit_in_tool);
+		u32 asset_type = asset ? asset->type : AssetType_None;
+		EditorOpenTool(editor, EditorAssetEdit(asset_type).tool, frame.edit_in_tool, asset_type); // its tool: k_editor_asset_edits
 	}
 	EditorReloadAnimations(editor, engine, dt);
 	EditorNotifyTrace(editor, &engine->trace);

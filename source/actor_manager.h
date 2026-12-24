@@ -18,7 +18,6 @@
 struct actor_slot_t
 {
 	actor_t *actor;
-	u32 index;   // its place in the table: the actor's id
 	u32 version; // of the handles that name its actor now: 1 at first, + 1 when it is destroyed (after the max, 1 again)
 	u32 flags;   // enum_actor_flag
 };
@@ -118,13 +117,13 @@ ActorManagerLiveIndex(actor_manager_t *actor_manager, actor_t *actor);
 global_f actor_handle_t*
 ActorManagerAliveActors(arena_t *arena, actor_manager_t *actor_manager, u32 *out_count);
 
-/** Moves the actor and everything drawn for it: each component reacts through its on_transform (k_component_types), e.g.
+/** Moves the actor and everything drawn for it: each component reacts through its on_transform (component.cpp), e.g.
  * the mesh and sprite proxies of the render thread follow. Engine thread, while it owns the mailbox. False (logged) if the
  * handle names nobody. The engine and the game move actors with this one. */
 global_f b32
 ActorManagerActorSetTransform(actor_manager_t *actor_manager, actor_handle_t handle, transform_t *transform);
 
-/** A component of this type (enum_game_components) to the actor: data is the whole struct of that type, or 0 for its defaults.
+/** A component of this type (enum_component_type) to the actor: data is the whole struct of that type, or 0 for its defaults.
  * Its size and on_attached come from the component table: what the game calls (it knows neither). False (logged) as
  * ActorManagerActorAttachComponent, or if the type does not exist. */
 global_f b32

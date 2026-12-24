@@ -12,10 +12,12 @@ struct tests_game_module_fixture_t
 	actor_manager_t actor_manager;
 	tests_subsystem_scope_t actors_scope; // the game module moves these
 	game_module_t game_module;
+	tests_subsystem_scope_t module_scope; // the engine's GameModule while it lives (what reads a level again asks it)
 	input_t input;
 
 	tests_game_module_fixture_t() :
-		actors_scope(Subsystem_ActorManager, &actor_manager)
+		actors_scope(Subsystem_ActorManager, &actor_manager),
+		module_scope(Subsystem_GameModule, &game_module)
 	{
 		TestsInitPlatform();
 		actors_sandbox_before = *EngineRequestMemory(enum_memory_sandbox_actor_manager);
@@ -29,13 +31,14 @@ struct tests_game_module_fixture_t
 
 		input = {};
 		PlatformDeleteFile((char*)TESTS_GAME_DLL ".lock");
-		GameModuleInit(&game_module, 0, &g_engine->shared_data);
+		arena_t module_memory = TestsGameModuleMemory(); // a copy: GameModuleInit cuts what it takes
+		GameModuleInit(&game_module, &module_memory, &g_engine->shared_data);
 	}
 
 	~tests_game_module_fixture_t()
 	{
 		GameModuleUnload(&game_module);
-		TestsUseRealGameTypes(); // a test game's types (none, or Stats) are in use now
+		TestsUseRealGameModuleData(); // a test game's types (none, or Stats) are in use now
 		PlatformDeleteFile((char*)TESTS_GAME_DLL);
 		PlatformDeleteFile((char*)TESTS_GAME_DLL ".lock");
 		*EngineRequestMemory(enum_memory_sandbox_game) = game_sandbox_before;

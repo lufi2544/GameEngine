@@ -1,6 +1,13 @@
 /* date = January 21st 2026 3:56 pm */
 
 #include "mayorana.h"
+#include "array.h" // ARRAY_AT: a fixed array indexed with its size checked
+
+/// REFLECTION
+// Runtime side of the reflection system (type_definition, member_definition...), shared with the tool: first, game_api.h measures
+// member_definition. Its debug printers (and the generated ones) say printf: here it is ours, no CRT. Goes away when the tool is cleaned.
+#define printf console_print
+#include "reflection_includes.h"
 
 #include "globals.h"
 
@@ -10,12 +17,15 @@
 #include "window.h"
 #include "math_lib.h"
 #include "name.h" // name_t: the texts the engine keeps (before everything that has one)
+#include "class_desc.h"  // class_desc_t: a component or an asset by its name, the engine's and the game's
+#include "asset_types.h" // soft_asset_t and the game's classes of asset: the game sees them too
 #include "text.h"
 #include "log.h"
 #include "paths.h"
 #include "trace.h"
 #include "trace_file.h"
 #include "command_line.h"
+#include "reflection_table.h" // the reflected types, the engine's and the added ones: one table
 #include "serializer.h"
 #include "serializer_disk.h"
 #include "widget_types.h"  // widgets: what the game names and gets (handles, ids, events)
@@ -28,7 +38,7 @@
 #include "event_types.h" // a listener and its handle: the game binds too
 #include "input_types.h" // devices, their codes and what happened to them: the game names them in its actions
 #include "action_types.h" // action sets, actions and bindings: the game declares its own
-#include "game_mode_types.h" // game modes: the game declares them (GameTypes) and registers what each one does
+#include "game_mode_types.h" // game modes: the game declares them (GameModuleData) and registers what each one does
 #include "perf_budget_types.h" // performance budgets: the game declares them (GamePerfBudgets)
 #include "perf_budget.h" // ... checked and copied in the loaded code (game_module.h)
 
@@ -36,11 +46,11 @@
 #include "addon.h"  // addon_proxy_t goes in the renderer's scene
 #include "controllable.h" // component Controllable: in application_components.h's typedefs
 #include "player_start.h" // component PlayerStart: the same
+#include "game_module_data.h" // what game.dll declares, copied by the GameModule (game_module_t has it)
 #include "engine.h"
 #include "ui_widgets.h"
 
 #include "application_components.h"
-#include "game_types.h" // the game's components and their reflection, copied from game.dll
 #include "game_mode.h"
 #include "widget_manager.h"
 #include "editor_tool.h"
@@ -48,13 +58,9 @@
 #include "telemetry.h"
 #include "animation_tool.h"
 #include "widget_tool.h"
+#include "data_asset_inspector.h"
 
 /// REFLECTION
-// Runtime side of the reflection system (type_definition, member_definition...), shared with the tool.
-// Its debug printers (and the generated ones) say printf: here it is ours, no CRT. Goes away when the tool is cleaned.
-#define printf console_print
-#include "reflection_includes.h"
-
 // Generated on every build by generate_reflection.bat from every MY_STRUCT / MY_ENUM.
 // Must stay the LAST include: it uses sizeof and OFFSET_OF of the reflected types, so they all have to be declared.
 #include "generated/reflection_generated.h"

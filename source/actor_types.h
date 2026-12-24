@@ -114,12 +114,6 @@ struct actor_t
 #define ACTOR_COMPONENT_SLOT_FREE 0
 #define ACTOR_COMPONENT_SLOT_USED 0xFF
 
-transform_t GetActorTransform(actor_t *actor)
-{
-	return actor->transform;
-}
-
-
 /** Its handle; ACTOR_HANDLE_NONE for no actor. */
 global_f actor_handle_t
 ActorHandleOf(actor_t *actor)

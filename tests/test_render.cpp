@@ -42,16 +42,9 @@ struct tests_image_compare_t
 static arena_t*
 TestsRenderArena()
 {
-	static arena_t arena;
-	static bool b_initialized = false;
-	if(!b_initialized)
-	{
-		TestsInitEngineMemory();
-		arena = push_arena(&g_memory.permanent, Megabyte(64)); // a 720p PNG decoded + its inflate buffers
-		b_initialized = true;
-	}
-	reset_arena(&arena);
-	return &arena;
+	TestsInitEngineMemory();
+	static arena_t arena; // a 720p PNG decoded + its inflate buffers
+	return TestsArenaReset(&arena, Megabyte(64));
 }
 
 /** The pixels of the images: reset by each test that makes some. */

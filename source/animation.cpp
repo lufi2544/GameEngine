@@ -153,8 +153,9 @@ AnimationStateFit(animation_state_t *state, name_t source, u32 width, u32 height
 }
 
 global_f b32
-AnimationFindSheets(animation_t *animation, asset_registry_t *asset_registry, arena_t *scratch_arena, char *error)
+AnimationFindSheets(animation_t *animation, asset_registry_t *asset_registry, char *error)
 {
+	SCRATCH_ARENA(&g_memory.transient); // the pictures' headers, only while they are measured
 	name_t measured = NAME_NONE; // most of the time every state is in the same sheet: it is read once
 	u32 width = 0;
 	u32 height = 0;
@@ -178,7 +179,7 @@ AnimationFindSheets(animation_t *animation, asset_registry_t *asset_registry, ar
 		}
 		if(!NameEquals(source, measured))
 		{
-			char *why = ImagePNGSize(scratch_arena, NameText(source), &width, &height);
+			char *why = ImagePNGSize(temp_arena, NameText(source), &width, &height);
 			if(why)
 			{
 				text_format(error, SERIALIZER_ERROR_MAX, "state %s: %s: %s", name, NameText(source), why);
@@ -303,8 +304,6 @@ global_f b32
 AnimationsManagerInit(animations_manager_t *animations_manager, arena_t *memory, engine_shared_data_t *shared_data)
 {
 	*animations_manager = {};
-	animations_manager->scratch = &g_memory.transient;
-	animations_manager->string_table = SUBSYSTEM(shared_data, StringTable);
 	animations_manager->shared_data = shared_data;
 	u32 needed = (u32)sizeof(animation_t) * (ANIMATIONS_MAX + 1);
 	if(memory->used + needed > memory->size)
@@ -334,8 +333,8 @@ AnimationsManagerRead(animations_manager_t *animations_manager, asset_registry_t
 	char error[SERIALIZER_ERROR_MAX];
 	u64 write_time = 0;
 	PlatformFileWriteTime(NameText(file), &write_time); // before: if it is written while it is read, it is read again
-	if(!AnimationAssetLoad(animations_manager->scratch, NameText(file), animations_manager->string_table, animation, error) ||
-	   !AnimationFindSheets(animation, asset_registry, animations_manager->scratch, error))
+	if(!AnimationAssetLoad(animations_manager->shared_data, NameText(file), animation, error) ||
+	   !AnimationFindSheets(animation, asset_registry, error))
 	{
 		LOG(LogAnimation, Error, "%s cannot be played: %s", NameText(file), error);
 		return false;
@@ -514,17 +513,10 @@ AnimationComponentTake(engine_shared_data_t *shared_data, actor_t *actor, animat
 	u32 held = component->handle; // let go of after taking the new one: the same animation does not drop to 0 between
 	component->handle = 0;
 	component->player = {};
-	if(!NameIsNone(component->animation))
+	soft_asset_t soft = { component->animation };
+	if(AssetRegistryIsOfType(SUBSYSTEM(shared_data, AssetRegistry), soft, AssetType_Animation)) // it says why
 	{
-		asset_t *asset = SUBSYSTEM(shared_data, AssetRegistry) ? AssetRegistryFind(SUBSYSTEM(shared_data, AssetRegistry), component->animation) : 0;
-		if(asset && (asset->type == AssetType_Animation))
-		{
-			component->handle = AnimationsManagerGet(SUBSYSTEM(shared_data, AnimationsManager), SUBSYSTEM(shared_data, AssetRegistry), component->animation);
-		}
-		else
-		{
-			LOG(LogAnimation, Warning, "%s is not an animation: it is not played", NameText(component->animation));
-		}
+		component->handle = AnimationsManagerGet(SUBSYSTEM(shared_data, AnimationsManager), SUBSYSTEM(shared_data, AssetRegistry), component->animation);
 	}
 	AssetManagerRelease(shared_data, AssetType_Animation, held);
 	animation_t *animation = AnimationsManagerAnimationOf(SUBSYSTEM(shared_data, AnimationsManager), component->handle);

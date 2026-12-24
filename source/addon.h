@@ -28,7 +28,7 @@ global_f addon_effect_desc_t*
 AddonEffectDesc(u32 effect);
 
 /* Only the MY_PROPERTY members are saved in level files. */
-MY_STRUCT()
+MY_STRUCT(Component=Addon)
 struct addon_component_t
 {
 	addon_proxy_t *proxy; // the renderer's copy, set by the render thread; 0 until then (or if it ran out of them)

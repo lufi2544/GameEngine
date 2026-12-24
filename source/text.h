@@ -33,3 +33,7 @@ TextParseS32(char *text, u32 length, s32 *out);
 /** Accepts [+-]digits[.digits][e[+-]digits], ".5", "5.", "inf", "nan". A value too big for a f32 is an error. */
 global_f b32
 TextParseF32(char *text, u32 length, f32 *out);
+
+/** The text (length chars, no 0 at the end) is exactly the literal. */
+global_f b32
+TextEqualsLiteral(char *text, u32 length, char *literal);

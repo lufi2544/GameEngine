@@ -6,14 +6,7 @@ static arena_t*
 TestsSerializerArena()
 {
 	static arena_t arena;
-	static bool b_initialized = false;
-	if(!b_initialized)
-	{
-		arena = push_arena(&g_memory.permanent, Megabyte(1));
-		b_initialized = true;
-	}
-	reset_arena(&arena);
-	return &arena;
+	return TestsArenaReset(&arena, Megabyte(1));
 }
 
 static string_t
@@ -352,6 +345,177 @@ TEST_CASE("disk: write the buffer to a file and read it back")
 	CHECK(TestsSameBits(&read, &original, sizeof(transform_t)));
 
 	CHECK_FALSE(SerializerDiskRead(arena, "engine_tests_no_such_file.tmp", &file));
+}
+
+
+TEST_CASE("an expected key: read once and the reader goes on after it; another one, or the end, is an error with its line")
+{
+	// The one expected: the next value is read right after it.
+	serializer_reader_t reader = TestsReader((char*)"version 3");
+	CHECK(SerializerReadExpectedKey(&reader, (char*)"version"));
+	u32 version = 0;
+	CHECK(SerializerReadValue(&reader, MetaType_u32, &version));
+	CHECK(version == 3);
+
+	// Another key.
+	reader = TestsReader((char*)"\nasset Texture");
+	CHECK_FALSE(SerializerReadExpectedKey(&reader, (char*)"version"));
+	CAPTURE(reader.error);
+	CHECK(TestsContains(reader.error, (char*)"line 2"));
+	CHECK(TestsContains(reader.error, (char*)"expected 'version'"));
+
+	// Not a key, and the end of the text.
+	reader = TestsReader((char*)"{ }");
+	CHECK_FALSE(SerializerReadExpectedKey(&reader, (char*)"version"));
+	reader = TestsReader((char*)"");
+	CHECK_FALSE(SerializerReadExpectedKey(&reader, (char*)"version"));
+}
+
+/////////////
+/// Fixed arrays (MemberFlag_IsArray), with tests_arrays_t of tests_arrays_types_t
+
+/** A tests_arrays_t with zeros in the middle and at the end of its arrays: weights 0.5 0 2 0, two lines of three, one name of two. */
+static tests_arrays_t
+TestsArraysData()
+{
+	string_table_t *string_table = TestsLevelStrings();
+	tests_arrays_t arrays = {};
+	arrays.title = NameFromText(string_table, (char*)"Night");
+	arrays.weights[0] = 0.5f;
+	arrays.weights[2] = 2.0f;
+	arrays.lines[0] = { NameFromText(string_table, (char*)"Kira"), 0.5f };
+	arrays.lines[1] = { NameFromText(string_table, (char*)"Jax"), 1.0f };
+	arrays.names[0] = NameFromText(string_table, (char*)"first");
+	arrays.after = 7;
+	return arrays;
+}
+
+TEST_CASE("arrays: up to the last element used, a zero in the middle kept, and read back the same")
+{
+	tests_arrays_types_scope_t arrays_types;
+	u32 arrays_type = TestsArraysMetaType((char*)"tests_arrays_t");
+	tests_arrays_t data = TestsArraysData();
+
+	// Written: each array a block of values without names, up to its last element that is not zero (its zero in the middle written).
+	string_t text = TestsWriteValue((char*)"arrays", arrays_type, &data);
+	CHECK(text == TestsText(
+		"arrays\n"
+		"{\n"
+		"\ttitle \"Night\"\n"
+		"\tweights\n"
+		"\t{\n"
+		"\t\t0.5\n"
+		"\t\t0\n"
+		"\t\t2\n"
+		"\t}\n"
+		"\tlines\n"
+		"\t{\n"
+		"\t\t{\n"
+		"\t\t\tspeaker \"Kira\"\n"
+		"\t\t\tdelay 0.5\n"
+		"\t\t}\n"
+		"\t\t{\n"
+		"\t\t\tspeaker \"Jax\"\n"
+		"\t\t\tdelay 1\n"
+		"\t\t}\n"
+		"\t}\n"
+		"\tnames\n"
+		"\t{\n"
+		"\t\t\"first\"\n"
+		"\t}\n"
+		"\tafter 7\n"
+		"}\n"));
+
+	// Read back: every element as it was, the ones not written at zero; the same text again.
+	tests_arrays_t read = {};
+	serializer_reader_t reader = TestsReader(text.to_cstr(), TestsLevelStrings());
+	REQUIRE(TestsReadNamed(&reader, (char*)"arrays", arrays_type, &read));
+	CHECK(reader.warning_count == 0);
+	CHECK(SerializerMembersEqual(arrays_type, &read, &data));
+	CHECK(read.weights[3] == 0.0f);
+	CHECK(NameIsNone(read.lines[2].speaker));
+	CHECK(NameEquals(read.names[0], data.names[0]));
+	CHECK(read.after == 7);
+	CHECK(TestsWriteValue((char*)"arrays", arrays_type, &read) == text);
+
+	// How many are used: up to the last that is not zero.
+	type_definition *type = ReflectionFindType(arrays_type);
+	CHECK_EQ(SerializerArrayUsed((member_definition*)&type->members[1], &data), 3u); // weights: 0.5 0 2 (0)
+	CHECK_EQ(SerializerArrayUsed((member_definition*)&type->members[2], &data), 2u); // lines
+	CHECK_EQ(SerializerArrayUsed((member_definition*)&type->members[4], &data), 0u); // after: not an array
+}
+
+TEST_CASE("arrays: all zero is not written, what the file does not say is zero, and more than fit is an error")
+{
+	tests_arrays_types_scope_t arrays_types;
+	u32 arrays_type = TestsArraysMetaType((char*)"tests_arrays_t");
+
+	SUBCASE("an array all zero: not in the text")
+	{
+		tests_arrays_t empty = {};
+		empty.after = 1;
+		string_t text = TestsWriteValue((char*)"arrays", arrays_type, &empty);
+		CHECK_FALSE(TestsContains(text.to_cstr(), (char*)"weights"));
+		CHECK_FALSE(TestsContains(text.to_cstr(), (char*)"lines"));
+	}
+	SUBCASE("read over values that were there (a struct's defaults): the whole array is what the file says")
+	{
+		tests_arrays_t read = {};
+		read.weights[0] = 9.0f;
+		read.weights[3] = 9.0f;
+		serializer_reader_t reader = TestsReader((char*)"arrays { weights { 1 } }", TestsLevelStrings());
+		REQUIRE(TestsReadNamed(&reader, (char*)"arrays", arrays_type, &read));
+		CHECK(read.weights[0] == 1.0f);
+		CHECK(read.weights[3] == 0.0f);
+	}
+	SUBCASE("more elements than the array has room for")
+	{
+		tests_arrays_t read = {};
+		serializer_reader_t reader = TestsReader((char*)"arrays { names { \"a\" \"b\" \"c\" } }", TestsLevelStrings());
+		CHECK_FALSE(TestsReadNamed(&reader, (char*)"arrays", arrays_type, &read));
+		CHECK(TestsContains(reader.error, (char*)"names: more elements than the array has room for (2)"));
+	}
+	SUBCASE("an array key followed by something that is not a block")
+	{
+		tests_arrays_t read = {};
+		serializer_reader_t reader = TestsReader((char*)"arrays { weights 5 }", TestsLevelStrings());
+		CHECK_FALSE(TestsReadNamed(&reader, (char*)"arrays", arrays_type, &read));
+		CHECK(TestsContains(reader.error, (char*)"expected '{'"));
+	}
+	SUBCASE("an element that cannot be read stops it, with its line")
+	{
+		tests_arrays_t read = {};
+		serializer_reader_t reader = TestsReader((char*)"arrays\n{\n\tweights { 1 nope }\n}", TestsLevelStrings());
+		CHECK_FALSE(TestsReadNamed(&reader, (char*)"arrays", arrays_type, &read));
+		CHECK(TestsContains(reader.error, (char*)"line 3"));
+	}
+}
+
+TEST_CASE("arrays: copied with their struct, and compared element by element")
+{
+	tests_arrays_types_scope_t arrays_types;
+	u32 arrays_type = TestsArraysMetaType((char*)"tests_arrays_t");
+	tests_arrays_t data = TestsArraysData();
+
+	// A copy: every element, in its own struct (the same names: a name stays the same name).
+	tests_arrays_t copy = {};
+	SerializerCopyMembers(arrays_type, &copy, &data);
+	CHECK(SerializerMembersEqual(arrays_type, &copy, &data));
+	CHECK(copy.weights[2] == 2.0f);
+	CHECK(NameEquals(copy.lines[1].speaker, data.lines[1].speaker));
+
+	// ARRAY_AT: an element, read and written, its index checked against the array's size.
+	CHECK(ARRAY_AT(copy.weights, 2) == 2.0f);
+	ARRAY_AT(copy.weights, 1) = 5.0f;
+	CHECK(copy.weights[1] == 5.0f);
+	copy.weights[1] = data.weights[1];
+
+	// One element of an array of structs, or of numbers, that is not the same: not equal.
+	copy.lines[1].delay = 3.0f;
+	CHECK_FALSE(SerializerMembersEqual(arrays_type, &copy, &data));
+	copy.lines[1].delay = data.lines[1].delay;
+	copy.weights[3] = 1.0f;
+	CHECK_FALSE(SerializerMembersEqual(arrays_type, &copy, &data));
 }
 
 TEST_SUITE_END();

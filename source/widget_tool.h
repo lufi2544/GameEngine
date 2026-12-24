@@ -68,8 +68,8 @@ struct widget_tool_t
 {
 	asset_registry_t *asset_registry;
 	asset_manager_t *asset_manager;
+	engine_shared_data_t *shared_data; // the subsystems it reads its files with
 	string_table_t *string_table;
-	arena_t *scratch;
 
 	widget_asset_t widget;  // what is being edited
 	name_t file;         // its asset, none = none open
@@ -77,12 +77,7 @@ struct widget_tool_t
 	u32 selected;           // the element picked, WIDGET_ELEMENTS_MAX = none
 	char error[SERIALIZER_ERROR_MAX]; // what is wrong (WidgetAssetCheck), empty = it can be saved
 
-	// history[(history_first + n) % WIDGET_TOOL_UNDO_MAX]: how it was after each change. The current one is at position.
-	widget_asset_t *history;
-	u32 history_first;
-	u32 history_count;
-	u32 history_position;
-	s32 history_saved;      // the one in the file, -1 = no longer in the list
+	editor_copies_t history; // how it was after each change (WIDGET_TOOL_UNDO_MAX)
 
 	widget_tool_texture_t textures[WIDGET_TOOL_TEXTURES_MAX];
 	u32 texture_count;
@@ -99,13 +94,11 @@ struct widget_tool_t
 
 	char new_name[WIDGET_TOOL_NAME_MAX];
 	editor_notice_t notice;
-	font_t *font;
 };
 
 /** memory: WIDGET_TOOL_MEMORY bytes. Nothing open. */
 global_f void
-WidgetToolInit(widget_tool_t *tool, arena_t *memory, asset_registry_t *asset_registry, asset_manager_t *asset_manager,
-               string_table_t *string_table, arena_t *scratch_arena);
+WidgetToolInit(widget_tool_t *tool, arena_t *memory, engine_shared_data_t *shared_data);
 
 /** Opens this asset, its elements put in the order of the tree. False, with a notice, if it can not be read: the one there was stays.
  * What was not saved is lost: who asks looks at WidgetToolIsDirty. */

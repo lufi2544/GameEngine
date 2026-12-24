@@ -14,6 +14,8 @@ enum enum_game_action
 	GameAction_Select,  // pick what is under the mouse (a battle's unit, a tile)
 	GameAction_Cancel,  // let it go
 	GameAction_EndTurn,
+	GameAction_Advance, // a dialog: the rest of the line, or the next one
+	GameAction_Interact, // talk to whoever is near (a DialogTrigger)
 
 	GameAction_Num
 };
@@ -29,6 +31,8 @@ static const action_name_desc_t k_game_action_names[] =
 	{ GameAction_Select, "select" },
 	{ GameAction_Cancel, "cancel" },
 	{ GameAction_EndTurn, "end_turn" },
+	{ GameAction_Advance, "advance" },
+	{ GameAction_Interact, "interact" },
 };
 static_assert((ArrayCount(k_game_action_names)) == GameAction_Num, "Every game action needs its name, in enum order");
 
@@ -46,5 +50,9 @@ static const action_set_desc_t k_character_set =
 		{ GameAction_Cancel, ActionType_Button, ActionTrigger_Pressed, { { InputDevice_Mouse,   MouseInput_Right },
 		                                                                 { InputDevice_Keyboard, InputKey_Escape } } },
 		{ GameAction_EndTurn, ActionType_Button, ActionTrigger_Pressed, { { InputDevice_Keyboard, InputKey_Enter } } },
+		{ GameAction_Advance, ActionType_Button, ActionTrigger_Pressed, { { InputDevice_Keyboard, InputKey_Space },
+		                                                                  { InputDevice_Keyboard, InputKey_Enter },
+		                                                                  { InputDevice_Mouse,    MouseInput_Left } } },
+		{ GameAction_Interact, ActionType_Button, ActionTrigger_Pressed, { { InputDevice_Keyboard, InputKey_E } } },
 	},
 };

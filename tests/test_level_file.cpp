@@ -5,25 +5,11 @@ TEST_SUITE_BEGIN("level_file");
 
 #define TESTS_ALLEY_LEVEL "../tests/data/test_alley.level"
 
-static string_table_t*
-TestsLevelStrings()
-{
-	TestsInitEngineMemory();
-	return SUBSYSTEM(&g_tests_engine->shared_data, StringTable); // the tests engine's: what the subsystems use too
-}
-
 static arena_t*
 TestsLevelArena()
 {
-	static arena_t arena;
-	static bool b_initialized = false;
-	if(!b_initialized)
-	{
-		arena = push_arena(&g_memory.permanent, Megabyte(16)); // fits two 720p screenshots
-		b_initialized = true;
-	}
-	reset_arena(&arena);
-	return &arena;
+	static arena_t arena; // fits two 720p screenshots
+	return TestsArenaReset(&arena, Megabyte(16));
 }
 
 
@@ -68,7 +54,7 @@ TestsMesh(level_actor_desc_t *actor, u32 idx)
 	return (mesh_component_t*)actor->components[idx].data;
 }
 
-TEST_CASE("the component table matches enum_game_components")
+TEST_CASE("the component table matches enum_component_type")
 {
 	for(u32 type = 0;
 		type < ComponentType_Num;
@@ -472,7 +458,7 @@ struct tests_live_level_fixture_t
 
 	void WriteFile(char *text)
 	{
-		REQUIRE(PlatformWriteFile((char*)TESTS_LIVE_LEVEL, (void*)text, cstr_size(text)));
+		TestsWriteTextFile((char*)TESTS_LIVE_LEVEL, (char*)text);
 	}
 
 	string_t ReadFile()
@@ -704,7 +690,7 @@ struct tests_spawn_fixture_t
 		REQUIRE(ActorManagerInit(actor_manager, EngineRequestMemory(enum_memory_sandbox_actor_manager), &g_engine->shared_data));
 		char *text = (char*)"version 1 asset Actor { transform { position { x 0 y 0.45 z 0 } rotation { x 0 y 10 z 0 }"
 			" scale { x 2 y 2 z 2 } } component Controllable { } }";
-		REQUIRE(PlatformWriteFile((char*)TESTS_SPAWN_ASSET, text, cstr_size(text)));
+		TestsWriteTextFile((char*)TESTS_SPAWN_ASSET, (char*)text);
 	}
 
 	~tests_spawn_fixture_t()
@@ -719,7 +705,7 @@ TEST_CASE_FIXTURE(tests_spawn_fixture_t, "spawning from an actor asset: its comp
 	transform_t place = TransformIdentity();
 	place.position = { 1.0f, 0.0f, 2.0f };
 	place.rotation = { 0.0f, 90.0f, 0.0f };
-	actor_handle_t handle = ActorManagerSpawnActor(actor_manager, TestsLevelStrings(), (char*)TESTS_SPAWN_ASSET, &place);
+	actor_handle_t handle = ActorManagerSpawnActor(actor_manager, (char*)TESTS_SPAWN_ASSET, &place);
 	actor_t *actor = ActorManagerFindActor(actor_manager, handle);
 	REQUIRE(actor);
 	CHECK(ACTOR_FIND_COMPONENT(actor, Controllable) != nullptr);
@@ -735,8 +721,8 @@ TEST_CASE_FIXTURE(tests_spawn_fixture_t, "spawning from an actor asset: its comp
 TEST_CASE_FIXTURE(tests_spawn_fixture_t, "spawning: an asset that cannot be read, or no free actor, makes nothing")
 {
 	transform_t place = TransformIdentity();
-	CHECK(ActorHandleIsNone(ActorManagerSpawnActor(actor_manager, TestsLevelStrings(), (char*)"engine_tests_no_such.asset", &place)));
-	CHECK(ActorHandleIsNone(ActorManagerSpawnActor(actor_manager, TestsLevelStrings(), 0, &place)));
+	CHECK(ActorHandleIsNone(ActorManagerSpawnActor(actor_manager, (char*)"engine_tests_no_such.asset", &place)));
+	CHECK(ActorHandleIsNone(ActorManagerSpawnActor(actor_manager, 0, &place)));
 	CHECK_EQ(ActorManagerLiveCount(actor_manager), 0u);
 	for(u32 idx = 0;
 		idx < TESTS_MAX_ACTORS;
@@ -744,7 +730,7 @@ TEST_CASE_FIXTURE(tests_spawn_fixture_t, "spawning: an asset that cannot be read
 	{
 		REQUIRE_FALSE(ActorHandleIsNone(ActorManagerCreateActor(actor_manager, &place)));
 	}
-	CHECK(ActorHandleIsNone(ActorManagerSpawnActor(actor_manager, TestsLevelStrings(), (char*)TESTS_SPAWN_ASSET, &place)));
+	CHECK(ActorHandleIsNone(ActorManagerSpawnActor(actor_manager, (char*)TESTS_SPAWN_ASSET, &place)));
 }
 
 TEST_CASE_FIXTURE(tests_spawn_fixture_t, "what is spawned is the game's: a capture of the level (save, --dump, Play) leaves it out")
@@ -752,7 +738,7 @@ TEST_CASE_FIXTURE(tests_spawn_fixture_t, "what is spawned is the game's: a captu
 	transform_t place = TransformIdentity();
 	actor_handle_t level_actor = ActorManagerCreateActor(actor_manager, &place);
 	REQUIRE_FALSE(ActorHandleIsNone(level_actor));
-	REQUIRE_FALSE(ActorHandleIsNone(ActorManagerSpawnActor(actor_manager, TestsLevelStrings(), (char*)TESTS_SPAWN_ASSET, &place)));
+	REQUIRE_FALSE(ActorHandleIsNone(ActorManagerSpawnActor(actor_manager, (char*)TESTS_SPAWN_ASSET, &place)));
 	CHECK_EQ(ActorManagerLiveCount(actor_manager), 2u);
 
 	camera_t camera = {};

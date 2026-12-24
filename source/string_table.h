@@ -22,11 +22,7 @@ struct engine_shared_data_t;
 global_f b32
 StringTableInit(string_table_t *string_table, arena_t *memory, engine_shared_data_t *shared_data);
 
-global_f string_t* 
-StringTableAddString(string_table_t *string_table, char* string);
-
-
-
+/** It in the table, added if it is not there; 0 if the table is full (logged). */
 global_f string_t*
 StringTableRequestString(string_table_t* string_table, char* string);
 

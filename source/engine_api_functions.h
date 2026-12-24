@@ -19,7 +19,7 @@ ENGINE_API(b32, ActorManagerActorSetTransform, (actor_manager_t *actor_manager, 
 // A new actor from an actor asset ("../data/actors/kira.asset"), at a place: the game's, never saved (level_file.h).
 // The first component of that type of an actor (actor.h), the engine's or the game's: 0 if it has none. The game casts it to its struct.
 ENGINE_API(void*, ActorFindComponent, (actor_t *actor, u8 type))
-ENGINE_API(actor_handle_t, ActorManagerSpawnActor, (actor_manager_t *actor_manager, string_table_t *string_table, char *asset, transform_t *transform))
+ENGINE_API(actor_handle_t, ActorManagerSpawnActor, (actor_manager_t *actor_manager, char *asset, transform_t *transform))
 // A component of a type (component_types.h) to an actor: its whole struct, or 0 for its defaults.
 ENGINE_API(b32, ActorManagerActorAddComponent, (actor_manager_t *actor_manager, actor_handle_t handle, u32 type, void *data))
 
@@ -68,6 +68,10 @@ ENGINE_API(b32, WidgetManagerSetWidgetVisible, (widget_manager_t *widget_manager
 ENGINE_API(b32, WidgetManagerSetPosition, (widget_manager_t *widget_manager, widget_handle_t widget, f32 x, f32 y))
 ENGINE_API(b32, WidgetManagerFollowActor, (widget_manager_t *widget_manager, widget_handle_t widget, actor_handle_t actor, vec3_t offset))
 ENGINE_API(u32, WidgetManagerEvent, (widget_manager_t *widget_manager))
+
+// The assets of its own classes (asset_manager.h): the one a soft asset names, of the class it expects, read and kept while the game
+// runs. 0 if it is not one. The game casts it to its struct (ASSET_GET).
+ENGINE_API(void*, AssetManagerGet, (asset_manager_t *asset_manager, soft_asset_t soft, u32 asset_type))
 
 // The actor's animation (animation.h): its states are the numbers its asset says.
 ENGINE_API(b32, AnimationsManagerActorSetState, (animations_manager_t *animations_manager, actor_manager_t *actor_manager, actor_handle_t handle, u32 state))

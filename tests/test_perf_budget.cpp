@@ -3,7 +3,7 @@
 
 TEST_SUITE_BEGIN("perf_budget");
 
-TEST_CASE("every section says what it measures, with a name; a TRACE section names its zones")
+TEST_CASE("every section says what it measures, with a name; a TRACE section names its zone")
 {
 	for(u32 section = 0;
 		section < PerfSection_Num;
@@ -13,9 +13,9 @@ TEST_CASE("every section says what it measures, with a name; a TRACE section nam
 		REQUIRE(desc != nullptr);
 		CHECK_EQ(desc->section, section);
 		CHECK(desc->name != nullptr);
-		if(desc->source == PerfSource_Scopes)
+		if(desc->source == PerfSource_Scope)
 		{
-			CHECK(desc->scopes[0] != nullptr);
+			CHECK(desc->scope != nullptr);
 		}
 	}
 	CHECK(PerfSectionDesc(PerfSection_Num) == nullptr);

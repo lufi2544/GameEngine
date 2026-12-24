@@ -25,7 +25,6 @@ BattleTurnsEnd(battle_turns_t *turns, battle_units_t *units)
 	}
 	b32 b_player = (turns->phase == BattlePhase_PlayerTurn);
 	turns->phase = b_player ? BattlePhase_EnemyTurn : BattlePhase_PlayerTurn;
-	turns->seconds = 0.0f;
 	++turns->turn;
 	BattleUnitsBeginTurn(units, b_player ? UnitTeam_Enemy : UnitTeam_Player);
 }
@@ -41,13 +40,11 @@ BattleTurnsCheckEnd(battle_turns_t *turns, battle_units_t *units)
 	if(BattleUnitsAliveCount(units, UnitTeam_Player) == 0)
 	{
 		turns->phase = BattlePhase_Defeat;
-		turns->seconds = 0.0f;
 		return true;
 	}
 	if(BattleUnitsAliveCount(units, UnitTeam_Enemy) == 0)
 	{
 		turns->phase = BattlePhase_Victory;
-		turns->seconds = 0.0f;
 		return true;
 	}
 	return false;

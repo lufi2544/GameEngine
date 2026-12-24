@@ -129,6 +129,15 @@ UIDrawRect(ui_draw_list_t *list, ui_rect_t rect, ui_color_t color)
 	UIDrawQuad(list, rect, white, color);
 }
 
+global_f void
+UIDrawFrame(ui_draw_list_t *list, ui_rect_t rect, f32 thickness, ui_color_t color)
+{
+	UIDrawRect(list, { rect.x0, rect.y0, rect.x1, rect.y0 + thickness }, color);
+	UIDrawRect(list, { rect.x0, rect.y1 - thickness, rect.x1, rect.y1 }, color);
+	UIDrawRect(list, { rect.x0, rect.y0 + thickness, rect.x0 + thickness, rect.y1 - thickness }, color);
+	UIDrawRect(list, { rect.x1 - thickness, rect.y0 + thickness, rect.x1, rect.y1 - thickness }, color);
+}
+
 global_f b32
 UIAtlasInit(ui_atlas_t *atlas, arena_t *arena)
 {

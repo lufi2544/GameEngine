@@ -44,8 +44,8 @@ struct tests_animation_fixture_t
 	string_t Error(const char *block)
 	{
 		char error[SERIALIZER_ERROR_MAX];
-		if(!AnimationAssetLoad(&g_memory.transient, NameText(Write(block)), TestsLevelStrings(), &animation, error) ||
-		   !AnimationFindSheets(&animation, SUBSYSTEM(&g_engine->shared_data, AssetRegistry), &g_memory.transient, error))
+		if(!AnimationAssetLoad(TestsSharedData(), NameText(Write(block)), &animation, error) ||
+		   !AnimationFindSheets(&animation, SUBSYSTEM(&g_engine->shared_data, AssetRegistry), error))
 		{
 			return TestsText(error);
 		}
@@ -66,11 +66,11 @@ TEST_CASE_FIXTURE(tests_animation_fixture_t, "an animation is written and read b
 	animation.states[1].node = { 120.5f, -30.0f };
 	static animation_t saved;
 	saved = animation;
-	REQUIRE(AnimationAssetSave(&g_memory.transient, (char*)TESTS_ANIMATION_FILE, &animation));
+	REQUIRE(AnimationAssetSave((char*)TESTS_ANIMATION_FILE, &animation));
 
 	char error[SERIALIZER_ERROR_MAX];
 	u32 warnings = 9;
-	REQUIRE(AnimationAssetLoad(&g_memory.transient, (char*)TESTS_ANIMATION_FILE, TestsLevelStrings(), &animation, error, &warnings));
+	REQUIRE(AnimationAssetLoad(TestsSharedData(), (char*)TESTS_ANIMATION_FILE, &animation, error, &warnings));
 	CHECK_EQ(warnings, 0u);
 	CHECK_EQ(animation.initial, 1u);
 	REQUIRE_EQ(animation.state_count, 2u);
@@ -83,9 +83,9 @@ TEST_CASE_FIXTURE(tests_animation_fixture_t, "an animation is written and read b
 	CHECK_EQ(animation.states[1].node.x, 120.5f);
 
 	asset_desc_t asset;
-	REQUIRE(AssetFileLoad(&g_memory.transient, (char*)TESTS_ANIMATION_FILE, TestsLevelStrings(), &asset, error));
+	REQUIRE(AssetFileLoad(TestsSharedData(), (char*)TESTS_ANIMATION_FILE, &asset, error));
 	CHECK_EQ(asset.type, (u32)AssetType_Animation);
-	CHECK_FALSE(AnimationAssetLoad(&g_memory.transient, (char*)"../data/textures/crate.asset", TestsLevelStrings(), &animation, error));
+	CHECK_FALSE(AnimationAssetLoad(TestsSharedData(), (char*)"../data/textures/crate.asset", &animation, error));
 	CHECK(TestsText(error) == "it is not an animation");
 }
 
@@ -104,9 +104,9 @@ TEST_CASE_FIXTURE(tests_animation_fixture_t, "a full animation with long names f
 	}
 	animation.state_count = ANIMATION_MAX_STATES;
 	animation.initial = 1;
-	REQUIRE(AnimationAssetSave(&g_memory.transient, (char*)TESTS_ANIMATION_FILE, &animation));
+	REQUIRE(AnimationAssetSave((char*)TESTS_ANIMATION_FILE, &animation));
 	char error[SERIALIZER_ERROR_MAX];
-	CHECK(AnimationAssetLoad(&g_memory.transient, (char*)TESTS_ANIMATION_FILE, TestsLevelStrings(), &animation, error));
+	CHECK(AnimationAssetLoad(TestsSharedData(), (char*)TESTS_ANIMATION_FILE, &animation, error));
 	CHECK_EQ(animation.state_count, (u32)ANIMATION_MAX_STATES);
 }
 

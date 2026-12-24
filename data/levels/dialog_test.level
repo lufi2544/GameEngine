@@ -1,0 +1,196 @@
+camera
+{
+	target { x 1.5361074 y 0 z 0.17174019 }
+	view_height 11.5956745
+}
+actor
+{
+	transform
+	{
+		position { x 0 y -0.1 z 0 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 4 y 0.1 z 4 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/cube_simple_uv.asset"
+		texture_name "../data/textures/floor_tiles.asset"
+		emissive 0
+		wetness 0
+	}
+	component Addon
+	{
+		shape "../data/addons/Water_4.asset"
+		effect AddonEffect_Water
+		strength 1
+	}
+	component Addon
+	{
+		shape "../data/addons/Blood.asset"
+		effect AddonEffect_Blood
+		strength 1
+	}
+}
+actor
+{
+	transform
+	{
+		position { x 0 y 1.5 z -4.25 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 4 y 1.5 z 0.25 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/cube_simple_uv.asset"
+		texture_name "../data/textures/wall_bricks.asset"
+		emissive 0
+		wetness 0
+	}
+}
+actor
+{
+	transform
+	{
+		position { x -4.25 y 1.5 z 0 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 0.25 y 1.5 z 4 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/cube_simple_uv.asset"
+		texture_name "../data/textures/wall_bricks.asset"
+		emissive 0
+		wetness 0
+	}
+}
+actor
+{
+	transform
+	{
+		position { x -2.5 y 0.45 z -2.5 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 0.45 y 0.45 z 0.45 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/cube_simple_uv.asset"
+		texture_name "../data/textures/crate.asset"
+		emissive 0
+		wetness 0
+	}
+}
+actor
+{
+	transform
+	{
+		position { x 1.5 y 0.45 z -0.5 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 0.45 y 0.45 z 0.45 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/cube_simple_uv.asset"
+		texture_name "../data/textures/crate.asset"
+		emissive 0
+		wetness 0
+	}
+}
+actor
+{
+	transform
+	{
+		position { x 1.5 y 0.45 z 0.5 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 0.45 y 0.45 z 0.45 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/cube_simple_uv.asset"
+		texture_name "../data/textures/crate.asset"
+		emissive 0
+		wetness 0
+	}
+}
+actor
+{
+	transform
+	{
+		position { x -0.5 y 0.45 z 2.5 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 0.45 y 0.45 z 0.45 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/cube_simple_uv.asset"
+		texture_name "../data/textures/crate.asset"
+		emissive 0
+		wetness 0
+	}
+}
+actor
+{
+	transform
+	{
+		position { x -0.5 y 1.35 z 2.5 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 0.45 y 0.45 z 0.45 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/cube_simple_uv.asset"
+		texture_name "../data/textures/crate.asset"
+		emissive 0
+		wetness 0
+	}
+}
+actor
+{
+	transform
+	{
+		position { x 0.5 y 0 z -1.5 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component PlayerStart
+	{
+		actor_type "../data/actors/kira.asset"
+	}
+}
+actor
+{
+	name "jax"
+	type "../data/actors/jax.asset"
+	transform
+	{
+		position { x 0.5 y 0 z 1.5 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Sprite
+	{
+		texture_name "../data/textures/jax.asset"
+		height 1.85
+	}
+	component DialogTrigger
+	{
+		dialog "../data/dialogs/intro.asset"
+		radius 2
+	}
+}
+actor
+{
+	type "../data/actors/crate.asset"
+	transform
+	{
+		position { x 2.7910671 y 0.45 z -2.1063786 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 0.45 y 0.45 z 0.45 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/cube_simple_uv.asset"
+		texture_name "../data/textures/crate.asset"
+		emissive 0
+		wetness 0
+	}
+}

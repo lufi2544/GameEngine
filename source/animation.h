@@ -121,8 +121,6 @@ struct animation_player_t
 struct animations_manager_t
 {
 	animation_t *animations; // ANIMATIONS_MAX + 1, indexed by handle. Entry 0 is never used
-	arena_t *scratch;        // only while a file is read
-	string_table_t *string_table;
 	engine_shared_data_t *shared_data; // from its init: the asset manager its animations take their drawings from
 };
 
@@ -169,7 +167,7 @@ AnimationStateFit(animation_state_t *state, name_t source, u32 width, u32 height
 
 /** Finds the picture of each state and checks that its drawings are in it. False, with error, if they are not. */
 global_f b32
-AnimationFindSheets(animation_t *animation, asset_registry_t *asset_registry, arena_t *scratch_arena, char *error);
+AnimationFindSheets(animation_t *animation, asset_registry_t *asset_registry, char *error);
 
 /** The piece of the sheet to draw. width 0 if the state has no drawings. */
 global_f animation_cell_t
@@ -202,7 +200,7 @@ AnimationPlayerAdvance(animation_t *animation, animation_player_t *player, f32 d
 
 /* An actor plays this animation: its Sprite shows the drawing of each moment, with the Sprite's height. Only the MY_PROPERTY
  * members are saved in level files: an actor always starts in the initial state. */
-MY_STRUCT()
+MY_STRUCT(Component=Animation)
 struct animation_component_t
 {
 	MY_PROPERTY()

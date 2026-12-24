@@ -15,6 +15,7 @@ enum enum_editor_tool
 	EditorTool_Telemetry,
 	EditorTool_Animation,
 	EditorTool_Widget,
+	EditorTool_DataAsset, // the Data Asset Inspector: a class of Data Asset (--type), one entry per class in the Tools list
 
 	EditorTool_Num
 };
@@ -51,6 +52,105 @@ struct editor_tool_desc_t
 	memory_sandbox_desc_t *sandboxes;   // what it takes of the editor sandbox (it runs in a process of its own: all it is)
 	u32 sandbox_count;
 };
+
+/////////////////////
+//// What the tools that edit an asset have in common
+
+/* Undo by whole copies of what is edited: they are small, and nothing can be forgotten. A ring: copy n is at (first + n) % max. What a
+ * copy is and when two are equal, the tool knows. */
+struct editor_copies_t
+{
+	u8 *copies;
+	u32 copy_size;
+	u32 max;
+	u32 first;
+	u32 count;
+	u32 position; // the current one
+	s32 saved;    // the one in the file, -1 = no longer in the list
+};
+
+/** Memory for max copies of copy_size bytes. */
+global_f void
+EditorCopiesInit(editor_copies_t *history, arena_t *memory, u32 copy_size, u32 max);
+
+/** Starts again with what is open now, as it is in its file. */
+global_f void
+EditorCopiesStart(editor_copies_t *history, void *now);
+
+/** The copy at position. */
+global_f void*
+EditorCopiesCurrent(editor_copies_t *history);
+
+/** What there is now, as a change after the current one: what was undone cannot be done again. Full, the oldest goes. */
+global_f void
+EditorCopiesPush(editor_copies_t *history, void *now);
+
+/** If there is one to undo (step -1) or to redo (1). */
+global_f b32
+EditorCopiesCanStep(editor_copies_t *history, s32 step);
+
+struct editor_notice_t;
+
+/** A notice in place of the one there is (EditorNoticeSet). */
+global_f void
+EditorNoticeSay(editor_notice_t *notice, u32 verbosity, char *format, ...);
+
+/** True if what is open can go (nothing unsaved in it). False: there are changes, and it has just been said; asked again, they are lost. */
+global_f b32
+EditorNoticeMayDiscard(editor_notice_t *notice, b32 b_dirty);
+
+/** The same for closing the tool. */
+global_f b32
+EditorNoticeMayClose(editor_notice_t *notice, b32 b_dirty);
+
+/** A button that can be off: it looks like it, and does nothing. True if it was clicked. */
+global_f b32
+EditorToolButton(ui_state_t *ui, char *text, b32 b_enabled);
+
+/** The whole window painted: nothing of the (empty) level behind. */
+global_f void
+EditorToolBackground(ui_state_t *ui, ui_input_t *input);
+
+/** The asset a tool starts with: the one of --asset, or the first of its class; NAME_NONE if there is none. */
+global_f name_t
+EditorToolStartAsset(engine_shared_data_t *shared_data, u32 asset_type);
+
+#define EDITOR_TOOL_RED UI_COLOR(235, 80, 70, 255) // what is wrong
+
+enum enum_editor_file_action
+{
+	EditorFileAction_None,
+	EditorFileAction_Save,
+	EditorFileAction_Undo,
+	EditorFileAction_Redo,
+	EditorFileAction_New,  // called new_name
+	EditorFileAction_Open, // the asset in out_open
+
+	EditorFileAction_Num
+};
+
+/* The panel at the top of a tool: which asset, save, undo, a new one. */
+struct editor_file_panel_t
+{
+	char *title;
+	f32 margin;
+	f32 width;           // of the window
+	f32 button_spacing;  // after each button
+	asset_registry_t *asset_registry;
+	u32 asset_type;
+	name_t file;         // the one open
+	b32 b_dirty;
+	editor_copies_t *history;
+	char *new_label;     // of the field of the new one's name
+	char *new_name;      // ... what it holds: written here when it is typed
+	u32 new_name_capacity;
+	char *error;         // what is wrong in the asset; "" = nothing
+	ui_color_t error_color;
+};
+
+/** Builds it, and what was asked in it: whoever has the asset does it. */
+global_f u32
+EditorFilePanelBuild(ui_state_t *ui, editor_file_panel_t *panel, name_t *out_open);
 
 /** The row of a tool (not None). */
 global_f editor_tool_desc_t*

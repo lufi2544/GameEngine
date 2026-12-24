@@ -42,60 +42,37 @@ static const animation_tool_preview_background_desc_t k_animation_tool_preview_b
 static_assert((ArrayCount(k_animation_tool_preview_backgrounds)) == AnimationToolPreviewBackground_Num,
               "A row per background, in enum order");
 
-internal_f void
-AnimationToolNotify(animation_tool_t *tool, u32 verbosity, char *format, ...)
-{
-	va_list args;
-	va_start(args, format);
-	EditorNoticeSet(&tool->notice, verbosity, format, args);
-	va_end(args);
-}
-
 /////////////////////
 //// Undo
-
-internal_f animation_t*
-AnimationToolHistoryEntry(animation_tool_t *tool, u32 position)
-{
-	return &tool->history[(tool->history_first + position) % ANIMATION_TOOL_UNDO_MAX];
-}
 
 /** The animation as it is now, if it changed. */
 internal_f void
 AnimationToolRecord(animation_tool_t *tool)
 {
-	if(NameIsNone(tool->file) || AnimationEqual(&tool->animation, AnimationToolHistoryEntry(tool, tool->history_position)))
+	if(!NameIsNone(tool->file) && !AnimationEqual(&tool->animation, (animation_t*)EditorCopiesCurrent(&tool->history)))
 	{
-		return;
+		EditorCopiesPush(&tool->history, &tool->animation);
 	}
-	// What was undone cannot be done again after another change.
-	tool->history_count = tool->history_position + 1;
-	if(tool->history_saved > (s32)tool->history_position)
-	{
-		tool->history_saved = -1;
-	}
-	if(tool->history_count == ANIMATION_TOOL_UNDO_MAX)
-	{
-		tool->history_first = (tool->history_first + 1) % ANIMATION_TOOL_UNDO_MAX;
-		--tool->history_count;
-		tool->history_saved = (tool->history_saved > 0) ? (tool->history_saved - 1) : -1;
-	}
-	tool->history_position = tool->history_count++;
-	*AnimationToolHistoryEntry(tool, tool->history_position) = tool->animation;
 }
 
 global_f b32
 AnimationToolIsDirty(animation_tool_t *tool)
 {
-	return !NameIsNone(tool->file) && ((tool->history_saved != (s32)tool->history_position) ||
-	                      !AnimationEqual(&tool->animation, AnimationToolHistoryEntry(tool, tool->history_position)));
+	return !NameIsNone(tool->file) && ((tool->history.saved != (s32)tool->history.position) || !AnimationEqual(&tool->animation, (animation_t*)EditorCopiesCurrent(&tool->history)));
 }
 
+/** The change before (step -1) or after (1) is back, if there is one. */
 internal_f void
-AnimationToolGoTo(animation_tool_t *tool, u32 position)
+AnimationToolStep(animation_tool_t *tool, s32 step)
 {
-	tool->history_position = position;
-	tool->animation = *AnimationToolHistoryEntry(tool, position);
+	AnimationToolRecord(tool);
+	if(NameIsNone(tool->file) || !EditorCopiesCanStep(&tool->history, step))
+	{
+		EditorNoticeSay(&tool->notice, LogVerbosity_Log, (step < 0) ? (char*)"Nothing to undo" : (char*)"Nothing to redo");
+		return;
+	}
+	tool->history.position += step;
+	tool->animation = *(animation_t*)EditorCopiesCurrent(&tool->history);
 	if(!AnimationFindState(&tool->animation, tool->selected))
 	{
 		tool->selected = 0;
@@ -105,40 +82,27 @@ AnimationToolGoTo(animation_tool_t *tool, u32 position)
 global_f void
 AnimationToolUndo(animation_tool_t *tool)
 {
-	AnimationToolRecord(tool);
-	if(NameIsNone(tool->file) || (tool->history_position == 0))
-	{
-		AnimationToolNotify(tool, LogVerbosity_Log, "Nothing to undo");
-		return;
-	}
-	AnimationToolGoTo(tool, tool->history_position - 1);
+	AnimationToolStep(tool, -1);
 }
 
 global_f void
 AnimationToolRedo(animation_tool_t *tool)
 {
-	AnimationToolRecord(tool);
-	if(NameIsNone(tool->file) || (tool->history_position + 1 >= tool->history_count))
-	{
-		AnimationToolNotify(tool, LogVerbosity_Log, "Nothing to redo");
-		return;
-	}
-	AnimationToolGoTo(tool, tool->history_position + 1);
+	AnimationToolStep(tool, 1);
 }
 
 /////////////////////
 //// Files
 
 global_f void
-AnimationToolInit(animation_tool_t *tool, arena_t *memory, asset_registry_t *asset_registry, asset_manager_t *asset_manager,
-                  string_table_t *string_table, arena_t *scratch_arena)
+AnimationToolInit(animation_tool_t *tool, arena_t *memory, engine_shared_data_t *shared_data)
 {
 	*tool = {};
-	tool->history = push_array(memory, ANIMATION_TOOL_UNDO_MAX, animation_t);
-	tool->asset_registry = asset_registry;
-	tool->asset_manager = asset_manager;
-	tool->string_table = string_table;
-	tool->scratch = scratch_arena;
+	EditorCopiesInit(&tool->history, memory, sizeof(animation_t), ANIMATION_TOOL_UNDO_MAX);
+	tool->asset_registry = SUBSYSTEM(shared_data, AssetRegistry);
+	tool->asset_manager = SUBSYSTEM(shared_data, AssetManager);
+	tool->shared_data = shared_data;
+	tool->string_table = SUBSYSTEM(shared_data, StringTable);
 	tool->b_follow_arrows = true;
 }
 
@@ -165,31 +129,27 @@ AnimationToolOpen(animation_tool_t *tool, name_t file)
 {
 	char error[SERIALIZER_ERROR_MAX];
 	u32 warning_count = 0;
-	SCRATCH_ARENA(tool->scratch);
+	SCRATCH_ARENA(&g_memory.transient);
 	animation_t *loaded = push_struct(temp_arena, animation_t);
 	char *name = EditorFileName(NameText(file));
-	if(!AnimationAssetLoad(temp_arena, NameText(file), tool->string_table, loaded, error, &warning_count))
+	if(!AnimationAssetLoad(tool->shared_data, NameText(file), loaded, error, &warning_count))
 	{
 		LOG(LogAnimation, Error, "%s could not be opened: %s", NameText(file), error);
-		AnimationToolNotify(tool, LogVerbosity_Error, "NOT opened, %s: %s", name, error);
+		EditorNoticeSay(&tool->notice, LogVerbosity_Error, "NOT opened, %s: %s", name, error);
 		return false;
 	}
 	tool->animation = *loaded;
 	tool->file = file;
 	tool->b_unknown_keys = (warning_count > 0);
 	tool->selected = tool->animation.initial;
-	tool->history_first = 0;
-	tool->history_count = 1;
-	tool->history_position = 0;
-	tool->history_saved = 0;
-	tool->history[0] = tool->animation;
+	EditorCopiesStart(&tool->history, &tool->animation);
 	tool->b_assigning = false;
 	tool->arrow_from = 0;
 	tool->sheet_shown = NAME_NONE;
 	AnimationToolFitGraph(tool);
 	if(tool->b_unknown_keys)
 	{
-		AnimationToolNotify(tool, LogVerbosity_Warning, "%s has unknown keys (see the log): it cannot be saved over", name);
+		EditorNoticeSay(&tool->notice, LogVerbosity_Warning, "%s has unknown keys (see the log): it cannot be saved over", name);
 	}
 	return true;
 }
@@ -223,7 +183,7 @@ AnimationToolSheet(animation_tool_t *tool, name_t texture)
 	{
 		return 0;
 	}
-	char *why = ImagePNGSize(tool->scratch, NameText(source), &sheet->width, &sheet->height);
+	char *why = ImagePNGSize(&g_memory.transient, NameText(source), &sheet->width, &sheet->height);
 	if(why)
 	{
 		LOG(LogAnimation, Error, "%s: %s", NameText(source), why);
@@ -291,57 +251,38 @@ AnimationToolSave(animation_tool_t *tool)
 	AnimationToolCheck(tool);
 	if(tool->b_unknown_keys)
 	{
-		AnimationToolNotify(tool, LogVerbosity_Error, "NOT saved: the file has unknown keys that would be lost (see the log)");
+		EditorNoticeSay(&tool->notice, LogVerbosity_Error, "NOT saved: the file has unknown keys that would be lost (see the log)");
 		return false;
 	}
 	if(tool->error[0])
 	{
-		AnimationToolNotify(tool, LogVerbosity_Error, "NOT saved: %s", tool->error);
+		EditorNoticeSay(&tool->notice, LogVerbosity_Error, "NOT saved: %s", tool->error);
 		return false;
 	}
 	char *name = EditorFileName(NameText(tool->file));
-	if(!AnimationAssetSave(tool->scratch, NameText(tool->file), &tool->animation))
+	if(!AnimationAssetSave(NameText(tool->file), &tool->animation))
 	{
 		LOG(LogAnimation, Error, "Could NOT write %s", NameText(tool->file));
-		AnimationToolNotify(tool, LogVerbosity_Error, "NOT saved: %s could not be written", name);
+		EditorNoticeSay(&tool->notice, LogVerbosity_Error, "NOT saved: %s could not be written", name);
 		return false;
 	}
-	tool->history_saved = (s32)tool->history_position;
+	tool->history.saved = (s32)tool->history.position;
 	LOG(LogAnimation, Log, "Saved %s", NameText(tool->file));
-	AnimationToolNotify(tool, LogVerbosity_Log, "Saved %s", name);
+	EditorNoticeSay(&tool->notice, LogVerbosity_Log, "Saved %s", name);
 	return true;
-}
-
-/** True if what is open can go. False: there are changes, and it has just been said; asked again, they are lost. */
-internal_f b32
-AnimationToolMayDiscard(animation_tool_t *tool)
-{
-	if(!AnimationToolIsDirty(tool) || (tool->notice.b_discard_warning && (tool->notice.seconds_left > 0.0f)))
-	{
-		return true;
-	}
-	AnimationToolNotify(tool, LogVerbosity_Warning, "Unsaved changes: again loses them (Ctrl+S saves)");
-	tool->notice.b_discard_warning = true;
-	return false;
 }
 
 global_f b32
 AnimationToolMayClose(animation_tool_t *tool)
 {
-	if(!AnimationToolIsDirty(tool) || (tool->notice.b_quit_warning && (tool->notice.seconds_left > 0.0f)))
-	{
-		return true;
-	}
-	AnimationToolNotify(tool, LogVerbosity_Warning, "Unsaved changes: again closes WITHOUT saving (Ctrl+S saves)");
-	tool->notice.b_quit_warning = true;
-	return false;
+	return EditorNoticeMayClose(&tool->notice, AnimationToolIsDirty(tool));
 }
 
 /** A new file, called new_name, with a state to begin with; and opens it. Never over another. */
 internal_f void
 AnimationToolNew(animation_tool_t *tool)
 {
-	if(!AnimationToolMayDiscard(tool))
+	if(!EditorNoticeMayDiscard(&tool->notice, AnimationToolIsDirty(tool)))
 	{
 		return;
 	}
@@ -349,27 +290,27 @@ AnimationToolNew(animation_tool_t *tool)
 	char *reason = 0;
 	if(!AssetFileNewPath(path, AnimationsDir(), tool->new_name, &reason))
 	{
-		AnimationToolNotify(tool, LogVerbosity_Error, "NOT made: %s", reason);
+		EditorNoticeSay(&tool->notice, LogVerbosity_Error, "NOT made: %s", reason);
 		return;
 	}
 	name_t file = NameFromText(tool->string_table, path);
-	SCRATCH_ARENA(tool->scratch);
+	SCRATCH_ARENA(&g_memory.transient);
 	animation_t *animation = push_struct_zeroed(temp_arena, animation_t);
 	animation->states[0] = AnimationStateDefault();
 	animation->states[0].id = 1;
 	animation->states[0].name = NameFromText(tool->string_table, (char*)"idle");
 	animation->state_count = 1;
 	animation->initial = 1;
-	if(!AnimationAssetSave(temp_arena, path, animation))
+	if(!AnimationAssetSave(path, animation))
 	{
-		AnimationToolNotify(tool, LogVerbosity_Error, "NOT made: %s could not be written", path);
+		EditorNoticeSay(&tool->notice, LogVerbosity_Error, "NOT made: %s could not be written", path);
 		return;
 	}
-	AssetRegistryScan(tool->asset_registry, AssetsDir(), tool->string_table, temp_arena);
+	AssetRegistryScan(tool->asset_registry, AssetsDir(), tool->shared_data);
 	if(AnimationToolOpen(tool, file))
 	{
 		tool->new_name[0] = 0;
-		AnimationToolNotify(tool, LogVerbosity_Log, "New animation: %s", EditorFileName(path));
+		EditorNoticeSay(&tool->notice, LogVerbosity_Log, "New animation: %s", EditorFileName(path));
 	}
 }
 
@@ -387,8 +328,8 @@ AnimationToolFreePlace(animation_tool_t *tool)
 		place < 4 * ANIMATION_MAX_STATES;
 		++place)
 	{
-		node.x = UIRound(24.0f - tool->graph_x) + (f32)(place % 4) * step_x;
-		node.y = UIRound(48.0f - tool->graph_y) + (f32)(place / 4) * step_y;
+		node.x = F32Round(24.0f - tool->graph_x) + (f32)(place % 4) * step_x;
+		node.y = F32Round(48.0f - tool->graph_y) + (f32)(place / 4) * step_y;
 		b32 b_taken = false;
 		for(u32 idx = 0;
 			idx < tool->animation.state_count;
@@ -412,7 +353,7 @@ AnimationToolAddState(animation_tool_t *tool)
 	animation_t *animation = &tool->animation;
 	if(NameIsNone(tool->file) || (animation->state_count >= ANIMATION_MAX_STATES))
 	{
-		AnimationToolNotify(tool, LogVerbosity_Warning, "No room for more states (%u)", ANIMATION_MAX_STATES);
+		EditorNoticeSay(&tool->notice, LogVerbosity_Warning, "No room for more states (%u)", ANIMATION_MAX_STATES);
 		return 0;
 	}
 	u32 id = 1;
@@ -455,7 +396,7 @@ AnimationToolDuplicateState(animation_tool_t *tool, u32 id)
 	}
 	if(animation->state_count >= ANIMATION_MAX_STATES)
 	{
-		AnimationToolNotify(tool, LogVerbosity_Warning, "No room for more states (%u)", ANIMATION_MAX_STATES);
+		EditorNoticeSay(&tool->notice, LogVerbosity_Warning, "No room for more states (%u)", ANIMATION_MAX_STATES);
 		return 0;
 	}
 	u32 new_id = 1;
@@ -521,13 +462,13 @@ AnimationToolSetId(animation_tool_t *tool, u32 id, u32 new_id)
 	}
 	if(new_id == 0)
 	{
-		AnimationToolNotify(tool, LogVerbosity_Error, "Ids are from 1");
+		EditorNoticeSay(&tool->notice, LogVerbosity_Error, "Ids are from 1");
 		return false;
 	}
 	animation_state_t *taken = AnimationFindState(animation, new_id);
 	if(taken)
 	{
-		AnimationToolNotify(tool, LogVerbosity_Error, "%u is already the id of %s", new_id, AnimationStateName(taken));
+		EditorNoticeSay(&tool->notice, LogVerbosity_Error, "%u is already the id of %s", new_id, AnimationStateName(taken));
 		return false;
 	}
 	for(u32 idx = 0;
@@ -555,15 +496,6 @@ AnimationToolSetNext(animation_state_t *state, u32 next)
 
 /////////////////////
 //// Drawing
-
-internal_f void
-AnimationToolDrawFrame(ui_draw_list_t *draw, ui_rect_t rect, f32 thickness, ui_color_t color)
-{
-	UIDrawRect(draw, ui_rect_t{ rect.x0, rect.y0, rect.x1, rect.y0 + thickness }, color);
-	UIDrawRect(draw, ui_rect_t{ rect.x0, rect.y1 - thickness, rect.x1, rect.y1 }, color);
-	UIDrawRect(draw, ui_rect_t{ rect.x0, rect.y0 + thickness, rect.x0 + thickness, rect.y1 - thickness }, color);
-	UIDrawRect(draw, ui_rect_t{ rect.x1 - thickness, rect.y0 + thickness, rect.x1, rect.y1 - thickness }, color);
-}
 
 /** Where a drawing of width x height goes in rect: in the middle, standing on its bottom. times: pixels of the screen per
  * pixel of the drawing; 0 = as big as it fits, whole times if it can be (between two, some pixels would be bigger than others:
@@ -677,7 +609,7 @@ AnimationToolDrawRun(animation_tool_t *tool, ui_draw_list_t *draw, animation_sta
 	{
 		ui_rect_t rect = AnimationToolCellRect(tool, state, columns, state->first_cell + idx);
 		UIDrawRect(draw, rect, (color & 0x00FFFFFF) | (14u << 24));
-		AnimationToolDrawFrame(draw, rect, border, color);
+		UIDrawFrame(draw, rect, border, color);
 	}
 }
 
@@ -704,14 +636,14 @@ AnimationToolDrawGrid(ui_draw_list_t *draw, f32 x0, f32 y0, f32 cell_width, f32 
 		column <= columns;
 		++column)
 	{
-		f32 x = UIRound(x0 + (f32)column * cell_width);
+		f32 x = F32Round(x0 + (f32)column * cell_width);
 		UIDrawRect(draw, ui_rect_t{ x, y0, x + 1.0f, y0 + (f32)rows * cell_height }, color);
 	}
 	for(u32 row = 0;
 		row <= rows;
 		++row)
 	{
-		f32 y = UIRound(y0 + (f32)row * cell_height);
+		f32 y = F32Round(y0 + (f32)row * cell_height);
 		UIDrawRect(draw, ui_rect_t{ x0, y, x0 + (f32)columns * cell_width, y + 1.0f }, color);
 	}
 }
@@ -784,7 +716,7 @@ AnimationToolDrawSheet(ui_draw_list_t *draw, ui_box_t *box)
 	u32 shown = 0;
 	if(AnimationToolShownCell(tool, state, &shown) && (shown < cells))
 	{
-		AnimationToolDrawFrame(draw, AnimationToolCellRect(tool, state, columns, shown), 2.0f, ANIMATION_TOOL_WHITE);
+		UIDrawFrame(draw, AnimationToolCellRect(tool, state, columns, shown), 2.0f, ANIMATION_TOOL_WHITE);
 	}
 	for(u32 cell = 0;
 		(cell_width >= 36.0f) && (cell_height >= 36.0f) && (cell < cells);
@@ -795,7 +727,7 @@ AnimationToolDrawSheet(ui_draw_list_t *draw, ui_box_t *box)
 		{
 			char number[16];
 			text_format(number, sizeof(number), "%u", cell);
-			AnimationToolDrawText(draw, tool->font, UIRound(rect.x0) + 5.0f, UIRound(rect.y0) + 3.0f, number, weak);
+			AnimationToolDrawText(draw, tool->font, F32Round(rect.x0) + 5.0f, F32Round(rect.y0) + 3.0f, number, weak);
 		}
 	}
 	if(tool->sheet_hover[0])
@@ -814,8 +746,8 @@ AnimationToolDrawSheet(ui_draw_list_t *draw, ui_box_t *box)
 internal_f ui_rect_t
 AnimationToolNodeRect(animation_tool_t *tool, animation_state_t *state)
 {
-	f32 x = UIRound(tool->graph_rect.x0 + tool->graph_x + state->node.x);
-	f32 y = UIRound(tool->graph_rect.y0 + tool->graph_y + state->node.y);
+	f32 x = F32Round(tool->graph_rect.x0 + tool->graph_x + state->node.x);
+	f32 y = F32Round(tool->graph_rect.y0 + tool->graph_y + state->node.y);
 	return ui_rect_t{ x, y, x + ANIMATION_TOOL_NODE_WIDTH, y + ANIMATION_TOOL_NODE_HEIGHT };
 }
 
@@ -835,7 +767,7 @@ AnimationToolDrawArrow(ui_draw_list_t *draw, f32 x0, f32 y0, f32 x1, f32 y1, f32
 	f32 end = x1 - 8.0f;
 	if(end - x0 >= 16.0f)
 	{
-		f32 middle = UIRound((x0 + end) * 0.5f);
+		f32 middle = F32Round((x0 + end) * 0.5f);
 		AnimationToolDrawStretch(draw, x0, y0, middle, y0, color);
 		AnimationToolDrawStretch(draw, middle, y0, middle, y1, color);
 		AnimationToolDrawStretch(draw, middle, y1, end, y1, color);
@@ -879,11 +811,11 @@ AnimationToolDrawGraph(ui_draw_list_t *draw, ui_box_t *box)
 			f32 lane = ((from.y1 > to.y1) ? from.y1 : to.y1) + 10.0f;
 			if(from.y0 > to.y1)
 			{
-				lane = UIRound((from.y0 + to.y1) * 0.5f); // one over the other: between them
+				lane = F32Round((from.y0 + to.y1) * 0.5f); // one over the other: between them
 			}
 			else if(to.y0 > from.y1)
 			{
-				lane = UIRound((to.y0 + from.y1) * 0.5f);
+				lane = F32Round((to.y0 + from.y1) * 0.5f);
 			}
 			ui_color_t color = (state->id == tool->selected) ? orange : UI_COLOR(170, 170, 185, 255);
 			AnimationToolDrawArrow(draw, from.x1, from.y0 + half, to.x0, to.y0 + half, lane, color);
@@ -952,17 +884,13 @@ AnimationToolCanvas(ui_state_t *ui, char *key, ui_rect_t rect, ui_box_draw_t cus
 	return box;
 }
 
-/** A button that can be off: it looks like it, and does nothing. */
+/** A button that can be off, and the space to the next one. */
 internal_f b32
 AnimationToolButton(ui_state_t *ui, char *text, b32 b_enabled)
 {
-	ui_signal_t signal = UIButton(ui, text);
-	if(!b_enabled)
-	{
-		signal.box->text_color = ui->theme.text_weak;
-	}
+	b32 b_clicked = EditorToolButton(ui, text, b_enabled);
 	UISpacer(ui, 4.0f);
-	return signal.b_clicked && b_enabled;
+	return b_clicked;
 }
 
 /** A whole number between min and max: dragged or typed. */
@@ -973,91 +901,58 @@ AnimationToolNumber(ui_state_t *ui, char *string, u32 *value, u32 min, u32 max, 
 	ui_signal_t signal = UIDragNumber(ui, string, &number, per_pixel, 0.0f);
 	if(number != (f32)*value)
 	{
-		number = (number > (f32)min) ? UIRound(number) : (f32)min; // nan too
+		number = (number > (f32)min) ? F32Round(number) : (f32)min; // nan too
 		*value = (number < (f32)max) ? (u32)number : max;
 		char text[16];
 		UIBoxSetText(ui, signal.box, text, TextWriteU32(text, sizeof(text), *value)); // not what there was before rounding
 	}
 }
 
-/** The assets of a type, in a list that is open. Returns the one picked in this frame, 0 = none. */
-internal_f name_t
-AnimationToolAssetItems(animation_tool_t *tool, ui_state_t *ui, u32 type, name_t current)
-{
-	name_t picked = NAME_NONE;
-	for(u32 idx = 0;
-		idx < tool->asset_registry->count;
-		++idx)
-	{
-		asset_t *asset = &tool->asset_registry->assets[idx];
-		if(asset->type == type)
-		{
-			char item[PLATFORM_MAX_PATH * 2];
-			text_format(item, sizeof(item), "%s###%s", asset->name, NameText(asset->path));
-			if(UIDropdownItem(ui, item, NameEquals(asset->path, current)))
-			{
-				picked = asset->path;
-			}
-		}
-	}
-	return picked;
-}
-
 internal_f void
 AnimationToolBuildFilePanel(animation_tool_t *tool, ui_state_t *ui, f32 width)
 {
-	ui_rect_t rect = { ANIMATION_TOOL_MARGIN, ANIMATION_TOOL_MARGIN, width - ANIMATION_TOOL_MARGIN, ANIMATION_TOOL_MARGIN };
-	UIPanelBegin(ui, "Animation", rect);
-	UIRowBegin(ui, "");
-	char *current = !NameIsNone(tool->file) ? EditorFileName(NameText(tool->file)) : (char*)"(none)";
-	name_t open = NAME_NONE;
-	if(UIDropdownBegin(ui, "File###file", current, cstr_size(current)))
-	{
-		open = AnimationToolAssetItems(tool, ui, AssetType_Animation, tool->file);
-		UIDropdownEnd(ui);
-	}
-	UISpacer(ui, 8.0f);
-	if(AnimationToolButton(ui, "Save (Ctrl+S)", AnimationToolIsDirty(tool)))
-	{
-		AnimationToolSave(tool);
-	}
-	if(AnimationToolButton(ui, "Undo", tool->history_position > 0))
-	{
-		AnimationToolUndo(tool);
-	}
-	if(AnimationToolButton(ui, "Redo", tool->history_position + 1 < tool->history_count))
-	{
-		AnimationToolRedo(tool);
-	}
-	UISpacer(ui, 16.0f);
-	if(UITextField(ui, "New one, called###new_name", tool->new_name, cstr_size(tool->new_name)).b_committed)
-	{
-		u32 length = 0;
-		char *text = UIEditText(ui, &length);
-		text_format(tool->new_name, sizeof(tool->new_name), "%.*s", (int)length, text);
-	}
-	UISpacer(ui, 4.0f);
-	if(AnimationToolButton(ui, "Create", tool->new_name[0] != 0))
-	{
-		AnimationToolNew(tool);
-	}
-	UISpacer(ui, 12.0f);
-	if(tool->error[0])
-	{
-		ui_box_t *error = UIBuildBox(ui, UIBoxFlag_DrawText, "");
-		UIBoxSetText(ui, error, tool->error, cstr_size(tool->error));
-		error->text_color = ANIMATION_TOOL_RED;
-	}
-	else if(AnimationToolIsDirty(tool))
-	{
-		UILabel(ui, "Not saved");
-	}
-	UIRowEnd(ui);
-	UIPanelEnd(ui);
+	editor_file_panel_t panel = {};
+	panel.title = "Animation";
+	panel.margin = ANIMATION_TOOL_MARGIN;
+	panel.width = width;
+	panel.button_spacing = 4.0f;
+	panel.asset_registry = tool->asset_registry;
+	panel.asset_type = AssetType_Animation;
+	panel.file = tool->file;
+	panel.b_dirty = AnimationToolIsDirty(tool);
+	panel.history = &tool->history;
+	panel.new_label = "New one, called###new_name";
+	panel.new_name = tool->new_name;
+	panel.new_name_capacity = sizeof(tool->new_name);
+	panel.error = tool->error;
+	panel.error_color = ANIMATION_TOOL_RED;
 
-	if(!NameIsNone(open) && (!NameEquals(open, tool->file)) && AnimationToolMayDiscard(tool))
+	name_t open = NAME_NONE;
+	switch(EditorFilePanelBuild(ui, &panel, &open))
 	{
-		AnimationToolOpen(tool, open);
+		case EditorFileAction_Save:
+		{
+			AnimationToolSave(tool);
+		} break;
+		case EditorFileAction_Undo:
+		{
+			AnimationToolUndo(tool);
+		} break;
+		case EditorFileAction_Redo:
+		{
+			AnimationToolRedo(tool);
+		} break;
+		case EditorFileAction_New:
+		{
+			AnimationToolNew(tool);
+		} break;
+		case EditorFileAction_Open:
+		{
+			if(EditorNoticeMayDiscard(&tool->notice, AnimationToolIsDirty(tool)))
+			{
+				AnimationToolOpen(tool, open);
+			}
+		} break;
 	}
 }
 
@@ -1072,8 +967,8 @@ AnimationToolFitSheet(animation_tool_t *tool, animation_tool_sheet_t *sheet)
 	f32 zoom = ((across < down) ? across : down) * 0.96f;
 	zoom = (zoom > 0.05f) ? zoom : 0.05f; // a window with no room for it
 	tool->sheet_zoom = (zoom >= 1.0f) ? F32Floor(zoom) : zoom;
-	tool->sheet_x = UIRound((width - (f32)sheet->width * tool->sheet_zoom) * 0.5f);
-	tool->sheet_y = UIRound((height - (f32)sheet->height * tool->sheet_zoom) * 0.5f);
+	tool->sheet_x = F32Round((width - (f32)sheet->width * tool->sheet_zoom) * 0.5f);
+	tool->sheet_y = F32Round((height - (f32)sheet->height * tool->sheet_zoom) * 0.5f);
 }
 
 /** Whole steps from 1 up: between two, some pixels of the drawing would be bigger than others. */
@@ -1175,8 +1070,8 @@ AnimationToolBuildSheet(animation_tool_t *tool, ui_state_t *ui, ui_input_t *inpu
 		f32 zoom = AnimationToolZoomStep(tool->sheet_zoom, input->wheel);
 		f32 x = tool->mouse_x - tool->sheet_rect.x0;
 		f32 y = tool->mouse_y - tool->sheet_rect.y0;
-		tool->sheet_x = UIRound(x - (x - tool->sheet_x) * zoom / tool->sheet_zoom);
-		tool->sheet_y = UIRound(y - (y - tool->sheet_y) * zoom / tool->sheet_zoom);
+		tool->sheet_x = F32Round(x - (x - tool->sheet_x) * zoom / tool->sheet_zoom);
+		tool->sheet_y = F32Round(y - (y - tool->sheet_y) * zoom / tool->sheet_zoom);
 		tool->sheet_zoom = zoom;
 	}
 
@@ -1262,8 +1157,8 @@ AnimationToolBuildNode(animation_tool_t *tool, ui_state_t *ui, u32 idx)
 	}
 	if((signal.b_dragging || signal.b_released) && signal.b_drag_started)
 	{
-		state->node.x = UIRound(tool->drag_x + signal.drag_delta_x);
-		state->node.y = UIRound(tool->drag_y + signal.drag_delta_y);
+		state->node.x = F32Round(tool->drag_x + signal.drag_delta_x);
+		state->node.y = F32Round(tool->drag_y + signal.drag_delta_y);
 	}
 	ui_rect_t rect = AnimationToolNodeRect(tool, state);
 	node->fixed_position[UIAxis_X] = rect.x0 - tool->graph_rect.x0;
@@ -1489,7 +1384,7 @@ AnimationToolBuildState(animation_tool_t *tool, ui_state_t *ui, ui_rect_t rect)
 		char *text = UIEditText(ui, &length);
 		if(!TextParseU32(text, length, &new_id))
 		{
-			AnimationToolNotify(tool, LogVerbosity_Error, "An id is a whole number, from 1");
+			EditorNoticeSay(&tool->notice, LogVerbosity_Error, "An id is a whole number, from 1");
 		}
 	}
 	UISeparator(ui);
@@ -1499,7 +1394,7 @@ AnimationToolBuildState(animation_tool_t *tool, ui_state_t *ui, ui_rect_t rect)
 	if(UIDropdownBegin(ui, "Sheet###sheet", sheet_name, cstr_size(sheet_name)))
 	{
 		b32 b_none = UIDropdownItem(ui, "(none)", NameIsNone(state->texture));
-		name_t picked = AnimationToolAssetItems(tool, ui, AssetType_Texture, state->texture);
+		name_t picked = EditorDrawAssetItems(ui, tool->asset_registry, AssetType_Texture, state->texture, 0);
 		if(b_none || !NameIsNone(picked))
 		{
 			state->texture = picked;
@@ -1778,11 +1673,7 @@ AnimationToolUpdate(animation_tool_t *tool, ui_state_t *ui, ui_input_t *input, u
 	AnimationToolUpdateKeys(tool, ui);
 	AnimationToolUpdatePan(tool, ui);
 
-	// Nothing of the (empty) level behind.
-	ui_box_t *background = UIBuildBox(ui, UIBoxFlag_DrawBackground | UIBoxFlag_FloatingX | UIBoxFlag_FloatingY, "");
-	background->pref_size[UIAxis_X] = UIPixels(input->window_width, 1.0f);
-	background->pref_size[UIAxis_Y] = UIPixels(input->window_height, 1.0f);
-	background->background_color = UI_COLOR(17, 17, 21, 255);
+	EditorToolBackground(ui, input);
 
 	AnimationToolBuildFilePanel(tool, ui, input->window_width);
 	AnimationToolBuildSheet(tool, ui, input);
@@ -1814,22 +1705,11 @@ AnimationToolStart(engine_t *engine, memory_manager_t *memory)
 	EngineScanAssets(engine);
 
 	animation_tool_t *tool = &g_animation_tool;
-	AnimationToolInit(tool, MemoryManagerRequest(memory, AnimationToolSandbox_History), SUBSYSTEM(&engine->shared_data, AssetRegistry),
-	                  SUBSYSTEM(&engine->shared_data, AssetManager), SUBSYSTEM(&engine->shared_data, StringTable), &g_memory.transient);
-	if(CommandLineHas("asset"))
+	AnimationToolInit(tool, MemoryManagerRequest(memory, AnimationToolSandbox_History), &engine->shared_data);
+	name_t file = EditorToolStartAsset(&engine->shared_data, AssetType_Animation);
+	if(!NameIsNone(file))
 	{
-		AnimationToolOpen(tool, NameFromText(tool->string_table, CommandLineGet("asset")));
-		return;
-	}
-	for(u32 idx = 0;
-		idx < SUBSYSTEM(&engine->shared_data, AssetRegistry)->count;
-		++idx)
-	{
-		if(SUBSYSTEM(&engine->shared_data, AssetRegistry)->assets[idx].type == AssetType_Animation)
-		{
-			AnimationToolOpen(tool, SUBSYSTEM(&engine->shared_data, AssetRegistry)->assets[idx].path);
-			return;
-		}
+		AnimationToolOpen(tool, file);
 	}
 }
 

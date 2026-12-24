@@ -170,7 +170,7 @@ TEST_CASE_FIXTURE(tests_addon_fixture_t, "a full shape paints no more, and what 
 	REQUIRE(AddonShapesSave(addon_shapes));
 	static addon_shape_t read;
 	char error[SERIALIZER_ERROR_MAX];
-	CHECK(AddonShapeAssetLoad(&g_memory.transient, NameText(file), TestsLevelStrings(), &read, error));
+	CHECK(AddonShapeAssetLoad(TestsSharedData(), NameText(file), &read, error));
 	CHECK_EQ(read.strokes[0].point_count, (u32)ADDON_SHAPE_MAX_POINTS);
 }
 
@@ -184,12 +184,12 @@ TEST_CASE_FIXTURE(tests_addon_fixture_t, "saved and read again it is the same, t
 	static u8 mask[ADDON_MASK_BYTES];
 	bytes_copy(mask, shape->mask, ADDON_MASK_BYTES);
 
-	// Painted ones stay for the undo; once the level goes they can be let go of.
-	b32 used[ADDON_SHAPES_MAX + 1] = {};
-	AddonShapesUnload(addon_shapes, used);
+	// Nobody uses it, but painted ones stay for the undo; once the level goes they can be let go of.
+	AddonShapeAssetRelease(&g_engine->shared_data, (u32)(shape - addon_shapes->shapes));
+	AddonShapeAssetUnloadUnused(&g_engine->shared_data);
 	CHECK(NameEquals(shape->file, file));
 	AddonShapesForgetChanges(addon_shapes);
-	AddonShapesUnload(addon_shapes, used);
+	AddonShapeAssetUnloadUnused(&g_engine->shared_data);
 	CHECK(NameIsNone(shape->file));
 
 	shape = AddonShapesShapeOf(addon_shapes, AddonShapesGet(addon_shapes, file));
@@ -233,9 +233,9 @@ TEST_CASE_FIXTURE(tests_addon_fixture_t, "what cannot be read is not a shape")
 		++idx)
 	{
 		CAPTURE(idx);
-		REQUIRE(PlatformWriteFile(NameText(path), (void*)cases[idx].text, cstr_size(cases[idx].text)));
+		TestsWriteTextFile(NameText(path), (char*)cases[idx].text);
 		char error[SERIALIZER_ERROR_MAX];
-		CHECK_FALSE(AddonShapeAssetLoad(&g_memory.transient, NameText(path), TestsLevelStrings(), &read, error));
+		CHECK_FALSE(AddonShapeAssetLoad(TestsSharedData(), NameText(path), &read, error));
 		CHECK(TestsContains(error, (char*)cases[idx].error));
 		CHECK_EQ(AddonShapesGet(addon_shapes, path), 0u);
 	}

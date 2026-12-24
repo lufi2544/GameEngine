@@ -234,17 +234,6 @@ UIColorBrighten(ui_color_t color, u32 amount)
 	return result;
 }
 
-internal_f u32
-UICStringLength(char *string)
-{
-	u32 length = 0;
-	while(string[length])
-	{
-		++length;
-	}
-	return length;
-}
-
 /** Index of the first "##" in the string, or its length if there is none: the part that is shown. */
 internal_f u32
 UIDisplayLength(char *string)
@@ -722,23 +711,16 @@ UIBuildBoxAt(ui_state_t *ui, u32 flags, char *string, ui_rect_t rect)
 	return box;
 }
 
-/* To the nearest whole pixel: what the UI draws stays sharp. */
-internal_f f32
-UIRoundPixel(f32 value)
-{
-	return F32Floor(value + 0.5f);
-}
-
 global_f ui_rect_t
 UIRectFromAnchors(ui_rect_t parent, ui_anchors_t anchors, ui_rect_t offsets, f32 scale)
 {
 	f32 width = parent.x1 - parent.x0;
 	f32 height = parent.y1 - parent.y0;
 	ui_rect_t rect = {};
-	rect.x0 = UIRoundPixel(parent.x0 + width * anchors.min_x + offsets.x0 * scale);
-	rect.y0 = UIRoundPixel(parent.y0 + height * anchors.min_y + offsets.y0 * scale);
-	rect.x1 = UIRoundPixel(parent.x0 + width * anchors.max_x + offsets.x1 * scale);
-	rect.y1 = UIRoundPixel(parent.y0 + height * anchors.max_y + offsets.y1 * scale);
+	rect.x0 = F32Round(parent.x0 + width * anchors.min_x + offsets.x0 * scale);
+	rect.y0 = F32Round(parent.y0 + height * anchors.min_y + offsets.y0 * scale);
+	rect.x1 = F32Round(parent.x0 + width * anchors.max_x + offsets.x1 * scale);
+	rect.y1 = F32Round(parent.y0 + height * anchors.max_y + offsets.y1 * scale);
 	return rect;
 }
 
@@ -1120,11 +1102,7 @@ UIDrawBox(ui_state_t *ui, ui_box_t *box, ui_rect_t clip, b32 b_inside_clickable)
 
 	if(box->flags & UIBoxFlag_DrawBorder)
 	{
-		ui_color_t color = box->border_color;
-		UIDrawRect(draw, ui_rect_t{ rect.x0, rect.y0, rect.x1, rect.y0 + 1.0f }, color);
-		UIDrawRect(draw, ui_rect_t{ rect.x0, rect.y1 - 1.0f, rect.x1, rect.y1 }, color);
-		UIDrawRect(draw, ui_rect_t{ rect.x0, rect.y0 + 1.0f, rect.x0 + 1.0f, rect.y1 - 1.0f }, color);
-		UIDrawRect(draw, ui_rect_t{ rect.x1 - 1.0f, rect.y0 + 1.0f, rect.x1, rect.y1 - 1.0f }, color);
+		UIDrawFrame(draw, rect, 1.0f, box->border_color);
 	}
 
 	// Scrolled out of sight: its letters would only take room in the list.
@@ -1181,16 +1159,10 @@ UIDrawBox(ui_state_t *ui, ui_box_t *box, ui_rect_t clip, b32 b_inside_clickable)
 	}
 }
 
-global_f void
-UIEndFrame(ui_state_t *ui)
+/** Everything under root gets its place, with root at the corner of the window. */
+internal_f void
+UILayoutTree(ui_box_t *root, ui_rect_t window)
 {
-	TRACE(UIEndFrame);
-	ui_box_t *root = ui->root;
-	if(!root)
-	{
-		return;
-	}
-
 	for(u32 axis = 0;
 		axis < UIAxis_Num;
 		++axis)
@@ -1203,8 +1175,21 @@ UIEndFrame(ui_state_t *ui)
 	}
 	root->rel_position[UIAxis_X] = 0.0f;
 	root->rel_position[UIAxis_Y] = 0.0f;
-	ui_rect_t window = { 0.0f, 0.0f, ui->input.window_width, ui->input.window_height };
 	UILayoutRects(root, window);
+}
+
+global_f void
+UIEndFrame(ui_state_t *ui)
+{
+	TRACE(UIEndFrame);
+	ui_box_t *root = ui->root;
+	if(!root)
+	{
+		return;
+	}
+
+	ui_rect_t window = { 0.0f, 0.0f, ui->input.window_width, ui->input.window_height };
+	UILayoutTree(root, window);
 
 	ui->hit_count = 0;
 	ui->scroll_hit_count = 0;
@@ -1214,19 +1199,7 @@ UIEndFrame(ui_state_t *ui)
 	ui_box_t *popup_root = ui->popup_root;
 	if(popup_root)
 	{
-		for(u32 axis = 0;
-			axis < UIAxis_Num;
-			++axis)
-		{
-			UILayoutIndependent(popup_root, axis);
-			UILayoutUpwards(popup_root, axis);
-			UILayoutDownwards(popup_root, axis);
-			UILayoutSolveViolations(popup_root, axis);
-			UILayoutPosition(popup_root, axis);
-		}
-		popup_root->rel_position[UIAxis_X] = 0.0f;
-		popup_root->rel_position[UIAxis_Y] = 0.0f;
-		UILayoutRects(popup_root, window);
+		UILayoutTree(popup_root, window);
 
 		// Past the bottom of the window (its height is only known now): above its opener, or as low as it fits.
 		ui_box_t *popup = ui->popup_box;

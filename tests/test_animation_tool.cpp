@@ -19,7 +19,7 @@ struct tests_animation_tool_t : tests_animation_fixture_t
 		memory.size = sizeof(history);
 		tool = &static_tool;
 		assets.AddLoadedTexture("../data/textures/kira.png");
-		AnimationToolInit(tool, &memory, SUBSYSTEM(&g_engine->shared_data, AssetRegistry), SUBSYSTEM(&g_engine->shared_data, AssetManager), TestsLevelStrings(), &g_memory.transient);
+		AnimationToolInit(tool, &memory, TestsSharedData());
 		window.input.window_width = 1600.0f;
 		window.input.window_height = 900.0f;
 		InputReleaseAll();
@@ -333,7 +333,7 @@ TEST_CASE_FIXTURE(tests_animation_tool_t, "what is saved is read back; what coul
 	CHECK_EQ(tool->notice.verbosity, (u32)LogVerbosity_Log);
 	CHECK_FALSE(AnimationToolIsDirty(tool));
 	char error[SERIALIZER_ERROR_MAX];
-	REQUIRE(AnimationAssetLoad(&g_memory.transient, (char*)TESTS_ANIMATION_FILE, TestsLevelStrings(), &animation, error));
+	REQUIRE(AnimationAssetLoad(TestsSharedData(), (char*)TESTS_ANIMATION_FILE, &animation, error));
 	CHECK(AnimationEqual(&animation, &tool->animation));
 
 	State(3)->frame_count = 100;
@@ -343,7 +343,7 @@ TEST_CASE_FIXTURE(tests_animation_tool_t, "what is saved is read back; what coul
 	CHECK_FALSE(tool->bad_states[0]);
 	CHECK_FALSE(AnimationToolSave(tool));
 	CHECK(TestsContains(tool->notice.text, "NOT saved"));
-	REQUIRE(AnimationAssetLoad(&g_memory.transient, (char*)TESTS_ANIMATION_FILE, TestsLevelStrings(), &animation, error));
+	REQUIRE(AnimationAssetLoad(TestsSharedData(), (char*)TESTS_ANIMATION_FILE, &animation, error));
 	CHECK_EQ(animation.states[1].frame_count, 2u);
 
 	// Cells bigger than the sheet: nothing to draw, nothing breaks.
@@ -391,8 +391,8 @@ TEST_CASE_FIXTURE(tests_animation_tool_t, "undo: what was undone goes with anoth
 		State(1)->fps = 10.0f + (f32)idx;
 		Frame();
 	}
-	CHECK_EQ(tool->history_count, (u32)ANIMATION_TOOL_UNDO_MAX);
-	CHECK_EQ(tool->history_saved, -1);
+	CHECK_EQ(tool->history.count, (u32)ANIMATION_TOOL_UNDO_MAX);
+	CHECK_EQ(tool->history.saved, -1);
 	for(u32 idx = 0;
 		idx < ANIMATION_TOOL_UNDO_MAX + 10;
 		++idx)
@@ -404,7 +404,7 @@ TEST_CASE_FIXTURE(tests_animation_tool_t, "undo: what was undone goes with anoth
 	State(1)->fps = 5.0f;
 	AnimationToolRedo(tool);
 	CHECK_EQ(State(1)->fps, 5.0f);
-	CHECK_EQ(tool->history_count, 2u);
+	CHECK_EQ(tool->history.count, 2u);
 }
 
 TEST_CASE_FIXTURE(tests_animation_tool_t, "the preview goes at its speed, stops, and goes drawing by drawing")

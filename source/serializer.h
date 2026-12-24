@@ -64,11 +64,25 @@ global_f void
 SerializerWriteNameValue(serializer_writer_t *writer, char *key, name_t value);
 
 /** Copies only the reflected members of a struct (what levels save) from src to dest, leaving every other byte of
- * dest as it was: runtime fields (pointers to the renderer's proxies...) are not copied. A name stays the same name. */
+ * dest as it was: runtime fields (pointers to the renderer's proxies...) are not copied. A name stays the same name. Its arrays are
+ * inside it: copied whole. */
 global_f void
 SerializerCopyMembers(u32 meta_type, void *dest, void *src);
 
-/** True if the reflected members of a and b (what levels save) are the same bytes; the other bytes do not count. */
+/** A fixed array (MemberFlag_IsArray) of the struct: how many of its elements are used, up to the last one that is not all zero bytes (ZII:
+ * zero is empty). 0 if none, or if the member is not an array. */
+global_f u32
+SerializerArrayUsed(member_definition *member, void *struct_data);
+
+/** The element idx of that array out: the ones after it move up one, and the last one used is empty (zero). */
+global_f void
+SerializerArrayRemove(member_definition *member, void *struct_data, u32 idx);
+
+/** Two elements of that array, one in the place of the other. */
+global_f void
+SerializerArraySwap(member_definition *member, void *struct_data, u32 a, u32 b);
+
+/** True if the reflected members of a and b (what levels save) are the same bytes; the other bytes do not count. Arrays element by element. */
 global_f b32
 SerializerMembersEqual(u32 meta_type, void *a, void *b);
 
@@ -111,6 +125,11 @@ SerializerReaderBegin(buffer_t text, string_table_t *string_table);
  * (not consumed, see SerializerReadBlockEnd), at the end of the text, or on error. */
 global_f b32
 SerializerReadKey(serializer_reader_t *reader, serializer_token_t *key);
+
+/** The next key, which has to be expected ("version"): read once, and if it is another (or not a key) the reader fails with
+ * "expected 'version'" and its line. */
+global_f b32
+SerializerReadExpectedKey(serializer_reader_t *reader, char *expected);
 
 /** A bare word after a key, e.g. "Mesh" in "component Mesh { ... }". */
 global_f b32

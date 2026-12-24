@@ -58,12 +58,7 @@ static arena_t*
 TestsPerfArena()
 {
 	static arena_t arena; // a recording of seconds of three threads
-	if(!arena.data)
-	{
-		arena = push_arena(&g_memory.permanent, Megabyte(96));
-	}
-	reset_arena(&arena);
-	return &arena;
+	return TestsArenaReset(&arena, Megabyte(96));
 }
 
 /* Where the idx-th of count things goes: a square grid, a tile apart, around the middle. */

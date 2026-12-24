@@ -175,8 +175,8 @@ EditorBrushStrokeUpdate(editor_t *editor, editor_frame_t *frame, ray_t mouse_ray
 		{
 			// Further out nothing would be seen, and the mask would grow (and lose detail) for it.
 			f32 radius = brush->brush.radius;
-			point.x = AddonClamp(point.x, surface.x0 - radius, surface.x1 + radius);
-			point.z = AddonClamp(point.z, surface.z0 - radius, surface.z1 + radius);
+			point.x = F32Clamp(point.x, surface.x0 - radius, surface.x1 + radius);
+			point.z = F32Clamp(point.z, surface.z0 - radius, surface.z1 + radius);
 			if(!AddonShapeStrokePoint(shape, point))
 			{
 				EditorBrushNotifyFull(editor);
@@ -276,8 +276,7 @@ EditorBrushShapeReady(editor_t *editor, u32 request, name_t file)
 		addon_component_t made = AddonComponent();
 		made.shape = file;
 		made.effect = (enum_addon_effect)editor->brush.effect;
-		if(!ActorManagerActorAttachComponent(editor->actor_manager, ActorHandleOf(actor), &made, sizeof(made), ComponentType_Addon,
-		                                     type->on_attached))
+		if(!ActorManagerActorAddComponent(editor->actor_manager, ActorHandleOf(actor), ComponentType_Addon, &made))
 		{
 			EditorNotify(editor, LogVerbosity_Error, "The addon could not be added: see Log (F1)");
 			return;

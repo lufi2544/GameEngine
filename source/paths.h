@@ -28,10 +28,24 @@ global_f char* ScreenshotsDir();
 global_f char* TracesDir();
 global_f char* LoadedDir();        // the copies of the game's library that are loaded (hot reload)
 
+/* The game's folders: the configuration says where (game.dir in engine.config), so they hold from ConfigBoot on; asked before, it is a
+ * mistake of the programmer (assert). Relative to bin/, ending in '/'. */
+global_f char* GameDir();          // the game's folder
+global_f char* GameAssetDir();     // where its assets are, and new ones go (a dialog made in the Data Asset Inspector): in GameDir()
+
+/** What GameDir() is (ConfigBoot calls it): copied, with a '/' at the end if it has none. Too long or empty: logged, and AssetsDir(). */
+global_f void
+PathsSetGameDir(char *dir);
+
 /** dir + relative into out ("../data/" + "textures/crate.png"), with a '/' between them if dir does not end with one ("" stays
  * ""): out, or 0 (logged) if it does not fit. */
 global_f char*
 PathsJoin(char *out, u32 capacity, char *dir, char *relative);
+
+/** The first file of folder that is not there yet of "<prefix>000<extension>", "<prefix>001<extension>"... ("shot_", ".png"): out, or 0
+ * (logged) if the 1000 are taken or it does not fit. The folder is made if it is not there. */
+global_f char*
+PathsNextFreeName(char *out, u32 capacity, char *folder, char *prefix, char *extension);
 
 /** The whole path of a relative one (from bin/), with its "." and ".." resolved: to start a process or to show it. An absolute
  * one stays as it is. out, or 0 (logged) if it does not fit or the executable's folder is not known. */

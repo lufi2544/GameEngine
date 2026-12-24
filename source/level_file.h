@@ -38,7 +38,7 @@
 
 struct level_component_desc_t
 {
-	u8 type;                       // enum_game_components
+	u8 type;                       // enum_component_type
 	u8 data[MAX_COMPONENT_SIZE];   // the component struct (e.g. mesh_component_t): defaults + values from the file
 };
 
@@ -126,7 +126,7 @@ LevelActorApply(actor_manager_t *actor_manager, actor_handle_t handle, level_act
  * asset's. Its type is the asset; it is ActorFlag_Spawned: the game's, never saved. Engine thread, with the mailbox (its
  * components may tell the renderer). ACTOR_HANDLE_NONE (logged) if the asset cannot be read or there is no free actor. */
 global_f actor_handle_t
-ActorManagerSpawnActor(actor_manager_t *actor_manager, string_table_t *string_table, char *asset, transform_t *transform);
+ActorManagerSpawnActor(actor_manager_t *actor_manager, char *asset, transform_t *transform);
 
 /** Level data -> actors in the actor manager, and the level's camera, ambient light and game mode into camera, lighting and game_mode
  * (0: not wanted). Returns false if the actor manager runs out of actors (the actors created until then stay). */

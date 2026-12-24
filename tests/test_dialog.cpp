@@ -1,0 +1,325 @@
+/* The dialog player (source/game/dialog/): a dialog asset (the real game's class Dialog) said in its widget, letter by letter; the
+ * advance press ends the line and then goes on; after the last one it is over. Compiled here as it is: the game does not know about the
+ * tests. In process, with its own registry, game asset manager, widgets and player; the widget is data/widgets/dialog_widget.asset. */
+
+#include "game/dialog/dialog_player.cpp"
+#include "game/dialog/dialog_trigger.cpp"
+#include "game/explore/explore_mode.h"
+#include "game/explore/explore_mode.cpp"
+
+TEST_SUITE_BEGIN("dialog");
+
+#define TESTS_DIALOG_ROOT  "engine_tests_dialog.tmp"
+#define TESTS_DIALOG_FILE  TESTS_DIALOG_ROOT "/talk.asset"
+#define TESTS_DIALOG_EMPTY TESTS_DIALOG_ROOT "/empty.asset"
+#define TESTS_DIALOG_OTHER TESTS_DIALOG_ROOT "/other.asset"
+
+#define TESTS_DIALOG_TEXT \
+	"version 1 asset Dialog { widget \"../data/widgets/dialog_widget.asset\" " \
+	"speakers { { name \"Kira\" color { r 1 g 0 b 0 a 1 } } } " \
+	"lines { { speaker \"Kira\" text \"Hi.\" } " \
+	"{ speaker \"Jax\" text \"Late again.\" } } }"
+
+// The elements of dialog_widget.asset, in its order: what Box() is given.
+enum enum_tests_dialog_box
+{
+	TestsDialogBox_Box,
+	TestsDialogBox_Speaker,
+	TestsDialogBox_Text,
+	TestsDialogBox_Next,
+};
+
+struct tests_dialog_t
+{
+	tests_subsystem_scope_t event_scope;
+	tests_subsystem_scope_t widget_scope;
+	tests_subsystem_scope_t player_scope;
+	tests_subsystem_scope_t registry_scope;
+	tests_subsystem_scope_t asset_manager_scope;
+	player_controller_t player_controller;
+	tests_ui_t ui;
+	camera_t camera;
+	dialog_player_t dialog_player;
+
+	tests_dialog_t() :
+		event_scope(Subsystem_EventManager, TestsWidgetEventManager()),
+		widget_scope(Subsystem_WidgetManager, TestsWidgetManager()),
+		player_scope(Subsystem_PlayerController, &player_controller),
+		registry_scope(Subsystem_AssetRegistry, TestsDialogRegistry()),
+		asset_manager_scope(Subsystem_AssetManager, TestsDialogAssetManager())
+	{
+		REQUIRE(AssetTypeDesc(GameType_Dialog) != nullptr); // the real game's types (bin/game)
+		*TestsWidgetEventManager() = {};
+		REQUIRE(EventManagerInit(TestsWidgetEventManager(), 0, 0));
+		REQUIRE(WidgetManagerInit(TestsWidgetManager(), TestsWidgetMemory(), &g_engine->shared_data));
+		player_controller = {};
+		CameraIsometricInit(&camera, vec3_t{ 0.0f, 0.0f, 0.0f });
+		ui.input.window_width = 1280.0f;
+		ui.input.window_height = 720.0f;
+
+		PlatformCreateDirectory((char*)TESTS_DIALOG_ROOT);
+		TestsWriteTextFile(TESTS_DIALOG_FILE, TESTS_DIALOG_TEXT);
+		TestsWriteTextFile(TESTS_DIALOG_EMPTY, "version 1 asset Dialog { widget \"../data/widgets/dialog_widget.asset\" }");
+		TestsWriteTextFile(TESTS_DIALOG_OTHER, "version 1 asset Texture { source \"../data/a.png\" }");
+		AssetRegistryInit(TestsDialogRegistry(), 0, 0);
+		REQUIRE(AssetRegistryScan(TestsDialogRegistry(), (char*)TESTS_DIALOG_ROOT, TestsSharedData()));
+
+		arena_t memory = TestsReflectedAssetMemory(); // a copy: AssetManagerInit cuts what it takes
+		REQUIRE(AssetManagerInit(TestsDialogAssetManager(), &memory, &g_engine->shared_data));
+		dialog_player = {};
+	}
+
+	~tests_dialog_t()
+	{
+		DialogStop(&g_engine->shared_data, &dialog_player);
+		WidgetManagerClear(TestsWidgetManager());
+		WidgetAssetUnloadUnused(&g_engine->shared_data);
+		AssetManagerClearReflected(TestsDialogAssetManager());
+		PlatformDeleteFile((char*)TESTS_DIALOG_FILE);
+		PlatformDeleteFile((char*)TESTS_DIALOG_EMPTY);
+		PlatformDeleteFile((char*)TESTS_DIALOG_OTHER);
+		TestsRemoveDirectory((char*)TESTS_DIALOG_ROOT);
+	}
+
+	static asset_manager_t *TestsDialogAssetManager()
+	{
+		static asset_manager_t asset_manager; // big: not on the stack
+		return &asset_manager;
+	}
+
+	static asset_registry_t *TestsDialogRegistry()
+	{
+		static asset_registry_t registry; // big: not on the stack
+		return &registry;
+	}
+
+	soft_asset_t Soft(char *path)
+	{
+		soft_asset_t soft = { NameFromText(TestsLevelStrings(), path) };
+		return soft;
+	}
+
+	/** A frame of the game: the dialog, then its widget drawn. */
+	void Frame(b32 b_advance = false, f32 dt = 0.016f)
+	{
+		DialogUpdate(&g_engine->shared_data, &dialog_player, b_advance, dt);
+		ui.Begin();
+		WidgetManagerProcess(TestsWidgetManager(), &ui.ui, &camera, 0, 1280, 720, dt);
+		ui.End();
+	}
+
+	/** The box of an element of the dialog's widget this frame (0 if it was not built: hidden, or no widget). */
+	ui_box_t *Box(u32 element)
+	{
+		char text[48];
+		text_format(text, sizeof(text), (char*)"###widget_%u_%u", dialog_player.widget.value & 0xFFFF, element);
+		u64 key = UIKeyFromString(UIKeyFromString(0, "###ui_root"), text);
+		for(u32 idx = 0;
+			idx < UI_MAX_BOXES;
+			++idx)
+		{
+			ui_box_t *box = &ui.ui.boxes[idx];
+			if(box->b_in_use && (box->key == key) && (box->last_frame_touched == ui.ui.frame_index))
+			{
+				return box;
+			}
+		}
+		return 0;
+	}
+
+	string_t Shown(u32 element)
+	{
+		ui_box_t *box = Box(element);
+		return box ? TestsText(box->text, box->text_length) : TestsText((char*)"(not built)");
+	}
+};
+
+TEST_CASE_FIXTURE(tests_dialog_t, "it starts in its widget: who speaks, of their colour, and none of the line yet")
+{
+	REQUIRE(DialogStart(&g_engine->shared_data, &dialog_player, Soft((char*)TESTS_DIALOG_FILE)));
+	CHECK(DialogIsActive(&dialog_player));
+	CHECK(WidgetManagerIsAlive(TestsWidgetManager(), dialog_player.widget));
+	Frame(false, 0.0f);
+	CHECK(Shown(TestsDialogBox_Speaker) == "Kira");
+	CHECK(Box(TestsDialogBox_Speaker)->text_color == UI_COLOR(255, 0, 0, 255));
+	CHECK(Shown(TestsDialogBox_Text) == "");
+	CHECK(Box(TestsDialogBox_Next) == nullptr); // the line is not whole
+}
+
+TEST_CASE_FIXTURE(tests_dialog_t, "letters come with time; a press ends the line, the next goes on; after the last it is over")
+{
+	REQUIRE(DialogStart(&g_engine->shared_data, &dialog_player, Soft((char*)TESTS_DIALOG_FILE)));
+	Frame(false, 2.0f / DIALOG_LETTERS_PER_SECOND); // two letters' time
+	CHECK(Shown(TestsDialogBox_Text) == "Hi");
+	Frame(false, 10.0f); // and much more: the whole line, never past it
+	CHECK(Shown(TestsDialogBox_Text) == "Hi.");
+	CHECK(Box(TestsDialogBox_Next) != nullptr);
+
+	Frame(true); // whole: the next line
+	CHECK(dialog_player.line == 1);
+	CHECK(Shown(TestsDialogBox_Speaker) == "Jax");
+	CHECK(Box(TestsDialogBox_Speaker)->text_color == UI_COLOR(255, 255, 255, 255)); // not one of its speakers: white
+	CHECK(Shown(TestsDialogBox_Text) == "");
+
+	Frame(false, 1.0f / DIALOG_LETTERS_PER_SECOND);
+	Frame(true); // not whole: the first press ends it
+	CHECK(dialog_player.line == 1);
+	CHECK(Shown(TestsDialogBox_Text) == "Late again.");
+	CHECK(Box(TestsDialogBox_Next) != nullptr);
+
+	widget_handle_t widget = dialog_player.widget;
+	Frame(true); // after the last line: over
+	CHECK_FALSE(DialogIsActive(&dialog_player));
+	CHECK_FALSE(WidgetManagerIsAlive(TestsWidgetManager(), widget));
+	Frame(true); // nothing being said: nothing happens
+	CHECK_FALSE(DialogIsActive(&dialog_player));
+}
+
+TEST_CASE_FIXTURE(tests_dialog_t, "what cannot be said is not: another class, no lines, nothing named, a widget that is not there")
+{
+	CHECK_FALSE(DialogStart(&g_engine->shared_data, &dialog_player, Soft((char*)TESTS_DIALOG_OTHER)));
+	CHECK_FALSE(DialogStart(&g_engine->shared_data, &dialog_player, Soft((char*)TESTS_DIALOG_EMPTY)));
+	CHECK_FALSE(DialogStart(&g_engine->shared_data, &dialog_player, SOFT_ASSET_NONE));
+	TestsWriteTextFile(TESTS_DIALOG_EMPTY, "version 1 asset Dialog { widget \"nothing.asset\" lines { { speaker \"A\" text \"b\" } } }");
+	AssetManagerClearReflected(TestsDialogAssetManager()); // read again
+	CHECK_FALSE(DialogStart(&g_engine->shared_data, &dialog_player, Soft((char*)TESTS_DIALOG_EMPTY)));
+	CHECK_FALSE(DialogIsActive(&dialog_player));
+	CHECK(dialog_player.widget.value == 0);
+}
+
+TEST_CASE_FIXTURE(tests_dialog_t, "another one started while one is said: the first stops, its widget goes")
+{
+	REQUIRE(DialogStart(&g_engine->shared_data, &dialog_player, Soft((char*)TESTS_DIALOG_FILE)));
+	Frame(true, 10.0f);
+	widget_handle_t first = dialog_player.widget;
+	REQUIRE(DialogStart(&g_engine->shared_data, &dialog_player, Soft((char*)TESTS_DIALOG_FILE)));
+	CHECK_FALSE(WidgetManagerIsAlive(TestsWidgetManager(), first));
+	CHECK(dialog_player.line == 0);
+	CHECK(dialog_player.letters == 0.0f);
+}
+
+TEST_CASE_FIXTURE(tests_dialog_t, "its file changes while it is said: its lines are the new ones; fewer than where it was, it is over")
+{
+	REQUIRE(DialogStart(&g_engine->shared_data, &dialog_player, Soft((char*)TESTS_DIALOG_FILE)));
+	Frame(false, 10.0f);
+	Frame(true); // line 1
+	TestsWriteTextFile(TESTS_DIALOG_FILE, "version 1 asset Dialog { widget \"../data/widgets/dialog_widget.asset\" "
+	                         "lines { { speaker \"Kira\" text \"A.\" } { speaker \"Kira\" text \"New.\" } } }");
+	TestsDialogAssetManager()->reflected[0].write_time = 0; // whatever the clock of the file system says
+	AssetManagerUpdate(TestsDialogAssetManager(), REFLECTED_ASSET_RELOAD_SECONDS);
+	Frame(false, 10.0f);
+	CHECK(Shown(TestsDialogBox_Text) == "New.");
+
+	TestsWriteTextFile(TESTS_DIALOG_FILE, "version 1 asset Dialog { widget \"../data/widgets/dialog_widget.asset\" lines { { speaker \"K\" text \"x\" } } }");
+	TestsDialogAssetManager()->reflected[0].write_time = 0;
+	AssetManagerUpdate(TestsDialogAssetManager(), REFLECTED_ASSET_RELOAD_SECONDS);
+	Frame();
+	CHECK_FALSE(DialogIsActive(&dialog_player));
+}
+
+/* Explore in process: the possessed player, and Jax with a DialogTrigger of the test's dialog, 2 units of radius. */
+struct tests_dialog_explore_t : tests_dialog_t
+{
+	tests_actor_manager_fixture_t actors;
+	tests_subsystem_scope_t actor_scope;
+	game_state_t state;
+	explore_state_t explore;
+	game_mode_frame_t frame;
+	actor_handle_t player;
+	actor_handle_t jax;
+
+	tests_dialog_explore_t() :
+		actor_scope(Subsystem_ActorManager, &actors.actor_manager)
+	{
+		player = Actor(0.0f, 0.0f);
+		REQUIRE(ActorManagerActorAddComponent(&actors.actor_manager, player, ComponentType_Controllable, 0));
+		REQUIRE(PlayerControllerPossess(&player_controller, &actors.actor_manager, player));
+		jax = Actor(0.0f, 3.0f);
+		dialog_trigger_component_t trigger = { Soft((char*)TESTS_DIALOG_FILE), 2.0f };
+		REQUIRE(ActorManagerActorAddComponent(&actors.actor_manager, jax, GameType_DialogTrigger, &trigger));
+		state = {};
+		explore = {};
+		frame = {};
+		frame.shared_data = &g_engine->shared_data;
+		frame.type = GameModeType_Explore;
+		frame.state = &explore;
+		frame.state_size = sizeof(explore);
+		frame.arena = &g_memory.transient;
+		frame.camera = &camera;
+		frame.dt = 0.016f;
+	}
+
+	~tests_dialog_explore_t()
+	{
+		DialogStop(&g_engine->shared_data, &state.dialog_player);
+		PlayerControllerUnpossess(&player_controller);
+	}
+
+	actor_handle_t Actor(f32 x, f32 z)
+	{
+		transform_t transform = TransformIdentity();
+		transform.position = { x, 0.0f, z };
+		return ActorManagerCreateActor(&actors.actor_manager, &transform);
+	}
+
+	vec3_t Where(actor_handle_t actor)
+	{
+		return ActorManagerFindActor(&actors.actor_manager, actor)->transform.position;
+	}
+
+	/** A frame of the game as GameUpdate runs it: the dialog first (it takes the presses), then the mode. */
+	void Tick()
+	{
+		if(DialogIsActive(&state.dialog_player))
+		{
+			DialogUpdate(&g_engine->shared_data, &state.dialog_player, state.controls.b_advance, frame.dt);
+			GameControlsEndFrame(&state.controls);
+		}
+		ExploreModeUpdate(&state, &frame);
+	}
+};
+
+TEST_CASE_FIXTURE(tests_dialog_explore_t, "Explore: interact near someone with a DialogTrigger says its dialog; far, nothing; while said, the player is still")
+{
+	state.controls.b_interact = true;
+	Tick();
+	CHECK_FALSE(DialogIsActive(&state.dialog_player)); // 3 units away, the radius is 2
+
+	transform_t near = ActorManagerFindActor(&actors.actor_manager, player)->transform;
+	near.position.z = 1.5f;
+	REQUIRE(ActorManagerActorSetTransform(&actors.actor_manager, player, &near));
+	state.controls.b_interact = true;
+	Tick();
+	REQUIRE(DialogIsActive(&state.dialog_player));
+
+	// While said, the axes do not move it, and the press that ends it is not a jump.
+	state.controls.move_x = 1.0f;
+	Tick();
+	CHECK(Where(player).x == 0.0f);
+	for(u32 press = 0;
+		(press < 8) && DialogIsActive(&state.dialog_player);
+		++press)
+	{
+		state.controls.b_advance = true;
+		state.controls.b_jump = true; // Space is both
+		Tick();
+	}
+	CHECK_FALSE(DialogIsActive(&state.dialog_player));
+	CHECK(Where(player).y == 0.0f); // no jump
+	state.controls.move_x = 0.0f;
+}
+
+TEST_CASE_FIXTURE(tests_dialog_explore_t, "the nearest trigger in reach, never the player's own")
+{
+	actor_handle_t closer = Actor(0.0f, 1.0f);
+	dialog_trigger_component_t trigger = { Soft((char*)TESTS_DIALOG_EMPTY), 2.0f };
+	REQUIRE(ActorManagerActorAddComponent(&actors.actor_manager, closer, GameType_DialogTrigger, &trigger));
+	REQUIRE(ActorManagerActorAddComponent(&actors.actor_manager, player, GameType_DialogTrigger, &trigger));
+	dialog_trigger_component_t *found = DialogTriggerNear(&g_engine->shared_data, &g_memory.transient, vec3_t{ 0.0f, 0.0f, 0.2f }, player);
+	REQUIRE(found);
+	CHECK(NameEquals(found->dialog.path, Soft((char*)TESTS_DIALOG_EMPTY).path));
+	CHECK(found == GAME_ACTOR_FIND_COMPONENT(ActorManagerFindActor(&actors.actor_manager, closer), DialogTrigger));
+	CHECK(DialogTriggerNear(&g_engine->shared_data, &g_memory.transient, vec3_t{ 10.0f, 0.0f, 10.0f }, player) == nullptr);
+}
+
+TEST_SUITE_END();

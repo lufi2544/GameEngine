@@ -28,13 +28,12 @@ struct tests_widget_tool_t
 		memory.data = history;
 		memory.size = sizeof(history);
 		tool = &static_tool;
-		WidgetToolInit(tool, &memory, SUBSYSTEM(&g_engine->shared_data, AssetRegistry), SUBSYSTEM(&g_engine->shared_data, AssetManager),
-		               TestsLevelStrings(), &g_memory.transient);
+		WidgetToolInit(tool, &memory, TestsSharedData());
 		window.input.window_width = 1600.0f;
 		window.input.window_height = 900.0f;
 		InputReleaseAll();
 		InputBeginFrame();
-		REQUIRE(PlatformWriteFile((char*)TESTS_WIDGET_TOOL_FILE, (void*)TESTS_WIDGET_TOOL_TEXT, cstr_size((char*)TESTS_WIDGET_TOOL_TEXT)));
+		TestsWriteTextFile((char*)TESTS_WIDGET_TOOL_FILE, (char*)TESTS_WIDGET_TOOL_TEXT);
 		REQUIRE(WidgetToolOpen(tool, NameFromText(TestsLevelStrings(), (char*)TESTS_WIDGET_TOOL_FILE)));
 		Frame();
 		Frame();
@@ -134,7 +133,7 @@ TEST_CASE_FIXTURE(tests_widget_tool_t, "the canvas: a click picks what is on top
 	CHECK_EQ(element->offsets.y0, 15.0f);  // 14.5 rounds up
 	CHECK_EQ(element->offsets.y1, 65.0f);
 	CHECK(WidgetToolIsDirty(tool));
-	CHECK_EQ(tool->history_count, 2u); // the whole drag: one change
+	CHECK_EQ(tool->history.count, 2u); // the whole drag: one change
 
 	SetKeyState(InputKey_Ctrl, true);
 	window.input.b_ctrl = true;
@@ -241,7 +240,7 @@ TEST_CASE_FIXTURE(tests_widget_tool_t, "save: written as it is, read back the sa
 	CHECK_FALSE(WidgetToolIsDirty(tool));
 	static widget_asset_t read;
 	char error[SERIALIZER_ERROR_MAX];
-	REQUIRE(WidgetAssetLoad(TestsLevelArena(), (char*)TESTS_WIDGET_TOOL_FILE, TestsLevelStrings(), &read, error));
+	REQUIRE(WidgetAssetLoad(TestsSharedData(), (char*)TESTS_WIDGET_TOOL_FILE, &read, error));
 	CHECK(WidgetAssetEqual(&read, &tool->widget));
 
 	panel->name = NAME_NONE; // nameless: what is wrong is said, and it is not saved

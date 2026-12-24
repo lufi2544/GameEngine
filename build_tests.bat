@@ -39,8 +39,13 @@ cd %BIN_DIR%
 
 call %BUILD_DIR%/setup_cl_x64.bat
 
-call "%THIS_DIR%generate_reflection.bat"
-if errorlevel 1 exit /b 1
+:: The real game too: the tests that read data/ know its components (game_module_data.h). In a cmd of its own: build.bat sets its own
+:: variables (CFLAGS...) and goes to its own folder. First: it generates the reflection, which the rest needs.
+pushd "%THIS_DIR%"
+cmd /c build.bat dll %MODE%
+set GAME_RESULT=%errorlevel%
+popd
+if not "%GAME_RESULT%"=="0" exit /b 1
 
 echo Building the test games...
 call :test_game a "/DTEST_GAME_CODE=1"
@@ -67,14 +72,6 @@ call :test_game overlay "/DTEST_GAME_OVERLAY"
 if errorlevel 1 exit /b 1
 call :test_game widgets "/DTEST_GAME_WIDGETS"
 if errorlevel 1 exit /b 1
-
-:: The real game too: the tests that read data/ know its components (game_types.h). In a cmd of its own: build.bat sets its own
-:: variables (CFLAGS...) and goes to its own folder.
-pushd "%THIS_DIR%"
-cmd /c build.bat dll %MODE%
-set GAME_RESULT=%errorlevel%
-popd
-if not "%GAME_RESULT%"=="0" exit /b 1
 
 echo Building tests %MODE%...
 

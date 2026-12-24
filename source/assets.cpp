@@ -2,14 +2,14 @@
 
 static const asset_type_desc_t k_asset_types[] =
 {
-	{ AssetType_None,       "None",         0,        0,      0,            MetaType_none,            0,                      0                         },
-	{ AssetType_Actor,      "Actor types",  0,        0,      "Actor",      MetaType_none,            0,                      0                         }, // an actor's block
-	{ AssetType_Mesh,       "Meshes",       0,        ".obj", "Mesh",       MetaType_mesh_asset_t,    MeshAssetRelease,       MeshAssetUnloadUnused     },
-	{ AssetType_Texture,    "Textures",     0,        ".png", "Texture",    MetaType_texture_asset_t, TextureAssetRelease,    TextureAssetUnloadUnused  },
-	{ AssetType_AddonShape, "Addon shapes", 0,        0,      "AddonShape", MetaType_none,            AddonShapeAssetRelease, AddonShapeAssetUnloadUnused }, // its strokes
-	{ AssetType_Animation,  "Animations",   0,        0,      "Animation",  MetaType_none,            AnimationAssetRelease,  AnimationAssetUnloadUnused }, // its states
-	{ AssetType_Widget,     "Widgets",      0,        0,      "Widget",     MetaType_none,            WidgetAssetRelease,     WidgetAssetUnloadUnused }, // its elements
-	{ AssetType_Level,      "Levels",       ".level", 0,      0,            MetaType_none,            0,                      0                         },
+	{ AssetType_None,       ClassKind_None,  "None",         0,        0,      0,            MetaType_none,            0,                      0                         },
+	{ AssetType_Actor,      ClassKind_Asset, "Actor types",  0,        0,      "Actor",      MetaType_none,            0,                      0                         }, // an actor's block
+	{ AssetType_Mesh,       ClassKind_Asset, "Meshes",       0,        ".obj", "Mesh",       MetaType_mesh_asset_t,    MeshAssetRelease,       MeshAssetUnloadUnused     },
+	{ AssetType_Texture,    ClassKind_Asset, "Textures",     0,        ".png", "Texture",    MetaType_texture_asset_t, TextureAssetRelease,    TextureAssetUnloadUnused  },
+	{ AssetType_AddonShape, ClassKind_Asset, "Addon shapes", 0,        0,      "AddonShape", MetaType_none,            AddonShapeAssetRelease, AddonShapeAssetUnloadUnused }, // its strokes
+	{ AssetType_Animation,  ClassKind_Asset, "Animations",   0,        0,      "Animation",  MetaType_none,            AnimationAssetRelease,  AnimationAssetUnloadUnused }, // its states
+	{ AssetType_Widget,     ClassKind_Asset, "Widgets",      0,        0,      "Widget",     MetaType_none,            WidgetAssetRelease,     WidgetAssetUnloadUnused }, // its elements
+	{ AssetType_Level,      ClassKind_Asset, "Levels",       ".level", 0,      0,            MetaType_none,            0,                      0                         },
 };
 static_assert((ArrayCount(k_asset_types)) == AssetType_Num, "k_asset_types needs one entry per enum_asset_type");
 
@@ -20,15 +20,81 @@ static const char *k_assets_skipped_folders[] =
 	"engine",
 };
 
+/* The added classes (a module's, in its memory): rows in number order, from GAME_TYPE_FIRST. */
+struct asset_types_added_t
+{
+	asset_type_desc_t *rows;
+	u32 count;
+};
+
+global asset_types_added_t g_asset_types_added;
+
 global_f asset_type_desc_t*
 AssetTypeDesc(u32 type)
 {
-	if(type >= AssetType_Num)
+	// The engine's own, by number (the table is const: the one cast of this file).
+	if(type < AssetType_Num)
 	{
-		return 0;
+		return (asset_type_desc_t*)&k_asset_types[type];
 	}
-	// The table is const: the one cast of this file.
-	return (asset_type_desc_t*)&k_asset_types[type];
+
+	// An added one.
+	for(u32 idx = 0;
+		idx < g_asset_types_added.count;
+		++idx)
+	{
+		if(g_asset_types_added.rows[idx].asset_type == type)
+		{
+			return &g_asset_types_added.rows[idx];
+		}
+	}
+	return 0;
+}
+
+global_f b32
+AssetTypeIsDataAsset(u32 type)
+{
+	asset_type_desc_t *desc = AssetTypeDesc(type);
+	return desc && (desc->kind == ClassKind_DataAsset);
+}
+
+global_f u32
+AssetTypeCount()
+{
+	return (AssetType_Num - 1) + g_asset_types_added.count;
+}
+
+global_f asset_type_desc_t*
+AssetTypeAt(u32 idx)
+{
+	// The engine's first (without None), then the added ones.
+	u32 engine_count = AssetType_Num - 1;
+	if(idx < engine_count)
+	{
+		return AssetTypeDesc(AssetType_None + 1 + idx);
+	}
+	u32 added = idx - engine_count;
+	return (added < g_asset_types_added.count) ? &g_asset_types_added.rows[added] : 0;
+}
+
+global_f void
+AssetTypesAdd(asset_type_desc_t *rows, u32 count)
+{
+	// Their numbers, never the engine's: whoever adds them checked them (a mistake here is the engine's).
+	for(u32 idx = 0;
+		idx < count;
+		++idx)
+	{
+		MAYORANA_ASSERT((rows[idx].asset_type >= GAME_TYPE_FIRST) && (rows[idx].asset_type < GAME_TYPE_FIRST + GAME_TYPES_MAX));
+	}
+	g_asset_types_added.rows = rows;
+	g_asset_types_added.count = count;
+}
+
+global_f void
+AssetTypesRemoveAdded()
+{
+	g_asset_types_added = {};
 }
 
 global_f b32
@@ -151,12 +217,12 @@ AssetsIsSkippedFolder(char *name, u32 depth)
 
 /** One folder and, below it, its folders. False if the registry filled up. */
 internal_f b32
-AssetsScanFolder(asset_registry_t *asset_registry, char *folder, u32 depth, string_table_t *string_table, arena_t *scratch_arena)
+AssetsScanFolder(asset_registry_t *asset_registry, char *folder, u32 depth, engine_shared_data_t *shared_data)
 {
-	// The listing only lives while this folder is scanned (its sub folders use the arena after it).
-	u64 used_before = scratch_arena->used;
+	// The listing only lives while this folder is scanned (its sub folders use the temporary memory after it).
+	SCRATCH_ARENA(&g_memory.transient);
 	platform_directory_list_t list = {};
-	if(!PlatformListDirectory(scratch_arena, folder, &list))
+	if(!PlatformListDirectory(temp_arena, folder, &list))
 	{
 		return true; // a folder that cannot be read is left out, the rest goes on
 	}
@@ -178,7 +244,7 @@ AssetsScanFolder(asset_registry_t *asset_registry, char *folder, u32 depth, stri
 		{
 			if(!AssetsIsSkippedFolder(entry->name, depth))
 			{
-				b_ok = AssetsScanFolder(asset_registry, path, depth + 1, string_table, scratch_arena);
+				b_ok = AssetsScanFolder(asset_registry, path, depth + 1, shared_data);
 			}
 			continue;
 		}
@@ -189,7 +255,7 @@ AssetsScanFolder(asset_registry_t *asset_registry, char *folder, u32 depth, stri
 		{
 			// Its type is inside. A broken one is left out, the rest goes on.
 			char error[SERIALIZER_ERROR_MAX];
-			if(!AssetFileLoad(scratch_arena, path, string_table, &desc, error))
+			if(!AssetFileLoad(shared_data, path, &desc, error))
 			{
 				LOG(LogAssetRegistry, Error, "%s left out: %s", path, error);
 				continue;
@@ -211,32 +277,33 @@ AssetsScanFolder(asset_registry_t *asset_registry, char *folder, u32 depth, stri
 		asset_t *asset = &asset_registry->assets[asset_registry->count++];
 		asset->type = type;
 		asset->desc = desc;
-		asset->path = NameFromText(string_table, path);
+		asset->path = NameFromText(SUBSYSTEM(shared_data, StringTable), path);
 		char *text = NameText(asset->path);
 		asset->name = text + cstr_size(folder) + 1;
 	}
 
-	scratch_arena->used = used_before;
 	return b_ok;
 }
 
 global_f b32
-AssetRegistryScan(asset_registry_t *asset_registry, char *root, string_table_t *string_table, arena_t *scratch_arena)
+AssetRegistryScan(asset_registry_t *asset_registry, char *root, engine_shared_data_t *shared_data)
 {
 	asset_registry->count = 0;
 	asset_registry->b_full = false;
 
-	platform_directory_list_t probe = {};
-	u64 used_before = scratch_arena->used;
-	b32 b_root_exists = PlatformListDirectory(scratch_arena, root, &probe);
-	scratch_arena->used = used_before;
+	b32 b_root_exists = false;
+	{
+		SCRATCH_ARENA(&g_memory.transient);
+		platform_directory_list_t probe = {};
+		b_root_exists = PlatformListDirectory(temp_arena, root, &probe);
+	}
 	if(!b_root_exists)
 	{
 		LOG(LogAssetRegistry, Error, "Cannot read the assets folder %s", root);
 		return false;
 	}
 
-	b32 b_ok = AssetsScanFolder(asset_registry, root, 0, string_table, scratch_arena);
+	b32 b_ok = AssetsScanFolder(asset_registry, root, 0, shared_data);
 
 	// Insertion sort: a few hundred assets, once per scan.
 	for(u32 idx = 1;
@@ -314,9 +381,9 @@ AssetsMakeAssetPath(char *dest, char *source_path, char *source_extension, char 
 
 /** One file: writes its .asset if no asset comes from it yet. True if it wrote one. */
 internal_f b32
-AssetsImportFile(asset_registry_t *asset_registry, char *path, u32 type, string_table_t *string_table, arena_t *scratch_arena)
+AssetsImportFile(asset_registry_t *asset_registry, char *path, u32 type, engine_shared_data_t *shared_data)
 {
-	name_t source = NameFromText(string_table, path);
+	name_t source = NameFromText(SUBSYSTEM(shared_data, StringTable), path);
 	for(u32 idx = 0;
 		idx < asset_registry->count;
 		++idx)
@@ -338,7 +405,7 @@ AssetsImportFile(asset_registry_t *asset_registry, char *path, u32 type, string_
 	{
 		// Another asset has the name (a mesh and its texture, crate.obj and crate.png): this one says its type. If it is
 		// not in the registry it is a broken file, maybe this one's: it is fixed by hand, not duplicated.
-		b32 b_other_asset = AssetRegistryFind(asset_registry, NameFromText(string_table, asset_path)) != 0;
+		b32 b_other_asset = AssetRegistryFind(asset_registry, NameFromText(SUBSYSTEM(shared_data, StringTable), asset_path)) != 0;
 		if(!b_other_asset ||
 		   !AssetsMakeAssetPath(asset_path, path, type_desc->source_extension, type_desc->file_name) ||
 		   PlatformFileExists(asset_path))
@@ -351,7 +418,7 @@ AssetsImportFile(asset_registry_t *asset_registry, char *path, u32 type, string_
 	asset_desc_t asset = {};
 	asset.type = type;
 	AssetFileSetSource(&asset, source);
-	if(!AssetFileSave(scratch_arena, asset_path, &asset))
+	if(!AssetFileSave(asset_path, &asset))
 	{
 		LOG(LogAssetRegistry, Error, "Could NOT write %s", asset_path);
 		return false;
@@ -364,7 +431,7 @@ AssetsImportFile(asset_registry_t *asset_registry, char *path, u32 type, string_
 		asset_t *added = &asset_registry->assets[asset_registry->count++];
 		*added = {};
 		added->type = type;
-		added->path = NameFromText(string_table, asset_path);
+		added->path = NameFromText(SUBSYSTEM(shared_data, StringTable), asset_path);
 		added->name = NameText(added->path);
 		added->desc = asset;
 	}
@@ -373,11 +440,11 @@ AssetsImportFile(asset_registry_t *asset_registry, char *path, u32 type, string_
 
 /** One folder and, below it, its folders. Returns how many .asset files it wrote. */
 internal_f u32
-AssetsImportFolder(asset_registry_t *asset_registry, char *folder, u32 depth, string_table_t *string_table, arena_t *scratch_arena)
+AssetsImportFolder(asset_registry_t *asset_registry, char *folder, u32 depth, engine_shared_data_t *shared_data)
 {
-	u64 used_before = scratch_arena->used;
+	SCRATCH_ARENA(&g_memory.transient);
 	platform_directory_list_t list = {};
-	if(!PlatformListDirectory(scratch_arena, folder, &list))
+	if(!PlatformListDirectory(temp_arena, folder, &list))
 	{
 		return 0;
 	}
@@ -399,7 +466,7 @@ AssetsImportFolder(asset_registry_t *asset_registry, char *folder, u32 depth, st
 		{
 			if(!AssetsIsSkippedFolder(entry->name, depth))
 			{
-				imported += AssetsImportFolder(asset_registry, path, depth + 1, string_table, scratch_arena);
+				imported += AssetsImportFolder(asset_registry, path, depth + 1, shared_data);
 			}
 			continue;
 		}
@@ -409,29 +476,28 @@ AssetsImportFolder(asset_registry_t *asset_registry, char *folder, u32 depth, st
 		{
 			continue;
 		}
-		if(AssetsImportFile(asset_registry, path, type, string_table, scratch_arena))
+		if(AssetsImportFile(asset_registry, path, type, shared_data))
 		{
 			++imported;
 		}
 	}
 
-	scratch_arena->used = used_before;
 	return imported;
 }
 
 global_f u32
-AssetRegistryImport(asset_registry_t *asset_registry, char *root, string_table_t *string_table, arena_t *scratch_arena)
+AssetRegistryImport(asset_registry_t *asset_registry, char *root, engine_shared_data_t *shared_data)
 {
 	// What is already imported has to be known for sure: with a half read registry it would write duplicates.
-	if(!AssetRegistryScan(asset_registry, root, string_table, scratch_arena))
+	if(!AssetRegistryScan(asset_registry, root, shared_data))
 	{
 		LOG(LogAssetRegistry, Error, "Nothing imported, the assets could not be read");
 		return 0;
 	}
-	u32 imported = AssetsImportFolder(asset_registry, root, 0, string_table, scratch_arena);
+	u32 imported = AssetsImportFolder(asset_registry, root, 0, shared_data);
 	if(imported > 0)
 	{
-		AssetRegistryScan(asset_registry, root, string_table, scratch_arena);
+		AssetRegistryScan(asset_registry, root, shared_data);
 	}
 	LOG(LogAssetRegistry, Log, "%u imported", imported);
 	return imported;
@@ -445,18 +511,39 @@ AssetRegistrySource(asset_registry_t *asset_registry, name_t path, u32 type)
 		LOG(LogAssetRegistry, Warning, "Asked for %s before the assets were scanned", !NameIsNone(path) ? NameText(path) : "(none)");
 		return NAME_NONE;
 	}
-	asset_t *asset = AssetRegistryFind(asset_registry, path);
+	soft_asset_t soft = { path };
+	if(!AssetRegistryIsOfType(asset_registry, soft, type)) // it says why
+	{
+		if(NameIsNone(path))
+		{
+			LOG(LogAssetRegistry, Warning, "Asked for the source of no asset");
+		}
+		return NAME_NONE;
+	}
+	return AssetFileSource(&AssetRegistryFind(asset_registry, path)->desc);
+}
+
+
+global_f b32
+AssetRegistryIsOfType(asset_registry_t *asset_registry, soft_asset_t soft, u32 type)
+{
+	if(NameIsNone(soft.path))
+	{
+		return false;
+	}
+	asset_t *asset = asset_registry ? AssetRegistryFind(asset_registry, soft.path) : 0;
 	if(!asset)
 	{
-		LOG(LogAssetRegistry, Warning, "%s is not an asset of the project", !NameIsNone(path) ? NameText(path) : "(none)");
-		return NAME_NONE;
+		LOG(LogAssetRegistry, Warning, "%s is not an asset of the project", NameText(soft.path));
+		return false;
 	}
 	if(asset->type != type)
 	{
-		LOG(LogAssetRegistry, Warning, "%s is in %s, it should be in %s", NameText(path), AssetTypeDesc(asset->type)->name,
-		             AssetTypeDesc(type)->name);
-		return NAME_NONE;
+		asset_type_desc_t *is = AssetTypeDesc(asset->type);
+		asset_type_desc_t *expected = AssetTypeDesc(type);
+		LOG(LogAssetRegistry, Warning, "%s is a %s, not a %s", NameText(soft.path), is ? is->name : "(nothing)",
+		    expected ? expected->name : "(no such class)");
+		return false;
 	}
-	return AssetFileSource(&asset->desc);
+	return true;
 }
-

@@ -15,22 +15,10 @@ GAME_EXPORT GAME_API_INFO(GameApiInfo)
 }
 
 /////////////
-/// Its types: what the engine copies when it loads the DLL (game_types.h)
+/// Its types: what the engine copies when it loads the DLL (game_module_data.h)
 
-static const health_component_t      k_health_component_default      = { 10 };
-static const unit_component_t        k_unit_component_default        = { UnitTeam_Player, 4, 1, 3, Card_Strike, Card_Strike, Card_Dash, Card_None };
-static const battle_grid_component_t k_battle_grid_component_default = { 10, 8 };
-static const obstacle_component_t    k_obstacle_component_default    = { 1, 1 };
-
-static const game_component_type_desc_t k_game_component_types[] =
-{
-	{ GameComponentType_Health,     "Health",     MetaType_health_component_t,      sizeof(health_component_t),      (void*)&k_health_component_default      },
-	{ GameComponentType_Unit,       "Unit",       MetaType_unit_component_t,        sizeof(unit_component_t),        (void*)&k_unit_component_default        },
-	{ GameComponentType_BattleGrid, "BattleGrid", MetaType_battle_grid_component_t, sizeof(battle_grid_component_t), (void*)&k_battle_grid_component_default },
-	{ GameComponentType_Obstacle,   "Obstacle",   MetaType_obstacle_component_t,    sizeof(obstacle_component_t),    (void*)&k_obstacle_component_default    },
-};
-static_assert((ArrayCount(k_game_component_types)) == GameComponentType_End - GAME_COMPONENT_TYPE_FIRST,
-              "One row per game component, in enum order");
+// Every type it declares (k_game_types) is generated from its structs (MY_STRUCT(Component=...), MY_STRUCT(DataAsset=...)), at the end of
+// its reflection.
 
 // Its modes, by number and name: what a level names (game_mode "Battle") and the editor lists.
 static const game_mode_type_desc_t k_game_mode_types[] =
@@ -40,11 +28,11 @@ static const game_mode_type_desc_t k_game_mode_types[] =
 };
 static_assert((ArrayCount(k_game_mode_types)) == GameModeType_Num - 1, "One row per game mode (but None)");
 
-GAME_EXPORT GAME_TYPES(GameTypes)
+GAME_EXPORT GAME_MODULE_DATA(GameModuleData)
 {
 	// k_ tables are the only const: the casts live here, at the border.
-	types->components = (game_component_type_desc_t*)k_game_component_types;
-	types->component_count = ArrayCount(k_game_component_types);
+	types->types = (class_desc_t*)k_game_types;
+	types->type_count = ArrayCount(k_game_types);
 	types->reflection = (type_definition**)all_type_definitions;
 	types->reflection_count = ArrayCount(all_type_definitions);
 	types->game_modes = (game_mode_type_desc_t*)k_game_mode_types;
@@ -119,6 +107,18 @@ PlayerOnEndTurn(void *context, void *payload)
 	((game_state_t*)context)->controls.b_end_turn = true;
 }
 
+internal_f void
+PlayerOnAdvance(void *context, void *payload)
+{
+	((game_state_t*)context)->controls.b_advance = true;
+}
+
+internal_f void
+PlayerOnInteract(void *context, void *payload)
+{
+	((game_state_t*)context)->controls.b_interact = true;
+}
+
 static const action_callback_desc_t k_player_actions[] =
 {
 	{ GameAction_MoveX, PlayerOnMoveX },
@@ -128,6 +128,8 @@ static const action_callback_desc_t k_player_actions[] =
 	{ GameAction_Select, PlayerOnSelect },
 	{ GameAction_Cancel, PlayerOnCancel },
 	{ GameAction_EndTurn, PlayerOnEndTurn },
+	{ GameAction_Advance, PlayerOnAdvance },
+	{ GameAction_Interact, PlayerOnInteract },
 };
 
 /////////////
@@ -170,13 +172,21 @@ GAME_EXPORT GAME_UPDATE(GameUpdate)
 	TRACE(UpdateGameState);
 	game_state_t *state = GameState(memory);
 	state->seconds_played += dt;
+	// A dialog first, whatever the mode: the presses it takes are not the mode's (it ticks right after this, with what is left).
+	if(DialogIsActive(&state->dialog_player))
+	{
+		DialogUpdate(shared_data, &state->dialog_player, state->controls.b_advance, dt);
+		GameControlsEndFrame(&state->controls);
+	}
 	// What the level is played with is in its mode, which the engine ticks right after this.
 }
 
 GAME_EXPORT GAME_LEVEL_LOADED(GameLevelLoaded)
 {
 	GAME_ENTRY(api);
-	// The actors of before are gone: the engine possesses the new player and begins the new level's mode right after this.
+	// The actors of before are gone: the engine possesses the new player and begins the new level's mode right after this. What was
+	// being said is not of the new level.
+	DialogStop(shared_data, &GameState(memory)->dialog_player);
 }
 
 GAME_EXPORT GAME_SHUTDOWN(GameShutdown)

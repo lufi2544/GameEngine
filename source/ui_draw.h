@@ -106,6 +106,10 @@ UIDrawImage(ui_draw_list_t *list, ui_rect_t rect, ui_rect_t uv, ui_color_t color
 global_f void
 UIDrawRect(ui_draw_list_t *list, ui_rect_t rect, ui_color_t color);
 
+/** The outline of rect, thickness pixels wide, inside it. */
+global_f void
+UIDrawFrame(ui_draw_list_t *list, ui_rect_t rect, f32 thickness, ui_color_t color);
+
 /** Pixels from the arena (fails, pushing nothing, if they do not fit), all transparent except the white block. */
 global_f b32
 UIAtlasInit(ui_atlas_t *atlas, arena_t *arena);

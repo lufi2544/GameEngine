@@ -1,6 +1,5 @@
 /* asset_file.h: .asset files, text <-> asset_desc_t. */
 
-static string_table_t* TestsLevelStrings(); // test_level_file.cpp: the strings every test shares
 
 TEST_SUITE_BEGIN("asset_file");
 
@@ -42,10 +41,10 @@ TEST_CASE("every type with an asset file is written and read back the same")
 		asset.type = type;
 		asset.texture.source = NameFromText(TestsLevelStrings(), (char*)"../data/some file.bin");
 
-		REQUIRE(AssetFileSave(&arena, (char*)path, &asset));
+		REQUIRE(AssetFileSave((char*)path, &asset));
 		asset_desc_t loaded = {};
 		char error[SERIALIZER_ERROR_MAX];
-		b32 b_ok = AssetFileLoad(&arena, (char*)path, TestsLevelStrings(), &loaded, error);
+		b32 b_ok = AssetFileLoad(TestsSharedData(), (char*)path, &loaded, error);
 		PlatformDeleteFile((char*)path);
 		REQUIRE(b_ok);
 		CHECK_EQ(loaded.type, type);
@@ -77,10 +76,10 @@ TEST_CASE("an actor asset keeps what is of the kind and leaves out what is of th
 
 	static level_actor_desc_t loaded;
 	char error[SERIALIZER_ERROR_MAX];
-	REQUIRE(ActorAssetSave(&g_memory.transient, (char*)path, &actor));
-	b32 b_loaded = ActorAssetLoad(&g_memory.transient, (char*)path, TestsLevelStrings(), &loaded, error);
+	REQUIRE(ActorAssetSave((char*)path, &actor));
+	b32 b_loaded = ActorAssetLoad(TestsSharedData(), (char*)path, &loaded, error);
 	asset_desc_t asset = {};
-	b32 b_asset = AssetFileLoad(&g_memory.transient, (char*)path, TestsLevelStrings(), &asset, error);
+	b32 b_asset = AssetFileLoad(TestsSharedData(), (char*)path, &asset, error);
 	PlatformDeleteFile((char*)path);
 
 	REQUIRE(b_loaded);
@@ -97,7 +96,7 @@ TEST_CASE("an actor asset keeps what is of the kind and leaves out what is of th
 	// The registry reads it as any other asset; a texture is not an actor.
 	REQUIRE(b_asset);
 	CHECK_EQ(asset.type, (u32)AssetType_Actor);
-	CHECK_FALSE(ActorAssetLoad(&g_memory.transient, (char*)"../data/textures/crate.asset", TestsLevelStrings(), &loaded, error));
+	CHECK_FALSE(ActorAssetLoad(TestsSharedData(), (char*)"../data/textures/crate.asset", &loaded, error));
 	CHECK(TestsText(error) == "it is not an actor asset");
 
 	string_t why;
@@ -112,7 +111,7 @@ TEST_CASE("a new actor asset is called like its actor and never goes over anothe
 	level_actor_desc_t actor = {};
 	actor.transform = TransformIdentity();
 	char *reason = 0;
-	CHECK(NameIsNone(ActorAssetSaveNew(&g_memory.transient, folder, TestsLevelStrings(), &actor, &reason))); // no name
+	CHECK(NameIsNone(ActorAssetSaveNew(TestsSharedData(), folder, &actor, &reason))); // no name
 	REQUIRE(reason != nullptr);
 	CHECK(TestsContains(reason, "needs a name"));
 
@@ -126,17 +125,17 @@ TEST_CASE("a new actor asset is called like its actor and never goes over anothe
 	for(const char *path : expected)
 	{
 		actor.transform.scale.x += 1.0f;
-		name_t saved = ActorAssetSaveNew(&g_memory.transient, folder, TestsLevelStrings(), &actor);
+		name_t saved = ActorAssetSaveNew(TestsSharedData(), folder, &actor);
 		REQUIRE(!NameIsNone(saved));
 		CHECK(TestsText(NameText(saved)) == path);
 	}
 	level_actor_desc_t first;
 	char error[SERIALIZER_ERROR_MAX];
-	CHECK(ActorAssetLoad(&g_memory.transient, (char*)expected[0], TestsLevelStrings(), &first, error));
+	CHECK(ActorAssetLoad(TestsSharedData(), (char*)expected[0], &first, error));
 	CHECK_EQ(first.transform.scale.x, 2.0f); // still the first one
 
 	actor.name = NameFromText(TestsLevelStrings(), TestsRepeat('x', 400).to_cstr());
-	CHECK(NameIsNone(ActorAssetSaveNew(&g_memory.transient, folder, TestsLevelStrings(), &actor)));
+	CHECK(NameIsNone(ActorAssetSaveNew(TestsSharedData(), folder, &actor)));
 
 	for(const char *path : expected)
 	{
@@ -150,8 +149,8 @@ TEST_CASE("wrong asset files fail and say why")
 	TestsInitEngineMemory();
 	struct { const char *text; const char *error; } cases[] =
 	{
-		{ "",                                              "starts with its version" },
-		{ "asset Texture { source \"a.png\" }",            "starts with its version" },
+		{ "",                                              "expected 'version'" },
+		{ "asset Texture { source \"a.png\" }",            "expected 'version'" },
 		{ "version 2 asset Texture { source \"a.png\" }",  "not supported" },
 		{ "version 1",                                     "expected 'asset'" },
 		{ "version 1 asset Banana { source \"a.png\" }",   "unknown asset type" },
@@ -172,7 +171,7 @@ TEST_CASE("wrong asset files fail and say why")
 
 	asset_desc_t asset = {};
 	char error[SERIALIZER_ERROR_MAX];
-	CHECK_FALSE(AssetFileLoad(&g_memory.transient, (char*)"engine_tests_no_such.asset", TestsLevelStrings(), &asset, error));
+	CHECK_FALSE(AssetFileLoad(TestsSharedData(), (char*)"engine_tests_no_such.asset", &asset, error));
 	CHECK(TestsText(error) == "could not read the file");
 }
 
@@ -184,7 +183,7 @@ TEST_CASE("an unknown property is a warning; a type without asset file cannot be
 	CHECK_EQ(asset.warning_count, 1u);
 
 	asset.type = AssetType_Level;
-	CHECK_FALSE(AssetFileSave(&g_memory.transient, (char*)"engine_tests_asset_file.tmp", &asset));
+	CHECK_FALSE(AssetFileSave((char*)"engine_tests_asset_file.tmp", &asset));
 }
 
 TEST_SUITE_END();

@@ -58,8 +58,8 @@ StringTableFind(string_table_t *string_table, char* string, u32 *out_free_key)
 	return 0;
 }
 
-global_f string_t* 
-StringTableAddString(string_table_t *string_table, char* string)
+global_f string_t*
+StringTableRequestString(string_table_t *string_table, char* string)
 {	
 	u32 key = 0;
 	string_t *existing = StringTableFind(string_table, string, &key);
@@ -80,21 +80,6 @@ StringTableAddString(string_table_t *string_table, char* string)
 	}
 	
 	LOG(LogStringTable, Verbose, "Added \"%s\"", string);
-	
-	return result;
-}
-
-global_f string_t*
-StringTableRequestString(string_table_t* string_table, char* string)
-{	
-	u32 key = 0;
-	string_t* result = StringTableFind(string_table, string, &key);
-	
-	// Create a new entry if the string not found
-	if(result == 0)
-	{
-		return StringTableAddString(string_table, string);
-	}
 	
 	return result;
 }

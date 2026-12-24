@@ -28,7 +28,7 @@ static const subsystem_desc_t k_subsystems[] =
 	{ Subsystem_AnimationsManager, "animations manager", sizeof(subsystem_AnimationsManager_t), enum_memory_sandbox_animations_manager,
 	  (subsystem_init_t*)AnimationsManagerInit, false },
 	{ Subsystem_GameModule,        "game module",        sizeof(subsystem_GameModule_t),        enum_memory_sandbox_game_module,
-	  (subsystem_init_t*)GameModuleInit,        false },
+	  (subsystem_init_t*)GameModuleInit,        true  }, // a tool reads what the game declares too (GameModuleReadTypes)
 	// A tool draws an empty world too: its frame takes the light from here.
 	{ Subsystem_Level,             "level",              sizeof(subsystem_Level_t),             enum_memory_sandbox_level,
 	  (subsystem_init_t*)LevelInit,             true  },

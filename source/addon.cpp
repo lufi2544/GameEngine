@@ -163,17 +163,10 @@ AddonComponentTake(engine_shared_data_t *shared_data, addon_component_t *compone
 {
 	u32 held = component->shape_handle;
 	component->shape_handle = 0;
-	if(!NameIsNone(component->shape))
+	soft_asset_t soft = { component->shape };
+	if(AssetRegistryIsOfType(SUBSYSTEM(shared_data, AssetRegistry), soft, AssetType_AddonShape)) // it says why
 	{
-		asset_t *asset = SUBSYSTEM(shared_data, AssetRegistry) ? AssetRegistryFind(SUBSYSTEM(shared_data, AssetRegistry), component->shape) : 0;
-		if(asset && (asset->type == AssetType_AddonShape))
-		{
-			component->shape_handle = AddonShapesGet(SUBSYSTEM(shared_data, AddonShapes), component->shape);
-		}
-		else
-		{
-			LOG(LogAddon, Warning, "%s is not an addon shape: it is not drawn", NameText(component->shape));
-		}
+		component->shape_handle = AddonShapesGet(SUBSYSTEM(shared_data, AddonShapes), component->shape);
 	}
 	AssetManagerRelease(shared_data, AssetType_AddonShape, held);
 }
@@ -182,7 +175,7 @@ AddonComponentTake(engine_shared_data_t *shared_data, addon_component_t *compone
 internal_f void
 AddonComponentSendToRenderer(engine_shared_data_t *shared_data, actor_t *actor, addon_component_t *component)
 {
-	component->strength = AddonClamp(component->strength, 0.0f, 1.0f);
+	component->strength = F32Clamp(component->strength, 0.0f, 1.0f);
 	if(component->effect >= AddonEffect_Num)
 	{
 		component->effect = AddonEffect_Water;

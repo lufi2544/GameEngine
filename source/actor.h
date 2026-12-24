@@ -5,7 +5,7 @@
 struct scene_proxy_t;
 struct actor_manager_t;
 
-/** The first component of this type (enum_game_components) the actor has, in order; 0 if it has none. */
+/** The first component of this type (enum_component_type) the actor has, in order; 0 if it has none. */
 global_f void*
 ActorFindComponent(actor_t *actor, u8 type);
 

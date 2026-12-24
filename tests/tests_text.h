@@ -16,6 +16,26 @@ TestsTextArena()
 	return &arena;
 }
 
+/** An arena of a test (a static one), whole and empty: its memory is taken the first time. Its size too: push_arena cuts from the end, and
+ * reset_arena does not give that back. */
+static arena_t*
+TestsArenaReset(arena_t *arena, u64 size)
+{
+	if(!arena->data)
+	{
+		*arena = push_arena(&g_memory.permanent, size);
+	}
+	arena->size = size;
+	reset_arena(arena);
+	return arena;
+}
+
+static void
+TestsWriteTextFile(char *path, char *text)
+{
+	REQUIRE(PlatformWriteFile(path, text, cstr_size(text)));
+}
+
 /** A copy with its 0. Made here, two texts are == if their chars are. */
 static string_t
 TestsText(char *text, u64 length)

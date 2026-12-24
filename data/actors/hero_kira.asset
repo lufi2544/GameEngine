@@ -26,9 +26,12 @@ asset Actor
 		move_range 4
 		attack_range 3
 		attack_damage 3
-		card_0 Card_Snipe
-		card_1 Card_Grenade
-		card_2 Card_Patch
-		card_3 Card_Dash
+		cards
+		{
+			Card_Snipe
+			Card_Grenade
+			Card_Patch
+			Card_Dash
+		}
 	}
 }

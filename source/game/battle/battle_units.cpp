@@ -231,10 +231,12 @@ BattleUnitsReadLevel(battle_units_t *units, battle_board_t *board, engine_shared
 		unit.move_range = unit_component->move_range;
 		unit.attack_range = unit_component->attack_range;
 		unit.attack_damage = unit_component->attack_damage;
-		unit.cards[0] = unit_component->card_0;
-		unit.cards[1] = unit_component->card_1;
-		unit.cards[2] = unit_component->card_2;
-		unit.cards[3] = unit_component->card_3;
+		for(u32 card = 0;
+			card < ArrayCount(unit.cards);
+			++card)
+		{
+			unit.cards[card] = unit_component->cards[card]; // the same size: UNIT_CARDS_MAX, data/game_sizes.config
+		}
 		if(!BattleBoardTileAt(board, actor->transform.position, &unit.tile) || (BattleUnitsAdd(units, board, &unit) == BATTLE_NO_UNIT))
 		{
 			LOG(LogGame, Warning, "A unit at (%d, %d) is off the board, on a taken tile, or one too many (%u at most): it does not fight",

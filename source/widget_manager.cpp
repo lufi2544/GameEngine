@@ -61,7 +61,7 @@ WidgetManagerTakeAsset(widget_manager_t *widget_manager, name_t file)
 	widget_asset_slot_t *slot = &widget_manager->assets[free_slot];
 	char error[SERIALIZER_ERROR_MAX];
 	SCRATCH_ARENA(&g_memory.transient);
-	if(!WidgetAssetLoad(temp_arena, NameText(file), SUBSYSTEM(widget_manager->shared_data, StringTable), &slot->asset, error))
+	if(!WidgetAssetLoad(widget_manager->shared_data, NameText(file), &slot->asset, error))
 	{
 		LOG(LogWidget, Error, "The widget %s could not be read: %s", NameText(file), error);
 		*slot = {};
@@ -592,6 +592,7 @@ internal_f void
 WidgetBuildElements(ui_state_t *ui, widget_asset_t *asset, u32 *textures, widget_build_target_t *target, u32 key_seed, ui_rect_t area,
                     f32 scale, b32 b_build, u32 extra_flags, ui_rect_t *out_rects, b32 *out_shown)
 {
+	WidgetAssetLayout(asset, area, scale, out_rects);
 	u32 hovered = 0;
 	for(u32 idx = 0;
 		idx < asset->element_count;
@@ -600,12 +601,8 @@ WidgetBuildElements(ui_state_t *ui, widget_asset_t *asset, u32 *textures, widget
 		widget_element_t *element = &asset->elements[idx];
 		widget_element_look_t look = WidgetElementLook(asset, textures, idx, target);
 		u32 parent = asset->parent_of[idx];
-		ui_rect_t parent_rect = (parent == WIDGET_NO_PARENT) ? area : out_rects[parent];
-		ui_anchors_t anchors = { element->anchors.min_x, element->anchors.min_y, element->anchors.max_x, element->anchors.max_y };
-		ui_rect_t offsets = { element->offsets.x0, element->offsets.y0, element->offsets.x1, element->offsets.y1 };
-		ui_rect_t rect = UIRectFromAnchors(parent_rect, anchors, offsets, scale);
+		ui_rect_t rect = out_rects[idx];
 		b32 b_shown = look.b_visible && ((parent == WIDGET_NO_PARENT) || out_shown[parent]);
-		out_rects[idx] = rect;
 		out_shown[idx] = b_shown;
 		if(!b_build || !b_shown)
 		{
@@ -799,7 +796,7 @@ WidgetManagerReload(widget_manager_t *widget_manager)
 		SCRATCH_ARENA(&g_memory.transient);
 		widget_asset_t *again = push_struct(temp_arena, widget_asset_t);
 		char error[SERIALIZER_ERROR_MAX];
-		if(!WidgetAssetLoad(temp_arena, NameText(slot->file), SUBSYSTEM(widget_manager->shared_data, StringTable), again, error))
+		if(!WidgetAssetLoad(widget_manager->shared_data, NameText(slot->file), again, error))
 		{
 			LOG(LogWidget, Warning, "%s was saved and could not be read: the one there was goes on (%s)", NameText(slot->file), error);
 			continue;

@@ -2,7 +2,13 @@
  * whom), the turns, a click of the player becoming an order, and what an enemy chooses. Compiled here as they are: the game does not
  * know about the tests. No engine, no GPU. The board is 8 x 6 tiles, tile (0, 0) at world (0, 0). */
 
+#include "game/generated/game_sizes_generated.h"
+#include "game/generated/game_types_generated.h"
 #include "game/game_components.h"
+#include "game/game_assets.h"
+#include "game/dialog/dialog_types.h"
+#include "game/dialog/dialog_player.h"
+#include "game/dialog/dialog_trigger.h"
 #include "game/game.h"
 #include "game/game_config.h"
 #include "game/battle/battle_mode.h"
@@ -470,7 +476,7 @@ struct tests_battle_mode_t
 		frame.type = GameModeType_Battle;
 		frame.state = &battle;
 		frame.state_size = sizeof(battle);
-		frame.scratch = &g_memory.transient;
+		frame.arena = &g_memory.transient;
 		frame.camera = &camera;
 		frame.world_overlay = world_overlay;
 		LookAt(-1, -1); // off the board
@@ -493,7 +499,7 @@ struct tests_battle_mode_t
 	void Grid(u32 width, u32 depth)
 	{
 		battle_grid_component_t grid = { width, depth };
-		REQUIRE(ActorManagerActorAddComponent(&actors.actor_manager, Actor(0.0f, 0.0f), GameComponentType_BattleGrid, &grid));
+		REQUIRE(ActorManagerActorAddComponent(&actors.actor_manager, Actor(0.0f, 0.0f), GameType_BattleGrid, &grid));
 	}
 
 	actor_handle_t Unit(u32 team, f32 x, f32 z, s32 health, u32 move_range, u32 attack_range, s32 attack_damage)
@@ -501,8 +507,8 @@ struct tests_battle_mode_t
 		actor_handle_t actor = Actor(x, z);
 		unit_component_t unit = { (enum_unit_team)team, move_range, attack_range, attack_damage };
 		health_component_t max_health = { health };
-		REQUIRE(ActorManagerActorAddComponent(&actors.actor_manager, actor, GameComponentType_Unit, &unit));
-		REQUIRE(ActorManagerActorAddComponent(&actors.actor_manager, actor, GameComponentType_Health, &max_health));
+		REQUIRE(ActorManagerActorAddComponent(&actors.actor_manager, actor, GameType_Unit, &unit));
+		REQUIRE(ActorManagerActorAddComponent(&actors.actor_manager, actor, GameType_Health, &max_health));
 		return actor;
 	}
 
@@ -609,8 +615,8 @@ TEST_CASE_FIXTURE(tests_battle_mode_t, "cards in a battle: a widget per card of 
 	actor_t *it = ActorManagerFindActor(&actors.actor_manager, hero); // its cards: Snipe and Grenade
 	unit_component_t *unit = GAME_ACTOR_FIND_COMPONENT(it, Unit);
 	REQUIRE(unit != nullptr);
-	unit->card_0 = Card_Snipe;
-	unit->card_1 = Card_Grenade;
+	unit->cards[0] = Card_Snipe;
+	unit->cards[1] = Card_Grenade;
 	actor_handle_t enemy = Unit(UnitTeam_Enemy, 4.0f, 1.0f, 20, 2, 1, 3);
 	BattleModeBegin(&state, &frame);
 	REQUIRE(battle.b_ready);
@@ -646,6 +652,42 @@ TEST_CASE_FIXTURE(tests_battle_mode_t, "a level without a board: no battle, and 
 	CHECK_FALSE(battle.b_ready);
 	Update();
 	CHECK_EQ(world_overlay->vertex_count, 0u);
+}
+
+TEST_CASE("a unit's cards are an array: the heroes' files say theirs, the rest of the array empty; an enemy has none")
+{
+	// Kira: four cards in her file (cards { ... }), the rest of the UNIT_CARDS_MAX empty.
+	level_actor_desc_t kira = {};
+	char error[SERIALIZER_ERROR_MAX];
+	REQUIRE(ActorAssetLoad(TestsSharedData(), (char*)"../data/actors/hero_kira.asset", &kira, error));
+	unit_component_t *unit = 0;
+	for(u32 idx = 0;
+		idx < kira.component_count;
+		++idx)
+	{
+		if(kira.components[idx].type == GameType_Unit)
+		{
+			unit = (unit_component_t*)kira.components[idx].data;
+		}
+	}
+	REQUIRE(unit != nullptr);
+	CHECK_EQ((u32)ArrayCount(unit->cards), (u32)UNIT_CARDS_MAX); // data/game_sizes.config
+	CHECK(unit->cards[0] == Card_Snipe);
+	CHECK(unit->cards[3] == Card_Dash);
+	CHECK(ARRAY_AT(unit->cards, UNIT_CARDS_MAX - 1) == Card_None);
+
+	// A thug: no cards in its file, all empty.
+	level_actor_desc_t thug = {};
+	REQUIRE(ActorAssetLoad(TestsSharedData(), (char*)"../data/actors/enemy_thug.asset", &thug, error));
+	for(u32 idx = 0;
+		idx < thug.component_count;
+		++idx)
+	{
+		if(thug.components[idx].type == GameType_Unit)
+		{
+			CHECK(((unit_component_t*)thug.components[idx].data)->cards[0] == Card_None);
+		}
+	}
 }
 
 TEST_SUITE_END();

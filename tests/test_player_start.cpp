@@ -53,7 +53,7 @@ TEST_CASE_FIXTURE(tests_player_start_t, "what was born for the game goes with it
 {
 	actor_handle_t level_actor = Actor(vec3_t{ 0.0f, 0.0f, 0.0f }, true, (char*)TESTS_SPAWN_ASSET);
 	transform_t place = TransformIdentity();
-	REQUIRE_FALSE(ActorHandleIsNone(ActorManagerSpawnActor(actor_manager, TestsLevelStrings(), (char*)TESTS_SPAWN_ASSET, &place)));
+	REQUIRE_FALSE(ActorHandleIsNone(ActorManagerSpawnActor(actor_manager, (char*)TESTS_SPAWN_ASSET, &place)));
 	REQUIRE_FALSE(ActorHandleIsNone(ActorManagerSpawnAtPlayerStart(actor_manager, TestsLevelStrings())));
 	CHECK_EQ(ActorManagerDestroySpawned(actor_manager), 2u);
 	CHECK_EQ(ActorManagerLiveCount(actor_manager), 1u);

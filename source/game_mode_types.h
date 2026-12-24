@@ -2,7 +2,7 @@
 
 /* What the engine and game.dll agree on about game modes (game_mode.h): only types, game.dll includes it too.
  *
- * A game mode is the rules of a part of the game (exploring, a fight...). The game says which ones there are (GameTypes: a number
+ * A game mode is the rules of a part of the game (exploring, a fight...). The game says which ones there are (GameModuleData: a number
  * and a name each, so the editor lists them without running game code) and, when it starts, what each one does (its callbacks and
  * the size of its state: GameModeManagerRegister). The engine ticks the one in use. */
 
@@ -11,7 +11,7 @@
 struct camera_t;          // camera.h: the game passes it on (DebugDrawLine), it does not read it
 struct debug_draw_list_t; // debug_draw_types.h
 
-/* One of the game's modes, as GameTypes declares it. */
+/* One of the game's modes, as GameModuleData declares it. */
 struct game_mode_type_desc_t
 {
 	u32 type;   // the game's enum, from 1
@@ -27,7 +27,7 @@ struct game_mode_frame_t
 	u32 type;        // the game mode this is
 	void *state;     // its state: the block the game gave to the manager, all zero at its begin
 	u32 state_size;  // the size it declared
-	arena_t *scratch; // the game's temporary memory (given with the block): SCRATCH_ARENA(frame->scratch), gone after the callback
+	arena_t *arena;   // the game's temporary memory (given with the block): SCRATCH_ARENA(frame->arena), gone after the callback
 	// Where it draws this frame (engine_api: DebugDrawTriangle, DebugDrawLine), 0 outside a frame of the game:
 	camera_t *camera;                 // the frame's camera (lines face it)
 	debug_draw_list_t *world_overlay; // painted on the world, behind what stands on it (the tiles of a board)

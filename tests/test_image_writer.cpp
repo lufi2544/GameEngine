@@ -6,16 +6,8 @@ TEST_SUITE_BEGIN("image_writer");
 static arena_t*
 TestsImageArena()
 {
-	static arena_t arena;
-	static bool b_initialized = false;
-	if(!b_initialized)
-	{
-		arena = push_arena(&g_memory.permanent, Megabyte(64)); // a 1080p round trip needs ~50 MB (image, PNG, reader buffers)
-		b_initialized = true;
-	}
-
-	reset_arena(&arena);
-	return &arena;
+	static arena_t arena; // a 1080p round trip needs ~50 MB (image, PNG, reader buffers)
+	return TestsArenaReset(&arena, Megabyte(64));
 }
 
 // Every pixel different, so a swapped row, channel or byte shows up.

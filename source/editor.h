@@ -108,14 +108,14 @@ struct editor_frame_t
 	b32 b_new_clicked;           // the Actors panel's New: an empty actor
 	b32 b_new_player_start_clicked; // the Actors panel's Player start: an actor with a PlayerStart
 	u32 remove_component_plus_one; // the Inspector's x of the selected actor's component (index + 1), 0 = none
-	u32 add_component_type;      // the Inspector's Add component (enum_game_components), ComponentType_None = none
+	u32 add_component_type;      // the Inspector's Add component (enum_component_type), ComponentType_None = none
 	asset_registry_t *asset_registry; // the project's assets (the Assets panel); 0 = no panel
 	name_t asset_clicked;  // the Assets panel: this asset's row was clicked (select it)
 	name_t asset_dragged;  // the Assets panel: this actor type's row is being dragged (place one in the level)
 	b32 b_log_clicked;        // the Log button, as F1
 	u32 open_tool;            // picked in the Tools list (enum_editor_tool), None = nothing
-	name_t edit_animation; // Edit with an animation selected: the animation tool opens it, none = no
-	name_t edit_widget;    // ... with a widget selected: the widget tool opens it
+	name_t edit_in_tool;      // Edit with an asset selected whose class opens in a tool (k_editor_asset_edits): this one, none = no
+	u32 open_data_asset_type; // picked in the Tools list: a class of Data Asset, AssetType_None = nothing
 	b32 b_game_reloaded;      // the game has new code (it is stopped): Play ends here, and the level goes back
 	b32 b_game_building;      // game.dll is being built (EngineBuildGame): the Build button waits
 	b32 b_build_game_clicked; // the Build game button, as F10
@@ -351,6 +351,7 @@ struct editor_t
 	u32 trace_failed_seen;
 
 	platform_process_t *tool_processes[EditorTool_Num]; // the windows of the tools this editor opened
+	platform_process_t *data_asset_processes[GAME_TYPES_MAX]; // ... the Data Asset Inspector's, one per class (asset_type - GAME_TYPE_FIRST)
 	f32 animations_wait;       // seconds until the files of the animations are looked at again
 	b32 b_quit_warned;         // the engine waits for the second Esc and the notice saying so was shown
 
@@ -399,6 +400,28 @@ EditorNoticeDraw(editor_notice_t *notice, ui_state_t *ui, f32 dt, ui_draw_list_t
 /** Shows a notice, in place of the one there is. It does not write to the log: who does the thing already does. */
 global_f void
 EditorNotify(editor_t *editor, u32 verbosity, char *format, ...);
+
+/** Where the editable properties come from and what they can take: the component type (its asset properties,
+ * ComponentAssetPropertyType) and the asset selected in the Assets panel. */
+struct editor_property_context_t
+{
+	string_table_t *string_table;     // 0: strings are not shown
+	u32 component_type;               // ComponentType_None: no asset properties
+	name_t selected_asset;            // none = none
+	asset_registry_t *asset_registry; // 0 = none
+	b32 b_skip_arrays;                // whoever draws edits the arrays elsewhere (the Data Asset Inspector, on its left)
+};
+
+/** The reflected properties of a struct, editable in place (the inspector, Settings, the Data Asset Inspector): numbers, bools, names, enums
+ * as dropdowns, soft assets as a dropdown of every asset, structs inside, arrays as lists (add by filling the empty one after the used
+ * ones; Up, Down, Delete). True if something changed. */
+global_f b32
+EditorDrawEditableProperties(ui_state_t *ui, u32 meta_type, void *data, font_t *mono_font, editor_property_context_t *context);
+
+/** The assets of a type as items of an open dropdown, by file name. Returns the one picked, NAME_NONE if none. out_count (optional): how
+ * many there are. */
+global_f name_t
+EditorDrawAssetItems(ui_state_t *ui, asset_registry_t *asset_registry, u32 asset_type, name_t current, u32 *out_count);
 
 /** The selected actor is now of this type (the path of its actor asset): an edit like any other, undone with Ctrl+Z
  * (the asset's file stays). */

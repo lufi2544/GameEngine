@@ -1052,12 +1052,6 @@ PlatformEventSignal(platform_event_t *event)
  * volatile was enough). */
 
 global_f void
-PlatformMemoryBarrier()
-{
-	__atomic_thread_fence(__ATOMIC_SEQ_CST);
-}
-
-global_f void
 PlatformStoreRelease(volatile u32 *target, u32 value)
 {
 	__atomic_store_n(target, value, __ATOMIC_RELEASE);

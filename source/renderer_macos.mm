@@ -19,31 +19,17 @@
  * Memory: Metal objects are the OS's (as D3D11's are), not from our arenas. Manual retain / release: what a new* method
  * returns is ours and is released when it goes. */
 
-struct vertex_t
-{
-	f32 x, y, z;
-	f32 r, g, b, a;
-};
-
 // The geometry of a mesh, once in GPU memory however many proxies draw it.
 struct gpu_mesh_t
 {
 	id<MTLBuffer> vertex_buffer;
 	id<MTLBuffer> index_buffer;
 
-	u32 vertex_count;
 	u32 indexes_count;
 
 	// The sphere around it (its own units): what cannot be seen from a light is not drawn in its shadows.
 	vec3_t centre;
 	f32 radius;
-};
-
-struct gpu_vertex_t
-{
-	f32 x, y, z;
-	f32 r, g, b, a;
-	f32 u, v;
 };
 
 struct gpu_texture_t
@@ -300,15 +286,6 @@ enum enum_renderer_depth_state
 #define RENDERER_GPU_SAMPLES_PER_UNIT 4   // start and end of the vertex work, start and end of the fragment work (a blit: 2)
 #define RENDERER_GPU_CALIBRATION_MS   20.0 // the first measure of the GPU's clock against the CPU's, when the renderer starts
 
-struct renderer_gpu_scope_times_t
-{
-	u32 name;
-	char *text;
-	u32 depth;
-	u32 begin; // the unit it begins with (renderer_gpu_frame_t::begins)
-	u32 end;   // the one it ends with (before begin: none, it did no work on the GPU)
-};
-
 struct renderer_gpu_frame_t
 {
 	f64 begins[RENDERER_GPU_TIMER_UNITS]; // seconds of the GPU, of each unit, written when the GPU is done
@@ -473,116 +450,6 @@ struct renderer_t
 	volatile u32 gpu_frame_us;    // the GPU's time of the last whole frame, µs + 1 (0 = none). Written by Metal's thread too
 };
 
-// buffer model - view - projection
-struct constant_buffer_mvp
-{
-	float mvp[16]; // first: id_vs.metal only reads this one
-	float world[16];
-	float clip_under_ground; // 1 = what is not over y = 0 is cut (the reflection)
-	float padding[3];
-};
-
-struct constant_buffer_debug
-{
-	f32 debugColor[4];
-	int useDebugColor;
-	f32 emissive;   // scene_proxy_t::emissive
-	f32 wetness;    // scene_proxy_t::wetness, 0 if there is no reflection
-	u32 addon_count; // in constant_buffer_addons
-};
-
-/* What is painted on the mesh being drawn (data/metal/addons.metali). */
-struct constant_buffer_addon
-{
-	f32 row_x[4];
-	f32 row_z[4];
-	f32 half_size;
-	f32 strength;
-	u32 effect;
-	u32 mask;
-};
-
-struct constant_buffer_addons
-{
-	constant_buffer_addon addons[ADDONS_PER_ACTOR];
-};
-
-struct constant_buffer_sprite
-{
-	float view_projection[16];
-	float corners[enum_billboard_corner_num][4]; // xyz + padding, a float4 per corner in the shader
-	float light[4]; // rgb, linear: what gets to it for sure
-	float shadow_light[MAX_SHADOW_LIGHTS][4];    // rgb of each light with shadows, if nothing is in the way
-	float shadow_position[MAX_SHADOW_LIGHTS][4]; // xyz + radius of that light
-	float shadow_points[4];                      // feet xyz + height: where it is looked at
-	float uv[4];        // the piece of the texture: left, top, right, bottom
-	float uv_limits[4]; // the same, half a texel inside: what is read never goes past it
-	u32 shadow_count;
-	float clip_under_ground; // as in constant_buffer_mvp
-	u32 padding[2];
-};
-
-struct constant_buffer_light // light_t in triangle_ps.metal (packed_float3: the same bytes as HLSL's)
-{
-	float position[3];
-	float radius;
-	float color[3]; // linear, times the intensity
-	float padding;
-};
-
-struct constant_buffer_lighting
-{
-	float ambient[3];
-	u32 light_count;
-	float camera_forward[3];
-	u32 shadow_count; // the first ones have a cube of renderer_t::shadow_maps, in the same order
-	float one_over_window[2];       // from a pixel to 0..1
-	float one_over_view_height;     // from world units to 0..1 of the height of the window
-	float reflection_pixels;        // of the reflection, in a world unit
-	constant_buffer_light lights[MAX_LIGHTS];
-};
-
-struct constant_buffer_bloom
-{
-	float texel[2];
-	s32 mode; // enum_bloom_mode
-	float strength;
-};
-
-struct constant_buffer_debug_draw
-{
-	float view_projection[16];
-};
-
-struct constant_buffer_ui
-{
-	float screen_size[2];
-	float padding[2];
-};
-
-struct constant_buffer_id
-{
-	u32 entity_id;
-	u32 padding[3];
-};
-
-struct constant_buffer_outline
-{
-	f32 radius;          // pixels
-	f32 depth_tolerance; // in depth buffer units (0..1 between near and far)
-	u32 width;           // size of the images, to not read outside them
-	u32 height;
-	f32 color[4];        // sRGB 0..1, the shader converts it
-};
-
-struct constant_buffer_grid
-{
-	float inv_vp[16];
-	float vp[16];
-	float cam_pos[4];    // xyz + padding
-	float cam_target[4]; // xyz + padding
-};
-
 // The sizes the shaders expect (the structs of data/metal/*.metal): a field moved on one side only would read garbage.
 static_assert(sizeof(constant_buffer_mvp) == 144, "mvp_buffer_t in common.metali");
 static_assert(sizeof(constant_buffer_debug) == 32, "debug_buffer_t in triangle_ps.metal");
@@ -726,13 +593,6 @@ RendererBlitEncoder(renderer_t *renderer)
 	samples.startOfEncoderSampleIndex = sample;
 	samples.endOfEncoderSampleIndex = sample + 1;
 	return [RendererCommandBuffer(renderer) blitCommandEncoderWithDescriptor:descriptor];
-}
-
-internal_f void
-RendererCountDraw(renderer_t *renderer, u32 triangles)
-{
-	++renderer->draw_calls;
-	renderer->triangles += triangles;
 }
 
 /////////////////////
@@ -1627,27 +1487,6 @@ RendererGPUTimerRead(renderer_t *renderer)
 	}
 }
 
-/** What this frame had, for the telemetry. */
-internal_f void
-RendererTraceCounters(renderer_t *renderer)
-{
-	if(!g_trace.recording)
-	{
-		return;
-	}
-	u32 lights = 0;
-	for(u32 idx = 0;
-		idx < g_scene->current_light_proxies;
-		++idx)
-	{
-		lights += g_scene->light_proxies[idx].b_in_use ? 1 : 0;
-	}
-	TRACE_COUNTER(Draw calls, renderer->draw_calls);
-	TRACE_COUNTER(Triangles, renderer->triangles);
-	TRACE_COUNTER(Lights, lights);
-	TRACE_COUNTER(Lights with shadows, renderer->shadow_light_count);
-}
-
 /////////////////////
 //// Commands from the engine thread
 
@@ -1709,119 +1548,6 @@ RendererFinishScreenshot(renderer_t *renderer, id<MTLCommandBuffer> frame_buffer
 	}
 }
 
-global_f void
-RendererRequestScreenshot(screenshot_callback_t callback, void *user_data)
-{
-	struct request_screenshot_t
-	{
-		screenshot_callback_t callback;
-		void *user_data;
-	};
-
-	// Runs on the render thread before the frame is drawn, the capture itself happens at the end of the frame.
-	command_t command = [](void *data)
-	{
-		request_screenshot_t *args = (request_screenshot_t*)data;
-		g_renderer.screenshot_pending = true;
-		g_renderer.screenshot_callback = args->callback;
-		g_renderer.screenshot_user_data = args->user_data;
-	};
-
-	request_screenshot_t *args = (request_screenshot_t*)RenderMailBoxRequestArgsMemory(g_engine_reserver, sizeof(request_screenshot_t));
-	if(!args)
-	{
-		LOG(LogRenderer, Warning, "RendererRequestScreenshot: no mailbox memory, screenshot ignored");
-		return;
-	}
-
-	args->callback = callback;
-	args->user_data = user_data;
-
-	render_command_t render_command;
-	render_command.command = command;
-	render_command.user_data = args;
-
-	RenderMailBoxCommitCommand(g_engine_reserver, &render_command);
-}
-
-global_f void
-RendererSetSprite(sprite_component_t *component, u32 texture, animation_cell_t cell, vec3_t feet, u32 entity_id)
-{
-	struct create_sprite_t
-	{
-		sprite_component_t *component;
-		u32 texture;
-		animation_cell_t cell;
-		f32 height;
-		vec3_t feet;
-		u32 entity_id;
-	};
-
-	command_t command = [](void *data)
-	{
-		create_sprite_t *args = (create_sprite_t*)data;
-
-		// Already has a proxy (the component was edited): the same proxy, with what the component says now.
-		// component->proxy is written and read here only.
-		sprite_proxy_t *existing = args->component->proxy;
-		if(existing)
-		{
-			existing->texture = args->texture;
-			existing->cell = args->cell;
-			existing->feet = args->feet;
-			existing->height = args->height;
-			existing->entity_id = args->entity_id;
-			return;
-		}
-
-		// The first free slot (a destroyed sprite's), else a new one.
-		sprite_proxy_t *proxy = 0;
-		for(u32 idx = 0;
-			idx < g_scene->current_sprite_proxies;
-			++idx)
-		{
-			if(!g_scene->sprite_proxies[idx].b_in_use)
-			{
-				proxy = &g_scene->sprite_proxies[idx];
-				break;
-			}
-		}
-		if(!proxy && (g_scene->current_sprite_proxies >= g_scene->max_sprite_proxies))
-		{
-			LOG(LogRenderer, Error, "RendererSetSprite: out of sprite proxies (%u), a sprite will not be drawn", g_scene->max_sprite_proxies);
-			return;
-		}
-
-		if(!proxy)
-		{
-			proxy = &g_scene->sprite_proxies[g_scene->current_sprite_proxies++];
-		}
-		proxy->b_in_use = true;
-		proxy->feet = args->feet;
-		proxy->height = args->height;
-		proxy->texture = args->texture;
-		proxy->cell = args->cell;
-		proxy->entity_id = args->entity_id;
-
-		args->component->proxy = proxy;
-	};
-
-	if(create_sprite_t *args = (create_sprite_t*)RenderMailBoxRequestArgsMemory(g_engine_reserver, sizeof(create_sprite_t)))
-	{
-		args->component = component;
-		args->texture = texture;
-		args->cell = cell;
-		args->height = component->height;
-		args->feet = feet;
-		args->entity_id = entity_id;
-
-		render_command_t render_command;
-		render_command.command = command;
-		render_command.user_data = args;
-		RenderMailBoxCommitCommand(g_engine_reserver, &render_command);
-	}
-}
-
 /** A texture the shaders read, with these pixels (RGBA8, rows top to bottom). Memory the CPU writes once: shared where the
  * CPU and the GPU have the same memory (Apple's chips), managed (a copy for each, synchronized) where not. */
 internal_f id<MTLTexture>
@@ -1871,19 +1597,9 @@ RendererSetUIAtlas(u32 *pixels)
 		renderer->ui_atlas = atlas;
 	};
 
-	if(set_ui_atlas_t *args = (set_ui_atlas_t*)RenderMailBoxRequestArgsMemory(g_engine_reserver, sizeof(set_ui_atlas_t)))
-	{
-		args->pixels = pixels;
-
-		render_command_t render_command;
-		render_command.command = command;
-		render_command.user_data = args;
-		RenderMailBoxCommitCommand(g_engine_reserver, &render_command);
-	}
-	else
-	{
-		LOG(LogRenderer, Error, "RendererSetUIAtlas: no mailbox (called outside init/update?), the UI will not be drawn");
-	}
+	set_ui_atlas_t args = {};
+	args.pixels = pixels;
+	RendererSendCommand(command, &args, sizeof(args));
 }
 
 global_f b32
@@ -1931,21 +1647,12 @@ RendererSetAddonMask(u32 shape, u8 *pixels, f32 half_size, volatile s32 *in_flig
 		PlatformAtomicExchange(args->in_flight, 0);
 	};
 
-	set_addon_mask_t *args = (set_addon_mask_t*)RenderMailBoxRequestArgsMemory(g_engine_reserver, sizeof(set_addon_mask_t));
-	if(!args)
-	{
-		return false;
-	}
-	args->shape = shape;
-	args->half_size = half_size;
-	args->pixels = pixels;
-	args->in_flight = in_flight;
-
-	render_command_t render_command;
-	render_command.command = command;
-	render_command.user_data = args;
-	RenderMailBoxCommitCommand(g_engine_reserver, &render_command);
-	return true;
+	set_addon_mask_t args = {};
+	args.shape = shape;
+	args.half_size = half_size;
+	args.pixels = pixels;
+	args.in_flight = in_flight;
+	return RendererSendCommand(command, &args, sizeof(args));
 }
 
 /** Render thread, at the start of a frame: the masks painted since the last one go into their layers, before anything reads
@@ -2062,12 +1769,6 @@ RenderInitMacOS(renderer_t *renderer, u32 width, u32 height)
 	return true;
 }
 
-global_f arena_t*
-RendererGetMemory()
-{
-	return g_renderer.memory;
-}
-
 global_f bool
 RendererInitInternal(arena_t *render_arena)
 {
@@ -2080,49 +1781,6 @@ RendererInitInternal(arena_t *render_arena)
 	{
 		return RenderInitMacOS(&g_renderer, width, height);
 	}
-}
-
-internal_f u32
-hash_function_gpu_vertex(void *key, u32 key_size)
-{
-	gpu_vertex_t *vertex = (gpu_vertex_t*)key;
-	return vertex->u + vertex->v  + vertex->x + vertex->y + vertex->z;
-}
-
-global_f scene_proxy_t*
-RendererCreateSceneProxy()
-{
-	// The first free slot (a destroyed mesh's), else a new one.
-	scene_proxy_t *scene_proxy = 0;
-	for(u32 idx = 0;
-		idx < g_scene->current_scene_proxies;
-		++idx)
-	{
-		if(!g_scene->scene_proxies[idx].b_in_use)
-		{
-			scene_proxy = &g_scene->scene_proxies[idx];
-			break;
-		}
-	}
-	if(!scene_proxy)
-	{
-		if(g_scene->current_scene_proxies >= g_scene->max_scene_proxies)
-		{
-			LOG(LogRenderer, Warning, "RendererCreateSceneProxy: out of scene proxies (%u)", g_scene->max_scene_proxies);
-			return 0;
-		}
-		scene_proxy = g_scene->scene_proxies + (g_scene->current_scene_proxies++);
-	}
-
-	// The proxy array comes from the renderer arena, which is used as scratch before: whatever was there must not
-	// leak in (a garbage render_flags used to switch on the wireframe overlay on random meshes).
-	scene_proxy->transform = TransformIdentity();
-	scene_proxy->mesh = 0;
-	scene_proxy->texture = 0;
-	scene_proxy->render_flags = 0;
-	scene_proxy->entity_id = ENTITY_ID_NONE;
-	scene_proxy->b_in_use = true;
-	return scene_proxy;
 }
 
 /** Loads a PNG into a GPU texture, with its mipmaps (smaller copies, so far or tilted surfaces do not shimmer; the sprites'
@@ -2164,142 +1822,24 @@ RendererCreateTextureFromPNG(renderer_t *r, arena_t *scratch, char *path, u32 *o
 }
 
 internal_f gpu_mesh_t
-RendererCreateMeshFromasset(renderer_t *r, mesh_importer_data_t *importer_data)
+RendererCreateMeshFromasset(renderer_t *renderer, mesh_importer_data_t *importer_data)
 {
 	TRACE(RendererCreateMeshFromasset);
-	SCRATCH_ARENA(r->memory)
-
-	u32 asset_max_verteces = importer_data->face_num * 3;
+	SCRATCH_ARENA(renderer->memory);
+	mesh_vertices_t mesh = MeshBuildVertices(temp_arena, importer_data);
 	gpu_mesh_t result = {};
-
-	hash_map_t vertex_to_index_map /*gpu_vertex - u32*/ = HASH_MAP(temp_arena, asset_max_verteces, gpu_vertex_t, u32, hash_function_gpu_vertex);
-
-	// A buffer with the max vertices as the faces * 3, if none of the vertices are shared.
-	gpu_vertex_t *temp_verteces = push_array(temp_arena, asset_max_verteces, gpu_vertex_t);
-	u32 unique_verteces = 0;
-
-	u32 *index_buffer = push_array(temp_arena, asset_max_verteces, u32);
-	u32 indexes_num = 0;
-
-	for(u32 face_idx = 0;
-		face_idx < importer_data->face_num;
-		++face_idx)
-	{
-		face_t *face = &importer_data->faces[face_idx];
-		s32 corners[3] = { face->a, face->b, face->c };
-		texture_uv_t uvs[3] = { face->a_uv, face->b_uv, face->c_uv };
-		for(u32 corner = 0;
-			corner < 3;
-			++corner)
-		{
-			vec3_t vertex = importer_data->verteces[corners[corner]];
-			gpu_vertex_t gpu_vertex = {};
-			gpu_vertex.u = uvs[corner].u;
-			gpu_vertex.v = uvs[corner].v;
-			gpu_vertex.x = vertex.x;
-			gpu_vertex.y = vertex.y;
-			gpu_vertex.z = vertex.z;
-
-			// The same vertex (position and uv) as one before: its index. Otherwise a new one.
-			u32 *found_idx = (u32*)hash_map_find(&vertex_to_index_map, &gpu_vertex, sizeof(gpu_vertex_t));
-			if(!found_idx)
-			{
-				gpu_vertex.r = 1;
-				gpu_vertex.g = 1;
-				gpu_vertex.b = 1;
-				gpu_vertex.a = 1;
-
-				temp_verteces[unique_verteces] = gpu_vertex;
-				HASH_MAP_ADD(vertex_to_index_map, gpu_vertex_t, u32, gpu_vertex, unique_verteces);
-				index_buffer[indexes_num++] = unique_verteces;
-				unique_verteces++;
-			}
-			else
-			{
-				index_buffer[indexes_num++] = *found_idx;
-			}
-		}
-	}
-
-	if((unique_verteces == 0) || (indexes_num == 0))
+	if(mesh.index_count == 0)
 	{
 		return result;
 	}
-	result.vertex_buffer = [r->device newBufferWithBytes:temp_verteces length:unique_verteces * sizeof(gpu_vertex_t)
-	                                             options:MTLResourceStorageModeShared];
-	result.index_buffer = [r->device newBufferWithBytes:index_buffer length:indexes_num * sizeof(u32)
-	                                            options:MTLResourceStorageModeShared];
-	result.vertex_count = unique_verteces;
-	result.indexes_count = indexes_num;
-
-	// The sphere around its box.
-	vec3_t min = {};
-	vec3_t max = {};
-	for(u32 idx = 0;
-		idx < unique_verteces;
-		++idx)
-	{
-		gpu_vertex_t *v = &temp_verteces[idx];
-		min.x = ((idx == 0) || (v->x < min.x)) ? v->x : min.x;
-		min.y = ((idx == 0) || (v->y < min.y)) ? v->y : min.y;
-		min.z = ((idx == 0) || (v->z < min.z)) ? v->z : min.z;
-		max.x = ((idx == 0) || (v->x > max.x)) ? v->x : max.x;
-		max.y = ((idx == 0) || (v->y > max.y)) ? v->y : max.y;
-		max.z = ((idx == 0) || (v->z > max.z)) ? v->z : max.z;
-	}
-	vec3_t half = Vec3Sub(max, min);
-	Vec3MultiplyF32(&half, 0.5f);
-	Vec3Add(min, half, &result.centre);
-	result.radius = F32Sqrt(Vec3Dot(half, half));
-
-	LOG(LogRenderer, Verbose, "Mesh: %i vertices, %i indexes", unique_verteces, indexes_num);
+	result.vertex_buffer = [renderer->device newBufferWithBytes:mesh.vertices length:mesh.vertex_count * sizeof(gpu_vertex_t)
+	                                                    options:MTLResourceStorageModeShared];
+	result.index_buffer = [renderer->device newBufferWithBytes:mesh.indexes length:mesh.index_count * sizeof(u32)
+	                                                   options:MTLResourceStorageModeShared];
+	result.indexes_count = mesh.index_count;
+	result.centre = mesh.centre;
+	result.radius = mesh.radius;
 	return result;
-}
-
-global_f void
-RendererCreateMesh(u32 mesh, mesh_importer_data_t *data, volatile s32 *pending)
-{
-	struct create_mesh_t
-	{
-		u32 mesh;
-		mesh_importer_data_t data; // a copy; its arrays are in the geometry memory
-		volatile s32 *pending;
-	};
-	static_assert(sizeof(create_mesh_t) <= RENDER_COMMAND_ARGS_MAX_SIZE, "The args of a command");
-
-	command_t command = [](void *user_data)
-	{
-		create_mesh_t *args = (create_mesh_t*)user_data;
-		g_renderer.meshes[args->mesh] = RendererCreateMeshFromasset(&g_renderer, &args->data);
-		PlatformAtomicDecrement(args->pending);
-	};
-
-	if(create_mesh_t *args = (create_mesh_t*)RenderMailBoxRequestArgsMemory(g_engine_reserver, sizeof(create_mesh_t)))
-	{
-		args->mesh = mesh;
-		args->data = *data;
-		args->pending = pending;
-
-		render_command_t render_command;
-		render_command.command = command;
-		render_command.user_data = args;
-		RenderMailBoxCommitCommand(g_engine_reserver, &render_command);
-	}
-}
-
-/** A command whose only argument is a handle. */
-internal_f void
-RendererSendHandleCommand(command_t command, u32 handle)
-{
-	if(u32 *args = (u32*)RenderMailBoxRequestArgsMemory(g_engine_reserver, sizeof(u32)))
-	{
-		*args = handle;
-
-		render_command_t render_command;
-		render_command.command = command;
-		render_command.user_data = args;
-		RenderMailBoxCommitCommand(g_engine_reserver, &render_command);
-	}
 }
 
 global_f void
@@ -2313,7 +1853,7 @@ RendererUnloadMesh(u32 mesh)
 		RendererRelease((id*)&gpu_mesh->index_buffer);
 		*gpu_mesh = {};
 	};
-	RendererSendHandleCommand(command, mesh);
+	RendererSendCommand(command, &mesh, sizeof(mesh));
 }
 
 global_f void
@@ -2325,7 +1865,7 @@ RendererUnloadTexture(u32 texture)
 		RendererRelease((id*)&gpu_texture->texture);
 		*gpu_texture = {};
 	};
-	RendererSendHandleCommand(command, texture);
+	RendererSendCommand(command, &texture, sizeof(texture));
 }
 
 global_f void
@@ -2349,16 +1889,10 @@ RendererCreateTexture(u32 texture, name_t file)
 		}
 	};
 
-	if(create_texture_t *args = (create_texture_t*)RenderMailBoxRequestArgsMemory(g_engine_reserver, sizeof(create_texture_t)))
-	{
-		args->texture = texture;
-		args->file = file;
-
-		render_command_t render_command;
-		render_command.command = command;
-		render_command.user_data = args;
-		RenderMailBoxCommitCommand(g_engine_reserver, &render_command);
-	}
+	create_texture_t args = {};
+	args.texture = texture;
+	args.file = file;
+	RendererSendCommand(command, &args, sizeof(args));
 }
 
 /////////////////////
@@ -2750,51 +2284,6 @@ RenderGrid(renderer_t *renderer, camera_t *camera, mat4_t *vp)
 	RendererCountDraw(renderer, 2);
 }
 
-/** The cube of this light in the shadow maps, -1 = it casts no shadows. */
-internal_f s32
-RendererShadowOf(renderer_t *renderer, light_proxy_t *light)
-{
-	for(u32 idx = 0;
-		idx < renderer->shadow_light_count;
-		++idx)
-	{
-		if(renderer->shadow_lights[idx] == light)
-		{
-			return (s32)idx;
-		}
-	}
-	return -1;
-}
-
-/** Render thread, every frame: the first MAX_SHADOW_LIGHTS lights that want shadows get a cube. */
-internal_f void
-RendererChooseShadowLights(renderer_t *renderer)
-{
-	b32 b_full = false;
-	renderer->shadow_light_count = 0;
-	for(u32 idx = 0;
-		renderer->shadow_maps && (idx < g_scene->current_light_proxies);
-		++idx)
-	{
-		light_proxy_t *light = &g_scene->light_proxies[idx];
-		if(!light->b_in_use || !light->light.b_shadows)
-		{
-			continue;
-		}
-		if(renderer->shadow_light_count == MAX_SHADOW_LIGHTS)
-		{
-			b_full = true;
-			break;
-		}
-		renderer->shadow_lights[renderer->shadow_light_count++] = light;
-	}
-	if(b_full && !renderer->b_shadow_lights_full)
-	{
-		LOG(LogRenderer, Warning, "Too many lights with shadows (%u at most): the rest go through everything", MAX_SHADOW_LIGHTS);
-	}
-	renderer->b_shadow_lights_full = b_full;
-}
-
 /** Render thread, before the scene: what each light with shadows sees in each direction, only the depth. The isolated view
  * (editor) has no lights, so no shadows. */
 internal_f void
@@ -2805,7 +2294,7 @@ RenderShadowMaps(renderer_t *renderer, frame_data_t *frame)
 	renderer->shadow_light_count = 0;
 	if((frame->isolated_entity_id == ENTITY_ID_NONE) && renderer->pipelines[RendererPipeline_MeshShadow])
 	{
-		RendererChooseShadowLights(renderer);
+		RendererChooseShadowLights(renderer, renderer->shadow_maps != 0);
 	}
 
 	for(u32 shadow = 0;
@@ -2867,98 +2356,13 @@ RenderShadowMaps(renderer_t *renderer, frame_data_t *frame)
 	RendererEndPass(renderer);
 }
 
-/** Render thread: the light of this frame, for the meshes. The isolated view (editor) is at full light: it is for looking
- * at the thing, and the lights are not there. */
+/** Render thread: the light of this frame, for the meshes (RendererFillLighting). */
 internal_f void
 RendererSetLighting(renderer_t *renderer, frame_data_t *frame, camera_t *camera)
 {
 	TRACE(RendererSetLighting);
-	constant_buffer_lighting *cb = &g_renderer_lighting_constants;
-	bytes_set(cb, 0, sizeof(*cb));
-	b32 b_isolated = (frame->isolated_entity_id != ENTITY_ID_NONE);
-	lighting_t lighting = b_isolated ? LightingDefault() : frame->lighting;
-	vec3_t ambient = LightColorLinear(lighting.ambient);
-	cb->ambient[0] = ambient.x;
-	cb->ambient[1] = ambient.y;
-	cb->ambient[2] = ambient.z;
-	vec3_t forward = CameraViewDirection(camera);
-	cb->camera_forward[0] = forward.x;
-	cb->camera_forward[1] = forward.y;
-	cb->camera_forward[2] = forward.z;
-	cb->one_over_window[0] = 1.0f / (f32)renderer->backbuffer_width;
-	cb->one_over_window[1] = 1.0f / (f32)renderer->backbuffer_height;
-	cb->one_over_view_height = 1.0f / camera->view_height;
-	cb->reflection_pixels = renderer->b_reflection ? ((f32)renderer->reflection_height / camera->view_height) : 0.0f;
-
-	// Those with shadows first (the isolated view has none), then the rest.
-	u32 count = renderer->shadow_light_count;
-	for(u32 idx = 0;
-		!b_isolated && (idx < g_scene->current_light_proxies);
-		++idx)
-	{
-		light_proxy_t *proxy = &g_scene->light_proxies[idx];
-		if(!proxy->b_in_use)
-		{
-			continue;
-		}
-		s32 shadow = RendererShadowOf(renderer, proxy);
-		constant_buffer_light *light = (shadow >= 0) ? &cb->lights[shadow] : &cb->lights[count++];
-		vec3_t color = LightColorLinear(proxy->light.color);
-		light->position[0] = proxy->position.x;
-		light->position[1] = proxy->position.y;
-		light->position[2] = proxy->position.z;
-		light->radius = proxy->light.radius;
-		light->color[0] = color.x * proxy->light.intensity;
-		light->color[1] = color.y * proxy->light.intensity;
-		light->color[2] = color.z * proxy->light.intensity;
-	}
-	cb->light_count = count;
-	cb->shadow_count = renderer->shadow_light_count;
-}
-
-/** All the light a sprite gets (linear): one value, taken at the middle of its height. What comes from lights with shadows
- * goes apart into cb: whether it arrives is in the GPU (sprite_vs.metal). */
-internal_f vec3_t
-RendererSpriteLight(renderer_t *renderer, frame_data_t *frame, sprite_proxy_t *sprite, constant_buffer_sprite *cb)
-{
-	cb->shadow_count = renderer->shadow_light_count;
-	cb->shadow_points[0] = sprite->feet.x;
-	cb->shadow_points[1] = sprite->feet.y;
-	cb->shadow_points[2] = sprite->feet.z;
-	cb->shadow_points[3] = sprite->height;
-	if(frame->isolated_entity_id != ENTITY_ID_NONE)
-	{
-		return { 1.0f, 1.0f, 1.0f };
-	}
-	vec3_t middle = sprite->feet;
-	middle.y += sprite->height * 0.5f;
-	vec3_t result = LightColorLinear(frame->lighting.ambient);
-	for(u32 idx = 0;
-		idx < g_scene->current_light_proxies;
-		++idx)
-	{
-		light_proxy_t *proxy = &g_scene->light_proxies[idx];
-		if(!proxy->b_in_use)
-		{
-			continue;
-		}
-		vec3_t light = LightOnSprite(&proxy->light, proxy->position, middle);
-		s32 shadow = RendererShadowOf(renderer, proxy);
-		if(shadow < 0)
-		{
-			Vec3Add(result, light, &result);
-			continue;
-		}
-		cb->shadow_light[shadow][0] = light.x;
-		cb->shadow_light[shadow][1] = light.y;
-		cb->shadow_light[shadow][2] = light.z;
-		cb->shadow_light[shadow][3] = 0.0f;
-		cb->shadow_position[shadow][0] = proxy->position.x;
-		cb->shadow_position[shadow][1] = proxy->position.y;
-		cb->shadow_position[shadow][2] = proxy->position.z;
-		cb->shadow_position[shadow][3] = proxy->light.radius;
-	}
-	return result;
+	bytes_set(&g_renderer_lighting_constants, 0, sizeof(g_renderer_lighting_constants));
+	RendererFillLighting(renderer, frame, camera, &g_renderer_lighting_constants);
 }
 
 /** Render thread: what is painted on this entity, for its next draws. Returns how many addons. */
@@ -3188,6 +2592,25 @@ RenderSprites(renderer_t *renderer, frame_data_t *frame, enum_draw_pass pass, u3
 	}
 }
 
+/** A list of debug shapes (debug_draw.h) with this pipeline and depth state. vertices: this frame's buffer, already written. */
+internal_f void
+RenderDebugList(renderer_t *renderer, frame_data_t *frame, debug_draw_list_t *list, id<MTLBuffer> vertices, u32 pipeline, u32 depth_state)
+{
+	f32 aspect = (f32)renderer->backbuffer_width / (f32)renderer->backbuffer_height;
+	mat4_t view_projection;
+	CameraComputeViewProjection(&frame->camera, aspect, &view_projection);
+	constant_buffer_debug_draw cb = {};
+	bytes_copy(cb.view_projection, view_projection.d, sizeof(view_projection.d));
+
+	id<MTLRenderCommandEncoder> encoder = RendererEncoder(renderer);
+	[encoder setRenderPipelineState:renderer->pipelines[pipeline]];
+	[encoder setDepthStencilState:renderer->depth_states[depth_state]];
+	[encoder setVertexBuffer:vertices offset:0 atIndex:0];
+	[encoder setVertexBytes:&cb length:sizeof(cb) atIndex:1];
+	[encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:list->vertex_count];
+	RendererCountDraw(renderer, list->vertex_count / 3);
+}
+
 /** Debug shapes of this frame (debug_draw.h), on top of everything: no depth test, so a gizmo is never hidden behind a crate.
  * Inside the MSAA image, so their edges are smoothed like the rest of the scene.
  * b_ids: ID buffer pass, shapes write their pick id (0 = not pickable, discarded), no blending. */
@@ -3210,19 +2633,8 @@ RenderDebugDraw(renderer_t *renderer, frame_data_t *frame, b32 b_ids)
 		renderer->b_debug_vertices_written = true;
 	}
 
-	f32 aspect = (f32)renderer->backbuffer_width / (f32)renderer->backbuffer_height;
-	mat4_t view_projection;
-	CameraComputeViewProjection(&frame->camera, aspect, &view_projection);
-	constant_buffer_debug_draw cb = {};
-	bytes_copy(cb.view_projection, view_projection.d, sizeof(view_projection.d));
-
-	id<MTLRenderCommandEncoder> encoder = RendererEncoder(renderer);
-	[encoder setRenderPipelineState:renderer->pipelines[pipeline]]; // integers cannot be blended: the id one does not
-	[encoder setDepthStencilState:renderer->depth_states[RendererDepthState_None]];
-	[encoder setVertexBuffer:vertices offset:0 atIndex:0];
-	[encoder setVertexBytes:&cb length:sizeof(cb) atIndex:1];
-	[encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:list->vertex_count];
-	RendererCountDraw(renderer, list->vertex_count / 3);
+	// Integers cannot be blended: the pipeline of the ids does not.
+	RenderDebugList(renderer, frame, list, vertices, pipeline, RendererDepthState_None);
 }
 
 /** What the game painted on the world this frame (frame_data_t::world_overlay): the debug shapes' shaders, in the scene's pass with
@@ -3243,44 +2655,8 @@ RenderWorldOverlay(renderer_t *renderer, frame_data_t *frame)
 	id<MTLBuffer> vertices = renderer->overlay_vertex_buffers[renderer->frame_slot];
 	bytes_copy([vertices contents], list->vertices, sizeof(debug_vertex_t) * list->vertex_count);
 
-	f32 aspect = (f32)renderer->backbuffer_width / (f32)renderer->backbuffer_height;
-	mat4_t view_projection;
-	CameraComputeViewProjection(&frame->camera, aspect, &view_projection);
-	constant_buffer_debug_draw cb = {};
-	bytes_copy(cb.view_projection, view_projection.d, sizeof(view_projection.d));
-
-	id<MTLRenderCommandEncoder> encoder = RendererEncoder(renderer);
-	[encoder setRenderPipelineState:renderer->pipelines[RendererPipeline_WorldOverlay]];
-	[encoder setDepthStencilState:renderer->depth_states[RendererDepthState_WireframeOverlay]]; // nearer or equal, not written
-	[encoder setVertexBuffer:vertices offset:0 atIndex:0];
-	[encoder setVertexBytes:&cb length:sizeof(cb) atIndex:1];
-	[encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:list->vertex_count];
-	RendererCountDraw(renderer, list->vertex_count / 3);
-}
-
-/** Render thread: makes an answer visible to the engine. Older than the last one published = dropped. */
-internal_f void
-RendererPublishPick(renderer_t *renderer, u32 frame_number, u32 entity_id)
-{
-	if(frame_number <= renderer->pick_last_frame)
-	{
-		return;
-	}
-	renderer->pick_last_frame = frame_number;
-	PlatformAtomicExchange64(&renderer->pick_result, (s64)(((u64)frame_number << 32) | (u64)entity_id));
-}
-
-global_f b32
-RendererGetPickResult(u32 *entity_id, u32 *frame_number)
-{
-	u64 packed = (u64)PlatformAtomicLoad64(&g_renderer.pick_result);
-	if(packed == 0)
-	{
-		return false; // frame numbers start at 1: a real answer is never 0
-	}
-	*entity_id = (u32)(packed & 0xFFFFFFFF);
-	*frame_number = (u32)(packed >> 32);
-	return true;
+	// Nearer or equal, not written.
+	RenderDebugList(renderer, frame, list, vertices, RendererPipeline_WorldOverlay, RendererDepthState_WireframeOverlay);
 }
 
 /** Render thread, every frame: reads the requests the GPU has finished, oldest first, without ever waiting. */
@@ -3578,17 +2954,4 @@ RendererUpdate(engine_shared_data_t *engine_data)
 
 		EndFrame(renderer, frame);
 	}
-}
-
-global_f f32
-RendererFrameWaitMs()
-{
-	return g_renderer.frame_wait_ms;
-}
-
-global_f f32
-RendererGPUFrameMs()
-{
-	u32 us = PlatformLoadAcquire(&g_renderer.gpu_frame_us);
-	return us ? ((f32)(us - 1) / 1000.0f) : -1.0f;
 }

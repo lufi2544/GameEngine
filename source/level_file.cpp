@@ -322,17 +322,7 @@ LevelInstantiate(level_desc_t *level, actor_manager_t *actor_manager, camera_t *
 			LOG(LogLevel, Error, "LevelInstantiate: out of actors at actor %u", actor_idx);
 			return false;
 		}
-		actor->name = desc->name;
-		actor->type = desc->type;
-
-		for(u32 component_idx = 0;
-			component_idx < desc->component_count;
-			++component_idx)
-		{
-			level_component_desc_t *component = &desc->components[component_idx];
-			component_type_desc_t *type = ComponentFindType(component->type);
-			ActorManagerActorAttachComponent(actor_manager, actor->handle, component->data, type->size, type->type, type->on_attached);
-		}
+		LevelActorApply(actor_manager, actor->handle, desc);
 	}
 
 	*camera = level->camera;
@@ -413,15 +403,11 @@ LevelCapture(actor_manager_t *actor_manager, camera_t *camera, lighting_t *light
 }
 
 global_f actor_handle_t
-ActorManagerSpawnActor(actor_manager_t *actor_manager, string_table_t *string_table, char *asset, transform_t *transform)
+ActorManagerSpawnActor(actor_manager_t *actor_manager, char *asset, transform_t *transform)
 {
 	static level_actor_desc_t desc; // big for the stack; engine thread only
 	char error[SERIALIZER_ERROR_MAX];
-	b32 b_read = false;
-	{
-		SCRATCH_ARENA(&g_memory.transient);
-		b_read = asset && ActorAssetLoad(temp_arena, asset, string_table, &desc, error);
-	}
+	b32 b_read = asset && ActorAssetLoad(actor_manager->shared_data, asset, &desc, error);
 	if(!b_read)
 	{
 		LOG(LogActor, Error, "Could not spawn %s: %s", asset ? asset : "(no asset)", asset ? error : "");
@@ -429,7 +415,7 @@ ActorManagerSpawnActor(actor_manager_t *actor_manager, string_table_t *string_ta
 	}
 	Vec3Add(desc.transform.position, transform->position, &desc.transform.position);
 	Vec3Add(desc.transform.rotation, transform->rotation, &desc.transform.rotation);
-	desc.type = NameFromText(string_table, asset);
+	desc.type = NameFromText(SUBSYSTEM(actor_manager->shared_data, StringTable), asset);
 	actor_handle_t handle = ActorManagerCreateActor(actor_manager, &desc.transform);
 	if(ActorHandleIsNone(handle))
 	{
@@ -492,12 +478,7 @@ LevelActorApply(actor_manager_t *actor_manager, actor_handle_t handle, level_act
 		idx < desc->component_count;
 		++idx)
 	{
-		level_component_desc_t *component = &desc->components[idx];
-		component_type_desc_t *type = ComponentFindType(component->type);
-		if(type)
-		{
-			ActorManagerActorAttachComponent(actor_manager, handle, component->data, type->size, type->type, type->on_attached);
-		}
+		ActorManagerActorAddComponent(actor_manager, handle, desc->components[idx].type, desc->components[idx].data);
 	}
 }
 

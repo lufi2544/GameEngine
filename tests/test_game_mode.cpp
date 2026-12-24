@@ -1,4 +1,4 @@
-/* game_mode.h: the engine ticks the game mode in use; the game declares them (GameTypes) and registers what each one does. With
+/* game_mode.h: the engine ticks the game mode in use; the game declares them (GameModuleData) and registers what each one does. With
  * test_game_modes (build_tests): Walk (the default) and Fight count their begins, updates and ends, and check their frames. */
 
 TEST_SUITE_BEGIN("game_mode");
@@ -28,13 +28,14 @@ struct tests_game_mode_fixture_t : tests_game_module_fixture_t
 
 TEST_CASE_FIXTURE(tests_game_mode_fixture_t, "the game's modes are by number and name, and one is its default")
 {
-	CHECK(TestsText(GameTypesGameModeName(TestGameMode_Fight)) == "Fight");
-	CHECK(GameTypesGameModeName(TestGameMode_Unregistered + 1) == nullptr);
-	CHECK_EQ(GameTypesFindGameModeByName((char*)"Fight", 5), (u32)TestGameMode_Fight);
-	CHECK_EQ(GameTypesFindGameModeByName((char*)"Figh", 4), 0u);
-	CHECK_EQ(GameTypesGameModeDefault(), (u32)TestGameMode_Walk);
-	REQUIRE_EQ(GameTypesGameModeCount(), 3u);
-	CHECK_EQ(GameTypesGameModeAt(1), (u32)TestGameMode_Fight);
+	// The game module added them to the game mode manager when it loaded the DLL.
+	CHECK(TestsText(GameModeManagerModeName(&game_mode_manager, TestGameMode_Fight)) == "Fight");
+	CHECK(GameModeManagerModeName(&game_mode_manager, TestGameMode_Unregistered + 1) == nullptr);
+	CHECK_EQ(GameModeManagerFindModeByName(&game_mode_manager, NameFromText(TestsLevelStrings(), (char*)"Fight")), (u32)TestGameMode_Fight);
+	CHECK_EQ(GameModeManagerFindModeByName(&game_mode_manager, NameFromText(TestsLevelStrings(), (char*)"Figh")), 0u);
+	CHECK_EQ(GameModeManagerDefaultMode(&game_mode_manager), (u32)TestGameMode_Walk);
+	REQUIRE_EQ(GameModeManagerModeCount(&game_mode_manager), 3u);
+	CHECK_EQ(GameModeManagerModeAt(&game_mode_manager, 1), (u32)TestGameMode_Fight);
 }
 
 TEST_CASE_FIXTURE(tests_game_mode_fixture_t, "a level that says nothing: the default begins with the game, is updated every frame, and ends when it stops")
@@ -54,8 +55,8 @@ TEST_CASE_FIXTURE(tests_game_mode_fixture_t, "a level that says nothing: the def
 	CHECK_EQ(state->mode_ends[TestGameMode_Walk], 1u);
 	CHECK_EQ(GameModeManagerActive(&game_mode_manager), 0u);
 	// Forgotten: its callbacks are code of the DLL.
-	CHECK_FALSE(game_mode_manager.modes[TestGameMode_Walk].b_registered);
-	CHECK(game_mode_manager.state_memory == nullptr);
+	CHECK_FALSE(game_mode_manager.registered.modes[TestGameMode_Walk].b_registered);
+	CHECK(game_mode_manager.registered.state_memory == nullptr);
 	CHECK_FALSE(GameModeManagerRequest(&game_mode_manager, TestGameMode_Walk));
 }
 
@@ -123,7 +124,7 @@ TEST_CASE_FIXTURE(tests_game_mode_fixture_t, "new code: the mode ends with the o
 	Build(TESTS_LIBRARY("test_game_a")); // no modes
 	REQUIRE(GameModuleHotReload(&game_module));
 	CHECK_EQ(GameModeManagerActive(&game_mode_manager), 0u);
-	CHECK_FALSE(game_mode_manager.modes[TestGameMode_Walk].b_registered);
+	CHECK_FALSE(game_mode_manager.registered.modes[TestGameMode_Walk].b_registered);
 	Update();
 	CHECK_EQ(GameModeManagerActive(&game_mode_manager), 0u); // it has none
 }

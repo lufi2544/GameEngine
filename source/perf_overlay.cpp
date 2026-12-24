@@ -146,11 +146,7 @@ PerfOverlayDraw(perf_overlay_t *overlay, ui_draw_list_t *list, font_t *font, u32
 	// On top of whatever the editor left: the whole window.
 	UIDrawSetClip(list, { 0.0f, 0.0f, (f32)window_width, (f32)window_height });
 	UIDrawRect(list, panel, UI_COLOR(0, 0, 0, 153));
-	ui_color_t border = UI_COLOR(255, 255, 255, 50);
-	UIDrawRect(list, { panel.x0, panel.y0, panel.x1, panel.y0 + 1.0f }, border);
-	UIDrawRect(list, { panel.x0, panel.y1 - 1.0f, panel.x1, panel.y1 }, border);
-	UIDrawRect(list, { panel.x0, panel.y0, panel.x0 + 1.0f, panel.y1 }, border);
-	UIDrawRect(list, { panel.x1 - 1.0f, panel.y0, panel.x1, panel.y1 }, border);
+	UIDrawFrame(list, panel, 1.0f, UI_COLOR(255, 255, 255, 50));
 
 	// The legend: a header, then each line's name, its newest value and its average.
 	f32 line_height = FontLineHeight(font);

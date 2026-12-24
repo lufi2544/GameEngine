@@ -41,20 +41,14 @@ EngineInitFramePipeline(engine_t *engine)
 }
 
 
-internal_f void
-EngineInitSharedData(engine_t *engine)
-{
-	engine->shared_data.mesh_import_data.pending_importing_meshes = 0;
-}
-
-
 /** What the engine and a tool (editor_tool.h) both need first. sandboxes: k_memory_sandboxes, or a tool's copy of it.
  * b_tool: only the subsystems a tool uses. */
 internal_f void 
 EngineInitCore(engine_t *engine, memory_sandbox_desc_t *sandboxes, b32 b_tool)
 {
 	PlatformInit();
-	EngineInitSharedData(engine);
+	ComponentTypesInit();
+	engine->shared_data.mesh_import_data.pending_importing_meshes = 0;
 	EngineInitFramePipeline(engine);
 	if(!EngineMemoryInit(&g_memory.permanent, sandboxes))
 	{
@@ -62,7 +56,6 @@ EngineInitCore(engine_t *engine, memory_sandbox_desc_t *sandboxes, b32 b_tool)
 		LOG(LogConfig, Error, "The memory the configuration asks for does not fit (see above): the default sizes");
 		EngineMemoryInit(&g_memory.permanent, (memory_sandbox_desc_t*)k_memory_sandboxes);
 	}
-	GameTypesInit(EngineRequestMemory(enum_memory_sandbox_game_types)); // before the subsystems: a level names them
 	SubsystemCollectionInit(&engine->shared_data, b_tool, engine->config);
 }
 
@@ -72,7 +65,7 @@ EngineInit(engine_t *engine)
 	memory_sandbox_desc_t sandboxes[enum_memory_sandbox_num];
 	ConfigSandboxes(engine->config, sandboxes); // the sizes of the configuration
 	EngineInitCore(engine, sandboxes, false);
-
+    
 	// Before all that takes time: with --trace the start of the engine is recorded too.
 	TraceInit(EngineRequestMemory(enum_memory_sandbox_trace));
 	TraceNameThread((char*)TRACE_THREAD_ENGINE);
@@ -82,7 +75,7 @@ EngineInit(engine_t *engine)
 		EngineStartTrace(engine, CommandLineGet("trace"));
 	}
 	TRACE(EngineInit);
-		
+    
 	//// RENDERER
 	////////		
 	if(RendererInit())
@@ -111,10 +104,10 @@ EngineInit(engine_t *engine)
 	RenderViewFindByName(CommandLineGet("view"), &engine->view.render_view); // the command line only accepts valid names
 	engine->perf = {};
 	engine->perf.b_open = cstr_compare(CommandLineGet("perf"), (char*)"on");
-
+    
 	// Without its code there is no game to run (nor to Play in the editor): it says why and quits. It only loads it: the
 	// game starts with its first frame (EngineGameUpdate), which in the editor is Play. The first thing: the actor assets and the
-	// level name the game's components too (GameTypes, game_types.h).
+	// level name the game's components too (GameModuleData, game_module_data.h).
 	b32 b_game_loaded = GameModuleLoad(SUBSYSTEM(&engine->shared_data, GameModule), CommandLineGet("game"));
 	if(!b_game_loaded)
 	{
@@ -127,7 +120,7 @@ EngineInit(engine_t *engine)
 	engine->quit.b_armed = false;
 	engine->quit.b_keyboard_captured = false;
 	engine->quit.seconds_since_ms = 0.0;
-
+    
 	// Init owns the mailbox like a frame: the UI atlas and the level (meshes, sprites) send render commands. The atlas is the
 	// engine's: the editor adds its fonts to it, and then it goes up, once.
 	RenderMailBoxAsignReserver(g_engine_reserver);
@@ -143,13 +136,6 @@ EngineInit(engine_t *engine)
 }
 
 global_f void 
-EngineRender(engine_t *engine)
-{
-	RendererUpdate(&engine->shared_data);
-}
-
-
-global_f void 
 EngineShutDown(engine_t *engine)
 {
 	GameModuleUnload(SUBSYSTEM(&engine->shared_data, GameModule));
@@ -159,7 +145,6 @@ EngineShutDown(engine_t *engine)
 }
 
 volatile u32 engine_frame = 0;
-volatile u32 render_frame = 0;
 
 global_f void 
 RenderThreadLoop(void* data)
@@ -204,15 +189,14 @@ RenderThreadLoop(void* data)
 		
 		frame_pipeline_t *pipeline = g_engine->frame_pipeline;
 		TRACE_FRAME(pipeline->buffers[pipeline->render_index].frame_number);
-
-		// What this thread works, without the waits (the engine before, the screen inside EngineRender): the overlay's Render.
+        
+		// What this thread works, without the waits (the engine before, the screen inside RendererUpdate): the overlay's Render.
 		f64 work_begin = PlatformNow();
 		RenderMailBoxProcessCommands();
 		
-		EngineRender(g_engine);
+		RendererUpdate(&g_engine->shared_data);
 		PerfOverlayRenderWork(&g_engine->perf, (f32)(PlatformNow() - work_begin) - RendererFrameWaitMs());
 		
-		++render_frame;
 		g_engine->frame_pipeline->render_index ^= 1;
 		
 		PlatformEventSignal(g_engine->frame_pipeline->engine_event);		
@@ -296,7 +280,7 @@ EngineRequestLevel(engine_t *engine, char *path, char **reason)
 		}
 		return false;
 	}
-
+    
 	// The path lives as long as the level: in the string table, whoever asked.
 	live_level_t live = {};
 	live.path = NameText(NameFromText(SUBSYSTEM(&engine->shared_data, StringTable), path));
@@ -324,20 +308,20 @@ EngineRestoreLevel(engine_t *engine, level_desc_t *level, live_level_t *live)
 }
 
 global_f b32
-EngineReadLevelWithNewGameTypes(engine_t *engine, level_desc_t *level, live_level_t *live)
+EngineReadLevelWithNewGameModuleData(engine_t *engine, level_desc_t *level, live_level_t *live)
 {
-	TRACE(EngineReadLevelWithNewGameTypes);
+	TRACE(EngineReadLevelWithNewGameModuleData);
 	SCRATCH_ARENA(&g_memory.transient);
 	serializer_writer_t writer = SerializerWriterBegin(temp_arena, LEVEL_FILE_MAX_SIZE);
 	LevelFileWrite(&writer, level); // with the types in use: the old ones
-	GameTypesApplyPending();
+	GameModuleApplyPendingData(SUBSYSTEM(&engine->shared_data, GameModule));
 	if(writer.b_error)
 	{
 		LOG(LogLevel, Error, "The level could not be written to read it with the game's new types: it stays as it was");
 		EngineRestoreLevel(engine, level, live);
 		return false;
 	}
-
+    
 	level_desc_t *again = EngineLevelDesc(engine, temp_arena);
 	if(!again)
 	{
@@ -367,7 +351,7 @@ EngineUpdateLevelChange(engine_t *engine)
 	TRACE(EngineUpdateLevelChange);
 	level_change_t *change = &screen_level->change;
 	actor_manager_t *actor_manager = SUBSYSTEM(&engine->shared_data, ActorManager);
-
+    
 	if(change->b_unload)
 	{
 		change->b_unload = false;
@@ -379,7 +363,7 @@ EngineUpdateLevelChange(engine_t *engine)
 	{
 		return;
 	}
-
+    
 	if(!change->b_emptied)
 	{
 		EditorLevelChanging(engine); // it lets go of the actors it points to
@@ -398,7 +382,7 @@ EngineUpdateLevelChange(engine_t *engine)
 		change->b_emptied = true;
 		return;
 	}
-
+    
 	if(actor_manager->quarantine_count > 0)
 	{
 		return;
@@ -423,7 +407,7 @@ EngineSaveLevelAs(engine_t *engine, char *name, char **reason)
 	char *unused_reason;
 	reason = reason ? reason : &unused_reason;
 	*reason = 0;
-
+    
 	char path[PLATFORM_MAX_PATH];
 	u32 name_length = cstr_size(name);
 	if((name_length == 0) || (name_length > PLATFORM_MAX_PATH / 2))
@@ -454,7 +438,7 @@ EngineSaveLevelAs(engine_t *engine, char *name, char **reason)
 		LOG(LogLevel, Error, "NOT saved as \"%s\": %s", name, *reason);
 		return false;
 	}
-
+    
 	live_level_t live;
 	live.path = NameText(NameFromText(SUBSYSTEM(&engine->shared_data, StringTable), path));
 	live.state = LiveLevel_Loaded;
@@ -478,8 +462,7 @@ global_f b32
 EngineScanAssets(engine_t *engine)
 {
 	TRACE(EngineScanAssets);
-	return AssetRegistryScan(SUBSYSTEM(&engine->shared_data, AssetRegistry), AssetsDir(), SUBSYSTEM(&engine->shared_data, StringTable),
-	                         &g_memory.transient);
+	return AssetRegistryScan(SUBSYSTEM(&engine->shared_data, AssetRegistry), AssetsDir(), &engine->shared_data);
 }
 
 global_f u32
@@ -498,8 +481,7 @@ EngineReloadAnimations(engine_t *engine, u32 *failed)
 global_f u32
 EngineImportAssets(engine_t *engine)
 {
-	return AssetRegistryImport(SUBSYSTEM(&engine->shared_data, AssetRegistry), AssetsDir(), SUBSYSTEM(&engine->shared_data, StringTable),
-	                           &g_memory.transient);
+	return AssetRegistryImport(SUBSYSTEM(&engine->shared_data, AssetRegistry), AssetsDir(), &engine->shared_data);
 }
 
 global_f b32
@@ -539,8 +521,7 @@ EngineSaveActorAsset(engine_t *engine, actor_t *actor, char **reason)
 		}
 		return NAME_NONE; // it says why
 	}
-	name_t path = ActorAssetSaveNew(&g_memory.transient, ActorsDir(),
-	                                   SUBSYSTEM(&engine->shared_data, StringTable), &desc, reason);
+	name_t path = ActorAssetSaveNew(&engine->shared_data, ActorsDir(), &desc, reason);
 	if(!NameIsNone(path))
 	{
 		EngineSaveAddonShapes(engine, 0); // the type names its shapes: they have to be as they are seen
@@ -554,7 +535,7 @@ EngineUpdateActorAsset(engine_t *engine, name_t path, actor_t *actor)
 {
 	level_actor_desc_t desc;
 	if(!LevelActorCapture(actor, &desc) ||
-	   !ActorAssetSave(&g_memory.transient, NameText(path), &desc))
+	   !ActorAssetSave(NameText(path), &desc))
 	{
 		LOG(LogAssetFile, Error, "Could NOT save %s", NameText(path));
 		return false;
@@ -633,7 +614,7 @@ EngineDumpLevel(engine_t *engine)
 	{
 		return;
 	}
-
+    
 	SCRATCH_ARENA(&g_memory.transient);
 	level_desc_t *level = EngineLevelDesc(engine, temp_arena);
 	level_t *screen_level = SUBSYSTEM(&engine->shared_data, Level);
@@ -670,7 +651,7 @@ SyncWithRenderThread(frame_pipeline_t *pipeline)
 }
 
 global_f void
-CreateRenderThread(engine_shared_data_t *shared_data, mythread_t *render_thread, engine_t *engine)
+CreateRenderThread(mythread_t *render_thread)
 {	
 	// TODO Review the thread memory
 	string_t render_thread_name = STRING_V(&g_memory.threads, "render_thread");	
@@ -696,7 +677,7 @@ EngineBuildGame(engine_t *engine)
 		LOG(LogBuild, Warning, "game.dll is already being built");
 		return false;
 	}
-
+    
 	PlatformCreateDirectory(LogsDir());
 	char output_path[PLATFORM_MAX_PATH];
 	PathsJoin(output_path, sizeof(output_path), LogsDir(), (char*)GAME_BUILD_OUTPUT_FILE);
@@ -742,7 +723,7 @@ EngineLogGameBuildOutput()
 		LOG(LogBuild, Warning, "could not read %s", output_path);
 		return;
 	}
-
+    
 	char *text = (char*)output.data;
 	u32 line_start = 0;
 	for(u32 at = 0;
@@ -790,7 +771,7 @@ EngineUpdateGameBuild(engine_t *engine)
 	}
 	PlatformProcessClose(build->process);
 	build->process = 0;
-
+    
 	EngineLogGameBuildOutput();
 	build->result = (exit_code == 0) ? GameBuild_Succeeded : GameBuild_Failed;
 	++build->finished_count;
@@ -810,7 +791,7 @@ EngineOpenFrame(engine_t *engine)
 {
 	frame_data_t *write = &engine->frame_pipeline->buffers[engine->frame_pipeline->game_index];
 	write->frame_number = ++engine_frame;
-
+    
 	// The render thread is done with this buffer (SyncWithRenderThread waited for it): start its shapes from zero.
 	DebugDrawClear(&write->debug_draw);
 	DebugDrawClear(&write->world_overlay);
@@ -849,7 +830,7 @@ EngineCloseFrame(engine_t *engine)
 		WindowGetClientSize(&engine->main_window, &width, &height);
 		PerfOverlayDraw(&engine->perf, &write->ui_draw, &engine->ui.fonts[EngineFont_Mono], width, height);
 	}
-
+    
 	RenderMailBoxReturnReserver(g_engine_reserver);
 	PerfOverlayFrameEnd(&engine->perf, PlatformNow(), RendererGPUFrameMs()); // before waiting for the render thread: not work
 	SyncWithRenderThread(engine->frame_pipeline);
@@ -866,7 +847,7 @@ EngineBeginFrame(engine_t *engine)
 	// The engine thread owns the geometry arena, so the reset happens here and never while the
 	// render thread could still read a mesh being imported.
 	MeshImporterTryFreeGeometryMemory(&engine->shared_data);
-
+    
 	// Destroyed actor ids that waited long enough can be reused (the render thread is done with them).
 	ActorManagerBeginFrame(SUBSYSTEM(&engine->shared_data, ActorManager));
 	
@@ -987,6 +968,7 @@ EngineUpdateFrame(engine_t *engine, f32 dt_seconds)
 	level_t *screen_level = SUBSYSTEM(&engine->shared_data, Level);
 	TRACE(EngineUpdateFrame);
 	ConfigUpdate(engine->config, dt_seconds, &g_memory.transient); // a file that changed: its Live fields at once
+	AssetManagerUpdate(SUBSYSTEM(&engine->shared_data, AssetManager), dt_seconds); // the reflected assets whose file changed
 	if(EditorRunFrame(engine, dt_seconds))
 	{
 		return;
@@ -1000,7 +982,7 @@ EngineUpdateFrame(engine_t *engine, f32 dt_seconds)
 		// New code: the game starts again, with the level as it is in its file (if it can not be read, logged, with the
 		// level as it is). If another level is already on its way, that one.
 		engine->b_game_reloaded = false;
-		GameTypesApplyPending(); // the level comes from its file: nothing in memory to read again with them
+		GameModuleApplyPendingData(SUBSYSTEM(&engine->shared_data, GameModule)); // the level comes from its file
 		EngineScanAssets(engine); // the actor assets, with the game's types as they are now
 		if(!screen_level->change.b_active && screen_level->live.path && EngineRequestLevel(engine, screen_level->live.path))
 		{
@@ -1020,7 +1002,7 @@ EngineEndFrame(engine_t *engine)
 	EngineUpdateAutoQuit(engine);
 	EngineTraceCounters(engine);
 	AddonShapesUpload(SUBSYSTEM(&engine->shared_data, AddonShapes));
-
+    
 	EngineCloseFrame(engine);
 }
 
@@ -1050,9 +1032,9 @@ global_f u32
 EngineRun(engine_t *engine)
 {	
 	EngineInit(engine);		
-		
+    
 	mythread_t render_thread;
-	CreateRenderThread(&engine->shared_data, &render_thread, engine);
+	CreateRenderThread(&render_thread);
 	
 	
 	config_Engine_t *config = CONFIG(&engine->shared_data, Engine);
@@ -1061,7 +1043,7 @@ EngineRun(engine_t *engine)
 	// dt is measured begin to begin, so it includes the wait. It is clamped so a breakpoint or a
 	// window drag (Windows stops the message loop) does not make the game jump a huge step.
 	f32 max_dt_seconds = 0.1f;
-
+    
 	// --time-step: each frame is this long for the game, whatever it took, so that frame N is always the same.
 	u32 time_step_ms = 0;
 	b32 b_fixed_step = CommandLineGetU32("time-step", &time_step_ms);
@@ -1076,7 +1058,7 @@ EngineRun(engine_t *engine)
 		{
 			TRACE_FRAME(engine_frame + 1); // the number EngineBeginFrame gives it
 			EngineRunLoop(engine, dt_seconds);
-
+            
 			TRACE_WAIT(WaitForFrameTime); // at most frame.target_fps frames a second (the configuration: it may change)
 			PlatformWaitUntil(frame_begin + 1000.0 / (f64)config->frame.target_fps);
 		}
@@ -1093,12 +1075,12 @@ EngineRun(engine_t *engine)
 		}
 		frame_begin = frame_end;
 	}
-				
+    
 	EngineDumpLevel(engine);
 	EngineShutDown(engine);	
 	
 	EngineStopRenderThread(engine, &render_thread);
-
+    
 	// --trace, or somebody quit while recording.
 	if(g_trace.recording && !EngineStopTrace(engine) && (engine->exit_code == EngineExitCode_Ok))
 	{

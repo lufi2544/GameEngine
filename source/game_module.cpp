@@ -61,10 +61,58 @@ GameCodeUnload(game_code_t *code)
 	GameCodeUseStubs(code);
 }
 
-/** The copy at code->path, already made: loaded and checked. `path` is the DLL it comes from, for the log. False
- * (logged): the copy is deleted. */
+/** The library was built for this engine: its GameApiInfo says the same version and the same structs. False (logged) if not. */
 internal_f b32
-GameCodeLoad(game_code_t *code, char *path)
+GameCodeApiMatches(platform_library_t *library, char *path)
+{
+	game_api_info_function_t *api_info = (game_api_info_function_t*)PlatformLibraryFunction(library, (char*)"GameApiInfo");
+	if(!api_info)
+	{
+		LOG(LogGameModule, Error, "%s exports no GameApiInfo: it is not a game, or a very old one", path);
+		return false;
+	}
+	game_api_info_t theirs = {};
+	game_api_info_t ours = GameApiInfoOfThisBuild();
+	api_info(&theirs);
+	if(theirs.version != ours.version)
+	{
+		LOG(LogGameModule, Error, "%s was built for game API %u and the engine has %u: build both again", path,
+		    theirs.version, ours.version);
+		return false;
+	}
+	if((theirs.memory_size != ours.memory_size) || (theirs.api_size != ours.api_size) ||
+	   (theirs.input_size != ours.input_size) || (theirs.transform_size != ours.transform_size) ||
+	   (theirs.action_set_size != ours.action_set_size) || (theirs.game_module_data_size != ours.game_module_data_size) ||
+	   (theirs.game_type_size != ours.game_type_size) ||
+	   (theirs.member_definition_size != ours.member_definition_size) ||
+	   (theirs.type_definition_size != ours.type_definition_size) || (theirs.game_mode_type_size != ours.game_mode_type_size))
+	{
+		LOG(LogGameModule, Error, "%s was built with other structs than the engine (game_api.h, engine_api.h, "
+		    "input_keys.h, action_types.h): build both again", path);
+		return false;
+	}
+	return true;
+}
+
+/** What the game in this library declares (GameModuleData), read aside. False (logged) if it does not say or it is not valid. */
+internal_f b32
+GameCodeReadTypes(game_module_data_registry_t *module_data, platform_library_t *library, char *path)
+{
+	game_module_data_function_t *types_function = (game_module_data_function_t*)PlatformLibraryFunction(library, (char*)"GameModuleData");
+	if(!types_function)
+	{
+		LOG(LogGameModule, Error, "%s exports no GameModuleData", path);
+		return false;
+	}
+	game_module_data_t types = {};
+	types_function(&types);
+	return GameModuleDataRead(module_data, &types, path);
+}
+
+/** The copy at code->path, already made: loaded and checked, and what it declares read into module_data (waiting). `path` is the DLL it
+ * comes from, for the log. False (logged): the copy is deleted. */
+internal_f b32
+GameCodeLoad(game_module_data_registry_t *module_data, game_code_t *code, char *path)
 {
 	code->library = PlatformLibraryLoad(code->path);
 	if(!code->library)
@@ -74,35 +122,7 @@ GameCodeLoad(game_code_t *code, char *path)
 		return false;
 	}
 
-	b32 b_ok = true;
-	game_api_info_function_t *api_info =
-		(game_api_info_function_t*)PlatformLibraryFunction(code->library, (char*)"GameApiInfo");
-	if(!api_info)
-	{
-		LOG(LogGameModule, Error, "%s exports no GameApiInfo: it is not a game, or a very old one", path);
-		b_ok = false;
-	}
-	else
-	{
-		game_api_info_t theirs = {};
-		game_api_info_t ours = GameApiInfoOfThisBuild();
-		api_info(&theirs);
-		if(theirs.version != ours.version)
-		{
-			LOG(LogGameModule, Error, "%s was built for game API %u and the engine has %u: build both again", path,
-			    theirs.version, ours.version);
-			b_ok = false;
-		}
-		else if((theirs.memory_size != ours.memory_size) || (theirs.api_size != ours.api_size) ||
-		        (theirs.input_size != ours.input_size) || (theirs.transform_size != ours.transform_size) ||
-		        (theirs.action_set_size != ours.action_set_size) || (theirs.game_types_size != ours.game_types_size) ||
-		        (theirs.game_component_type_size != ours.game_component_type_size))
-		{
-			LOG(LogGameModule, Error, "%s was built with other structs than the engine (game_api.h, engine_api.h, "
-			    "input_keys.h, action_types.h): build both again", path);
-			b_ok = false;
-		}
-	}
+	b32 b_ok = GameCodeApiMatches(code->library, path);
 
 	// All or nothing: a DLL without one of them stays out.
 	for(u32 idx = 0;
@@ -118,23 +138,11 @@ GameCodeLoad(game_code_t *code, char *path)
 		code->functions[k_game_functions[idx].function] = function;
 	}
 
-	// Its types last: read aside (game_types.h), they are used only if the rest of it is good. A DLL whose types are not valid
+	// Its types last: read aside (game_module_data.h), they are used only if the rest of it is good. A DLL whose types are not valid
 	// stays out too.
 	if(b_ok)
 	{
-		game_types_function_t *types_function =
-			(game_types_function_t*)PlatformLibraryFunction(code->library, (char*)"GameTypes");
-		game_types_t types = {};
-		if(!types_function)
-		{
-			LOG(LogGameModule, Error, "%s exports no GameTypes", path);
-			b_ok = false;
-		}
-		else
-		{
-			types_function(&types);
-			b_ok = GameTypesRead(&types, path);
-		}
+		b_ok = GameCodeReadTypes(module_data, code->library, path);
 	}
 
 	// Its budgets, if it has them: wrong ones are said, and it plays without them.
@@ -196,6 +204,14 @@ GameModuleInit(game_module_t *game_module, arena_t *own_memory, engine_shared_da
 {
 	*game_module = {};
 	game_module->shared_data = shared_data;
+
+	// What the DLL will declare: two copies, from its own memory (the rest of its sandbox). Without it no game loads.
+	if(own_memory)
+	{
+		GameModuleDataInit(&game_module->module_data, own_memory);
+	}
+
+	// The game's memory: the sandbox game, all of it (the engine gives it; the game never asks for memory).
 	arena_t *memory = EngineRequestMemory(enum_memory_sandbox_game);
 	GameCodeUseStubs(&game_module->code);
 
@@ -301,14 +317,43 @@ GameModuleLoad(game_module_t *game_module, char *path)
 		    game_module->code.path, PlatformLastError());
 		return false;
 	}
-	if(!GameCodeLoad(&game_module->code, path))
+	if(!GameCodeLoad(&game_module->module_data, &game_module->code, path))
 	{
 		return false;
 	}
-	GameTypesApplyPending(); // the first load: no level has been read with other ones
+	GameModuleDataApplyPending(&game_module->module_data, game_module->shared_data); // the first load: no level read with other ones
 	LOG(LogGameModule, Log, "%s loaded", path);
 	GameModuleDeclareConfig(game_module); // its types are in use: the editor shows its settings before Play
 	return true;
+}
+
+global_f b32
+GameModuleReadTypes(game_module_t *game_module, char *path)
+{
+	// A copy, let go of at once: the DLL itself is never held (the editor builds it again while a tool is open).
+	char copy[GAME_PATH_MAX];
+	text_format(copy, sizeof(copy), (char*)"%sgame_module_data_%u" PLATFORM_LIBRARY_EXTENSION, LoadedDir(), PlatformProcessId());
+	PlatformCreateDirectory(LoadedDir());
+	if(!PlatformCopyFile(path, copy))
+	{
+		LOG(LogGameModule, Error, "%s could not be copied to %s (error %u): is it built? (build.bat dll)", path, copy, PlatformLastError());
+		return false;
+	}
+	platform_library_t *library = PlatformLibraryLoad(copy);
+	if(!library)
+	{
+		LOG(LogGameModule, Error, "%s could not be loaded as a library (error %u)", path, PlatformLastError());
+		PlatformDeleteFile(copy);
+		return false;
+	}
+	b32 b_ok = GameCodeApiMatches(library, path) && GameCodeReadTypes(&game_module->module_data, library, path);
+	if(b_ok)
+	{
+		GameModuleDataApplyPending(&game_module->module_data, game_module->shared_data); // copied: nothing points into the library
+	}
+	PlatformLibraryUnload(library);
+	PlatformDeleteFile(copy);
+	return b_ok;
 }
 
 global_f b32
@@ -318,6 +363,12 @@ GameModuleHotReload(game_module_t *game_module)
 	if(!game_module->path[0] ||
 	   !PlatformFileWriteTime(game_module->path, &write_time) ||
 	   (write_time == game_module->write_time))
+	{
+		return false;
+	}
+
+	// Types of the last reload still wait for the level to be read again: a new build waits until then (write_time stays).
+	if(GameModuleDataHasPending(&game_module->module_data))
 	{
 		return false;
 	}
@@ -357,7 +408,7 @@ GameModuleHotReload(game_module_t *game_module)
 	game_module->b_copy_warned = false;
 	game_module->write_time = write_time;
 
-	if(!GameCodeLoad(&code, game_module->path))
+	if(!GameCodeLoad(&game_module->module_data, &code, game_module->path))
 	{
 		LOG(LogGameModule, Error, "%s was built again and did not load: the game goes on with the code it had",
 		    game_module->path);
@@ -370,12 +421,12 @@ GameModuleHotReload(game_module_t *game_module)
 	game_module->code = code;
 	game_module->copy_index = copy_index;
 	// The same types: in use now. Other ones: the components in memory are laid out as the old ones say, so whoever runs the
-	// game reads its level again with the new ones first (GameTypesApplyPending, game_types.h).
-	if(GameTypesPendingIsSame())
+	// game reads its level again with the new ones first (GameModuleDataApplyPending, game_module_data.h).
+	if(GameModuleDataPendingIsSame(&game_module->module_data))
 	{
-		GameTypesApplyPending();
+		GameModuleDataApplyPending(&game_module->module_data, game_module->shared_data);
 	}
-	LOG(LogGameModule, Log, "%s reloaded%s", game_module->path, GameTypesHasPending() ? " (its types changed)" : "");
+	LOG(LogGameModule, Log, "%s reloaded%s", game_module->path, GameModuleDataHasPending(&game_module->module_data) ? " (its types changed)" : "");
 	return true;
 }
 
@@ -424,6 +475,18 @@ GameModuleForgetInput(engine_shared_data_t *shared_data)
 	}
 }
 
+global_f b32
+GameModuleHasPendingData(game_module_t *game_module)
+{
+	return GameModuleDataHasPending(&game_module->module_data);
+}
+
+global_f void
+GameModuleApplyPendingData(game_module_t *game_module)
+{
+	GameModuleDataApplyPending(&game_module->module_data, game_module->shared_data);
+}
+
 internal_f void
 GameModuleStart(game_module_t *game_module)
 {
@@ -433,11 +496,11 @@ GameModuleStart(game_module_t *game_module)
 	reset_arena(&memory->permanent);
 	reset_arena(&memory->transient);
 
-	if(GameTypesHasPending())
+	if(GameModuleDataHasPending(&game_module->module_data))
 	{
 		// Whoever runs it should have read the level again with them (they changed): its game components may read wrong.
 		LOG(LogGameModule, Warning, "The game starts with types that changed and a level that was not read again with them");
-		GameTypesApplyPending();
+		GameModuleDataApplyPending(&game_module->module_data, game_module->shared_data);
 	}
 	game_module->b_running = true;
 	actor_handle_t player = GameModuleSpawnPlayer(game_module); // before: the game sees it in GameInit
@@ -493,5 +556,6 @@ GameModuleStop(game_module_t *game_module)
 	GameModuleForgetInput(shared_data);
 	GameModeManagerForget(game_mode_manager); // its callbacks are code of the DLL, as its listeners
 	WidgetManagerClear(SUBSYSTEM(shared_data, WidgetManager)); // its widgets are the game's (their names tables, code of the DLL)
+	AssetManagerClearReflected(SUBSYSTEM(shared_data, AssetManager)); // the assets it asked for: its classes may be others next time
 	ActorManagerDestroySpawned(SUBSYSTEM(shared_data, ActorManager)); // what was born for the game goes with it
 }

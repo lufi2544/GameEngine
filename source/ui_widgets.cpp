@@ -1,18 +1,5 @@
 /* date = December 17th 2026 */
 
-/** Nearest whole number (no CRT): halves go up. */
-internal_f f32
-UIRound(f32 value)
-{
-	f32 shifted = value + 0.5f;
-	s32 whole = (s32)shifted;
-	if((f32)whole > shifted)
-	{
-		whole -= 1;
-	}
-	return (f32)whole;
-}
-
 /** Height a one line text box gets with the current font and padding (TextContent on y). */
 internal_f f32
 UITextBoxHeight(ui_state_t *ui)
@@ -467,7 +454,7 @@ UIDragNumber(ui_state_t *ui, char *string, f32 *value, f32 per_pixel, f32 snap)
 			f32 dragged = ui->drag_start_value + signal.drag_delta_x * per_pixel;
 			if(ui->input.b_ctrl && (snap > 0.0f))
 			{
-				dragged = UIRound(dragged / snap) * snap;
+				dragged = F32Round(dragged / snap) * snap;
 			}
 			*value = dragged;
 		}
@@ -649,10 +636,7 @@ UIDrawColorMark(ui_draw_list_t *draw, ui_rect_t rect)
 	{
 		f32 in = (f32)idx;
 		ui_rect_t r = { rect.x0 + in, rect.y0 + in, rect.x1 - in, rect.y1 - in };
-		UIDrawRect(draw, ui_rect_t{ r.x0, r.y0, r.x1, r.y0 + 1.0f }, colors[idx]);
-		UIDrawRect(draw, ui_rect_t{ r.x0, r.y1 - 1.0f, r.x1, r.y1 }, colors[idx]);
-		UIDrawRect(draw, ui_rect_t{ r.x0, r.y0 + 1.0f, r.x0 + 1.0f, r.y1 - 1.0f }, colors[idx]);
-		UIDrawRect(draw, ui_rect_t{ r.x1 - 1.0f, r.y0 + 1.0f, r.x1, r.y1 - 1.0f }, colors[idx]);
+		UIDrawFrame(draw, r, 1.0f, colors[idx]);
 	}
 }
 
@@ -678,8 +662,8 @@ UIDrawColorSquare(ui_draw_list_t *draw, ui_box_t *box)
 		}
 	}
 
-	f32 x = UIRound(rect.x0 + box->custom_values[1] * UI_COLOR_SQUARE_WIDTH);
-	f32 y = UIRound(rect.y0 + (1.0f - box->custom_values[2]) * UI_COLOR_SQUARE_HEIGHT);
+	f32 x = F32Round(rect.x0 + box->custom_values[1] * UI_COLOR_SQUARE_WIDTH);
+	f32 y = F32Round(rect.y0 + (1.0f - box->custom_values[2]) * UI_COLOR_SQUARE_HEIGHT);
 	UIDrawColorMark(draw, ui_rect_t{ x - 4.0f, y - 4.0f, x + 5.0f, y + 5.0f });
 }
 
@@ -694,7 +678,7 @@ UIDrawColorHues(ui_draw_list_t *draw, ui_box_t *box)
 		ui_rect_t row = { rect.x0, rect.y0 + y, rect.x1, rect.y0 + y + 2.0f };
 		UIDrawRect(draw, row, UIColorOfHSV(y / UI_COLOR_SQUARE_HEIGHT, 1.0f, 1.0f));
 	}
-	f32 y = UIRound(rect.y0 + box->custom_values[0] * UI_COLOR_SQUARE_HEIGHT);
+	f32 y = F32Round(rect.y0 + box->custom_values[0] * UI_COLOR_SQUARE_HEIGHT);
 	UIDrawColorMark(draw, ui_rect_t{ rect.x0 - 2.0f, y - 3.0f, rect.x1 + 2.0f, y + 3.0f });
 }
 
