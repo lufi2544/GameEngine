@@ -347,7 +347,7 @@ TEST_CASE("the dialog level: it starts in Explore, Jax and his DialogTrigger rea
 	        == EngineExitCode_Ok);
 	string_t log = TestsReadTextFile(TESTS_FUNCTIONAL_LOG);
 	CHECK(TestsContains(log.to_cstr(), "Game mode Explore begins"));
-	CHECK(TestsContains(log.to_cstr(), "1 data assets"));            // Dialog
+	CHECK(TestsContains(log.to_cstr(), "2 data assets"));            // Dialog, Quest
 	CHECK_FALSE(TestsContains(log.to_cstr(), "left out"));           // DialogTrigger is a component it knows
 	CHECK_FALSE(TestsContains(log.to_cstr(), "is not an asset of"));  // its dialog and widget are in the registry
 	level_desc_t *dump = TestsLevel(1);
@@ -358,6 +358,17 @@ TEST_CASE("the dialog level: it starts in Explore, Jax and his DialogTrigger rea
 	string_t text = TestsWriteLevel(dump);
 	CHECK(TestsContains(text.to_cstr(), "component DialogTrigger"));
 	CHECK(TestsContains(text.to_cstr(), "dialog \"../data/dialogs/intro.asset\""));
+}
+
+TEST_CASE("the blueprint example level: Jax's blueprint runs by itself, with the functions of the engine and without a problem")
+{
+	REQUIRE(TestsRunEngine("--level ../data/levels/blueprint_example.level --time-step 16 --frames 150") == EngineExitCode_Ok);
+	string_t log = TestsReadTextFile(TESTS_FUNCTIONAL_LOG);
+	CHECK(TestsContains(log.to_cstr(), "example_look_around.asset: 1 OnBegin"));
+	CHECK(TestsContains(log.to_cstr(), "example_look_around.asset: 3 SpriteSetMirrored"));
+	CHECK_FALSE(TestsContains(log.to_cstr(), "[LogBlueprint] Error"));
+	CHECK_FALSE(TestsContains(log.to_cstr(), "[LogBlueprint] Warning"));
+	CHECK_FALSE(TestsContains(log.to_cstr(), "left out"));
 }
 
 TEST_CASE("the game goes to another level and comes back: the engine loads each one, and the game keeps its memory")

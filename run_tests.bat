@@ -19,14 +19,14 @@ setlocal EnableDelayedExpansion
 :: Runs from bin/ like the game, so ../data paths resolve the same way. Returns 0 only if everything passed.
 ::
 :: Categories: one line per category, the suites it runs (TEST_SUITE_BEGIN names). A new suite goes in one of them.
-set CATEGORY_core=smoke,log,memory,subsystem,perf,math,light,string_table,platform,window,input,paths,events,input_manager,actions,player_controller,player_start,camera,debug_draw,picking,image_writer,image_reader,command_line,ui,assets,asset_file,addon,animation,widgets,perf_budget,config,game_assets
+set CATEGORY_core=smoke,log,memory,subsystem,perf,math,light,string_table,platform,window,input,paths,events,input_manager,actions,player_controller,player_start,camera,debug_draw,picking,image_writer,image_reader,command_line,ui,assets,asset_file,addon,animation,widgets,perf_budget,config,game_assets,blueprint
 set CATEGORY_threading=trace,mailbox,actors,game_module,game_module_data,game_mode
 set CATEGORY_data=text,reflection,serializer,level_file,level_change
 :: editor: the editor logic, with simulated mouse, keys and pick answers (engine_tests is built with the editor); and editor_live, the real
 :: editor following scripts (--script). That one only when asked: left out of the quick check and of all.
-set CATEGORY_editor=editor,editor_browser,editor_tab,editor_script,editor_live,telemetry,animation_tool,widget_tool,data_asset_inspector
+set CATEGORY_editor=editor,editor_browser,editor_tab,editor_script,editor_live,telemetry,animation_tool,widget_tool,data_asset_inspector,blueprint_editor
 :: game: the game's rules (source\game\battle\...), compiled into engine_tests as they are.
-set CATEGORY_game=battle,dialog
+set CATEGORY_game=battle,dialog,quest
 :: functional: launches the real game (bin/engine.exe + game.dll, build.bat) with levels and checks exit code and --dump.
 set CATEGORY_functional=functional
 set BOOT_IN_functional=1
@@ -189,6 +189,7 @@ if errorlevel 1 exit /b 1
 call :boot_one editor --asset ../data/widgets/battle_hud.asset
 if errorlevel 1 exit /b 1
 call :boot_one editor --asset ../data/dialogs/intro.asset
+call :boot_one editor --asset ../data/blueprints/example_terminal.asset
 if errorlevel 1 exit /b 1
 call :boot_one editor --asset ../data/meshes/drone.asset
 if errorlevel 1 exit /b 1

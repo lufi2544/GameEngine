@@ -241,7 +241,7 @@ EditorActorTabReadText(editor_tab_t *tab, engine_t *engine, buffer_t text)
 }
 
 /////////////////////
-//// An animation, a widget, a Data Asset: their tools
+//// An animation, a widget, a blueprint, a Data Asset: their tools
 
 internal_f b32
 EditorAnimationTabOpen(editor_tab_t *tab, engine_t *engine)
@@ -305,6 +305,32 @@ internal_f void
 EditorWidgetTabClose(editor_tab_t *tab)
 {
 	WidgetToolClose((widget_tool_t*)tab->state);
+}
+
+internal_f b32
+EditorBlueprintTabOpen(editor_tab_t *tab, engine_t *engine)
+{
+	if(!EditorTabInitUI(tab, push_struct_zeroed(&tab->memory, ui_state_t)))
+	{
+		return false;
+	}
+	blueprint_editor_t *blueprint_editor = push_struct_zeroed(&tab->memory, blueprint_editor_t);
+	BlueprintEditorInit(blueprint_editor, &tab->memory, &engine->shared_data);
+	tab->state = blueprint_editor;
+	tab->notice = &blueprint_editor->notice;
+	return BlueprintEditorOpen(blueprint_editor, tab->asset);
+}
+
+internal_f void
+EditorBlueprintTabUpdate(editor_tab_t *tab, editor_tab_frame_t *frame)
+{
+	BlueprintEditorUpdate((blueprint_editor_t*)tab->state, tab->ui, frame->ui_input, frame->draw, frame->font, frame->mono_font, frame->dt);
+}
+
+internal_f b32
+EditorBlueprintTabIsDirty(editor_tab_t *tab)
+{
+	return BlueprintEditorIsDirty((blueprint_editor_t*)tab->state);
 }
 
 /** The inspector of its class, after the UI in the tab's memory. False if it cannot edit that class. */
@@ -633,6 +659,7 @@ static const editor_tab_kind_desc_t k_editor_tab_kinds[] =
 	  EditorDataAssetTabWriteText, EditorDataAssetTabReadText },
 	{ EditorTab_Mesh,      true,  EditorMeshTabOpen, EditorMeshTabUpdate, 0, EditorMeshTabClose, 0, 0 },
 	{ EditorTab_Texture,   false, EditorTextureTabOpen, EditorTextureTabUpdate, 0, EditorTextureTabClose, 0, 0 },
+	{ EditorTab_Blueprint, false, EditorBlueprintTabOpen, EditorBlueprintTabUpdate, EditorBlueprintTabIsDirty, 0, 0, 0 },
 };
 static_assert((ArrayCount(k_editor_tab_kinds)) == EditorTab_Num, "One row per kind of tab, in enum order");
 
@@ -659,6 +686,7 @@ static const editor_tab_of_asset_t k_editor_tab_of_assets[] =
 	{ AssetType_Animation,  EditorTab_Animation },
 	{ AssetType_Widget,     EditorTab_Widget    },
 	{ AssetType_Level,      EditorTab_None      }, // it takes the place of the one on screen
+	{ AssetType_Blueprint,  EditorTab_Blueprint },
 };
 static_assert((ArrayCount(k_editor_tab_of_assets)) == AssetType_Num, "One row per class of asset of the engine, in enum order");
 

@@ -734,46 +734,6 @@ AnimationToolNodeRect(animation_tool_t *tool, animation_state_t *state)
 	return ui_rect_t{ x, y, x + ANIMATION_TOOL_NODE_WIDTH, y + ANIMATION_TOOL_NODE_HEIGHT };
 }
 
-/** A stretch of an arrow, across or down. */
-internal_f void
-AnimationToolDrawStretch(ui_draw_list_t *draw, f32 x0, f32 y0, f32 x1, f32 y1, ui_color_t color)
-{
-	ui_rect_t rect = { (x0 < x1) ? x0 : x1, (y0 < y1) ? y0 : y1, ((x0 < x1) ? x1 : x0) + 2.0f, ((y0 < y1) ? y1 : y0) + 2.0f };
-	UIDrawRect(draw, rect, color);
-}
-
-/** From the right of a node to the left of another, in straight stretches (the UI draws rectangles). If it has to go back,
- * it goes round below (y = lane). */
-internal_f void
-AnimationToolDrawArrow(ui_draw_list_t *draw, f32 x0, f32 y0, f32 x1, f32 y1, f32 lane, ui_color_t color)
-{
-	f32 end = x1 - 8.0f;
-	if(end - x0 >= 16.0f)
-	{
-		f32 middle = F32Round((x0 + end) * 0.5f);
-		AnimationToolDrawStretch(draw, x0, y0, middle, y0, color);
-		AnimationToolDrawStretch(draw, middle, y0, middle, y1, color);
-		AnimationToolDrawStretch(draw, middle, y1, end, y1, color);
-	}
-	else
-	{
-		f32 out = x0 + 12.0f;
-		f32 in = end - 8.0f;
-		AnimationToolDrawStretch(draw, x0, y0, out, y0, color);
-		AnimationToolDrawStretch(draw, out, y0, out, lane, color);
-		AnimationToolDrawStretch(draw, in, lane, out, lane, color);
-		AnimationToolDrawStretch(draw, in, y1, in, lane, color);
-		AnimationToolDrawStretch(draw, in, y1, end, y1, color);
-	}
-	for(u32 idx = 0;
-		idx < 8;
-		++idx)
-	{
-		f32 half = (f32)idx * 0.75f + 1.0f;
-		UIDrawRect(draw, ui_rect_t{ x1 - 1.0f - (f32)idx, y1 + 1.0f - half, x1 - (f32)idx, y1 + 1.0f + half }, color);
-	}
-}
-
 internal_f void
 AnimationToolDrawGraph(ui_draw_list_t *draw, ui_box_t *box)
 {
@@ -801,14 +761,14 @@ AnimationToolDrawGraph(ui_draw_list_t *draw, ui_box_t *box)
 				lane = F32Round((to.y0 + from.y1) * 0.5f);
 			}
 			ui_color_t color = (state->id == tool->selected) ? orange : UI_COLOR(170, 170, 185, 255);
-			AnimationToolDrawArrow(draw, from.x1, from.y0 + half, to.x0, to.y0 + half, lane, color);
+			EditorToolDrawArrow(draw, from.x1, from.y0 + half, to.x0, to.y0 + half, lane, color);
 		}
 	}
 	animation_state_t *pulled = AnimationFindState(&tool->animation, tool->arrow_from);
 	if(pulled)
 	{
 		ui_rect_t from = AnimationToolNodeRect(tool, pulled);
-		AnimationToolDrawArrow(draw, from.x1, from.y0 + half, tool->mouse_x, tool->mouse_y, from.y1 + 10.0f, orange);
+		EditorToolDrawArrow(draw, from.x1, from.y0 + half, tool->mouse_x, tool->mouse_y, from.y1 + 10.0f, orange);
 	}
 }
 
@@ -850,22 +810,6 @@ AnimationToolDrawPreview(ui_draw_list_t *draw, ui_box_t *box)
 
 /////////////////////
 //// Its UI
-
-/** A box at this place of the window, that draws itself and takes the mouse. */
-internal_f ui_box_t*
-AnimationToolCanvas(ui_state_t *ui, char *key, ui_rect_t rect, ui_box_draw_t custom_draw)
-{
-	ui_box_t *box = UIBuildBox(ui, UIBoxFlag_Clickable | UIBoxFlag_DrawBackground | UIBoxFlag_DrawBorder | UIBoxFlag_Clip |
-	                           UIBoxFlag_FloatingX | UIBoxFlag_FloatingY, key);
-	box->fixed_position[UIAxis_X] = rect.x0;
-	box->fixed_position[UIAxis_Y] = rect.y0;
-	box->pref_size[UIAxis_X] = UIPixels(rect.x1 - rect.x0, 1.0f);
-	box->pref_size[UIAxis_Y] = UIPixels(rect.y1 - rect.y0, 1.0f);
-	box->background_color = ui->theme.field_background;
-	box->border_color = ui->theme.border;
-	box->custom_draw = custom_draw;
-	return box;
-}
 
 /** A button that can be off, and the space to the next one. */
 internal_f b32
@@ -1017,7 +961,7 @@ internal_f void
 AnimationToolBuildSheet(animation_tool_t *tool, ui_state_t *ui, ui_input_t *input)
 {
 	tool->sheet_hover[0] = 0;
-	ui_signal_t signal = UISignalFromBox(ui, AnimationToolCanvas(ui, "###sheet", tool->sheet_rect, AnimationToolDrawSheet));
+	ui_signal_t signal = UISignalFromBox(ui, EditorToolCanvas(ui, "###sheet", tool->sheet_rect, AnimationToolDrawSheet));
 	animation_state_t *state = AnimationFindState(&tool->animation, tool->selected);
 	animation_tool_sheet_t *sheet = state ? AnimationToolSheet(tool, state->texture) : 0;
 	if(!sheet)
@@ -1180,7 +1124,7 @@ AnimationToolBuildNode(animation_tool_t *tool, ui_state_t *ui, u32 idx)
 internal_f void
 AnimationToolBuildGraph(animation_tool_t *tool, ui_state_t *ui)
 {
-	ui_box_t *graph = AnimationToolCanvas(ui, "###graph", tool->graph_rect, AnimationToolDrawGraph);
+	ui_box_t *graph = EditorToolCanvas(ui, "###graph", tool->graph_rect, AnimationToolDrawGraph);
 	ui_signal_t signal = UISignalFromBox(ui, graph);
 	if(signal.b_pressed)
 	{

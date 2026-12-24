@@ -22,14 +22,14 @@
 #
 # Categories: one line per category, the suites it runs (TEST_SUITE_BEGIN names). A new suite goes in one of them,
 # here and in run_tests.bat.
-CATEGORY_core=smoke,log,memory,subsystem,perf,math,light,string_table,platform,window,input,paths,events,input_manager,actions,player_controller,player_start,camera,debug_draw,picking,image_writer,image_reader,command_line,ui,assets,asset_file,addon,animation,widgets,perf_budget,config,game_assets
+CATEGORY_core=smoke,log,memory,subsystem,perf,math,light,string_table,platform,window,input,paths,events,input_manager,actions,player_controller,player_start,camera,debug_draw,picking,image_writer,image_reader,command_line,ui,assets,asset_file,addon,animation,widgets,perf_budget,config,game_assets,blueprint
 CATEGORY_threading=trace,mailbox,actors,game_module,game_module_data,game_mode
 CATEGORY_data=text,reflection,serializer,level_file,level_change
 # editor: the editor logic, with simulated mouse, keys and pick answers (engine_tests is built with the editor); and editor_live, the real
 # editor following scripts (--script). That one only when asked: left out of the quick check and of all.
-CATEGORY_editor=editor,editor_browser,editor_tab,editor_script,editor_live,telemetry,animation_tool,widget_tool,data_asset_inspector
+CATEGORY_editor=editor,editor_browser,editor_tab,editor_script,editor_live,telemetry,animation_tool,widget_tool,data_asset_inspector,blueprint_editor
 # game: the game's rules (source/game/battle/...), compiled into engine_tests as they are.
-CATEGORY_game=battle,dialog
+CATEGORY_game=battle,dialog,quest
 # functional: launches the real game (bin/engine + game.dylib, build.sh) with levels and checks exit code and --dump.
 CATEGORY_functional=functional
 BOOT_IN_functional=1
@@ -187,6 +187,7 @@ boot_tabs()
 	boot_one editor --asset ../data/animations/kira.asset || return 1
 	boot_one editor --asset ../data/widgets/battle_hud.asset || return 1
 	boot_one editor --asset ../data/dialogs/intro.asset || return 1
+	boot_one editor --asset ../data/blueprints/example_terminal.asset || return 1
 	boot_one editor --asset ../data/meshes/drone.asset || return 1
 	boot_one editor --asset ../data/textures/crab.asset || return 1
 	return 0

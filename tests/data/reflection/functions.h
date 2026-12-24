@@ -18,6 +18,10 @@ TestsWait(blueprint_call_t *call, f32 seconds)
 	return true;
 }
 
+MY_FUNCTION(Event)
+internal_f u32
+TestsOnStep(blueprint_call_t *call, u32 step);
+
 internal_f void
 TestsNotMarked(blueprint_call_t *call, void *anything);
 

@@ -80,8 +80,8 @@ struct tests_events_t
 
 TEST_CASE_FIXTURE(tests_events_t, "a broadcast calls every listener of its event, in order, with its context and the payload")
 {
-	u32 jump = EventManagerCreateEvent(event_manager, (char*)"jump");
-	u32 shoot = EventManagerCreateEvent(event_manager, (char*)"shoot");
+	u32 jump = EventManagerCreateEvent(event_manager, (char*)"jump", EventOwner_Engine);
+	u32 shoot = EventManagerCreateEvent(event_manager, (char*)"shoot", EventOwner_Engine);
 	REQUIRE(jump != 0);
 	REQUIRE(shoot != 0);
 	CHECK(jump != shoot);
@@ -103,7 +103,7 @@ TEST_CASE_FIXTURE(tests_events_t, "a broadcast calls every listener of its event
 
 TEST_CASE_FIXTURE(tests_events_t, "unbinding: that one is not called any more, and an old handle names nobody")
 {
-	u32 jump = EventManagerCreateEvent(event_manager, (char*)"jump");
+	u32 jump = EventManagerCreateEvent(event_manager, (char*)"jump", EventOwner_Engine);
 	event_handle_t first = Bind(jump, 0);
 	Bind(jump, 1);
 	CHECK(EventManagerUnbind(event_manager, first));
@@ -120,7 +120,7 @@ TEST_CASE_FIXTURE(tests_events_t, "unbinding: that one is not called any more, a
 
 TEST_CASE_FIXTURE(tests_events_t, "full: no more listeners on an event, no more events; nothing breaks")
 {
-	u32 jump = EventManagerCreateEvent(event_manager, (char*)"jump");
+	u32 jump = EventManagerCreateEvent(event_manager, (char*)"jump", EventOwner_Engine);
 	for(u32 idx = 0;
 		idx < EVENT_MAX_LISTENERS;
 		++idx)
@@ -135,16 +135,16 @@ TEST_CASE_FIXTURE(tests_events_t, "full: no more listeners on an event, no more 
 		idx < EVENT_MANAGER_MAX_EVENTS;
 		++idx)
 	{
-		REQUIRE(EventManagerCreateEvent(event_manager, (char*)"filler") != 0);
+		REQUIRE(EventManagerCreateEvent(event_manager, (char*)"filler", EventOwner_Engine) != 0);
 	}
-	CHECK_EQ(EventManagerCreateEvent(event_manager, (char*)"one too many"), 0u);
+	CHECK_EQ(EventManagerCreateEvent(event_manager, (char*)"one too many", EventOwner_Engine), 0u);
 	EventManagerBroadcast(event_manager, 0, 0); // a number that is no event
 	CHECK_EQ(log.count, 0u);
 }
 
 TEST_CASE_FIXTURE(tests_events_t, "in the middle of a broadcast: one unbound is not called, one bound waits for the next broadcast")
 {
-	u32 jump = EventManagerCreateEvent(event_manager, (char*)"jump");
+	u32 jump = EventManagerCreateEvent(event_manager, (char*)"jump", EventOwner_Engine);
 	Bind(jump, 0);
 	event_handle_t second = Bind(jump, 1);
 	Bind(jump, 2);
@@ -167,12 +167,12 @@ TEST_CASE_FIXTURE(tests_events_t, "in the middle of a broadcast: one unbound is 
 
 TEST_CASE_FIXTURE(tests_events_t, "destroying an event: its listeners go, its number and their handles name nobody, also from inside a broadcast")
 {
-	u32 jump = EventManagerCreateEvent(event_manager, (char*)"jump");
+	u32 jump = EventManagerCreateEvent(event_manager, (char*)"jump", EventOwner_Engine);
 	event_handle_t handle = Bind(jump, 0);
 	EventManagerDestroyEvent(event_manager, jump);
 	CHECK_FALSE(EventManagerUnbind(event_manager, handle));
 	CHECK_EQ(EventManagerListenerCount(event_manager, jump), 0u);
-	u32 again = EventManagerCreateEvent(event_manager, (char*)"jump again"); // the same slot, another number
+	u32 again = EventManagerCreateEvent(event_manager, (char*)"jump again", EventOwner_Engine); // the same slot, another number
 	CHECK(again != jump);
 	CHECK_EQ(Bind(jump, 1).value, 0u);
 	EventManagerBroadcast(event_manager, jump, 0);
@@ -188,8 +188,8 @@ TEST_CASE_FIXTURE(tests_events_t, "destroying an event: its listeners go, its nu
 
 TEST_CASE_FIXTURE(tests_events_t, "the listeners of an owner go together, from every event; the others stay")
 {
-	u32 jump = EventManagerCreateEvent(event_manager, (char*)"jump");
-	u32 shoot = EventManagerCreateEvent(event_manager, (char*)"shoot");
+	u32 jump = EventManagerCreateEvent(event_manager, (char*)"jump", EventOwner_Engine);
+	u32 shoot = EventManagerCreateEvent(event_manager, (char*)"shoot", EventOwner_Engine);
 	Bind(jump, 0, EventOwner_Game);
 	Bind(jump, 1, EventOwner_Engine);
 	Bind(shoot, 2, EventOwner_Game);
@@ -198,6 +198,19 @@ TEST_CASE_FIXTURE(tests_events_t, "the listeners of an owner go together, from e
 	EventManagerBroadcast(event_manager, shoot, 0);
 	REQUIRE_EQ(log.count, 1u);
 	CHECK_EQ(log.calls[0], 2u);
+}
+
+TEST_CASE_FIXTURE(tests_events_t, "the events of an owner go together, with whoever listens to them")
+{
+	u32 jump = EventManagerCreateEvent(event_manager, (char*)"jump", EventOwner_Engine);
+	u32 happened = EventManagerCreateEvent(event_manager, (char*)"happened", EventOwner_Game);
+	Bind(jump, 0, EventOwner_Engine);
+	Bind(happened, 1, EventOwner_Engine);
+	CHECK_EQ(EventManagerDestroyOwner(event_manager, EventOwner_Game), 1u);
+	EventManagerBroadcast(event_manager, happened, 0);
+	EventManagerBroadcast(event_manager, jump, 0);
+	REQUIRE_EQ(log.count, 1u);
+	CHECK_EQ(log.calls[0], 1u);
 }
 
 TEST_SUITE_END();

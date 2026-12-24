@@ -42,6 +42,7 @@ enum enum_editor_tab_kind
 	EditorTab_DataAsset,
 	EditorTab_Mesh,
 	EditorTab_Texture,
+	EditorTab_Blueprint,
 
 	EditorTab_Num
 };

@@ -36,6 +36,7 @@ enum enum_log_category_engine
 	LogEvent, // events and their listeners (event_manager.h). At the end: game.dll knows the numbers above
 	LogWidget, // the game's widgets (widget_manager.h)
 	LogConfig, // the configuration (config.h)
+	LogBlueprint, // the boxes the blueprints do (blueprint.h)
 
 	LogCategory_EngineNum
 };
@@ -70,5 +71,6 @@ static const log_category_desc_t k_log_categories_engine[] =
 	{ LogEvent,          "LogEvent",          LogVerbosity_Log },
 	{ LogWidget,         "LogWidget",         LogVerbosity_Log },
 	{ LogConfig,         "LogConfig",         LogVerbosity_Log },
+	{ LogBlueprint,      "LogBlueprint",      LogVerbosity_Log },
 };
 static_assert((ArrayCount(k_log_categories_engine)) == LogCategory_EngineNum, "Every log category has its row");

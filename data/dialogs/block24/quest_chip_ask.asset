@@ -1,0 +1,31 @@
+version 1
+asset Dialog
+{
+	widget "../data/widgets/dialog_widget.asset"
+	speakers
+	{
+		{
+			name "Pixel"
+			color { r 1 g 0.5 b 0.8 a 1 }
+		}
+		{
+			name "Kira"
+			color { r 1 g 0.45 b 0.75 a 1 }
+		}
+	}
+	lines
+	{
+		{
+			speaker "Pixel"
+			text "I lost my score chip in The Drain. Under a table, I think."
+		}
+		{
+			speaker "Kira"
+			text "You are ten. What were you doing in The Drain?"
+		}
+		{
+			speaker "Pixel"
+			text "Winning. Find it and I pay you. Fifty. Real ones."
+		}
+	}
+}

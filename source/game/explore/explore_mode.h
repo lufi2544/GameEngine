@@ -3,9 +3,10 @@
 
 /* The Explore game mode: the possessed character walks "as the screen" (W up the screen), jumps and shoots. The game's default.
  *   explore_floor  where it can walk
- *   explore_near   whom it can talk to and which door it can go through
+ *   explore_near   whom it can talk to, which door it can go through and what it can use
  *   explore_hud    what is on the screen
- * Its interact action talks (and what the dialog leads to: a battle, the shop) and goes through doors to other levels; its deck one opens
+ * Its interact action talks (and what the dialog leads to: a battle, the shop) goes through doors to other levels, and uses things
+ * (OnInteract, in their blueprint); its deck one opens
  * the player's cards (deck/cards_screen.h). */
 
 #include "game/explore/explore_floor.h"

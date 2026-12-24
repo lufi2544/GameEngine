@@ -137,7 +137,7 @@ InputManagerInit(input_manager_t *input_manager, arena_t *memory, engine_shared_
 		}
 		char name[EVENT_NAME_MAX];
 		text_format(name, sizeof(name), "input %s", desc->name);
-		input_manager->device_events[desc->device] = EventManagerCreateEvent(event_manager, name);
+		input_manager->device_events[desc->device] = EventManagerCreateEvent(event_manager, name, EventOwner_Engine);
 		if(!input_manager->device_events[desc->device])
 		{
 			return false; // logged

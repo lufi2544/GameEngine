@@ -35,4 +35,36 @@ asset Widget
 		value 0
 		b_visible true
 	}
+	element
+	{
+		name "quest_back"
+		parent ""
+		type WidgetElement_Panel
+		anchors { min_x 1 min_y 0 max_x 1 max_y 0 }
+		offsets { x0 -402 y0 28 x1 -6 y1 46 }
+		color { r 0.04 g 0.05 b 0.1 a 0.75 }
+		back_color { r 0.1 g 0.1 b 0.12 a 1 }
+		texture ""
+		text ""
+		text_scale 1
+		b_center_text false
+		value 0
+		b_visible false
+	}
+	element
+	{
+		name "quest"
+		parent "quest_back"
+		type WidgetElement_Label
+		anchors { min_x 0 min_y 0 max_x 1 max_y 1 }
+		offsets { x0 6 y0 0 x1 -6 y1 0 }
+		color { r 1 g 0.8 b 0.35 a 1 }
+		back_color { r 0.1 g 0.1 b 0.12 a 1 }
+		texture ""
+		text "Pixel's chip: Look under the tables of The Drain"
+		text_scale 1
+		b_center_text true
+		value 0
+		b_visible true
+	}
 }

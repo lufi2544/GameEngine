@@ -701,3 +701,40 @@ actor
 		b_after false
 	}
 }
+actor
+{
+	name "Score chip"
+	transform
+	{
+		position { x 1 y 0.03 z 3 }
+		rotation { x 0 y 30 z 0 }
+		scale { x 0.14 y 0.2 z 0.1 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/block24/core.asset"
+		texture_name "../data/textures/block24/core.asset"
+		emissive 2
+		wetness 0
+	}
+	component Light
+	{
+		light
+		{
+			color { r 0.235 g 0.882 b 1 }
+			intensity 0.8
+			radius 1.2
+			offset { x 0 y 0.3 z 0 }
+			b_shadows false
+		}
+	}
+	component Interactable
+	{
+		label "Something shiny"
+		radius 1.2
+	}
+	component Blueprint
+	{
+		blueprint "../data/blueprints/pixel_chip.asset"
+	}
+}

@@ -127,11 +127,12 @@ TestsRunScript(const char *script)
 #define TESTS_SCRIPT_GAME   "engine_tests_script_game.tmp"
 #define TESTS_SCRIPT_GAME_B "engine_tests_script_game_b.tmp"
 #define TESTS_SCRIPT_COPY   "../data/animations/test_script_copy.asset"
+#define TESTS_SCRIPT_BLUEPRINT "../data/blueprints/test_script_copy.asset"
 #define TESTS_SCRIPT_NEW    "../data/animations/test_script_new.asset"
 #define TESTS_SCRIPT_STATS  "../data/actors/test_script_stats.asset"
 
 /* The files the scripts write: deleted before (one that crashed left them) and after. */
-static const char *k_tests_script_files[] = { TESTS_SCRIPT_COPY, TESTS_SCRIPT_NEW, TESTS_SCRIPT_STATS, TESTS_SCRIPT_GAME, TESTS_SCRIPT_GAME_B };
+static const char *k_tests_script_files[] = { TESTS_SCRIPT_COPY, TESTS_SCRIPT_BLUEPRINT, TESTS_SCRIPT_NEW, TESTS_SCRIPT_STATS, TESTS_SCRIPT_GAME, TESTS_SCRIPT_GAME_B };
 
 static void
 TestsDeleteScriptFiles()
@@ -153,6 +154,7 @@ TEST_CASE("--script: the scripts of tests/data/editor")
 		{ "two_windows",   TESTS_SCRIPT_SIZE },
 		{ "unsaved",       TESTS_SCRIPT_SIZE },
 		{ "save",          TESTS_SCRIPT_SIZE },
+		{ "blueprint",     TESTS_SCRIPT_SIZE },
 		{ "browser",       TESTS_SCRIPT_SIZE },
 		{ "eight_tabs",    TESTS_SCRIPT_SIZE },
 		{ "game_reload",   TESTS_SCRIPT_SIZE " --game " TESTS_SCRIPT_GAME },
@@ -164,6 +166,7 @@ TEST_CASE("--script: the scripts of tests/data/editor")
 	};
 	TestsDeleteScriptFiles();
 	REQUIRE(PlatformCopyFile((char*)"../data/animations/test_kira.asset", (char*)TESTS_SCRIPT_COPY));
+	REQUIRE(PlatformCopyFile((char*)"../data/blueprints/test_begin.asset", (char*)TESTS_SCRIPT_BLUEPRINT));
 	REQUIRE(PlatformCopyFile((char*)TESTS_LIBRARY("test_game_components"), (char*)TESTS_SCRIPT_GAME));
 	REQUIRE(PlatformCopyFile((char*)TESTS_LIBRARY("test_game_components_b"), (char*)TESTS_SCRIPT_GAME_B));
 	TestsWriteTextFile(TESTS_SCRIPT_STATS, (char*)"version 1 asset Actor { component Stats { lives 4321 speed 1 team TestTeam_Red label \"a\" } }");
@@ -189,6 +192,7 @@ TEST_CASE("goldens of the editor: the browser's cards, an editor of each kind an
 		{ "editor_animation", 0, 0, 0, 0 },
 		{ "editor_widget",    0, 0, 0, 0 },
 		{ "editor_dialog",    0, 0, 0, 0 },
+		{ "editor_blueprint", 0, 0, 0, 0 },
 		{ "editor_window",    0, 0, 0, 0 },
 	};
 	for(u32 idx = 0;

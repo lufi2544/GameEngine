@@ -103,6 +103,59 @@ EditorToolBackground(ui_state_t *ui, ui_input_t *input)
 	background->background_color = UI_COLOR(17, 17, 21, 255);
 }
 
+/** A stretch of an arrow, across or down. */
+internal_f void
+EditorToolDrawStretch(ui_draw_list_t *draw, f32 x0, f32 y0, f32 x1, f32 y1, ui_color_t color)
+{
+	ui_rect_t rect = { (x0 < x1) ? x0 : x1, (y0 < y1) ? y0 : y1, ((x0 < x1) ? x1 : x0) + 2.0f, ((y0 < y1) ? y1 : y0) + 2.0f };
+	UIDrawRect(draw, rect, color);
+}
+
+global_f void
+EditorToolDrawArrow(ui_draw_list_t *draw, f32 x0, f32 y0, f32 x1, f32 y1, f32 lane, ui_color_t color)
+{
+	f32 end = x1 - 8.0f;
+	if(end - x0 >= 16.0f)
+	{
+		f32 middle = F32Round((x0 + end) * 0.5f);
+		EditorToolDrawStretch(draw, x0, y0, middle, y0, color);
+		EditorToolDrawStretch(draw, middle, y0, middle, y1, color);
+		EditorToolDrawStretch(draw, middle, y1, end, y1, color);
+	}
+	else
+	{
+		f32 out = x0 + 12.0f;
+		f32 in = end - 8.0f;
+		EditorToolDrawStretch(draw, x0, y0, out, y0, color);
+		EditorToolDrawStretch(draw, out, y0, out, lane, color);
+		EditorToolDrawStretch(draw, in, lane, out, lane, color);
+		EditorToolDrawStretch(draw, in, y1, in, lane, color);
+		EditorToolDrawStretch(draw, in, y1, end, y1, color);
+	}
+	for(u32 idx = 0;
+		idx < 8;
+		++idx)
+	{
+		f32 half = (f32)idx * 0.75f + 1.0f;
+		UIDrawRect(draw, ui_rect_t{ x1 - 1.0f - (f32)idx, y1 + 1.0f - half, x1 - (f32)idx, y1 + 1.0f + half }, color);
+	}
+}
+
+global_f ui_box_t*
+EditorToolCanvas(ui_state_t *ui, char *key, ui_rect_t rect, ui_box_draw_t custom_draw)
+{
+	ui_box_t *box = UIBuildBox(ui, UIBoxFlag_Clickable | UIBoxFlag_DrawBackground | UIBoxFlag_DrawBorder | UIBoxFlag_Clip |
+	                           UIBoxFlag_FloatingX | UIBoxFlag_FloatingY, key);
+	box->fixed_position[UIAxis_X] = rect.x0;
+	box->fixed_position[UIAxis_Y] = rect.y0;
+	box->pref_size[UIAxis_X] = UIPixels(rect.x1 - rect.x0, 1.0f);
+	box->pref_size[UIAxis_Y] = UIPixels(rect.y1 - rect.y0, 1.0f);
+	box->background_color = ui->theme.field_background;
+	box->border_color = ui->theme.border;
+	box->custom_draw = custom_draw;
+	return box;
+}
+
 global_f u32
 EditorFilePanelBuild(ui_state_t *ui, editor_file_panel_t *panel)
 {

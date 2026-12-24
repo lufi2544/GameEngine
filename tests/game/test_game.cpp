@@ -43,6 +43,7 @@
 #include "debug_draw_types.h"
 #include "widget_types.h"
 #include "component_types.h"
+#include "blueprint_types.h"
 #include "engine_api.h"
 #include "game_api.h"
 #include "engine_api_game.h"    // the engine's functions by their own names, LOG and TRACE

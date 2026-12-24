@@ -23,8 +23,10 @@ ENGINE_API(actor_handle_t, ActorManagerSpawnActor, (actor_manager_t *actor_manag
 // A component of a type (component_types.h) to an actor: its whole struct, or 0 for its defaults.
 ENGINE_API(b32, ActorManagerActorAddComponent, (actor_manager_t *actor_manager, actor_handle_t handle, u32 type, void *data))
 
-// Events (event_types.h): bind a function and its context to an event, unbind it. The engine unbinds all the game's
-// (EventOwner_Game) when the game stops.
+// Events (event_types.h): bind a function and its context to an event, unbind it; an event of the game's own, and saying it has happened.
+// The engine takes all the game's away (EventOwner_Game), listeners and events, when the game stops.
+ENGINE_API(u32, EventManagerCreateEvent, (event_manager_t *event_manager, char *name, u32 owner))
+ENGINE_API(void, EventManagerBroadcast, (event_manager_t *event_manager, u32 event, void *payload))
 ENGINE_API(event_handle_t, EventManagerBind, (event_manager_t *event_manager, u32 event, event_callback_t *callback, void *context, u32 owner))
 ENGINE_API(b32, EventManagerUnbind, (event_manager_t *event_manager, event_handle_t handle))
 
@@ -75,6 +77,14 @@ ENGINE_API(u32, WidgetManagerEvent, (widget_manager_t *widget_manager))
 // The assets of its own classes (asset_manager.h): the one a soft asset names, of the class it expects, read and kept while the game
 // runs. 0 if it is not one. The game casts it to its struct (ASSET_GET).
 ENGINE_API(void*, AssetManagerGet, (asset_manager_t *asset_manager, soft_asset_t soft, u32 asset_type))
+
+// The paths of every asset of a class (asset_registry.h), sorted: name_t[*out_count], in arena.
+ENGINE_API(name_t*, AssetRegistryAssetsOfType, (arena_t *arena, asset_registry_t *asset_registry, u32 asset_type, u32 *out_count))
+
+// The blueprints (blueprint.h): the code of the functions the game declared, and what they get as context; and what an event of the game
+// does (its body is generated: MY_FUNCTION(Event)).
+ENGINE_API(void, BlueprintManagerRegister, (blueprint_manager_t *blueprint_manager, blueprint_function_code_t *rows, u32 count, void *context))
+ENGINE_API(u32, BlueprintManagerSendEvent, (blueprint_manager_t *blueprint_manager, blueprint_call_t *call, char *event, void *parameters))
 
 // The actor's animation (animation.h): its states are the numbers its asset says.
 ENGINE_API(b32, AnimationsManagerActorSetState, (animations_manager_t *animations_manager, actor_manager_t *actor_manager, actor_handle_t handle, u32 state))

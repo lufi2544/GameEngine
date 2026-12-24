@@ -28,6 +28,8 @@ global engine_api_t *g_engine_api;
 #define ActorFindComponent             g_engine_api->ActorFindComponent
 #define EventManagerBind               g_engine_api->EventManagerBind
 #define EventManagerUnbind             g_engine_api->EventManagerUnbind
+#define EventManagerCreateEvent        g_engine_api->EventManagerCreateEvent
+#define EventManagerBroadcast          g_engine_api->EventManagerBroadcast
 #define ActionManagerRegisterSet       g_engine_api->ActionManagerRegisterSet
 #define ActionManagerFindSet           g_engine_api->ActionManagerFindSet
 #define ActionSetFindAction            g_engine_api->ActionSetFindAction
@@ -57,6 +59,9 @@ global engine_api_t *g_engine_api;
 #define WidgetManagerFollowActor       g_engine_api->WidgetManagerFollowActor
 #define WidgetManagerEvent             g_engine_api->WidgetManagerEvent
 #define AssetManagerGet                g_engine_api->AssetManagerGet
+#define AssetRegistryAssetsOfType      g_engine_api->AssetRegistryAssetsOfType
+#define BlueprintManagerRegister       g_engine_api->BlueprintManagerRegister
+#define BlueprintManagerSendEvent      g_engine_api->BlueprintManagerSendEvent
 
 #define AnimationsManagerActorSetState g_engine_api->AnimationsManagerActorSetState
 #define AnimationsManagerActorState    g_engine_api->AnimationsManagerActorState

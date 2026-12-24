@@ -20,6 +20,7 @@ enum enum_asset_type
 	AssetType_Animation, // the states of a character and their drawings (animation.h)
 	AssetType_Widget,    // a piece of the game's UI: a tree of elements (widget_asset.h)
 	AssetType_Level,
+	AssetType_Blueprint, // logic made of boxes (blueprint.h)
 
 	AssetType_Num
 };
@@ -101,6 +102,11 @@ AssetRegistryFindByName(asset_registry_t *asset_registry, u32 type, char *name);
  * if it names nothing. */
 global_f b32
 AssetRegistryIsOfType(asset_registry_t *asset_registry, soft_asset_t soft, u32 type);
+
+/** The paths of every asset of this class (enum_asset_type, or one of the game's), in the order of the registry: name_t[*out_count], in arena.
+ * 0 and none if there is none, or no room (logged). */
+global_f name_t*
+AssetRegistryAssetsOfType(arena_t *arena, asset_registry_t *asset_registry, u32 asset_type, u32 *out_count);
 
 /** A class of asset by its number, the engine's or one of the game's in use; 0 if there is none. */
 global_f asset_type_desc_t*

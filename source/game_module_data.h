@@ -1,10 +1,11 @@
 /* date = December 20th 2026 */
 
 /* What game.dll declares (GameModuleData, game_api.h): its types (class_desc_t: components and data assets), their reflection and its
- * game modes. The GameModule (game_module.h), the only one that talks to the DLL, asks for it, checks it and keeps a copy in its own
+ * game modes and its blueprint functions. The GameModule (game_module.h), the only one that talks to the DLL, asks for it, checks it and keeps a copy in its own
  * memory (the one the engine gives it): nothing points into the DLL afterwards, it can be unloaded or reloaded. Then it adds it to the
  * engine's table of each thing (GameModuleAddGameData): its reflected types to the reflection (reflection_table.h), its components to the
- * component types (component.h), its data assets to the classes of asset (assets.h), its game modes to the GameModeManager. From there
+ * component types (component.h), its data assets to the classes of asset (assets.h), its game modes to the GameModeManager, its
+ * functions to the blueprints' (blueprint.h). From there
  * the engine uses them as its own, without knowing whose they are.
  *
  * Its reflected types take the engine's numbers after the engine's own (MetaType_num + n); the ones the engine has too (the primitives,

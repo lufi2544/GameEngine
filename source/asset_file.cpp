@@ -137,7 +137,7 @@ AssetFileReadAll(serializer_reader_t *reader, asset_desc_t *asset, u32 asset_typ
 		// ... or a reflected struct: a Data Asset...
 		b_read = SerializerReadValue(reader, asset_type_desc->meta_type, data);
 	}
-	else if(asset->type < AssetType_Num)
+	else if(!AssetTypeIsDataAsset(asset->type))
 	{
 		// ... or the engine's, members of the union (they all start at the same address).
 		b_read = SerializerReadValue(reader, asset_type_desc->meta_type, &asset->texture);
@@ -185,7 +185,7 @@ global_f void
 AssetFileWrite(serializer_writer_t *writer, asset_desc_t *asset)
 {
 	asset_type_desc_t *asset_type_desc = AssetTypeDesc(asset->type);
-	if(!asset_type_desc || (asset_type_desc->meta_type == MetaType_none)) // they have their own: ActorAssetSave...
+	if(!asset_type_desc || (asset_type_desc->meta_type == MetaType_none) || AssetTypeIsDataAsset(asset->type)) // they have their own: ActorAssetSave...
 	{
 		LOG(LogAssetFile, Warning, "Type %u cannot be written like this", asset->type);
 		writer->b_error = true;
@@ -277,6 +277,11 @@ AssetFileLoad(engine_shared_data_t *shared_data, char *path, asset_desc_t *asset
 global_f b32
 AssetFileSave(char *path, asset_desc_t *asset)
 {
+	if(AssetTypeIsDataAsset(asset->type))
+	{
+		LOG(LogAssetFile, Warning, "%s not saved: a Data Asset is written with its struct (AssetFileSaveReflected)", path);
+		return false;
+	}
 	return AssetFileSaveReflected(path, asset->type, &asset->texture); // the members of the union start at the same address
 }
 

@@ -1,0 +1,61 @@
+version 1
+asset Blueprint
+{
+	nodes
+	{
+		{
+			id 1
+			function "OnBegin"
+			target ""
+			x 40
+			y 60
+			next
+			{
+				2
+			}
+		}
+		{
+			id 2
+			function "CreditsHas"
+			target ""
+			x 300
+			y 60
+			next
+			{
+				3
+			}
+			values
+			{
+				{
+					name "amount"
+					text "60"
+				}
+			}
+		}
+		{
+			id 3
+			function "SpriteSetMirrored"
+			target ""
+			x 560
+			y 40
+			next
+			{
+				4
+			}
+			values
+			{
+				{
+					name "b_mirrored"
+					text "true"
+				}
+			}
+		}
+		{
+			id 4
+			function "ActorDestroy"
+			target "crate"
+			x 820
+			y 40
+		}
+	}
+}

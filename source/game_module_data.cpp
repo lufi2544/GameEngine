@@ -12,6 +12,8 @@ struct game_module_data_table_t
 	game_mode_type_desc_t game_modes[GAME_MODE_TYPES_MAX];      // in the order the game listed them, their names copied
 	u32 game_mode_count;
 	u32 game_mode_default;
+	blueprint_function_desc_t functions[BLUEPRINT_ADDED_FUNCTIONS_MAX]; // in the order the game listed them, without their code
+	u32 function_count;
 	arena_t text;                                               // names and member lists
 	u64 fingerprint;
 };
@@ -36,6 +38,7 @@ GameModuleDataTableEmpty(game_module_data_table_t *table)
 	table->type_count = 0;
 	table->game_mode_count = 0;
 	table->game_mode_default = 0;
+	table->function_count = 0;
 	table->fingerprint = 0;
 	reset_arena(&table->text);
 }
@@ -522,6 +525,87 @@ GameModuleDataReadGameModes(game_module_data_table_t *table, game_module_data_t 
 	return true;
 }
 
+/* What its blueprints can call and hear: a name nobody has, a component of its own, a struct of its reflection for its parameters. Their
+ * code stays in the DLL, which registers it while it runs (BlueprintManagerRegister). They do not count in the fingerprint: a blueprint
+ * keeps their names. */
+internal_f b32
+GameModuleDataReadFunctions(game_module_data_table_t *table, game_module_data_t *theirs, u32 *engine_type_of, char *path)
+{
+	if(theirs->function_count > BLUEPRINT_ADDED_FUNCTIONS_MAX)
+	{
+		return GameModuleDataFail(table, path, "more blueprint functions than BLUEPRINT_ADDED_FUNCTIONS_MAX", 0);
+	}
+	for(u32 idx = 0;
+		idx < theirs->function_count;
+		++idx)
+	{
+		// A name and a kind the engine knows.
+		blueprint_function_desc_t *desc = &theirs->functions[idx];
+		if(!desc->name || !desc->name[0])
+		{
+			return GameModuleDataFail(table, path, "a blueprint function has no name", 0);
+		}
+		if((desc->kind <= BlueprintFunction_None) || (desc->kind >= BlueprintFunction_Num))
+		{
+			return GameModuleDataFail(table, path, "a blueprint function of no known kind", desc->name);
+		}
+
+		// Its name: not one of the engine's, nor another of its own.
+		for(u32 engine_idx = 0;
+			engine_idx < ArrayCount(k_blueprint_functions_reflected);
+			++engine_idx)
+		{
+			if(cstr_compare(k_blueprint_functions_reflected[engine_idx].name, desc->name))
+			{
+				return GameModuleDataFail(table, path, "a blueprint function has the name of one of the engine's", desc->name);
+			}
+		}
+		for(u32 other = 0;
+			other < table->function_count;
+			++other)
+		{
+			if(cstr_compare(table->functions[other].name, desc->name))
+			{
+				return GameModuleDataFail(table, path, "two blueprint functions have the same name", desc->name);
+			}
+		}
+
+		// Its component, one of those it declares (0 = of none).
+		b32 b_component = (desc->component == 0);
+		for(u32 component = 0;
+			component < table->component_count;
+			++component)
+		{
+			b_component = b_component || (table->components[component].type == desc->component);
+		}
+		if(!b_component)
+		{
+			return GameModuleDataFail(table, path, "a blueprint function is of a component that is not there", desc->name);
+		}
+
+		// The struct of its parameters, by the engine's number.
+		if((desc->parameters >= theirs->reflection_count) || ((desc->parameters != 0) && !(theirs->reflection[desc->parameters]->flags & TypeFlag_IsStruct)))
+		{
+			return GameModuleDataFail(table, path, "the parameters of a blueprint function are not a struct of its reflection", desc->name);
+		}
+
+		// Its row, its texts copied.
+		blueprint_function_desc_t *function = &table->functions[table->function_count];
+		*function = {};
+		function->kind = desc->kind;
+		function->name = GameModuleDataCopyText(table, desc->name);
+		function->help = GameModuleDataCopyText(table, desc->help ? desc->help : (char*)"");
+		function->component = desc->component;
+		function->parameters = (desc->parameters != 0) ? engine_type_of[desc->parameters] : (u32)MetaType_none;
+		if(!function->name || !function->help)
+		{
+			return GameModuleDataFail(table, path, "their names do not fit (GAME_MODULE_DATA_TEXT_SIZE)", desc->name);
+		}
+		++table->function_count;
+	}
+	return true;
+}
+
 global_f b32
 GameModuleDataRead(game_module_data_registry_t *module_data, game_module_data_t *theirs, char *path)
 {
@@ -568,6 +652,12 @@ GameModuleDataRead(game_module_data_registry_t *module_data, game_module_data_t 
 		return false;
 	}
 
+	// What its blueprints can call.
+	if(!GameModuleDataReadFunctions(table, theirs, engine_type_of, path))
+	{
+		return false;
+	}
+
 	table->fingerprint = fingerprint;
 	module_data->b_pending = true;
 	return true;
@@ -600,12 +690,14 @@ GameModuleAddGameData(game_module_data_registry_t *module_data, engine_shared_da
 	ComponentTypesRemoveAdded();
 	AssetTypesRemoveAdded();
 	GameModeManagerRemoveAddedModes(game_mode_manager);
+	BlueprintFunctionsRemoveAdded();
 
 	// What it declares, to the table of each thing: from now on, as the engine's own.
 	ReflectionAddTypes(in_use->types, in_use->type_count);
 	ComponentTypesAdd(in_use->components, in_use->component_count);
 	AssetTypesAdd(in_use->asset_types, in_use->asset_type_count);
 	GameModeManagerAddModes(game_mode_manager, in_use->game_modes, in_use->game_mode_count, in_use->game_mode_default);
+	BlueprintFunctionsAdd(in_use->functions, in_use->function_count);
 }
 
 global_f void
@@ -619,8 +711,8 @@ GameModuleDataApplyPending(game_module_data_registry_t *module_data, engine_shar
 	module_data->b_pending = false;
 	GameModuleAddGameData(module_data, shared_data);
 	game_module_data_table_t *in_use = GameModuleDataInUse(module_data);
-	LOG(LogGameModule, Log, "The game's types are in use: %u components, %u data assets, %u types of its own", in_use->component_count,
-	    in_use->asset_type_count, in_use->type_count);
+	LOG(LogGameModule, Log, "The game's types are in use: %u components, %u data assets, %u types of its own, %u blueprint functions", in_use->component_count,
+	    in_use->asset_type_count, in_use->type_count, in_use->function_count);
 }
 
 global_f void

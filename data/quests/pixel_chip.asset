@@ -1,0 +1,28 @@
+version 1
+asset Quest
+{
+	title "Pixel's chip"
+	needs ""
+	blueprint "../data/blueprints/quest_pixel_chip.asset"
+	steps
+	{
+		{
+			text "Talk to Pixel in the market"
+			when Happened_Talked
+			who "Pixel"
+			count 1
+		}
+		{
+			text "Look under the tables of The Drain"
+			when Happened_Used
+			who "Score chip"
+			count 1
+		}
+		{
+			text "Take it back to Pixel"
+			when Happened_Talked
+			who "Pixel"
+			count 1
+		}
+	}
+}

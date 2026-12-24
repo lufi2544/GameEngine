@@ -27,12 +27,12 @@
  *     the handles from before name nobody: it looks for its actors again.
  *
  * Whoever includes this has included mayorana.h, math_lib.h, name.h, class_desc.h, asset_types.h, input_keys.h, engine_config.h, actor_types.h,
- * engine_shared_data.h, event_types.h, input_types.h, action_types.h, component_types.h, game_mode_types.h and engine_api.h
+ * engine_shared_data.h, event_types.h, input_types.h, action_types.h, component_types.h, game_mode_types.h, blueprint_types.h and engine_api.h
  * before. */
 
 // Of both sides: what the DLL exports here, engine_api_t and the structs the game reads (actor_t, shared_data...). A DLL built
 // against another version is refused.
-#define GAME_API_VERSION 29 // 29: class_desc_t (was game_type_desc_t), enum_class_kind; 28: SpriteActorSetMirrored; 27: LevelRequestChange; 26: member_definition's array_count; 25: game_type_desc_t without defaults, GameTypeKind_DataAsset; 24: ActorManagerSpawnActor without a string table; 23: game_type_desc_t (one table of the game's types), AssetManagerGet; 22: member_definition's count_offset
+#define GAME_API_VERSION 30 // 30: blueprint functions, EventManagerCreateEvent and Broadcast, AssetRegistryAssetsOfType; 29: class_desc_t (was game_type_desc_t), enum_class_kind; 28: SpriteActorSetMirrored; 27: LevelRequestChange; 26: member_definition's array_count; 25: game_type_desc_t without defaults, GameTypeKind_DataAsset; 24: ActorManagerSpawnActor without a string table; 23: game_type_desc_t (one table of the game's types), AssetManagerGet; 22: member_definition's count_offset
 
 struct game_memory_t
 {
@@ -53,6 +53,8 @@ struct game_module_data_t
 	game_mode_type_desc_t *game_modes; // game_mode_types.h: its modes, by number and name
 	u32 game_mode_count;
 	u32 game_mode_default;             // the one a level that says nothing gets; 0 only if it has none
+	blueprint_function_desc_t *functions; // blueprint_types.h: what its blueprints can call and hear. Only data: their code is registered in
+	u32 function_count;                   // GameInit (BlueprintManagerRegister)
 };
 
 /* What both sides must agree on, as each one was built: the DLL's has to be the same as the engine's. The sizes catch a
@@ -70,6 +72,7 @@ struct game_api_info_t
 	u32 member_definition_size; // its reflection's members (the engine copies them: game_module_data.h)
 	u32 type_definition_size;   // ... and its types
 	u32 game_mode_type_size;    // its game modes
+	u32 function_size;          // its blueprint functions
 };
 
 global_f game_api_info_t
@@ -87,6 +90,7 @@ GameApiInfoOfThisBuild()
 	info.member_definition_size = sizeof(member_definition);
 	info.type_definition_size = sizeof(type_definition);
 	info.game_mode_type_size = sizeof(game_mode_type_desc_t);
+	info.function_size = sizeof(blueprint_function_desc_t);
 	return info;
 }
 

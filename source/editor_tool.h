@@ -100,6 +100,15 @@ EditorToolButton(ui_state_t *ui, char *text, b32 b_enabled);
 global_f void
 EditorToolBackground(ui_state_t *ui, ui_input_t *input);
 
+/** A box at this place of the window, that draws itself and takes the mouse. */
+global_f ui_box_t*
+EditorToolCanvas(ui_state_t *ui, char *key, ui_rect_t rect, ui_box_draw_t custom_draw);
+
+/** From the right of a box to the left of another, in straight stretches (the UI draws rectangles). If it has to go back,
+ * it goes round below (y = lane). */
+global_f void
+EditorToolDrawArrow(ui_draw_list_t *draw, f32 x0, f32 y0, f32 x1, f32 y1, f32 lane, ui_color_t color);
+
 #define EDITOR_TOOL_RED UI_COLOR(235, 80, 70, 255) // what is wrong
 
 enum enum_editor_file_action

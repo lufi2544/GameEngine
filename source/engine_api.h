@@ -13,6 +13,8 @@ struct addon_shapes_t;
 struct camera_t;
 struct debug_draw_list_t;
 struct widget_manager_t;
+struct blueprint_manager_t;
+struct asset_registry_t;
 typedef u32 debug_color_t; // debug_draw_types.h
 
 struct engine_api_t

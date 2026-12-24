@@ -23,6 +23,36 @@ StorySet(progress_t *progress, u32 story)
 	}
 }
 
+internal_f b32
+ProgressHasFlag(progress_t *progress, name_t flag)
+{
+	for(u32 idx = 0;
+		idx < progress->flag_count;
+		++idx)
+	{
+		if(NameEquals(progress->flags[idx], flag))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+internal_f void
+ProgressSetFlag(progress_t *progress, name_t flag)
+{
+	if(NameIsNone(flag) || ProgressHasFlag(progress, flag))
+	{
+		return;
+	}
+	if(progress->flag_count == ArrayCount(progress->flags))
+	{
+		LOG(LogGame, Error, "No room for the mark %s (PROGRESS_FLAGS_MAX is %u)", NameText(flag), PROGRESS_FLAGS_MAX);
+		return;
+	}
+	progress->flags[progress->flag_count++] = flag;
+}
+
 internal_f void
 ProgressWinCard(progress_t *progress, u32 card)
 {

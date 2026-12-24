@@ -1,0 +1,114 @@
+version 1
+asset Blueprint
+{
+	nodes
+	{
+		{
+			id 1
+			function "OnQuestStep"
+			target ""
+			x 40
+			y 40
+			next
+			{
+				2
+			}
+			values
+			{
+				{
+					name "step"
+					text "1"
+				}
+			}
+		}
+		{
+			id 2
+			function "DialogSay"
+			target ""
+			x 300
+			y 40
+			values
+			{
+				{
+					name "dialog"
+					text "../data/dialogs/block24/quest_chip_ask.asset"
+				}
+			}
+		}
+		{
+			id 3
+			function "OnQuestStep"
+			target ""
+			x 40
+			y 180
+			next
+			{
+				4
+			}
+			values
+			{
+				{
+					name "step"
+					text "2"
+				}
+			}
+		}
+		{
+			id 4
+			function "DialogSay"
+			target ""
+			x 300
+			y 180
+			values
+			{
+				{
+					name "dialog"
+					text "../data/dialogs/block24/quest_chip_found.asset"
+				}
+			}
+		}
+		{
+			id 5
+			function "OnQuestFinished"
+			target ""
+			x 40
+			y 320
+			next
+			{
+				6
+			}
+		}
+		{
+			id 6
+			function "DialogSay"
+			target ""
+			x 300
+			y 320
+			next
+			{
+				7
+			}
+			values
+			{
+				{
+					name "dialog"
+					text "../data/dialogs/block24/quest_chip_thanks.asset"
+				}
+			}
+		}
+		{
+			id 7
+			function "CreditsGive"
+			target ""
+			x 560
+			y 320
+			values
+			{
+				{
+					name "amount"
+					text "50"
+				}
+			}
+		}
+	}
+}

@@ -10,6 +10,7 @@ static const asset_type_desc_t k_asset_types[] =
 	{ AssetType_Animation,  ClassKind_Asset, "Animations",   0,        0,      "Animation",  MetaType_none,            AnimationAssetRelease,  AnimationAssetUnloadUnused }, // its states
 	{ AssetType_Widget,     ClassKind_Asset, "Widgets",      0,        0,      "Widget",     MetaType_none,            WidgetAssetRelease,     WidgetAssetUnloadUnused }, // its elements
 	{ AssetType_Level,      ClassKind_Asset, "Levels",       ".level", 0,      0,            MetaType_none,            0,                      0                         },
+	{ AssetType_Blueprint,  ClassKind_DataAsset, "Blueprints", 0,      0,      "Blueprint",  MetaType_blueprint_asset_t, 0,                    0                         },
 };
 static_assert((ArrayCount(k_asset_types)) == AssetType_Num, "k_asset_types needs one entry per enum_asset_type");
 
@@ -603,4 +604,38 @@ AssetRegistryIsOfType(asset_registry_t *asset_registry, soft_asset_t soft, u32 t
 		return false;
 	}
 	return true;
+}
+
+global_f name_t*
+AssetRegistryAssetsOfType(arena_t *arena, asset_registry_t *asset_registry, u32 asset_type, u32 *out_count)
+{
+	// How many, to ask for just that.
+	u32 count = 0;
+	for(u32 idx = 0;
+		asset_registry && (idx < asset_registry->count);
+		++idx)
+	{
+		count += (asset_registry->assets[idx].type == asset_type) ? 1 : 0;
+	}
+	*out_count = 0;
+	if(count == 0)
+	{
+		return 0;
+	}
+	if(arena->used + count * sizeof(name_t) > arena->size)
+	{
+		LOG(LogAssetRegistry, Error, "No room for the paths of %u assets", count);
+		return 0;
+	}
+	name_t *paths = push_array(arena, count, name_t);
+	for(u32 idx = 0;
+		idx < asset_registry->count;
+		++idx)
+	{
+		if(asset_registry->assets[idx].type == asset_type)
+		{
+			paths[(*out_count)++] = asset_registry->assets[idx].path;
+		}
+	}
+	return paths;
 }

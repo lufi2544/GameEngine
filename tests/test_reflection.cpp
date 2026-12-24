@@ -364,11 +364,20 @@ TEST_CASE("MY_FUNCTION(): the struct of its parameters, its bridge and its row, 
 
 	// Its row: what it is, the comment above it in one line (a block or lines of //), its component.
 	CHECK(TestsContains(generated.to_cstr(), (char*)"{ BlueprintFunction_Action, \"TestsHealthDamage\", \"Takes health away, \\\"for real\\\".\", "
-	                    "GameType_Health, MetaType_function_TestsHealthDamage_t, blueprint_bridge_TestsHealthDamage }"));
+	                    "GameType_Health, MetaType_function_TestsHealthDamage_t, 0 }"));
 	CHECK(TestsContains(generated.to_cstr(), (char*)"{ BlueprintFunction_Question, \"TestsHealthIsAlive\", \"Whether it is still alive.\", "
-	                    "GameType_Health, MetaType_none, blueprint_bridge_TestsHealthIsAlive }"));
-	CHECK(TestsContains(generated.to_cstr(), (char*)"{ BlueprintFunction_Wait, \"TestsWait\", \"\", 0, MetaType_function_TestsWait_t, blueprint_bridge_TestsWait }"));
+	                    "GameType_Health, MetaType_none, 0 }"));
+	CHECK(TestsContains(generated.to_cstr(), (char*)"{ BlueprintFunction_Wait, \"TestsWait\", \"\", 0, MetaType_function_TestsWait_t, 0 }"));
+	// A game's code is in a table apart: the engine's copy of its rows does not point into the DLL.
+	CHECK(TestsContains(generated.to_cstr(), (char*)"k_game_function_code[] =\n{\n"));
+	CHECK(TestsContains(generated.to_cstr(), (char*)"\t{ \"TestsHealthDamage\", blueprint_bridge_TestsHealthDamage },\n"));
 	CHECK_FALSE(TestsContains(generated.to_cstr(), (char*)"TestsNotMarked"));
+
+	// An event: no bridge, and its body.
+	CHECK(TestsContains(generated.to_cstr(), (char*)"{ BlueprintFunction_Event, \"TestsOnStep\", \"\", 0, MetaType_function_TestsOnStep_t, 0 }"));
+	CHECK(TestsContains(generated.to_cstr(), (char*)"TestsOnStep(blueprint_call_t *call, u32 step)\n{\n\tfunction_TestsOnStep_t parameters = {};\n"
+	                    "\tparameters.step = step;\n\treturn BlueprintManagerSendEvent(SUBSYSTEM(call->shared_data, BlueprintManager), call, (char*)\"TestsOnStep\", &parameters);"));
+	CHECK_FALSE(TestsContains(generated.to_cstr(), (char*)"blueprint_bridge_TestsOnStep"));
 
 	// Without any, nothing of all this.
 	CHECK_EQ(TestsRunReflectionTool((char*)"declared_types.h", (char*)"game"), 0u);
@@ -398,6 +407,8 @@ TEST_CASE("functions that cannot be: the tool says why and generates nothing")
 		{ (char*)"function_array.h",         (char*)"is not a type and a name"                                    },
 		{ (char*)"function_repeated.h",      (char*)"two MY_FUNCTION called TestsBad"                             },
 		{ (char*)"function_unknown_param.h", (char*)"unknown MY_FUNCTION parameter \"Fast\""                      },
+		{ (char*)"function_event_body.h",     (char*)"a MY_FUNCTION(Event) has no body"                          },
+		{ (char*)"function_event_question.h", (char*)"a MY_FUNCTION(Event) returns u32"                         },
 		{ (char*)"function_struct.h",        (char*)"MY_FUNCTION() is not before a function"                      },
 	};
 	for(u32 idx = 0;

@@ -26,6 +26,7 @@ static const component_type_callbacks_t k_component_type_callbacks[] =
 	{ ComponentType_None,         0,                         0,                                   0,                              0,                                  0                                  },
 	{ ComponentType_Addon,        AddonComponentInit,        addon_component_t_OnAttached,        addon_component_t_OnTransform,  addon_component_t_OnChanged,        addon_component_t_OnDestroy        },
 	{ ComponentType_Animation,    AnimationComponentInit,    animation_component_t_OnAttached,    0,                              animation_component_t_OnChanged,    animation_component_t_OnDestroy    }, // its Sprite is what is drawn
+	{ ComponentType_Blueprint,    BlueprintComponentInit,    blueprint_component_t_OnAttached,    0,                              blueprint_component_t_OnChanged,    0                                  }, // the BlueprintManager runs it
 	{ ComponentType_Controllable, ControllableComponentInit, controllable_component_t_OnAttached, 0,                              controllable_component_t_OnChanged, controllable_component_t_OnDestroy }, // the player may possess it
 	{ ComponentType_Light,        LightComponentInit,        light_component_t_OnAttached,        light_component_t_OnTransform,  light_component_t_OnChanged,        light_component_t_OnDestroy        },
 	{ ComponentType_Mesh,         MeshComponentInit,         mesh_component_t_OnAttached,         mesh_component_t_OnTransform,   mesh_component_t_OnChanged,         mesh_component_t_OnDestroy         },
@@ -166,6 +167,7 @@ static const component_asset_property_desc_t k_component_asset_properties[] =
 	{ ComponentType_Addon,  "shape",        AssetType_AddonShape },
 	{ ComponentType_Animation, "animation", AssetType_Animation },
 	{ ComponentType_PlayerStart, "actor_type", AssetType_Actor },
+	{ ComponentType_Blueprint, "blueprint", AssetType_Blueprint },
 };
 
 global_f u32
