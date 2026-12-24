@@ -225,7 +225,7 @@ TEST_CASE("MY_STRUCT(Component=...) / MY_STRUCT(DataAsset=...) for a game: its e
 	PlatformDeleteFile((char*)TESTS_REFLECTION_TYPES);
 	CHECK_EQ(TestsRunReflectionTool((char*)"declared_types.h", (char*)"game"), 0u);
 	string_t types = TestsReadGeneratedFile(TESTS_REFLECTION_TYPES);
-	string_t generated = TestsReadWholeFile(TESTS_REFLECTION_GENERATED);
+	string_t generated = TestsReadGeneratedFile(TESTS_REFLECTION_GENERATED);
 	CAPTURE(types);
 
 	// Its numbers from GAME_TYPE_FIRST in the order they were parsed; a struct that declares nothing is not one.
@@ -250,7 +250,7 @@ TEST_CASE("MY_STRUCT(Component=...) for an engine: ComponentType_ from 1, compon
 	PlatformDeleteFile((char*)TESTS_REFLECTION_TYPES);
 	CHECK_EQ(TestsRunReflectionTool((char*)"declared_components.h", (char*)"engine"), 0u);
 	string_t types = TestsReadGeneratedFile(TESTS_REFLECTION_TYPES);
-	string_t generated = TestsReadWholeFile(TESTS_REFLECTION_GENERATED);
+	string_t generated = TestsReadGeneratedFile(TESTS_REFLECTION_GENERATED);
 	CAPTURE(types);
 
 	CHECK(TestsContains(types.to_cstr(), (char*)"ComponentType_None,\n\tComponentType_Mesh,\n\tComponentType_Light,\n\n\tComponentType_Num"));
@@ -304,8 +304,8 @@ TEST_CASE("a fixed array: its flag, and how many fit computed by the compiler, w
 {
 	PlatformDeleteFile((char*)TESTS_REFLECTION_SIZES);
 	CHECK_EQ(TestsRunReflectionTool((char*)"arrays.h", 0, (char*)"arrays_sizes.config"), 0u);
-	string_t generated = TestsReadWholeFile(TESTS_REFLECTION_GENERATED);
-	string_t sizes = TestsReadWholeFile(TESTS_REFLECTION_SIZES);
+	string_t generated = TestsReadGeneratedFile(TESTS_REFLECTION_GENERATED);
+	string_t sizes = TestsReadGeneratedFile(TESTS_REFLECTION_SIZES);
 	CAPTURE(generated);
 
 	// A number, a constant of the code (spaces around it) and a size of the file: the same, the count by sizeof.
@@ -372,7 +372,7 @@ TEST_CASE("arrays and sizes that cannot be: the tool says why and generates noth
 TEST_CASE("MY_FUNCTION(): the struct of its parameters, its bridge and its row, all from its signature")
 {
 	CHECK_EQ(TestsRunReflectionTool((char*)"functions.h", (char*)"game"), 0u);
-	string_t generated = TestsReadWholeFile(TESTS_REFLECTION_GENERATED);
+	string_t generated = TestsReadGeneratedFile(TESTS_REFLECTION_GENERATED);
 	CAPTURE(generated);
 
 	// Its parameters: a struct in their order, reflected as any other. The call and the component are not in it.
