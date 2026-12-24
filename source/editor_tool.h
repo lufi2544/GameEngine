@@ -13,9 +13,6 @@ enum enum_editor_tool
 {
 	EditorTool_None,
 	EditorTool_Telemetry,
-	EditorTool_Animation,
-	EditorTool_Widget,
-	EditorTool_DataAsset, // the Data Asset Inspector: a class of Data Asset (--type), one entry per class in the Tools list
 
 	EditorTool_Num
 };
@@ -38,9 +35,6 @@ typedef void editor_tool_init_t(engine_t *engine, memory_manager_t *memory);
 /** A frame of the tool: builds its UI and does what it asks. */
 typedef void editor_tool_update_t(editor_tool_frame_t *frame);
 
-/** Esc or the X of the window: true if it can close now. False: it has something to say first (not saved). */
-typedef b32 editor_tool_can_close_t();
-
 struct editor_tool_desc_t
 {
 	u32 tool;     // enum_editor_tool
@@ -48,7 +42,6 @@ struct editor_tool_desc_t
 	char *title;  // of its window, and in the Tools list
 	editor_tool_init_t *init;
 	editor_tool_update_t *update;
-	editor_tool_can_close_t *can_close; // 0 = always
 	memory_sandbox_desc_t *sandboxes;   // what it takes of the editor sandbox (it runs in a process of its own: all it is)
 	u32 sandbox_count;
 };
@@ -95,10 +88,6 @@ struct editor_notice_t;
 global_f void
 EditorNoticeSay(editor_notice_t *notice, u32 verbosity, char *format, ...);
 
-/** True if what is open can go (nothing unsaved in it). False: there are changes, and it has just been said; asked again, they are lost. */
-global_f b32
-EditorNoticeMayDiscard(editor_notice_t *notice, b32 b_dirty);
-
 /** The same for closing the tool. */
 global_f b32
 EditorNoticeMayClose(editor_notice_t *notice, b32 b_dirty);
@@ -111,10 +100,6 @@ EditorToolButton(ui_state_t *ui, char *text, b32 b_enabled);
 global_f void
 EditorToolBackground(ui_state_t *ui, ui_input_t *input);
 
-/** The asset a tool starts with: the one of --asset, or the first of its class; NAME_NONE if there is none. */
-global_f name_t
-EditorToolStartAsset(engine_shared_data_t *shared_data, u32 asset_type);
-
 #define EDITOR_TOOL_RED UI_COLOR(235, 80, 70, 255) // what is wrong
 
 enum enum_editor_file_action
@@ -123,34 +108,27 @@ enum enum_editor_file_action
 	EditorFileAction_Save,
 	EditorFileAction_Undo,
 	EditorFileAction_Redo,
-	EditorFileAction_New,  // called new_name
-	EditorFileAction_Open, // the asset in out_open
 
 	EditorFileAction_Num
 };
 
-/* The panel at the top of a tool: which asset, save, undo, a new one. */
+/* The panel at the top of a tool: which asset, save, undo. */
 struct editor_file_panel_t
 {
 	char *title;
 	f32 margin;
 	f32 width;           // of the window
 	f32 button_spacing;  // after each button
-	asset_registry_t *asset_registry;
-	u32 asset_type;
 	name_t file;         // the one open
 	b32 b_dirty;
 	editor_copies_t *history;
-	char *new_label;     // of the field of the new one's name
-	char *new_name;      // ... what it holds: written here when it is typed
-	u32 new_name_capacity;
 	char *error;         // what is wrong in the asset; "" = nothing
 	ui_color_t error_color;
 };
 
 /** Builds it, and what was asked in it: whoever has the asset does it. */
 global_f u32
-EditorFilePanelBuild(ui_state_t *ui, editor_file_panel_t *panel, name_t *out_open);
+EditorFilePanelBuild(ui_state_t *ui, editor_file_panel_t *panel);
 
 /** The row of a tool (not None). */
 global_f editor_tool_desc_t*

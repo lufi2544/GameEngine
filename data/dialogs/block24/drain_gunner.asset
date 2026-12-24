@@ -1,0 +1,23 @@
+version 1
+asset Dialog
+{
+	widget "../data/widgets/dialog_widget.asset"
+	speakers
+	{
+		{
+			name "Gunner"
+			color { r 0.4 g 1 b 0.7 a 1 }
+		}
+	}
+	lines
+	{
+		{
+			speaker "Gunner"
+			text "This arm? A sniper's. She was ninety. Lovely woman."
+		}
+		{
+			speaker "Gunner"
+			text "Still pulls a little to the left when I am sad."
+		}
+	}
+}

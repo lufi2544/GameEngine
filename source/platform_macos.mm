@@ -64,12 +64,18 @@ PlatformUpdate()
 			[g_app sendEvent:event];
 		}
 
-		// Whether the window can be seen: the renderer only asks it for an image then (a minimized one would make it wait).
-		NSWindow *window = g_engine ? (NSWindow*)g_engine->main_window.handle : nil;
-		if(window)
+		// Whether each window can be seen: the renderer only asks it for an image then (a minimized one would make it wait).
+		for(u32 idx = 0;
+			g_engine && (idx < WINDOWS_MAX);
+			++idx)
 		{
-			b32 b_visible = (([window occlusionState] & NSWindowOcclusionStateVisible) != 0) && ![window isMiniaturized];
-			PlatformAtomicExchange(&g_engine->main_window.b_presentable, b_visible ? 1 : 0);
+			window_t *window = WindowManagerGet(&g_engine->window_manager, idx);
+			NSWindow *cocoa_window = window ? (NSWindow*)window->handle : nil;
+			if(cocoa_window)
+			{
+				b32 b_visible = (([cocoa_window occlusionState] & NSWindowOcclusionStateVisible) != 0) && ![cocoa_window isMiniaturized];
+				PlatformAtomicExchange(&window->b_presentable, b_visible ? 1 : 0);
+			}
 		}
 	}
 }
@@ -672,6 +678,22 @@ PlatformSetClipboardText(char *text, u32 length)
 		b32 b_ok = [pasteboard setString:string forType:NSPasteboardTypeString];
 		[string release];
 		return b_ok;
+	}
+}
+
+global_f b32
+PlatformShowInFolder(char *path)
+{
+	@autoreleasepool
+	{
+		// A relative path is from the working directory (bin/).
+		NSURL *url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:path]];
+		if(!url || !PlatformFileExists(path))
+		{
+			return false;
+		}
+		[[NSWorkspace sharedWorkspace] activateFileViewerSelectingURLs:@[ [url absoluteURL] ]];
+		return true;
 	}
 }
 

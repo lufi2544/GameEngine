@@ -1,9 +1,9 @@
 /* date = December 20th 2026 */
 
-/* The widget tool: a widget asset (widget_asset.h) edited with the mouse. It is editor.exe in another process (--tool widget,
- * optionally --asset <the .asset>), with its own window. The editor opens it: Tools > Widget, or Edit in the Assets panel.
+/* The widget tool: a widget asset (widget_asset.h) edited with the mouse. It is what a widget opens with, in a tab of the editor
+ * (editor_tab.h).
  *
- *   - top: which widget; make a new one, save, undo;
+ *   - top: which widget; save, undo;
  *   - left: its elements as a tree (each one under its parent): pick, add, duplicate, delete, up and down;
  *   - middle: the widget drawn by the same code as the game (WidgetAssetBuild), at a whole scale. A click picks the element under the
  *     mouse; dragging moves it; the squares at its corners resize it (Ctrl: in steps of WIDGET_TOOL_SNAP design pixels). The
@@ -57,7 +57,7 @@ enum enum_widget_tool_anchor_preset
 	WidgetToolAnchors_Num
 };
 
-/* A picture the elements use, taken once (the tool's process holds it until it closes). */
+/* A picture the elements use, taken once (let go of when its tab closes). */
 struct widget_tool_texture_t
 {
 	name_t texture; // the asset
@@ -92,13 +92,16 @@ struct widget_tool_t
 	f32 drag_mouse_x;
 	f32 drag_mouse_y;
 
-	char new_name[WIDGET_TOOL_NAME_MAX];
 	editor_notice_t notice;
 };
 
 /** memory: WIDGET_TOOL_MEMORY bytes. Nothing open. */
 global_f void
 WidgetToolInit(widget_tool_t *tool, arena_t *memory, engine_shared_data_t *shared_data);
+
+/** Writes a new one to this file, with a panel to begin with (the browser makes them too). */
+global_f b32
+WidgetToolWriteNew(string_table_t *string_table, char *path);
 
 /** Opens this asset, its elements put in the order of the tree. False, with a notice, if it can not be read: the one there was stays.
  * What was not saved is lost: who asks looks at WidgetToolIsDirty. */
@@ -148,35 +151,12 @@ WidgetToolSetAnchors(widget_tool_t *tool, u32 element, widget_anchors_t anchors)
 global_f b32
 WidgetToolRename(widget_tool_t *tool, u32 element, char *name, u32 length);
 
+/** Lets go of the pictures it took: its tab is closed. */
+global_f void
+WidgetToolClose(widget_tool_t *tool);
+
 /** A frame: builds the whole UI and does what it asks. While it owns the mailbox (it loads the pictures). */
 global_f void
 WidgetToolUpdate(widget_tool_t *tool, ui_state_t *ui, ui_input_t *input, ui_draw_list_t *draw, font_t *font, font_t *mono_font, f32 dt);
-
-/** Nothing to lose, or it is the second time it is asked, with the warning on screen. */
-global_f b32
-WidgetToolMayClose(widget_tool_t *tool);
-
-// As a tool: its row in k_editor_tools (editor_tool.h), what it takes of the editor sandbox and its functions.
-enum enum_widget_tool_sandbox
-{
-	WidgetToolSandbox_History, // WidgetToolInit's memory
-
-	WidgetToolSandbox_Num
-};
-
-static const memory_sandbox_desc_t k_widget_tool_sandboxes[] =
-{
-	{ WidgetToolSandbox_History, WIDGET_TOOL_MEMORY + Kilobyte(1) },
-};
-static_assert((ArrayCount(k_widget_tool_sandboxes)) == WidgetToolSandbox_Num, "One row per sandbox of the widget tool, in enum order");
-
-global_f void
-WidgetToolStart(engine_t *engine, memory_manager_t *memory);
-
-global_f void
-WidgetToolRun(editor_tool_frame_t *frame);
-
-global_f b32
-WidgetToolCanClose();
 
 #endif // WITH_EDITOR

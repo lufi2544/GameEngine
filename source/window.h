@@ -59,3 +59,19 @@ WindowSetTitle(window_t *window, char *title);
 /** Window size (borders and title bar included) whose client area is client_width x client_height. */
 global_f void
 WindowSizeForClientSize(u32 client_width, u32 client_height, u32 *out_width, u32 *out_height);
+
+/** Out of sight, until it is destroyed. */
+global_f void
+WindowHide(window_t *window);
+
+/** Given back to the system. Nobody draws into it any more. */
+global_f void
+WindowDestroy(window_t *window);
+
+/** In front of the others and with the keyboard. */
+global_f void
+WindowBringToFront(window_t *window);
+
+/** Where a point of its drawing area is on the screen, as CreateAWindow takes it. Minimized: where it is when it is not. */
+global_f void
+WindowClientToScreen(window_t *window, s32 x, s32 y, s32 *out_x, s32 *out_y);

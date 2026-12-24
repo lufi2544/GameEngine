@@ -1,0 +1,31 @@
+# With every tab taken it says so; closing one makes room for another (its memory is used again).
+open ../data/textures/crate.asset
+expect front ../data/textures/crate.asset
+open ../data/textures/kira.asset
+expect front ../data/textures/kira.asset
+open ../data/textures/jax.asset
+expect front ../data/textures/jax.asset
+open ../data/textures/wall.asset
+expect front ../data/textures/wall.asset
+open ../data/textures/drone.asset
+expect front ../data/textures/drone.asset
+open ../data/textures/f22.asset
+expect front ../data/textures/f22.asset
+open ../data/textures/efa.asset
+expect front ../data/textures/efa.asset
+open ../data/animations/test_kira.asset
+expect front ../data/animations/test_kira.asset
+open ../data/widgets/test_bar.asset
+expect notice "too many tabs"
+expect no_tab ../data/widgets/test_bar.asset
+show ../data/animations/test_kira.asset
+key Ctrl+W
+expect no_tab ../data/animations/test_kira.asset
+wait 10                  # the render thread lets go of it
+open ../data/widgets/test_bar.asset
+expect front ../data/widgets/test_bar.asset
+key Ctrl+W
+expect no_tab ../data/widgets/test_bar.asset
+wait 10
+open ../data/animations/test_kira.asset
+expect front ../data/animations/test_kira.asset

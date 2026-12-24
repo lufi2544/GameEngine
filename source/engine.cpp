@@ -38,6 +38,13 @@ EngineInitFramePipeline(engine_t *engine)
 		LOG(LogEngine, Warning, "--width and --height go together and above 0: using the usual window");
 	}
 	engine->main_window = CreateAWindow(200, 200, window_height, window_width);
+	WindowManagerInit(&engine->window_manager, &engine->main_window);
+	for(u32 idx = 0;
+		idx < 2;
+		++idx)
+	{
+		engine->frame_pipeline->buffers[idx].b_shown = true;
+	}
 }
 
 
@@ -100,6 +107,7 @@ EngineInit(engine_t *engine)
 	engine->screenshot.b_auto_requested = false;
 	engine->view.selected_entity_id = ENTITY_ID_NONE;
 	engine->view.isolated_entity_id = ENTITY_ID_NONE;
+	engine->view.camera = 0;
 	engine->view.render_view = RenderView_Normal;
 	RenderViewFindByName(CommandLineGet("view"), &engine->view.render_view); // the command line only accepts valid names
 	engine->perf = {};
@@ -201,6 +209,13 @@ RenderThreadLoop(void* data)
 		
 		PlatformEventSignal(g_engine->frame_pipeline->engine_event);		
 	}
+}
+
+global_f frame_data_t*
+EngineWindowFrame(engine_t *engine, u32 window)
+{
+	frame_pipeline_t *pipeline = engine->frame_pipeline;
+	return (window == WINDOW_MAIN) ? &pipeline->buffers[pipeline->game_index] : &pipeline->child_buffers[pipeline->game_index][window - 1];
 }
 
 global_f debug_draw_list_t*
@@ -358,6 +373,13 @@ EngineUpdateLevelChange(engine_t *engine)
 		// The new level is loaded: the asset manager lets go of what nobody holds now (what both levels use stays).
 		u32 unloaded = AssetManagerUnloadUnused(&engine->shared_data);
 		LOG(LogLevel, Log, "Assets unloaded: %u", unloaded);
+	}
+	if(!NameIsNone(change->requested))
+	{
+		// What the game asked for last frame: from here on, a change like any other (a broken file: logged, and the level stays).
+		char *path = NameText(change->requested);
+		change->requested = NAME_NONE;
+		EngineRequestLevel(engine, path);
 	}
 	if(!change->b_active)
 	{
@@ -785,6 +807,20 @@ EngineUpdateGameBuild(engine_t *engine)
 	}
 }
 
+/** Its shapes and its UI, from zero. */
+internal_f void
+EngineClearFrame(frame_data_t *frame)
+{
+	DebugDrawClear(&frame->debug_draw);
+	DebugDrawClear(&frame->world_overlay);
+	UIDrawClear(&frame->ui_draw);
+	UIDrawClear(&frame->game_ui_draw);
+	frame->pick.b_enabled = false;
+	frame->view = RenderView_Normal;
+	frame->selected_entity_id = ENTITY_ID_NONE;
+	frame->isolated_entity_id = ENTITY_ID_NONE;
+}
+
 /** This frame's data, which the render thread is done with, from zero, and this frame's input read. */
 global_f void
 EngineOpenFrame(engine_t *engine)
@@ -792,12 +828,20 @@ EngineOpenFrame(engine_t *engine)
 	frame_data_t *write = &engine->frame_pipeline->buffers[engine->frame_pipeline->game_index];
 	write->frame_number = ++engine_frame;
     
-	// The render thread is done with this buffer (SyncWithRenderThread waited for it): start its shapes from zero.
-	DebugDrawClear(&write->debug_draw);
-	DebugDrawClear(&write->world_overlay);
-	UIDrawClear(&write->ui_draw);
-	UIDrawClear(&write->game_ui_draw);
-	write->pick.b_enabled = false;
+	// The render thread is done with these buffers (SyncWithRenderThread waited for it): start their shapes from zero.
+	EngineClearFrame(write);
+	write->b_scene = true; // but with a tab of the editor's that has none
+	for(u32 idx = 0;
+		idx < WINDOW_CHILDREN_MAX;
+		++idx)
+	{
+		frame_data_t *child = EngineWindowFrame(engine, idx + 1);
+		EngineClearFrame(child);
+		child->frame_number = write->frame_number;
+		child->b_shown = false; // whoever has something in it says so
+		child->b_scene = false;
+	}
+	WindowManagerUpdate(&engine->window_manager);
 	
 	// The "just pressed / released" events are per frame: cleared before this frame's messages are read.
 	InputBeginFrame();
@@ -814,7 +858,7 @@ EngineCloseFrame(engine_t *engine)
 	// The render thread draws this frame later, while we already update the next one: it gets its own
 	// copy of the camera, so a camera moved during the next update never shows up half way in this frame.
 	frame_data_t *write = &engine->frame_pipeline->buffers[engine->frame_pipeline->game_index];
-	write->camera = *g_engine_camera;
+	write->camera = engine->view.camera ? *engine->view.camera : *g_engine_camera;
 	write->lighting = SUBSYSTEM(&engine->shared_data, Level)->lighting;
 	write->b_debug_grid = engine->view.b_debug_grid;
 	write->view = engine->view.render_view;
@@ -867,6 +911,7 @@ EngineBeginFrame(engine_t *engine)
 	}
 	
 	EngineOpenFrame(engine);
+	EditorApplyScript(engine);
 }
 
 /** The game's UI opens its frame, at the start of a frame of the game: with what it drew last frame it knows whether the mouse is its
@@ -943,15 +988,19 @@ EngineGameUpdate(engine_t *engine, f32 dt)
 	actor_manager_t *actor_manager = SUBSYSTEM(&engine->shared_data, ActorManager);
 	AnimationsManagerUpdate(SUBSYSTEM(&engine->shared_data, AnimationsManager), actor_manager, dt); // after: what the game asks for is seen now
 	// PROVISIONAL (camera refactor, ROADMAP): whoever is possessed is followed, and WASD is theirs; nobody, WASD moves the camera.
+	if(engine->quit.b_keyboard_captured)
+	{
+		return; // typing in the editor, or another of its windows has the keyboard
+	}
 	actor_t *possessed = ActorManagerFindActor(actor_manager, PlayerControllerPossessed(player_controller));
 	if(possessed)
 	{
 		CameraFollow(g_engine_camera, possessed->transform.position, dt);
-		CameraControlZoomUpdate(g_engine_camera, &g_input, dt, true);
+		CameraControlZoomUpdate(g_engine_camera, &g_input, dt, !engine->ui.b_game_mouse_blocked);
 	}
 	else
 	{
-		CameraControlUpdate(g_engine_camera, &g_input, dt);
+		CameraControlUpdateWithMouse(g_engine_camera, &g_input, dt, !engine->ui.b_game_mouse_blocked);
 	}
 }
 

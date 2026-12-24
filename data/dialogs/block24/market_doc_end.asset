@@ -1,0 +1,31 @@
+version 1
+asset Dialog
+{
+	widget "../data/widgets/dialog_widget.asset"
+	speakers
+	{
+		{
+			name "Doc Wire"
+			color { r 0.5 g 1 b 0.65 a 1 }
+		}
+		{
+			name "Kira"
+			color { r 1 g 0.45 b 0.75 a 1 }
+		}
+	}
+	lines
+	{
+		{
+			speaker "Doc Wire"
+			text "No pulse, perfect rhythm. I have had worse patients."
+		}
+		{
+			speaker "Kira"
+			text "You knew."
+		}
+		{
+			speaker "Doc Wire"
+			text "I knew you were asking questions. The dead rarely do."
+		}
+	}
+}

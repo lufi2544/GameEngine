@@ -10,6 +10,7 @@
 struct battle_unit_t
 {
 	actor_handle_t actor;
+	name_t name;       // its actor's, none = it has none
 	u32 team;          // enum_unit_team
 	battle_tile_t tile;
 	f32 ground_y;      // its actor's height when the battle began: it walks at it
@@ -18,6 +19,14 @@ struct battle_unit_t
 	u32 move_range;
 	u32 attack_range;
 	s32 attack_damage;
+	u32 attack_push;           // tiles its attack pushes the one it hits
+	f32 bar_height;            // where its health bar goes, 0 = the usual
+	soft_asset_t summon_actor; // whom it calls (Summon): every so many turns, up to so many; summon_every 0 = nobody
+	u32 summon_every;
+	u32 summon_max;
+	u32 turns_acted;           // of its own turns, this one too
+	s32 damage_bonus;  // this turn: to its attack and its cards
+	b32 b_stunned;     // it loses its next turn
 	b32 b_alive;
 	b32 b_moved;       // this turn
 	b32 b_attacked;    // this turn: it is done
@@ -46,6 +55,11 @@ BattleUnitsMove(battle_units_t *units, battle_board_t *board, u32 unit, battle_t
 global_f b32
 BattleUnitsDamage(battle_units_t *units, battle_board_t *board, u32 unit, s32 damage);
 
+/** Pushed so many tiles away from from (negative: pulled toward it, at most until level with it), along the grid's axis it is most away
+ * on, until something is in the way. */
+global_f void
+BattleUnitsPush(battle_units_t *units, battle_board_t *board, u32 unit, battle_tile_t from, s32 tiles);
+
 /** Alive units of a team. */
 global_f u32
 BattleUnitsAliveCount(battle_units_t *units, u32 team);
@@ -66,7 +80,12 @@ BattleUnitsHeroNumber(battle_units_t *units, u32 unit);
 global_f void
 BattleUnitsBeginTurn(battle_units_t *units, u32 team);
 
+/** The actor (with Unit) into the fight, where it is standing, centred on its tile. Its index, BATTLE_NO_UNIT (logged) if it does not
+ * fit. Calls the engine. */
+global_f u32
+BattleUnitsAddActor(battle_units_t *units, battle_board_t *board, engine_shared_data_t *shared_data, actor_handle_t handle);
+
 /** The board and the units from the level's actors: the first one with BattleGrid, every Obstacle and every Unit (with its Health)
  * on the board. False (logged) if there is no board. Calls the engine. */
 global_f b32
-BattleUnitsReadLevel(battle_units_t *units, battle_board_t *board, engine_shared_data_t *shared_data, arena_t *temp);
+BattleUnitsReadLevel(battle_units_t *units, battle_board_t *board, engine_shared_data_t *shared_data, arena_t *arena);

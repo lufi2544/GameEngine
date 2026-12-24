@@ -522,6 +522,56 @@ UITextField(ui_state_t *ui, char *string, char *text, u32 length)
 }
 
 global_f b32
+UISearchField(ui_state_t *ui, char *string, char *text, u32 capacity, f32 width)
+{
+	UIRowBegin(ui, "");
+	u32 flags = UIBoxFlag_Clickable | UIBoxFlag_DrawBackground | UIBoxFlag_DrawBorder | UIBoxFlag_DrawText | UIBoxFlag_Clip;
+	ui_box_t *field = UIBuildBox(ui, flags, string);
+	field->pref_size[UIAxis_X] = UIPixels(width, 1.0f);
+	field->background_color = ui->theme.field_background;
+	field->border_color = ui->theme.border;
+	ui_signal_t signal = UISignalFromBox(ui, field);
+
+	// Typed into: the text is what has been typed so far. Esc empties it.
+	b32 b_changed = false;
+	if(field->key && (ui->focus_key == field->key))
+	{
+		b32 b_empty = (UIEditUpdate(ui, &signal, false) == UIEdit_Cancel);
+		char typed[UI_EDIT_MAX + 1];
+		text_format(typed, (capacity < sizeof(typed)) ? capacity : (u32)sizeof(typed), "%.*s", b_empty ? 0 : (s32)ui->edit_length, ui->edit_text);
+		b_changed = !cstr_compare(typed, text);
+		text_format(text, capacity, "%s", typed);
+	}
+	else if(signal.b_clicked)
+	{
+		UISetFocus(ui, field, text, cstr_size(text));
+	}
+
+	// Its x, only with something to empty.
+	if(text[0] && UIButton(ui, "x###clear").b_clicked)
+	{
+		text[0] = 0;
+		b_changed = true;
+	}
+
+	if(field->key && (ui->focus_key == field->key))
+	{
+		UIEditShow(ui, field);
+	}
+	else if(text[0])
+	{
+		UIBoxSetText(ui, field, text, cstr_size(text));
+		field->text_color = ui->theme.text;
+	}
+	else
+	{
+		field->text_color = ui->theme.text_weak;
+	}
+	UIRowEnd(ui);
+	return b_changed;
+}
+
+global_f b32
 UIDropdownBegin(ui_state_t *ui, char *string, char *current, u32 length)
 {
 	ui_box_t *field = UIFieldRowBegin(ui, string, UI_TEXT_FIELD_WIDTH);

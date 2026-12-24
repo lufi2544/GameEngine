@@ -24,13 +24,14 @@
  * (1 = never shrink, 0 = can shrink to nothing).
  *
  * Signals: from the mouse of this frame and the rects of the previous one (a box built this frame has not been laid
- * out yet). Left button only for now. */
+ * out yet). The left button; of the right one, only its press (b_right_clicked: a menu). */
 
 #define UI_MAX_BOXES       2048 // keyed boxes alive at once (pool) + keyless boxes per frame
 #define UI_BOX_TABLE_SIZE  1024 // hash buckets of the keyed boxes
 #define UI_STACK_MAX       32   // depth of every style stack
 #define UI_FRAME_MEMORY    Megabyte(1) // text and keyless boxes of one frame
 #define UI_DRAG_THRESHOLD  3.0f // pixels the mouse must move from the press before it is a drag (a click wobbles)
+#define UI_DOUBLE_CLICK_SECONDS 0.35 // at most, between the two clicks
 #define UI_SCROLL_PIXELS_PER_NOTCH 48.0f // a wheel notch over a ScrollY box
 #define UI_SCROLLBAR_WIDTH 4.0f
 #define UI_POPUP_MAX_HEIGHT 300.0f      // a longer popup (dropdown list) scrolls
@@ -143,6 +144,8 @@ struct ui_signal_t
 	b32 b_pressed;   // left button went down on it this frame: it becomes active
 	b32 b_released;  // left button went up this frame while it was active (anywhere)
 	b32 b_clicked;   // released over it, having been pressed on it
+	b32 b_double_clicked; // ... for the second time in UI_DOUBLE_CLICK_SECONDS (b_clicked is true too)
+	b32 b_right_clicked;  // right button went down on it this frame (its menu: UIPopupOpen, UIPopupBeginAtMouse)
 	b32 b_dragging;  // active and the button still down
 	b32 b_drag_started; // active, and the mouse moved UI_DRAG_THRESHOLD from the press (stays until the release):
 	                    // what moves a value; a click that wobbles a pixel does not
@@ -159,7 +162,9 @@ struct ui_input_t
 	b32 b_left_down;
 	b32 b_left_pressed;   // went down this frame
 	b32 b_left_released;  // went up this frame
+	b32 b_right_pressed;  // right button went down this frame
 	b32 b_ctrl;           // Ctrl held (snapping in widgets)
+	f64 time;             // seconds, from whenever (double clicks)
 	u8 *text;             // typed this frame, in order: printable ASCII and UI_TEXT_BACKSPACE (input.h's text)
 	u32 text_count;
 	b32 b_enter_pressed;  // went down this frame
@@ -167,6 +172,8 @@ struct ui_input_t
 	f32 window_width;
 	f32 window_height;
 	f32 wheel;            // notches this frame, > 0 away from the user (scrolls up)
+	b32 b_mouse_elsewhere;    // the mouse is another UI's (another window, the tabs on top): nothing under this one is its either
+	b32 b_keyboard_elsewhere; // the same with what is typed
 };
 
 /** A rect that takes the mouse, from the last layout, in drawing order (the last one containing the mouse is on top). */
@@ -233,6 +240,8 @@ struct ui_state_t
 	b32 b_mouse_over_ui;                        // the mouse is over something of the UI
 	f32 press_x;                                // mouse when active_key was pressed
 	f32 press_y;
+	u64 click_key;                              // the last box clicked, and when: clicked again soon, it is a double click
+	f64 click_time;
 	b32 b_drag_started;                         // active_key moved UI_DRAG_THRESHOLD from the press
 	f32 drag_start_value;                       // for widgets that drag a value: what it was at the press
 
@@ -253,6 +262,8 @@ struct ui_state_t
 	u64 popup_declared_frame;                   // UIPopupBegin ran in this frame: one not declared closes
 	ui_box_t *popup_box;                        // this frame's popup box (0 if not declared yet)
 	ui_rect_t popup_rect;                       // its rect in the last layout: a click outside closes it
+	f32 popup_open_x;                           // where the mouse was when it opened (UIPopupBeginAtMouse)
+	f32 popup_open_y;
 	f32 popup_anchor_top;                       // the opener's top edge: the popup goes above it if it does not fit below
 	b32 b_popup_ate_click;                      // this frame's press closed the popup: it is the UI's, not the world's
 
@@ -312,6 +323,10 @@ UIPopupClose(ui_state_t *ui);
 global_f b32
 UIPopupBegin(ui_state_t *ui, u64 key, ui_rect_t anchor);
 
+/** The same, where the mouse was when it was opened (the menu of a right click), width pixels wide. */
+global_f b32
+UIPopupBeginAtMouse(ui_state_t *ui, u64 key, f32 width);
+
 global_f void
 UIPopupEnd(ui_state_t *ui);
 
@@ -359,6 +374,15 @@ UIScaleForHeight(f32 window_height, f32 design_height);
 /** The key a string gives under a seed (see the top of this file). Exposed for tests. */
 global_f u64
 UIKeyFromString(u64 seed, char *string);
+
+/** The box of the last frame whose shown text is this one, among the ones that are seen. An open list is looked at first: what is under it
+ * does not count if it is there. count (optional): how many there are, the first one is returned. Until the next UIBeginFrame. */
+global_f ui_box_t*
+UIFindBoxByText(ui_state_t *ui, char *text, b32 b_clickable, u32 *count);
+
+/** The one built with this string ("###tab_3"), whatever it is in. 0 if it is not seen. */
+global_f ui_box_t*
+UIFindBoxByKey(ui_state_t *ui, char *string);
 
 /** Sizes. */
 global_f ui_size_t UIPixels(f32 pixels, f32 strictness);

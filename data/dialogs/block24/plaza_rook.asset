@@ -1,0 +1,35 @@
+version 1
+asset Dialog
+{
+	widget "../data/widgets/dialog_widget.asset"
+	speakers
+	{
+		{
+			name "Rook"
+			color { r 1 g 0.4 b 0.35 a 1 }
+		}
+		{
+			name "Kira"
+			color { r 1 g 0.45 b 0.75 a 1 }
+		}
+	}
+	lines
+	{
+		{
+			speaker "Rook"
+			text "Jax called. Go in. Leave the attitude with me."
+		}
+		{
+			speaker "Kira"
+			text "You are not going to search me?"
+		}
+		{
+			speaker "Rook"
+			text "You carry ghosts. Everybody in there carries ghosts."
+		}
+		{
+			speaker "Rook"
+			text "Eleven days since I saw you, by the way. You look... thin."
+		}
+	}
+}

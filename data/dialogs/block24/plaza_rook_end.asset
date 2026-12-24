@@ -1,0 +1,27 @@
+version 1
+asset Dialog
+{
+	widget "../data/widgets/dialog_widget.asset"
+	speakers
+	{
+		{
+			name "Rook"
+			color { r 1 g 0.4 b 0.35 a 1 }
+		}
+	}
+	lines
+	{
+		{
+			speaker "Rook"
+			text "Found my brother in the racks. He was opening a door."
+		}
+		{
+			speaker "Rook"
+			text "That was it. His whole ghost. Opening a door for someone."
+		}
+		{
+			speaker "Rook"
+			text "I left him there, awake. He seemed busy."
+		}
+	}
+}

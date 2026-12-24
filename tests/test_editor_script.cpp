@@ -1,0 +1,225 @@
+/* editor_script.h: how a script is read, and the real editor following one (bin/editor, minimized). */
+#if WITH_EDITOR
+
+TEST_SUITE_BEGIN("editor_script");
+
+/** Reads this script (a copy: it is cut in words). */
+static editor_script_t*
+TestsReadScript(const char *text, b32 *b_ok)
+{
+	TestsInitEngineMemory();
+	static editor_script_t script;
+	script = {};
+	text_format(script.text, sizeof(script.text), "%s", (char*)text);
+	*b_ok = EditorScriptRead(&script, script.text);
+	return &script;
+}
+
+TEST_CASE("a script: a command per line, words or quotes, comments and empty lines")
+{
+	b32 b_ok = false;
+	editor_script_t *script = TestsReadScript("# a comment\n\nclick \"Save (Ctrl+S)\"  # another\r\n\twait 12\n"
+	                                          "expect tab ../data/a.asset window 1\nkey Ctrl+Shift+Z", &b_ok);
+	REQUIRE(b_ok);
+	REQUIRE(script->command_count == 4);
+	CHECK(TestsText(script->commands[0].arguments[0]) == "Save (Ctrl+S)");
+	CHECK_EQ(script->commands[0].line, 3u);
+	CHECK_EQ(script->commands[1].numbers[0], 12);
+	CHECK_EQ(script->commands[1].line, 4u);
+	CHECK(TestsText(script->commands[2].arguments[0]) == "../data/a.asset");
+	CHECK_EQ(script->commands[2].numbers[2], 1);
+	CHECK(TestsText(script->commands[3].arguments[0]) == "Ctrl+Shift+Z");
+}
+
+TEST_CASE("a script badly written says the line and why")
+{
+	struct { const char *text; const char *reason; } cases[] =
+	{
+		{ "wait 1\njump 3", "line 2: there is no command \"jump\"" },
+		{ "expect nothing", "line 1: there is no command \"expect nothing\"" },
+		{ "expect", "line 1: there is no command \"expect \"" },
+		{ "click", "line 1: click: something is missing" },
+		{ "click \"Save", "line 1: click: its quotes do not close" },
+		{ "wait soon", "line 1: wait: \"soon\" is not a number" },
+		{ "key Ctrl+Hola", "line 1: key: \"Ctrl+Hola\" is not a key" },
+		{ "expect tab a.asset in 1", "line 1: expect tab: \"in\" is not the word window" },
+		{ "drag_tab a.asset 10", "line 1: drag_tab: something is missing" },
+		{ "wait 1 2", "line 1: wait: there is something more after it" },
+		{ "# nothing", "it has no commands" },
+	};
+	for(u32 idx = 0;
+		idx < ArrayCount(cases);
+		++idx)
+	{
+		b32 b_ok = true;
+		editor_script_t *script = TestsReadScript(cases[idx].text, &b_ok);
+		CHECK_FALSE(b_ok);
+		CHECK(TestsText(script->reason) == cases[idx].reason);
+	}
+}
+
+TEST_SUITE_END();
+
+// Only with "run_tests editor": they open the editor, and nothing but the editor breaks them.
+TEST_SUITE_BEGIN("editor_live");
+
+#define TESTS_SCRIPT_FILE   "engine_tests_script.tmp"
+#define TESTS_SCRIPT_CONFIG "engine_tests_script_config.tmp"
+#define TESTS_SCRIPTS       "../tests/data/editor/" // from bin/
+#define TESTS_SCRIPT_LEVEL  "--level ../data/levels/test_alley.level"
+
+/** The editor following the script of this file, at 240 frames per second: a script is counted in frames, and at 60 it would take four times
+ * as long. Returns what it says when it fails ("tab_to_window.script:3: expect..."), or its exit code if it says nothing. Empty: all done. */
+static string_t
+TestsRunScriptFile(char *file, char *options)
+{
+	TestsWriteTextFile(TESTS_SCRIPT_CONFIG, (char*)"version 1 config Engine { frame { target_fps 240 b_vsync false } }");
+	s32 exit_code = TestsRunEngine(TestsFormat("--script %s --config " TESTS_SCRIPT_CONFIG " " TESTS_SCRIPT_LEVEL " %s", file, options).to_cstr(), TESTS_EDITOR_EXE);
+	PlatformDeleteFile((char*)TESTS_SCRIPT_CONFIG);
+	if(exit_code == EngineExitCode_Ok)
+	{
+		return TestsText((char*)"");
+	}
+
+	// The log's line that names the script and says why.
+	SCRATCH_ARENA(&g_memory.transient);
+	buffer_t log = {};
+	if((exit_code == EngineExitCode_ScriptFailed) && PlatformReadFile(temp_arena, (char*)TESTS_FUNCTIONAL_LOG, &log))
+	{
+		char *mark = (char*)"Error: ";
+		u32 mark_length = cstr_size(mark);
+		for(u32 at = 0;
+			at + mark_length < log.size;
+			++at)
+		{
+			char *text = (char*)log.data + at;
+			if(!bytes_compare(text, mark, mark_length))
+			{
+				continue;
+			}
+			text += mark_length;
+			u32 length = 0;
+			while(text[length] && (text[length] != '\r') && (text[length] != '\n'))
+			{
+				++length;
+			}
+			string_t line = TestsText(text, length);
+			if(TestsContains(line.to_cstr(), file))
+			{
+				return line;
+			}
+		}
+	}
+	return TestsFormat("exit code %d", exit_code);
+}
+
+/** The same, with a script written here. */
+static string_t
+TestsRunScript(const char *script)
+{
+	TestsWriteTextFile(TESTS_SCRIPT_FILE, (char*)script);
+	string_t result = TestsRunScriptFile((char*)TESTS_SCRIPT_FILE, (char*)"--width 1280 --height 720");
+	PlatformDeleteFile((char*)TESTS_SCRIPT_FILE);
+	return result;
+}
+
+#define TESTS_SCRIPT_SIZE   "--width 1280 --height 720"
+#define TESTS_SCRIPT_GAME   "engine_tests_script_game.tmp"
+#define TESTS_SCRIPT_GAME_B "engine_tests_script_game_b.tmp"
+#define TESTS_SCRIPT_COPY   "../data/animations/test_script_copy.asset"
+#define TESTS_SCRIPT_NEW    "../data/animations/test_script_new.asset"
+#define TESTS_SCRIPT_STATS  "../data/actors/test_script_stats.asset"
+
+/* The files the scripts write: deleted before (one that crashed left them) and after. */
+static const char *k_tests_script_files[] = { TESTS_SCRIPT_COPY, TESTS_SCRIPT_NEW, TESTS_SCRIPT_STATS, TESTS_SCRIPT_GAME, TESTS_SCRIPT_GAME_B };
+
+static void
+TestsDeleteScriptFiles()
+{
+	for(u32 idx = 0;
+		idx < ArrayCount(k_tests_script_files);
+		++idx)
+	{
+		PlatformDeleteFile((char*)k_tests_script_files[idx]);
+	}
+}
+
+TEST_CASE("--script: the scripts of tests/data/editor")
+{
+	struct { const char *name; const char *options; } scripts[] =
+	{
+		{ "open_each",     TESTS_SCRIPT_SIZE },
+		{ "tab_to_window", "--width 900 --height 560" }, // smaller than the new window: their tabs are not in the same place
+		{ "two_windows",   TESTS_SCRIPT_SIZE },
+		{ "unsaved",       TESTS_SCRIPT_SIZE },
+		{ "save",          TESTS_SCRIPT_SIZE },
+		{ "browser",       TESTS_SCRIPT_SIZE },
+		{ "eight_tabs",    TESTS_SCRIPT_SIZE },
+		{ "game_reload",   TESTS_SCRIPT_SIZE " --game " TESTS_SCRIPT_GAME },
+		{ "game_travels",  TESTS_SCRIPT_SIZE " --game " TESTS_LIBRARY("test_game_travel") },
+		{ "layout",        TESTS_SCRIPT_SIZE },
+		{ "layout",        "--width 1920 --height 1080" }, // made smaller if the screen is
+		{ "layout",        "--width 900 --height 600" },
+	};
+	TestsDeleteScriptFiles();
+	REQUIRE(PlatformCopyFile((char*)"../data/animations/test_kira.asset", (char*)TESTS_SCRIPT_COPY));
+	REQUIRE(PlatformCopyFile((char*)TESTS_LIBRARY("test_game_components"), (char*)TESTS_SCRIPT_GAME));
+	REQUIRE(PlatformCopyFile((char*)TESTS_LIBRARY("test_game_components_b"), (char*)TESTS_SCRIPT_GAME_B));
+	TestsWriteTextFile(TESTS_SCRIPT_STATS, (char*)"version 1 asset Actor { component Stats { lives 4321 speed 1 team TestTeam_Red label \"a\" } }");
+	for(u32 idx = 0;
+		idx < ArrayCount(scripts);
+		++idx)
+	{
+		INFO(TestsText((char*)scripts[idx].options));
+		string_t file = TestsFormat(TESTS_SCRIPTS "%s.script", (char*)scripts[idx].name);
+		CHECK(TestsRunScriptFile(file.to_cstr(), (char*)scripts[idx].options) == "");
+	}
+	TestsDeleteScriptFiles();
+}
+
+TEST_CASE("goldens of the editor: the browser's cards, an editor of each kind and a window of its own")
+{
+	// golden_<name>.script leaves the image. Only test_* assets in them. Of the browser only the cards: its folders and its filters say
+	// what the whole of data/ has, and would change with every asset of the game.
+	struct { const char *name; u32 x; u32 y; u32 width; u32 height; } goldens[] = // width 0: the whole of it
+	{
+		{ "editor_browser",   194, 490, 724, 220 },
+		{ "editor_actor",     0, 0, 0, 0 },
+		{ "editor_animation", 0, 0, 0, 0 },
+		{ "editor_widget",    0, 0, 0, 0 },
+		{ "editor_dialog",    0, 0, 0, 0 },
+		{ "editor_window",    0, 0, 0, 0 },
+	};
+	for(u32 idx = 0;
+		idx < ArrayCount(goldens);
+		++idx)
+	{
+		reset_arena(TestsImagesArena());
+		PlatformDeleteFile((char*)TESTS_RENDER_SCREENSHOT);
+		string_t file = TestsFormat(TESTS_SCRIPTS "golden_%s.script", (char*)goldens[idx].name);
+		string_t failure = TestsRunScriptFile(file.to_cstr(), (char*)(TESTS_SCRIPT_SIZE " " TESTS_RENDER_DEVICE " --time-step 16"));
+		CHECK(failure == "");
+		tests_image_t image;
+		b32 b_loaded = (failure == "") && TestsLoadPNG(TESTS_RENDER_SCREENSHOT, &image);
+		PlatformDeleteFile((char*)TESTS_RENDER_SCREENSHOT);
+		CHECK(b_loaded);
+		if(b_loaded)
+		{
+			tests_image_t shown = goldens[idx].width ? TestsCropImage(&image, goldens[idx].x, goldens[idx].y, goldens[idx].width, goldens[idx].height) : image;
+			TestsCheckGolden((char*)goldens[idx].name, &shown);
+		}
+	}
+}
+
+TEST_CASE("--script: what is not as it says, one badly written, and one that is not there, are an exit code of their own")
+{
+	CHECK(TestsRunScript("expect windows 2\n") == TESTS_SCRIPT_FILE ":1: expect windows 2: there are 1");
+	CHECK(TestsRunScript("click \"No button\"\n") == TESTS_SCRIPT_FILE ":1: click No button: nothing on screen that can be pressed says it");
+	CHECK(TestsRunScript("jump\n") == "--script: " TESTS_SCRIPT_FILE ", line 1: there is no command \"jump\"");
+	CHECK_EQ(TestsRunEngine((char*)"--script engine_tests_no_such_script.tmp", TESTS_EDITOR_EXE), EngineExitCode_ScriptFailed);
+	CHECK_EQ(TestsRunEngine((char*)"--script a.tmp", TESTS_ENGINE_EXE), EngineExitCode_BadCommandLine); // the game has none
+}
+
+TEST_SUITE_END();
+
+#endif // WITH_EDITOR

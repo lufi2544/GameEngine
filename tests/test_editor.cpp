@@ -82,8 +82,7 @@ struct tests_editor_fixture_t
 		CameraIsometricInit(&camera, { 0.0f, 0.0f, 0.0f });
 		static level_desc_t *snapshot = TestsNewLevel(); // big: not on the stack
 		static editor_command_t history[EDITOR_UNDO_MAX];
-		static editor_command_t type_history[EDITOR_UNDO_MAX];
-		EditorStateInit(&editor, snapshot, history, type_history);
+		EditorStateInit(&editor, snapshot, history);
 		frame_number = 0;
 		b_answer = false;
 		answer_id = 0;
@@ -212,6 +211,24 @@ struct tests_editor_fixture_t
 		Update();
 	}
 
+	// Twice the same: a double click.
+	void DoubleClick(s32 x, s32 y)
+	{
+		Click(x, y);
+		Click(x, y);
+	}
+
+	// The double click on this asset in the browser.
+	void OpenAsset(const char *path);
+
+	// The browser with this folder open.
+	void OpenFolder(const char *path)
+	{
+		editor.browser.folder = NameFromText(SUBSYSTEM(TestsSharedData(), StringTable), (char*)path);
+		Step();
+		Step();
+	}
+
 	// Tab from nothing selected: the first actor.
 	void SelectFirst()
 	{
@@ -300,28 +317,11 @@ struct tests_editor_fixture_t
 	}
 };
 
+/** The first box that says it, on screen (UIFindBoxByText). */
 static ui_box_t*
 TestsEditorFindUIBox(ui_state_t *ui, char *text, b32 b_clickable)
 {
-	for(u32 idx = 0;
-		idx < UI_MAX_BOXES;
-		++idx)
-	{
-		ui_box_t *box = &ui->boxes[idx];
-		if(!box->b_in_use || (box->text_length != cstr_size(text)))
-		{
-			continue;
-		}
-		if(b_clickable && !(box->flags & UIBoxFlag_Clickable))
-		{
-			continue;
-		}
-		if(TestsText(box->text, box->text_length) == text)
-		{
-			return box;
-		}
-	}
-	return 0;
+	return UIFindBoxByText(ui, text, b_clickable, 0);
 }
 
 
@@ -368,6 +368,23 @@ static u64
 TestsEditorPanelKey(char *title)
 {
 	return UIKeyFromString(UIKeyFromString(UIKeyFromString(0, "###ui_root"), title), "###ui_panel_contents");
+}
+
+// The card of an asset (or folder) in the browser, 0 if it is not shown.
+static ui_box_t*
+TestsEditorCard(ui_state_t *ui, const char *path)
+{
+	string_t key_text = TestsFormat("###asset_%s", path);
+	u64 items = UIKeyFromString(UIKeyFromString(UIKeyFromString(0, "###ui_root"), "###browser"), "###browser_items");
+	return TestsEditorFindUIKey(ui, UIKeyFromString(items, (char*)key_text.to_cstr()));
+}
+
+void
+tests_editor_fixture_t::OpenAsset(const char *path)
+{
+	ui_box_t *card = TestsEditorCard(&editor.ui, path);
+	REQUIRE(card);
+	DoubleClick((s32)card->rect.x0 + 5, (s32)card->rect.y0 + 5);
 }
 
 static ui_box_t*
@@ -1623,10 +1640,10 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Save as type: only with a name; the a
 	CHECK(NameEquals(first->type, type));
 }
 
-// An actor type on disk (no components: no render commands) and its row in the Assets panel.
+// An actor type on disk (no components: no render commands) and its card in the browser.
 struct tests_editor_place_fixture_t : tests_editor_fixture_t
 {
-	char *path = (char*)"engine_tests_place.asset";
+	char *path = (char*)"../bin/engine_tests_place.asset";
 	tests_editor_ui_t ui;
 	s32 row_x;
 	s32 row_y;
@@ -1643,7 +1660,7 @@ struct tests_editor_place_fixture_t : tests_editor_fixture_t
 		asset_registry = TestsAssets({ { AssetType_Actor, path }, { AssetType_Mesh, "../data/meshes/cube.asset" } });
 		Step();
 		Step();
-		ui_box_t *row = TestsEditorFindUIBox(&editor.ui, (char*)"  engine_tests_place.asset", true);
+		ui_box_t *row = TestsEditorCard(&editor.ui, path);
 		REQUIRE(row);
 		row_x = (s32)row->rect.x0 + 20;
 		row_y = (s32)row->rect.y0 + 5;
@@ -1920,28 +1937,25 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Tools: its list has Telemetry, and a 
 	CHECK(TestsEditorFindUIBox(&editor.ui, "Telemetry", true) == nullptr); // closed
 }
 
-TEST_CASE_FIXTURE(tests_editor_fixture_t, "Edit with an animation selected asks for the animation tool with it")
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "an asset opened in the browser is asked for once, in a tab or in a window with Ctrl")
 {
 	tests_editor_ui_t ui(&editor);
 	editor_ui = &ui;
-	tests_asset_t list[] =
-	{
-		{ AssetType_Animation, "../data/animations/kira.asset" },
-	};
-	asset_registry = TestsAssets(list);
+	char *file = (char*)"../data/animations/kira.asset";
+	asset_registry = TestsAssets({ { AssetType_Animation, file } });
 	name_t path = asset_registry->assets[0].path;
+	OpenFolder("../data/animations");
+	ui_box_t *card = TestsEditorCard(&editor.ui, file);
+	REQUIRE(card);
+	Click((s32)card->rect.x0 + 3, (s32)card->rect.y0 + 3);
+	CHECK(NameEquals(editor.selected_asset, path));
+	CHECK(NameIsNone(frame.asset_opened)); // one click only selects
+	Click((s32)card->rect.x0 + 3, (s32)card->rect.y0 + 3);
+	CHECK(NameEquals(frame.asset_opened, path));
+	CHECK_FALSE(frame.b_open_in_window);
+	CHECK_FALSE(frame.b_open_level_clicked); // only a level takes the place of the one on screen
 	Step();
-	ui_box_t *edit = TestsEditorFindUIBox(&editor.ui, "Edit", true);
-	REQUIRE(edit);
-	Click((s32)edit->rect.x0 + 3, (s32)edit->rect.y0 + 3);
-	CHECK(NameIsNone(frame.edit_in_tool)); // nothing selected
-	editor.selected_asset = path;
-	Step();
-	Click((s32)edit->rect.x0 + 3, (s32)edit->rect.y0 + 3);
-	CHECK(NameEquals(frame.edit_in_tool, path)); // an animation: its tool (k_editor_asset_edits)
-	CHECK_FALSE(frame.b_edit_type_clicked);
-	Step();
-	CHECK(NameIsNone(frame.edit_in_tool));
+	CHECK(NameIsNone(frame.asset_opened));
 }
 
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "Build game: F10 and the button ask for it, also in Play; not while one is running")
@@ -2017,20 +2031,11 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Log panel: the category list opens up
 
 struct tests_editor_type_fixture_t : tests_editor_place_fixture_t
 {
-	// The type's row and then the Edit button.
-	void Edit()
+	// This editor, of the type: as its tab does (editor_tab.h). The three actors of the fixture are in its world too: none can be reached.
+	tests_editor_type_fixture_t()
 	{
-		Click(row_x, row_y);
+		REQUIRE(EditorTypeBegin(&editor, &frame, NameFromText(TestsLevelStrings(), path), 0));
 		Step();
-		ClickButton("Edit");
-		Step();
-	}
-
-	void ClickButton(const char *text)
-	{
-		ui_box_t *button = TestsEditorFindUIBox(&editor.ui, (char*)text, true);
-		REQUIRE(button);
-		Click((s32)button->rect.x0 + 5, (s32)button->rect.y0 + 5);
 	}
 
 	// An edit of the selected one, as the Inspector leaves it.
@@ -2044,154 +2049,78 @@ struct tests_editor_type_fixture_t : tests_editor_place_fixture_t
 	}
 };
 
-TEST_CASE_FIXTURE(tests_editor_type_fixture_t, "editing a type: a temporary actor with its own history; the level is as it was after")
+TEST_CASE_FIXTURE(tests_editor_type_fixture_t, "editing a type: its actor alone, undo up to how it was, and Ctrl+S is the type's")
 {
-	SelectFirst();
-	SetHeight(5.0f); // a change of the level, not saved
-	REQUIRE_EQ(editor.history.count, 1u);
-	camera_t camera_before = camera;
-
-	Edit();
-	REQUIRE(!NameIsNone(editor.type_path));
-	actor_t *temporary = EditorTypeActor(&editor);
-	CHECK(EditorSelectedActor(&editor) == temporary);
-	CHECK(EditorIsolatedActor(&editor) == temporary);
-	CHECK_EQ(frame.isolated_entity_id, ActorEntityId(temporary));
-	CHECK_VEC3(temporary->transform.position, 0.0f, 0.45f, 0.0f);
-	CHECK_VEC3(temporary->transform.scale, 2.0f, 3.0f, 4.0f);
+	actor_t *actor = EditorTypeActor(&editor);
+	REQUIRE(actor);
+	CHECK(EditorSelectedActor(&editor) == actor);
+	CHECK_EQ(frame.isolated_entity_id, ActorEntityId(actor));
+	CHECK_VEC3(actor->transform.position, 0.0f, 0.45f, 0.0f);
+	CHECK_VEC3(actor->transform.scale, 2.0f, 3.0f, 4.0f);
 	CHECK_EQ(editor.history.count, 0u);
-	CHECK(editor.b_dirty); // the level still is
+	CHECK_FALSE(editor.b_dirty);
 
-	// Undo stops at the type as it was opened: it never gets to the level.
 	SetHeight(1.0f);
 	CHECK_EQ(editor.history.count, 1u);
+	CHECK(editor.b_dirty);
 	PressCtrlKey(InputKey_Z);
 	PressCtrlKey(InputKey_Z);
-	CHECK_EQ(temporary->transform.position.y, 0.45f);
-	CHECK_EQ(first->transform.position.y, 5.0f);
+	CHECK_EQ(actor->transform.position.y, 0.45f);
+	CHECK_FALSE(editor.b_dirty);
 	PressCtrlKey(InputKey_Y);
-	CHECK_EQ(temporary->transform.position.y, 1.0f);
+	CHECK_EQ(actor->transform.position.y, 1.0f);
 
-	// Ctrl+S is the type's.
 	BeginFrame();
 	SetKeyState(InputKey_Ctrl, true);
 	SetKeyState(InputKey_S, true);
 	Update();
 	CHECK(frame.b_save_edited_type_request);
 	CHECK_FALSE(frame.b_save_request);
-	EditorMarkSaved(&editor); // what EditorRunFrame does when it is written
+	EditorMarkSaved(&editor);
 	BeginFrame();
 	SetKeyState(InputKey_S, false);
 	SetKeyState(InputKey_Ctrl, false);
 	Update();
-
-	PressKey(InputKey_Escape); // saved: once is enough
-	CHECK(NameIsNone(editor.type_path));
-	CHECK_FALSE(ActorManagerActorIsAlive(&actor_manager, ActorHandleOf(temporary)));
-	CHECK_EQ(ActorManagerLiveCount(&actor_manager), 3u);
-	CHECK(EditorSelectedActor(&editor) == first);
-	CHECK(EditorIsolatedActor(&editor) == nullptr);
-	CHECK_VEC3(camera.target, camera_before.target.x, camera_before.target.y, camera_before.target.z);
-	CHECK_EQ(editor.history.count, 1u);
-	CHECK(editor.b_dirty);
-	PressCtrlKey(InputKey_Z); // the level's history goes on where it was
-	CHECK_EQ(first->transform.position.y, 0.0f);
-	CHECK_FALSE(editor.b_dirty);
-}
-
-TEST_CASE_FIXTURE(tests_editor_type_fixture_t, "editing a type: leaving with changes asks twice, and a new change asks again")
-{
-	Edit();
-	REQUIRE(!NameIsNone(editor.type_path));
-	SetHeight(1.0f);
-	ClickButton("Back to level (Esc)");
-	REQUIRE(!NameIsNone(editor.type_path));
-	CHECK(editor.b_type_discard_armed);
-	SetHeight(2.0f);
-	CHECK_FALSE(editor.b_type_discard_armed);
-	PressKey(InputKey_Escape);
-	REQUIRE(!NameIsNone(editor.type_path));
-	ClickButton("Discard changes (Esc)");
-	CHECK(NameIsNone(editor.type_path));
-	CHECK_EQ(ActorManagerLiveCount(&actor_manager), 3u);
 	CHECK_FALSE(editor.b_dirty);
 
-	// The file was never touched: opened again, as it was.
-	Edit();
-	REQUIRE(!NameIsNone(editor.type_path));
-	CHECK_EQ(EditorTypeActor(&editor)->transform.position.y, 0.45f);
-
-	// The Esc that cancels typing does not leave.
-	ui_box_t *scale_x = TestsEditorTransformField(&editor.ui, EditorTypeActor(&editor), (char*)"scale", (char*)"x");
-	REQUIRE(scale_x);
-	Click((s32)scale_x->rect.x0 + 20, (s32)scale_x->rect.y0 + 5);
-	REQUIRE(frame.b_ui_wants_keyboard);
-	PressKey(InputKey_Escape);
-	CHECK_FALSE(frame.b_ui_wants_keyboard);
-	CHECK(!NameIsNone(editor.type_path));
-	PressKey(InputKey_Escape);
-	CHECK(NameIsNone(editor.type_path));
+	actor_handle_t handle = ActorHandleOf(actor);
+	EditorTypeEnd(&editor);
+	CHECK_FALSE(ActorManagerActorIsAlive(&actor_manager, handle));
+	CHECK_EQ(ActorManagerLiveCount(&actor_manager), 3u);
 }
 
-TEST_CASE_FIXTURE(tests_editor_type_fixture_t, "editing a type: nothing of the level can be touched, and x and z stay at 0")
+TEST_CASE_FIXTURE(tests_editor_type_fixture_t, "editing a type: nothing of the level is there, and x and z stay at 0")
 {
-	Edit();
-	REQUIRE(!NameIsNone(editor.type_path));
-	actor_t *temporary = EditorTypeActor(&editor);
+	actor_t *actor = EditorTypeActor(&editor);
+	REQUIRE(actor);
+	Step();
+	CHECK(TestsEditorFindUIBox(&editor.ui, (char*)"Play", true) == nullptr);
+	CHECK(TestsEditorFindUIBox(&editor.ui, (char*)"Tools", true) == nullptr);
+	CHECK(TestsEditorCard(&editor.ui, path) == nullptr);
 	PressKey(InputKey_P);
 	CHECK_FALSE(editor.b_playing);
 	PressKey(InputKey_Tab);
 	PressKey(InputKey_Backspace);
 	PressKey(InputKey_I);
 	PressCtrlKey(InputKey_D);
+	PressKey(InputKey_Escape);
 	Answer(ActorEntityId(second), frame_number + 1);
 	Click(640, 600);
 	Step();
 	Answer(ENTITY_ID_NONE, frame_number);
-	CHECK(EditorSelectedActor(&editor) == temporary);
-	CHECK(EditorIsolatedActor(&editor) == temporary);
+	CHECK(EditorSelectedActor(&editor) == actor);
+	CHECK(EditorIsolatedActor(&editor) == actor);
 	CHECK_EQ(ActorManagerLiveCount(&actor_manager), 4u);
 
-	// Dragging its row places nothing.
-	ui_box_t *row = TestsEditorFindUIBox(&editor.ui, (char*)"  engine_tests_place.asset", true);
-	REQUIRE(row);
-	row_x = (s32)row->rect.x0 + 20;
-	row_y = (s32)row->rect.y0 + 5;
-	Grab();
-	MoveToFloor(1.0f, 1.0f);
-	Release();
-	CHECK_EQ(ActorManagerLiveCount(&actor_manager), 4u);
-
-	transform_t moved = temporary->transform;
+	transform_t moved = actor->transform;
 	moved.position.x = 3.0f;
 	moved.position.z = -2.0f;
-	ActorManagerActorSetTransform(&actor_manager, ActorHandleOf(temporary), &moved);
+	ActorManagerActorSetTransform(&actor_manager, ActorHandleOf(actor), &moved);
 	editor.b_changed = true;
 	Step();
-	CHECK_VEC3(temporary->transform.position, 0.0f, 0.45f, 0.0f);
+	CHECK_VEC3(actor->transform.position, 0.0f, 0.45f, 0.0f);
 	CHECK_EQ(editor.history.count, 0u); // and it is not a change
 	CHECK_FALSE(editor.b_dirty);
-}
-
-TEST_CASE_FIXTURE(tests_editor_fixture_t, "the Assets panel has two parts: the actor types, open, and the resources")
-{
-	tests_editor_ui_t ui(&editor);
-	editor_ui = &ui;
-	asset_registry = TestsAssets({ { AssetType_Actor, "../data/actors/crate.asset" },
-	                       { AssetType_Mesh, "../data/meshes/cube.asset" } });
-	Step();
-	Step();
-	ui_box_t *types = TestsEditorFindUIBox(&editor.ui, "v Actor types (1)", true);
-	ui_box_t *crate = TestsEditorFindUIBox(&editor.ui, "  crate.asset", true);
-	ui_box_t *resources = TestsEditorFindUIBox(&editor.ui, "Resources", false);
-	ui_box_t *meshes = TestsEditorFindUIBox(&editor.ui, "> Meshes (1)", true);
-	REQUIRE(types);
-	REQUIRE(crate);
-	REQUIRE(resources);
-	REQUIRE(meshes);
-	CHECK(types->rect.y0 < crate->rect.y0);
-	CHECK(crate->rect.y0 < resources->rect.y0);
-	CHECK(resources->rect.y0 < meshes->rect.y0);
 }
 
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "an actor's name is typed in the inspector, shown in the list and saved")
@@ -2634,9 +2563,9 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "the isolated view ends when another a
 }
 
 /////////////
-/// Assets panel
+/// The browser
 
-TEST_CASE_FIXTURE(tests_editor_fixture_t, "the Assets panel: folded categories with their count; open one, click an asset, Refresh")
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "the browser: a folder opens with a double click, an asset is selected with one; Refresh, Import")
 {
 	tests_editor_ui_t ui(&editor);
 	editor_ui = &ui;
@@ -2644,39 +2573,24 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "the Assets panel: folded categories w
 	                       { AssetType_Texture, "../data/a.png" },
 	                       { AssetType_Texture, "../data/sprites/b.png" } });
 	Step();
-	Step(); // the panel goes below the Actors one once that has a layout
-	ui_box_t *meshes = TestsEditorFindUIBox(&editor.ui, "> Meshes (1)", true);
-	ui_box_t *textures = TestsEditorFindUIBox(&editor.ui, "> Textures (2)", true);
-	REQUIRE(meshes);
-	REQUIRE(textures);
-	REQUIRE(TestsEditorFindUIBox(&editor.ui, "> Levels (0)", true));
-	ui_box_t *actors_panel_row = TestsEditorListRow(&editor.ui, third);
-	REQUIRE(actors_panel_row);
-	CHECK(meshes->rect.y0 > actors_panel_row->rect.y1);
-	CHECK(TestsEditorFindUIBox(&editor.ui, "  b.png", true) == nullptr);
+	Step();
+	REQUIRE(TestsEditorCard(&editor.ui, "../data/crate.obj"));
+	CHECK(TestsEditorCard(&editor.ui, "../data/sprites/b.png") == nullptr); // in its folder
 
-	Click((s32)textures->rect.x0 + 10, (s32)textures->rect.y0 + 5);
+	OpenAsset("../data/sprites");
 	CHECK_FALSE(frame.b_pick_request); // the UI's click
 	Step();
-	REQUIRE(TestsEditorFindUIBox(&editor.ui, "v Textures (2)", true));
-	ui_box_t *b_row = TestsEditorFindUIBox(&editor.ui, "  b.png", true);
-	REQUIRE(b_row);
-	CHECK(TestsEditorFindUIBox(&editor.ui, "  crate.obj", true) == nullptr); // Meshes still folded
-
-	Click((s32)b_row->rect.x0 + 10, (s32)b_row->rect.y0 + 5);
-	REQUIRE(!NameIsNone(editor.selected_asset));
+	Step();
+	ui_box_t *card = TestsEditorCard(&editor.ui, "../data/sprites/b.png");
+	REQUIRE(card);
+	CHECK(TestsEditorCard(&editor.ui, "../data/crate.obj") == nullptr);
+	Click((s32)card->rect.x0 + 10, (s32)card->rect.y0 + 5);
 	CHECK(TestsText(NameText(editor.selected_asset)) == "../data/sprites/b.png");
 	CHECK(EditorSelectedActor(&editor) == nullptr); // selecting an asset is not selecting an actor
 
 	ui_box_t *refresh = TestsEditorFindUIBox(&editor.ui, "Refresh", true);
 	REQUIRE(refresh);
-	BeginFrame();
-	SetMousePosition((s32)refresh->rect.x0 + 5, (s32)refresh->rect.y0 + 5);
-	SetMouseButtonState(MouseButton_Left, true);
-	Update();
-	BeginFrame();
-	SetMouseButtonState(MouseButton_Left, false);
-	Update();
+	Click((s32)refresh->rect.x0 + 5, (s32)refresh->rect.y0 + 5);
 	CHECK(frame.b_refresh_assets);
 	CHECK_FALSE(frame.b_import_assets);
 	Step();
@@ -2690,6 +2604,113 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "the Assets panel: folded categories w
 	Step();
 	CHECK_FALSE(frame.b_import_assets);
 	CHECK(TestsText(NameText(editor.selected_asset)) == "../data/sprites/b.png"); // kept
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "the browser: searching looks in every folder as it is typed; nothing found says so and has the way out")
+{
+	tests_editor_ui_t ui(&editor);
+	editor_ui = &ui;
+	asset_registry = TestsAssets({ { AssetType_Mesh, "../data/crate.obj" },
+	                       { AssetType_Texture, "../data/sprites/kira_walk.png" } });
+	Step();
+	Step();
+	ui_box_t *search = TestsEditorFindUIBox(&editor.ui, "Search", true);
+	REQUIRE(search);
+	Click((s32)search->rect.x0 + 5, (s32)search->rect.y0 + 5);
+	BeginFrame();
+	InputAddTextChar('K');
+	Update();
+	Step();
+	CHECK(TestsEditorCard(&editor.ui, "../data/sprites/kira_walk.png"));
+	CHECK(TestsEditorCard(&editor.ui, "../data/crate.obj") == nullptr);
+
+	BeginFrame();
+	InputAddTextChar('z');
+	Update();
+	Step();
+	Step();
+	CHECK(TestsEditorCard(&editor.ui, "../data/sprites/kira_walk.png") == nullptr);
+	u64 items = UIKeyFromString(UIKeyFromString(UIKeyFromString(0, "###ui_root"), "###browser"), "###browser_items");
+	ui_box_t *clear = TestsEditorFindUIKey(&editor.ui, UIKeyFromString(UIKeyFromString(items, "###browser_empty"), "###browser_empty_clear"));
+	REQUIRE(clear);
+	Click((s32)clear->rect.x0 + 5, (s32)clear->rect.y0 + 5);
+	Step();
+	CHECK(TestsEditorCard(&editor.ui, "../data/crate.obj"));
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "the browser: the menu of the right click opens it, in a window too, and copies its path")
+{
+	tests_editor_ui_t ui(&editor);
+	editor_ui = &ui;
+	char *path = (char*)"../data/animations/kira.asset";
+	asset_registry = TestsAssets({ { AssetType_Animation, path } });
+	OpenFolder("../data/animations");
+	const char *items[] = { "Open", "Open in a new window", "Copy its path", "Show in its folder" };
+	for(u32 idx = 0;
+		idx < ArrayCount(items);
+		++idx)
+	{
+		ui_box_t *card = TestsEditorCard(&editor.ui, path);
+		REQUIRE(card);
+		BeginFrame();
+		SetMousePosition((s32)card->rect.x0 + 5, (s32)card->rect.y0 + 5);
+		SetMouseButtonState(MouseButton_Right, true);
+		Update();
+		BeginFrame();
+		SetMouseButtonState(MouseButton_Right, false);
+		Update();
+		ui_box_t *item = TestsEditorFindUIBox(&editor.ui, (char*)items[idx], true);
+		REQUIRE(item);
+		Click((s32)item->rect.x0 + 5, (s32)item->rect.y0 + 5);
+		CHECK_EQ(NameIsNone(frame.asset_opened), (b32)(idx > 1));
+		CHECK_EQ(frame.b_open_in_window, (b32)(idx == 1));
+		CHECK_EQ(NameIsNone(frame.path_copied), (b32)(idx != 2));
+		CHECK_EQ(NameIsNone(frame.path_shown), (b32)(idx != 3));
+		Step();
+	}
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "the browser and the log take turns at the bottom: Ctrl+B and F1; dragging the edge makes it taller")
+{
+	tests_editor_ui_t ui(&editor);
+	editor_ui = &ui;
+	asset_registry = TestsAssets({ { AssetType_Mesh, "../data/crate.obj" } });
+	Step();
+	Step();
+	REQUIRE(TestsEditorCard(&editor.ui, "../data/crate.obj"));
+	ui_box_t *edge = TestsEditorFindUIKey(&editor.ui, UIKeyFromString(UIKeyFromString(UIKeyFromString(0, "###ui_root"), "###browser"), "###browser_edge"));
+	REQUIRE(edge);
+	s32 x = (s32)edge->rect.x0 + 300;
+	s32 y = (s32)edge->rect.y0 + 2;
+	f32 height = editor.browser.height;
+	BeginFrame();
+	SetMousePosition(x, y);
+	SetMouseButtonState(MouseButton_Left, true);
+	Update();
+	BeginFrame();
+	SetMousePosition(x, y - 60);
+	Update();
+	BeginFrame();
+	SetMouseButtonState(MouseButton_Left, false);
+	Update();
+	CHECK(editor.browser.height == doctest::Approx(height + 60.0f));
+
+	PressKey(InputKey_F1);
+	Step();
+	CHECK(editor.b_log_open);
+	CHECK_FALSE(editor.browser.b_open);
+	CHECK(TestsEditorCard(&editor.ui, "../data/crate.obj") == nullptr);
+	BeginFrame();
+	SetKeyState(InputKey_Ctrl, true);
+	SetKeyState(InputKey_B, true);
+	Update();
+	BeginFrame();
+	SetKeyState(InputKey_B, false);
+	SetKeyState(InputKey_Ctrl, false);
+	Update();
+	CHECK(editor.browser.b_open);
+	CHECK_FALSE(editor.b_log_open);
+	CHECK_EQ(editor.mode, (u32)EditorMode_Select); // Ctrl+B is not the brush
 }
 
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "the < button of an asset property assigns the selected asset, only if it is of its type")
@@ -2753,16 +2774,16 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "the < button of an asset property ass
 	g_engine_reserver = previous_reserver;
 }
 
-TEST_CASE_FIXTURE(tests_editor_fixture_t, "no Assets panel while playing")
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "no browser while playing")
 {
 	tests_editor_ui_t ui(&editor);
 	editor_ui = &ui;
 	asset_registry = TestsAssets({ { AssetType_Mesh, "../data/crate.obj" } });
 	Step();
-	REQUIRE(TestsEditorFindUIBox(&editor.ui, "> Meshes (1)", true));
+	REQUIRE(TestsEditorCard(&editor.ui, "../data/crate.obj"));
 	PressKey(InputKey_P);
 	Step();
-	CHECK(TestsEditorFindUIBox(&editor.ui, "> Meshes (1)", true) == nullptr);
+	CHECK(TestsEditorCard(&editor.ui, "../data/crate.obj") == nullptr);
 	PressKey(InputKey_P);
 }
 
@@ -2820,7 +2841,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "the Play button and P in the same fra
 /////////////
 /// Open, New level, Save as
 
-// Two levels in the Assets panel, the first one selected.
+// Two levels in the browser.
 struct tests_editor_level_fixture_t : tests_editor_fixture_t
 {
 	tests_editor_ui_t ui;
@@ -2830,9 +2851,7 @@ struct tests_editor_level_fixture_t : tests_editor_fixture_t
 		editor_ui = &ui;
 		string_table = TestsLevelStrings();
 		asset_registry = TestsAssets({ { AssetType_Level, "../data/levels/one.level" }, { AssetType_Level, "../data/levels/two.level" } });
-		editor.selected_asset = asset_registry->assets[0].path;
-		Step();
-		Step();
+		OpenFolder("../data/levels");
 	}
 
 	void ClickButton(const char *text)
@@ -2845,8 +2864,8 @@ struct tests_editor_level_fixture_t : tests_editor_fixture_t
 
 TEST_CASE_FIXTURE(tests_editor_level_fixture_t, "Open and New level: asked to the engine; with unsaved changes, twice")
 {
-	ClickButton("Open");
-	CHECK(NameEquals(frame.open_level_request, editor.selected_asset));
+	OpenAsset("../data/levels/one.level");
+	CHECK(NameEquals(frame.open_level_request, asset_registry->assets[0].path));
 	ClickButton("New level");
 	CHECK(frame.b_new_level_request);
 	CHECK(NameIsNone(frame.open_level_request));
@@ -2854,11 +2873,11 @@ TEST_CASE_FIXTURE(tests_editor_level_fixture_t, "Open and New level: asked to th
 	editor.history.saved = -1; // something is not saved
 	Step();
 	REQUIRE(editor.b_dirty);
-	ClickButton("Open");
+	OpenAsset("../data/levels/one.level");
 	CHECK(NameIsNone(frame.open_level_request));
 	CHECK(editor.notice.b_discard_warning);
-	ClickButton("Open");
-	CHECK(NameEquals(frame.open_level_request, editor.selected_asset));
+	OpenAsset("../data/levels/one.level");
+	CHECK(NameEquals(frame.open_level_request, asset_registry->assets[0].path));
 
 	// Once the warning is gone, it has to warn again.
 	editor.notice = {};

@@ -2,7 +2,7 @@
 
 /////////////////////
 //// MACOS INPUT HANDLING
-/* Keys and mouse of the engine window, from the events PlatformUpdate reads (platform_macos.mm). The same calls the Windows
+/* Keys and mouse of the engine's windows, from the events PlatformUpdate reads (platform_macos.mm). The same calls the Windows
  * layer makes (SetKeyState, SetMouseButtonState...). */
 
 #define MACOS_SCROLL_POINTS_PER_NOTCH 10.0f // trackpad: points scrolled that count as one notch of a wheel
@@ -106,7 +106,7 @@ MacOSProcessText(NSEvent *event)
 	}
 }
 
-/** Key events of the engine window. True if it was one: it is not passed on to Cocoa. */
+/** Key events of the engine's windows. True if it was one: it is not passed on to Cocoa. */
 internal_f b32
 MacOSProcessKeyEvent(NSEvent *event)
 {
@@ -145,20 +145,22 @@ internal_f void
 MacOSSetMousePosition(NSEvent *event)
 {
 	NSWindow *window = [event window];
-	if(!window || (window != (NSWindow*)g_engine->main_window.handle))
+	u32 found = WindowManagerFind(&g_engine->window_manager, (void*)window);
+	if(found == WINDOW_NONE)
 	{
 		return;
 	}
+	g_engine->window_manager.mouse_window = found; // the position is in its pixels
 	NSPoint point = [event locationInWindow];
 	NSRect content = [[window contentView] frame];
 	SetMousePosition((s32)F32Floor((f32)point.x), (s32)F32Floor((f32)(content.size.height - point.y)));
 }
 
-/** Mouse events of the engine window. They still go to Cocoa afterwards (moving the window by its title bar...). */
+/** Mouse events of the engine's windows. They still go to Cocoa afterwards (moving the window by its title bar...). */
 internal_f void
 MacOSProcessMouseEvent(NSEvent *event)
 {
-	if(!g_engine || ([event window] != (NSWindow*)g_engine->main_window.handle))
+	if(!g_engine || (WindowManagerFind(&g_engine->window_manager, (void*)[event window]) == WINDOW_NONE))
 	{
 		return;
 	}

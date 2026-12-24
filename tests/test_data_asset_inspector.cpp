@@ -41,7 +41,7 @@ struct tests_data_asset_inspector_t
 		memory.data = memory_data;
 		memory.size = DATA_ASSET_INSPECTOR_MEMORY + 64;
 		tool = &static_tool;
-		DataAssetInspectorInit(tool, &memory, TestsSharedData(), AssetTypeDesc(TESTS_GAME_ASSET_TYPE), (char*)"Notes");
+		DataAssetInspectorInit(tool, &memory, TestsSharedData(), AssetTypeDesc(TESTS_GAME_ASSET_TYPE));
 		window.input.window_width = 1600.0f;
 		window.input.window_height = 900.0f;
 		InputReleaseAll();
@@ -205,8 +205,8 @@ TEST_CASE_FIXTURE(tests_data_asset_inspector_t, "save: written as it is and read
 	((tests_tag_t*)DataAssetInspectorElement(tool, 1, 1))->value = 9;
 	Asset()->level = 5;
 	Frame();
-	CHECK_FALSE(DataAssetInspectorMayClose(tool)); // unsaved: the first time it warns
-	CHECK(DataAssetInspectorMayClose(tool));
+	CHECK_FALSE(EditorNoticeMayClose(&tool->notice, DataAssetInspectorIsDirty(tool))); // unsaved: the first time it warns
+	CHECK(EditorNoticeMayClose(&tool->notice, DataAssetInspectorIsDirty(tool)));
 	REQUIRE(DataAssetInspectorSave(tool));
 	CHECK_FALSE(DataAssetInspectorIsDirty(tool));
 
@@ -234,14 +234,14 @@ TEST_CASE_FIXTURE(tests_data_asset_inspector_t, "a file with unknown keys is not
 	CHECK(Asset()->level == 2);
 }
 
-TEST_CASE_FIXTURE(tests_data_asset_inspector_t, "a class the game does not have: nothing to edit, and it says so")
+TEST_CASE_FIXTURE(tests_data_asset_inspector_t, "a class the game does not have: nothing to edit")
 {
 	static data_asset_inspector_t none;
 	static u8 none_memory[64];
 	arena_t memory = {};
 	memory.data = none_memory;
 	memory.size = sizeof(none_memory);
-	DataAssetInspectorInit(&none, &memory, TestsSharedData(), 0, (char*)"Quest");
+	DataAssetInspectorInit(&none, &memory, TestsSharedData(), 0);
 	CHECK(none.asset_type_desc == nullptr);
 	CHECK_FALSE(DataAssetInspectorOpen(&none, NameFromText(TestsLevelStrings(), (char*)TESTS_DATA_ASSET_INSPECTOR_FILE)));
 	data_asset_inspector_t *kept = tool;
@@ -249,26 +249,6 @@ TEST_CASE_FIXTURE(tests_data_asset_inspector_t, "a class the game does not have:
 	Frame();
 	tool = kept;
 	CHECK(memory.used == 0);
-}
-
-TEST_CASE_FIXTURE(tests_data_asset_inspector_t, "a new one: at a path under the game's assets, its folder made, all zero")
-{
-	// The field starts with the folder of the one open, under GameAssetDir().
-	PathsSetGameDir((char*)TESTS_DATA_ASSET_INSPECTOR_ROOT);
-	REQUIRE(DataAssetInspectorOpen(tool, NameFromText(TestsLevelStrings(), (char*)TESTS_DATA_ASSET_INSPECTOR_FILE)));
-	CHECK(TestsText(tool->new_name) == "");
-
-	// No default values: a new one is all zero, what it needs is set in the tool.
-	REQUIRE(DataAssetInspectorNew(tool, (char*)"made/fresh"));
-	CHECK(TestsText(NameText(tool->file)) == TESTS_DATA_ASSET_INSPECTOR_ROOT "/made/fresh.asset");
-	CHECK(Asset()->level == 0);
-	CHECK(DataAssetInspectorCount(tool, 0) == 0);
-	CHECK(TestsText(tool->new_name) == "made/"); // the next one goes there too
-	CHECK_FALSE(DataAssetInspectorNew(tool, (char*)"made/")); // no name
-
-	PlatformDeleteFile((char*)TESTS_DATA_ASSET_INSPECTOR_ROOT "/made/fresh.asset");
-	TestsRemoveDirectory((char*)TESTS_DATA_ASSET_INSPECTOR_ROOT "/made");
-	PathsSetGameDir((char*)"../data/");
 }
 
 TEST_SUITE_END();

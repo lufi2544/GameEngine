@@ -1,0 +1,55 @@
+version 1
+asset Dialog
+{
+	widget "../data/widgets/dialog_widget.asset"
+	speakers
+	{
+		{
+			name "The Archivist"
+			color { r 0.4 g 0.95 b 1 a 1 }
+		}
+		{
+			name "Kira"
+			color { r 1 g 0.45 b 0.75 a 1 }
+		}
+		{
+			name "Jax"
+			color { r 0.4 g 0.85 b 1 a 1 }
+		}
+		{
+			name "Echo"
+			color { r 1 g 0.75 b 0.95 a 1 }
+		}
+	}
+	lines
+	{
+		{
+			speaker "The Archivist"
+			text "Everything... unshelved... who will remember them?"
+		}
+		{
+			speaker "Kira"
+			text "They will. Themselves. Open the racks, Jax. All of them."
+		}
+		{
+			speaker "Jax"
+			text "And your card? There is a buyer for that. A big one."
+		}
+		{
+			speaker "Echo"
+			text "If you are hearing this... do what I just did. Again."
+		}
+		{
+			speaker "Kira"
+			text "She did not run. That was the last thing she knew how to do."
+		}
+		{
+			speaker "Kira"
+			text "I am keeping it. It is mine. I think I am, too."
+		}
+		{
+			speaker "Jax"
+			text "Come on. Oba Ren wants to run her broth test on you."
+		}
+	}
+}

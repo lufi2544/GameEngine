@@ -1,0 +1,23 @@
+version 1
+asset Dialog
+{
+	widget "../data/widgets/dialog_widget.asset"
+	speakers
+	{
+		{
+			name "Kira"
+			color { r 1 g 0.45 b 0.75 a 1 }
+		}
+	}
+	lines
+	{
+		{
+			speaker "Kira"
+			text "No handle. No bell. Just a line of cold light."
+		}
+		{
+			speaker "Kira"
+			text "Whoever lives here is not expecting me. Yet."
+		}
+	}
+}

@@ -95,6 +95,11 @@ UIDragNumber(ui_state_t *ui, char *string, f32 *value, f32 per_pixel, f32 snap);
 global_f ui_signal_t
 UITextField(ui_state_t *ui, char *string, char *text, u32 length);
 
+/** A field to search with, width pixels: text (0 terminated, capacity with it) changes WHILE it is typed, unlike UITextField's. Empty, it
+ * shows the display part of string. Esc or its x empty it. True if the text changed this frame. */
+global_f b32
+UISearchField(ui_state_t *ui, char *string, char *text, u32 capacity, f32 width);
+
 /** The text a widget just committed (valid the frame its signal says b_committed). Not 0 terminated. */
 global_f char*
 UIEditText(ui_state_t *ui, u32 *length);

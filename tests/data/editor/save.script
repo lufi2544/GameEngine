@@ -1,0 +1,13 @@
+# What is saved is there when it is opened again. The asset is a copy the test makes.
+open ../data/animations/test_script_copy.asset
+expect no_box "4  idle_copy"
+click "Duplicate (Ctrl+D)"
+expect box "4  idle_copy"
+expect dirty ../data/animations/test_script_copy.asset
+key Ctrl+S
+expect saved ../data/animations/test_script_copy.asset
+key Ctrl+W
+expect no_tab ../data/animations/test_script_copy.asset
+open ../data/animations/test_script_copy.asset
+expect saved ../data/animations/test_script_copy.asset
+expect box "4  idle_copy"

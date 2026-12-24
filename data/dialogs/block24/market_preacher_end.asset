@@ -1,0 +1,23 @@
+version 1
+asset Dialog
+{
+	widget "../data/widgets/dialog_widget.asset"
+	speakers
+	{
+		{
+			name "Preacher"
+			color { r 0.75 g 0.6 b 1 a 1 }
+		}
+	}
+	lines
+	{
+		{
+			speaker "Preacher"
+			text "They are walking out. All of them. Still in their verbs."
+		}
+		{
+			speaker "Preacher"
+			text "Nobody told me what you preach AFTER the resurrection."
+		}
+	}
+}

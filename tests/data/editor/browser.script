@@ -1,0 +1,25 @@
+# Makes an asset, looks for it, filters by class and opens it, all with the mouse.
+click "animations"
+click "+ New"
+click "###browser_new_name"
+type test_script_new
+key Enter
+click "Animation"
+expect notice "New: test_script_new.asset"
+click "Search"
+type test_kira
+expect box "###asset_../data/animations/test_kira.asset"
+expect no_box "###asset_../data/animations/test_script_new.asset"
+key Escape               # empties it
+click "Search"
+type test_script_new
+expect box "###asset_../data/animations/test_script_new.asset"
+expect no_box "###asset_../data/animations/test_kira.asset"
+click "###filter_6"             # the widgets
+expect no_box "###asset_../data/animations/test_script_new.asset"
+click "###browser_clear"
+click "Search"
+type test_script_new
+double_click "###asset_../data/animations/test_script_new.asset"
+expect front ../data/animations/test_script_new.asset
+expect saved ../data/animations/test_script_new.asset

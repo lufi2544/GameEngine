@@ -88,6 +88,10 @@ struct ui_atlas_t
 global_f void
 UIDrawClear(ui_draw_list_t *list);
 
+/** Everything in the list so far, dy pixels lower: what was built as if it were a whole window goes under what is on top of it. */
+global_f void
+UIDrawMoveDown(ui_draw_list_t *list, f32 dy);
+
 /** What is drawn from now on is cut to clip (pixels). */
 global_f void
 UIDrawSetClip(ui_draw_list_t *list, ui_rect_t clip);

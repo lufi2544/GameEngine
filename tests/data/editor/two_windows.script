@@ -1,0 +1,14 @@
+# What is done in a window is not done in the other one.
+open_window ../data/animations/test_kira.asset
+expect windows 2
+expect tab ../data/animations/test_kira.asset window 1
+click "Duplicate (Ctrl+D)"
+expect dirty ../data/animations/test_kira.asset
+expect saved level
+window 0
+key Ctrl+Z               # the level has nothing to undo
+wait 5
+expect dirty ../data/animations/test_kira.asset
+window 1
+key Ctrl+Z
+expect saved ../data/animations/test_kira.asset

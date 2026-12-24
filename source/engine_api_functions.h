@@ -54,6 +54,9 @@ ENGINE_API(u32, GameModeManagerRegister, (game_mode_manager_t *game_mode_manager
 ENGINE_API(b32, GameModeManagerRequest, (game_mode_manager_t *game_mode_manager, u32 type))
 ENGINE_API(u32, GameModeManagerActive, (game_mode_manager_t *game_mode_manager))
 
+// The level (level.h): another one in place of the one on screen, by its name ("city"). It comes some frames later: GameLevelLoaded.
+ENGINE_API(b32, LevelRequestChange, (engine_shared_data_t *shared_data, char *name))
+
 // The game's widgets (widget_manager.h): made from a widget asset, for a player, in the screen or in an element of another one; what
 // the game sets on the elements it named (its ids); where they are; their event (clicks and the mouse over buttons).
 ENGINE_API(widget_handle_t, WidgetManagerSpawn, (widget_manager_t *widget_manager, player_controller_t *owner, char *asset, widget_handle_t parent, u32 parent_id, widget_element_name_desc_t *names, u32 count))
@@ -76,6 +79,9 @@ ENGINE_API(void*, AssetManagerGet, (asset_manager_t *asset_manager, soft_asset_t
 // The actor's animation (animation.h): its states are the numbers its asset says.
 ENGINE_API(b32, AnimationsManagerActorSetState, (animations_manager_t *animations_manager, actor_manager_t *actor_manager, actor_handle_t handle, u32 state))
 ENGINE_API(b32, AnimationsManagerActorState, (animations_manager_t *animations_manager, actor_manager_t *actor_manager, actor_handle_t handle, u32 *out_state, b32 *out_finished))
+
+// The actor's sprites (sprite.h): drawn mirrored, left to right, or as they are in their file.
+ENGINE_API(b32, SpriteActorSetMirrored, (actor_manager_t *actor_manager, actor_handle_t handle, b32 b_mirrored))
 
 // What is painted on the level (addon.h): how much of an effect there is where something stands, 0 .. 1.
 ENGINE_API(f32, AddonAt, (addon_shapes_t *addon_shapes, actor_manager_t *actor_manager, vec3_t position, u32 effect))

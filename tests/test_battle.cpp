@@ -2,17 +2,8 @@
  * whom), the turns, a click of the player becoming an order, and what an enemy chooses. Compiled here as they are: the game does not
  * know about the tests. No engine, no GPU. The board is 8 x 6 tiles, tile (0, 0) at world (0, 0). */
 
-#include "game/generated/game_sizes_generated.h"
-#include "game/generated/game_types_generated.h"
-#include "game/game_components.h"
-#include "game/game_assets.h"
-#include "game/dialog/dialog_types.h"
-#include "game/dialog/dialog_player.h"
-#include "game/dialog/dialog_trigger.h"
-#include "game/game.h"
-#include "game/game_config.h"
-#include "game/battle/battle_mode.h"
-#include "game/battle/battle_mode.cpp"
+#include "game/game_headers.h"
+#include "game/game_code.cpp"
 
 TEST_SUITE_BEGIN("battle");
 
@@ -319,74 +310,134 @@ TEST_CASE_FIXTURE(tests_battle_t, "cards do what their row says: damage to the e
 	CHECK_EQ(units.units[a].health, before);
 }
 
-TEST_CASE_FIXTURE(tests_battle_t, "the hand: the heroes' cards, drawn in the same order for the same seed, 5 in the hand, 3 plays a turn")
+TEST_CASE_FIXTURE(tests_battle_t, "the hand: drawn in the same order for the same seed, 5 in the hand, 3 plays a turn; the played ones come back")
 {
-	u32 first = Hero(0, 0, Card_Strike, Card_Snipe);
-	Hero(0, 1, Card_Grenade, Card_Patch);
-	u32 third = Hero(0, 2, Card_Dash, Card_Shove);
-	Add(UnitTeam_Enemy, 5, 5); // enemies bring none
-	units.units[first].cards[2] = Card_Strike;
-
-	BattleHandBegin(&hand, &units, 1234, 3);
+	u32 cards[] = { Card_Strike, Card_Snipe, Card_Grenade, Card_Patch, Card_Dash, Card_Shove, Card_Strike };
+	BattleHandBegin(&hand, cards, ArrayCount(cards), 1234, 3);
 	CHECK_EQ(hand.deck_count, 7u);
-	BattleHandBeginTurn(&hand, &units);
+	BattleHandBeginTurn(&hand);
 	REQUIRE_EQ(hand.count, (u32)BATTLE_HAND_MAX);
 	CHECK_EQ(hand.deck_count, 2u);
 	CHECK_EQ(hand.plays_left, 3u);
 
 	static battle_hand_t again;
-	BattleHandBegin(&again, &units, 1234, 3);
-	BattleHandBeginTurn(&again, &units);
+	BattleHandBegin(&again, cards, ArrayCount(cards), 1234, 3);
+	BattleHandBeginTurn(&again);
 	b32 b_same = true;
 	for(u32 idx = 0;
 		idx < BATTLE_HAND_MAX;
 		++idx)
 	{
-		b_same = b_same && (again.cards[idx].card == hand.cards[idx].card) && (again.cards[idx].owner == hand.cards[idx].owner);
-		CHECK(BattleCardDesc(hand.cards[idx].card) != nullptr);
-		CHECK_EQ(units.units[hand.cards[idx].owner].team, (u32)UnitTeam_Player);
+		b_same = b_same && (again.cards[idx] == hand.cards[idx]);
 	}
 	CHECK(b_same);
 
-	u32 played = hand.cards[1].card;
-	u32 next = hand.cards[2].card;
+	u32 played = hand.cards[1];
+	u32 next = hand.cards[2];
 	BattleHandPlay(&hand, 1);
 	CHECK_EQ(hand.count, 4u);
-	CHECK_EQ(hand.cards[1].card, next); // the rest close up
+	CHECK_EQ(hand.cards[1], next); // the rest close up
 	CHECK_EQ(hand.discard_count, 1u);
-	CHECK_EQ(hand.discard[0].card, played);
+	CHECK_EQ(hand.discard[0], played);
 	BattleHandPlay(&hand, 0);
 	BattleHandPlay(&hand, 0);
 	CHECK_EQ(hand.plays_left, 0u);
-	CHECK_FALSE(BattleHandCanPlay(&hand, &units, 0)); // none left this turn
+	CHECK_FALSE(BattleHandCanPlay(&hand, 0)); // none left this turn
 
 	// Next turn: plays back, the hand full again (the deck runs out: the played ones come back).
-	BattleHandBeginTurn(&hand, &units);
+	BattleHandBeginTurn(&hand);
 	CHECK_EQ(hand.count, (u32)BATTLE_HAND_MAX);
 	CHECK_EQ(hand.plays_left, 3u);
-
-	// A fallen hero's cards leave the hand and the deck.
-	BattleUnitsDamage(&units, &board, third, 100);
-	BattleHandBeginTurn(&hand, &units);
-	for(u32 idx = 0;
-		idx < hand.count;
-		++idx)
-	{
-		CHECK(hand.cards[idx].owner != third);
-	}
-	CHECK(hand.count <= 5u);
 }
 
-TEST_CASE_FIXTURE(tests_battle_t, "a card picked: a click on a tile it can aim at plays it (by its hero); elsewhere, it stays picked")
+TEST_CASE_FIXTURE(tests_battle_t, "what the heroes of a level bring: every card of theirs, none of the enemies'")
+{
+	Hero(0, 0, Card_Strike, Card_Snipe);
+	Hero(0, 1, Card_Grenade);
+	u32 enemy = Add(UnitTeam_Enemy, 5, 5);
+	units.units[enemy].cards[0] = Card_Nova;
+	u32 cards[BATTLE_DECK_MAX];
+	REQUIRE_EQ(BattleHandUnitCards(&units, cards), 3u);
+	CHECK_EQ(cards[0], (u32)Card_Strike);
+	CHECK_EQ(cards[2], (u32)Card_Grenade);
+}
+
+TEST_CASE_FIXTURE(tests_battle_t, "Echo: nothing until a card is played; then that one again, without spending a play")
+{
+	u32 cards[] = { Card_Echo, Card_Echo, Card_Echo, Card_Echo };
+	BattleHandBegin(&hand, cards, ArrayCount(cards), 5, 1);
+	BattleHandBeginTurn(&hand);
+	CHECK_EQ(BattleHandCardPlayed(&hand, 0), (u32)Card_None);
+	CHECK_FALSE(BattleHandCanPlay(&hand, 0));
+
+	hand.cards[0] = Card_Snipe;
+	BattleHandPlay(&hand, 0);
+	CHECK_EQ(hand.plays_left, 0u);
+	CHECK_EQ(BattleHandCardPlayed(&hand, 0), (u32)Card_Snipe);
+	CHECK(BattleHandCanPlay(&hand, 0)); // with no plays left
+	BattleHandPlay(&hand, 0);
+	CHECK_EQ(hand.last_card, (u32)Card_Snipe);
+
+	BattleHandBeginTurn(&hand); // another turn: nothing to repeat
+	CHECK_EQ(BattleHandCardPlayed(&hand, 0), (u32)Card_None);
+}
+
+TEST_CASE_FIXTURE(tests_battle_t, "the shop's cards: a pull that never passes the one who pulls, all around, a cross that heals, a lost turn, hitting harder")
+{
+	u32 fallen = 0;
+	u32 hero = Hero(1, 1, Card_None);
+	u32 friend_near = Hero(1, 2, Card_None);
+	u32 far = Add(UnitTeam_Enemy, 5, 1, 20);
+
+	BattleCardApply(&board, &units, hero, Card_Hook, battle_tile_t{ 5, 1 }, &fallen);
+	CHECK(TestsTileIs(units.units[far].tile, 2, 1)); // three tiles closer: next to it
+	CHECK_EQ(units.units[far].health, 18);
+	BattleCardApply(&board, &units, hero, Card_Hook, battle_tile_t{ 2, 1 }, &fallen);
+	CHECK(TestsTileIs(units.units[far].tile, 2, 1)); // the hero is in the way
+
+	u32 diagonal = Add(UnitTeam_Enemy, 2, 2, 20);
+	BattleUnitsPush(&units, &board, diagonal, battle_tile_t{ 1, 3 }, -3);
+	CHECK(TestsTileIs(units.units[diagonal].tile, 2, 2)); // (1, 2) is somebody's
+
+	BattleCardApply(&board, &units, hero, Card_Nova, battle_tile_t{ 1, 1 }, &fallen);
+	CHECK_EQ(units.units[far].health, 11);      // 18 - 2 of the second hook - 5
+	CHECK_EQ(units.units[diagonal].health, 15);
+	CHECK_EQ(units.units[hero].health, 10);
+
+	units.units[hero].health = 1;
+	units.units[friend_near].health = 1;
+	BattleCardApply(&board, &units, hero, Card_FieldKit, battle_tile_t{ 1, 1 }, &fallen);
+	CHECK_EQ(units.units[hero].health, 5);
+	CHECK_EQ(units.units[friend_near].health, 5);
+
+	BattleCardApply(&board, &units, hero, Card_Emp, battle_tile_t{ 2, 1 }, &fallen);
+	CHECK(units.units[far].b_stunned);
+
+	BattleCardApply(&board, &units, hero, Card_Overclock, battle_tile_t{ 1, 1 }, &fallen);
+	s32 before = units.units[far].health;
+	BattleCardApply(&board, &units, hero, Card_Strike, battle_tile_t{ 2, 1 }, &fallen);
+	CHECK_EQ(units.units[far].health, before - 9);
+	BattleUnitsBeginTurn(&units, UnitTeam_Player);
+	CHECK_EQ(units.units[hero].damage_bonus, 0);
+}
+
+TEST_CASE_FIXTURE(tests_battle_t, "a card picked: a click on a tile it can aim at plays it, by the hero picked; elsewhere, it stays picked")
 {
 	u32 hero = Hero(1, 1, Card_Snipe);
 	u32 enemy = Add(UnitTeam_Enemy, 5, 1);
-	BattleHandBegin(&hand, &units, 7, 3);
-	BattleHandBeginTurn(&hand, &units);
+	u32 other = Hero(1, 3, Card_None);
+	u32 cards[] = { Card_Snipe };
+	BattleHandBegin(&hand, cards, ArrayCount(cards), 7, 3);
+	BattleHandBeginTurn(&hand);
 	REQUIRE_EQ(hand.count, 1u);
 	battle_selection_t selection;
 	BattleSelectionClear(&selection);
-	BattleSelectionPickCard(&selection, &hand, 0);
+	BattleSelectionPickCard(&selection, &units, &hand, 0);
+	CHECK_EQ(selection.unit, hero); // nobody was picked: the first one
+	BattleSelectionClick(&selection, &board, &units, &hand, battle_tile_t{ 1, 3 });
+	CHECK_EQ(selection.unit, other); // another hero plays it: the card stays picked
+	CHECK_EQ(selection.card_slot, 0u);
+	BattleSelectionClick(&selection, &board, &units, &hand, battle_tile_t{ 1, 1 });
 	CHECK_EQ(selection.unit, hero);
 
 	battle_order_t order = BattleSelectionClick(&selection, &board, &units, &hand, battle_tile_t{ 3, 3 });
@@ -402,7 +453,7 @@ TEST_CASE_FIXTURE(tests_battle_t, "a card picked: a click on a tile it can aim a
 	CHECK(enemy != BATTLE_NO_UNIT);
 
 	hand.plays_left = 0; // no plays left: picked, but it does not play
-	BattleSelectionPickCard(&selection, &hand, 0);
+	BattleSelectionPickCard(&selection, &units, &hand, 0);
 	order = BattleSelectionClick(&selection, &board, &units, &hand, battle_tile_t{ 5, 1 });
 	CHECK_EQ(order.type, (u32)BattleOrder_None);
 }
@@ -627,7 +678,7 @@ TEST_CASE_FIXTURE(tests_battle_mode_t, "cards in a battle: a widget per card of 
 	CHECK(WidgetManagerIsAlive(TestsWidgetManager(), battle.hand_widgets.cards[1]));
 
 	// The snipe's card clicked (the widget manager's event, as a click on it sends).
-	u32 snipe = (battle.hand.cards[0].card == Card_Snipe) ? 0u : 1u;
+	u32 snipe = (battle.hand.cards[0] == Card_Snipe) ? 0u : 1u;
 	widget_event_t clicked = { battle.hand_widgets.cards[snipe], CardWidgetId_Frame, WidgetEvent_Clicked };
 	EventManagerBroadcast(TestsWidgetEventManager(), WidgetManagerEvent(TestsWidgetManager()), &clicked);
 	Update();

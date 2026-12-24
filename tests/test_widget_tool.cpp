@@ -248,8 +248,8 @@ TEST_CASE_FIXTURE(tests_widget_tool_t, "save: written as it is, read back the sa
 	CHECK(tool->error[0] != 0);
 	CHECK_FALSE(WidgetToolSave(tool));
 
-	CHECK_FALSE(WidgetToolMayClose(tool)); // unsaved: the first time it warns
-	CHECK(WidgetToolMayClose(tool));
+	CHECK_FALSE(EditorNoticeMayClose(&tool->notice, WidgetToolIsDirty(tool))); // unsaved: the first time it warns
+	CHECK(EditorNoticeMayClose(&tool->notice, WidgetToolIsDirty(tool)));
 }
 
 TEST_SUITE_END();

@@ -1,0 +1,24 @@
+# Every editor with its things in their place. The sizes are the test's.
+expect layout
+click "Search"
+type test                # with "Clear filters" too
+expect layout
+click "###browser_clear"
+open ../data/actors/test_crate.asset
+expect front ../data/actors/test_crate.asset
+expect layout
+open ../data/meshes/cube_simple_uv.asset
+expect front ../data/meshes/cube_simple_uv.asset
+expect layout
+open ../data/textures/test_kira_sheet.asset
+expect front ../data/textures/test_kira_sheet.asset
+expect layout
+open ../data/animations/test_kira.asset
+expect front ../data/animations/test_kira.asset
+expect layout
+open ../data/widgets/test_bar.asset
+expect front ../data/widgets/test_bar.asset
+expect layout
+open ../data/dialogs/test_talk.asset
+expect front ../data/dialogs/test_talk.asset
+expect layout

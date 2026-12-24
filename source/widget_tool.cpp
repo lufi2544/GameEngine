@@ -199,47 +199,18 @@ WidgetToolSave(widget_tool_t *tool)
 }
 
 global_f b32
-WidgetToolMayClose(widget_tool_t *tool)
+WidgetToolWriteNew(string_table_t *string_table, char *path)
 {
-	return EditorNoticeMayClose(&tool->notice, WidgetToolIsDirty(tool));
-}
-
-/** A new file, called new_name, with a panel to begin with; and opens it. Never over another. */
-internal_f void
-WidgetToolNew(widget_tool_t *tool)
-{
-	if(!EditorNoticeMayDiscard(&tool->notice, WidgetToolIsDirty(tool)))
-	{
-		return;
-	}
-	char path[PLATFORM_MAX_PATH];
-	char *reason = 0;
-	if(!AssetFileNewPath(path, WidgetsDir(), tool->new_name, &reason))
-	{
-		EditorNoticeSay(&tool->notice, LogVerbosity_Error, "NOT made: %s", reason);
-		return;
-	}
-	name_t file = NameFromText(tool->string_table, path);
 	SCRATCH_ARENA(&g_memory.transient);
 	widget_asset_t *widget = push_struct_zeroed(temp_arena, widget_asset_t);
 	widget->width = 320.0f;
 	widget->height = 180.0f;
 	widget->elements[0] = WidgetElementDefault();
-	widget->elements[0].name = NameFromText(tool->string_table, (char*)"panel");
+	widget->elements[0].name = NameFromText(string_table, (char*)"panel");
 	widget->elements[0].offsets = k_widget_tool_types[WidgetElement_Panel].offsets;
 	widget->elements[0].color = { 0.1f, 0.12f, 0.2f, 0.9f };
 	widget->element_count = 1;
-	if(!WidgetAssetSave(path, widget))
-	{
-		EditorNoticeSay(&tool->notice, LogVerbosity_Error, "NOT made: %s could not be written", path);
-		return;
-	}
-	AssetRegistryScan(tool->asset_registry, AssetsDir(), tool->shared_data);
-	if(WidgetToolOpen(tool, file))
-	{
-		tool->new_name[0] = 0;
-		EditorNoticeSay(&tool->notice, LogVerbosity_Log, "New widget: %s", EditorFileName(path));
-	}
+	return WidgetAssetSave(path, widget);
 }
 
 /////////////////////
@@ -554,6 +525,18 @@ WidgetToolRename(widget_tool_t *tool, u32 element, char *name, u32 length)
 /////////////////////
 //// The canvas
 
+global_f void
+WidgetToolClose(widget_tool_t *tool)
+{
+	for(u32 idx = 0;
+		idx < tool->texture_count;
+		++idx)
+	{
+		AssetManagerRelease(tool->shared_data, AssetType_Texture, tool->textures[idx].handle);
+	}
+	tool->texture_count = 0;
+}
+
 /* The picture of a Texture asset, taken the first time it is asked for. 0 = none, or it can not be read. */
 internal_f u32
 WidgetToolTexture(widget_tool_t *tool, name_t texture)
@@ -645,6 +628,7 @@ WidgetToolDrawCanvas(ui_draw_list_t *draw, ui_box_t *box)
 {
 	widget_tool_t *tool = g_widget_tool_drawn;
 	ui_rect_t area = tool->area_rect;
+	UIDrawSetClip(draw, box->visible_rect); // the frame of one that is out of the canvas is cut too
 	UIDrawFrame(draw, area, 1.0f, WIDGET_TOOL_AREA);
 	if(tool->selected >= tool->widget.element_count)
 	{
@@ -712,7 +696,6 @@ WidgetToolBuildCanvas(widget_tool_t *tool, ui_state_t *ui, ui_input_t *input, fo
 	ui_box_t *area_back = UIBuildBoxAt(ui, UIBoxFlag_DrawBackground | UIBoxFlag_NoMouse, (char*)"",
 	                                   ui_rect_t{ area.x0 - canvas.x0, area.y0 - canvas.y0, area.x1 - canvas.x0, area.y1 - canvas.y0 });
 	area_back->background_color = WIDGET_TOOL_AREA_BACK;
-	UIPopParent(ui);
 
 	if(!NameIsNone(tool->file))
 	{
@@ -724,17 +707,17 @@ WidgetToolBuildCanvas(widget_tool_t *tool, ui_state_t *ui, ui_input_t *input, fo
 		{
 			textures[idx] = WidgetToolTexture(tool, tool->widget.elements[idx].texture);
 		}
-		UIPushFont(ui, mono_font);
-		if(tool->error[0])
+		// In the canvas, which cuts what is out of it: from its corner. Where they are in the window is for the mouse and the frame.
+		WidgetAssetLayout(&tool->widget, area, tool->scale, tool->element_rects);
+		if(!tool->error[0]) // with something wrong it is not drawn
 		{
-			WidgetAssetLayout(&tool->widget, tool->area_rect, tool->scale, tool->element_rects); // not drawn: something is wrong
+			ui_rect_t in_canvas = { area.x0 - canvas.x0, area.y0 - canvas.y0, area.x1 - canvas.x0, area.y1 - canvas.y0 };
+			UIPushFont(ui, mono_font);
+			WidgetAssetBuild(ui, &tool->widget, textures, in_canvas, tool->scale, 0, UIBoxFlag_NoMouse, 0);
+			UIPopFont(ui);
 		}
-		else
-		{
-			WidgetAssetBuild(ui, &tool->widget, textures, tool->area_rect, tool->scale, 0, UIBoxFlag_NoMouse, tool->element_rects);
-		}
-		UIPopFont(ui);
 	}
+	UIPopParent(ui);
 
 	// On top of it: what takes the mouse, and draws the element picked.
 	ui_box_t *over = UIBuildBoxAt(ui, UIBoxFlag_Clickable | UIBoxFlag_Clip, (char*)"###canvas", canvas);
@@ -816,19 +799,13 @@ WidgetToolBuildFilePanel(widget_tool_t *tool, ui_state_t *ui, f32 width)
 	panel.margin = WIDGET_TOOL_MARGIN;
 	panel.width = width;
 	panel.button_spacing = 0.0f;
-	panel.asset_registry = tool->asset_registry;
-	panel.asset_type = AssetType_Widget;
 	panel.file = tool->file;
 	panel.b_dirty = WidgetToolIsDirty(tool);
 	panel.history = &tool->history;
-	panel.new_label = "New one, called###new_name";
-	panel.new_name = tool->new_name;
-	panel.new_name_capacity = sizeof(tool->new_name);
 	panel.error = tool->error;
 	panel.error_color = EDITOR_TOOL_RED;
 
-	name_t open = NAME_NONE;
-	switch(EditorFilePanelBuild(ui, &panel, &open))
+	switch(EditorFilePanelBuild(ui, &panel))
 	{
 		case EditorFileAction_Save:
 		{
@@ -841,17 +818,6 @@ WidgetToolBuildFilePanel(widget_tool_t *tool, ui_state_t *ui, f32 width)
 		case EditorFileAction_Redo:
 		{
 			WidgetToolRedo(tool);
-		} break;
-		case EditorFileAction_New:
-		{
-			WidgetToolNew(tool);
-		} break;
-		case EditorFileAction_Open:
-		{
-			if(EditorNoticeMayDiscard(&tool->notice, WidgetToolIsDirty(tool)))
-			{
-				WidgetToolOpen(tool, open);
-			}
 		} break;
 	}
 }
@@ -998,11 +964,20 @@ WidgetToolBuildProperties(widget_tool_t *tool, ui_state_t *ui, ui_rect_t rect, f
 	}
 	UILabel(ui, "Widget, in design pixels (the tool's preview)");
 	UIPushFont(ui, mono_font);
-	UIDragNumber(ui, "width###widget_width", &tool->widget.width, 1.0f, 8.0f);
-	UIDragNumber(ui, "height###widget_height", &tool->widget.height, 1.0f, 8.0f);
+	f32 width = tool->widget.width;
+	f32 height = tool->widget.height;
+	UIDragNumber(ui, "width###widget_width", &width, 1.0f, 8.0f);
+	UIDragNumber(ui, "height###widget_height", &height, 1.0f, 8.0f);
 	UIPopFont(ui);
-	tool->widget.width = (tool->widget.width > 16.0f) ? tool->widget.width : 16.0f;
-	tool->widget.height = (tool->widget.height > 16.0f) ? tool->widget.height : 16.0f;
+	// The limit is for what is typed or dragged: a widget just opened stays as its file says.
+	if(width != tool->widget.width)
+	{
+		tool->widget.width = (width > 1.0f) ? width : 1.0f;
+	}
+	if(height != tool->widget.height)
+	{
+		tool->widget.height = (height > 1.0f) ? height : 1.0f;
+	}
 	UISeparator(ui);
 
 	u32 picked = tool->selected;
@@ -1230,38 +1205,6 @@ WidgetToolUpdate(widget_tool_t *tool, ui_state_t *ui, ui_input_t *input, ui_draw
 	{
 		WidgetToolRecord(tool); // a whole drag is a single change
 	}
-}
-
-/////////////////////
-//// As a tool
-
-global widget_tool_t g_widget_tool;
-
-global_f void
-WidgetToolStart(engine_t *engine, memory_manager_t *memory)
-{
-	// The assets' subsystems a tool also has (b_tools): empty until scanned.
-	EngineScanAssets(engine);
-
-	widget_tool_t *tool = &g_widget_tool;
-	WidgetToolInit(tool, MemoryManagerRequest(memory, WidgetToolSandbox_History), &engine->shared_data);
-	name_t file = EditorToolStartAsset(&engine->shared_data, AssetType_Widget);
-	if(!NameIsNone(file))
-	{
-		WidgetToolOpen(tool, file);
-	}
-}
-
-global_f void
-WidgetToolRun(editor_tool_frame_t *frame)
-{
-	WidgetToolUpdate(&g_widget_tool, frame->ui, frame->input, frame->draw, frame->font, frame->mono_font, frame->dt);
-}
-
-global_f b32
-WidgetToolCanClose()
-{
-	return WidgetToolMayClose(&g_widget_tool);
 }
 
 #endif // WITH_EDITOR

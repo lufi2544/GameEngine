@@ -1,0 +1,102 @@
+version 1
+asset Widget
+{
+	width 640
+	height 360
+	element
+	{
+		name "shade"
+		parent ""
+		type WidgetElement_Panel
+		anchors { min_x 0 min_y 0 max_x 1 max_y 1 }
+		offsets { x0 0 y0 0 x1 0 y1 0 }
+		color { r 0 g 0 b 0.02 a 0.55 }
+		back_color { r 0.1 g 0.1 b 0.12 a 1 }
+		texture ""
+		text ""
+		text_scale 1
+		b_center_text false
+		value 0
+		b_visible true
+	}
+	element
+	{
+		name "panel"
+		parent ""
+		type WidgetElement_Panel
+		anchors { min_x 0.5 min_y 0.5 max_x 0.5 max_y 0.5 }
+		offsets { x0 -160 y0 -110 x1 160 y1 110 }
+		color { r 0.05 g 0.06 b 0.1 a 0.97 }
+		back_color { r 0.1 g 0.1 b 0.12 a 1 }
+		texture ""
+		text ""
+		text_scale 1
+		b_center_text false
+		value 0
+		b_visible true
+	}
+	element
+	{
+		name "title"
+		parent "panel"
+		type WidgetElement_Label
+		anchors { min_x 0 min_y 0 max_x 1 max_y 0 }
+		offsets { x0 0 y0 10 x1 0 y1 32 }
+		color { r 1 g 0.45 b 0.75 a 1 }
+		back_color { r 0.1 g 0.1 b 0.12 a 1 }
+		texture ""
+		text "VICTORY"
+		text_scale 2
+		b_center_text true
+		value 0
+		b_visible true
+	}
+	element
+	{
+		name "line"
+		parent "panel"
+		type WidgetElement_Label
+		anchors { min_x 0 min_y 0 max_x 1 max_y 0 }
+		offsets { x0 0 y0 38 x1 0 y1 54 }
+		color { r 0.8 g 0.9 b 1 a 1 }
+		back_color { r 0.1 g 0.1 b 0.12 a 1 }
+		texture ""
+		text "+80 credits"
+		text_scale 1
+		b_center_text true
+		value 0
+		b_visible true
+	}
+	element
+	{
+		name "text"
+		parent "panel"
+		type WidgetElement_Label
+		anchors { min_x 0 min_y 1 max_x 1 max_y 1 }
+		offsets { x0 0 y0 -54 x1 0 y1 -38 }
+		color { r 1 g 0.85 b 0.5 a 1 }
+		back_color { r 0.1 g 0.1 b 0.12 a 1 }
+		texture ""
+		text "Repeats the turn's last card, for free"
+		text_scale 1
+		b_center_text true
+		value 0
+		b_visible true
+	}
+	element
+	{
+		name "continue"
+		parent "panel"
+		type WidgetElement_Button
+		anchors { min_x 0.5 min_y 1 max_x 0.5 max_y 1 }
+		offsets { x0 -50 y0 -32 x1 50 y1 -8 }
+		color { r 0.2 g 0.3 b 0.45 a 1 }
+		back_color { r 0.1 g 0.1 b 0.12 a 1 }
+		texture ""
+		text "Continue"
+		text_scale 1
+		b_center_text true
+		value 0
+		b_visible true
+	}
+}

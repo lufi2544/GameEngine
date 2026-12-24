@@ -53,6 +53,19 @@ ProcessWindowsInputKey(WPARAM windows_key, bool b_is_pressed)
 	SetKeyState(input_key, b_is_pressed);
 }
 
+/** The mouse in pixels of the drawing area of the message's window, and which one it is. */
+internal_f void
+InputWindowsSetMousePosition(MSG *msg)
+{
+	u32 found = g_engine ? WindowManagerFind(&g_engine->window_manager, (void*)msg->hwnd) : WINDOW_NONE;
+	if(found == WINDOW_NONE)
+	{
+		return;
+	}
+	g_engine->window_manager.mouse_window = found;
+	SetMousePosition((s16)LOWORD(msg->lParam), (s16)HIWORD(msg->lParam));
+}
+
 /** Mouse messages of the engine window. Returns false if msg is not a mouse message. */
 internal_f bool
 ProcessWindowsMouse(MSG *msg)
@@ -62,7 +75,7 @@ ProcessWindowsMouse(MSG *msg)
 		case WM_MOUSEMOVE:
 		{
 			// Client pixels, signed: with the mouse captured (button held) it can be left of / above the window.
-			SetMousePosition((s16)LOWORD(msg->lParam), (s16)HIWORD(msg->lParam));
+			InputWindowsSetMousePosition(msg);
 			return true;
 		}
         
@@ -87,7 +100,7 @@ ProcessWindowsMouse(MSG *msg)
 				(msg->message == WM_RBUTTONDOWN) ||
 				(msg->message == WM_MBUTTONDOWN);
             
-			SetMousePosition((s16)LOWORD(msg->lParam), (s16)HIWORD(msg->lParam));
+			InputWindowsSetMousePosition(msg);
 			SetMouseButtonState(button, b_is_pressed);
             
 			/* Capture: while a button is held the window keeps getting the mouse even outside it, so a drag that

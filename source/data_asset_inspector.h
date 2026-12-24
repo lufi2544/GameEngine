@@ -3,13 +3,11 @@
 /* The Data Asset Inspector: what a Data Asset is edited with. A Data Asset is a reflected struct in its own file, only data, like Unreal's
  * (a dialog, a card: AssetTypeIsDataAsset); its logic is the code that uses it. Every one of them is edited here, with its
  * reflection: no editor code for each class, a new class of Data Asset has an editor already. The classes with a form of their own (an
- * actor type, a widget, an animation) have their own editors: what the Assets panel's Edit opens for each class is a table
- * (k_editor_asset_edits, editor.cpp).
+ * actor type, a widget, an animation) have their own editors: which one each class opens is a table (k_editor_tab_of_assets, editor_tab.cpp).
  *
- * It is editor.exe in another process (--tool data_asset --type <its class, "Dialog">, optionally --asset <the .asset>), which reads what
- * the game declares without running its code (GameModuleReadTypes). The editor opens it: Tools > the class, or Edit in the Assets panel.
+ * It is what they open with, in a tab of the editor (editor_tab.h).
  *
- *   - top: which asset of that class; make a new one, save, undo;
+ *   - top: which asset; save, undo;
  *   - left: its lists (each array of its struct), their elements: pick, add, duplicate, delete, up and down;
  *   - right: the asset's own fields and the picked element's (EditorDrawEditableProperties: a soft asset is a dropdown of every asset).
  *
@@ -42,10 +40,9 @@ struct data_asset_inspector_t
 	asset_registry_t *asset_registry;
 	engine_shared_data_t *shared_data; // the subsystems it reads its files with
 	string_table_t *string_table;
-	asset_type_desc_t *asset_type_desc; // the class it edits; 0 = there is none of that name, or it cannot edit it (said on screen)
+	asset_type_desc_t *asset_type_desc; // the class it edits; 0 = it cannot edit it (logged)
 	data_asset_inspector_list_t lists[DATA_ASSET_INSPECTOR_LISTS_MAX];
 	u32 list_count;
-	char type_name[DATA_ASSET_INSPECTOR_NAME_MAX];
 	u32 block_size;          // the struct's size: what is edited, and each copy of the history
 
 	u8 *working;             // what is being edited
@@ -57,23 +54,16 @@ struct data_asset_inspector_t
 
 	editor_copies_t history; // how it was after each change (DATA_ASSET_INSPECTOR_UNDO_MAX)
 
-	char new_name[DATA_ASSET_INSPECTOR_NAME_MAX];
 	editor_notice_t notice;
 };
 
-/** memory: DATA_ASSET_INSPECTOR_MEMORY bytes. asset_type_desc: the class (0: the tool says there is none called type_name). Nothing open. */
+/** memory: DATA_ASSET_INSPECTOR_MEMORY bytes. asset_type_desc: the class; the tool has it at 0 if it cannot edit it. Nothing open. */
 global_f void
-DataAssetInspectorInit(data_asset_inspector_t *tool, arena_t *memory, engine_shared_data_t *shared_data, asset_type_desc_t *asset_type_desc,
-                       char *type_name);
+DataAssetInspectorInit(data_asset_inspector_t *tool, arena_t *memory, engine_shared_data_t *shared_data, asset_type_desc_t *asset_type_desc);
 
 /** Opens this asset. False, with a notice, if it is not of the class or cannot be read: the one there was stays. What was not saved is lost: who asks looks at DataAssetInspectorIsDirty. */
 global_f b32
 DataAssetInspectorOpen(data_asset_inspector_t *tool, name_t file);
-
-/** A new asset of the class, all zero, at relative_path under GameAssetDir() ("dialogs/bar_fight": its folder made if it is
- * not there; never over another), and opens it. False, with a notice, if not. */
-global_f b32
-DataAssetInspectorNew(data_asset_inspector_t *tool, char *relative_path);
 
 /** Writes it. False, with a notice, if the file had unknown keys or could not be written. */
 global_f b32
@@ -116,32 +106,5 @@ DataAssetInspectorMove(data_asset_inspector_t *tool, u32 list, u32 element, b32 
 global_f void
 DataAssetInspectorUpdate(data_asset_inspector_t *tool, ui_state_t *ui, ui_input_t *input, ui_draw_list_t *draw, font_t *font, font_t *mono_font,
                     f32 dt);
-
-/** Nothing to lose, or it is the second time it is asked, with the warning on screen. */
-global_f b32
-DataAssetInspectorMayClose(data_asset_inspector_t *tool);
-
-// As a tool: its row in k_editor_tools (editor_tool.h), what it takes of the editor sandbox and its functions.
-enum enum_data_asset_inspector_sandbox
-{
-	DataAssetInspectorSandbox_Blocks, // DataAssetInspectorInit's memory
-
-	DataAssetInspectorSandbox_Num
-};
-
-static const memory_sandbox_desc_t k_data_asset_inspector_sandboxes[] =
-{
-	{ DataAssetInspectorSandbox_Blocks, (u32)DATA_ASSET_INSPECTOR_MEMORY + Kilobyte(1) },
-};
-static_assert((ArrayCount(k_data_asset_inspector_sandboxes)) == DataAssetInspectorSandbox_Num, "One row per sandbox of the Data Asset Inspector");
-
-global_f void
-DataAssetInspectorStart(engine_t *engine, memory_manager_t *memory);
-
-global_f void
-DataAssetInspectorRun(editor_tool_frame_t *frame);
-
-global_f b32
-DataAssetInspectorCanClose();
 
 #endif // WITH_EDITOR

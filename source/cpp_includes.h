@@ -32,6 +32,7 @@
 #include "ui_widgets.cpp"
 #include "renderer.cpp"
 #include "window.cpp"
+#include "window_manager.cpp"
 #include "engine.cpp"
 #include "engine_hotkeys.cpp"
 #include "engine_screenshot.cpp"
@@ -66,6 +67,8 @@
 #include "widget_tool.cpp"
 #include "data_asset_inspector.cpp"
 #include "editor_tool.cpp"
+#include "editor_tab.cpp"
+#include "editor_script.cpp"
 #include "engine_main.cpp" // how it starts, for every platform's main
 
 TRACE_CHECK_NAMES();

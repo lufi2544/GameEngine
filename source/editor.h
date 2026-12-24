@@ -38,6 +38,9 @@
 // The level on screen is about to go (EngineUpdateLevelChange): none of its actors can be pointed to any more.
 #define EDITOR_LEVEL_CHANGING(name) void name(engine_t *engine)
 
+// This frame's input was read: with --script (editor_script.h), it is the script's.
+#define EDITOR_APPLY_SCRIPT(name) void name(engine_t *engine)
+
 typedef EDITOR_INIT(editor_init_t);
 typedef EDITOR_RUN_FRAME(editor_run_frame_t);
 typedef EDITOR_LEVEL_CHANGING(editor_level_changing_t);
@@ -47,6 +50,7 @@ typedef EDITOR_LEVEL_CHANGING(editor_level_changing_t);
 global_f EDITOR_INIT(EditorInit);
 global_f EDITOR_RUN_FRAME(EditorRunFrame);
 global_f EDITOR_LEVEL_CHANGING(EditorLevelChanging);
+global_f EDITOR_APPLY_SCRIPT(EditorApplyScript);
 
 #define EDITOR_SNAP                   0.5f  // world units, with Ctrl while dragging
 #define EDITOR_ROTATION_SNAP          15.0f // degrees, with Ctrl while dragging a rotation (inspector and gizmo)
@@ -63,13 +67,13 @@ global_f EDITOR_LEVEL_CHANGING(EditorLevelChanging);
 #define EDITOR_PLAYER_START_ARROW     0.8f  // world units: the arrow on the ground, where the one born looks
 #define EDITOR_PLAYER_START_PIXELS    3.0f  // thickness of its lines
 #define EDITOR_UI_TOOLS_WIDTH         140.0f // the Tools list
-#define EDITOR_UI_PANEL_WIDTH         320.0f
-#define EDITOR_UI_LIST_MAX_SHARE 0.4f // the Actors panel: at most this much of the window's height (then it scrolls)
+#define EDITOR_UI_PANEL_WIDTH         336.0f
 #define EDITOR_UI_LIST_WIDTH          240.0f // the Actors panel, on the left
 #define EDITOR_UI_MARGIN              8.0f
 #define EDITOR_UI_VALUE_PER_PIXEL     0.01f
 #define EDITOR_UI_INTEGER_PER_PIXEL   0.1f  // an integer property: 10 pixels of drag per unit
 #define EDITOR_LEVEL_NAME_MAX         64
+#define EDITOR_UI_DRAWER_TABS_WIDTH   220.0f // Content and Log, on top of what they open at the bottom
 #define EDITOR_LOG_ROWS               10    // lines the Log panel shows at once
 #define EDITOR_LOG_MIN_WIDTH          200.0f // between the side panels; with less room it is not shown
 #define EDITOR_LOG_LINES_PER_NOTCH    3
@@ -78,6 +82,7 @@ global_f EDITOR_LEVEL_CHANGING(EditorLevelChanging);
 #include "editor_mode.h"
 #include "editor_select.h"
 #include "editor_brush.h"
+#include "editor_browser.h"
 
 /* One editor frame: what it reads (in) and what it decides (out). */
 struct editor_frame_t
@@ -109,35 +114,38 @@ struct editor_frame_t
 	b32 b_new_player_start_clicked; // the Actors panel's Player start: an actor with a PlayerStart
 	u32 remove_component_plus_one; // the Inspector's x of the selected actor's component (index + 1), 0 = none
 	u32 add_component_type;      // the Inspector's Add component (enum_component_type), ComponentType_None = none
-	asset_registry_t *asset_registry; // the project's assets (the Assets panel); 0 = no panel
-	name_t asset_clicked;  // the Assets panel: this asset's row was clicked (select it)
-	name_t asset_dragged;  // the Assets panel: this actor type's row is being dragged (place one in the level)
-	b32 b_log_clicked;        // the Log button, as F1
+	asset_registry_t *asset_registry; // the project's assets (the browser, editor_browser.h); 0 = no browser
+	name_t asset_clicked;  // the browser: this one was clicked (select it)
+	name_t asset_dragged;  // the browser: this actor type is being dragged (place one in the level)
+	name_t asset_opened;   // the browser: double click, or Open in its menu
+	b32 b_open_in_window;  // ... in a window of its own (Ctrl + double click)
+	u32 new_asset_type;    // the browser's New: make one of this class in the open folder, AssetType_None = no
+	name_t path_copied;    // the browser's menu: this path to the clipboard
+	name_t path_shown;     // ... and this one shown in the system's file browser
+	b32 b_browser_clicked; // the Content button, as Ctrl+B
+	b32 b_log_clicked;     // the Log button, as F1
 	u32 open_tool;            // picked in the Tools list (enum_editor_tool), None = nothing
-	name_t edit_in_tool;      // Edit with an asset selected whose class opens in a tool (k_editor_asset_edits): this one, none = no
-	u32 open_data_asset_type; // picked in the Tools list: a class of Data Asset, AssetType_None = nothing
 	b32 b_game_reloaded;      // the game has new code (it is stopped): Play ends here, and the level goes back
 	b32 b_game_building;      // game.dll is being built (EngineBuildGame): the Build button waits
 	b32 b_build_game_clicked; // the Build game button, as F10
 	char *log_copy;           // the Log panel: lines to put in the clipboard (EditorRunFrame does it), 0 = none
 	u32 log_copy_length;
 	u32 log_copy_lines;
-	b32 b_edit_type_clicked;  // the Assets panel's Edit: open the selected actor type
-	b32 b_save_edited_type_clicked;  // the Inspector's buttons while editing a type
-	b32 b_leave_type_clicked;
-	b32 b_ui_had_keyboard;    // something was being typed into (or a list open) when the frame began: its Esc is the UI's
+	b32 b_save_edited_type_clicked;  // the Inspector's Save while editing a type
 	live_level_t *level;      // the level on screen, to show it and for Stop; 0 = unknown
 	b32 b_level_changing;     // between two levels: the world is empty, the editor only builds its UI
-	b32 b_open_level_clicked; // the Assets panel's Open, with a level selected
+	b32 b_open_level_clicked; // a level opened in the browser
 	b32 b_new_level_clicked;  // the Inspector's, with nothing selected
 	b32 b_save_level_as_clicked;
 	u32 mode_clicked_plus_one; // the Inspector's mode buttons (enum_editor_mode + 1), 0 = none
 	b32 b_unique_shape_clicked; // the brush's Make unique
+	ui_input_t *ui_input;     // the UI's mouse and keys in its part of the window (the tabs are on top: editor_tab.h); 0 = the whole window
+	b32 b_hidden;             // the level is behind another tab: its game waits, and only what cannot wait is looked at
 	b32 b_mouse_over_panels;  // the mouse is on a panel, whoever owns it (b_ui_wants_mouse is true for a whole drag)
 
 	// Out.
-	b32 b_refresh_assets;  // the Assets panel's Refresh: scan the assets again (the engine does it)
-	b32 b_import_assets;   // the Assets panel's Import: an .asset for every file that has none (the engine does it)
+	b32 b_refresh_assets;  // the browser's Refresh: scan the assets again (the engine does it)
+	b32 b_import_assets;   // the browser's Import: an .asset for every file that has none (the engine does it)
 	b32 b_save_type_request; // save the selected actor as a new actor asset (the engine does it), then EditorSetType
 	b32 b_save_edited_type_request; // Ctrl+S while editing a type: write type_actor to type_path (the engine does it)
 	b32 b_run_game;        // Play: the game's update runs this frame (the editor did nothing else)
@@ -248,13 +256,13 @@ struct editor_history_t
 	u32 group_depth;
 };
 
-/* Editing an actor type (Edit in the Assets panel): its asset becomes a temporary actor, alone in the isolated view,
- * and the Inspector, the gizmo and undo work on it as always. Ctrl+S writes its asset, not the level. The level waits
- * untouched, with its own history; leaving destroys the temporary actor, so it can never get into a .level. Until then
- * it is the only one that can be selected, and there is no Play, New, Delete, Duplicate nor placing. The actors
- * already placed do not change: they only know which type they came from. */
+/* Editing an actor type (opened in the browser, in its tab: editor_tab.h): an editor_t of its own over a world of its own
+ * (ActorManagerInitWorld), where its asset becomes the only actor, alone in the isolated view. The Inspector, the gizmo and
+ * undo work on it as always; Ctrl+S writes its asset. It is the only one that can be selected, and there is no Play, New,
+ * Delete, Duplicate nor placing. The actors already placed in the level do not change: they only know which type they
+ * came from. */
 
-/* Placing: an actor type dragged from the Assets panel into the level. The actor is a real one from the moment the
+/* Placing: an actor type dragged from the browser into the level. The actor is a real one from the moment the
  * mouse leaves the panels (it looks as it will), but it is not in the history until it is dropped: letting go on a
  * panel or Esc destroys it and nothing has happened. Meanwhile nothing else of the editor runs except the camera keys:
  * no Play, no saving and no undo with a half placed actor in the level. */
@@ -316,8 +324,8 @@ struct editor_t
 	actor_handle_t selected;   // ACTOR_HANDLE_NONE = nothing (EditorSelectedActor)
 	actor_handle_t isolated;   // the isolated view (I): only this actor, on the grid; none = the whole level
 	camera_t isolate_camera;   // the camera before isolating, back when leaving
-	name_t selected_asset;  // the Assets panel's selection (its path: kept across a Refresh), none = nothing
-	b32 asset_category_open[AssetType_Num]; // the Assets panel's categories that show their assets
+	name_t selected_asset;     // the browser's selection (its path: kept across a Refresh), none = nothing
+	editor_browser_t browser;  // the assets, at the bottom (Ctrl+B): there it is this or the Log
 	u32 mode;                  // enum_editor_mode (B)
 	b32 b_mode_busy;           // the mode is in the middle of something (a stroke): the frames are its own
 	editor_select_t select;    // Select mode: the gizmo
@@ -351,17 +359,12 @@ struct editor_t
 	u32 trace_failed_seen;
 
 	platform_process_t *tool_processes[EditorTool_Num]; // the windows of the tools this editor opened
-	platform_process_t *data_asset_processes[GAME_TYPES_MAX]; // ... the Data Asset Inspector's, one per class (asset_type - GAME_TYPE_FIRST)
 	f32 animations_wait;       // seconds until the files of the animations are looked at again
 	b32 b_quit_warned;         // the engine waits for the second Esc and the notice saying so was shown
 
 	// Editing an actor type.
-	name_t type_path;       // its asset, none = editing the level
-	actor_handle_t type_actor; // the temporary actor
-	actor_handle_t type_previous_selected; // the level's selection, back when leaving
-	b32 b_type_discard_armed;  // leaving was asked with changes not saved: asked again, they are lost
-	editor_history_t level_history; // the level's, waiting
-	editor_command_t *type_commands; // the memory of the type's history
+	name_t type_path;       // its asset, none = this one edits the level
+	actor_handle_t type_actor; // the one it became
 
 	// Placing an actor type.
 	u32 place_state;           // enum_editor_place
@@ -370,9 +373,18 @@ struct editor_t
 };
 
 /** A fresh editor: nothing selected, nothing being dragged, not playing, no changes. snapshot: memory for the Play
- * copy. history, type_history: EDITOR_UNDO_MAX commands each, for the level and for the actor type being edited. */
+ * copy (0 for an actor type's: it is not played). history: EDITOR_UNDO_MAX commands. */
 global_f void
-EditorStateInit(editor_t *editor, level_desc_t *snapshot, editor_command_t *history, editor_command_t *type_history);
+EditorStateInit(editor_t *editor, level_desc_t *snapshot, editor_command_t *history);
+
+/** This editor is of the actor type in path from now on (above). desc: what it is now, 0 = what its file says. False, with a notice,
+ * if it cannot be read. */
+global_f b32
+EditorTypeBegin(editor_t *editor, editor_frame_t *frame, name_t path, level_actor_desc_t *desc);
+
+/** Its actor goes, with what is drawn of it. */
+global_f void
+EditorTypeEnd(editor_t *editor);
 
 /** What is being edited (the level or the type) was just saved as it is now. */
 global_f void
@@ -402,7 +414,7 @@ global_f void
 EditorNotify(editor_t *editor, u32 verbosity, char *format, ...);
 
 /** Where the editable properties come from and what they can take: the component type (its asset properties,
- * ComponentAssetPropertyType) and the asset selected in the Assets panel. */
+ * ComponentAssetPropertyType) and the asset selected in the browser. */
 struct editor_property_context_t
 {
 	string_table_t *string_table;     // 0: strings are not shown
@@ -433,6 +445,10 @@ EditorSetType(editor_t *editor, name_t type);
 global_f b32
 EditorAxisParameterUnderRay(ray_t ray, vec3_t origin, vec3_t axis, f32 *out_parameter);
 
+/** The UI's input of this frame, from g_input, in a window of that size. */
+global_f ui_input_t
+EditorUIInput(u32 window_width, u32 window_height);
+
 /** Builds this frame's editor UI and writes what it decided into the frame (b_ui_wants_mouse, b_play_stop_clicked).
  * Before EditorUpdate, which applies it. */
 global_f void
@@ -452,6 +468,10 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 }
 
 global_f EDITOR_LEVEL_CHANGING(EditorLevelChanging)
+{
+}
+
+global_f EDITOR_APPLY_SCRIPT(EditorApplyScript)
 {
 }
 

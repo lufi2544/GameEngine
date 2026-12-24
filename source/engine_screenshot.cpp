@@ -23,7 +23,7 @@ EngineScreenshotCallback(image_t *image, void *user_data)
 }
 
 global_f b32
-EngineRequestScreenshot(engine_t *engine, char *path)
+EngineRequestScreenshot(engine_t *engine, char *path, u32 window)
 {
 	engine_screenshot_t *shot = &engine->screenshot;
 
@@ -44,7 +44,7 @@ EngineRequestScreenshot(engine_t *engine, char *path)
 	bytes_copy(shot->path, (void*)path, path_size);
 	shot->path[path_size] = 0;
 
-	RendererRequestScreenshot(EngineScreenshotCallback, shot);
+	RendererRequestScreenshot(EngineScreenshotCallback, shot, window);
 	return true;
 }
 
@@ -52,7 +52,7 @@ global_f b32
 EngineRequestScreenshotNextName(engine_t *engine)
 {
 	char path[SCREENSHOT_PATH_MAX];
-	return PathsNextFreeName(path, sizeof(path), ScreenshotsDir(), "shot_", ".png") && EngineRequestScreenshot(engine, path);
+	return PathsNextFreeName(path, sizeof(path), ScreenshotsDir(), "shot_", ".png") && EngineRequestScreenshot(engine, path, WINDOW_MAIN);
 }
 
 global_f void
@@ -76,7 +76,7 @@ EngineUpdateAutoScreenshot(engine_t *engine)
 			(PlatformAtomicLoad(&engine->shared_data.mesh_import_data.pending_importing_meshes) == 0);
 		if((engine_frame >= frame) && b_meshes_loaded)
 		{
-			shot->b_auto_requested = EngineRequestScreenshot(engine, path);
+			shot->b_auto_requested = EngineRequestScreenshot(engine, path, WINDOW_MAIN);
 		}
 	}
 	else if(PlatformAtomicLoad(&shot->b_in_flight) == 0)

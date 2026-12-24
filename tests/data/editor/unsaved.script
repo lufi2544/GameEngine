@@ -1,0 +1,18 @@
+# Closed with something not saved: the first time it only says so, with Ctrl+W and with the X of its window.
+open ../data/animations/test_kira.asset
+click "Duplicate (Ctrl+D)"
+expect dirty ../data/animations/test_kira.asset
+key Ctrl+W
+expect notice "Unsaved changes"
+expect tab ../data/animations/test_kira.asset window 0
+key Ctrl+W
+expect no_tab ../data/animations/test_kira.asset
+open_window ../data/animations/test_kira.asset
+expect saved ../data/animations/test_kira.asset         # closed without saving: it is as it was
+click "Duplicate (Ctrl+D)"
+expect dirty ../data/animations/test_kira.asset
+close_window 1
+expect notice "Unsaved changes"
+expect windows 2
+close_window 1
+expect windows 1

@@ -1,0 +1,257 @@
+camera
+{
+	target { x -0.5 y 0 z -0.5 }
+	view_height 9
+}
+lighting
+{
+	ambient { r 0.42 g 0.36 b 0.34 }
+}
+actor
+{
+	name "floor"
+	transform
+	{
+		position { x 0 y 0 z 0 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/block24/shop_floor.asset"
+		texture_name "../data/textures/block24/shop_floor.asset"
+		emissive 0
+		wetness 0.1
+	}
+}
+actor
+{
+	name "wall_back"
+	transform
+	{
+		position { x -0.5 y 0 z -4 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/block24/shop_wall_x.asset"
+		texture_name "../data/textures/block24/shop_wall_x.asset"
+		emissive 1.6
+		wetness 0
+	}
+}
+actor
+{
+	name "wall_left"
+	transform
+	{
+		position { x -4 y 0 z -0.5 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/block24/shop_wall_z.asset"
+		texture_name "../data/textures/block24/shop_wall_z.asset"
+		emissive 1.6
+		wetness 0
+	}
+}
+actor
+{
+	name "counter"
+	transform
+	{
+		position { x -2 y 0 z -1 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/block24/shop_counter.asset"
+		texture_name "../data/textures/block24/shop_counter.asset"
+		emissive 1.6
+		wetness 0
+	}
+	component Obstacle
+	{
+		size_x 1
+		size_z 3
+	}
+	component Light
+	{
+		light
+		{
+			color { r 1 g 0.69 b 0.251 }
+			intensity 2
+			radius 3.5
+			offset { x 0.8 y 1.6 z 0 }
+			b_shadows false
+		}
+	}
+}
+actor
+{
+	name "rack"
+	transform
+	{
+		position { x 1 y 0 z -3 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/block24/rack.asset"
+		texture_name "../data/textures/block24/rack.asset"
+		emissive 1.4
+		wetness 0
+	}
+	component Obstacle
+	{
+		size_x 1
+		size_z 1
+	}
+	component Light
+	{
+		light
+		{
+			color { r 0.235 g 0.882 b 1 }
+			intensity 1
+			radius 2.5
+			offset { x 0 y 1.2 z 0.9 }
+			b_shadows false
+		}
+	}
+}
+actor
+{
+	name "light"
+	transform
+	{
+		position { x 0 y 2.6 z 0 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Light
+	{
+		light
+		{
+			color { r 1 g 0.69 b 0.251 }
+			intensity 3
+			radius 6
+			offset { x 0 y 0 z 0 }
+			b_shadows false
+		}
+	}
+}
+actor
+{
+	name "light_shelf"
+	transform
+	{
+		position { x -3 y 2 z -3 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Light
+	{
+		light
+		{
+			color { r 1 g 0.235 b 0.588 }
+			intensity 2
+			radius 4
+			offset { x 0 y 0 z 0 }
+			b_shadows false
+		}
+	}
+}
+actor
+{
+	name "board"
+	transform
+	{
+		position { x -3 y 0 z -3 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component BattleGrid
+	{
+		width 6
+		depth 6
+	}
+}
+actor
+{
+	name "player_start"
+	transform
+	{
+		position { x 1 y 0 z 1 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component PlayerStart
+	{
+		actor_type "../data/actors/player_kira.asset"
+	}
+}
+actor
+{
+	name "The market"
+	transform
+	{
+		position { x 2 y 0 z 2 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Door
+	{
+		level "block24_market"
+		label "The market"
+		id 1
+		target_door 2
+		radius 1.1
+		needs Story_None
+		locked_dialog ""
+	}
+	component Light
+	{
+		light
+		{
+			color { r 0.235 g 0.882 b 1 }
+			intensity 1
+			radius 2.2
+			offset { x 0 y 0.3 z 0 }
+			b_shadows false
+		}
+	}
+}
+actor
+{
+	name "Sable"
+	type "../data/actors/npc_sable.asset"
+	transform
+	{
+		position { x -3 y 0 z -1 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Sprite
+	{
+		texture_name "../data/textures/block24/sable.asset"
+		height 1.91
+	}
+	component Animation
+	{
+		animation "../data/animations/sable.asset"
+	}
+	component DialogTrigger
+	{
+		dialog "../data/dialogs/block24/shop_sable.asset"
+		radius 2.6
+		after Story_MothDefeated
+		dialog_after "../data/dialogs/block24/shop_sable_after.asset"
+		sets Story_MetSable
+		outcome DialogOutcome_Shop
+	}
+}

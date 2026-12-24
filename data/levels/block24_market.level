@@ -1,0 +1,728 @@
+camera
+{
+	target { x -1 y 0 z -1 }
+	view_height 15
+}
+lighting
+{
+	ambient { r 0.4 g 0.38 b 0.52 }
+}
+actor
+{
+	name "floor"
+	transform
+	{
+		position { x 0 y 0 z 0 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/block24/market_floor.asset"
+		texture_name "../data/textures/block24/market_floor.asset"
+		emissive 0
+		wetness 0.55
+	}
+}
+actor
+{
+	name "second_hand"
+	transform
+	{
+		position { x 3.5 y 0 z -7 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/block24/second_hand.asset"
+		texture_name "../data/textures/block24/second_hand.asset"
+		emissive 1.5
+		wetness 0
+	}
+}
+actor
+{
+	name "tenement"
+	transform
+	{
+		position { x -4 y 0 z -7.3 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/block24/tenement.asset"
+		texture_name "../data/textures/block24/tenement.asset"
+		emissive 1.5
+		wetness 0
+	}
+}
+actor
+{
+	name "archive"
+	transform
+	{
+		position { x -7 y 0 z -3.5 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/block24/archive_front.asset"
+		texture_name "../data/textures/block24/archive_front.asset"
+		emissive 2
+		wetness 0
+	}
+}
+actor
+{
+	name "tenement_side"
+	transform
+	{
+		position { x -7.3 y 0 z 4 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/block24/tenement_side.asset"
+		texture_name "../data/textures/block24/tenement_side.asset"
+		emissive 1.5
+		wetness 0
+	}
+}
+actor
+{
+	name "sign_second_hand"
+	transform
+	{
+		position { x 4.2 y 2.9 z -6.95 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/block24/sign_second_hand.asset"
+		texture_name "../data/textures/block24/sign_second_hand.asset"
+		emissive 2.4
+		wetness 0
+	}
+	component Light
+	{
+		light
+		{
+			color { r 1 g 0.69 b 0.251 }
+			intensity 3
+			radius 7
+			offset { x 0 y -0.4 z 1.1 }
+			b_shadows true
+		}
+	}
+}
+actor
+{
+	name "sign_archive"
+	transform
+	{
+		position { x -6.95 y 4 z -1.2 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/block24/sign_archive.asset"
+		texture_name "../data/textures/block24/sign_archive.asset"
+		emissive 2.4
+		wetness 0
+	}
+	component Light
+	{
+		light
+		{
+			color { r 0.235 g 0.882 b 1 }
+			intensity 2.8
+			radius 7
+			offset { x 1.1 y -1.2 z 0 }
+			b_shadows true
+		}
+	}
+}
+actor
+{
+	name "stall_noodles"
+	transform
+	{
+		position { x -2 y 0 z -4 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/block24/stall_noodles.asset"
+		texture_name "../data/textures/block24/stall_noodles.asset"
+		emissive 1.8
+		wetness 0
+	}
+	component Obstacle
+	{
+		size_x 1
+		size_z 2
+	}
+	component Light
+	{
+		light
+		{
+			color { r 1 g 0.69 b 0.251 }
+			intensity 2.2
+			radius 4.5
+			offset { x 1 y 1.4 z 0 }
+			b_shadows true
+		}
+	}
+}
+actor
+{
+	name "stall_chips"
+	transform
+	{
+		position { x -1 y 0 z 1 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/block24/stall_chips.asset"
+		texture_name "../data/textures/block24/stall_chips.asset"
+		emissive 1.8
+		wetness 0
+	}
+	component Obstacle
+	{
+		size_x 1
+		size_z 2
+	}
+	component Light
+	{
+		light
+		{
+			color { r 0.235 g 0.882 b 1 }
+			intensity 1.8
+			radius 4
+			offset { x 1 y 1.2 z 0 }
+			b_shadows false
+		}
+	}
+}
+actor
+{
+	name "stall_meds"
+	transform
+	{
+		position { x -4 y 0 z 3 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/block24/stall_meds.asset"
+		texture_name "../data/textures/block24/stall_meds.asset"
+		emissive 1.8
+		wetness 0
+	}
+	component Obstacle
+	{
+		size_x 1
+		size_z 2
+	}
+	component Light
+	{
+		light
+		{
+			color { r 0.314 g 1 b 0.588 }
+			intensity 1.8
+			radius 4
+			offset { x 1 y 1.2 z 0 }
+			b_shadows false
+		}
+	}
+}
+actor
+{
+	name "lanterns_1"
+	transform
+	{
+		position { x 1.5 y 0 z -5.5 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/block24/lanterns.asset"
+		texture_name "../data/textures/block24/lanterns.asset"
+		emissive 2.4
+		wetness 0
+	}
+	component Obstacle
+	{
+		size_x 1
+		size_z 1
+	}
+	component Light
+	{
+		light
+		{
+			color { r 1 g 0.69 b 0.251 }
+			intensity 2
+			radius 5
+			offset { x 0.4 y 2.1 z 0 }
+			b_shadows true
+		}
+	}
+}
+actor
+{
+	name "lanterns_2"
+	transform
+	{
+		position { x -5.5 y 0 z 0 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/block24/lanterns.asset"
+		texture_name "../data/textures/block24/lanterns.asset"
+		emissive 2.4
+		wetness 0
+	}
+	component Obstacle
+	{
+		size_x 1
+		size_z 1
+	}
+	component Light
+	{
+		light
+		{
+			color { r 0.902 g 0.314 b 0.294 }
+			intensity 2
+			radius 5
+			offset { x 0.4 y 2.1 z 0 }
+			b_shadows false
+		}
+	}
+}
+actor
+{
+	name "lanterns_3"
+	transform
+	{
+		position { x 2.5 y 0 z 4.5 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/block24/lanterns.asset"
+		texture_name "../data/textures/block24/lanterns.asset"
+		emissive 2.4
+		wetness 0
+	}
+	component Obstacle
+	{
+		size_x 1
+		size_z 1
+	}
+	component Light
+	{
+		light
+		{
+			color { r 1 g 0.69 b 0.251 }
+			intensity 2
+			radius 5
+			offset { x 0.4 y 2.1 z 0 }
+			b_shadows false
+		}
+	}
+}
+actor
+{
+	name "vending"
+	transform
+	{
+		position { x -6.3 y 0 z 6 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/city/vending.asset"
+		texture_name "../data/textures/city/vending.asset"
+		emissive 1.3
+		wetness 0
+	}
+	component Obstacle
+	{
+		size_x 1
+		size_z 1
+	}
+	component Light
+	{
+		light
+		{
+			color { r 1 g 0.431 b 0.51 }
+			intensity 1.4
+			radius 3.2
+			offset { x 1 y 1.1 z 0 }
+			b_shadows false
+		}
+	}
+}
+actor
+{
+	name "crates"
+	transform
+	{
+		position { x 5 y 0 z 3 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/city/container.asset"
+		texture_name "../data/textures/city/container.asset"
+		emissive 0
+		wetness 0.2
+	}
+	component Obstacle
+	{
+		size_x 1
+		size_z 3
+	}
+}
+actor
+{
+	name "ac"
+	transform
+	{
+		position { x 2 y 5 z -8 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/city/ac_unit.asset"
+		texture_name "../data/textures/city/ac_unit.asset"
+		emissive 0
+		wetness 0
+	}
+}
+actor
+{
+	name "sign_plaza"
+	transform
+	{
+		position { x 6.6 y 0 z -1 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/block24/sign_plaza.asset"
+		texture_name "../data/textures/block24/sign_plaza.asset"
+		emissive 2.4
+		wetness 0
+	}
+	component Light
+	{
+		light
+		{
+			color { r 0.235 g 0.882 b 1 }
+			intensity 1.8
+			radius 4.5
+			offset { x -0.6 y 2 z 0 }
+			b_shadows false
+		}
+	}
+}
+actor
+{
+	name "light_shop_door"
+	transform
+	{
+		position { x 3.9 y 1.4 z -6 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Light
+	{
+		light
+		{
+			color { r 1 g 0.69 b 0.251 }
+			intensity 2
+			radius 3.5
+			offset { x 0 y 0 z 0 }
+			b_shadows false
+		}
+	}
+}
+actor
+{
+	name "light_archive_door"
+	transform
+	{
+		position { x -6 y 1.5 z -3.5 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Light
+	{
+		light
+		{
+			color { r 0.235 g 0.882 b 1 }
+			intensity 2.4
+			radius 4
+			offset { x 0 y 0 z 0 }
+			b_shadows false
+		}
+	}
+}
+actor
+{
+	name "board"
+	transform
+	{
+		position { x -6 y 0 z -6 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component BattleGrid
+	{
+		width 13
+		depth 13
+	}
+}
+actor
+{
+	name "player_start"
+	transform
+	{
+		position { x 4 y 0 z 0 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component PlayerStart
+	{
+		actor_type "../data/actors/player_kira.asset"
+	}
+}
+actor
+{
+	name "The plaza"
+	transform
+	{
+		position { x 6 y 0 z -1 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Door
+	{
+		level "block24_plaza"
+		label "The plaza"
+		id 1
+		target_door 2
+		radius 1.3
+		needs Story_None
+		locked_dialog ""
+	}
+	component Light
+	{
+		light
+		{
+			color { r 0.235 g 0.882 b 1 }
+			intensity 1
+			radius 2.2
+			offset { x 0 y 0.3 z 0 }
+			b_shadows false
+		}
+	}
+}
+actor
+{
+	name "Second Hand"
+	transform
+	{
+		position { x 3.6 y 0 z -6 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Door
+	{
+		level "second_hand"
+		label "Second Hand"
+		id 2
+		target_door 1
+		radius 1.3
+		needs Story_None
+		locked_dialog ""
+	}
+	component Light
+	{
+		light
+		{
+			color { r 0.235 g 0.882 b 1 }
+			intensity 1
+			radius 2.2
+			offset { x 0 y 0.3 z 0 }
+			b_shadows false
+		}
+	}
+}
+actor
+{
+	name "The Archive"
+	transform
+	{
+		position { x -6 y 0 z -3.5 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Door
+	{
+		level "the_archive"
+		label "The Archive"
+		id 3
+		target_door 1
+		radius 1.4
+		needs Story_MothDefeated
+		locked_dialog "../data/dialogs/block24/market_archive_locked.asset"
+	}
+	component Light
+	{
+		light
+		{
+			color { r 1 g 0.235 b 0.588 }
+			intensity 1
+			radius 2.2
+			offset { x 0 y 0.3 z 0 }
+			b_shadows false
+		}
+	}
+}
+actor
+{
+	name "Oba Ren"
+	type "../data/actors/npc_oba_ren.asset"
+	transform
+	{
+		position { x -1 y 0 z -5.5 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Sprite
+	{
+		texture_name "../data/textures/block24/oba_ren.asset"
+		height 1.77
+	}
+	component Animation
+	{
+		animation "../data/animations/oba_ren.asset"
+	}
+	component DialogTrigger
+	{
+		dialog "../data/dialogs/block24/market_oba.asset"
+		radius 1.6
+		after Story_MothDefeated
+		dialog_after "../data/dialogs/block24/market_oba_after.asset"
+		sets Story_None
+		outcome DialogOutcome_None
+	}
+}
+actor
+{
+	name "Pixel"
+	type "../data/actors/npc_pixel.asset"
+	transform
+	{
+		position { x 0.4 y 0 z 1.6 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Sprite
+	{
+		texture_name "../data/textures/block24/pixel.asset"
+		height 1.69
+	}
+	component Animation
+	{
+		animation "../data/animations/pixel.asset"
+	}
+	component DialogTrigger
+	{
+		dialog "../data/dialogs/block24/market_pixel.asset"
+		radius 1.6
+		after Story_MothDefeated
+		dialog_after "../data/dialogs/block24/market_pixel_after.asset"
+		sets Story_None
+		outcome DialogOutcome_None
+	}
+}
+actor
+{
+	name "Doc Wire"
+	type "../data/actors/npc_doc_wire.asset"
+	transform
+	{
+		position { x -2.8 y 0 z 4 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Sprite
+	{
+		texture_name "../data/textures/block24/doc_wire.asset"
+		height 1.94
+	}
+	component Animation
+	{
+		animation "../data/animations/doc_wire.asset"
+	}
+	component DialogTrigger
+	{
+		dialog "../data/dialogs/block24/market_doc.asset"
+		radius 1.6
+		after Story_ArchivistDefeated
+		dialog_after "../data/dialogs/block24/market_doc_end.asset"
+		sets Story_None
+		outcome DialogOutcome_None
+	}
+}
+actor
+{
+	name "Preacher"
+	type "../data/actors/npc_preacher.asset"
+	transform
+	{
+		position { x -4.4 y 0 z -1.4 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Sprite
+	{
+		texture_name "../data/textures/block24/preacher.asset"
+		height 2.11
+	}
+	component Animation
+	{
+		animation "../data/animations/preacher.asset"
+	}
+	component DialogTrigger
+	{
+		dialog "../data/dialogs/block24/market_preacher.asset"
+		radius 1.6
+		after Story_ArchivistDefeated
+		dialog_after "../data/dialogs/block24/market_preacher_end.asset"
+		sets Story_None
+		outcome DialogOutcome_None
+	}
+}

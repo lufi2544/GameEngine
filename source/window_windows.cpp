@@ -1,14 +1,23 @@
 /* window.h for Windows (user32). */
 
+/** The window of ours that is this one of the system's, 0 if it is none (or it is still being made). */
+internal_f window_t*
+WindowWindowsFind(HWND handle)
+{
+	u32 found = g_engine ? WindowManagerFind(&g_engine->window_manager, (void*)handle) : WINDOW_NONE;
+	return (found != WINDOW_NONE) ? WindowManagerGet(&g_engine->window_manager, found) : 0;
+}
+
 LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
 {	
 	switch (msg)
     {		
 		case WM_CLOSE:
 		{		
-			if(g_engine && g_engine->main_window.b_asks_to_close)
+			window_t *window = WindowWindowsFind(hwnd);
+			if(window && window->b_asks_to_close)
 			{
-				g_engine->main_window.b_close_asked = true;
+				window->b_close_asked = true;
 				return 0;
 			}
 			DestroyWindow(hwnd); // triggers WM_DESTROY
@@ -17,22 +26,37 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
 		
 		case WM_DESTROY:
 		{
-			PostQuitMessage(0);
-			
+			// The main one takes the program with it; a child is closed by the window manager.
+			if(g_engine && (hwnd == g_engine->main_window.handle))
+			{
+				PostQuitMessage(0);
+			}
 		}break;
 		
 		case WM_KILLFOCUS:
 		{
-			// The key / button up messages now go to another window: let go of everything so nothing stays held.
-			InputReleaseAll();
+			// The key up messages now go to another window: let go of everything so nothing stays held.
+			if(g_engine)
+			{
+				WindowManagerFocusLost(&g_engine->window_manager, WindowWindowsFind((HWND)wparam) != 0);
+			}
+		}break;
+
+		case WM_SETFOCUS:
+		{
+			if(WindowWindowsFind(hwnd))
+			{
+				g_engine->window_manager.focus_window = WindowManagerFind(&g_engine->window_manager, (void*)hwnd);
+			}
 		}break;
 		
 		case WM_SIZE:
 		{
 			// Minimized reports 0x0, we keep the last size so the renderer does not resize to nothing.
-			if(wparam != SIZE_MINIMIZED && g_engine)
+			window_t *window = WindowWindowsFind(hwnd);
+			if(wparam != SIZE_MINIMIZED && window)
 			{
-				WindowSetClientSize(&g_engine->main_window, LOWORD(lparam), HIWORD(lparam));
+				WindowSetClientSize(window, LOWORD(lparam), HIWORD(lparam));
 			}
 		}break;
 		
@@ -159,8 +183,7 @@ window_t CreateAWindow(u32 x, u32 y, u32 h, u32 w)
 	ShowWindow(window_handle, nCmdShow);
 	UpdateWindow(window_handle);
 	
-	// WM_SIZE already fired during creation, but it wrote into g_engine->main_window, which is about
-	// to be overwritten with this result. So we read the client size here too.
+	// WM_SIZE already fired during creation, when nobody knew this window yet (WindowWindowsFind): its client size is read here.
 	RECT client_rect;
 	GetClientRect(window_handle, &client_rect);
 	u32 client_width = (u32)(client_rect.right - client_rect.left);
@@ -191,4 +214,50 @@ global_f void
 WindowSetTitle(window_t *window, char *title)
 {
 	SetWindowTextA(window->handle, title);
+}
+
+global_f void
+WindowHide(window_t *window)
+{
+	ShowWindow(window->handle, SW_HIDE);
+}
+
+global_f void
+WindowDestroy(window_t *window)
+{
+	DestroyWindow(window->handle);
+	window->handle = 0;
+}
+
+global_f void
+WindowBringToFront(window_t *window)
+{
+	if(!IsIconic(window->handle))
+	{
+		SetForegroundWindow(window->handle);
+		SetFocus(window->handle);
+	}
+}
+
+global_f void
+WindowClientToScreen(window_t *window, s32 x, s32 y, s32 *out_x, s32 *out_y)
+{
+	POINT point = { x, y };
+	if(IsIconic(window->handle))
+	{
+		// Minimized, Windows has it far out of the screen: where it goes back to, plus its left border and its title bar.
+		WINDOWPLACEMENT placement = {};
+		placement.length = sizeof(placement);
+		GetWindowPlacement(window->handle, &placement);
+		RECT borders = {};
+		AdjustWindowRectEx(&borders, WS_OVERLAPPEDWINDOW, FALSE, 0);
+		point.x += placement.rcNormalPosition.left - borders.left;
+		point.y += placement.rcNormalPosition.top - borders.top;
+	}
+	else
+	{
+		ClientToScreen(window->handle, &point);
+	}
+	*out_x = point.x;
+	*out_y = point.y;
 }

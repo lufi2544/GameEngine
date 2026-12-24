@@ -1,0 +1,59 @@
+version 1
+asset Dialog
+{
+	widget "../data/widgets/dialog_widget.asset"
+	speakers
+	{
+		{
+			name "Jax"
+			color { r 0.4 g 0.85 b 1 a 1 }
+		}
+		{
+			name "Kira"
+			color { r 1 g 0.45 b 0.75 a 1 }
+		}
+	}
+	lines
+	{
+		{
+			speaker "Jax"
+			text "You look pale. Paler than your neon, I mean."
+		}
+		{
+			speaker "Kira"
+			text "Bad sleep. Eleven days of it. What have you got?"
+		}
+		{
+			speaker "Jax"
+			text "Block 24 does not bury its dead, Kira. It records them."
+		}
+		{
+			speaker "Jax"
+			text "The last thing a hand knew how to do, pressed on a chip."
+		}
+		{
+			speaker "Kira"
+			text "Ghost cards. I have ten in my pocket. So?"
+		}
+		{
+			speaker "Jax"
+			text "So someone is selling ghosts that are still warm."
+		}
+		{
+			speaker "Jax"
+			text "People who were eating noodles yesterday. Today: a card."
+		}
+		{
+			speaker "Kira"
+			text "Who sells them?"
+		}
+		{
+			speaker "Jax"
+			text "Big Moth. He runs The Drain, the green sign over there."
+		}
+		{
+			speaker "Jax"
+			text "Tell Rook at the door I sent you. I will be inside."
+		}
+	}
+}

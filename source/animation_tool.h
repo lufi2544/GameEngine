@@ -1,10 +1,9 @@
 /* date = December 18th 2026 */
 
-/* The animation tool: the states of a character (animation.h), put together over its sheets. It is editor.exe in another
- * process (--tool animation, optionally --asset <the .asset>), with its own window. The editor opens it: Tools > Animation,
- * or Edit in the Assets panel.
+/* The animation tool: the states of a character (animation.h), put together over its sheets. It is what an animation opens with, in a tab
+ * of the editor (editor_tab.h).
  *
- *   - top: which animation; make a new one, save, undo;
+ *   - top: which animation; save, undo;
  *   - middle: the sheet of the state picked, with its cells. Dragging over the drawings gives them to the state;
  *   - under it: a node per state, with its first drawing. They are moved around, and the arrow that comes out of one says
  *     which state comes after it when it ends;
@@ -117,7 +116,6 @@ struct animation_tool_t
 	b32 b_onion_skin;       // the drawing before, faint, under the one shown
 	b32 b_follow_arrows;    // at its end, the preview goes on to the next state, like the game
 
-	char new_name[ANIMATION_TOOL_NAME_MAX];
 	editor_notice_t notice;
 
 	// For what is drawn at the end of the UI frame.
@@ -131,6 +129,10 @@ struct animation_tool_t
 /** memory: ANIMATION_TOOL_MEMORY bytes. Nothing open. */
 global_f void
 AnimationToolInit(animation_tool_t *tool, arena_t *memory, engine_shared_data_t *shared_data);
+
+/** Writes a new one to this file, with a state to begin with (the browser makes them too). */
+global_f b32
+AnimationToolWriteNew(string_table_t *string_table, char *path);
 
 /** Opens this asset. False, with a notice, if it cannot be read: the one there was stays. What was not saved is lost: who
  * asks has to look at AnimationToolIsDirty. */
@@ -167,35 +169,12 @@ AnimationToolDeleteState(animation_tool_t *tool, u32 id);
 global_f b32
 AnimationToolSetId(animation_tool_t *tool, u32 id, u32 new_id);
 
+/** Lets go of the pictures it took: its tab is closed. */
+global_f void
+AnimationToolClose(animation_tool_t *tool);
+
 /** A frame: builds the whole UI and does what it asks. While it owns the mailbox (it loads the sheets). */
 global_f void
 AnimationToolUpdate(animation_tool_t *tool, ui_state_t *ui, ui_input_t *input, ui_draw_list_t *draw, font_t *font, f32 dt);
-
-/** Nothing to lose, or it is the second time it is asked, with the warning on screen. */
-global_f b32
-AnimationToolMayClose(animation_tool_t *tool);
-
-// As a tool: its row in k_editor_tools (editor_tool.h), what it takes of the editor sandbox and its functions.
-enum enum_animation_tool_sandbox
-{
-	AnimationToolSandbox_History, // AnimationToolInit's memory
-
-	AnimationToolSandbox_Num
-};
-
-static const memory_sandbox_desc_t k_animation_tool_sandboxes[] =
-{
-	{ AnimationToolSandbox_History, ANIMATION_TOOL_MEMORY + Kilobyte(1) },
-};
-static_assert((ArrayCount(k_animation_tool_sandboxes)) == AnimationToolSandbox_Num, "One row per sandbox of the animation tool, in enum order");
-
-global_f void
-AnimationToolStart(engine_t *engine, memory_manager_t *memory);
-
-global_f void
-AnimationToolRun(editor_tool_frame_t *frame);
-
-global_f b32
-AnimationToolCanClose();
 
 #endif // WITH_EDITOR

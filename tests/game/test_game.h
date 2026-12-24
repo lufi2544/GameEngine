@@ -47,6 +47,11 @@ enum enum_test_game_mode
 
 #define TEST_GAME_ANIMATION_STATE 2
 
+// test_game_travel.dll: every TEST_GAME_TRAVEL_UPDATES frames of it, to the other level of the two.
+#define TEST_GAME_TRAVEL_UPDATES 120
+#define TEST_GAME_TRAVEL_HOME    "test_alley"
+#define TEST_GAME_TRAVEL_AWAY    "city"
+
 // test_game_components.dll (TEST_GAME_COMPONENTS 1) and test_game_components_b.dll (2, the same component changed): a game
 // component, Stats, with its reflection written by hand as the tool writes it.
 #define TEST_GAME_STATS_TYPE 64 // GAME_TYPE_FIRST

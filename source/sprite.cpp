@@ -44,7 +44,7 @@ SpriteComponentSendToRenderer(engine_shared_data_t *shared_data, actor_t *actor,
 	}
 
 	// The actor's position is the sprite's feet.
-	RendererSetSprite(sprite, texture, cell, actor->transform.position, ActorEntityId(actor));
+	RendererSetSprite(sprite, texture, cell, sprite->b_mirrored, actor->transform.position, ActorEntityId(actor));
 	return true;
 }
 
@@ -64,6 +64,40 @@ SpritesRefresh(engine_shared_data_t *shared_data, actor_t *actor)
 			RendererDestroySprite(sprite); // the last drawing of an animation it does not have any more
 		}
 	}
+}
+
+global_f b32
+SpriteActorSetMirrored(actor_manager_t *actor_manager, actor_handle_t handle, b32 b_mirrored)
+{
+	actor_t *actor = actor_manager ? ActorManagerFindActor(actor_manager, handle) : 0;
+	if(!actor)
+	{
+		LOG(LogActor, Warning, "SpriteActorSetMirrored: the handle names no actor (0x%08x)", handle.value);
+		return false;
+	}
+
+	SCRATCH_ARENA(&g_memory.transient);
+	u32 sprite_count = 0;
+	sprite_component_t **sprites = ACTOR_FIND_COMPONENTS(temp_arena, actor, Sprite, &sprite_count);
+	b32 b_changed = false;
+	for(u32 sprite_idx = 0;
+		sprite_idx < sprite_count;
+		++sprite_idx)
+	{
+		// Any value that is not 0 is true: compared as such.
+		if((sprites[sprite_idx]->b_mirrored != 0) != (b_mirrored != 0))
+		{
+			sprites[sprite_idx]->b_mirrored = (b_mirrored != 0);
+			b_changed = true;
+		}
+	}
+
+	// The renderer hears of it only when it changes: the game asks for it every frame.
+	if(b_changed)
+	{
+		SpritesRefresh(actor_manager->shared_data, actor);
+	}
+	return sprite_count > 0;
 }
 
 callback_f void

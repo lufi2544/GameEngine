@@ -1,0 +1,27 @@
+version 1
+asset Dialog
+{
+	widget "../data/widgets/dialog_widget.asset"
+	speakers
+	{
+		{
+			name "Jax"
+			color { r 0.4 g 0.85 b 1 a 1 }
+		}
+	}
+	lines
+	{
+		{
+			speaker "Jax"
+			text "Moth is the big one. Yes, those are wings. Do not stare."
+		}
+		{
+			speaker "Jax"
+			text "Tab shows your cards: fifteen in the fight, five in hand."
+		}
+		{
+			speaker "Jax"
+			text "When you are ready, talk to him. He will not like it."
+		}
+	}
+}

@@ -1,0 +1,47 @@
+version 1
+asset Dialog
+{
+	widget "../data/widgets/dialog_widget.asset"
+	speakers
+	{
+		{
+			name "Big Moth"
+			color { r 0.75 g 0.5 b 1 a 1 }
+		}
+		{
+			name "Kira"
+			color { r 1 g 0.45 b 0.75 a 1 }
+		}
+	}
+	lines
+	{
+		{
+			speaker "Big Moth"
+			text "Little Kira. They told me you had stopped coming."
+		}
+		{
+			speaker "Kira"
+			text "You sell people who are still warm, Moth."
+		}
+		{
+			speaker "Big Moth"
+			text "I sell what the light leaves behind. I am a moth."
+		}
+		{
+			speaker "Big Moth"
+			text "Somebody records them. I only fly around the lamp."
+		}
+		{
+			speaker "Kira"
+			text "Who is the lamp?"
+		}
+		{
+			speaker "Big Moth"
+			text "You really do not remember. Oh, that is delicious."
+		}
+		{
+			speaker "Big Moth"
+			text "Boys! Our guest is a collector's piece. Do not scratch her."
+		}
+	}
+}

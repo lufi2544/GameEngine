@@ -33,5 +33,7 @@ asset Actor
 			Card_Patch
 			Card_Dash
 		}
+		attack_push 0
+		bar_height 0
 	}
 }

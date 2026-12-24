@@ -137,10 +137,10 @@ struct sprite_component_t;
 
 /** Engine thread, while it owns the mailbox (init/update): the renderer creates the sprite's proxy at feet with this
  * texture (a handle of the asset manager) and then sets component->proxy. cell: the piece of the texture to draw (width 0
- * = all of it). Called again (the component was edited, or its animation goes on), the same proxy takes the new values and
+ * = all of it). b_mirrored: its left is drawn on its right. Called again (the component was edited, or its animation goes on), the same proxy takes the new values and
  * the component's height. A texture that did not load draws nothing. */
 global_f void
-RendererSetSprite(sprite_component_t *component, u32 texture, animation_cell_t cell, vec3_t feet, u32 entity_id);
+RendererSetSprite(sprite_component_t *component, u32 texture, animation_cell_t cell, b32 b_mirrored, vec3_t feet, u32 entity_id);
 
 /** Engine thread, while it owns the mailbox: the mesh is not drawn any more and its proxy slot is free
  * (component->scene_proxy back to 0). The GPU mesh and texture stay: others may use them. */
@@ -211,11 +211,18 @@ struct image_t
  * copy or save the pixels inside it. */
 typedef void (*screenshot_callback_t)(image_t *image, void *user_data);
 
-/** Engine thread: asks the render thread to capture the scene image (window size, before post processing)
- * at the end of the frame being built now.
+/** Engine thread: asks the render thread to capture the image of a window (WINDOW_MAIN or a child, open) at the end of the
+ * frame being built now.
  * user_data has to stay alive until the callback runs (at most one frame later). */
 global_f void
-RendererRequestScreenshot(screenshot_callback_t callback, void *user_data);
+RendererRequestScreenshot(screenshot_callback_t callback, void *user_data, u32 window);
+
+struct renderer_t;
+struct renderer_view_t;
+
+/** Render thread: the view of the window the screenshot is of. The main one if that window is not drawn. */
+global_f renderer_view_t*
+RendererScreenshotView(renderer_t *renderer);
 
 /** Render thread, after RendererUpdate: how long that frame waited (for the screen, or for the GPU to be done with an older one).
  * Not work: the performance overlay takes it out of the render thread's time. */

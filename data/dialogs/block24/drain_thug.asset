@@ -1,0 +1,31 @@
+version 1
+asset Dialog
+{
+	widget "../data/widgets/dialog_widget.asset"
+	speakers
+	{
+		{
+			name "Thug"
+			color { r 1 g 0.35 b 0.3 a 1 }
+		}
+		{
+			name "Kira"
+			color { r 1 g 0.45 b 0.75 a 1 }
+		}
+	}
+	lines
+	{
+		{
+			speaker "Thug"
+			text "You lost? The exit is the hole you came in by."
+		}
+		{
+			speaker "Kira"
+			text "I am looking for the man with the wings."
+		}
+		{
+			speaker "Thug"
+			text "Then you are lost."
+		}
+	}
+}

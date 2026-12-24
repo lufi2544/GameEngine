@@ -341,6 +341,61 @@ AssetRegistryFind(asset_registry_t *asset_registry, name_t path)
 	return 0;
 }
 
+/** This file name without its extension is name. */
+internal_f b32
+AssetsFileIsNamed(char *file_name, char *name)
+{
+	u32 length = cstr_size(name);
+	u32 file_length = cstr_size(file_name);
+	if((length == 0) || (length >= file_length) || (file_name[length] != '.'))
+	{
+		return false;
+	}
+	for(u32 idx = 0;
+		idx < length;
+		++idx)
+	{
+		if(file_name[idx] != name[idx])
+		{
+			return false;
+		}
+	}
+	// What is left is the extension, not more of the name ("city" is not "city.old.level").
+	for(u32 idx = length + 1;
+		idx < file_length;
+		++idx)
+	{
+		if(file_name[idx] == '.')
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+global_f asset_t*
+AssetRegistryFindByName(asset_registry_t *asset_registry, u32 type, char *name)
+{
+	asset_t *found = 0;
+	for(u32 idx = 0;
+		idx < asset_registry->count;
+		++idx)
+	{
+		asset_t *asset = &asset_registry->assets[idx];
+		if((asset->type != type) || !AssetsFileIsNamed(asset->name, name))
+		{
+			continue;
+		}
+		if(found)
+		{
+			LOG(LogAssetRegistry, Warning, "Two assets are called %s: %s is used, not %s", name, NameText(found->path), NameText(asset->path));
+			break;
+		}
+		found = asset;
+	}
+	return found;
+}
+
 /** The type that is imported from this file, by its extension; AssetType_None if none is. */
 internal_f u32
 AssetsTypeOfSource(char *name)

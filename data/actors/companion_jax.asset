@@ -1,0 +1,32 @@
+version 1
+asset Actor
+{
+	transform
+	{
+		position { x 0 y 0 z 0 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Sprite
+	{
+		texture_name "../data/textures/jax.asset"
+		height 1.85
+	}
+	component Animation
+	{
+		animation "../data/animations/jax.asset"
+	}
+	component Health
+	{
+		max_health 20
+	}
+	component Unit
+	{
+		team UnitTeam_Player
+		move_range 4
+		attack_range 1
+		attack_damage 5
+		attack_push 0
+		bar_height 0
+	}
+}

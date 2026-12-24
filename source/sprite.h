@@ -14,6 +14,7 @@ struct sprite_component_t
 {
 	sprite_proxy_t *proxy; // the renderer's copy, set by the render thread; 0 until then (or if it ran out of them)
 	u32 texture_handle;    // its own texture, taken (from texture_name); let go of when it changes or the sprite goes
+	b32 b_mirrored;        // drawn with its left on its right (SpriteActorSetMirrored). Of the game being played: not saved
 
 	MY_PROPERTY()
 	name_t texture_name; // with an Animation in the actor, only seen while it has nothing to show
@@ -43,6 +44,12 @@ SpriteComponentInit(void *component)
  * animation any more). */
 global_f void
 SpritesRefresh(engine_shared_data_t *shared_data, actor_t *actor);
+
+/** Engine thread, while it owns the mailbox: the actor's sprites are drawn mirrored, left to right, or as they are in their
+ * file; also what its animation shows from now on. Called every frame with the same value it does nothing. False if the
+ * handle names no actor, or it has no sprite. */
+global_f b32
+SpriteActorSetMirrored(actor_manager_t *actor_manager, actor_handle_t handle, b32 b_mirrored);
 
 callback_f void
 sprite_component_t_OnAttached(engine_shared_data_t *shared_data, actor_t *actor, void *component);

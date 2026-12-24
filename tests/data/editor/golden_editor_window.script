@@ -1,0 +1,4 @@
+open_window ../data/animations/test_kira.asset
+expect tab ../data/animations/test_kira.asset window 1
+wait 30
+screenshot engine_tests_render.tmp

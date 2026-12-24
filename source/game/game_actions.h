@@ -15,7 +15,8 @@ enum enum_game_action
 	GameAction_Cancel,  // let it go
 	GameAction_EndTurn,
 	GameAction_Advance, // a dialog: the rest of the line, or the next one
-	GameAction_Interact, // talk to whoever is near (a DialogTrigger)
+	GameAction_Interact, // talk to whoever is near (a DialogTrigger), or go through a Door
+	GameAction_Deck,     // the player's cards, open and closed
 
 	GameAction_Num
 };
@@ -33,6 +34,7 @@ static const action_name_desc_t k_game_action_names[] =
 	{ GameAction_EndTurn, "end_turn" },
 	{ GameAction_Advance, "advance" },
 	{ GameAction_Interact, "interact" },
+	{ GameAction_Deck, "deck" },
 };
 static_assert((ArrayCount(k_game_action_names)) == GameAction_Num, "Every game action needs its name, in enum order");
 
@@ -54,5 +56,6 @@ static const action_set_desc_t k_character_set =
 		                                                                  { InputDevice_Keyboard, InputKey_Enter },
 		                                                                  { InputDevice_Mouse,    MouseInput_Left } } },
 		{ GameAction_Interact, ActionType_Button, ActionTrigger_Pressed, { { InputDevice_Keyboard, InputKey_E } } },
+		{ GameAction_Deck, ActionType_Button, ActionTrigger_Pressed, { { InputDevice_Keyboard, InputKey_Tab } } },
 	},
 };

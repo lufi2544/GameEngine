@@ -1,0 +1,31 @@
+version 1
+asset Dialog
+{
+	widget "../data/widgets/dialog_widget.asset"
+	speakers
+	{
+		{
+			name "Terminal"
+			color { r 0.35 g 1 b 0.6 a 1 }
+		}
+		{
+			name "Kira"
+			color { r 1 g 0.45 b 0.75 a 1 }
+		}
+	}
+	lines
+	{
+		{
+			speaker "Terminal"
+			text "CITY NETWORK 0.8 - LAST LOGIN: 11 YEARS AGO"
+		}
+		{
+			speaker "Terminal"
+			text "1 NEW MESSAGE: 'do not trust the drone'"
+		}
+		{
+			speaker "Kira"
+			text "Good to know."
+		}
+	}
+}

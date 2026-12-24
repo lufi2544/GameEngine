@@ -1,6 +1,7 @@
 /* date = December 20th 2026 */
 
 #include "game/battle/battle_board.cpp"
+#include "game/battle/battle_board_level.cpp"
 #include "game/battle/battle_units.cpp"
 #include "game/battle/battle_turns.cpp"
 #include "game/battle/battle_cards.cpp"
@@ -10,6 +11,7 @@
 #include "game/battle/battle_ai.cpp"
 #include "game/battle/battle_hud.cpp"
 #include "game/battle/battle_hand_widgets.cpp"
+#include "game/battle/battle_result.cpp"
 
 internal_f void
 BattleModeBegin(void *context, game_mode_frame_t *frame)
@@ -25,10 +27,27 @@ BattleModeBegin(void *context, game_mode_frame_t *frame)
 	{
 		return;
 	}
+	// Whoever was walking is a unit now: moved by its orders, and the camera is free.
+	PlayerControllerUnpossess(SUBSYSTEM(frame->shared_data, PlayerController));
 	BattleTurnsBegin(&battle->turns, &battle->units);
+	for(u32 idx = 0;
+		idx < battle->units.count;
+		++idx)
+	{
+		BattleActionFaceNearestFoe(&battle->board, &battle->units, idx, frame->shared_data);
+	}
+
+	// The cards: the ones the heroes bring, else the player's own.
+	u32 cards[BATTLE_DECK_MAX];
+	u32 card_count = BattleHandUnitCards(&battle->units, cards);
+	if(card_count == 0)
+	{
+		card_count = DeckActiveCards(&((game_state_t*)context)->progress.deck, cards);
+	}
 	game_config_t *game_config = GameConfig(frame->shared_data);
-	BattleHandBegin(&battle->hand, &battle->units, game_config->battle.hand_seed, game_config->battle.plays_per_turn);
-	BattleHandBeginTurn(&battle->hand, &battle->units);
+	BattleHandBegin(&battle->hand, cards, card_count, game_config->battle.hand_seed, game_config->battle.plays_per_turn);
+	BattleHandBeginTurn(&battle->hand);
+	BattleResultBegin(&battle->result, frame->shared_data, frame->arena);
 	BattleSelectionClear(&battle->selection);
 	BattleHudBegin(&battle->hud, frame->shared_data, &battle->units);
 	BattleHandWidgetsBegin(&battle->hand_widgets, frame->shared_data);
@@ -43,7 +62,7 @@ BattleModeEndTurn(battle_state_t *battle)
 	BattleTurnsEnd(&battle->turns, &battle->units);
 	if(battle->turns.phase == BattlePhase_PlayerTurn)
 	{
-		BattleHandBeginTurn(&battle->hand, &battle->units);
+		BattleHandBeginTurn(&battle->hand);
 	}
 	else if(battle->turns.phase == BattlePhase_EnemyTurn)
 	{
@@ -75,9 +94,9 @@ BattleModePlayerTurn(battle_state_t *battle, game_controls_t *controls, game_mod
 		{
 			BattleSelectionClear(selection); // the same one again: let go
 		}
-		else if(BattleHandCanPlay(&battle->hand, &battle->units, card_clicked))
+		else if(BattleHandCanPlay(&battle->hand, card_clicked))
 		{
-			BattleSelectionPickCard(selection, &battle->hand, card_clicked);
+			BattleSelectionPickCard(selection, &battle->units, &battle->hand, card_clicked);
 		}
 	}
 	if(controls->b_select && selection->b_hover)
@@ -88,6 +107,11 @@ BattleModePlayerTurn(battle_state_t *battle, game_controls_t *controls, game_mod
 			BattleHandPlay(&battle->hand, order.card_slot);
 		}
 		BattleActionStart(&battle->action, &battle->board, &battle->units, &order, frame->shared_data);
+		if(battle->action.b_running)
+		{
+			BattleHudTakeEndTurn(&battle->hud); // asked in the same frame: what was ordered is done first, the turn goes on
+			return;
+		}
 	}
 	if(BattleHudTakeEndTurn(&battle->hud) || controls->b_end_turn)
 	{
@@ -145,13 +169,21 @@ BattleModeFrame(game_state_t *state, game_mode_frame_t *frame)
 		BattleSelectionPick(&battle->selection, &battle->board, &battle->units, battle->selection.unit);
 	}
 
+	if(BattleTurnsIsOver(&battle->turns))
+	{
+		BattleResultUpdate(&battle->result, frame->shared_data, &state->progress, battle->turns.phase == BattlePhase_Victory,
+		                   state->controls.b_end_turn);
+	}
+
 	b32 b_player_turn = (battle->turns.phase == BattlePhase_PlayerTurn);
 	b32 b_player_acts = b_player_turn && !battle->action.b_running;
 	BattleSelectionDraw(&battle->selection, &battle->board, &battle->units, &battle->hand, frame, b_player_acts);
-	BattleHudUpdate(&battle->hud, frame->shared_data, &battle->units, &battle->turns, &battle->hand, BattleModeInfoUnit(battle),
-	                b_player_acts);
-	BattleHandWidgetsUpdate(&battle->hand_widgets, frame->shared_data, &battle->hand, &battle->units, battle->selection.card_slot,
-	                        b_player_turn);
+	// It tells about the card under the mouse, else the one picked, else a unit.
+	u32 info_slot = (battle->hand_widgets.hovered < battle->hand.count) ? battle->hand_widgets.hovered : battle->selection.card_slot;
+	u32 info_card = (b_player_turn && (info_slot < battle->hand.count)) ? battle->hand.cards[info_slot] : (u32)Card_None;
+	BattleHudUpdate(&battle->hud, frame->shared_data, &battle->units, &battle->turns, &battle->hand, BattleModeInfoUnit(battle), info_card,
+	                b_player_acts, !battle->result.b_reward);
+	BattleHandWidgetsUpdate(&battle->hand_widgets, frame->shared_data, &battle->hand, battle->selection.card_slot, b_player_turn);
 }
 
 internal_f void
@@ -170,6 +202,7 @@ BattleModeEnd(void *context, game_mode_frame_t *frame)
 	{
 		return;
 	}
+	BattleResultEnd(&battle->result, frame->shared_data);
 	BattleHandWidgetsEnd(&battle->hand_widgets, frame->shared_data);
 	BattleHudEnd(&battle->hud, frame->shared_data);
 	LOG(LogGame, Log, "The battle ends on turn %u", battle->turns.turn);

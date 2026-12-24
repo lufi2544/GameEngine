@@ -22,7 +22,6 @@ ActorManagerMemoryFor(u32 max_actors)
 global_f b32
 ActorManagerInit(actor_manager_t *actor_manager, arena_t *memory, engine_shared_data_t *shared_data)
 {
-	actor_manager->shared_data = shared_data;
 	config_Engine_t *config = CONFIG(shared_data, Engine);
 	u32 max_actors = config ? config->limits.max_actors : 0;
 	if(max_actors == 0)
@@ -30,6 +29,14 @@ ActorManagerInit(actor_manager_t *actor_manager, arena_t *memory, engine_shared_
 		LOG(LogActor, Error, "The actor manager has no configuration (limits.max_actors)");
 		return false;
 	}
+	return ActorManagerInitWorld(actor_manager, memory, shared_data, max_actors, HandleKind_Actor);
+}
+
+global_f b32
+ActorManagerInitWorld(actor_manager_t *actor_manager, arena_t *memory, engine_shared_data_t *shared_data, u32 max_actors, u32 handle_kind)
+{
+	actor_manager->shared_data = shared_data;
+	actor_manager->handle_kind = handle_kind;
 	// push_size asserts when the arena is full: checked first, it fails softly.
 	if(memory->used + ActorManagerMemoryFor(max_actors) > memory->size)
 	{
@@ -86,7 +93,7 @@ ActorManagerCreateActor(actor_manager_t *actor_manager, transform_t *transform)
 	actor_t *actor = &actor_manager->actors[actor_id];
 	*actor = {};
 	actor->id = actor_id;
-	actor->handle = ActorHandleMake(HandleKind_Actor, slot->version, actor_id);
+	actor->handle = ActorHandleMake(actor_manager->handle_kind, slot->version, actor_id);
 	actor->transform = *transform;
 	actor->components_num = 0;
 
@@ -104,7 +111,7 @@ internal_f actor_slot_t*
 ActorManagerSlotOf(actor_manager_t *actor_manager, actor_handle_t handle)
 {
 	u32 index = ActorHandleSlot(handle);
-	if(!actor_manager || (ActorHandleKind(handle) != HandleKind_Actor) || (index >= actor_manager->max_actors))
+	if(!actor_manager || (ActorHandleKind(handle) != actor_manager->handle_kind) || (index >= actor_manager->max_actors))
 	{
 		return 0;
 	}

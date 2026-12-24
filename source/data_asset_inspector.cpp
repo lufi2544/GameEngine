@@ -128,16 +128,14 @@ DataAssetInspectorFindLists(data_asset_inspector_t *tool, type_definition *struc
 }
 
 global_f void
-DataAssetInspectorInit(data_asset_inspector_t *tool, arena_t *memory, engine_shared_data_t *shared_data, asset_type_desc_t *asset_type_desc,
-                       char *type_name)
+DataAssetInspectorInit(data_asset_inspector_t *tool, arena_t *memory, engine_shared_data_t *shared_data, asset_type_desc_t *asset_type_desc)
 {
 	*tool = {};
 	tool->asset_registry = SUBSYSTEM(shared_data, AssetRegistry);
 	tool->shared_data = shared_data;
 	tool->string_table = SUBSYSTEM(shared_data, StringTable);
-	text_format(tool->type_name, sizeof(tool->type_name), (char*)"%s", type_name ? type_name : (char*)"");
 
-	// A class of a reflected struct that fits, with no more arrays than the tool has room for; if not, said on screen.
+	// A class of a reflected struct that fits, with no more arrays than the tool has room for.
 	u32 struct_size = DataAssetInspectorStructSize(asset_type_desc);
 	if(!asset_type_desc || (struct_size == 0) || (struct_size > DATA_ASSET_INSPECTOR_STRUCT_MAX))
 	{
@@ -164,34 +162,6 @@ DataAssetInspectorInit(data_asset_inspector_t *tool, arena_t *memory, engine_sha
 	DataAssetInspectorClear(tool);
 }
 
-/** The field of a new one starts with the folder of the one open, under GameAssetDir() ("dialogs/"): usually only its name is typed. */
-internal_f void
-DataAssetInspectorSuggestFolder(data_asset_inspector_t *tool, name_t file)
-{
-	char *path = NameText(file);
-	char *root = GameAssetDir();
-	u32 root_length = cstr_size(root);
-	if((cstr_size(path) < root_length) || !bytes_compare(path, root, root_length))
-	{
-		return;
-	}
-	char *folder = path + root_length;
-	char *folder_end = folder;
-	for(char *at = folder;
-		*at;
-		++at)
-	{
-		if(*at == '/')
-		{
-			folder_end = at + 1;
-		}
-	}
-	u32 length = (u32)(folder_end - folder);
-	length = (length < sizeof(tool->new_name) - 1) ? length : (u32)(sizeof(tool->new_name) - 1);
-	bytes_copy(tool->new_name, folder, length);
-	tool->new_name[length] = 0;
-}
-
 global_f b32
 DataAssetInspectorOpen(data_asset_inspector_t *tool, name_t file)
 {
@@ -213,7 +183,6 @@ DataAssetInspectorOpen(data_asset_inspector_t *tool, name_t file)
 	bytes_copy(tool->working, tool->loading, tool->block_size);
 
 	tool->file = file;
-	DataAssetInspectorSuggestFolder(tool, file);
 	tool->b_unknown_keys = (warning_count > 0);
 	tool->selected_list = tool->list_count;
 	EditorCopiesStart(&tool->history, tool->working);
@@ -247,73 +216,6 @@ DataAssetInspectorSave(data_asset_inspector_t *tool)
 	tool->history.saved = (s32)tool->history.position;
 	LOG(LogEditor, Log, "Saved %s", NameText(tool->file));
 	EditorNoticeSay(&tool->notice, LogVerbosity_Log, "Saved %s", name);
-	return true;
-}
-
-global_f b32
-DataAssetInspectorMayClose(data_asset_inspector_t *tool)
-{
-	return EditorNoticeMayClose(&tool->notice, DataAssetInspectorIsDirty(tool));
-}
-
-global_f b32
-DataAssetInspectorNew(data_asset_inspector_t *tool, char *relative_path)
-{
-	if(!tool->asset_type_desc || !EditorNoticeMayDiscard(&tool->notice, DataAssetInspectorIsDirty(tool)))
-	{
-		return false;
-	}
-
-	// "dialogs/bar_fight": its folder under GameAssetDir() and its name; a new file there, never over another. A '\\' typed is a '/': the
-	// path is the same name on every platform.
-	char folder[PLATFORM_MAX_PATH];
-	char relative_folder[PLATFORM_MAX_PATH];
-	char path[PLATFORM_MAX_PATH];
-	char *reason = 0;
-	char *name = relative_path;
-	for(char *at = relative_path;
-		*at;
-		++at)
-	{
-		if((*at == '/') || (*at == '\\'))
-		{
-			name = at + 1;
-		}
-	}
-	u32 folder_length = (u32)(name - relative_path);
-	if(folder_length >= sizeof(relative_folder))
-	{
-		EditorNoticeSay(&tool->notice, LogVerbosity_Error, "NOT made: its folder's path is too long");
-		return false;
-	}
-	for(u32 idx = 0;
-		idx < folder_length;
-		++idx)
-	{
-		relative_folder[idx] = (relative_path[idx] == '\\') ? '/' : relative_path[idx];
-	}
-	relative_folder[folder_length] = 0;
-	if(!name[0] || !PathsJoin(folder, sizeof(folder), GameAssetDir(), relative_folder) || !AssetFileNewPath(path, folder, name, &reason))
-	{
-		EditorNoticeSay(&tool->notice, LogVerbosity_Error, "NOT made: %s", reason ? reason : (char*)"it needs a name, and a path that is not too long");
-		return false;
-	}
-
-	// One empty (all zero), written as the class says.
-	DataAssetInspectorClear(tool);
-	if(!AssetFileSaveReflected(path, tool->asset_type_desc->asset_type, tool->working))
-	{
-		EditorNoticeSay(&tool->notice, LogVerbosity_Error, "NOT made: %s could not be written", path);
-		return false;
-	}
-
-	// In the registry, and open.
-	AssetRegistryScan(tool->asset_registry, AssetsDir(), tool->shared_data);
-	if(!DataAssetInspectorOpen(tool, NameFromText(tool->string_table, path)))
-	{
-		return false;
-	}
-	EditorNoticeSay(&tool->notice, LogVerbosity_Log, "New %s: %s", tool->asset_type_desc->name, EditorFileName(path));
 	return true;
 }
 
@@ -444,18 +346,12 @@ DataAssetInspectorBuildFilePanel(data_asset_inspector_t *tool, ui_state_t *ui, f
 	panel.margin = DATA_ASSET_INSPECTOR_MARGIN;
 	panel.width = width;
 	panel.button_spacing = 0.0f;
-	panel.asset_registry = tool->asset_registry;
-	panel.asset_type = tool->asset_type_desc->asset_type;
 	panel.file = tool->file;
 	panel.b_dirty = DataAssetInspectorIsDirty(tool);
 	panel.history = &tool->history;
-	panel.new_label = "New one, at###new_name";
-	panel.new_name = tool->new_name;
-	panel.new_name_capacity = sizeof(tool->new_name);
 	panel.error = "";
 
-	name_t open = NAME_NONE;
-	switch(EditorFilePanelBuild(ui, &panel, &open))
+	switch(EditorFilePanelBuild(ui, &panel))
 	{
 		case EditorFileAction_Save:
 		{
@@ -468,17 +364,6 @@ DataAssetInspectorBuildFilePanel(data_asset_inspector_t *tool, ui_state_t *ui, f
 		case EditorFileAction_Redo:
 		{
 			DataAssetInspectorRedo(tool);
-		} break;
-		case EditorFileAction_New:
-		{
-			DataAssetInspectorNew(tool, tool->new_name);
-		} break;
-		case EditorFileAction_Open:
-		{
-			if(EditorNoticeMayDiscard(&tool->notice, DataAssetInspectorIsDirty(tool)))
-			{
-				DataAssetInspectorOpen(tool, open);
-			}
 		} break;
 	}
 }
@@ -645,9 +530,9 @@ DataAssetInspectorUpdate(data_asset_inspector_t *tool, ui_state_t *ui, ui_input_
                     f32 dt)
 {
 	TRACE(DataAssetInspectorUpdate);
-	if((input->window_width <= 0.0f) || (input->window_height <= 0.0f))
+	if((input->window_width <= 0.0f) || (input->window_height <= 0.0f) || !tool->asset_type_desc)
 	{
-		return; // minimized
+		return; // minimized, or a class it cannot edit
 	}
 	UIBeginFrame(ui, input, draw);
 	UIPushFont(ui, font);
@@ -657,98 +542,23 @@ DataAssetInspectorUpdate(data_asset_inspector_t *tool, ui_state_t *ui, ui_input_
 
 	f32 margin = DATA_ASSET_INSPECTOR_MARGIN;
 	f32 bottom = input->window_height - margin;
-	if(!tool->asset_type_desc)
-	{
-		ui_rect_t rect = { margin, margin, input->window_width - margin, margin };
-		UIPanelBegin(ui, "Data asset", rect);
-		char text[DATA_ASSET_INSPECTOR_NAME_MAX + 96];
-		text_format(text, sizeof(text), (char*)"There is no class of Data Asset called '%s' (or the tool cannot edit it): see the log",
-		            tool->type_name);
-		ui_box_t *box = UIBuildBox(ui, UIBoxFlag_DrawText, "");
-		UIBoxSetText(ui, box, text, cstr_size(text));
-		box->text_color = EDITOR_TOOL_RED;
-		UIPanelEnd(ui);
-	}
-	else
-	{
-		DataAssetInspectorUpdateKeys(tool, ui);
-		f32 left = margin + DATA_ASSET_INSPECTOR_LISTS_WIDTH;
-		ui_rect_t lists = { margin, DATA_ASSET_INSPECTOR_TOP, left, bottom };
-		ui_rect_t fields = { left + margin, DATA_ASSET_INSPECTOR_TOP, input->window_width - margin, bottom };
-		DataAssetInspectorBuildFilePanel(tool, ui, input->window_width);
-		DataAssetInspectorBuildLists(tool, ui, lists);
-		DataAssetInspectorBuildFields(tool, ui, fields, mono_font);
-	}
+	DataAssetInspectorUpdateKeys(tool, ui);
+	f32 left = margin + DATA_ASSET_INSPECTOR_LISTS_WIDTH;
+	ui_rect_t lists = { margin, DATA_ASSET_INSPECTOR_TOP, left, bottom };
+	ui_rect_t fields = { left + margin, DATA_ASSET_INSPECTOR_TOP, input->window_width - margin, bottom };
+	DataAssetInspectorBuildFilePanel(tool, ui, input->window_width);
+	DataAssetInspectorBuildLists(tool, ui, lists);
+	DataAssetInspectorBuildFields(tool, ui, fields, mono_font);
 
 	UIPopTextPadding(ui);
 	UIPopFont(ui);
 	UIEndFrame(ui);
 	EditorNoticeDraw(&tool->notice, ui, dt, draw, font, margin, input->window_width - margin, bottom - margin);
 
-	if(tool->asset_type_desc && (ui->active_key == 0))
+	if(ui->active_key == 0)
 	{
 		DataAssetInspectorRecord(tool); // a whole drag is a single change
 	}
-}
-
-/////////////////////
-//// As a tool
-
-global data_asset_inspector_t g_data_asset_inspector;
-
-global_f void
-DataAssetInspectorStart(engine_t *engine, memory_manager_t *memory)
-{
-	// Its classes are declared by the game: only what it declares, no code of it runs. Then the assets, which know those classes.
-	GameModuleReadTypes(SUBSYSTEM(&engine->shared_data, GameModule), CommandLineGet("game"));
-	EngineScanAssets(engine);
-
-	// The class by its word: a class of Data Asset.
-	char *type_name = CommandLineGet("type");
-	asset_type_desc_t *asset_type_desc = 0;
-	for(u32 idx = 0;
-		type_name && !asset_type_desc && (idx < AssetTypeCount());
-		++idx)
-	{
-		asset_type_desc_t *candidate = AssetTypeAt(idx);
-		if(AssetTypeIsDataAsset(candidate->asset_type) && candidate->file_name && cstr_compare(candidate->file_name, type_name))
-		{
-			asset_type_desc = candidate;
-		}
-	}
-	if(!asset_type_desc)
-	{
-		LOG(LogEditor, Error, "--type %s: there is no such class of Data Asset", type_name ? type_name : "(none)");
-	}
-	else
-	{
-		WindowSetTitle(&engine->main_window, asset_type_desc->name);
-	}
-
-	data_asset_inspector_t *tool = &g_data_asset_inspector;
-	DataAssetInspectorInit(tool, MemoryManagerRequest(memory, DataAssetInspectorSandbox_Blocks), &engine->shared_data, asset_type_desc,
-	                       type_name);
-	if(!tool->asset_type_desc)
-	{
-		return;
-	}
-	name_t file = EditorToolStartAsset(&engine->shared_data, asset_type_desc->asset_type);
-	if(!NameIsNone(file))
-	{
-		DataAssetInspectorOpen(tool, file);
-	}
-}
-
-global_f void
-DataAssetInspectorRun(editor_tool_frame_t *frame)
-{
-	DataAssetInspectorUpdate(&g_data_asset_inspector, frame->ui, frame->input, frame->draw, frame->font, frame->mono_font, frame->dt);
-}
-
-global_f b32
-DataAssetInspectorCanClose()
-{
-	return DataAssetInspectorMayClose(&g_data_asset_inspector);
 }
 
 #endif // WITH_EDITOR

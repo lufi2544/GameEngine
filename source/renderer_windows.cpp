@@ -127,31 +127,25 @@ struct renderer_gpu_whole_timer_t
 	renderer_gpu_whole_frame_t *current; // the one being drawn, 0 = it is not measured
 };
 
-struct renderer_t
+/* A window as the renderer has it (window_manager.h): where its image goes, and the images that have its size. The scene, the UI... are
+ * drawn the same way for every one, with renderer_t::view on it. A child's are made the first frame it is shown and released when it is
+ * closed. */
+struct renderer_view_t
 {
-	arena_t *memory;	
-	
-	ID3D11Device* device;
-	ID3D11DeviceContext *context;
+	window_t *window; // 0 = not in use
 	IDXGISwapChain *swap_chain;
 	ID3D11RenderTargetView *target_view;
-	ID3D11InputLayout* input_layout;
-	
-	ID3D11VertexShader* vertex_shader;
-	ID3D11PixelShader* pixel_shader;
 
-	ID3D11VertexShader* grid_vs;
-	ID3D11PixelShader*  grid_ps;
-	ID3D11Buffer*       cb_grid;
-	ID3D11BlendState*   bs_alpha;
-	
+	// Size of the swap chain back buffer (= window client area). Only the render thread touches it after init.
+	u32 backbuffer_width;
+	u32 backbuffer_height;
+
 	/* The 3D scene is not drawn straight into the window: it goes into our own image (same size as the window),
 	 * which is finished (glow, UI) and then copied to the back buffer.
 	 *
 	 * MSAA (anti aliasing): the scene image stores 4 samples per pixel, so the edges of the geometry get
 	 * smoothed instead of showing stair steps. A multisampled image cannot be read like a normal texture,
 	 * so at the end of the frame it is "resolved" (the 4 samples averaged) into scene_resolved. */
-	u32                       msaa_samples;      // 4, or 1 if the GPU does not support it
 	ID3D11Texture2D          *scene_msaa;        // multisampled, the scene is drawn here
 	ID3D11RenderTargetView   *scene_msaa_rtv;
 	ID3D11Texture2D          *depth_buffer;      // multisampled too, it has to match the scene image
@@ -165,11 +159,6 @@ struct renderer_t
 
 	/* Bloom (bloom_ps.hlsl): the glow of what is over white. Images of 1/2, 1/4, 1/8... of the window. */
 	renderer_bloom_level_t bloom[RENDERER_BLOOM_LEVELS];
-	ID3D11PixelShader  *bloom_ps;
-	ID3D11PixelShader  *compose_ps;
-	ID3D11Buffer       *cb_bloom;
-	ID3D11BlendState   *bs_add;
-	ID3D11SamplerState *sampler_linear_clamp;
 
 	/* The scene upside down, as the wet ground reflects it (RenderReflection, WetSurface in triangle_ps.hlsl). HDR, so a neon
 	 * glows in a puddle too. With mipmaps: wet but not a puddle = blurry. Only drawn if something is wet. */
@@ -180,7 +169,60 @@ struct renderer_t
 	ID3D11DepthStencilView   *reflection_dsv;
 	u32                       reflection_width;
 	u32                       reflection_height;
-	b32                       b_reflection;       // there is one this frame
+
+	/* Screenshot. The GPU keeps the scene image in memory the CPU cannot read, so it is first copied
+	 * into a "staging" texture (a GPU -> CPU transfer texture) and then read from there into pixels. */
+	ID3D11Texture2D *screenshot_staging;
+
+	/* ID buffer (picking): a second, hidden image of the scene where every pixel stores the entity id drawn there.
+	 * R32_UINT and NO MSAA: anti aliasing blends neighbour samples, and the blend of ids 3 and 5 would be 4, another
+	 * entity. Own depth buffer (1 sample) so it hides things exactly like the screen does.
+	 * Only drawn when somebody asks (EngineRequestPick): it costs a second pass over the scene. */
+	ID3D11Texture2D          *id_texture;
+	ID3D11RenderTargetView   *id_rtv;
+	ID3D11ShaderResourceView *id_srv;             // read by the outline and the ID view
+	ID3D11Texture2D          *id_depth_buffer;     // R32_TYPELESS: written as D32_FLOAT, read as R32_FLOAT
+	ID3D11DepthStencilView   *id_depth_view;
+	ID3D11ShaderResourceView *id_depth_srv;       // the outline reads what is visible at each pixel
+
+	/* Selection: depth of the selected entity drawn ALONE (nothing in front hides it), 1 sample.
+	 * Where it is < 1 there is the selected entity, whole: the outline goes round all of it, so what stands on it
+	 * (crates on the floor) does not cut lines inside. Only drawn while something is selected. */
+	ID3D11Texture2D          *selection_depth_buffer;
+	ID3D11DepthStencilView   *selection_depth_view;
+	ID3D11ShaderResourceView *selection_depth_srv;
+};
+
+struct renderer_t
+{
+	arena_t *memory;
+
+	// A view per window (window_manager.h), by its number; view is the one being drawn.
+	renderer_view_t views[WINDOWS_MAX];
+	renderer_view_t *view;
+	
+	ID3D11Device* device;
+	ID3D11DeviceContext *context;
+	ID3D11InputLayout* input_layout;
+	
+	ID3D11VertexShader* vertex_shader;
+	ID3D11PixelShader* pixel_shader;
+
+	ID3D11VertexShader* grid_vs;
+	ID3D11PixelShader*  grid_ps;
+	ID3D11Buffer*       cb_grid;
+	ID3D11BlendState*   bs_alpha;
+	
+	u32                       msaa_samples;      // 4, or 1 if the GPU does not support it
+
+	// Bloom (bloom_ps.hlsl): the glow of what is over white (renderer_view_t::bloom).
+	ID3D11PixelShader  *bloom_ps;
+	ID3D11PixelShader  *compose_ps;
+	ID3D11Buffer       *cb_bloom;
+	ID3D11BlendState   *bs_add;
+	ID3D11SamplerState *sampler_linear_clamp;
+
+	b32                       b_reflection; // the view being drawn has one this frame
 
 	ID3D11Buffer       *cb_lighting; // ambient and lights of the frame, for the meshes (triangle_ps.hlsl)
 
@@ -204,16 +246,12 @@ struct renderer_t
 	ID3D11PixelShader  *blit_ps;
 	ID3D11SamplerState *sampler_point_clamp;
 	
-	/* Screenshot. The GPU keeps the scene image in memory the CPU cannot read, so it is first copied
-	 * into a "staging" texture (a GPU -> CPU transfer texture) and then read from there into pixels. */
-	ID3D11Texture2D       *screenshot_staging;  // window size, recreated on resize
+	// Screenshot of a window (renderer_view_t: where the CPU reads it).
 	b32                    screenshot_pending;  // render thread only (set by the mailbox command)
 	screenshot_callback_t  screenshot_callback;
 	void                  *screenshot_user_data;
+	u32                    screenshot_window;   // window_manager.h
 	
-	// Size of the swap chain back buffer (= window client area). Only the render thread touches it after init.
-	u32 backbuffer_width;
-	u32 backbuffer_height;
 	ID3D11DepthStencilState* ds_wireframe_overlay;
 	
 	// mvp -> model/view/projection
@@ -227,8 +265,7 @@ struct renderer_t
 	// the scene say which one they draw.
 	gpu_mesh_t meshes[ASSET_MANAGER_MAX_MESHES];
 	gpu_texture_t textures[ASSET_MANAGER_MAX_TEXTURES];
-	
-	
+
 	ID3D11SamplerState *sampler_world;  // anisotropic + mipmaps, wrap: 3D world textures
 	ID3D11SamplerState *sampler_sprite; // point, clamp: pixel art sprites
 	
@@ -255,23 +292,8 @@ struct renderer_t
 	ID3D11DepthStencilState *ds_no_depth;         // no depth test and no depth write: always on top
 	ID3D11DepthStencilState *ds_overlay;          // the world overlay: depth tested (nearer or equal), not written
 
-	/* ID buffer (picking): a second, hidden image of the scene where every pixel stores the entity id drawn there.
-	 * R32_UINT and NO MSAA: anti aliasing blends neighbour samples, and the blend of ids 3 and 5 would be 4, another
-	 * entity. Own depth buffer (1 sample) so it hides things exactly like the screen does.
-	 * Only drawn when somebody asks (EngineRequestPick): it costs a second pass over the scene. */
-	ID3D11Texture2D         *id_texture;          // window size, recreated on resize
-	ID3D11RenderTargetView  *id_rtv;
-	ID3D11ShaderResourceView *id_srv;             // read by the outline and the ID view
-	ID3D11Texture2D         *id_depth_buffer;     // R32_TYPELESS: written as D32_FLOAT, read as R32_FLOAT
-	ID3D11DepthStencilView  *id_depth_view;
-	ID3D11ShaderResourceView *id_depth_srv;       // the outline reads what is visible at each pixel
+	// ID buffer (picking) and selection outline: their images are in renderer_view_t.
 
-	/* Selection: depth of the selected entity drawn ALONE (nothing in front hides it), 1 sample, window size.
-	 * Where it is < 1 there is the selected entity, whole: the outline goes round all of it, so what stands on it
-	 * (crates on the floor) does not cut lines inside. Only drawn while something is selected. */
-	ID3D11Texture2D         *selection_depth_buffer;
-	ID3D11DepthStencilView  *selection_depth_view;
-	ID3D11ShaderResourceView *selection_depth_srv;
 	ID3D11VertexShader      *id_vs;               // meshes
 	ID3D11PixelShader       *id_ps;               // meshes
 	ID3D11PixelShader       *sprite_id_ps;        // sprites (with the alpha cut), sprite_vs is shared
@@ -341,39 +363,39 @@ RendererReleaseSizeDependentResources(renderer_t *renderer)
 	ID3D11ShaderResourceView *null_srv = 0;
 	renderer->context->PSSetShaderResources(0, 1, &null_srv);
 	
-	RendererReleaseResource((IUnknown**)&renderer->target_view);
-	RendererReleaseResource((IUnknown**)&renderer->scene_msaa_rtv);
-	RendererReleaseResource((IUnknown**)&renderer->scene_msaa);
-	RendererReleaseResource((IUnknown**)&renderer->depth_view);
-	RendererReleaseResource((IUnknown**)&renderer->depth_buffer);
-	RendererReleaseResource((IUnknown**)&renderer->scene_hdr_srv);
-	RendererReleaseResource((IUnknown**)&renderer->scene_hdr);
-	RendererReleaseResource((IUnknown**)&renderer->reflection_rtv);
-	RendererReleaseResource((IUnknown**)&renderer->reflection_srv);
-	RendererReleaseResource((IUnknown**)&renderer->reflection);
-	RendererReleaseResource((IUnknown**)&renderer->reflection_dsv);
-	RendererReleaseResource((IUnknown**)&renderer->reflection_depth);
+	RendererReleaseResource((IUnknown**)&renderer->view->target_view);
+	RendererReleaseResource((IUnknown**)&renderer->view->scene_msaa_rtv);
+	RendererReleaseResource((IUnknown**)&renderer->view->scene_msaa);
+	RendererReleaseResource((IUnknown**)&renderer->view->depth_view);
+	RendererReleaseResource((IUnknown**)&renderer->view->depth_buffer);
+	RendererReleaseResource((IUnknown**)&renderer->view->scene_hdr_srv);
+	RendererReleaseResource((IUnknown**)&renderer->view->scene_hdr);
+	RendererReleaseResource((IUnknown**)&renderer->view->reflection_rtv);
+	RendererReleaseResource((IUnknown**)&renderer->view->reflection_srv);
+	RendererReleaseResource((IUnknown**)&renderer->view->reflection);
+	RendererReleaseResource((IUnknown**)&renderer->view->reflection_dsv);
+	RendererReleaseResource((IUnknown**)&renderer->view->reflection_depth);
 	for(u32 idx = 0;
 		idx < RENDERER_BLOOM_LEVELS;
 		++idx)
 	{
-		RendererReleaseResource((IUnknown**)&renderer->bloom[idx].rtv);
-		RendererReleaseResource((IUnknown**)&renderer->bloom[idx].srv);
-		RendererReleaseResource((IUnknown**)&renderer->bloom[idx].texture);
+		RendererReleaseResource((IUnknown**)&renderer->view->bloom[idx].rtv);
+		RendererReleaseResource((IUnknown**)&renderer->view->bloom[idx].srv);
+		RendererReleaseResource((IUnknown**)&renderer->view->bloom[idx].texture);
 	}
-	RendererReleaseResource((IUnknown**)&renderer->scene_resolved_srv);
-	RendererReleaseResource((IUnknown**)&renderer->scene_resolved_rtv);
-	RendererReleaseResource((IUnknown**)&renderer->scene_resolved);
-	RendererReleaseResource((IUnknown**)&renderer->screenshot_staging);
-	RendererReleaseResource((IUnknown**)&renderer->id_rtv);
-	RendererReleaseResource((IUnknown**)&renderer->id_srv);
-	RendererReleaseResource((IUnknown**)&renderer->id_texture);
-	RendererReleaseResource((IUnknown**)&renderer->id_depth_view);
-	RendererReleaseResource((IUnknown**)&renderer->id_depth_srv);
-	RendererReleaseResource((IUnknown**)&renderer->id_depth_buffer);
-	RendererReleaseResource((IUnknown**)&renderer->selection_depth_view);
-	RendererReleaseResource((IUnknown**)&renderer->selection_depth_srv);
-	RendererReleaseResource((IUnknown**)&renderer->selection_depth_buffer);
+	RendererReleaseResource((IUnknown**)&renderer->view->scene_resolved_srv);
+	RendererReleaseResource((IUnknown**)&renderer->view->scene_resolved_rtv);
+	RendererReleaseResource((IUnknown**)&renderer->view->scene_resolved);
+	RendererReleaseResource((IUnknown**)&renderer->view->screenshot_staging);
+	RendererReleaseResource((IUnknown**)&renderer->view->id_rtv);
+	RendererReleaseResource((IUnknown**)&renderer->view->id_srv);
+	RendererReleaseResource((IUnknown**)&renderer->view->id_texture);
+	RendererReleaseResource((IUnknown**)&renderer->view->id_depth_view);
+	RendererReleaseResource((IUnknown**)&renderer->view->id_depth_srv);
+	RendererReleaseResource((IUnknown**)&renderer->view->id_depth_buffer);
+	RendererReleaseResource((IUnknown**)&renderer->view->selection_depth_view);
+	RendererReleaseResource((IUnknown**)&renderer->view->selection_depth_srv);
+	RendererReleaseResource((IUnknown**)&renderer->view->selection_depth_buffer);
 }
 
 /** Creates everything that has the size of the window: back buffer view, scene image (MSAA + resolved),
@@ -385,7 +407,7 @@ RendererCreateSizeDependentResources(renderer_t *renderer, u32 width, u32 height
 	
 	// 1. Back buffer view.
 	ID3D11Texture2D* backbuffer = 0;
-	HRESULT hr = renderer->swap_chain->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&backbuffer);
+	HRESULT hr = renderer->view->swap_chain->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&backbuffer);
 	if(FAILED(hr))
 	{
 		return false;
@@ -397,7 +419,7 @@ RendererCreateSizeDependentResources(renderer_t *renderer, u32 width, u32 height
 	D3D11_RENDER_TARGET_VIEW_DESC rtv_desc = {};
 	rtv_desc.Format = RENDERER_SCENE_FORMAT;
 	rtv_desc.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
-	hr = device->CreateRenderTargetView(backbuffer, &rtv_desc, &renderer->target_view);
+	hr = device->CreateRenderTargetView(backbuffer, &rtv_desc, &renderer->view->target_view);
 	
 	// Decrease the memory reference count, the view keeps its own reference.
 	backbuffer->Release();
@@ -415,8 +437,8 @@ RendererCreateSizeDependentResources(renderer_t *renderer, u32 width, u32 height
 	desc.Format = RENDERER_HDR_FORMAT;
 	desc.SampleDesc.Count = renderer->msaa_samples;
 	desc.BindFlags = D3D11_BIND_RENDER_TARGET;
-	if(FAILED(device->CreateTexture2D(&desc, 0, &renderer->scene_msaa)) ||
-	   FAILED(device->CreateRenderTargetView(renderer->scene_msaa, 0, &renderer->scene_msaa_rtv)))
+	if(FAILED(device->CreateTexture2D(&desc, 0, &renderer->view->scene_msaa)) ||
+	   FAILED(device->CreateRenderTargetView(renderer->view->scene_msaa, 0, &renderer->view->scene_msaa_rtv)))
 	{
 		return false;
 	}
@@ -424,8 +446,8 @@ RendererCreateSizeDependentResources(renderer_t *renderer, u32 width, u32 height
 	D3D11_TEXTURE2D_DESC depth_desc = desc;
 	depth_desc.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
 	depth_desc.BindFlags = D3D11_BIND_DEPTH_STENCIL;
-	if(FAILED(device->CreateTexture2D(&depth_desc, 0, &renderer->depth_buffer)) ||
-	   FAILED(device->CreateDepthStencilView(renderer->depth_buffer, 0, &renderer->depth_view)))
+	if(FAILED(device->CreateTexture2D(&depth_desc, 0, &renderer->view->depth_buffer)) ||
+	   FAILED(device->CreateDepthStencilView(renderer->view->depth_buffer, 0, &renderer->view->depth_view)))
 	{
 		return false;
 	}
@@ -434,8 +456,8 @@ RendererCreateSizeDependentResources(renderer_t *renderer, u32 width, u32 height
 	D3D11_TEXTURE2D_DESC hdr_desc = desc;
 	hdr_desc.SampleDesc.Count = 1;
 	hdr_desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
-	if(FAILED(device->CreateTexture2D(&hdr_desc, 0, &renderer->scene_hdr)) ||
-	   FAILED(device->CreateShaderResourceView(renderer->scene_hdr, 0, &renderer->scene_hdr_srv)))
+	if(FAILED(device->CreateTexture2D(&hdr_desc, 0, &renderer->view->scene_hdr)) ||
+	   FAILED(device->CreateShaderResourceView(renderer->view->scene_hdr, 0, &renderer->view->scene_hdr_srv)))
 	{
 		return false;
 	}
@@ -445,7 +467,7 @@ RendererCreateSizeDependentResources(renderer_t *renderer, u32 width, u32 height
 	{
 		hdr_desc.Width = (hdr_desc.Width > 1) ? (hdr_desc.Width / 2) : 1;
 		hdr_desc.Height = (hdr_desc.Height > 1) ? (hdr_desc.Height / 2) : 1;
-		renderer_bloom_level_t *level = &renderer->bloom[idx];
+		renderer_bloom_level_t *level = &renderer->view->bloom[idx];
 		level->width = hdr_desc.Width;
 		level->height = hdr_desc.Height;
 		if(FAILED(device->CreateTexture2D(&hdr_desc, 0, &level->texture)) ||
@@ -469,16 +491,16 @@ RendererCreateSizeDependentResources(renderer_t *renderer, u32 width, u32 height
 	reflection_depth_desc.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
 	reflection_depth_desc.BindFlags = D3D11_BIND_DEPTH_STENCIL;
 	reflection_depth_desc.MiscFlags = 0;
-	if(FAILED(device->CreateTexture2D(&reflection_desc, 0, &renderer->reflection)) ||
-	   FAILED(device->CreateRenderTargetView(renderer->reflection, 0, &renderer->reflection_rtv)) ||
-	   FAILED(device->CreateShaderResourceView(renderer->reflection, 0, &renderer->reflection_srv)) ||
-	   FAILED(device->CreateTexture2D(&reflection_depth_desc, 0, &renderer->reflection_depth)) ||
-	   FAILED(device->CreateDepthStencilView(renderer->reflection_depth, 0, &renderer->reflection_dsv)))
+	if(FAILED(device->CreateTexture2D(&reflection_desc, 0, &renderer->view->reflection)) ||
+	   FAILED(device->CreateRenderTargetView(renderer->view->reflection, 0, &renderer->view->reflection_rtv)) ||
+	   FAILED(device->CreateShaderResourceView(renderer->view->reflection, 0, &renderer->view->reflection_srv)) ||
+	   FAILED(device->CreateTexture2D(&reflection_depth_desc, 0, &renderer->view->reflection_depth)) ||
+	   FAILED(device->CreateDepthStencilView(renderer->view->reflection_depth, 0, &renderer->view->reflection_dsv)))
 	{
 		return false;
 	}
-	renderer->reflection_width = reflection_desc.Width;
-	renderer->reflection_height = reflection_desc.Height;
+	renderer->view->reflection_width = reflection_desc.Width;
+	renderer->view->reflection_height = reflection_desc.Height;
 
 	//    The finished image: readable by shaders (blit), copyable to staging (screenshot) and drawable (compose, and the
 	//    UI on top).
@@ -486,9 +508,9 @@ RendererCreateSizeDependentResources(renderer_t *renderer, u32 width, u32 height
 	resolved_desc.Format = RENDERER_SCENE_FORMAT;
 	resolved_desc.SampleDesc.Count = 1;
 	resolved_desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
-	if(FAILED(device->CreateTexture2D(&resolved_desc, 0, &renderer->scene_resolved)) ||
-	   FAILED(device->CreateShaderResourceView(renderer->scene_resolved, 0, &renderer->scene_resolved_srv)) ||
-	   FAILED(device->CreateRenderTargetView(renderer->scene_resolved, 0, &renderer->scene_resolved_rtv)))
+	if(FAILED(device->CreateTexture2D(&resolved_desc, 0, &renderer->view->scene_resolved)) ||
+	   FAILED(device->CreateShaderResourceView(renderer->view->scene_resolved, 0, &renderer->view->scene_resolved_srv)) ||
+	   FAILED(device->CreateRenderTargetView(renderer->view->scene_resolved, 0, &renderer->view->scene_resolved_rtv)))
 	{
 		return false;
 	}
@@ -498,7 +520,7 @@ RendererCreateSizeDependentResources(renderer_t *renderer, u32 width, u32 height
 	staging_desc.BindFlags = 0;
 	staging_desc.Usage = D3D11_USAGE_STAGING;
 	staging_desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-	if(FAILED(device->CreateTexture2D(&staging_desc, 0, &renderer->screenshot_staging)))
+	if(FAILED(device->CreateTexture2D(&staging_desc, 0, &renderer->view->screenshot_staging)))
 	{
 		return false;
 	}
@@ -507,9 +529,9 @@ RendererCreateSizeDependentResources(renderer_t *renderer, u32 width, u32 height
 	D3D11_TEXTURE2D_DESC id_desc = resolved_desc;
 	id_desc.Format = DXGI_FORMAT_R32_UINT;
 	id_desc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
-	if(FAILED(device->CreateTexture2D(&id_desc, 0, &renderer->id_texture)) ||
-	   FAILED(device->CreateRenderTargetView(renderer->id_texture, 0, &renderer->id_rtv)) ||
-	   FAILED(device->CreateShaderResourceView(renderer->id_texture, 0, &renderer->id_srv)))
+	if(FAILED(device->CreateTexture2D(&id_desc, 0, &renderer->view->id_texture)) ||
+	   FAILED(device->CreateRenderTargetView(renderer->view->id_texture, 0, &renderer->view->id_rtv)) ||
+	   FAILED(device->CreateShaderResourceView(renderer->view->id_texture, 0, &renderer->view->id_srv)))
 	{
 		return false;
 	}
@@ -527,23 +549,23 @@ RendererCreateSizeDependentResources(renderer_t *renderer, u32 width, u32 height
 	readable_srv.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
 	readable_srv.Texture2D.MipLevels = 1;
 
-	if(FAILED(device->CreateTexture2D(&readable_depth_desc, 0, &renderer->id_depth_buffer)) ||
-	   FAILED(device->CreateDepthStencilView(renderer->id_depth_buffer, &readable_dsv, &renderer->id_depth_view)) ||
-	   FAILED(device->CreateShaderResourceView(renderer->id_depth_buffer, &readable_srv, &renderer->id_depth_srv)))
+	if(FAILED(device->CreateTexture2D(&readable_depth_desc, 0, &renderer->view->id_depth_buffer)) ||
+	   FAILED(device->CreateDepthStencilView(renderer->view->id_depth_buffer, &readable_dsv, &renderer->view->id_depth_view)) ||
+	   FAILED(device->CreateShaderResourceView(renderer->view->id_depth_buffer, &readable_srv, &renderer->view->id_depth_srv)))
 	{
 		return false;
 	}
 
 	// 6. Selection depth (see renderer_t::selection_depth_buffer).
-	if(FAILED(device->CreateTexture2D(&readable_depth_desc, 0, &renderer->selection_depth_buffer)) ||
-	   FAILED(device->CreateDepthStencilView(renderer->selection_depth_buffer, &readable_dsv, &renderer->selection_depth_view)) ||
-	   FAILED(device->CreateShaderResourceView(renderer->selection_depth_buffer, &readable_srv, &renderer->selection_depth_srv)))
+	if(FAILED(device->CreateTexture2D(&readable_depth_desc, 0, &renderer->view->selection_depth_buffer)) ||
+	   FAILED(device->CreateDepthStencilView(renderer->view->selection_depth_buffer, &readable_dsv, &renderer->view->selection_depth_view)) ||
+	   FAILED(device->CreateShaderResourceView(renderer->view->selection_depth_buffer, &readable_srv, &renderer->view->selection_depth_srv)))
 	{
 		return false;
 	}
 	
-	renderer->backbuffer_width = width;
-	renderer->backbuffer_height = height;
+	renderer->view->backbuffer_width = width;
+	renderer->view->backbuffer_height = height;
 	
 	return true;
 }
@@ -580,8 +602,8 @@ RendererCaptureScreenshot(renderer_t *renderer)
 	SCRATCH_ARENA(renderer->memory);
 	
 	image_t image = {};
-	image.width = renderer->backbuffer_width;
-	image.height = renderer->backbuffer_height;
+	image.width = renderer->view->backbuffer_width;
+	image.height = renderer->view->backbuffer_height;
 	u64 pixels_size = (u64)image.width * image.height * 4;
 	
 	// push_size asserts when the arena is full, check first to fail softly.
@@ -593,12 +615,12 @@ RendererCaptureScreenshot(renderer_t *renderer)
 	image.pixels = (u8*)push_size(temp_arena, pixels_size);
 	
 	ID3D11DeviceContext *context = renderer->context;
-	context->CopyResource(renderer->screenshot_staging, renderer->scene_resolved);
+	context->CopyResource(renderer->view->screenshot_staging, renderer->view->scene_resolved);
 	
 	// Map waits until the GPU has finished the frame and the copy. It stalls the render thread for a moment,
 	// acceptable for a screenshot, never do this every frame.
 	D3D11_MAPPED_SUBRESOURCE mapped = {};
-	if(FAILED(context->Map(renderer->screenshot_staging, 0, D3D11_MAP_READ, 0, &mapped)))
+	if(FAILED(context->Map(renderer->view->screenshot_staging, 0, D3D11_MAP_READ, 0, &mapped)))
 	{
 		LOG(LogRenderer, Error, "RendererCaptureScreenshot: could not map the staging texture");
 		return;
@@ -618,7 +640,7 @@ RendererCaptureScreenshot(renderer_t *renderer)
 		dest += row_size;
 	}
 	
-	context->Unmap(renderer->screenshot_staging, 0);
+	context->Unmap(renderer->view->screenshot_staging, 0);
 	
 	/* The window ignores alpha, but blended draws (the grid) leave alpha < 255 in the scene image.
 	 * A PNG viewer would then mix those pixels with its own background, so the screenshot is made
@@ -1126,7 +1148,7 @@ RendererGPUWholeFrameBegin(renderer_t *renderer, b32 b_wanted)
 	renderer->context->Begin(frame->disjoint);
 	// As RendererGPUFrameBegin: the wait for the window to give back an image stays out of the measure.
 	float black[4] = {};
-	renderer->context->ClearRenderTargetView(renderer->target_view, black);
+	renderer->context->ClearRenderTargetView(renderer->view->target_view, black);
 	renderer->context->End(frame->begin); // a timestamp has no Begin
 	timer->current = frame;
 	timer->next = (timer->next + 1) % RENDERER_GPU_WHOLE_FRAMES;
@@ -1261,7 +1283,7 @@ RendererGPUFrameBegin(renderer_t *renderer, u32 frame_number)
 	// out of the measure: without this it went to the first thing of the frame (7 ms of shadows, seen on 2026-12-18 with the
 	// GPU ahead of the screen). What is cleared does not matter, the copy at the end covers all of it.
 	float black[4] = {};
-	renderer->context->ClearRenderTargetView(renderer->target_view, black);
+	renderer->context->ClearRenderTargetView(renderer->view->target_view, black);
 	RendererGPUTimestamp(renderer, frame); // times[0]
 	timer->current = frame;
 	timer->next = (timer->next + 1) % RENDERER_GPU_TIMER_FRAMES;
@@ -1458,7 +1480,7 @@ RendererResize(renderer_t *renderer, u32 width, u32 height)
 		return;
 	}
 	
-	if(width == renderer->backbuffer_width && height == renderer->backbuffer_height)
+	if(width == renderer->view->backbuffer_width && height == renderer->view->backbuffer_height)
 	{
 		return;
 	}
@@ -1466,7 +1488,7 @@ RendererResize(renderer_t *renderer, u32 width, u32 height)
 	RendererReleaseSizeDependentResources(renderer);
 	
 	// 0 buffers + UNKNOWN format = keep the ones the swap chain was created with.
-	HRESULT hr = renderer->swap_chain->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, 0);
+	HRESULT hr = renderer->view->swap_chain->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, 0);
 	if(FAILED(hr))
 	{
 		LOG(LogRenderer, Error, "RendererResize: ResizeBuffers failed (0x%08lx)", (unsigned long)hr);
@@ -1511,23 +1533,71 @@ RendererChooseDriverType()
 	return D3D_DRIVER_TYPE_HARDWARE;
 }
 
+/** Flip model swap chain (the modern one, Windows 10+): 2 buffers, while the GPU shows one we draw
+ * into the other. The compositor uses our buffer directly instead of copying it, which is
+ * faster and gives less latency. The old DISCARD (blit) model is deprecated. */
+internal_f DXGI_SWAP_CHAIN_DESC
+RendererSwapChainDesc(HWND window_handle, u32 width, u32 height)
+{
+	DXGI_SWAP_CHAIN_DESC desc = {};
+	desc.BufferCount = 2;
+	desc.BufferDesc.Width = width;
+	desc.BufferDesc.Height = height;
+	desc.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+	desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+	desc.OutputWindow = window_handle;
+	desc.SampleDesc.Count = 1; // flip model does not allow MSAA back buffers
+	desc.Windowed = 1;
+	desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+	return desc;
+}
+
+/** The window of the view is closing: its swap chain and its images go. */
+internal_f void
+RendererCloseView(renderer_t *renderer)
+{
+	RendererReleaseSizeDependentResources(renderer);
+	RendererReleaseResource((IUnknown**)&renderer->view->swap_chain);
+	*renderer->view = {};
+	renderer->context->Flush(); // D3D11 releases later: the window is given back to the system in a few frames
+}
+
+/** From here the view shows this child window: its swap chain, made by whoever made the device, and the images of its size. */
+internal_f b32
+RendererOpenView(renderer_t *renderer, window_t *window, u32 width, u32 height)
+{
+	renderer->view->window = window;
+	DXGI_SWAP_CHAIN_DESC desc = RendererSwapChainDesc(window->handle, width, height);
+	IDXGIDevice *dxgi_device = 0;
+	IDXGIAdapter *adapter = 0;
+	IDXGIFactory *factory = 0;
+	HRESULT hr = renderer->device->QueryInterface(__uuidof(IDXGIDevice), (void**)&dxgi_device);
+	if(SUCCEEDED(hr))
+	{
+		hr = dxgi_device->GetAdapter(&adapter);
+	}
+	if(SUCCEEDED(hr))
+	{
+		hr = adapter->GetParent(__uuidof(IDXGIFactory), (void**)&factory);
+	}
+	if(SUCCEEDED(hr))
+	{
+		hr = factory->CreateSwapChain(renderer->device, &desc, &renderer->view->swap_chain);
+	}
+	RendererReleaseResource((IUnknown**)&factory);
+	RendererReleaseResource((IUnknown**)&adapter);
+	RendererReleaseResource((IUnknown**)&dxgi_device);
+	if(FAILED(hr) || !RendererCreateSizeDependentResources(renderer, width, height))
+	{
+		LOG(LogRenderer, Error, "RendererOpenView: the window has nothing to be drawn into (0x%08lx)", (unsigned long)hr);
+		return false;
+	}
+	return true;
+}
+
 bool RenderInitWindows(renderer_t *_renderer, renderer_init_params _params)
 {
-	/* Flip model swap chain (the modern one, Windows 10+): 2 buffers, while the GPU shows one we draw
-	 * into the other. The compositor uses our buffer directly instead of copying it, which is
-	 * faster and gives less latency. The old DISCARD (blit) model is deprecated. */
-	DXGI_SWAP_CHAIN_DESC swap_chain_description = {};
-	swap_chain_description.BufferCount = 2;
-	swap_chain_description.BufferDesc.Width = _params.width;
-	swap_chain_description.BufferDesc.Height = _params.height;
-	swap_chain_description.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;	
-	swap_chain_description.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-	swap_chain_description.OutputWindow = _params.window_handle;
-	swap_chain_description.SampleDesc.Count = 1; // flip model does not allow MSAA back buffers
-	swap_chain_description.Windowed = 1;
-	swap_chain_description.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
-	
-	
+	DXGI_SWAP_CHAIN_DESC swap_chain_description = RendererSwapChainDesc(_params.window_handle, _params.width, _params.height);
 	HRESULT hr = D3D11CreateDeviceAndSwapChain(
 											   0, 
 											   RendererChooseDriverType(),
@@ -1537,7 +1607,7 @@ bool RenderInitWindows(renderer_t *_renderer, renderer_init_params _params)
 											   0,
 											   D3D11_SDK_VERSION,
 											   &swap_chain_description,
-											   &_renderer->swap_chain,
+											   &_renderer->view->swap_chain,
 											   &_renderer->device,
 											   0,
 											   &_renderer->context
@@ -1761,6 +1831,8 @@ RendererInitInternal(arena_t *render_arena)
 	WindowGetClientSize(&g_engine->main_window, &params.width, &params.height);
 	
 	g_renderer.memory = render_arena;
+	g_renderer.view = &g_renderer.views[WINDOW_MAIN];
+	g_renderer.view->window = &g_engine->main_window;
 		
 	return RenderInitWindows(&g_renderer, params);
 }
@@ -1988,20 +2060,20 @@ BeginFrame(renderer_t *_renderer)
 {	
 	TRACE(BeginFrame);
 	// The scene is drawn into our multisampled scene image, the back buffer is only touched by the blit.
-	_renderer->context->OMSetRenderTargets(1, &_renderer->scene_msaa_rtv, _renderer->depth_view);
+	_renderer->context->OMSetRenderTargets(1, &_renderer->view->scene_msaa_rtv, _renderer->view->depth_view);
 
 	D3D11_VIEWPORT vp = { };
-	vp.Width = (FLOAT)_renderer->backbuffer_width;
-	vp.Height = (FLOAT)_renderer->backbuffer_height;
+	vp.Width = (FLOAT)_renderer->view->backbuffer_width;
+	vp.Height = (FLOAT)_renderer->view->backbuffer_height;
 	vp.MinDepth = 0.0f;
 	vp.MaxDepth = 1.0f;
 	_renderer->context->RSSetViewports(1, &vp);
 
 	float clear_color[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
-	_renderer->context->ClearRenderTargetView(_renderer->scene_msaa_rtv, clear_color);
+	_renderer->context->ClearRenderTargetView(_renderer->view->scene_msaa_rtv, clear_color);
 	
 	_renderer->context->ClearDepthStencilView(
-											  _renderer->depth_view,
+											  _renderer->view->depth_view,
 											  D3D11_CLEAR_DEPTH,
 											  1.0f,
 											  0
@@ -2030,12 +2102,12 @@ BlitSceneToBackBuffer(renderer_t *renderer)
 
 	// With the flip model Present() unbinds the back buffer, so it is bound again every frame.
 	// No depth buffer: the blit is a plain copy.
-	context->OMSetRenderTargets(1, &renderer->target_view, 0);
+	context->OMSetRenderTargets(1, &renderer->view->target_view, 0);
 
 	// The fullscreen triangle covers every pixel, no clear needed.
 	D3D11_VIEWPORT vp = {};
-	vp.Width = (FLOAT)renderer->backbuffer_width;
-	vp.Height = (FLOAT)renderer->backbuffer_height;
+	vp.Width = (FLOAT)renderer->view->backbuffer_width;
+	vp.Height = (FLOAT)renderer->view->backbuffer_height;
 	vp.MinDepth = 0.0f;
 	vp.MaxDepth = 1.0f;
 	context->RSSetViewports(1, &vp);
@@ -2050,7 +2122,7 @@ BlitSceneToBackBuffer(renderer_t *renderer)
 	context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 	context->VSSetShader(renderer->blit_vs, 0, 0);
 	context->PSSetShader(renderer->blit_ps, 0, 0);
-	context->PSSetShaderResources(0, 1, &renderer->scene_resolved_srv);
+	context->PSSetShaderResources(0, 1, &renderer->view->scene_resolved_srv);
 	context->PSSetSamplers(0, 1, &renderer->sampler_point_clamp);
 
 	context->Draw(3, 0);
@@ -2070,7 +2142,7 @@ RenderUI(renderer_t *renderer, ui_draw_list_t *list)
 	TRACE(RenderUI);
 	if((list->vertex_count == 0) || !renderer->ui_vs || !renderer->ui_ps || !renderer->ui_input_layout ||
 	   !renderer->ui_vertex_buffer || !renderer->cb_ui || !renderer->ui_atlas_srv || !renderer->rs_ui ||
-	   !renderer->scene_resolved_rtv)
+	   !renderer->view->scene_resolved_rtv)
 	{
 		return;
 	}
@@ -2086,8 +2158,8 @@ RenderUI(renderer_t *renderer, ui_draw_list_t *list)
 	bytes_copy(mapped.pData, list->vertices, sizeof(ui_vertex_t) * list->vertex_count);
 	context->Unmap(renderer->ui_vertex_buffer, 0);
 
-	f32 width = (f32)renderer->backbuffer_width;
-	f32 height = (f32)renderer->backbuffer_height;
+	f32 width = (f32)renderer->view->backbuffer_width;
+	f32 height = (f32)renderer->view->backbuffer_height;
 	if(SUCCEEDED(context->Map(renderer->cb_ui, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)))
 	{
 		constant_buffer_ui *cb = (constant_buffer_ui*)mapped.pData;
@@ -2101,7 +2173,7 @@ RenderUI(renderer_t *renderer, ui_draw_list_t *list)
 	viewport.Height = height;
 	viewport.MaxDepth = 1.0f;
 	context->RSSetViewports(1, &viewport);
-	context->OMSetRenderTargets(1, &renderer->scene_resolved_rtv, 0);
+	context->OMSetRenderTargets(1, &renderer->view->scene_resolved_rtv, 0);
 
 	float blend_factor[4] = {};
 	context->OMSetBlendState(renderer->bs_alpha, blend_factor, 0xFFFFFFFF);
@@ -2229,9 +2301,9 @@ RenderBloomAndCompose(renderer_t *renderer)
 	context->PSSetSamplers(0, 1, &renderer->sampler_linear_clamp);
 
 	// Down: each level from the one before, the first from the scene.
-	renderer_bloom_level_t *levels = renderer->bloom;
+	renderer_bloom_level_t *levels = renderer->view->bloom;
 	RenderBloomPass(renderer, renderer->bloom_ps, BloomMode_Bright, levels[0].rtv, levels[0].width, levels[0].height,
-	                renderer->scene_hdr_srv, renderer->backbuffer_width, renderer->backbuffer_height, 0);
+	                renderer->view->scene_hdr_srv, renderer->view->backbuffer_width, renderer->view->backbuffer_height, 0);
 	for(u32 idx = 1;
 		idx < RENDERER_BLOOM_LEVELS;
 		++idx)
@@ -2251,9 +2323,9 @@ RenderBloomAndCompose(renderer_t *renderer)
 	}
 	context->OMSetBlendState(0, blend_factor, 0xFFFFFFFF);
 
-	RenderBloomPass(renderer, renderer->compose_ps, 0, renderer->scene_resolved_rtv, renderer->backbuffer_width,
-	                renderer->backbuffer_height, renderer->scene_hdr_srv, renderer->backbuffer_width,
-	                renderer->backbuffer_height, levels[0].srv);
+	RenderBloomPass(renderer, renderer->compose_ps, 0, renderer->view->scene_resolved_rtv, renderer->view->backbuffer_width,
+	                renderer->view->backbuffer_height, renderer->view->scene_hdr_srv, renderer->view->backbuffer_width,
+	                renderer->view->backbuffer_height, levels[0].srv);
 
 	ID3D11ShaderResourceView *null_srvs[2] = {};
 	context->PSSetShaderResources(0, 2, null_srvs);
@@ -2262,38 +2334,79 @@ RenderBloomAndCompose(renderer_t *renderer)
 	context->OMSetDepthStencilState(0, 0);
 }
 
+/** Render thread: what the scene of the view becomes. Resolve and glow. */
 internal_f void
-EndFrame(renderer_t *_renderer, frame_data_t *frame)
+RenderFinishedScene(renderer_t *renderer)
 {
-	TRACE(EndFrame);
 	/* Resolve: average the 4 MSAA samples of every pixel into the 1 sample HDR image, the only one shaders can read.
 	 * Then its glow, and all of it into the finished image (0..1). */
 	{
 		TRACE_GPU(Resolve MSAA);
-		_renderer->context->ResolveSubresource(_renderer->scene_hdr, 0, _renderer->scene_msaa, 0, RENDERER_HDR_FORMAT);
+		renderer->context->ResolveSubresource(renderer->view->scene_hdr, 0, renderer->view->scene_msaa, 0, RENDERER_HDR_FORMAT);
 	}
-	RenderBloomAndCompose(_renderer);
+	RenderBloomAndCompose(renderer);
+}
 
-	// UI after the resolve, straight on the 1-sample image: no MSAA averaging on text, and the screenshot has it. The game's first:
-	// the editor's panels and the engine's overlay go on top of it.
-	RenderUI(_renderer, &frame->game_ui_draw);
-	RenderUI(_renderer, &frame->ui_draw);
-	
-	if(_renderer->screenshot_pending)
+/** Render thread, a view with no scene in it: black, for its UI. */
+internal_f void
+RenderNoScene(renderer_t *renderer)
+{
+	float clear_color[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+	renderer->context->ClearRenderTargetView(renderer->view->scene_resolved_rtv, clear_color);
+}
+
+/** Render thread, the view's finished image: the UI on it, straight on the 1-sample image: no MSAA averaging on text, and the screenshot
+ * has it. The game's first: the editor's panels and the engine's overlay go on top of it. */
+internal_f void
+RenderViewUI(renderer_t *renderer, frame_data_t *frame)
+{
+	RenderUI(renderer, &frame->game_ui_draw);
+	RenderUI(renderer, &frame->ui_draw);
+}
+
+/** Render thread: the end of the frame, with every view drawn. The screenshot (of one of them), the copy of each one to its window, and all
+ * of them shown. */
+internal_f void
+EndFrame(renderer_t *renderer, frame_data_t *frame)
+{
+	TRACE(EndFrame);
+	if(renderer->screenshot_pending)
 	{
-		RendererCaptureScreenshot(_renderer);
+		renderer->view = RendererScreenshotView(renderer);
+		RendererCaptureScreenshot(renderer);
+		renderer->view = &renderer->views[WINDOW_MAIN];
 	}
 
-	BlitSceneToBackBuffer(_renderer);
-	RendererGPUFrameEnd(_renderer);
-	RendererGPUWholeFrameEnd(_renderer);
-	RendererTraceCounters(_renderer);
+	for(u32 idx = 0;
+		idx < WINDOWS_MAX;
+		++idx)
 	{
-		// Until the screen is ready for another image: the GPU still drawing the last ones is in here too.
+		if(renderer->views[idx].window)
+		{
+			renderer->view = &renderer->views[idx];
+			BlitSceneToBackBuffer(renderer);
+		}
+	}
+	renderer->view = &renderer->views[WINDOW_MAIN];
+	RendererGPUFrameEnd(renderer);
+	RendererGPUWholeFrameEnd(renderer);
+	RendererTraceCounters(renderer);
+	{
+		// Until the screen is ready for another image: the GPU still drawing the last ones is in here too. Only the main one waits for it,
+		// the last: the children are shown at once.
 		TRACE_WAIT(Present);
 		f64 wait_begin = PlatformNow();
-		_renderer->swap_chain->Present(frame->b_vsync ? 1 : 0, 0);
-		_renderer->frame_wait_ms = (f32)(PlatformNow() - wait_begin);
+		for(u32 idx = 1;
+			idx < WINDOWS_MAX;
+			++idx)
+		{
+			if(renderer->views[idx].window)
+			{
+				renderer->views[idx].swap_chain->Present(0, 0);
+			}
+		}
+		renderer->view->swap_chain->Present(frame->b_vsync ? 1 : 0, 0);
+		renderer->frame_wait_ms = (f32)(PlatformNow() - wait_begin);
 	}
 }
 
@@ -2422,7 +2535,7 @@ RenderShadowMaps(renderer_t *renderer, frame_data_t *frame)
 			{
 				scene_proxy_t *proxy = &g_scene->scene_proxies[slot];
 				gpu_mesh_t *mesh = &renderer->meshes[proxy->mesh];
-				if(!proxy->b_in_use || (mesh->indexes_count == 0))
+				if(!proxy->b_in_use || (mesh->indexes_count == 0) || !RendererIsEntityInView(proxy->entity_id, ENTITY_ID_NONE))
 				{
 					continue;
 				}
@@ -2516,7 +2629,7 @@ RenderMeshes(renderer_t *renderer, camera_t *camera, enum_draw_pass pass, u32 on
 {
 	TRACE(RenderMeshes);
 	TRACE_GPU(Meshes);
-	f32 aspect = (f32)renderer->backbuffer_width / (f32)renderer->backbuffer_height;
+	f32 aspect = (f32)renderer->view->backbuffer_width / (f32)renderer->view->backbuffer_height;
 	
 	mat4_t projTview;
 	b32 b_reflection = (pass == DrawPass_Reflection);
@@ -2543,7 +2656,7 @@ RenderMeshes(renderer_t *renderer, camera_t *camera, enum_draw_pass pass, u32 on
 		gpu_texture_t *texture = &renderer->textures[proxy->texture];
 		transform_t transform = proxy->transform;
 		u32 mesh_flags = proxy->render_flags;
-		if((only_entity_id != ENTITY_ID_NONE) && (proxy->entity_id != only_entity_id))
+		if(!RendererIsEntityInView(proxy->entity_id, only_entity_id))
 		{
 			continue;
 		}
@@ -2594,7 +2707,7 @@ RenderSprites(renderer_t *renderer, frame_data_t *frame, enum_draw_pass pass, u3
 	}
 	TRACE_GPU(Sprites);
 
-	f32 aspect = (f32)renderer->backbuffer_width / (f32)renderer->backbuffer_height;
+	f32 aspect = (f32)renderer->view->backbuffer_width / (f32)renderer->view->backbuffer_height;
 	mat4_t view_projection;
 	camera_t camera = frame->camera; // the one they are moved towards (SPRITE_DEPTH_BIAS)
 	if(b_reflection)
@@ -2630,7 +2743,7 @@ RenderSprites(renderer_t *renderer, frame_data_t *frame, enum_draw_pass pass, u3
 		{
 			continue;
 		}
-		if((only_entity_id != ENTITY_ID_NONE) && (sprite->entity_id != only_entity_id))
+		if(!RendererIsEntityInView(sprite->entity_id, only_entity_id))
 		{
 			continue;
 		}
@@ -2678,6 +2791,13 @@ RenderSprites(renderer_t *renderer, frame_data_t *frame, enum_draw_pass pass, u3
 		cb->uv_limits[1] = cb->uv[1] + texel_v * 0.5f;
 		cb->uv_limits[2] = cb->uv[2] - texel_u * 0.5f;
 		cb->uv_limits[3] = cb->uv[3] - texel_v * 0.5f;
+		if(sprite->b_mirrored)
+		{
+			// The quad's left reads the right of the drawing. uv_limits stays: it is where it may read, not in which order.
+			f32 left = cb->uv[0];
+			cb->uv[0] = cb->uv[2];
+			cb->uv[2] = left;
+		}
 		renderer->context->Unmap(renderer->cb_sprite, 0);
 
 		renderer->context->Draw(enum_billboard_corner_num, 0);
@@ -2706,7 +2826,7 @@ RenderDebugList(renderer_t *renderer, frame_data_t *frame, debug_draw_list_t *li
 	bytes_copy(mapped.pData, list->vertices, sizeof(debug_vertex_t) * list->vertex_count);
 	context->Unmap(renderer->debug_vertex_buffer, 0);
 
-	f32 aspect = (f32)renderer->backbuffer_width / (f32)renderer->backbuffer_height;
+	f32 aspect = (f32)renderer->view->backbuffer_width / (f32)renderer->view->backbuffer_height;
 	mat4_t view_projection;
 	CameraComputeViewProjection(&frame->camera, aspect, &view_projection);
 	if(SUCCEEDED(context->Map(renderer->cb_debug_draw, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)))
@@ -2807,7 +2927,7 @@ RendererReadPicks(renderer_t *renderer)
 internal_f b32
 RendererFrameNeedsIds(renderer_t *renderer, frame_data_t *frame)
 {
-	if(!renderer->id_rtv || !renderer->id_depth_view || !renderer->id_vs || !renderer->id_ps || !renderer->cb_id)
+	if(!renderer->view->id_rtv || !renderer->view->id_depth_view || !renderer->id_vs || !renderer->id_ps || !renderer->cb_id)
 	{
 		return false;
 	}
@@ -2821,12 +2941,12 @@ RenderIdScene(renderer_t *renderer, frame_data_t *frame)
 	TRACE(RenderIdScene);
 	TRACE_GPU(Entity ids);
 	ID3D11DeviceContext *context = renderer->context;
-	context->OMSetRenderTargets(1, &renderer->id_rtv, renderer->id_depth_view);
+	context->OMSetRenderTargets(1, &renderer->view->id_rtv, renderer->view->id_depth_view);
 
 	// 0 everywhere = nothing. (For an integer image the clear values are converted to integers.)
 	float clear_ids[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
-	context->ClearRenderTargetView(renderer->id_rtv, clear_ids);
-	context->ClearDepthStencilView(renderer->id_depth_view, D3D11_CLEAR_DEPTH, 1.0f, 0);
+	context->ClearRenderTargetView(renderer->view->id_rtv, clear_ids);
+	context->ClearDepthStencilView(renderer->view->id_depth_view, D3D11_CLEAR_DEPTH, 1.0f, 0);
 
 	float blend_factor[4] = {};
 	context->OMSetBlendState(0, blend_factor, 0xFFFFFFFF);
@@ -2851,8 +2971,8 @@ internal_f void
 RenderSelectionDepth(renderer_t *renderer, frame_data_t *frame)
 {
 	ID3D11DeviceContext *context = renderer->context;
-	context->OMSetRenderTargets(0, 0, renderer->selection_depth_view);
-	context->ClearDepthStencilView(renderer->selection_depth_view, D3D11_CLEAR_DEPTH, 1.0f, 0);
+	context->OMSetRenderTargets(0, 0, renderer->view->selection_depth_view);
+	context->ClearDepthStencilView(renderer->view->selection_depth_view, D3D11_CLEAR_DEPTH, 1.0f, 0);
 
 	context->IASetInputLayout(renderer->input_layout);
 	context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -2875,7 +2995,7 @@ RenderIdShapesAndPick(renderer_t *renderer, frame_data_t *frame)
 	TRACE(RenderIdShapesAndPick);
 	TRACE_GPU(Entity ids of shapes);
 	ID3D11DeviceContext *context = renderer->context;
-	context->OMSetRenderTargets(1, &renderer->id_rtv, renderer->id_depth_view);
+	context->OMSetRenderTargets(1, &renderer->view->id_rtv, renderer->view->id_depth_view);
 	if(renderer->debug_id_ps)
 	{
 		RenderDebugDraw(renderer, frame, true);
@@ -2888,7 +3008,7 @@ RenderIdShapesAndPick(renderer_t *renderer, frame_data_t *frame)
 	}
 
 	b32 b_inside = (pick->x >= 0) && (pick->y >= 0) &&
-		((u32)pick->x < renderer->backbuffer_width) && ((u32)pick->y < renderer->backbuffer_height);
+		((u32)pick->x < renderer->view->backbuffer_width) && ((u32)pick->y < renderer->view->backbuffer_height);
 	if(!b_inside)
 	{
 		// Outside the window there is nothing: answered at once, no GPU work.
@@ -2911,7 +3031,7 @@ RenderIdShapesAndPick(renderer_t *renderer, frame_data_t *frame)
 	box.right = box.left + 1;
 	box.bottom = box.top + 1;
 	box.back = 1;
-	context->CopySubresourceRegion(slot->staging, 0, 0, 0, 0, renderer->id_texture, 0, &box);
+	context->CopySubresourceRegion(slot->staging, 0, 0, 0, 0, renderer->view->id_texture, 0, &box);
 
 	slot->frame_number = frame->frame_number;
 	slot->b_pending = true;
@@ -2925,7 +3045,7 @@ RenderFullscreenOverScene(renderer_t *renderer, ID3D11PixelShader *pixel_shader,
 						  ID3D11ShaderResourceView **srvs, u32 srv_count)
 {
 	ID3D11DeviceContext *context = renderer->context;
-	context->OMSetRenderTargets(1, &renderer->scene_msaa_rtv, 0);
+	context->OMSetRenderTargets(1, &renderer->view->scene_msaa_rtv, 0);
 
 	float blend_factor[4] = {};
 	context->OMSetBlendState(0, blend_factor, 0xFFFFFFFF);
@@ -2954,7 +3074,7 @@ RenderSelectionOutline(renderer_t *renderer, frame_data_t *frame)
 {
 	TRACE(RenderSelectionOutline);
 	if((frame->selected_entity_id == ENTITY_ID_NONE) || !renderer->outline_ps || !renderer->cb_outline ||
-	   !renderer->id_depth_srv || !renderer->selection_depth_srv)
+	   !renderer->view->id_depth_srv || !renderer->view->selection_depth_srv)
 	{
 		return;
 	}
@@ -2965,7 +3085,7 @@ RenderSelectionOutline(renderer_t *renderer, frame_data_t *frame)
 	// Tolerance from pixels to depth units: the orthographic depth is (distance - near) / (far - near).
 	camera_t *camera = &frame->camera;
 	f32 tolerance_world = RENDERER_SELECTION_OUTLINE_DEPTH_TOLERANCE_PIXELS *
-		CameraWorldUnitsPerPixel(camera, renderer->backbuffer_height);
+		CameraWorldUnitsPerPixel(camera, renderer->view->backbuffer_height);
 
 	D3D11_MAPPED_SUBRESOURCE mapped = {};
 	if(FAILED(renderer->context->Map(renderer->cb_outline, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)))
@@ -2976,8 +3096,8 @@ RenderSelectionOutline(renderer_t *renderer, frame_data_t *frame)
 	debug_color_t color = RENDERER_SELECTION_OUTLINE_COLOR;
 	cb->radius = RENDERER_SELECTION_OUTLINE_RADIUS;
 	cb->depth_tolerance = tolerance_world / (camera->far_z - camera->near_z);
-	cb->width = renderer->backbuffer_width;
-	cb->height = renderer->backbuffer_height;
+	cb->width = renderer->view->backbuffer_width;
+	cb->height = renderer->view->backbuffer_height;
 	for(u32 channel = 0;
 		channel < 4;
 		++channel)
@@ -2986,7 +3106,7 @@ RenderSelectionOutline(renderer_t *renderer, frame_data_t *frame)
 	}
 	renderer->context->Unmap(renderer->cb_outline, 0);
 
-	ID3D11ShaderResourceView *srvs[2] = { renderer->selection_depth_srv, renderer->id_depth_srv };
+	ID3D11ShaderResourceView *srvs[2] = { renderer->view->selection_depth_srv, renderer->view->id_depth_srv };
 	RenderFullscreenOverScene(renderer, renderer->outline_ps, renderer->cb_outline, srvs, 2);
 }
 
@@ -3002,14 +3122,14 @@ RenderReflection(renderer_t *renderer, frame_data_t *frame)
 		++slot)
 	{
 		scene_proxy_t *proxy = &g_scene->scene_proxies[slot];
-		b_wet = proxy->b_in_use && (proxy->wetness > 0.0f);
+		b_wet = proxy->b_in_use && (proxy->wetness > 0.0f) && RendererIsEntityInView(proxy->entity_id, ENTITY_ID_NONE);
 	}
 	for(u32 idx = 0;
 		(idx < g_scene->current_addon_proxies) && !b_wet;
 		++idx)
 	{
 		addon_proxy_t *addon = &g_scene->addon_proxies[idx];
-		b_wet = addon->b_in_use && AddonEffectDesc(addon->effect)->b_reflects;
+		b_wet = addon->b_in_use && AddonEffectDesc(addon->effect)->b_reflects && RendererIsEntityInView(addon->entity_id, ENTITY_ID_NONE);
 	}
 	if(!b_wet || (frame->isolated_entity_id != ENTITY_ID_NONE))
 	{
@@ -3021,17 +3141,17 @@ RenderReflection(renderer_t *renderer, frame_data_t *frame)
 	// It was being read until the end of the last frame: an image cannot be read and written at once.
 	ID3D11ShaderResourceView *null_srv = 0;
 	context->PSSetShaderResources(1, 1, &null_srv);
-	context->OMSetRenderTargets(1, &renderer->reflection_rtv, renderer->reflection_dsv);
+	context->OMSetRenderTargets(1, &renderer->view->reflection_rtv, renderer->view->reflection_dsv);
 
 	D3D11_VIEWPORT viewport = {};
-	viewport.Width = (FLOAT)renderer->reflection_width;
-	viewport.Height = (FLOAT)renderer->reflection_height;
+	viewport.Width = (FLOAT)renderer->view->reflection_width;
+	viewport.Height = (FLOAT)renderer->view->reflection_height;
 	viewport.MaxDepth = 1.0f;
 	context->RSSetViewports(1, &viewport);
 
 	float clear_color[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
-	context->ClearRenderTargetView(renderer->reflection_rtv, clear_color);
-	context->ClearDepthStencilView(renderer->reflection_dsv, D3D11_CLEAR_DEPTH, 1.0f, 0);
+	context->ClearRenderTargetView(renderer->view->reflection_rtv, clear_color);
+	context->ClearDepthStencilView(renderer->view->reflection_dsv, D3D11_CLEAR_DEPTH, 1.0f, 0);
 
 	// As BeginFrame: the same shaders and the same lights, seen from under the ground.
 	context->IASetInputLayout(renderer->input_layout);
@@ -3044,77 +3164,124 @@ RenderReflection(renderer_t *renderer, frame_data_t *frame)
 	RenderSprites(renderer, frame, DrawPass_Reflection, ENTITY_ID_NONE);
 
 	context->OMSetRenderTargets(0, 0, 0);
-	context->GenerateMips(renderer->reflection_srv);
+	context->GenerateMips(renderer->view->reflection_srv);
 	renderer->b_reflection = true;
+}
+
+/** Render thread: the level (or the only thing in it that is seen) as the frame says, in the view's finished image. */
+internal_f void
+RenderScene(renderer_t *renderer, frame_data_t *frame)
+{
+	RenderShadowMaps(renderer, frame);
+	RenderReflection(renderer, frame);
+	BeginFrame(renderer);
+	RendererSetLighting(renderer, frame, &frame->camera);
+	if(renderer->b_reflection)
+	{
+		renderer->context->PSSetShaderResources(1, 1, &renderer->view->reflection_srv);
+		renderer->context->PSSetSamplers(1, 1, &renderer->sampler_linear_clamp);
+	}
+
+	// The isolated view (editor): only that entity, and the grid to see it against.
+	RenderMeshes(renderer, &frame->camera, DrawPass_Screen, frame->isolated_entity_id);
+	RenderSprites(renderer, frame, DrawPass_Screen, frame->isolated_entity_id);
+	RenderWorldOverlay(renderer, frame); // after them: it uses their depth
+	
+	// Debug overlay, drawn on top of everything (no depth test).
+	if(frame->b_debug_grid || (frame->isolated_entity_id != ENTITY_ID_NONE))
+	{
+		f32 aspect = (f32)renderer->view->backbuffer_width / (f32)renderer->view->backbuffer_height;
+		mat4_t view_projection;
+		CameraComputeViewProjection(&frame->camera, aspect, &view_projection);
+		RenderGrid(renderer, &frame->camera, &view_projection);
+	}
+
+	b32 b_ids = RendererFrameNeedsIds(renderer, frame);
+	if(b_ids)
+	{
+		RenderIdScene(renderer, frame);
+		RenderSelectionOutline(renderer, frame);
+	}
+
+	// The ID passes leave their own image bound: back to the scene image for the debug shapes.
+	renderer->context->OMSetRenderTargets(1, &renderer->view->scene_msaa_rtv, renderer->view->depth_view);
+	RenderDebugDraw(renderer, frame, false);
+
+	if(b_ids)
+	{
+		RenderIdShapesAndPick(renderer, frame);
+
+		// ID view: the scene image is replaced by the ID image in colours (before the resolve: screenshots show it).
+		if((frame->view == RenderView_Ids) && renderer->id_view_ps && renderer->view->id_srv)
+		{
+			RenderFullscreenOverScene(renderer, renderer->id_view_ps, 0, &renderer->view->id_srv, 1);
+		}
+	}
+	RenderFinishedScene(renderer);
+}
+
+/** Render thread: one window, whole, in its view's finished image. A child's view is opened the first time. */
+internal_f void
+RenderView(renderer_t *renderer, frame_data_t *frame, window_t *window)
+{
+	u32 width = 0;
+	u32 height = 0;
+	WindowGetClientSize(window, &width, &height);
+	if(!renderer->view->window && ((width == 0) || (height == 0) || !RendererOpenView(renderer, window, width, height)))
+	{
+		RendererCloseView(renderer);
+		return;
+	}
+	RendererResize(renderer, width, height); // nothing unless it changed
+
+	if(frame->b_scene)
+	{
+		RenderScene(renderer, frame);
+	}
+	else
+	{
+		RenderNoScene(renderer);
+	}
+	RenderViewUI(renderer, frame);
 }
 
 global_f void
 RendererUpdate(engine_shared_data_t *engine_data)
 {
-	// Does nothing unless the window client size changed.
-	u32 client_width, client_height;
-	WindowGetClientSize(&g_engine->main_window, &client_width, &client_height);
-	RendererResize(&g_renderer, client_width, client_height);
-	
+	renderer_t *renderer = &g_renderer;
+
 	// The frame the engine thread handed over: its data stays untouched while we draw it.
 	frame_pipeline_t *pipeline = g_engine->frame_pipeline;
 	frame_data_t *frame = &pipeline->buffers[pipeline->render_index];
 
-	g_renderer.draw_calls = 0;
-	g_renderer.triangles = 0;
-	RendererGPUTimerRead(&g_renderer);
-	RendererGPUWholeTimerRead(&g_renderer);
-	RendererGPUFrameBegin(&g_renderer, frame->frame_number);
-	RendererGPUWholeFrameBegin(&g_renderer, frame->b_measure_gpu);
-
-	RenderShadowMaps(&g_renderer, frame);
-	RenderReflection(&g_renderer, frame);
-	BeginFrame(&g_renderer);
-	RendererSetLighting(&g_renderer, frame, &frame->camera);
-	if(g_renderer.b_reflection)
-	{
-		g_renderer.context->PSSetShaderResources(1, 1, &g_renderer.reflection_srv);
-		g_renderer.context->PSSetSamplers(1, 1, &g_renderer.sampler_linear_clamp);
-	}
-
-	// The isolated view (editor): only that entity, and the grid to see it against.
-	RenderMeshes(&g_renderer, &frame->camera, DrawPass_Screen, frame->isolated_entity_id);
-	RenderSprites(&g_renderer, frame, DrawPass_Screen, frame->isolated_entity_id);
-	RenderWorldOverlay(&g_renderer, frame); // after them: it uses their depth
-	
-	// Debug overlay, drawn on top of everything (no depth test).
-	if(frame->b_debug_grid || (frame->isolated_entity_id != ENTITY_ID_NONE))
-	{
-		f32 aspect = (f32)g_renderer.backbuffer_width / (f32)g_renderer.backbuffer_height;
-		mat4_t view_projection;
-		CameraComputeViewProjection(&frame->camera, aspect, &view_projection);
-		RenderGrid(&g_renderer, &frame->camera, &view_projection);
-	}
+	renderer->draw_calls = 0;
+	renderer->triangles = 0;
+	RendererGPUTimerRead(renderer);
+	RendererGPUWholeTimerRead(renderer);
+	RendererGPUFrameBegin(renderer, frame->frame_number);
+	RendererGPUWholeFrameBegin(renderer, frame->b_measure_gpu);
 
 	// Answers the GPU already finished: first, so their slots are free for this frame's request.
-	RendererReadPicks(&g_renderer);
+	RendererReadPicks(renderer);
 
-	b32 b_ids = RendererFrameNeedsIds(&g_renderer, frame);
-	if(b_ids)
+	renderer->view = &renderer->views[WINDOW_MAIN];
+	RenderView(renderer, frame, &g_engine->main_window);
+	for(u32 idx = 0;
+		idx < WINDOW_CHILDREN_MAX;
+		++idx)
 	{
-		RenderIdScene(&g_renderer, frame);
-		RenderSelectionOutline(&g_renderer, frame);
-	}
-
-	// The ID passes leave their own image bound: back to the scene image for the debug shapes.
-	g_renderer.context->OMSetRenderTargets(1, &g_renderer.scene_msaa_rtv, g_renderer.depth_view);
-	RenderDebugDraw(&g_renderer, frame, false);
-
-	if(b_ids)
-	{
-		RenderIdShapesAndPick(&g_renderer, frame);
-
-		// ID view: the scene image is replaced by the ID image in colours (before the resolve: screenshots show it).
-		if((frame->view == RenderView_Ids) && g_renderer.id_view_ps && g_renderer.id_srv)
+		frame_data_t *child = &pipeline->child_buffers[pipeline->render_index][idx];
+		renderer->view = &renderer->views[idx + 1];
+		if(child->b_shown)
 		{
-			RenderFullscreenOverScene(&g_renderer, g_renderer.id_view_ps, 0, &g_renderer.id_srv, 1);
+			RenderView(renderer, child, &g_engine->window_manager.children[idx].window);
+		}
+		else if(renderer->view->window)
+		{
+			RendererCloseView(renderer);
 		}
 	}
-	
-	EndFrame(&g_renderer, frame);
+	renderer->view = &renderer->views[WINDOW_MAIN];
+
+	EndFrame(renderer, frame);
 }

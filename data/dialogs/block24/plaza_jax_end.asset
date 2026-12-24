@@ -1,0 +1,39 @@
+version 1
+asset Dialog
+{
+	widget "../data/widgets/dialog_widget.asset"
+	speakers
+	{
+		{
+			name "Jax"
+			color { r 0.4 g 0.85 b 1 a 1 }
+		}
+		{
+			name "Kira"
+			color { r 1 g 0.45 b 0.75 a 1 }
+		}
+	}
+	lines
+	{
+		{
+			speaker "Jax"
+			text "So. Which one are you?"
+		}
+		{
+			speaker "Kira"
+			text "The one who came back to ask."
+		}
+		{
+			speaker "Jax"
+			text "The other Kira owed me forty credits."
+		}
+		{
+			speaker "Kira"
+			text "Then I am definitely someone else."
+		}
+		{
+			speaker "Jax"
+			text "Ha. Yes. That is exactly what she would say."
+		}
+	}
+}

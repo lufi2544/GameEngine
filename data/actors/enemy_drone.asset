@@ -10,7 +10,11 @@ asset Actor
 	component Sprite
 	{
 		texture_name "../data/textures/enemy_drone.asset"
-		height 1.6
+		height 1.43
+	}
+	component Animation
+	{
+		animation "../data/animations/enemy_drone.asset"
 	}
 	component Health
 	{
@@ -22,5 +26,7 @@ asset Actor
 		move_range 5
 		attack_range 2
 		attack_damage 2
+		attack_push 0
+		bar_height 0
 	}
 }

@@ -1,0 +1,31 @@
+version 1
+asset Dialog
+{
+	widget "../data/widgets/dialog_widget.asset"
+	speakers
+	{
+		{
+			name "Barkeep"
+			color { r 0.8 g 0.7 b 0.5 a 1 }
+		}
+		{
+			name "Kira"
+			color { r 1 g 0.45 b 0.75 a 1 }
+		}
+	}
+	lines
+	{
+		{
+			speaker "Barkeep"
+			text "House rule: you break it, it was already broken."
+		}
+		{
+			speaker "Kira"
+			text "What do people drink here?"
+		}
+		{
+			speaker "Barkeep"
+			text "Whatever the last guy remembered liking."
+		}
+	}
+}

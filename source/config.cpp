@@ -72,7 +72,7 @@ ConfigEngineDefaults(config_t *config, engine_config_t *out)
 	out->memory.string_table = 4;
 	out->memory.actor_manager = 16;
 	out->memory.asset_registry = 4;
-	out->memory.editor = 4;
+	out->memory.editor = 32;
 	out->memory.ui = 8;
 	out->memory.game = 64;
 	out->memory.game_transient = 16;
@@ -438,9 +438,9 @@ ConfigSandboxes(config_t *config, memory_sandbox_desc_t *out)
 	needs[enum_memory_sandbox_actor_manager] = ActorManagerMemoryFor(engine->limits.max_actors);
 	needs[enum_memory_sandbox_widget_manager] = WidgetManagerMemoryFor(engine->limits.max_widgets, engine->limits.max_widget_assets);
 	needs[enum_memory_sandbox_game] = Megabyte(engine->memory.game_transient) + Megabyte(1);
-	// A level of every actor: the one of a change of level, and the editor's copy for Play (its histories, about 2 MB more).
+	// A level of every actor: the one of a change of level, and the editor's copy for Play (its history, less than 2 MB more, and its tabs).
 	needs[enum_memory_sandbox_level] = LevelDescMemoryFor(engine->limits.max_actors) + Kilobyte(64);
-	needs[enum_memory_sandbox_editor] = LevelDescMemoryFor(engine->limits.max_actors) + Megabyte(2);
+	needs[enum_memory_sandbox_editor] = LevelDescMemoryFor(engine->limits.max_actors) + Megabyte(2) + EDITOR_TABS_MEMORY;
 	for(u32 sandbox = 0;
 		sandbox < enum_memory_sandbox_num;
 		++sandbox)

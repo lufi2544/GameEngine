@@ -1,0 +1,27 @@
+version 1
+asset Dialog
+{
+	widget "../data/widgets/dialog_widget.asset"
+	speakers
+	{
+		{
+			name "Rook"
+			color { r 1 g 0.4 b 0.35 a 1 }
+		}
+	}
+	lines
+	{
+		{
+			speaker "Rook"
+			text "Moth is down? Then I am out of a job."
+		}
+		{
+			speaker "Rook"
+			text "I kept that door for a man who sold my brother in a chip."
+		}
+		{
+			speaker "Rook"
+			text "You go to The Archive, I go too. No charge."
+		}
+	}
+}

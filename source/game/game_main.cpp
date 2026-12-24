@@ -36,28 +36,14 @@
 #include "game_api.h"
 #include "engine_api_game.h"    // the engine's functions by their own names, LOG and TRACE
 
-#include "game/generated/game_sizes_generated.h" // the sizes of its arrays (data/game_sizes.config, MY_PROPERTY(ConfigSize))
-#include "game/generated/game_types_generated.h" // its types by number and name (MY_STRUCT(Component=...), MY_STRUCT(DataAsset=...))
-#include "game/game_components.h"
-#include "game/game_assets.h"
-#include "game/dialog/dialog_types.h"
-#include "game/dialog/dialog_player.h"
-#include "game/dialog/dialog_trigger.h"
-#include "game/game_perf_budgets.h"
-#include "game/game_config.h"
-#include "game/game.h"
-#include "game/explore/explore_mode.h"
-#include "game/battle/battle_mode.h"
+#include "game/game_headers.h"
 
 // The game's reflection (generate_reflection.sh): after every type it describes. Its printers say printf: ours here, no CRT.
 #define printf console_print
 #include "game/generated/game_reflection_generated.h"
 #undef printf
 
-#include "game/dialog/dialog_player.cpp"
-#include "game/dialog/dialog_trigger.cpp"
-#include "game/explore/explore_mode.cpp"
-#include "game/battle/battle_mode.cpp"
+#include "game/game_code.cpp"
 #include "game/game.cpp"
 
 #ifdef _WINDOWS

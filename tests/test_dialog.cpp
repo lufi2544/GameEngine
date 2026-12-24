@@ -2,10 +2,6 @@
  * advance press ends the line and then goes on; after the last one it is over. Compiled here as it is: the game does not know about the
  * tests. In process, with its own registry, game asset manager, widgets and player; the widget is data/widgets/dialog_widget.asset. */
 
-#include "game/dialog/dialog_player.cpp"
-#include "game/dialog/dialog_trigger.cpp"
-#include "game/explore/explore_mode.h"
-#include "game/explore/explore_mode.cpp"
 
 TEST_SUITE_BEGIN("dialog");
 
@@ -251,6 +247,7 @@ struct tests_dialog_explore_t : tests_dialog_t
 
 	~tests_dialog_explore_t()
 	{
+		ExploreModeEnd(&state, &frame);
 		DialogStop(&g_engine->shared_data, &state.dialog_player);
 		PlayerControllerUnpossess(&player_controller);
 	}
@@ -315,11 +312,11 @@ TEST_CASE_FIXTURE(tests_dialog_explore_t, "the nearest trigger in reach, never t
 	dialog_trigger_component_t trigger = { Soft((char*)TESTS_DIALOG_EMPTY), 2.0f };
 	REQUIRE(ActorManagerActorAddComponent(&actors.actor_manager, closer, GameType_DialogTrigger, &trigger));
 	REQUIRE(ActorManagerActorAddComponent(&actors.actor_manager, player, GameType_DialogTrigger, &trigger));
-	dialog_trigger_component_t *found = DialogTriggerNear(&g_engine->shared_data, &g_memory.transient, vec3_t{ 0.0f, 0.0f, 0.2f }, player);
-	REQUIRE(found);
-	CHECK(NameEquals(found->dialog.path, Soft((char*)TESTS_DIALOG_EMPTY).path));
-	CHECK(found == GAME_ACTOR_FIND_COMPONENT(ActorManagerFindActor(&actors.actor_manager, closer), DialogTrigger));
-	CHECK(DialogTriggerNear(&g_engine->shared_data, &g_memory.transient, vec3_t{ 10.0f, 0.0f, 10.0f }, player) == nullptr);
+	explore_near_t found = ExploreFindNear(&g_engine->shared_data, &g_memory.transient, vec3_t{ 0.0f, 0.0f, 0.2f }, player);
+	CHECK(found.actor.value == closer.value);
+	REQUIRE(found.trigger);
+	CHECK(NameEquals(found.trigger->dialog.path, Soft((char*)TESTS_DIALOG_EMPTY).path));
+	CHECK(ActorHandleIsNone(ExploreFindNear(&g_engine->shared_data, &g_memory.transient, vec3_t{ 10.0f, 0.0f, 10.0f }, player).actor));
 }
 
 TEST_SUITE_END();

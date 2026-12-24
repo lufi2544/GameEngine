@@ -1,0 +1,66 @@
+version 1
+asset Animation
+{
+	type AnimationType_2D
+	initial 1
+	state
+	{
+		id 1
+		name "idle"
+		texture "../data/textures/block24/warden_sheet.asset"
+		cell_width 68
+		cell_height 73
+		first_cell 0
+		frame_count 4
+		fps 3
+		directions 1
+		b_loop true
+		next 0
+		node { x 0 y 0 }
+	}
+	state
+	{
+		id 2
+		name "walk"
+		texture "../data/textures/block24/warden_sheet.asset"
+		cell_width 68
+		cell_height 73
+		first_cell 6
+		frame_count 6
+		fps 10
+		directions 1
+		b_loop true
+		next 0
+		node { x 220 y 0 }
+	}
+	state
+	{
+		id 3
+		name "attack"
+		texture "../data/textures/block24/warden_sheet.asset"
+		cell_width 68
+		cell_height 73
+		first_cell 12
+		frame_count 6
+		fps 10
+		directions 1
+		b_loop false
+		next 1
+		node { x 0 y 180 }
+	}
+	state
+	{
+		id 4
+		name "hurt"
+		texture "../data/textures/block24/warden_sheet.asset"
+		cell_width 68
+		cell_height 73
+		first_cell 18
+		frame_count 3
+		fps 10
+		directions 1
+		b_loop false
+		next 1
+		node { x 220 y 180 }
+	}
+}

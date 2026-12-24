@@ -152,6 +152,19 @@ RendererCountDraw(renderer_t *renderer, u32 triangles);
 internal_f void
 RendererTraceCounters(renderer_t *renderer);
 
+/** Whether what belongs to this actor is drawn: only only_entity_id, if there is one. If not, the level: everything except the actors of
+ * the editor's own worlds (HandleKind_PreviewFirst...), which are only seen alone, in their tab. */
+internal_f b32
+RendererIsEntityInView(u32 entity_id, u32 only_entity_id)
+{
+	if(only_entity_id != ENTITY_ID_NONE)
+	{
+		return entity_id == only_entity_id;
+	}
+	u32 kind = ActorHandleKind({ entity_id });
+	return (kind < HandleKind_PreviewFirst) || (kind > HandleKind_PreviewLast);
+}
+
 /////////////////////
 //// Meshes: from what a .obj says to what the GPU draws.
 
@@ -596,12 +609,13 @@ RendererDestroyAddon(addon_component_t *component)
 //// Logic of the frame that does not call the graphics API.
 
 global_f void
-RendererRequestScreenshot(screenshot_callback_t callback, void *user_data)
+RendererRequestScreenshot(screenshot_callback_t callback, void *user_data, u32 window)
 {
 	struct request_screenshot_t
 	{
 		screenshot_callback_t callback;
 		void *user_data;
+		u32 window;
 	};
 
 	// Runs on the render thread before the frame is drawn, the capture itself happens at the end of the frame.
@@ -611,22 +625,32 @@ RendererRequestScreenshot(screenshot_callback_t callback, void *user_data)
 		g_renderer.screenshot_pending = true;
 		g_renderer.screenshot_callback = args->callback;
 		g_renderer.screenshot_user_data = args->user_data;
+		g_renderer.screenshot_window = args->window;
 	};
 
 	request_screenshot_t args = {};
 	args.callback = callback;
 	args.user_data = user_data;
+	args.window = window;
 	RendererSendCommand(command, &args, sizeof(args));
 }
 
+global_f renderer_view_t*
+RendererScreenshotView(renderer_t *renderer)
+{
+	renderer_view_t *view = &renderer->views[renderer->screenshot_window];
+	return view->window ? view : &renderer->views[WINDOW_MAIN];
+}
+
 global_f void
-RendererSetSprite(sprite_component_t *component, u32 texture, animation_cell_t cell, vec3_t feet, u32 entity_id)
+RendererSetSprite(sprite_component_t *component, u32 texture, animation_cell_t cell, b32 b_mirrored, vec3_t feet, u32 entity_id)
 {
 	struct create_sprite_t
 	{
 		sprite_component_t *component;
 		u32 texture;
 		animation_cell_t cell;
+		b32 b_mirrored;
 		f32 height;
 		vec3_t feet;
 		u32 entity_id;
@@ -643,6 +667,7 @@ RendererSetSprite(sprite_component_t *component, u32 texture, animation_cell_t c
 		{
 			existing->texture = args->texture;
 			existing->cell = args->cell;
+			existing->b_mirrored = args->b_mirrored;
 			existing->feet = args->feet;
 			existing->height = args->height;
 			existing->entity_id = args->entity_id;
@@ -676,6 +701,7 @@ RendererSetSprite(sprite_component_t *component, u32 texture, animation_cell_t c
 		proxy->height = args->height;
 		proxy->texture = args->texture;
 		proxy->cell = args->cell;
+		proxy->b_mirrored = args->b_mirrored;
 		proxy->entity_id = args->entity_id;
 
 		args->component->proxy = proxy;
@@ -685,6 +711,7 @@ RendererSetSprite(sprite_component_t *component, u32 texture, animation_cell_t c
 	args.component = component;
 	args.texture = texture;
 	args.cell = cell;
+	args.b_mirrored = b_mirrored;
 	args.height = component->height;
 	args.feet = feet;
 	args.entity_id = entity_id;
@@ -782,7 +809,7 @@ RendererChooseShadowLights(renderer_t *renderer, b32 b_shadow_maps)
 		++idx)
 	{
 		light_proxy_t *light = &g_scene->light_proxies[idx];
-		if(!light->b_in_use || !light->light.b_shadows)
+		if(!light->b_in_use || !light->light.b_shadows || !RendererIsEntityInView(light->entity_id, ENTITY_ID_NONE))
 		{
 			continue;
 		}
@@ -815,10 +842,10 @@ RendererFillLighting(renderer_t *renderer, frame_data_t *frame, camera_t *camera
 	cb->camera_forward[0] = forward.x;
 	cb->camera_forward[1] = forward.y;
 	cb->camera_forward[2] = forward.z;
-	cb->one_over_window[0] = 1.0f / (f32)renderer->backbuffer_width;
-	cb->one_over_window[1] = 1.0f / (f32)renderer->backbuffer_height;
+	cb->one_over_window[0] = 1.0f / (f32)renderer->view->backbuffer_width;
+	cb->one_over_window[1] = 1.0f / (f32)renderer->view->backbuffer_height;
 	cb->one_over_view_height = 1.0f / camera->view_height;
-	cb->reflection_pixels = renderer->b_reflection ? ((f32)renderer->reflection_height / camera->view_height) : 0.0f;
+	cb->reflection_pixels = renderer->b_reflection ? ((f32)renderer->view->reflection_height / camera->view_height) : 0.0f;
 
 	// Those with shadows first (the isolated view has none), then the rest.
 	u32 count = renderer->shadow_light_count;
@@ -827,7 +854,7 @@ RendererFillLighting(renderer_t *renderer, frame_data_t *frame, camera_t *camera
 		++idx)
 	{
 		light_proxy_t *proxy = &g_scene->light_proxies[idx];
-		if(!proxy->b_in_use)
+		if(!proxy->b_in_use || !RendererIsEntityInView(proxy->entity_id, ENTITY_ID_NONE))
 		{
 			continue;
 		}
@@ -868,7 +895,7 @@ RendererSpriteLight(renderer_t *renderer, frame_data_t *frame, sprite_proxy_t *s
 		++idx)
 	{
 		light_proxy_t *proxy = &g_scene->light_proxies[idx];
-		if(!proxy->b_in_use)
+		if(!proxy->b_in_use || !RendererIsEntityInView(proxy->entity_id, ENTITY_ID_NONE))
 		{
 			continue;
 		}

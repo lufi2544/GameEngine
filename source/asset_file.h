@@ -123,10 +123,19 @@ AssetFileLoadReflected(engine_shared_data_t *shared_data, char *path, u32 asset_
 global_f b32
 AssetFileSaveReflected(char *path, u32 asset_type, void *data);
 
-/** The path (PLATFORM_MAX_PATH chars) of a new asset of this folder (made if it is not there): "crate.asset", or
- * "crate_2.asset"... if it is taken. Characters a file name cannot have are written as '_'. False, with reason. */
+/** The same without a file: an actor (level_actor_desc_t) or a Data Asset as text in the arena, and back. What the editor has open goes
+ * through here when the game's types change: written with the old ones, read with the new. */
 global_f b32
-AssetFileNewPath(char *path, char *folder, char *name, char **reason);
+AssetFileWriteText(arena_t *arena, u32 asset_type, void *data, buffer_t *text);
+
+global_f b32
+AssetFileReadText(engine_shared_data_t *shared_data, buffer_t text, u32 asset_type, void *data, char *error);
+
+
+/** The path (PLATFORM_MAX_PATH chars) of a new asset of this folder (made if it is not there): "crate.asset", or
+ * "crate_2.asset"... if it is taken. extension: a level has another one. Characters a file name cannot have are written as '_'. False, with reason. */
+global_f b32
+AssetFileNewPath(char *path, char *folder, char *name, char **reason, char *extension = (char*)ASSET_FILE_EXTENSION);
 
 /** ActorAssetSave to a new file of this folder (made if it is not there), named after the actor: "crate.asset", or
  * "crate_2.asset", "crate_3.asset"... if it is taken: never over another file. Characters a file name cannot have are

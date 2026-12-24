@@ -42,6 +42,7 @@ global engine_api_t *g_engine_api;
 #define DebugDrawLine                  g_engine_api->DebugDrawLine
 #define GameModeManagerRegister        g_engine_api->GameModeManagerRegister
 #define GameModeManagerRequest         g_engine_api->GameModeManagerRequest
+#define LevelRequestChange             g_engine_api->LevelRequestChange
 #define GameModeManagerActive          g_engine_api->GameModeManagerActive
 #define WidgetManagerSpawn             g_engine_api->WidgetManagerSpawn
 #define WidgetManagerDestroy           g_engine_api->WidgetManagerDestroy
@@ -59,6 +60,7 @@ global engine_api_t *g_engine_api;
 
 #define AnimationsManagerActorSetState g_engine_api->AnimationsManagerActorSetState
 #define AnimationsManagerActorState    g_engine_api->AnimationsManagerActorState
+#define SpriteActorSetMirrored         g_engine_api->SpriteActorSetMirrored
 #define AddonAt                        g_engine_api->AddonAt
 #define ConfigGet                      g_engine_api->ConfigGet
 #define LogIsEnabled                   g_engine_api->LogIsEnabled

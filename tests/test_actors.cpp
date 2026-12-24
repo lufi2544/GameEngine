@@ -438,6 +438,53 @@ TEST_CASE_FIXTURE(tests_actor_fixture_t, "moving the actor moves its mesh proxy 
 	CHECK_VEC3(sprite_proxy.feet, moved.position.x, moved.position.y, moved.position.z);
 }
 
+TEST_CASE_FIXTURE(tests_actor_fixture_t, "a sprite is mirrored when it is asked, the renderer hears of it once, and it is not saved")
+{
+	tests_assets_scope_t assets;
+	component_type_desc_t *type = ComponentFindType(ComponentType_Sprite);
+	sprite_component_t sprite = SpriteComponent();
+	sprite.texture_name = assets.Add(AssetType_Texture, "tests_first.asset", "tests_first.png");
+	assets.AddLoadedTexture("tests_first.png");
+	REQUIRE(RenderMailBoxAsignReserver(&reserver));
+	CHECK_FALSE(SpriteActorSetMirrored(&actor_manager, actor.handle, true)); // it has no sprite yet
+	REQUIRE(ActorManagerActorAttachComponent(&actor_manager, actor.handle, &sprite, sizeof(sprite), ComponentType_Sprite, TestsComponentAttachedNothing));
+	sprite_component_t *attached = ACTOR_FIND_COMPONENT(&actor, Sprite);
+	sprite_proxy_t proxy = {};
+	attached->proxy = &proxy;
+	type->on_changed(&g_engine->shared_data, &actor, attached); // it takes its texture
+	RenderMailBoxReturnReserver(&reserver);
+	RenderMailBoxProcessCommands();
+	CHECK_FALSE(proxy.b_mirrored);
+
+	REQUIRE(RenderMailBoxAsignReserver(&reserver));
+	CHECK(SpriteActorSetMirrored(&actor_manager, actor.handle, true));
+	RenderMailBoxReturnReserver(&reserver);
+	CHECK_FALSE(proxy.b_mirrored); // when the render thread runs it
+	RenderMailBoxProcessCommands();
+	CHECK(proxy.b_mirrored);
+
+	// The same again sends nothing: the proxy keeps what the test writes in it.
+	proxy.height = 77.0f;
+	REQUIRE(RenderMailBoxAsignReserver(&reserver));
+	CHECK(SpriteActorSetMirrored(&actor_manager, actor.handle, 2)); // true too
+	RenderMailBoxReturnReserver(&reserver);
+	RenderMailBoxProcessCommands();
+	CHECK_EQ(proxy.height, 77.0f);
+
+	// What a level keeps of it (Stop, duplicate) is not mirrored.
+	SCRATCH_ARENA(&g_memory.transient);
+	level_actor_desc_t *desc = push_struct_zeroed(temp_arena, level_actor_desc_t);
+	REQUIRE(LevelActorCapture(&actor, desc));
+	CHECK_FALSE(((sprite_component_t*)desc->components[0].data)->b_mirrored);
+
+	REQUIRE(RenderMailBoxAsignReserver(&reserver));
+	CHECK(SpriteActorSetMirrored(&actor_manager, actor.handle, false));
+	CHECK_FALSE(SpriteActorSetMirrored(&actor_manager, ACTOR_HANDLE_NONE, true));
+	RenderMailBoxReturnReserver(&reserver);
+	RenderMailBoxProcessCommands();
+	CHECK_FALSE(proxy.b_mirrored);
+}
+
 TEST_CASE_FIXTURE(tests_actor_fixture_t, "a component that never got a proxy is skipped without crashing")
 {
 	// Out of proxies when it was created: scene_proxy / proxy stay 0.

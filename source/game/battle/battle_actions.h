@@ -17,6 +17,10 @@ struct battle_action_t
 	b32 b_hit;          // attack: it landed
 };
 
+/** The unit looks at the nearest one of the other team alive (nobody left: as it was). */
+global_f void
+BattleActionFaceNearestFoe(battle_board_t *board, battle_units_t *units, u32 unit, engine_shared_data_t *shared_data);
+
 /** An order begins (BattleOrder_None: nothing). */
 global_f void
 BattleActionStart(battle_action_t *action, battle_board_t *board, battle_units_t *units, battle_order_t *order,

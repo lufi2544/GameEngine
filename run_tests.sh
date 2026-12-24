@@ -11,6 +11,8 @@
 #   run_tests.sh all             everything: every suite, the slow tests and boot (not performance)
 #   run_tests.sh performance     only the performance tests: the real game in scenarios against its budgets (release build;
 #                                never in the quick check nor in all). One: run_tests.sh performance -tc="perf: meshes"
+#   run_tests.sh editor          the editor: also the scripts that use the real one, and a start with each kind of tab. Only here:
+#                                never in the quick check nor in all (run it when the editor is touched)
 #   run_tests.sh data -s         options starting with - go to doctest as they are
 #
 # Runs from bin/ like the game, so ../data paths resolve the same way. Returns 0 only if everything passed.
@@ -21,8 +23,9 @@
 CATEGORY_core=smoke,log,memory,subsystem,perf,math,light,string_table,platform,window,input,paths,events,input_manager,actions,player_controller,player_start,camera,debug_draw,picking,image_writer,image_reader,command_line,ui,assets,asset_file,addon,animation,widgets,perf_budget,config,game_assets
 CATEGORY_threading=trace,mailbox,actors,game_module,game_module_data,game_mode
 CATEGORY_data=text,reflection,serializer,level_file,level_change
-# editor: the editor logic, with simulated mouse, keys and pick answers (engine_tests is built with the editor).
-CATEGORY_editor=editor,telemetry,animation_tool,widget_tool,data_asset_inspector
+# editor: the editor logic, with simulated mouse, keys and pick answers (engine_tests is built with the editor); and editor_live, the real
+# editor following scripts (--script). That one only when asked: left out of the quick check and of all.
+CATEGORY_editor=editor,editor_browser,editor_tab,editor_script,editor_live,telemetry,animation_tool,widget_tool,data_asset_inspector
 # game: the game's rules (source/game/battle/...), compiled into engine_tests as they are.
 CATEGORY_game=battle,dialog
 # functional: launches the real game (bin/engine + game.dylib, build.sh) with levels and checks exit code and --dump.
@@ -44,6 +47,7 @@ B_SLOW_ONLY=0
 B_BOOT=0
 B_RUN_DOCTEST=0
 B_PERF=0
+B_EDITOR=0
 
 for argument in "$@"; do
 	category_variable="CATEGORY_$argument"
@@ -62,6 +66,9 @@ for argument in "$@"; do
 	elif [ -n "${!category_variable}" ]; then
 		if [ "$argument" = "performance" ]; then
 			B_PERF=1
+		fi
+		if [ "$argument" = "editor" ]; then
+			B_EDITOR=1
 		fi
 		B_ANY_SELECTION=1
 		B_RUN_DOCTEST=1
@@ -85,10 +92,17 @@ fi
 cd "$THIS_DIR/bin" || exit 1
 TESTS_RESULT=0
 
-# The performance tests only when asked for.
-PERF_FILTER=("-tse=performance")
-if [ "$B_PERF" = "1" ]; then
-	PERF_FILTER=()
+# The performance tests, and the ones that use the real editor, only when asked for.
+LEFT_OUT=""
+if [ "$B_PERF" = "0" ]; then
+	LEFT_OUT="$LEFT_OUT,performance"
+fi
+if [ "$B_EDITOR" = "0" ]; then
+	LEFT_OUT="$LEFT_OUT,editor_live"
+fi
+LEFT_OUT_FILTER=()
+if [ -n "$LEFT_OUT" ]; then
+	LEFT_OUT_FILTER=("-tse=${LEFT_OUT:1}")
 fi
 
 # boot_one <engine|editor> [option value]: bin/<name> with the start level, minimized and without taking the focus. Launches
@@ -135,16 +149,25 @@ boot()
 	# The performance overlay (F3) open, in both builds: it draws with the engine's UI.
 	boot_one engine --perf on || return 1
 	boot_one editor --perf on || return 1
-	# The editor's tools, each in a window of its own.
+	# The telemetry tool, in a window of its own.
 	boot_one editor --tool telemetry || return 1
-	boot_one editor --tool animation || return 1
-	boot_one editor --tool widget || return 1
-	boot_one editor --tool data_asset --type Dialog || return 1
+	return 0
+}
+
+# The editor with an asset of each kind of tab.
+boot_tabs()
+{
+	boot_one editor --asset ../data/actors/hero_kira.asset || return 1
+	boot_one editor --asset ../data/animations/kira.asset || return 1
+	boot_one editor --asset ../data/widgets/battle_hud.asset || return 1
+	boot_one editor --asset ../data/dialogs/intro.asset || return 1
+	boot_one editor --asset ../data/meshes/drone.asset || return 1
+	boot_one editor --asset ../data/textures/crab.asset || return 1
 	return 0
 }
 
 if [ "$B_ALL" = "1" ]; then
-	./engine_tests "${PERF_FILTER[@]}" "${DOCTEST_OPTIONS[@]}" || TESTS_RESULT=1
+	./engine_tests "${LEFT_OUT_FILTER[@]}" "${DOCTEST_OPTIONS[@]}" || TESTS_RESULT=1
 	B_BOOT=1
 else
 	if [ "$B_RUN_DOCTEST" = "1" ]; then
@@ -152,15 +175,18 @@ else
 		if [ -n "$SUITES" ]; then
 			SUITE_FILTER=("-ts=${SUITES:1}")
 		fi
-		./engine_tests "${SUITE_FILTER[@]}" "${PERF_FILTER[@]}" "-tce=*(slow)" "${DOCTEST_OPTIONS[@]}" || TESTS_RESULT=1
+		./engine_tests "${SUITE_FILTER[@]}" "${LEFT_OUT_FILTER[@]}" "-tce=*(slow)" "${DOCTEST_OPTIONS[@]}" || TESTS_RESULT=1
 	fi
 	if [ "$B_SLOW_ONLY" = "1" ]; then
-		./engine_tests "-tc=*(slow)" "${PERF_FILTER[@]}" "${DOCTEST_OPTIONS[@]}" || TESTS_RESULT=1
+		./engine_tests "-tc=*(slow)" "${LEFT_OUT_FILTER[@]}" "${DOCTEST_OPTIONS[@]}" || TESTS_RESULT=1
 	fi
 fi
 
 if [ "$B_BOOT" = "1" ]; then
 	boot || TESTS_RESULT=1
+fi
+if [ "$B_EDITOR" = "1" ]; then
+	boot_tabs || TESTS_RESULT=1
 fi
 
 if [ "$TESTS_RESULT" = "0" ]; then

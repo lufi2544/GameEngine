@@ -20,6 +20,8 @@ struct pick_request_t
 struct frame_data_t
 {
 	u32 frame_number;
+	b32 b_shown; // of a child window: it is drawn this frame (the main one always is)
+	b32 b_scene; // the level is drawn in it; if not, only its UI, on black
 	
 	camera_t camera; // copy of the engine camera at the end of this frame's update
 	
@@ -48,7 +50,8 @@ struct platform_event_t;
 
 struct frame_pipeline_t
 {
-	frame_data_t buffers[2];
+	frame_data_t buffers[2];                             // of the main window
+	frame_data_t child_buffers[2][WINDOW_CHILDREN_MAX]; // of its children (window_manager.h), as if each one were the only one
 	
 	u32 game_index;
 	u32 render_index;

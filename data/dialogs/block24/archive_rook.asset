@@ -1,0 +1,19 @@
+version 1
+asset Dialog
+{
+	widget "../data/widgets/dialog_widget.asset"
+	speakers
+	{
+		{
+			name "Rook"
+			color { r 1 g 0.4 b 0.35 a 1 }
+		}
+	}
+	lines
+	{
+		{
+			speaker "Rook"
+			text "I hold doors for a living. This one, I will hold open."
+		}
+	}
+}

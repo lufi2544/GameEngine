@@ -30,6 +30,7 @@ struct actor_manager_t
 	u32 *free_actors;                // stack of ids that can be created (the top one is taken)
 	u32 current_free_actors;
 	u32 max_actors;
+	u32 handle_kind;                 // enum_handle_kind of its actors' handles: Actor in the engine's, one of the Preview ones in a world of the editor's
 
 	u32 *live_ids;                   // alive ids in creation order (what levels are saved in)
 	u32 live_count;
@@ -54,6 +55,10 @@ ActorManagerMemoryFor(u32 max_actors);
  * (CONFIG). shared_data: what the components' callbacks get. False (logged) without a configuration or without room. */
 global_f b32
 ActorManagerInit(actor_manager_t *actor_manager, arena_t *memory, engine_shared_data_t *shared_data);
+
+/** Another one, not the engine's: a world apart for max_actors (ActorManagerMemoryFor), whose handles are of handle_kind. */
+global_f b32
+ActorManagerInitWorld(actor_manager_t *actor_manager, arena_t *memory, engine_shared_data_t *shared_data, u32 max_actors, u32 handle_kind);
 
 /** A new actor at transform, without components, with all its component slots (MAX_COMPONENTS_PER_ACTOR). Its handle;
  * ACTOR_HANDLE_NONE if every id is alive or waiting to be reused. */

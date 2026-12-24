@@ -1,0 +1,23 @@
+version 1
+asset Dialog
+{
+	widget "../data/widgets/dialog_widget.asset"
+	speakers
+	{
+		{
+			name "Rook"
+			color { r 1 g 0.4 b 0.35 a 1 }
+		}
+	}
+	lines
+	{
+		{
+			speaker "Rook"
+			text "The Drain is full. It is always full, for strangers."
+		}
+		{
+			speaker "Rook"
+			text "Find someone who vouches for you. Jax still has credit."
+		}
+	}
+}

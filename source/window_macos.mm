@@ -22,6 +22,14 @@ WindowMacOSCloseAsked(window_t *window)
 	g_engine->is_running = false;
 }
 
+/** The window of ours that is this one of Cocoa's, 0 if it is none (or it is still being made). */
+internal_f window_t*
+WindowMacOSFind(id window)
+{
+	u32 found = g_engine ? WindowManagerFind(&g_engine->window_manager, (void*)window) : WINDOW_NONE;
+	return (found != WINDOW_NONE) ? WindowManagerGet(&g_engine->window_manager, found) : 0;
+}
+
 @interface MacOSWindowDelegate : NSObject <NSWindowDelegate>
 @end
 
@@ -29,9 +37,10 @@ WindowMacOSCloseAsked(window_t *window)
 
 - (BOOL)windowShouldClose:(NSWindow*)sender
 {
-	if(g_engine && g_engine->main_window.b_asks_to_close)
+	window_t *window = WindowMacOSFind(sender);
+	if(window && window->b_asks_to_close)
 	{
-		g_engine->main_window.b_close_asked = true;
+		window->b_close_asked = true;
 		return NO;
 	}
 	return YES;
@@ -39,7 +48,8 @@ WindowMacOSCloseAsked(window_t *window)
 
 - (void)windowWillClose:(NSNotification*)notification
 {
-	if(g_engine)
+	// The main one takes the program with it; a child is closed by the window manager.
+	if(g_engine && (WindowMacOSFind([notification object]) == &g_engine->main_window))
 	{
 		g_engine->is_running = false;
 	}
@@ -47,18 +57,31 @@ WindowMacOSCloseAsked(window_t *window)
 
 - (void)windowDidResize:(NSNotification*)notification
 {
-	if(g_engine)
+	window_t *window = WindowMacOSFind([notification object]);
+	if(window)
 	{
-		NSWindow *window = (NSWindow*)[notification object];
-		NSRect content = [[window contentView] frame];
-		WindowSetClientSize(&g_engine->main_window, (u32)content.size.width, (u32)content.size.height);
+		NSRect content = [[(NSWindow*)window->handle contentView] frame];
+		WindowSetClientSize(window, (u32)content.size.width, (u32)content.size.height);
 	}
 }
 
 - (void)windowDidResignKey:(NSNotification*)notification
 {
-	// The key / button ups now go to another window: let go of everything so nothing stays held.
-	InputReleaseAll();
+	// The key ups now go to another window: let go of everything so nothing stays held.
+	if(g_engine)
+	{
+		NSEvent *event = [NSApp currentEvent];
+		b32 b_click = event && (([event type] == NSEventTypeLeftMouseDown) || ([event type] == NSEventTypeRightMouseDown));
+		WindowManagerFocusLost(&g_engine->window_manager, b_click && (WindowMacOSFind([event window]) != 0));
+	}
+}
+
+- (void)windowDidBecomeKey:(NSNotification*)notification
+{
+	if(g_engine && WindowMacOSFind([notification object]))
+	{
+		g_engine->window_manager.focus_window = WindowManagerFind(&g_engine->window_manager, (void*)[notification object]);
+	}
 }
 
 @end
@@ -202,5 +225,58 @@ WindowSetTitle(window_t *window, char *title)
 		{
 			[(NSWindow*)window->handle setTitle:text];
 		}
+	}
+}
+
+global_f void
+WindowHide(window_t *window)
+{
+	@autoreleasepool
+	{
+		PlatformAtomicExchange(&window->b_presentable, 0);
+		[(NSWindow*)window->handle orderOut:nil];
+	}
+}
+
+global_f void
+WindowDestroy(window_t *window)
+{
+	@autoreleasepool
+	{
+		NSWindow *cocoa_window = (NSWindow*)window->handle;
+		id delegate = [cocoa_window delegate];
+		[cocoa_window setDelegate:nil];
+		[delegate release];
+		[cocoa_window close];
+		[cocoa_window release];
+		window->handle = 0;
+		window->layer = 0;
+	}
+}
+
+global_f void
+WindowBringToFront(window_t *window)
+{
+	@autoreleasepool
+	{
+		if(![(NSWindow*)window->handle isMiniaturized])
+		{
+			[(NSWindow*)window->handle makeKeyAndOrderFront:nil];
+		}
+	}
+}
+
+global_f void
+WindowClientToScreen(window_t *window, s32 x, s32 y, s32 *out_x, s32 *out_y)
+{
+	@autoreleasepool
+	{
+		// Cocoa's y goes up, from the bottom; ours goes down from the top of what CreateAWindow takes as the screen.
+		NSWindow *cocoa_window = (NSWindow*)window->handle;
+		NSRect content = [[cocoa_window contentView] frame];
+		NSPoint point = [cocoa_window convertPointToScreen:NSMakePoint((CGFloat)x, content.size.height - (CGFloat)y)];
+		NSRect screen = [[NSScreen mainScreen] visibleFrame];
+		*out_x = (s32)F32Floor((f32)(point.x - screen.origin.x));
+		*out_y = (s32)F32Floor((f32)(screen.origin.y + screen.size.height - point.y));
 	}
 }

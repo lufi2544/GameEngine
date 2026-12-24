@@ -1,0 +1,14 @@
+# The game is built again with other members in a component while an actor with it is being edited: what was typed is still there, not
+# saved. The game and the actor are files the test makes.
+open ../data/actors/test_script_stats.asset
+click "4321"
+type 8765
+key Enter
+expect box "8765"
+expect dirty ../data/actors/test_script_stats.asset
+expect no_box "shield"
+copy_file engine_tests_script_game_b.tmp engine_tests_script_game.tmp
+expect notice "components changed"
+expect box "shield"
+expect box "8765"
+expect dirty ../data/actors/test_script_stats.asset

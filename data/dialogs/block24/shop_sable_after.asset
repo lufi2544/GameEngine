@@ -1,0 +1,47 @@
+version 1
+asset Dialog
+{
+	widget "../data/widgets/dialog_widget.asset"
+	speakers
+	{
+		{
+			name "Sable"
+			color { r 1 g 0.8 b 0.4 a 1 }
+		}
+		{
+			name "Kira"
+			color { r 1 g 0.45 b 0.75 a 1 }
+		}
+	}
+	lines
+	{
+		{
+			speaker "Sable"
+			text "Put that on the counter. Slowly. Where did you get it?"
+		}
+		{
+			speaker "Kira"
+			text "Moth. Can you tell who made it?"
+		}
+		{
+			speaker "Sable"
+			text "No seams, no noise. Only The Archive presses them like that."
+		}
+		{
+			speaker "Sable"
+			text "And it is a whole person, not a trick. Nobody sells those."
+		}
+		{
+			speaker "Sable"
+			text "Kira... this was recorded eleven days ago. Post mortem."
+		}
+		{
+			speaker "Kira"
+			text "Whose?"
+		}
+		{
+			speaker "Sable"
+			text "You should buy something strong before you ask up there."
+		}
+	}
+}
