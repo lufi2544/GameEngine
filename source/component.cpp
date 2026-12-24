@@ -1,16 +1,17 @@
 /* date = December 17th 2026 */
 
-/* What reflection does not know about each of the engine's components: the functions the engine calls on it, and when. Its number, word,
- * struct and size are generated (k_component_types_reflected, MY_STRUCT(Component=...)); ComponentTypesInit puts both together.
+/* The functions the engine calls on each of its components, in the editor too. A component asks for them in its struct
+ * (MY_STRUCT(Component=Mesh, Callbacks=(Init, Attached, ...))) and its .cpp has the body: MeshOnAttached(shared_data, actor, mesh). The rows
+ * and the casts are generated; ComponentTypesInit puts them with the rest (k_component_types_reflected).
  *
- *   init:         a new one, before it is in an actor: its default values.
- *   on_attached:  it is in its actor (level loaded, spawned, duplicated, added in the editor): it takes its assets and sends itself to the
- *                 renderer.
- *   on_transform: its actor moved (ActorManagerActorSetTransform). 0 = where the actor is does not matter to it.
- *   on_changed:   its properties were edited (the Inspector, undo, the brush): it shows them. 0 = the editor shows them read only.
- *   on_destroy:   it is removed, or its actor destroyed: it lets go of its assets and of what it drew. 0 = it made nothing.
+ *   Init:      a new one, before it is in an actor: its default values. Not asked for: all zero.
+ *   Attached:  it is in its actor (level loaded, spawned, duplicated, added in the editor): it takes its assets and sends itself to the
+ *              renderer.
+ *   Transform: its actor moved (ActorManagerActorSetTransform).
+ *   Changed:   its properties were edited (the Inspector, undo, the brush): it shows them. Not asked for: the editor shows them read only.
+ *   Destroy:   it is removed, or its actor destroyed: it lets go of its assets and of what it drew.
  *
- * The game's components are not here: they are only data (game_module_data.cpp). */
+ * The game's have others, only while it runs: engine_context.h. */
 struct component_type_callbacks_t
 {
 	u8 type;
@@ -21,19 +22,7 @@ struct component_type_callbacks_t
 	component_destroy_callback_t on_destroy;
 };
 
-static const component_type_callbacks_t k_component_type_callbacks[] =
-{
-	{ ComponentType_None,         0,                         0,                                   0,                              0,                                  0                                  },
-	{ ComponentType_Addon,        AddonComponentInit,        addon_component_t_OnAttached,        addon_component_t_OnTransform,  addon_component_t_OnChanged,        addon_component_t_OnDestroy        },
-	{ ComponentType_Animation,    AnimationComponentInit,    animation_component_t_OnAttached,    0,                              animation_component_t_OnChanged,    animation_component_t_OnDestroy    }, // its Sprite is what is drawn
-	{ ComponentType_Blueprint,    BlueprintComponentInit,    blueprint_component_t_OnAttached,    0,                              blueprint_component_t_OnChanged,    0                                  }, // the BlueprintManager runs it
-	{ ComponentType_Controllable, ControllableComponentInit, controllable_component_t_OnAttached, 0,                              controllable_component_t_OnChanged, controllable_component_t_OnDestroy }, // the player may possess it
-	{ ComponentType_Light,        LightComponentInit,        light_component_t_OnAttached,        light_component_t_OnTransform,  light_component_t_OnChanged,        light_component_t_OnDestroy        },
-	{ ComponentType_Mesh,         MeshComponentInit,         mesh_component_t_OnAttached,         mesh_component_t_OnTransform,   mesh_component_t_OnChanged,         mesh_component_t_OnDestroy         },
-	{ ComponentType_PlayerStart,  PlayerStartComponentInit,  player_start_component_t_OnAttached, 0,                              player_start_component_t_OnChanged, 0                                  }, // where the player is born
-	{ ComponentType_Sprite,       SpriteComponentInit,       sprite_component_t_OnAttached,       sprite_component_t_OnTransform, sprite_component_t_OnChanged,       sprite_component_t_OnDestroy       },
-};
-static_assert((ArrayCount(k_component_type_callbacks)) == ComponentType_Num, "One row of callbacks per component type");
+#include "generated/engine_callbacks_generated.cpp" // k_component_type_callbacks, from the Callbacks=(...) of each one
 
 /* The engine's components, whole: what is generated and their callbacks, put together once (ComponentTypesInit). By number. */
 global component_type_desc_t g_component_types[ComponentType_Num];

@@ -13,13 +13,6 @@ enum enum_log_verbosity
 	LogVerbosity_Num
 };
 
-struct log_category_desc_t
-{
-	u32 category;
-	char *name;
-	u32 max_verbosity; // enum_log_verbosity: the most detailed one that is written
-};
-
 #include "log_categories_engine.h"
 
 

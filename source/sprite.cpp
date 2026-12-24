@@ -100,33 +100,38 @@ SpriteActorSetMirrored(actor_manager_t *actor_manager, actor_handle_t handle, b3
 	return sprite_count > 0;
 }
 
-callback_f void
-sprite_component_t_OnAttached(engine_shared_data_t *shared_data, actor_t *actor, void *component)
+internal_f void
+SpriteOnInit(sprite_component_t *sprite)
 {
-	SpriteComponentTake(shared_data, (sprite_component_t*)component);
-	SpriteComponentSendToRenderer(shared_data, actor, (sprite_component_t*)component);
+	*sprite = SpriteComponent();
 }
 
-callback_f void
-sprite_component_t_OnDestroy(engine_shared_data_t *shared_data, actor_t *actor, void *component)
+internal_f void
+SpriteOnAttached(engine_shared_data_t *shared_data, actor_t *actor, sprite_component_t *sprite)
 {
-	sprite_component_t *sprite = (sprite_component_t*)component;
+	SpriteComponentTake(shared_data, sprite);
+	SpriteComponentSendToRenderer(shared_data, actor, sprite);
+}
+
+internal_f void
+SpriteOnDestroy(engine_shared_data_t *shared_data, actor_t *actor, sprite_component_t *sprite)
+{
 	RendererDestroySprite(sprite);
 	AssetManagerRelease(shared_data, AssetType_Texture, sprite->texture_handle);
 	sprite->texture_handle = 0;
 }
 
-callback_f void
-sprite_component_t_OnChanged(engine_shared_data_t *shared_data, actor_t *actor, void *component)
+internal_f void
+SpriteOnChanged(engine_shared_data_t *shared_data, actor_t *actor, sprite_component_t *sprite)
 {
 	// Texture and height go to the same proxy (or make it, if the old texture never gave one).
-	SpriteComponentTake(shared_data, (sprite_component_t*)component);
-	SpriteComponentSendToRenderer(shared_data, actor, (sprite_component_t*)component);
+	SpriteComponentTake(shared_data, sprite);
+	SpriteComponentSendToRenderer(shared_data, actor, sprite);
 }
 
-callback_f void
-sprite_component_t_OnTransform(engine_shared_data_t *shared_data, actor_t *actor, void *component)
+internal_f void
+SpriteOnTransform(engine_shared_data_t *shared_data, actor_t *actor, sprite_component_t *sprite)
 {
 	// Only the position: a billboard always faces the camera and its size is its height (actor scale is ignored).
-	RendererSetSpriteFeet((sprite_component_t*)component, actor->transform.position);
+	RendererSetSpriteFeet(sprite, actor->transform.position);
 }

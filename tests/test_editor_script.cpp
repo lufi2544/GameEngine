@@ -156,6 +156,7 @@ TEST_CASE("--script: the scripts of tests/data/editor")
 		{ "save",          TESTS_SCRIPT_SIZE },
 		{ "blueprint",     TESTS_SCRIPT_SIZE },
 		{ "browser",       TESTS_SCRIPT_SIZE },
+		{ "input",         TESTS_SCRIPT_SIZE },
 		{ "eight_tabs",    TESTS_SCRIPT_SIZE },
 		{ "game_reload",   TESTS_SCRIPT_SIZE " --game " TESTS_SCRIPT_GAME },
 		{ "game_travels",  TESTS_SCRIPT_SIZE " --game " TESTS_LIBRARY("test_game_travel") },
@@ -187,13 +188,14 @@ TEST_CASE("goldens of the editor: the browser's cards, an editor of each kind an
 	// what the whole of data/ has, and would change with every asset of the game.
 	struct { const char *name; u32 x; u32 y; u32 width; u32 height; } goldens[] = // width 0: the whole of it
 	{
-		{ "editor_browser",   194, 490, 724, 220 },
+		{ "editor_browser",   194, 517, 724, 193 },
 		{ "editor_actor",     0, 0, 0, 0 },
 		{ "editor_animation", 0, 0, 0, 0 },
 		{ "editor_widget",    0, 0, 0, 0 },
 		{ "editor_dialog",    0, 0, 0, 0 },
 		{ "editor_blueprint", 0, 0, 0, 0 },
 		{ "editor_blueprint_values", 0, 0, 0, 0 },
+		{ "editor_input_action", 0, 0, 0, 0 },
 		{ "editor_window",    0, 0, 0, 0 },
 	};
 	for(u32 idx = 0;

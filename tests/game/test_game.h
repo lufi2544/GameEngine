@@ -27,6 +27,11 @@ struct test_game_state_t
 	b32 b_mode_state_dirty_at_begin;  // a begin did not find its state zero
 	b32 b_mode_frame_wrong;           // a callback got a frame that is not its own (type, size, input outside update)
 	f32 mode_dt;                      // what its updates were given, added
+
+	// test_game_components(_b).dll: the callbacks of Stats.
+	u32 component_begins;
+	u32 component_updates;
+	u32 component_ends;
 };
 
 // test_game_modes.dll's modes (GameModuleData), default Walk. Unregistered is declared but nothing is registered for it.

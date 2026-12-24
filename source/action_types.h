@@ -1,7 +1,10 @@
 /* date = December 20th 2026 */
 
-/* Actions (action_manager.h): what the game does (jump, move_x), and the inputs that do it. Only types: game.dll declares its
- * sets with them and binds to the registered ones.
+/* Actions (action_manager.h): what the game does (jump, move_x), and the inputs that do it. Only types: game.dll binds to the
+ * registered ones.
+ *
+ * The game's sets are assets (input_asset.h, ActionManagerRegisterSetAsset): what is below is what they become, and how a set is
+ * made in code (the tests).
  *
  * An action is a number of the game's (its enum, never a string to compare); its name, only for the log and the debugger, comes from
  * a little table enum -> name. A set is a name, that table and its actions; an action, its number, how it is read and its bindings,
@@ -23,13 +26,15 @@
  *         },
  *     };
  *
- * The lists end at the first empty one (action 0, a binding without a device): nothing to count. One day the sets come from a
- * file, through the same RegisterSet. */
+ * The lists end at the first empty one (action 0, a binding without a device): nothing to count. */
+
+struct input_action_asset_t; // input_asset.h: the engine's
 
 #define ACTION_MAX_BINDINGS    4  // per action
 #define ACTION_SET_MAX_ACTIONS 16 // per set
 
-enum enum_action_type
+MY_ENUM()
+enum enum_action_type : u32
 {
 	ActionType_Button, // it happens (jump): when any of its bindings is in its trigger's phase, once per frame at most
 	ActionType_Axis,   // a value (move_x): its bindings added every frame, a key down is its scale, an axis its value * scale
@@ -38,7 +43,8 @@ enum enum_action_type
 };
 
 /* When a button happens. An axis does not look at it. */
-enum enum_action_trigger
+MY_ENUM()
+enum enum_action_trigger : u32
 {
 	ActionTrigger_Pressed,  // the frame it goes down
 	ActionTrigger_Released, // the frame it goes up
@@ -101,6 +107,7 @@ struct action_t
 	u32 trigger;
 	action_binding_t bindings[ACTION_MAX_BINDINGS];
 	u32 binding_count;
+	input_action_asset_t *asset; // where it comes from: looked at every frame, it may be edited while the game runs; 0 = made in code
 	u32 on_action;      // its event (event_manager.h): broadcast with an action_value_t
 	// This frame's, while the input comes (the action manager's).
 	b32 b_happened;

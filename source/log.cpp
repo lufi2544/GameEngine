@@ -11,14 +11,43 @@ static char *const k_log_verbosity_names[] =
 };
 static_assert((ArrayCount(k_log_verbosity_names)) == LogVerbosity_Num, "Every verbosity has its name");
 
-global_f log_category_desc_t*
-LogCategoryDesc(u32 category)
+/* The most detailed verbosity each category writes, only of those that do not write up to Log. */
+struct log_category_verbosity_t
+{
+	u32 category;
+	u32 max_verbosity; // enum_log_verbosity
+};
+
+static const log_category_verbosity_t k_log_category_verbosities[] =
+{
+	{ LogInput,       LogVerbosity_Log }, // Verbose: every key
+	{ LogStringTable, LogVerbosity_Log }, // Verbose: every new string
+	{ LogMesh,        LogVerbosity_Log }, // Verbose: what each .obj has
+};
+
+global_f char*
+LogCategoryName(u32 category)
 {
 	if(category >= LogCategory_EngineNum)
 	{
 		category = LogEngine;
 	}
-	return (log_category_desc_t*)&k_log_categories_engine[category]; // k_ table
+	return ReflectionFindType(MetaType_enum_log_category_engine)->members[category].name; // LogEngine is called "LogEngine"
+}
+
+internal_f u32
+LogCategoryMaxVerbosity(u32 category)
+{
+	for(u32 idx = 0;
+		idx < ArrayCount(k_log_category_verbosities);
+		++idx)
+	{
+		if(k_log_category_verbosities[idx].category == category)
+		{
+			return k_log_category_verbosities[idx].max_verbosity;
+		}
+	}
+	return LogVerbosity_Log;
 }
 
 global_f char*
@@ -30,7 +59,7 @@ LogVerbosityName(u32 verbosity)
 global_f b32
 LogIsEnabled(u32 category, u32 verbosity)
 {
-	return verbosity <= LogCategoryDesc(category)->max_verbosity;
+	return verbosity <= LogCategoryMaxVerbosity(category);
 }
 
 /** One line into the ring. Its place is taken with one atomic, so two threads never write the same one (they would have
@@ -67,7 +96,7 @@ LogFormatLine(u32 category, u32 verbosity, char *text, char *dest, u32 capacity)
 {
 	char *verbosity_name = (verbosity == LogVerbosity_Log) ? (char*)"" : LogVerbosityName(verbosity);
 	char *separator = verbosity_name[0] ? (char*)": " : (char*)"";
-	return text_format(dest, capacity, "[%s] %s%s%s", LogCategoryDesc(category)->name, verbosity_name, separator, text);
+	return text_format(dest, capacity, "[%s] %s%s%s", LogCategoryName(category), verbosity_name, separator, text);
 }
 
 /** "12:03:04.512 [LogEditor] Warning: text", in one write: the lines of two threads do not mix. */

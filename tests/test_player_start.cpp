@@ -16,8 +16,7 @@ struct tests_player_start_t : tests_spawn_fixture_t
 		actor_handle_t actor = ActorManagerCreateActor(actor_manager, &transform);
 		if(b_player_start)
 		{
-			player_start_component_t player_start;
-			PlayerStartComponentInit(&player_start);
+			player_start_component_t player_start = {};
 			player_start.actor_type = actor_type ? NameFromText(TestsLevelStrings(), actor_type) : NAME_NONE;
 			REQUIRE(ActorManagerActorAddComponent(actor_manager, actor, ComponentType_PlayerStart, &player_start));
 		}

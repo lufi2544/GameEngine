@@ -439,6 +439,7 @@ struct editor_property_context_t
 	u32 component_type;               // ComponentType_None: no asset properties
 	name_t selected_asset;            // none = none
 	asset_registry_t *asset_registry; // 0 = none
+	u32 soft_asset_type;              // the soft assets drawn can only be of this class (EditorSoftAssetClass); AssetType_None: of any
 	b32 b_skip_arrays;                // whoever draws edits the arrays elsewhere (the Data Asset Inspector, on its left)
 };
 
@@ -447,6 +448,25 @@ struct editor_property_context_t
  * ones; Up, Down, Delete). True if something changed. */
 global_f b32
 EditorDrawEditableProperties(ui_state_t *ui, u32 meta_type, void *data, font_t *mono_font, editor_property_context_t *context);
+
+/** One value of a reflected type, editable in place: a member, or an element of an array. label: what it is called on screen (and its key);
+ * property_name: the member it is (an element: its array's), for the asset properties of a component. True if it changed. */
+global_f b32
+EditorDrawEditableValue(ui_state_t *ui, char *label, char *property_name, u32 meta_type, void *value, font_t *mono_font,
+                        editor_property_context_t *context);
+
+/** The only class of asset that a soft asset of this struct can be, AssetType_None if it can be of any. */
+global_f u32
+EditorSoftAssetClass(u32 meta_type, char *member);
+
+/** Whether a member of a struct means something with the values the others have (the key of a binding, only if its device is the
+ * keyboard): the others are not drawn. */
+global_f b32
+EditorMemberIsShown(type_definition *type, u32 meta_type, member_definition *member, void *data);
+
+/** The name of an enum's value, without its prefix ("Keyboard"); "?" if it is none of them. */
+global_f char*
+EditorEnumValueName(type_definition *type, void *value);
 
 /** The assets of a type as items of an open dropdown, by file name. Returns the one picked, NAME_NONE if none. out_count (optional): how
  * many there are. */

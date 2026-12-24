@@ -46,6 +46,7 @@
 #include "component.cpp"
 #include "game_module_data.cpp"
 #include "game_mode.cpp"
+#include "component_manager.cpp"
 #include "widget_manager.cpp"
 #include "sprite.cpp"
 #include "light.cpp"

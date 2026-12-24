@@ -32,7 +32,7 @@
 
 // Of both sides: what the DLL exports here, engine_api_t and the structs the game reads (actor_t, shared_data...). A DLL built
 // against another version is refused.
-#define GAME_API_VERSION 31 // 31: blueprint functions that give a value (blueprint_function_desc_t::result); 30: blueprint functions, EventManagerCreateEvent and Broadcast, AssetRegistryAssetsOfType; 29: class_desc_t (was game_type_desc_t), enum_class_kind; 28: SpriteActorSetMirrored; 27: LevelRequestChange; 26: member_definition's array_count; 25: game_type_desc_t without defaults, GameTypeKind_DataAsset; 24: ActorManagerSpawnActor without a string table; 23: game_type_desc_t (one table of the game's types), AssetManagerGet; 22: member_definition's count_offset
+#define GAME_API_VERSION 32 // 32: the components' callbacks (engine_context.h), game modes with their state and the memory, api_fingerprint (from here on, a function more or less does not need another version); 31: blueprint functions that give a value (blueprint_function_desc_t::result); 30: blueprint functions, EventManagerCreateEvent and Broadcast, AssetRegistryAssetsOfType; 29: class_desc_t (was game_type_desc_t), enum_class_kind; 28: SpriteActorSetMirrored; 27: LevelRequestChange; 26: member_definition's array_count; 25: game_type_desc_t without defaults, GameTypeKind_DataAsset; 24: ActorManagerSpawnActor without a string table; 23: game_type_desc_t (one table of the game's types), AssetManagerGet; 22: member_definition's count_offset
 
 struct game_memory_t
 {
@@ -62,6 +62,7 @@ struct game_module_data_t
 struct game_api_info_t
 {
 	u32 version;
+	u32 api_fingerprint; // the names and signatures of the engine's functions (MY_GAME_API())
 	u32 memory_size;
 	u32 api_size;
 	u32 input_size;
@@ -80,6 +81,7 @@ GameApiInfoOfThisBuild()
 {
 	game_api_info_t info = {};
 	info.version = GAME_API_VERSION;
+	info.api_fingerprint = ENGINE_API_FINGERPRINT;
 	info.memory_size = sizeof(game_memory_t);
 	info.api_size = sizeof(engine_api_t);
 	info.input_size = sizeof(input_t);
@@ -95,7 +97,7 @@ GameApiInfoOfThisBuild()
 }
 
 /* What game.dll exports (with GAME_EXPORT, by these names). Engine thread only. Each signature is written once: it gives
- * the DLL's function, the pointer type and the engine's stub. */
+ * the DLL's function and the pointer type. */
 
 // GameApiInfoOfThisBuild(), from the DLL's side.
 #define GAME_API_INFO(name) void name(game_api_info_t *info)

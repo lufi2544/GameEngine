@@ -176,19 +176,22 @@ TEST_CASE("enum values by name")
 #define TESTS_REFLECTION_TYPES     "engine_tests_reflection_types.tmp"
 #define TESTS_REFLECTION_SIZES     "engine_tests_reflection_sizes.tmp"
 #define TESTS_REFLECTION_OUTPUT    "engine_tests_reflection_output.tmp"
+#define TESTS_REFLECTION_EXTRA     "engine_tests_reflection_extra.tmp"
+#define TESTS_REFLECTION_EXTRA_2   "engine_tests_reflection_extra_2.tmp"
 
 /** Runs the tool of bin/ (generate_reflection leaves it there) over one test header; its exit code. What it generates goes to
  * TESTS_REFLECTION_GENERATED, what it says to TESTS_REFLECTION_OUTPUT. side ("engine", "game"; 0 = none): the header of types it asks
  * for (-t), to TESTS_REFLECTION_TYPES. sizes (a file of tests/data/reflection/; 0 = none): its file of sizes (-s), its header to
- * TESTS_REFLECTION_SIZES. */
+ * TESTS_REFLECTION_SIZES. options: others, as they are written (0 = none). */
 static u32
-TestsRunReflectionTool(char *header, char *side = 0, char *sizes = 0)
+TestsRunReflectionTool(char *header, char *side = 0, char *sizes = 0, char *options = 0)
 {
 	string_t types = side ? TestsFormat((char*)"-t %s %s ", TESTS_REFLECTION_TYPES, side) : TestsText((char*)"");
 	string_t sizes_option = sizes ? TestsFormat((char*)"-s ../tests/data/reflection/%s %s ", sizes, TESTS_REFLECTION_SIZES) :
 	                                TestsText((char*)"");
-	string_t command = TestsFormat((char*)"%s -o %s %s%s../tests/data/reflection/%s", TESTS_PROGRAM("mayorana-reflection"),
-	                               TESTS_REFLECTION_GENERATED, types.to_cstr(), sizes_option.to_cstr(), header);
+	string_t command = TestsFormat((char*)"%s -o %s %s%s%s ../tests/data/reflection/%s", TESTS_PROGRAM("mayorana-reflection"),
+	                               TESTS_REFLECTION_GENERATED, types.to_cstr(), sizes_option.to_cstr(),
+	                               options ? options : (char*)"", header);
 	platform_process_t *process = PlatformProcessStart(command.to_cstr(), (char*)".", (char*)TESTS_REFLECTION_OUTPUT);
 	REQUIRE(process != nullptr);
 	u32 exit_code = TestsWaitProcess(process);
@@ -261,6 +264,134 @@ TEST_CASE("MY_STRUCT(Component=...) for an engine: ComponentType_ from 1, compon
 
 	PlatformDeleteFile((char*)TESTS_REFLECTION_TYPES);
 	PlatformDeleteFile((char*)TESTS_REFLECTION_GENERATED);
+	PlatformDeleteFile((char*)TESTS_REFLECTION_OUTPUT);
+}
+
+TEST_CASE("Callbacks=(...): the prototypes somebody has to write, the casts and the table, of what was asked for only")
+{
+	CHECK_EQ(TestsRunReflectionTool((char*)"callbacks_engine.h", (char*)"engine", 0, (char*)"-c " TESTS_REFLECTION_EXTRA), 0u);
+	string_t engine = TestsReadGeneratedFile(TESTS_REFLECTION_EXTRA);
+	CAPTURE(engine);
+	CHECK(TestsContains(engine.to_cstr(), (char*)"static void MeshOnInit(tests_mesh_t *data);"));
+	CHECK(TestsContains(engine.to_cstr(), (char*)"static void MeshOnChanged(engine_shared_data_t *shared_data, actor_t *actor, tests_mesh_t *data);"));
+	CHECK(TestsContains(engine.to_cstr(), (char*)"{ ComponentType_Mesh, MeshOnInit_Generated, 0, 0, MeshOnChanged_Generated, 0 }"));
+	CHECK_FALSE(TestsContains(engine.to_cstr(), (char*)"Light"));
+
+	CHECK_EQ(TestsRunReflectionTool((char*)"callbacks_game.h", (char*)"game", 0, (char*)"-c " TESTS_REFLECTION_EXTRA), 0u);
+	string_t game = TestsReadGeneratedFile(TESTS_REFLECTION_EXTRA);
+	CAPTURE(game);
+	CHECK(TestsContains(game.to_cstr(), (char*)"static void TrapOnUpdate(engine_context_t *context, tests_trap_t *data);"));
+	CHECK(TestsContains(game.to_cstr(), (char*)"{ GameType_Trap, TrapOnBegin_Generated, TrapOnUpdate_Generated, 0 }"));
+	CHECK(TestsContains(game.to_cstr(), (char*)"static void BattleModeOnBegin(game_mode_frame_t *frame, tests_battle_t *data);"));
+	CHECK(TestsContains(game.to_cstr(), (char*)"{ GameModeType_Battle, \"Battle\" }"));
+	CHECK(TestsContains(game.to_cstr(), (char*)"{ GameModeType_Battle, sizeof(tests_battle_t), BattleModeOnBegin_Generated, 0, BattleModeOnEnd_Generated }"));
+	string_t types = TestsReadGeneratedFile(TESTS_REFLECTION_TYPES);
+	CHECK(TestsContains(types.to_cstr(), (char*)"GameModeType_Battle"));
+	// A mode's state is not reflected: only its size is asked.
+	CHECK_FALSE(TestsContains(TestsReadGeneratedFile(TESTS_REFLECTION_GENERATED).to_cstr(), (char*)"tests_battle_t"));
+
+	PlatformDeleteFile((char*)TESTS_REFLECTION_EXTRA);
+	PlatformDeleteFile((char*)TESTS_REFLECTION_TYPES);
+	PlatformDeleteFile((char*)TESTS_REFLECTION_GENERATED);
+	PlatformDeleteFile((char*)TESTS_REFLECTION_OUTPUT);
+}
+
+/** The line of ENGINE_API_FINGERPRINT that this header generates. */
+static string_t
+TestsReflectionFingerprint(char *header)
+{
+	CHECK_EQ(TestsRunReflectionTool(header, 0, 0, (char*)"-a " TESTS_REFLECTION_EXTRA " " TESTS_REFLECTION_EXTRA_2), 0u);
+	string_t list = TestsReadGeneratedFile(TESTS_REFLECTION_EXTRA);
+	char *define = (char*)"#define ENGINE_API_FINGERPRINT ";
+	u32 length = cstr_size(define);
+	char *text = list.to_cstr();
+	for(u32 idx = 0;
+		idx + length < (u32)cstr_size(text);
+		++idx)
+	{
+		if(bytes_compare(text + idx, define, length))
+		{
+			return TestsFormat((char*)"%s", text + idx);
+		}
+	}
+	return TestsText((char*)"");
+}
+
+TEST_CASE("MY_GAME_API(): the list of functions, their names in the game, and a number that changes with a signature")
+{
+	string_t fingerprint = TestsReflectionFingerprint((char*)"api.h");
+	string_t list = TestsReadGeneratedFile(TESTS_REFLECTION_EXTRA);
+	string_t names = TestsReadGeneratedFile(TESTS_REFLECTION_EXTRA_2);
+	CAPTURE(list);
+	CHECK(TestsContains(list.to_cstr(), (char*)"ENGINE_API(actor_t*, TestsAnimal, ())\nENGINE_API(u32, TestsZoo, (actor_t *actor, char *name))"));
+	CHECK_FALSE(TestsContains(list.to_cstr(), (char*)"TestsNotForTheGame"));
+	CHECK(TestsContains(names.to_cstr(), (char*)"#define TestsZoo g_engine_api->TestsZoo"));
+	CHECK(TestsContains(fingerprint.to_cstr(), (char*)"0x"));
+	CHECK_EQ(TestsReflectionFingerprint((char*)"api.h"), fingerprint);
+	CHECK_FALSE(TestsReflectionFingerprint((char*)"api_other.h") == fingerprint);
+
+	PlatformDeleteFile((char*)TESTS_REFLECTION_EXTRA);
+	PlatformDeleteFile((char*)TESTS_REFLECTION_EXTRA_2);
+	PlatformDeleteFile((char*)TESTS_REFLECTION_GENERATED);
+	PlatformDeleteFile((char*)TESTS_REFLECTION_OUTPUT);
+}
+
+TEST_CASE("MY_ENUM(Subsystems): each one's struct, sandbox and init by its name, but the given one's")
+{
+	CHECK_EQ(TestsRunReflectionTool((char*)"subsystems.h", 0, 0, (char*)"-u " TESTS_REFLECTION_EXTRA " " TESTS_REFLECTION_EXTRA_2), 0u);
+	string_t types = TestsReadGeneratedFile(TESTS_REFLECTION_EXTRA);
+	string_t table = TestsReadGeneratedFile(TESTS_REFLECTION_EXTRA_2);
+	CAPTURE(types);
+	CAPTURE(table);
+	CHECK(TestsContains(types.to_cstr(), (char*)"struct string_table_t;"));
+	CHECK(TestsContains(types.to_cstr(), (char*)"subsystem_StringTable_t;"));
+	CHECK(TestsContains(table.to_cstr(), (char*)"{ Subsystem_StringTable, \"string table\", sizeof(string_table_t), enum_memory_sandbox_string_table, (subsystem_init_t*)StringTableInit }"));
+	CHECK(TestsContains(table.to_cstr(), (char*)"{ Subsystem_Config, \"config\", sizeof(config_t), enum_memory_sandbox_num, 0 }"));
+	CHECK_FALSE(TestsContains(table.to_cstr(), (char*)"Subsystem_Num,"));
+
+	PlatformDeleteFile((char*)TESTS_REFLECTION_EXTRA);
+	PlatformDeleteFile((char*)TESTS_REFLECTION_EXTRA_2);
+	PlatformDeleteFile((char*)TESTS_REFLECTION_GENERATED);
+	PlatformDeleteFile((char*)TESTS_REFLECTION_OUTPUT);
+}
+
+TEST_CASE("callbacks, enums and functions of the game that cannot be: the tool says why and generates nothing")
+{
+	struct tests_callbacks_refused_t
+	{
+		char *header;
+		char *side;
+		char *options;
+		char *says;
+	};
+	char *callbacks = (char*)"-c " TESTS_REFLECTION_EXTRA;
+	char *api = (char*)"-a " TESTS_REFLECTION_EXTRA " " TESTS_REFLECTION_EXTRA_2;
+	tests_callbacks_refused_t refused[] =
+	{
+		{ (char*)"callbacks_unknown.h",    (char*)"game",   callbacks, (char*)"Updat is not a callback of"            },
+		{ (char*)"callbacks_game.h",       (char*)"engine", callbacks, (char*)"Begin is not a callback of a component of the engine" },
+		{ (char*)"callbacks_twice.h",      (char*)"game",   callbacks, (char*)"asks for Begin twice"                  },
+		{ (char*)"callbacks_no_list.h",    (char*)"game",   callbacks, (char*)"Callbacks= is a list"                  },
+		{ (char*)"callbacks_data_asset.h", (char*)"game",   callbacks, (char*)"has callbacks"                         },
+		{ (char*)"callbacks_game.h",       (char*)"game",   0,         (char*)"was not asked for their file"          },
+		{ (char*)"enum_no_type.h",         0,               0,         (char*)"needs its type: enum enum_tests_kind : u32" },
+		{ (char*)"api_not_function.h",     0,               api,       (char*)"MY_GAME_API() is not before a function" },
+	};
+	for(u32 idx = 0;
+		idx < ArrayCount(refused);
+		++idx)
+	{
+		CAPTURE(refused[idx].header);
+		PlatformDeleteFile((char*)TESTS_REFLECTION_GENERATED);
+		CHECK(TestsRunReflectionTool(refused[idx].header, refused[idx].side, 0, refused[idx].options) != 0u);
+		string_t output = TestsReadWholeFile(TESTS_REFLECTION_OUTPUT);
+		CAPTURE(output);
+		CHECK(TestsContains(output.to_cstr(), refused[idx].says));
+		CHECK_EQ(TestsReadWholeFile(TESTS_REFLECTION_GENERATED), "<missing>");
+	}
+	PlatformDeleteFile((char*)TESTS_REFLECTION_EXTRA);
+	PlatformDeleteFile((char*)TESTS_REFLECTION_EXTRA_2);
+	PlatformDeleteFile((char*)TESTS_REFLECTION_TYPES);
 	PlatformDeleteFile((char*)TESTS_REFLECTION_OUTPUT);
 }
 
@@ -408,7 +539,7 @@ TEST_CASE("MY_FUNCTION(): the struct of its parameters, its bridge and its row, 
 
 	// Without any, nothing of all this.
 	CHECK_EQ(TestsRunReflectionTool((char*)"declared_types.h", (char*)"game"), 0u);
-	CHECK_FALSE(TestsContains(TestsReadWholeFile(TESTS_REFLECTION_GENERATED).to_cstr(), (char*)"blueprint"));
+	CHECK_FALSE(TestsContains(TestsReadGeneratedFile(TESTS_REFLECTION_GENERATED).to_cstr(), (char*)"blueprint"));
 
 	PlatformDeleteFile((char*)TESTS_REFLECTION_TYPES);
 	PlatformDeleteFile((char*)TESTS_REFLECTION_GENERATED);

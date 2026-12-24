@@ -9,16 +9,9 @@ enum enum_character_state
 	CharacterState_Hurt,  // somebody hit it; it goes back to idle by itself
 };
 
-/* The game's modes (game_mode_types.h): the rules of each part of the game. A level says which one it is played with
- * (game_mode "Battle"); what each one does is in its own folder (explore/, battle/) and its row in k_game_mode_callbacks. */
-enum enum_game_mode_type
-{
-	GameModeType_None,
-	GameModeType_Explore, // walking around with the possessed character: the default
-	GameModeType_Battle,  // the fight by turns
-
-	GameModeType_Num
-};
+/* The game's modes are the rules of each part of the game: Explore (walking around with the possessed character, the default) and Battle (the
+ * fight by turns). Each one is its state, marked MY_STRUCT(GameMode=...) in its own folder: enum_game_mode_type and their tables are generated.
+ * A level says which one it is played with (game_mode "Battle"). */
 
 /* The block the modes' states share, one mode at a time (the game mode manager zeroes what a mode takes at its begin): from the
  * permanent memory, once, when the game starts. */
@@ -66,17 +59,9 @@ struct game_state_t
 	dialog_player_t dialog_player; // the dialog being said, whatever the mode (dialog/dialog_player.h)
 };
 
-/** A mode's state, with its type: the block the manager gave it (game_mode_frame_t::state). 0 (logged) if the size is not the one the
- * mode registered: the wrong type for this mode. */
-internal_f void*
-GameModeState(game_mode_frame_t *frame, u32 size)
+/** The state is always at the start of the permanent memory: GameInit puts it there. */
+internal_f game_state_t*
+GameState(game_memory_t *memory)
 {
-	if(!frame->state || (frame->state_size != size))
-	{
-		LOG(LogGame, Error, "The state of game mode %u is %u bytes, not %u: asked with another type", frame->type, frame->state_size, size);
-		return 0;
-	}
-	return frame->state;
+	return (game_state_t*)memory->permanent.data;
 }
-
-#define GAME_MODE_STATE(frame, type) ((type*)GameModeState((frame), sizeof(type)))

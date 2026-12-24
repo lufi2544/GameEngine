@@ -98,17 +98,12 @@ ExploreEverybodyFacePlayer(engine_shared_data_t *shared_data, arena_t *arena, ac
 }
 
 internal_f void
-ExploreModeBegin(void *context, game_mode_frame_t *frame)
+ExploreModeOnBegin(game_mode_frame_t *frame, explore_state_t *explore)
 {
-	game_state_t *state = (game_state_t*)context;
+	game_state_t *state = GameState(frame->memory);
 	// A jump asked in another mode is not this one's.
 	state->controls.b_jump = false;
 	state->controls.b_shoot = false;
-	explore_state_t *explore = GAME_MODE_STATE(frame, explore_state_t);
-	if(!explore)
-	{
-		return;
-	}
 
 	// In by a door: the player is at it, not where the level's player start says.
 	actor_manager_t *actor_manager = SUBSYSTEM(frame->shared_data, ActorManager);
@@ -116,7 +111,7 @@ ExploreModeBegin(void *context, game_mode_frame_t *frame)
 	actor_t *actor = ActorManagerFindActor(actor_manager, possessed);
 	if(actor && (state->progress.arrive_door != 0))
 	{
-		actor_t *door = ActorManagerFindActor(actor_manager, ExploreFindDoor(frame->shared_data, frame->arena, state->progress.arrive_door));
+		actor_t *door = ActorManagerFindActor(actor_manager, ExploreFindDoor(frame->shared_data, &frame->memory->transient, state->progress.arrive_door));
 		if(door)
 		{
 			transform_t transform = actor->transform;
@@ -135,18 +130,13 @@ ExploreModeBegin(void *context, game_mode_frame_t *frame)
 		QuestManagerHappened(&state->quest_manager, frame->shared_data, Happened_Entered, state->progress.arrive_level, possessed);
 		state->progress.arrive_level = NAME_NONE;
 	}
-	ExploreFloorRead(&explore->floor, frame->shared_data, frame->arena, possessed);
-	ExploreEverybodyFacePlayer(frame->shared_data, frame->arena, possessed);
+	ExploreFloorRead(&explore->floor, frame->shared_data, &frame->memory->transient, possessed);
+	ExploreEverybodyFacePlayer(frame->shared_data, &frame->memory->transient, possessed);
 }
 
 internal_f void
-ExploreModeEnd(void *context, game_mode_frame_t *frame)
+ExploreModeOnEnd(game_mode_frame_t *frame, explore_state_t *explore)
 {
-	explore_state_t *explore = GAME_MODE_STATE(frame, explore_state_t);
-	if(!explore)
-	{
-		return;
-	}
 	ExploreHudEnd(&explore->hud, frame->shared_data);
 	CardsScreenClose(&explore->cards_screen, frame->shared_data);
 }
@@ -240,13 +230,8 @@ ExploreInteract(game_state_t *state, explore_state_t *explore, engine_shared_dat
 
 /* What Explore does in a frame (its controls are let go of after it, ExploreModeUpdate). */
 internal_f void
-ExploreModeFrame(game_state_t *state, game_mode_frame_t *frame)
+ExploreModeFrame(game_state_t *state, game_mode_frame_t *frame, explore_state_t *explore)
 {
-	explore_state_t *explore = GAME_MODE_STATE(frame, explore_state_t);
-	if(!explore)
-	{
-		return;
-	}
 	TRACE(ExploreModeUpdate);
 
 	// Who to move is the engine's: the one the player controller possesses.
@@ -299,7 +284,7 @@ ExploreModeFrame(game_state_t *state, game_mode_frame_t *frame)
 	}
 	else if(b_on_ground && !explore->b_talking && state->controls.b_interact)
 	{
-		explore_near_t to_use = ExploreFindNear(shared_data, frame->arena, actor->transform.position, possessed);
+		explore_near_t to_use = ExploreFindNear(shared_data, &frame->memory->transient, actor->transform.position, possessed);
 		if(!ActorHandleIsNone(to_use.actor))
 		{
 			ExploreInteract(state, explore, shared_data, &to_use);
@@ -317,14 +302,14 @@ ExploreModeFrame(game_state_t *state, game_mode_frame_t *frame)
 		AnimationsManagerActorSetState(SUBSYSTEM(shared_data, AnimationsManager), SUBSYSTEM(shared_data, ActorManager), possessed,
 		                               CharacterState_Idle);
 	}
-	explore_near_t near = ExploreFindNear(shared_data, frame->arena, actor->transform.position, possessed);
+	explore_near_t near = ExploreFindNear(shared_data, &frame->memory->transient, actor->transform.position, possessed);
 	ExploreHudUpdate(&explore->hud, shared_data, &state->progress, &state->quest_manager, &near, b_free);
 }
 
 internal_f void
-ExploreModeUpdate(void *context, game_mode_frame_t *frame)
+ExploreModeOnUpdate(game_mode_frame_t *frame, explore_state_t *explore)
 {
-	game_state_t *state = (game_state_t*)context;
-	ExploreModeFrame(state, frame);
+	game_state_t *state = GameState(frame->memory);
+	ExploreModeFrame(state, frame, explore);
 	GameControlsEndFrame(&state->controls);
 }

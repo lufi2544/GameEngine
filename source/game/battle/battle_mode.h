@@ -29,6 +29,7 @@
 #include "game/battle/battle_result.h"
 
 /* Its state (the game mode block, zero at its begin). */
+MY_STRUCT(GameMode=Battle, Callbacks=(Begin, Update, End))
 struct battle_state_t
 {
 	b32 b_ready; // the level has a board: there is a battle

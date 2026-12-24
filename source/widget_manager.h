@@ -91,51 +91,63 @@ WidgetManagerInit(widget_manager_t *widget_manager, arena_t *memory, engine_shar
 /** A widget of this asset (its path, "../data/widgets/hand.asset"), for this player, the game's names of its elements (names, count;
  * 0 = it names none). parent NONE: a root, on the screen; else it lives in the element of the parent that the parent's id parent_id
  * names. NONE (logged) if the asset can not be read, the parent or its element are not there, or there is no room. */
+MY_GAME_API()
 global_f widget_handle_t
 WidgetManagerSpawn(widget_manager_t *widget_manager, player_controller_t *owner, char *asset, widget_handle_t parent, u32 parent_id,
                    widget_element_name_desc_t *names, u32 count);
 
 /** It and its children go. A handle of one that is gone: nothing. */
+MY_GAME_API()
 global_f void
 WidgetManagerDestroy(widget_manager_t *widget_manager, widget_handle_t widget);
 
+MY_GAME_API()
 global_f b32
 WidgetManagerIsAlive(widget_manager_t *widget_manager, widget_handle_t widget);
 
 /** What the game sets on the element it named id (copied: up to WIDGET_TEXT_MAX - 1 characters). False if the widget is gone or it
  * named no element id. */
+MY_GAME_API()
 global_f b32
 WidgetManagerSetText(widget_manager_t *widget_manager, widget_handle_t widget, u32 id, char *text);
 
 /** Its image: an asset Texture (its path), taken by this widget; 0 = back to the asset's. */
+MY_GAME_API()
 global_f b32
 WidgetManagerSetImage(widget_manager_t *widget_manager, widget_handle_t widget, u32 id, char *texture);
 
 /** A bar's value, 0..1. */
+MY_GAME_API()
 global_f b32
 WidgetManagerSetValue(widget_manager_t *widget_manager, widget_handle_t widget, u32 id, f32 value);
 
+MY_GAME_API()
 global_f b32
 WidgetManagerSetColor(widget_manager_t *widget_manager, widget_handle_t widget, u32 id, color_t color);
 
 /** The element and what is in it shown or not. */
+MY_GAME_API()
 global_f b32
 WidgetManagerSetVisible(widget_manager_t *widget_manager, widget_handle_t widget, u32 id, b32 b_visible);
 
 /** The whole widget (and its children) shown or not: hidden, it still ticks. */
+MY_GAME_API()
 global_f b32
 WidgetManagerSetWidgetVisible(widget_manager_t *widget_manager, widget_handle_t widget, b32 b_visible);
 
 /** Its area moved this many design pixels (fanning the cards of a hand). */
+MY_GAME_API()
 global_f b32
 WidgetManagerSetPosition(widget_manager_t *widget_manager, widget_handle_t widget, f32 x, f32 y);
 
 /** Its area is the point of this actor on screen (+ offset in the world) from now on; NONE = not any more. While the actor is gone it
  * is not shown. */
+MY_GAME_API()
 global_f b32
 WidgetManagerFollowActor(widget_manager_t *widget_manager, widget_handle_t widget, actor_handle_t actor, vec3_t offset);
 
 /** Its event in the event manager: clicks and the mouse over buttons (payload widget_event_t). */
+MY_GAME_API()
 global_f u32
 WidgetManagerEvent(widget_manager_t *widget_manager);
 

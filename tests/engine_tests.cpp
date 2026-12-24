@@ -265,6 +265,10 @@ TestsInitEngineMemory()
 		static game_mode_manager_t game_mode_manager;
 		GameModeManagerInit(&game_mode_manager, 0, &g_tests_engine->shared_data);
 		g_tests_engine->shared_data.subsystems.subsystems[Subsystem_GameModeManager] = &game_mode_manager;
+		// Who calls the game's components: nobody has registered any.
+		static component_manager_t component_manager;
+		ComponentManagerInit(&component_manager, 0, &g_tests_engine->shared_data);
+		g_tests_engine->shared_data.subsystems.subsystems[Subsystem_ComponentManager] = &component_manager;
 		g_engine = g_tests_engine;
 		b_initialized = true;
 		if(!TestsUseRealGameModuleData())
@@ -402,6 +406,7 @@ TestsLevelStrings()
 #include "test_game_module_data.cpp"
 #include "test_game_assets.cpp"
 #include "test_game_mode.cpp"
+#include "test_component_manager.cpp"
 #include "test_widgets.cpp"
 #include "test_widget_tool.cpp"
 #include "test_data_asset_inspector.cpp"

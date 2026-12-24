@@ -14,14 +14,9 @@
 #include "game/battle/battle_result.cpp"
 
 internal_f void
-BattleModeBegin(void *context, game_mode_frame_t *frame)
+BattleModeOnBegin(game_mode_frame_t *frame, battle_state_t *battle)
 {
-	battle_state_t *battle = GAME_MODE_STATE(frame, battle_state_t);
-	if(!battle)
-	{
-		return;
-	}
-	SCRATCH_ARENA(frame->arena);
+	SCRATCH_ARENA(&frame->memory->transient);
 	battle->b_ready = BattleUnitsReadLevel(&battle->units, &battle->board, frame->shared_data, temp_arena);
 	if(!battle->b_ready)
 	{
@@ -42,12 +37,12 @@ BattleModeBegin(void *context, game_mode_frame_t *frame)
 	u32 card_count = BattleHandUnitCards(&battle->units, cards);
 	if(card_count == 0)
 	{
-		card_count = DeckActiveCards(&((game_state_t*)context)->progress.deck, cards);
+		card_count = DeckActiveCards(&GameState(frame->memory)->progress.deck, cards);
 	}
 	game_config_t *game_config = GameConfig(frame->shared_data);
 	BattleHandBegin(&battle->hand, cards, card_count, game_config->battle.hand_seed, game_config->battle.plays_per_turn);
 	BattleHandBeginTurn(&battle->hand);
-	BattleResultBegin(&battle->result, frame->shared_data, frame->arena);
+	BattleResultBegin(&battle->result, frame->shared_data, &frame->memory->transient);
 	BattleSelectionClear(&battle->selection);
 	BattleHudBegin(&battle->hud, frame->shared_data, &battle->units);
 	BattleHandWidgetsBegin(&battle->hand_widgets, frame->shared_data);
@@ -148,10 +143,9 @@ BattleModeSayDefeated(game_state_t *state, battle_state_t *battle, engine_shared
 
 /* What the battle does in a frame (its controls are let go of after it, BattleModeUpdate). */
 internal_f void
-BattleModeFrame(game_state_t *state, game_mode_frame_t *frame)
+BattleModeFrame(game_state_t *state, game_mode_frame_t *frame, battle_state_t *battle)
 {
-	battle_state_t *battle = GAME_MODE_STATE(frame, battle_state_t);
-	if(!battle || !battle->b_ready)
+	if(!battle->b_ready)
 	{
 		return;
 	}
@@ -208,18 +202,17 @@ BattleModeFrame(game_state_t *state, game_mode_frame_t *frame)
 }
 
 internal_f void
-BattleModeUpdate(void *context, game_mode_frame_t *frame)
+BattleModeOnUpdate(game_mode_frame_t *frame, battle_state_t *battle)
 {
-	game_state_t *state = (game_state_t*)context;
-	BattleModeFrame(state, frame);
+	game_state_t *state = GameState(frame->memory);
+	BattleModeFrame(state, frame, battle);
 	GameControlsEndFrame(&state->controls);
 }
 
 internal_f void
-BattleModeEnd(void *context, game_mode_frame_t *frame)
+BattleModeOnEnd(game_mode_frame_t *frame, battle_state_t *battle)
 {
-	battle_state_t *battle = GAME_MODE_STATE(frame, battle_state_t);
-	if(!battle || !battle->b_ready)
+	if(!battle->b_ready)
 	{
 		return;
 	}

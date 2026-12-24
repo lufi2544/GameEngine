@@ -2,21 +2,8 @@
 
 /* player_start.h. */
 
-global_f void
-PlayerStartComponentInit(void *component)
-{
-	player_start_component_t *player_start = (player_start_component_t*)component;
-	*player_start = {};
-}
-
-global_f void
-player_start_component_t_OnAttached(engine_shared_data_t *shared_data, actor_t *actor, void *component)
-{
-	// Nothing: it is read when the game starts.
-}
-
-global_f void
-player_start_component_t_OnChanged(engine_shared_data_t *shared_data, actor_t *actor, void *component)
+internal_f void
+PlayerStartOnChanged(engine_shared_data_t *shared_data, actor_t *actor, player_start_component_t *player_start)
 {
 	// Nothing to show (not 0, so the editor lets it be edited).
 }

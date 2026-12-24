@@ -71,22 +71,13 @@ ProgressTakeWaitingCard(progress_t *progress)
 	}
 }
 
+/* Whoever is not there now, with what has happened, goes before the level begins. */
 internal_f void
-StoryApplyGates(engine_shared_data_t *shared_data, arena_t *arena, progress_t *progress)
+StoryGateOnBegin(engine_context_t *context, story_gate_component_t *story_gate)
 {
-	actor_manager_t *actor_manager = SUBSYSTEM(shared_data, ActorManager);
-	SCRATCH_ARENA(arena);
-	u32 count = 0;
-	actor_handle_t *alive = ActorManagerAliveActors(temp_arena, actor_manager, &count);
-	for(u32 idx = 0;
-		idx < count;
-		++idx)
+	progress_t *progress = &GameState(context->memory)->progress;
+	if(StoryHas(progress, story_gate->story) != (story_gate->b_after != 0))
 	{
-		actor_t *actor = ActorManagerFindActor(actor_manager, alive[idx]);
-		story_gate_component_t *gate = actor ? GAME_ACTOR_FIND_COMPONENT(actor, StoryGate) : 0;
-		if(gate && (StoryHas(progress, gate->story) != (gate->b_after != 0)))
-		{
-			ActorManagerDestroyActor(actor_manager, alive[idx]);
-		}
+		ActorManagerDestroyActor(SUBSYSTEM(context->shared_data, ActorManager), ActorHandleOf(context->owner));
 	}
 }

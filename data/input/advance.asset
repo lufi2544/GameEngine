@@ -1,0 +1,12 @@
+version 1
+asset InputAction
+{
+	type ActionType_Button
+	trigger ActionTrigger_Pressed
+	bindings
+	{
+		{ device InputDevice_Keyboard key InputKey_Space mouse MouseInput_Left scale 0 }
+		{ device InputDevice_Keyboard key InputKey_Enter mouse MouseInput_Left scale 0 }
+		{ device InputDevice_Mouse key InputKey_None mouse MouseInput_Left scale 0 }
+	}
+}

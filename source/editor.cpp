@@ -759,7 +759,13 @@ EditorTogglePlay(editor_t *editor, editor_frame_t *frame, b32 b_cooked)
 	}
 
 	editor->b_playing = false;
-	// The ones the game spawned are not the level's: not in the copy, and destroyed when the game stops, right after this.
+	// The game stops first, while the actors are still its own: its components' End does not see the editor's.
+	game_module_t *game_module = SUBSYSTEM(frame->shared_data, GameModule);
+	if(game_module)
+	{
+		GameModuleStop(game_module);
+	}
+	// The ones the game spawned are not the level's: not in the copy (and already gone if there is a game).
 	SCRATCH_ARENA(&g_memory.transient);
 	u32 live_count = 0;
 	actor_handle_t *alive = ActorManagerAliveActors(temp_arena, frame->actor_manager, &live_count);
@@ -979,8 +985,88 @@ EditorDrawAssetDropdown(ui_state_t *ui, char *member_name, u32 asset_type, edito
 	return b_changed;
 }
 
+/* The soft assets of the engine's Data Assets that can only be of one class: the asset does not say it, whoever loads it does. */
+struct editor_soft_asset_class_t
+{
+	u32 meta_type; // the struct
+	char *member;
+	u32 asset_type;
+};
+
+static const editor_soft_asset_class_t k_editor_soft_asset_classes[] =
+{
+	{ MetaType_action_set_asset_t, "actions", AssetType_InputAction },
+};
+
+global_f u32
+EditorSoftAssetClass(u32 meta_type, char *member)
+{
+	for(u32 idx = 0;
+		idx < ArrayCount(k_editor_soft_asset_classes);
+		++idx)
+	{
+		editor_soft_asset_class_t *row = (editor_soft_asset_class_t*)&k_editor_soft_asset_classes[idx];
+		if((row->meta_type == meta_type) && cstr_compare(row->member, member))
+		{
+			return row->asset_type;
+		}
+	}
+	return AssetType_None;
+}
+
+/* The members that only mean something with a value of another one of their struct: with any other they are not shown. */
+struct editor_member_condition_t
+{
+	u32 meta_type; // the struct
+	char *member;
+	char *enum_member; // the other one
+	u32 value;
+};
+
+static const editor_member_condition_t k_editor_member_conditions[] =
+{
+	{ MetaType_input_binding_t,      "key",     "device", InputDevice_Keyboard },
+	{ MetaType_input_binding_t,      "mouse",   "device", InputDevice_Mouse    },
+	{ MetaType_input_action_asset_t, "trigger", "type",   ActionType_Button    },
+};
+
+/** The value of an enum, whatever its size. */
+internal_f u32
+EditorReadEnum(type_definition *type, void *value)
+{
+	u32 result = 0;
+	bytes_copy(&result, value, type->size); // its low bytes
+	return result;
+}
+
+global_f b32
+EditorMemberIsShown(type_definition *type, u32 meta_type, member_definition *member, void *data)
+{
+	for(u32 idx = 0;
+		idx < ArrayCount(k_editor_member_conditions);
+		++idx)
+	{
+		editor_member_condition_t *condition = (editor_member_condition_t*)&k_editor_member_conditions[idx];
+		if((condition->meta_type != meta_type) || !cstr_compare(condition->member, member->name))
+		{
+			continue;
+		}
+		for(u32 other_idx = 0;
+			other_idx < type->member_count;
+			++other_idx)
+		{
+			member_definition *other = SerializerMember(type, other_idx);
+			if(cstr_compare(other->name, condition->enum_member))
+			{
+				return EditorReadEnum(ReflectionFindType(other->meta_type), (u8*)data + other->offset) == condition->value;
+			}
+		}
+	}
+	return true;
+}
+
 /** A soft asset (asset_types.h) as a dropdown: it does not know its class (whoever loads it does), so it lists every asset of the
- * project, a title for each class (the registry is sorted by class). Shows the current one's file name (the whole path if it is not a
+ * project (or only those of the context's soft_asset_type), a title for each class (the registry is sorted by class). Shows the current one's file name (the whole path if it is not a
  * known asset). Returns true if another one was picked, or (none). */
 internal_f b32
 EditorDrawSoftAssetDropdown(ui_state_t *ui, char *member_name, editor_property_context_t *context, soft_asset_t *slot)
@@ -1005,7 +1091,8 @@ EditorDrawSoftAssetDropdown(ui_state_t *ui, char *member_name, editor_property_c
 	{
 		asset_t *asset = &context->asset_registry->assets[idx];
 		asset_type_desc_t *type = AssetTypeDesc(asset->type);
-		if(!type || (asset->type == AssetType_None))
+		if(!type || (asset->type == AssetType_None) ||
+		   ((context->soft_asset_type != AssetType_None) && (asset->type != context->soft_asset_type)))
 		{
 			continue;
 		}
@@ -1045,22 +1132,29 @@ EditorEnumShownName(char *name)
 	return name;
 }
 
-/** A reflected enum as a dropdown of its names. Returns true if another one was picked. */
-internal_f b32
-EditorDrawEnumDropdown(ui_state_t *ui, char *member_name, type_definition *type, u32 *value)
+global_f char*
+EditorEnumValueName(type_definition *type, void *value)
 {
-	static_assert(sizeof(enum_addon_effect) == sizeof(u32), "The enums reflected in components are u32");
-	char *shown = "?";
+	u32 current = EditorReadEnum(type, value);
 	for(u32 idx = 0;
 		idx < type->member_count;
 		++idx)
 	{
 		member_definition *member = SerializerMember(type, idx); // in an enum, its offset is the value
-		if((u32)member->offset == *value)
+		if((u32)member->offset == current)
 		{
-			shown = EditorEnumShownName(member->name);
+			return EditorEnumShownName(member->name);
 		}
 	}
+	return (char*)"?";
+}
+
+/** A reflected enum, of any size, as a dropdown of its names. Returns true if another one was picked. */
+internal_f b32
+EditorDrawEnumDropdown(ui_state_t *ui, char *member_name, type_definition *type, void *value)
+{
+	u32 current = EditorReadEnum(type, value);
+	char *shown = EditorEnumValueName(type, value);
 	if(!UIDropdownBegin(ui, member_name, shown, cstr_size(shown)))
 	{
 		return false;
@@ -1076,10 +1170,11 @@ EditorDrawEnumDropdown(ui_state_t *ui, char *member_name, type_definition *type,
 		{
 			continue; // how many there are, not one of them
 		}
-		b32 b_current = ((u32)member->offset == *value);
+		b32 b_current = ((u32)member->offset == current);
 		if(UIDropdownItem(ui, name, b_current) && !b_current)
 		{
-			*value = (u32)member->offset;
+			u32 picked = (u32)member->offset;
+			bytes_copy(value, &picked, type->size);
 			b_changed = true;
 		}
 	}
@@ -1190,7 +1285,7 @@ EditorDrawEditableProperties(ui_state_t *ui, u32 meta_type, void *data, font_t *
 
 /** One value of a reflected type, editable in place: a member, or an element of an array. label: what it is called on screen (and its key);
  * property_name: the member it is (an element: its array's), for the asset properties of a component. True if it changed. */
-internal_f b32
+global_f b32
 EditorDrawEditableValue(ui_state_t *ui, char *label, char *property_name, u32 meta_type, void *value, font_t *mono_font,
                         editor_property_context_t *context)
 {
@@ -1308,7 +1403,7 @@ EditorDrawEditableValue(ui_state_t *ui, char *label, char *property_name, u32 me
 		}
 		else if(member_type && (member_type->flags & TypeFlag_IsEnum))
 		{
-			if(EditorDrawEnumDropdown(ui, label, member_type, (u32*)value))
+			if(EditorDrawEnumDropdown(ui, label, member_type, value))
 			{
 				b_changed = true;
 			}
@@ -1414,6 +1509,10 @@ EditorDrawEditableProperties(ui_state_t *ui, u32 meta_type, void *data, font_t *
 	{
 		member_definition *member = SerializerMember(type, idx);
 		void *value = (u8*)data + member->offset;
+		if(!EditorMemberIsShown(type, meta_type, member, data))
+		{
+			continue;
+		}
 
 		// An array, as a list (unless whoever draws edits them elsewhere: the Data Asset Inspector, on its left). Pointers are not edited.
 		if(member->flags & MemberFlag_IsArray)
@@ -1780,7 +1879,7 @@ EditorBuildLogToolbar(editor_t *editor, ui_state_t *ui)
 	UISpacer(ui, 8.0f);
 
 	b32 b_all = (editor->log_category >= LogCategory_EngineNum);
-	char *category = b_all ? (char*)"All" : LogCategoryDesc(editor->log_category)->name;
+	char *category = b_all ? (char*)"All" : LogCategoryName(editor->log_category);
 	if(UIDropdownBegin(ui, "Category###log_category", category, cstr_size(category)))
 	{
 		if(UIDropdownItem(ui, "All", b_all))
@@ -1791,7 +1890,7 @@ EditorBuildLogToolbar(editor_t *editor, ui_state_t *ui)
 			idx < LogCategory_EngineNum;
 			++idx)
 		{
-			if(UIDropdownItem(ui, LogCategoryDesc(idx)->name, idx == editor->log_category))
+			if(UIDropdownItem(ui, LogCategoryName(idx), idx == editor->log_category))
 			{
 				editor->log_category = idx;
 			}
@@ -2004,7 +2103,7 @@ EditorBuildLogPanel(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, f32
 				box->flags |= UIBoxFlag_DrawBackground;
 				box->background_color = EDITOR_LOG_SELECTED_COLOR;
 			}
-			length = text_format(text, sizeof(text), "[%s] %s", LogCategoryDesc(line.category)->name, line.text);
+			length = text_format(text, sizeof(text), "[%s] %s", LogCategoryName(line.category), line.text);
 			u32 color = k_editor_log_verbosities[line.verbosity].color;
 			box->text_color = color ? color : ui->theme.text;
 		}

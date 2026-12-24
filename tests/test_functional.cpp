@@ -607,7 +607,7 @@ TEST_CASE("--width/--height render exactly that size, and the render tests' devi
 		++idx)
 	{
 		PlatformDeleteFile((char*)paths[idx]);
-		CHECK(TestsRunEngine(TestsFormat(TESTS_RENDER_DEVICE " --width 1280 --height 720 --frames 5 --screenshot %s",
+		CHECK(TestsRunEngine(TestsFormat(TESTS_RENDER_DEVICE " --width 1280 --height 720 --time-step 16 --frames 5 --screenshot %s",
 		                                 paths[idx]).to_cstr()) == EngineExitCode_Ok);
 	}
 

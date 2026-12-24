@@ -2,13 +2,6 @@
 
 #include "game/game_actions.h"
 
-// The state is always at the start of the permanent memory: GameInit puts it there.
-internal_f game_state_t*
-GameState(game_memory_t *memory)
-{
-	return (game_state_t*)memory->permanent.data;
-}
-
 GAME_EXPORT GAME_API_INFO(GameApiInfo)
 {
 	*info = GameApiInfoOfThisBuild();
@@ -19,14 +12,6 @@ GAME_EXPORT GAME_API_INFO(GameApiInfo)
 
 // Every type it declares (k_game_types) is generated from its structs (MY_STRUCT(Component=...), MY_STRUCT(DataAsset=...)), at the end of
 // its reflection.
-
-// Its modes, by number and name: what a level names (game_mode "Battle") and the editor lists.
-static const game_mode_type_desc_t k_game_mode_types[] =
-{
-	{ GameModeType_Explore, "Explore" },
-	{ GameModeType_Battle,  "Battle"  },
-};
-static_assert((ArrayCount(k_game_mode_types)) == GameModeType_Num - 1, "One row per game mode (but None)");
 
 GAME_EXPORT GAME_MODULE_DATA(GameModuleData)
 {
@@ -141,14 +126,6 @@ static const action_callback_desc_t k_player_actions[] =
 	{ GameAction_Deck, PlayerOnDeck },
 };
 
-/////////////
-/// What each mode does (game_mode_types.h): the engine ticks the one in use
-
-static const game_mode_callbacks_desc_t k_game_mode_callbacks[] =
-{
-	{ GameModeType_Explore, sizeof(explore_state_t), ExploreModeBegin, ExploreModeUpdate, ExploreModeEnd },
-	{ GameModeType_Battle,  sizeof(battle_state_t),  BattleModeBegin,  BattleModeUpdate,  BattleModeEnd  },
-};
 static_assert(sizeof(explore_state_t) <= GAME_MODE_STATE_MAX_SIZE, "explore_state_t does not fit in the game mode block");
 static_assert(sizeof(battle_state_t) <= GAME_MODE_STATE_MAX_SIZE, "battle_state_t does not fit in the game mode block");
 
@@ -163,17 +140,21 @@ GAME_EXPORT GAME_INIT(GameInit)
 	QuestManagerInit(&state->quest_manager, shared_data, &memory->transient);
 	event_manager_t *event_manager = SUBSYSTEM(shared_data, EventManager);
 	action_manager_t *action_manager = SUBSYSTEM(shared_data, ActionManager);
-	action_set_t *character = ActionManagerRegisterSet(action_manager, event_manager, (action_set_desc_t*)&k_character_set);
+	action_set_t *character = ActionManagerRegisterSetAsset(action_manager, event_manager, (char*)GAME_CHARACTER_SET,
+	                                                         (action_name_desc_t*)k_game_action_names, ArrayCount(k_game_action_names));
 	PlayerControllerSetActionSet(SUBSYSTEM(shared_data, PlayerController), action_manager, event_manager,
 	                             SUBSYSTEM(shared_data, InputManager), character);
 	ActionSetBindActions(character, event_manager, (action_callback_desc_t*)k_player_actions, ArrayCount(k_player_actions), state,
 	                     EventOwner_Game);
 
-	// The modes' states share one block, from the permanent memory: the manager zeroes it for each one. Their temporary memory: the
-	// game's.
+	// The modes' states share one block, from the permanent memory: the manager zeroes it for each one.
 	void *mode_memory = push_size(&memory->permanent, GAME_MODE_STATE_MAX_SIZE);
 	GameModeManagerRegister(SUBSYSTEM(shared_data, GameModeManager), (game_mode_callbacks_desc_t*)k_game_mode_callbacks,
-	                        ArrayCount(k_game_mode_callbacks), mode_memory, GAME_MODE_STATE_MAX_SIZE, &memory->transient, state);
+	                        ArrayCount(k_game_mode_callbacks), mode_memory, GAME_MODE_STATE_MAX_SIZE, memory);
+
+	// What the engine calls of its components (Callbacks=(...) in their structs).
+	ComponentManagerRegister(SUBSYSTEM(shared_data, ComponentManager), (component_play_callbacks_t*)k_game_component_callbacks,
+	                         ArrayCount(k_game_component_callbacks), memory);
 
 	// The code of what its blueprints call (what they are was declared in GameModuleData): each one gets the game's state as context.
 	BlueprintManagerRegister(SUBSYSTEM(shared_data, BlueprintManager), (blueprint_function_code_t*)k_game_function_code,
@@ -203,8 +184,6 @@ GAME_EXPORT GAME_LEVEL_LOADED(GameLevelLoaded)
 	// being said is not of the new level.
 	game_state_t *state = GameState(memory);
 	DialogStop(shared_data, &state->dialog_player);
-	// Who is in it depends on what has happened.
-	StoryApplyGates(shared_data, &memory->transient, &state->progress);
 }
 
 GAME_EXPORT GAME_SHUTDOWN(GameShutdown)

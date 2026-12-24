@@ -24,12 +24,18 @@ OUT_DIR="$SRC_DIR/generated"
 OUT_FILE="$OUT_DIR/reflection_generated.h"
 TYPES_FILE="$OUT_DIR/engine_types_generated.h"
 SIZES_FILE="$OUT_DIR/engine_sizes_generated.h"
+CALLBACKS_FILE="$OUT_DIR/engine_callbacks_generated.cpp"
+API_FILE="$OUT_DIR/engine_api_functions_generated.h"
+API_NAMES_FILE="$OUT_DIR/engine_api_names_generated.h"
+SUBSYSTEM_TYPES_FILE="$OUT_DIR/subsystem_types_generated.h"
+SUBSYSTEM_TABLE_FILE="$OUT_DIR/subsystem_table_generated.cpp"
 DATA_DIR="$THIS_DIR/data"
 GAME_DIR="$SRC_DIR/game"
 GAME_OUT_DIR="$GAME_DIR/generated"
 GAME_OUT_FILE="$GAME_OUT_DIR/game_reflection_generated.h"
 GAME_TYPES_FILE="$GAME_OUT_DIR/game_types_generated.h"
 GAME_SIZES_FILE="$GAME_OUT_DIR/game_sizes_generated.h"
+GAME_CALLBACKS_FILE="$GAME_OUT_DIR/game_callbacks_generated.cpp"
 
 mkdir -p "$BIN_DIR" "$OUT_DIR" "$GAME_OUT_DIR"
 
@@ -59,7 +65,10 @@ done
 
 # -t: the components its structs declare (MY_STRUCT(Component=Mesh)), their enum and names in their own header.
 # -s: the sizes of its MY_PROPERTY(ConfigSize) arrays (data/engine_sizes.config), a #define each.
-if ! "$TOOL_EXE" -o "$OUT_FILE" -t "$TYPES_FILE" engine -s "$DATA_DIR/engine_sizes.config" "$SIZES_FILE" "${HEADERS[@]}"; then
+# -c: the callbacks its components ask for (Callbacks=(...)). -a: the functions the game may call (MY_GAME_API()). -u: the subsystems
+# (MY_ENUM(Subsystems)).
+if ! "$TOOL_EXE" -o "$OUT_FILE" -t "$TYPES_FILE" engine -s "$DATA_DIR/engine_sizes.config" "$SIZES_FILE" \
+	-c "$CALLBACKS_FILE" -a "$API_FILE" "$API_NAMES_FILE" -u "$SUBSYSTEM_TYPES_FILE" "$SUBSYSTEM_TABLE_FILE" "${HEADERS[@]}"; then
 	echo "Reflection: generation FAILED"
 	exit 1
 fi
@@ -76,7 +85,9 @@ done
 
 # -t: its types (MY_STRUCT(Component=Health), MY_STRUCT(DataAsset=Dialog)), their enum and names in their own header.
 # -s: the sizes of its MY_PROPERTY(ConfigSize) arrays (data/game_sizes.config), a #define each.
-if ! "$TOOL_EXE" -o "$GAME_OUT_FILE" -t "$GAME_TYPES_FILE" game -s "$DATA_DIR/game_sizes.config" "$GAME_SIZES_FILE" "${GAME_HEADERS[@]}"; then
+# -c: the callbacks its components and its game modes ask for.
+if ! "$TOOL_EXE" -o "$GAME_OUT_FILE" -t "$GAME_TYPES_FILE" game -s "$DATA_DIR/game_sizes.config" "$GAME_SIZES_FILE" \
+	-c "$GAME_CALLBACKS_FILE" "${GAME_HEADERS[@]}"; then
 	echo "Reflection: generation of the game's FAILED"
 	exit 1
 fi

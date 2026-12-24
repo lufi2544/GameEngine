@@ -91,21 +91,12 @@ struct blueprint_asset_t
 };
 
 /* The actor runs this blueprint. */
-MY_STRUCT(Component=Blueprint)
+MY_STRUCT(Component=Blueprint, Callbacks=(Changed))
 struct blueprint_component_t
 {
 	MY_PROPERTY()
 	name_t blueprint; // a Blueprint asset
 };
-
-global_f void
-BlueprintComponentInit(void *component);
-
-global_f void
-blueprint_component_t_OnAttached(engine_shared_data_t *shared_data, actor_t *actor, void *component);
-
-global_f void
-blueprint_component_t_OnChanged(engine_shared_data_t *shared_data, actor_t *actor, void *component);
 
 /////////////////////////////
 /// ITS FUNCTIONS
@@ -232,6 +223,7 @@ global_f b32
 BlueprintManagerInit(blueprint_manager_t *blueprint_manager, arena_t *memory, engine_shared_data_t *shared_data);
 
 /** The code of the added functions, by name, and what they get as context: until BlueprintManagerClear. */
+MY_GAME_API()
 global_f void
 BlueprintManagerRegister(blueprint_manager_t *blueprint_manager, blueprint_function_code_t *rows, u32 count, void *context);
 
@@ -246,6 +238,7 @@ BlueprintVisitWriteValues(blueprint_node_t *node, blueprint_visit_t *visit, char
 /** This event has happened: what the body of a MY_FUNCTION(Event) calls. Every box of it whose values are the same starts a run, unless the
  * last one it started for that actor is still going on. They begin with the next BlueprintManagerUpdate, never here. parameters: its
  * struct, 0 if it has none. How many started. */
+MY_GAME_API()
 global_f u32
 BlueprintManagerSendEvent(blueprint_manager_t *blueprint_manager, blueprint_call_t *call, char *event, void *parameters);
 

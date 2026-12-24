@@ -107,6 +107,7 @@ AssetManagerUnloadUnused(engine_shared_data_t *shared_data);
 
 /** The asset soft names, of the Data Asset class asset_type (a dialog), read the first time and kept: its struct. 0 (logged)
  * if soft names nothing, is not an asset of that class (AssetRegistryIsOfType), cannot be read or there is no free slot. */
+MY_GAME_API()
 global_f void*
 AssetManagerGet(asset_manager_t *asset_manager, soft_asset_t soft, u32 asset_type);
 

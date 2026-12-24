@@ -28,7 +28,7 @@ global_f addon_effect_desc_t*
 AddonEffectDesc(u32 effect);
 
 /* Only the MY_PROPERTY members are saved in level files. */
-MY_STRUCT(Component=Addon)
+MY_STRUCT(Component=Addon, Callbacks=(Init, Attached, Transform, Changed, Destroy))
 struct addon_component_t
 {
 	addon_proxy_t *proxy; // the renderer's copy, set by the render thread; 0 until then (or if it ran out of them)
@@ -75,25 +75,10 @@ AddonSurfaceContains(addon_surface_t *surface, addon_point_t point, f32 margin);
 
 /** How much of this effect there is at a point of the world, 0..1: the most of the actors whose surface it is on. What was
  * painted, with its strength; not the noise that the shader breaks its edges with. */
+MY_GAME_API()
 global_f f32
 AddonAt(addon_shapes_t *addon_shapes, actor_manager_t *actor_manager, vec3_t position, u32 effect);
 
 
 global_f addon_component_t
 AddonComponent();
-
-/** AddonComponent() for untyped memory: the component table (component.cpp) creates components without knowing their type. */
-global_f void
-AddonComponentInit(void *component);
-
-callback_f void
-addon_component_t_OnAttached(engine_shared_data_t *shared_data, actor_t *actor, void *component);
-
-callback_f void
-addon_component_t_OnTransform(engine_shared_data_t *shared_data, actor_t *actor, void *component);
-
-callback_f void
-addon_component_t_OnChanged(engine_shared_data_t *shared_data, actor_t *actor, void *component);
-
-callback_f void
-addon_component_t_OnDestroy(engine_shared_data_t *shared_data, actor_t *actor, void *component);

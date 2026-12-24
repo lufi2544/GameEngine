@@ -38,6 +38,7 @@
 #include "input_types.h"
 #include "action_types.h"
 #include "game_mode_types.h"
+#include "engine_context.h"
 #include "perf_budget_types.h"
 #include "config_types.h"
 #include "debug_draw_types.h"
@@ -137,6 +138,30 @@ static class_desc_t g_test_game_types_declared[] =
 {
 	{ ClassKind_Component, TEST_GAME_STATS_TYPE, "Stats", TestGameMeta_stats },
 };
+
+// What the engine calls of Stats: counted. (A real game's are generated from its Callbacks=(...).)
+internal_f void
+TestGameStatsOnBegin(engine_context_t *context, void *component)
+{
+	++TestGameState(context->memory)->component_begins;
+}
+
+internal_f void
+TestGameStatsOnUpdate(engine_context_t *context, void *component)
+{
+	++TestGameState(context->memory)->component_updates;
+}
+
+internal_f void
+TestGameStatsOnEnd(engine_context_t *context, void *component)
+{
+	++TestGameState(context->memory)->component_ends;
+}
+
+static component_play_callbacks_t g_test_game_component_callbacks[] =
+{
+	{ TEST_GAME_STATS_TYPE, TestGameStatsOnBegin, TestGameStatsOnUpdate, TestGameStatsOnEnd },
+};
 #endif // TEST_GAME_COMPONENTS
 
 #ifdef TEST_GAME_MODES
@@ -147,25 +172,30 @@ static game_mode_type_desc_t g_test_game_modes[] =
 	{ TestGameMode_Unregistered, "Unregistered" },
 };
 
+internal_f u32
+TestGameModeStateSize(u32 type)
+{
+	return (type == TestGameMode_Walk) ? TEST_GAME_WALK_STATE_SIZE : TEST_GAME_FIGHT_STATE_SIZE;
+}
+
 /* Every callback: counts, and checks the frame is its own. Its update dirties its state: the next begin must find it zero. */
 internal_f void
-TestGameModeCheckFrame(test_game_state_t *state, game_mode_frame_t *frame, b32 b_update)
+TestGameModeCheckFrame(test_game_state_t *state, game_mode_frame_t *frame, void *mode_state, b32 b_update)
 {
-	u32 size = (frame->type == TestGameMode_Walk) ? TEST_GAME_WALK_STATE_SIZE : TEST_GAME_FIGHT_STATE_SIZE;
-	if((frame->state_size != size) || !frame->state || (b_update != (frame->input != 0)) || !frame->shared_data)
+	if(!mode_state || (b_update != (frame->input != 0)) || !frame->shared_data)
 	{
 		state->b_mode_frame_wrong = true;
 	}
 }
 
 internal_f void
-TestGameModeBegin(void *context, game_mode_frame_t *frame)
+TestGameModeBegin(game_mode_frame_t *frame, void *mode_state)
 {
-	test_game_state_t *state = (test_game_state_t*)context;
-	TestGameModeCheckFrame(state, frame, false);
-	u8 *bytes = (u8*)frame->state;
+	test_game_state_t *state = TestGameState(frame->memory);
+	TestGameModeCheckFrame(state, frame, mode_state, false);
+	u8 *bytes = (u8*)mode_state;
 	for(u32 idx = 0;
-		idx < frame->state_size;
+		idx < TestGameModeStateSize(frame->type);
 		++idx)
 	{
 		if(bytes[idx] != 0)
@@ -177,20 +207,20 @@ TestGameModeBegin(void *context, game_mode_frame_t *frame)
 }
 
 internal_f void
-TestGameModeUpdate(void *context, game_mode_frame_t *frame)
+TestGameModeUpdate(game_mode_frame_t *frame, void *mode_state)
 {
-	test_game_state_t *state = (test_game_state_t*)context;
-	TestGameModeCheckFrame(state, frame, true);
-	bytes_set(frame->state, 0xAB, frame->state_size);
+	test_game_state_t *state = TestGameState(frame->memory);
+	TestGameModeCheckFrame(state, frame, mode_state, true);
+	bytes_set(mode_state, 0xAB, TestGameModeStateSize(frame->type));
 	++state->mode_updates[frame->type];
 	state->mode_dt += frame->dt;
 }
 
 internal_f void
-TestGameModeEnd(void *context, game_mode_frame_t *frame)
+TestGameModeEnd(game_mode_frame_t *frame, void *mode_state)
 {
-	test_game_state_t *state = (test_game_state_t*)context;
-	TestGameModeCheckFrame(state, frame, false);
+	test_game_state_t *state = TestGameState(frame->memory);
+	TestGameModeCheckFrame(state, frame, mode_state, false);
 	++state->mode_ends[frame->type];
 }
 
@@ -212,7 +242,7 @@ static game_mode_type_desc_t g_test_game_overlay_modes[] =
 /* The tiles of a board, 1 unit each (the editor's grid), a little gap between them, just above the floor. The one at (1, 0) is under
  * a crate in the render test, the one at (-1, 1) under a character: the overlay is drawn behind both. */
 internal_f void
-TestGameBoardUpdate(void *context, game_mode_frame_t *frame)
+TestGameBoardUpdate(game_mode_frame_t *frame, void *mode_state)
 {
 	if(!frame->world_overlay)
 	{
@@ -316,6 +346,10 @@ GAME_EXPORT GAME_INIT(GameInit)
 	// What it finds, before writing: the engine promises zero.
 	state->b_dirty_start = (state->code != 0) || (state->updates != 0) || (state->b_stopped != 0);
 	state->code = TEST_GAME_CODE;
+#ifdef TEST_GAME_COMPONENTS
+	ComponentManagerRegister(SUBSYSTEM(shared_data, ComponentManager), g_test_game_component_callbacks,
+	                         ArrayCount(g_test_game_component_callbacks), memory);
+#endif
 #ifdef TEST_GAME_WIDGETS
 	widget_manager_t *widget_manager = SUBSYSTEM(shared_data, WidgetManager);
 	player_controller_t *player = SUBSYSTEM(shared_data, PlayerController);
@@ -335,14 +369,14 @@ GAME_EXPORT GAME_INIT(GameInit)
 #ifdef TEST_GAME_OVERLAY
 	void *board_memory = push_size(&memory->permanent, 16);
 	GameModeManagerRegister(SUBSYSTEM(shared_data, GameModeManager), g_test_game_overlay_callbacks,
-	                        ArrayCount(g_test_game_overlay_callbacks), board_memory, 16, &memory->transient, state);
+	                        ArrayCount(g_test_game_overlay_callbacks), board_memory, 16, memory);
 #endif
 #ifdef TEST_GAME_MODES
 	// Its modes' block: after its state, as the real game does.
 	void *mode_memory = push_size(&memory->permanent, TEST_GAME_MODE_BLOCK_SIZE);
 	state->modes_registered = GameModeManagerRegister(SUBSYSTEM(shared_data, GameModeManager), g_test_game_mode_callbacks,
 	                                                  ArrayCount(g_test_game_mode_callbacks), mode_memory, TEST_GAME_MODE_BLOCK_SIZE,
-	                                                  &memory->transient, state);
+	                                                  memory);
 #endif
 
 #ifdef TEST_GAME_MOVE

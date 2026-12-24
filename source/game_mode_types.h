@@ -10,6 +10,7 @@
 
 struct camera_t;          // camera.h: the game passes it on (DebugDrawLine), it does not read it
 struct debug_draw_list_t; // debug_draw_types.h
+struct game_memory_t;     // game_api.h
 
 /* One of the game's modes, as GameModuleData declares it. */
 struct game_mode_type_desc_t
@@ -25,9 +26,7 @@ struct game_mode_frame_t
 	input_t *input;  // this frame's (update only; 0 in begin and end)
 	f32 dt;          // 0 in begin and end
 	u32 type;        // the game mode this is
-	void *state;     // its state: the block the game gave to the manager, all zero at its begin
-	u32 state_size;  // the size it declared
-	arena_t *arena;   // the game's temporary memory (given with the block): SCRATCH_ARENA(frame->arena), gone after the callback
+	game_memory_t *memory; // the game's: permanent until it stops, transient until the end of the callback (SCRATCH_ARENA(&frame->memory->transient))
 	// Where it draws this frame (engine_api: DebugDrawTriangle, DebugDrawLine), 0 outside a frame of the game:
 	camera_t *camera;                 // the frame's camera (lines face it)
 	debug_draw_list_t *world_overlay; // painted on the world, behind what stands on it (the tiles of a board)
@@ -35,9 +34,11 @@ struct game_mode_frame_t
 	b32 b_ui_has_mouse;               // the mouse is a UI's this frame (the game's or the editor's): a click is not on the world
 };
 
-typedef void (*game_mode_callback_t)(void *context, game_mode_frame_t *frame);
+// state: its struct, in the block the game gave to the manager, all zero at its begin.
+typedef void (*game_mode_callback_t)(game_mode_frame_t *frame, void *state);
 
-/* What one game mode does: a row of the table the game registers (GameModeManagerRegister). */
+/* What one game mode does: a row of the table the game registers (GameModeManagerRegister). Generated from its state,
+ * MY_STRUCT(GameMode=Battle, Callbacks=(Begin, Update, End)), with the enum and the names: somebody writes BattleModeOnUpdate(frame, battle). */
 struct game_mode_callbacks_desc_t
 {
 	u32 type;

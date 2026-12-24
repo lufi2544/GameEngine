@@ -26,6 +26,7 @@ struct player_t
 };
 
 /* Its state (the game mode block, zero at its begin). */
+MY_STRUCT(GameMode=Explore, Callbacks=(Begin, Update, End))
 struct explore_state_t
 {
 	player_t player;

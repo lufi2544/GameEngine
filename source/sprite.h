@@ -9,7 +9,7 @@ struct sprite_proxy_t;
 #define SPRITE_DEFAULT_HEIGHT 1.8f // world units: a person next to 0.9 crates and a 3 unit wall
 
 /* Only the MY_PROPERTY members are saved in level files. */
-MY_STRUCT(Component=Sprite)
+MY_STRUCT(Component=Sprite, Callbacks=(Init, Attached, Transform, Changed, Destroy))
 struct sprite_component_t
 {
 	sprite_proxy_t *proxy; // the renderer's copy, set by the render thread; 0 until then (or if it ran out of them)
@@ -33,13 +33,6 @@ SpriteComponent()
 	return result;
 }
 
-/** SpriteComponent() for untyped memory: the component table (component.cpp) creates components without knowing their type. */
-global_f void
-SpriteComponentInit(void *component)
-{
-	*(sprite_component_t*)component = SpriteComponent();
-}
-
 /** Engine thread, while it owns the mailbox: what the actor's sprites show has changed (its animation goes on, or it has no
  * animation any more). */
 global_f void
@@ -48,17 +41,6 @@ SpritesRefresh(engine_shared_data_t *shared_data, actor_t *actor);
 /** Engine thread, while it owns the mailbox: the actor's sprites are drawn mirrored, left to right, or as they are in their
  * file; also what its animation shows from now on. Called every frame with the same value it does nothing. False if the
  * handle names no actor, or it has no sprite. */
+MY_GAME_API()
 global_f b32
 SpriteActorSetMirrored(actor_manager_t *actor_manager, actor_handle_t handle, b32 b_mirrored);
-
-callback_f void
-sprite_component_t_OnAttached(engine_shared_data_t *shared_data, actor_t *actor, void *component);
-
-callback_f void
-sprite_component_t_OnTransform(engine_shared_data_t *shared_data, actor_t *actor, void *component);
-
-callback_f void
-sprite_component_t_OnChanged(engine_shared_data_t *shared_data, actor_t *actor, void *component);
-
-callback_f void
-sprite_component_t_OnDestroy(engine_shared_data_t *shared_data, actor_t *actor, void *component);

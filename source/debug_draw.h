@@ -25,11 +25,13 @@ global_f void
 DebugDrawClear(debug_draw_list_t *list);
 
 /** One triangle. False (and nothing added) if the list is full. */
+MY_GAME_API()
 global_f b32
 DebugDrawTriangle(debug_draw_list_t *list, vec3_t a, vec3_t b, vec3_t c, debug_color_t color, u32 pick_id);
 
 /** Line from a to b, thickness in world units, facing the camera. A line pointing straight at the camera is a single
  * point on screen: nothing is drawn. */
+MY_GAME_API()
 global_f void
 DebugDrawLine(debug_draw_list_t *list, camera_t *camera, vec3_t a, vec3_t b, f32 thickness, debug_color_t color, u32 pick_id);
 

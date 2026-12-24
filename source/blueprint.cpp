@@ -5,20 +5,8 @@
 /////////////////////////////
 /// THE COMPONENT
 
-global_f void
-BlueprintComponentInit(void *component)
-{
-	*(blueprint_component_t*)component = {};
-}
-
-global_f void
-blueprint_component_t_OnAttached(engine_shared_data_t *shared_data, actor_t *actor, void *component)
-{
-	// Nothing: the BlueprintManager looks for the ones there are while the game plays.
-}
-
-global_f void
-blueprint_component_t_OnChanged(engine_shared_data_t *shared_data, actor_t *actor, void *component)
+internal_f void
+BlueprintOnChanged(engine_shared_data_t *shared_data, actor_t *actor, blueprint_component_t *blueprint)
 {
 	// Nothing to show (not 0, so the editor lets it be edited).
 }

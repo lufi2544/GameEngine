@@ -320,6 +320,126 @@ TEST_CASE_FIXTURE(tests_actions_t, "clear: no sets, their events gone with their
 	CHECK(Register(&k_tests_character_set) != nullptr); // again, as the next time the game starts
 }
 
+#define TESTS_ACTION_ASSETS "engine_tests_actions.tmp"
+
+/* Sets read from their assets: a folder with them, its registry and its asset manager. */
+struct tests_action_assets_t : tests_actions_t
+{
+	asset_registry_t *asset_registry;
+	asset_manager_t *asset_manager;
+
+	tests_action_assets_t()
+	{
+		static asset_registry_t static_registry; // big: not on the stack
+		static asset_manager_t static_assets;
+		asset_registry = &static_registry;
+		asset_manager = &static_assets;
+		PlatformCreateDirectory((char*)TESTS_ACTION_ASSETS);
+		Write("jump", "InputAction { bindings { { device InputDevice_Keyboard key InputKey_Space } { device InputDevice_Mouse mouse MouseInput_Right } } }");
+		Write("move_x", "InputAction { type ActionType_Axis bindings { { device InputDevice_Keyboard key InputKey_D scale 1 } "
+		      "{ device InputDevice_Keyboard key InputKey_A scale -1 } } }");
+		Write("dance", "InputAction { bindings { { device InputDevice_Keyboard key InputKey_P } } }"); // the game has no action like this
+		Write("character", "ActionSet { actions { \"" TESTS_ACTION_ASSETS "/jump.asset\" \"" TESTS_ACTION_ASSETS "/dance.asset\" \""
+		      TESTS_ACTION_ASSETS "/move_x.asset\" \"" TESTS_ACTION_ASSETS "/jump.asset\" } }");
+		AssetRegistryInit(asset_registry, 0, 0);
+		REQUIRE(AssetRegistryScan(asset_registry, (char*)TESTS_ACTION_ASSETS, TestsSharedData()));
+		shared_data.subsystems.subsystems[Subsystem_AssetRegistry] = asset_registry;
+		shared_data.subsystems.subsystems[Subsystem_AssetManager] = asset_manager;
+		shared_data.subsystems.subsystems[Subsystem_InputManager] = &input_manager;
+		arena_t memory = TestsReflectedAssetMemory();
+		REQUIRE(AssetManagerInit(asset_manager, &memory, &shared_data));
+	}
+
+	~tests_action_assets_t()
+	{
+		const char *names[] = { "jump", "move_x", "dance", "character" };
+		for(u32 idx = 0;
+			idx < ArrayCount(names);
+			++idx)
+		{
+			char path[128];
+			text_format(path, sizeof(path), (char*)TESTS_ACTION_ASSETS "/%s.asset", names[idx]);
+			PlatformDeleteFile(path);
+		}
+		TestsRemoveDirectory((char*)TESTS_ACTION_ASSETS);
+	}
+
+	void Write(const char *name, const char *text)
+	{
+		char path[128];
+		char whole[1024];
+		text_format(path, sizeof(path), (char*)TESTS_ACTION_ASSETS "/%s.asset", name);
+		text_format(whole, sizeof(whole), (char*)"version 1 asset %s", text);
+		TestsWriteTextFile(path, whole);
+	}
+
+	action_set_t *RegisterAsset(const char *path)
+	{
+		return ActionManagerRegisterSetAsset(action_manager, event_manager, (char*)path, (action_name_desc_t*)k_tests_action_names,
+		                                     ArrayCount(k_tests_action_names));
+	}
+};
+
+TEST_CASE_FIXTURE(tests_action_assets_t, "a set from its assets: each action by the name of its file; one the game does not have, or twice, is left out")
+{
+	action_set_t *character = RegisterAsset(TESTS_ACTION_ASSETS "/character.asset");
+	REQUIRE(character);
+	CHECK(TestsText(NameText(character->name)) == "character");
+	REQUIRE_EQ(character->count, 2u);
+	CHECK_EQ(character->actions[0].action, (u32)TestsAction_Jump);
+	CHECK_EQ(character->actions[1].action, (u32)TestsAction_MoveX);
+	ActionManagerActivateSet(action_manager, event_manager, &input_manager, character);
+	tests_action_heard_t jump;
+	tests_action_heard_t move_x;
+	Listen(character, TestsAction_Jump, &jump);
+	Listen(character, TestsAction_MoveX, &move_x);
+
+	SetKeyState(InputKey_Space, true);
+	SetKeyState(InputKey_A, true);
+	Frame();
+	CHECK_EQ(jump.count, 1u);
+	CHECK_EQ(move_x.last.value, -1.0f);
+
+	// Not a set, or not there: no set.
+	CHECK(RegisterAsset(TESTS_ACTION_ASSETS "/jump.asset") == nullptr);
+	CHECK(RegisterAsset(TESTS_ACTION_ASSETS "/nothing.asset") == nullptr);
+}
+
+TEST_CASE_FIXTURE(tests_action_assets_t, "an action edited while the game runs: its new bindings, and an axis that was held says that it stopped")
+{
+	action_set_t *character = RegisterAsset(TESTS_ACTION_ASSETS "/character.asset");
+	REQUIRE(character);
+	ActionManagerActivateSet(action_manager, event_manager, &input_manager, character);
+	tests_action_heard_t jump;
+	tests_action_heard_t move_x;
+	Listen(character, TestsAction_Jump, &jump);
+	Listen(character, TestsAction_MoveX, &move_x);
+	SetKeyState(InputKey_D, true);
+	Frame();
+	CHECK_EQ(move_x.last.value, 1.0f);
+
+	// What the asset manager does with a file that changed: the same struct, with other things in it.
+	soft_asset_t soft_jump = { NameFromText(TestsLevelStrings(), (char*)TESTS_ACTION_ASSETS "/jump.asset") };
+	soft_asset_t soft_move_x = { NameFromText(TestsLevelStrings(), (char*)TESTS_ACTION_ASSETS "/move_x.asset") };
+	input_action_asset_t *jump_asset = (input_action_asset_t*)AssetManagerGet(asset_manager, soft_jump, AssetType_InputAction);
+	input_action_asset_t *move_x_asset = (input_action_asset_t*)AssetManagerGet(asset_manager, soft_move_x, AssetType_InputAction);
+	REQUIRE(jump_asset);
+	REQUIRE(move_x_asset);
+	jump_asset->bindings[0].key = InputKey_J;
+	jump_asset->bindings[1] = {}; // the mouse is not used any more
+	move_x_asset->bindings[0].key = InputKey_L;
+	Frame();
+	Frame(); // D is still down, and it is nobody's
+	CHECK_EQ(move_x.last.value, 0.0f);
+	CHECK_EQ(EventManagerListenerCount(event_manager, InputManagerDeviceEvent(&input_manager, InputDevice_Mouse)), 0u);
+	SetKeyState(InputKey_Space, true);
+	Frame();
+	CHECK_EQ(jump.count, 0u);
+	SetKeyState(InputKey_J, true);
+	Frame();
+	CHECK_EQ(jump.count, 1u);
+}
+
 TEST_CASE_FIXTURE(tests_actions_t, "a table of callbacks bound at once by the actions' numbers; one the set does not have is left out")
 {
 	action_set_t *character = Register(&k_tests_character_set);

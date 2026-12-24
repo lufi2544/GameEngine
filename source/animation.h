@@ -200,7 +200,7 @@ AnimationPlayerAdvance(animation_t *animation, animation_player_t *player, f32 d
 
 /* An actor plays this animation: its Sprite shows the drawing of each moment, with the Sprite's height. Only the MY_PROPERTY
  * members are saved in level files: an actor always starts in the initial state. */
-MY_STRUCT(Component=Animation)
+MY_STRUCT(Component=Animation, Callbacks=(Attached, Changed, Destroy))
 struct animation_component_t
 {
 	MY_PROPERTY()
@@ -210,10 +210,6 @@ struct animation_component_t
 	animation_player_t player;
 };
 
-/** The component by default, for the component table (component.cpp). */
-global_f void
-AnimationComponentInit(void *component);
-
 /** What the actor's Sprite has to show. False if its animation says nothing (there is none, or its state has no drawings):
  * the Sprite shows its own texture. */
 global_f b32
@@ -222,11 +218,13 @@ AnimationsManagerActorDrawing(animations_manager_t *animations_manager, actor_t 
 /** Engine thread, while it owns the mailbox: to this state, from its first drawing. One that is already in it goes on as it
  * was. False if the handle names nobody (logged), the actor plays nothing or there is no such state. The engine and the game
  * use this one. */
+MY_GAME_API()
 global_f b32
 AnimationsManagerActorSetState(animations_manager_t *animations_manager, actor_manager_t *actor_manager, actor_handle_t handle, u32 state);
 
 /** The state the actor is in (which may be the one after the last one set) and if it ended (it does not loop and nothing comes
  * after it). Either can be 0. False if it plays nothing (not logged: it is how the caller knows who has an animation). */
+MY_GAME_API()
 global_f b32
 AnimationsManagerActorState(animations_manager_t *animations_manager, actor_manager_t *actor_manager, actor_handle_t handle, u32 *out_state,
                             b32 *out_finished);
@@ -252,12 +250,3 @@ AnimationsManagerReload(animations_manager_t *animations_manager, asset_registry
 // Its row of k_asset_types (assets.cpp): let go of a handle that AnimationsManagerGet gave; unload what nobody holds.
 global_f void AnimationAssetRelease(engine_shared_data_t *shared_data, u32 handle);
 global_f u32 AnimationAssetUnloadUnused(engine_shared_data_t *shared_data);
-
-callback_f void
-animation_component_t_OnAttached(engine_shared_data_t *shared_data, actor_t *actor, void *component);
-
-callback_f void
-animation_component_t_OnChanged(engine_shared_data_t *shared_data, actor_t *actor, void *component);
-
-callback_f void
-animation_component_t_OnDestroy(engine_shared_data_t *shared_data, actor_t *actor, void *component);

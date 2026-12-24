@@ -1,0 +1,9 @@
+version 1
+asset ActionSet
+{
+	actions
+	{
+		"../data/input/test_move.asset"
+		"../data/input/test_jump.asset"
+	}
+}

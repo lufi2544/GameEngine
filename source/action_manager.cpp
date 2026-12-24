@@ -5,6 +5,7 @@
 global_f b32
 ActionManagerInit(action_manager_t *action_manager, arena_t *memory, engine_shared_data_t *shared_data)
 {
+	action_manager->shared_data = shared_data;
 	action_manager->string_table = SUBSYSTEM(shared_data, StringTable);
 	if(!action_manager->string_table)
 	{
@@ -158,6 +159,159 @@ ActionManagerRegisterSet(action_manager_t *action_manager, event_manager_t *even
 	return set;
 }
 
+/////////////
+/// The sets that are assets (input_asset.h)
+
+/** What a binding of an asset says, with its device's code. */
+internal_f action_binding_t
+InputBindingRead(input_binding_t *binding)
+{
+	action_binding_t result = {};
+	result.device = binding->device;
+	result.scale = (binding->scale != 0.0f) ? binding->scale : 1.0f;
+	switch(binding->device)
+	{
+		case InputDevice_Keyboard:
+		{
+			result.code = (u32)binding->key;
+		} break;
+		case InputDevice_Mouse:
+		{
+			result.code = (u32)binding->mouse;
+		} break;
+		default:
+		{
+			result = {};
+		} break;
+	}
+	return result;
+}
+
+/** How an action's asset says it is read, and its bindings (the empty ones skipped), into those of an action. */
+internal_f void
+ActionReadAsset(action_t *action)
+{
+	action->type = action->asset->type;
+	action->trigger = action->asset->trigger;
+	action->binding_count = 0;
+	bytes_set(action->bindings, 0, sizeof(action->bindings));
+	for(u32 idx = 0;
+		idx < ACTION_MAX_BINDINGS;
+		++idx)
+	{
+		action_binding_t binding = InputBindingRead(&action->asset->bindings[idx]);
+		if(binding.device != InputDevice_None)
+		{
+			action->bindings[action->binding_count++] = binding;
+		}
+	}
+}
+
+/** A file's name without its folder nor its extension: "../data/input/jump.asset" -> "jump". */
+internal_f void
+ActionManagerFileStem(char *path, char *out, u32 capacity)
+{
+	char *begin = path;
+	for(char *at = path;
+		*at;
+		++at)
+	{
+		if((*at == '/') || (*at == '\\'))
+		{
+			begin = at + 1;
+		}
+	}
+	u32 length = 0;
+	while(begin[length] && (begin[length] != '.'))
+	{
+		++length;
+	}
+	text_format(out, capacity, "%.*s", (s32)length, begin);
+}
+
+/** The game's number for the action called like this, 0 if it has none. */
+internal_f u32
+ActionManagerFindActionNumber(action_name_desc_t *action_names, u32 action_name_count, char *name)
+{
+	for(u32 idx = 0;
+		idx < action_name_count;
+		++idx)
+	{
+		if(action_names[idx].name && cstr_compare(action_names[idx].name, name))
+		{
+			return action_names[idx].action;
+		}
+	}
+	return 0;
+}
+
+global_f action_set_t*
+ActionManagerRegisterSetAsset(action_manager_t *action_manager, event_manager_t *event_manager, char *path, action_name_desc_t *action_names,
+                              u32 action_name_count)
+{
+	asset_manager_t *asset_manager = SUBSYSTEM(action_manager->shared_data, AssetManager);
+	soft_asset_t soft = { NameFromText(action_manager->string_table, path) };
+	action_set_asset_t *set_asset = asset_manager ? (action_set_asset_t*)AssetManagerGet(asset_manager, soft, AssetType_ActionSet) : 0;
+	if(!set_asset)
+	{
+		LOG(LogInput, Error, "The action set %s could not be read: the game has no actions", path);
+		return 0;
+	}
+
+	// Each of its actions by the game's number: how it is read comes after, from its asset.
+	char set_name[EVENT_NAME_MAX];
+	ActionManagerFileStem(path, set_name, sizeof(set_name));
+	action_set_desc_t desc = {};
+	desc.name = set_name;
+	desc.action_names = action_names;
+	desc.action_name_count = action_name_count;
+	input_action_asset_t *assets[ACTION_SET_MAX_ACTIONS] = {};
+	u32 count = 0;
+	for(u32 idx = 0;
+		idx < ACTION_SET_MAX_ACTIONS;
+		++idx)
+	{
+		if(NameIsNone(set_asset->actions[idx].path))
+		{
+			continue;
+		}
+		char *action_path = NameText(set_asset->actions[idx].path);
+		char action_name[EVENT_NAME_MAX];
+		ActionManagerFileStem(action_path, action_name, sizeof(action_name));
+		u32 number = ActionManagerFindActionNumber(action_names, action_name_count, action_name);
+		b32 b_repeated = false;
+		for(u32 other = 0;
+			other < count;
+			++other)
+		{
+			b_repeated = b_repeated || (desc.actions[other].action == number);
+		}
+		if(!number || b_repeated)
+		{
+			LOG(LogInput, Warning, "%s: the action %s is left out: %s", path, action_name,
+			    b_repeated ? (char*)"it is there twice" : (char*)"the game has no action called like that");
+			continue;
+		}
+		input_action_asset_t *asset = (input_action_asset_t*)AssetManagerGet(asset_manager, set_asset->actions[idx], AssetType_InputAction);
+		if(asset) // if not, it says why
+		{
+			assets[count] = asset;
+			desc.actions[count].action = number;
+			++count;
+		}
+	}
+
+	action_set_t *set = ActionManagerRegisterSet(action_manager, event_manager, &desc);
+	for(u32 idx = 0;
+		set && (idx < set->count);
+		++idx)
+	{
+		set->actions[idx].asset = assets[idx];
+		ActionReadAsset(&set->actions[idx]);
+	}
+	return set;
+}
+
 /** A device's event: the actions of the active set with that (device, code) take it. */
 internal_f void
 ActionManagerOnInput(void *context, void *payload)
@@ -212,8 +366,9 @@ ActionManagerResetFrame(action_set_t *set)
 	}
 }
 
-global_f void
-ActionManagerActivateSet(action_manager_t *action_manager, event_manager_t *event_manager, input_manager_t *input_manager, action_set_t *set)
+/** Listens to the devices that the bindings of the set use, and to no other. */
+internal_f void
+ActionManagerListenToDevices(action_manager_t *action_manager, event_manager_t *event_manager, input_manager_t *input_manager, action_set_t *set)
 {
 	for(u32 device = 0;
 		device < InputDevice_Num;
@@ -222,13 +377,10 @@ ActionManagerActivateSet(action_manager_t *action_manager, event_manager_t *even
 		EventManagerUnbind(event_manager, action_manager->device_listeners[device]);
 		action_manager->device_listeners[device] = EVENT_HANDLE_NONE;
 	}
-	action_manager->active = set;
-	ActionManagerResetFrame(set);
 	for(u32 idx = 0;
 		set && (idx < set->count);
 		++idx)
 	{
-		set->actions[idx].last_axis = 0.0f;
 		for(u32 binding = 0;
 			binding < set->actions[idx].binding_count;
 			++binding)
@@ -241,6 +393,57 @@ ActionManagerActivateSet(action_manager_t *action_manager, event_manager_t *even
 				                                                     ActionManagerOnInput, action_manager, EventOwner_Engine);
 			}
 		}
+	}
+}
+
+global_f void
+ActionManagerActivateSet(action_manager_t *action_manager, event_manager_t *event_manager, input_manager_t *input_manager, action_set_t *set)
+{
+	action_manager->active = set;
+	ActionManagerResetFrame(set);
+	for(u32 idx = 0;
+		set && (idx < set->count);
+		++idx)
+	{
+		set->actions[idx].last_axis = 0.0f;
+	}
+	ActionManagerListenToDevices(action_manager, event_manager, input_manager, set);
+}
+
+/** The actions whose asset was edited while the game runs (the asset manager reads its file again in the same place): their new bindings. */
+internal_f void
+ActionManagerReadChangedAssets(action_manager_t *action_manager, event_manager_t *event_manager)
+{
+	b32 b_active_changed = false;
+	for(u32 set_idx = 0;
+		set_idx < action_manager->set_count;
+		++set_idx)
+	{
+		action_set_t *set = &action_manager->sets[set_idx];
+		for(u32 idx = 0;
+			idx < set->count;
+			++idx)
+		{
+			action_t *action = &set->actions[idx];
+			if(!action->asset)
+			{
+				continue;
+			}
+			action_t before = *action;
+			ActionReadAsset(action);
+			b32 b_changed = !bytes_compare(&before, action, sizeof(before));
+			b_active_changed = b_active_changed || (b_changed && (set == action_manager->active));
+			if(b_changed)
+			{
+				LOG(LogInput, Log, "The action %s has other bindings", NameText(action->name));
+			}
+		}
+	}
+
+	// What it heard stays: an axis that was not 0 still says that it goes back to it.
+	if(b_active_changed)
+	{
+		ActionManagerListenToDevices(action_manager, event_manager, SUBSYSTEM(action_manager->shared_data, InputManager), action_manager->active);
 	}
 }
 
@@ -283,6 +486,7 @@ ActionManagerUpdate(action_manager_t *action_manager, event_manager_t *event_man
 			EventManagerBroadcast(event_manager, action->on_action, &value);
 		}
 	}
+	ActionManagerReadChangedAssets(action_manager, event_manager); // the last: they count from the next frame
 }
 
 global_f void

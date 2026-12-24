@@ -189,6 +189,13 @@ ActorManagerDestroyActor(actor_manager_t *actor_manager, actor_handle_t handle)
 		return;
 	}
 
+	// The End of the game's components, while the actor is whole. One of them may have destroyed it already.
+	ComponentManagerEndActor(SUBSYSTEM(actor_manager->shared_data, ComponentManager), actor);
+	if(!ActorManagerFindActor(actor_manager, handle))
+	{
+		return;
+	}
+
 	for(u32 idx = 0;
 		idx < actor->components_num;
 		++idx)
@@ -476,6 +483,23 @@ ActorManagerActorRemoveComponent(actor_manager_t *actor_manager, actor_handle_t 
 	if(idx >= actor->components_num)
 	{
 		return false;
+	}
+
+	// Its End, if the game's code had begun it: it may take away the actor, or others of its components.
+	void *data = actor->components[idx].component;
+	ComponentManagerEndComponent(SUBSYSTEM(actor_manager->shared_data, ComponentManager), actor, &actor->components[idx]);
+	if(!ActorManagerFindActor(actor_manager, handle))
+	{
+		return true;
+	}
+	idx = 0;
+	while((idx < actor->components_num) && (actor->components[idx].component != data))
+	{
+		++idx;
+	}
+	if(idx == actor->components_num)
+	{
+		return true;
 	}
 
 	component_memory_t *component = &actor->components[idx];
