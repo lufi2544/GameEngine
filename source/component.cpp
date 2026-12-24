@@ -1,7 +1,16 @@
 /* date = December 17th 2026 */
 
-/* What reflection does not know about each of the engine's components: what it does when it is made, attached, moved, edited and
- * destroyed. Its number, word, struct and size are generated (k_component_types_reflected, MY_STRUCT(Component=...)). */
+/* What reflection does not know about each of the engine's components: the functions the engine calls on it, and when. Its number, word,
+ * struct and size are generated (k_component_types_reflected, MY_STRUCT(Component=...)); ComponentTypesInit puts both together.
+ *
+ *   init:         a new one, before it is in an actor: its default values.
+ *   on_attached:  it is in its actor (level loaded, spawned, duplicated, added in the editor): it takes its assets and sends itself to the
+ *                 renderer.
+ *   on_transform: its actor moved (ActorManagerActorSetTransform). 0 = where the actor is does not matter to it.
+ *   on_changed:   its properties were edited (the Inspector, undo, the brush): it shows them. 0 = the editor shows them read only.
+ *   on_destroy:   it is removed, or its actor destroyed: it lets go of its assets and of what it drew. 0 = it made nothing.
+ *
+ * The game's components are not here: they are only data (game_module_data.cpp). */
 struct component_type_callbacks_t
 {
 	u8 type;

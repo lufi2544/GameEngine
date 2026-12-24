@@ -25,6 +25,7 @@
 
 #include "math_lib.h"
 #include "name.h"
+#include "class_desc.h"
 #include "asset_types.h"
 #include "input_keys.h"
 #include "log_categories.h"
@@ -131,9 +132,9 @@ static type_definition *g_test_game_type_table[] =
 	&g_test_game_module_data[6],
 };
 
-static game_type_desc_t g_test_game_types_declared[] =
+static class_desc_t g_test_game_types_declared[] =
 {
-	{ GameTypeKind_Component, TEST_GAME_STATS_TYPE, "Stats", TestGameMeta_stats },
+	{ ClassKind_Component, TEST_GAME_STATS_TYPE, "Stats", TestGameMeta_stats },
 };
 #endif // TEST_GAME_COMPONENTS
 

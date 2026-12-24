@@ -26,40 +26,18 @@
  *     ActorManagerFindActor, which says 0 if that actor is gone (even if another one has its slot now). After GameLevelLoaded
  *     the handles from before name nobody: it looks for its actors again.
  *
- * Whoever includes this has included mayorana.h, math_lib.h, name.h, asset_types.h, input_keys.h, engine_config.h, actor_types.h,
+ * Whoever includes this has included mayorana.h, math_lib.h, name.h, class_desc.h, asset_types.h, input_keys.h, engine_config.h, actor_types.h,
  * engine_shared_data.h, event_types.h, input_types.h, action_types.h, component_types.h, game_mode_types.h and engine_api.h
  * before. */
 
 // Of both sides: what the DLL exports here, engine_api_t and the structs the game reads (actor_t, shared_data...). A DLL built
 // against another version is refused.
-#define GAME_API_VERSION 28 // 28: SpriteActorSetMirrored; 27: LevelRequestChange; 26: member_definition's array_count; 25: game_type_desc_t without defaults, GameTypeKind_DataAsset; 24: ActorManagerSpawnActor without a string table; 23: game_type_desc_t (one table of the game's types), AssetManagerGet; 22: member_definition's count_offset
+#define GAME_API_VERSION 29 // 29: class_desc_t (was game_type_desc_t), enum_class_kind; 28: SpriteActorSetMirrored; 27: LevelRequestChange; 26: member_definition's array_count; 25: game_type_desc_t without defaults, GameTypeKind_DataAsset; 24: ActorManagerSpawnActor without a string table; 23: game_type_desc_t (one table of the game's types), AssetManagerGet; 22: member_definition's count_offset
 
 struct game_memory_t
 {
 	arena_t permanent; // the game's state at the start (game_state_t). All zero when the game starts
 	arena_t transient; // whatever the game wants: it empties it itself (reset_arena). NOT zero when the game starts
-};
-
-/* Where the data of one of the game's types lives. */
-enum enum_game_type_kind
-{
-	GameTypeKind_None,
-	GameTypeKind_Component, // in an actor: component Health { ... } in a level or an asset Actor
-	GameTypeKind_DataAsset, // in its own file, only data (like Unreal's Data Assets): asset Dialog { ... }
-
-	GameTypeKind_Num
-};
-
-/* One of the game's own types, as the game declares it (GameModuleData): only data, like a UClass. The engine puts each one in its own
- * table by its kind (a component type, a class of asset) and reads, writes and edits it with its reflection; no game code runs for it.
- * Its size is its struct's, which the reflection knows. No default values: a new one is all zero (what is not set in the editor, the
- * game's code sets when it makes one). */
-struct game_type_desc_t
-{
-	u32 kind;       // enum_game_type_kind
-	u32 id;         // from GAME_TYPE_FIRST (engine_limits.h): the game's enum, one for all its types
-	char *name;     // its word in the files: component Health { }, asset Dialog { }
-	u32 meta_type;  // its struct in the game's reflection (game_module_data_t::reflection), in the game's numbers
 };
 
 struct type_definition; // reflection_includes.h
@@ -68,7 +46,7 @@ struct type_definition; // reflection_includes.h
  * (game_module_data.h). */
 struct game_module_data_t
 {
-	game_type_desc_t *types;
+	class_desc_t *types; // its components and data assets (class_desc.h)
 	u32 type_count;
 	type_definition **reflection; // the game's all_type_definitions (game_reflection_generated.h), indexed by its meta_type
 	u32 reflection_count;
@@ -105,7 +83,7 @@ GameApiInfoOfThisBuild()
 	info.transform_size = sizeof(transform_t);
 	info.action_set_size = sizeof(action_set_t);
 	info.game_module_data_size = sizeof(game_module_data_t);
-	info.game_type_size = sizeof(game_type_desc_t);
+	info.game_type_size = sizeof(class_desc_t);
 	info.member_definition_size = sizeof(member_definition);
 	info.type_definition_size = sizeof(type_definition);
 	info.game_mode_type_size = sizeof(game_mode_type_desc_t);

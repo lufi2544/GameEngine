@@ -279,7 +279,7 @@ TEST_CASE("every asset type has a category name; the game's data folder scans wi
 			CHECK(TestsText(original) == TestsText(saved));
 			continue;
 		}
-		if(AssetTypeDesc(asset->type) && AssetTypeDesc(asset->type)->b_data_asset)
+		if(AssetTypeIsDataAsset(asset->type))
 		{
 			// A Data Asset (a dialog): only data too, written as the Data Asset Inspector writes it.
 			static u8 data[REFLECTED_ASSET_SIZE_MAX];

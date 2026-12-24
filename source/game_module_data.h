@@ -1,6 +1,6 @@
 /* date = December 20th 2026 */
 
-/* What game.dll declares (GameModuleData, game_api.h): its types (game_type_desc_t: components and data assets), their reflection and its
+/* What game.dll declares (GameModuleData, game_api.h): its types (class_desc_t: components and data assets), their reflection and its
  * game modes. The GameModule (game_module.h), the only one that talks to the DLL, asks for it, checks it and keeps a copy in its own
  * memory (the one the engine gives it): nothing points into the DLL afterwards, it can be unloaded or reloaded. Then it adds it to the
  * engine's table of each thing (GameModuleAddGameData): its reflected types to the reflection (reflection_table.h), its components to the

@@ -669,8 +669,7 @@ EditorTabKindOfAsset(u32 asset_type)
 	{
 		return k_editor_tab_of_assets[asset_type].kind;
 	}
-	asset_type_desc_t *desc = AssetTypeDesc(asset_type);
-	return (desc && desc->b_data_asset) ? (u32)EditorTab_DataAsset : (u32)EditorTab_None;
+	return AssetTypeIsDataAsset(asset_type) ? (u32)EditorTab_DataAsset : (u32)EditorTab_None;
 }
 
 global_f b32

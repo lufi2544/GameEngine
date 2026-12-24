@@ -31,7 +31,7 @@ static_assert((ArrayCount(k_game_mode_types)) == GameModeType_Num - 1, "One row 
 GAME_EXPORT GAME_MODULE_DATA(GameModuleData)
 {
 	// k_ tables are the only const: the casts live here, at the border.
-	types->types = (game_type_desc_t*)k_game_types;
+	types->types = (class_desc_t*)k_game_types;
 	types->type_count = ArrayCount(k_game_types);
 	types->reflection = (type_definition**)all_type_definitions;
 	types->reflection_count = ArrayCount(all_type_definitions);

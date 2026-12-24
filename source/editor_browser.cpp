@@ -343,7 +343,7 @@ EditorBrowserNewAsset(engine_shared_data_t *shared_data, char *folder, char *nam
 		} break;
 		default:
 		{
-			type_definition *type = desc->b_data_asset ? ReflectionFindType(desc->meta_type) : 0;
+			type_definition *type = AssetTypeIsDataAsset(asset_type) ? ReflectionFindType(desc->meta_type) : 0;
 			if(type)
 			{
 				b_written = AssetFileSaveReflected(path, asset_type, push_size_zeroed(temp_arena, type->size));
@@ -857,7 +857,7 @@ EditorBrowserBuildNew(editor_browser_t *browser, editor_frame_t *frame, ui_state
 		// What is made from nothing: the rest comes from a file (Import) or from the brush.
 		asset_type_desc_t *desc = AssetTypeAt(idx);
 		u32 asset_type = desc->asset_type;
-		b32 b_can_make = desc->b_data_asset || (asset_type == AssetType_Actor) || (asset_type == AssetType_Animation) ||
+		b32 b_can_make = AssetTypeIsDataAsset(asset_type) || (asset_type == AssetType_Actor) || (asset_type == AssetType_Animation) ||
 		                 (asset_type == AssetType_Widget) || (asset_type == AssetType_Level);
 		char item[96];
 		text_format(item, sizeof(item), "%s###new_%u", EditorAssetTypeName(asset_type), asset_type);

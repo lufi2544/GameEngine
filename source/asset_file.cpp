@@ -355,8 +355,7 @@ global_f b32
 AssetFileLoadReflected(engine_shared_data_t *shared_data, char *path, u32 asset_type, void *data, char *error, u32 *warning_count)
 {
 	// A Data Asset class: its struct.
-	asset_type_desc_t *asset_type_desc = AssetTypeDesc(asset_type);
-	type_definition *struct_type = (asset_type_desc && asset_type_desc->b_data_asset) ? ReflectionFindType(asset_type_desc->meta_type) : 0;
+	type_definition *struct_type = AssetTypeIsDataAsset(asset_type) ? ReflectionFindType(AssetTypeDesc(asset_type)->meta_type) : 0;
 	if(!struct_type || !(struct_type->flags & TypeFlag_IsStruct))
 	{
 		SerializerCopyError(error, "there is no class of Data Asset of that number");

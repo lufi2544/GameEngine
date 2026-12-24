@@ -2,14 +2,14 @@
 
 static const asset_type_desc_t k_asset_types[] =
 {
-	{ AssetType_None,       "None",         0,        0,      0,            MetaType_none,            0,                      0                         },
-	{ AssetType_Actor,      "Actor types",  0,        0,      "Actor",      MetaType_none,            0,                      0                         }, // an actor's block
-	{ AssetType_Mesh,       "Meshes",       0,        ".obj", "Mesh",       MetaType_mesh_asset_t,    MeshAssetRelease,       MeshAssetUnloadUnused     },
-	{ AssetType_Texture,    "Textures",     0,        ".png", "Texture",    MetaType_texture_asset_t, TextureAssetRelease,    TextureAssetUnloadUnused  },
-	{ AssetType_AddonShape, "Addon shapes", 0,        0,      "AddonShape", MetaType_none,            AddonShapeAssetRelease, AddonShapeAssetUnloadUnused }, // its strokes
-	{ AssetType_Animation,  "Animations",   0,        0,      "Animation",  MetaType_none,            AnimationAssetRelease,  AnimationAssetUnloadUnused }, // its states
-	{ AssetType_Widget,     "Widgets",      0,        0,      "Widget",     MetaType_none,            WidgetAssetRelease,     WidgetAssetUnloadUnused }, // its elements
-	{ AssetType_Level,      "Levels",       ".level", 0,      0,            MetaType_none,            0,                      0                         },
+	{ AssetType_None,       ClassKind_None,  "None",         0,        0,      0,            MetaType_none,            0,                      0                         },
+	{ AssetType_Actor,      ClassKind_Asset, "Actor types",  0,        0,      "Actor",      MetaType_none,            0,                      0                         }, // an actor's block
+	{ AssetType_Mesh,       ClassKind_Asset, "Meshes",       0,        ".obj", "Mesh",       MetaType_mesh_asset_t,    MeshAssetRelease,       MeshAssetUnloadUnused     },
+	{ AssetType_Texture,    ClassKind_Asset, "Textures",     0,        ".png", "Texture",    MetaType_texture_asset_t, TextureAssetRelease,    TextureAssetUnloadUnused  },
+	{ AssetType_AddonShape, ClassKind_Asset, "Addon shapes", 0,        0,      "AddonShape", MetaType_none,            AddonShapeAssetRelease, AddonShapeAssetUnloadUnused }, // its strokes
+	{ AssetType_Animation,  ClassKind_Asset, "Animations",   0,        0,      "Animation",  MetaType_none,            AnimationAssetRelease,  AnimationAssetUnloadUnused }, // its states
+	{ AssetType_Widget,     ClassKind_Asset, "Widgets",      0,        0,      "Widget",     MetaType_none,            WidgetAssetRelease,     WidgetAssetUnloadUnused }, // its elements
+	{ AssetType_Level,      ClassKind_Asset, "Levels",       ".level", 0,      0,            MetaType_none,            0,                      0                         },
 };
 static_assert((ArrayCount(k_asset_types)) == AssetType_Num, "k_asset_types needs one entry per enum_asset_type");
 
@@ -49,6 +49,13 @@ AssetTypeDesc(u32 type)
 		}
 	}
 	return 0;
+}
+
+global_f b32
+AssetTypeIsDataAsset(u32 type)
+{
+	asset_type_desc_t *desc = AssetTypeDesc(type);
+	return desc && (desc->kind == ClassKind_DataAsset);
 }
 
 global_f u32

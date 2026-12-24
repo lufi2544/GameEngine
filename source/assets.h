@@ -35,6 +35,7 @@ typedef u32 asset_unload_unused_t(engine_shared_data_t *shared_data);
 struct asset_type_desc_t
 {
 	u32 asset_type;  // enum_asset_type, or one of the game's (GAME_TYPE_FIRST + n)
+	u32 kind;        // enum_class_kind: ClassKind_Asset (code of its own) or ClassKind_DataAsset (AssetTypeIsDataAsset)
 	char *name;      // the category, as people read it ("Meshes")
 	char *extension; // the files that are this type by themselves (levels), with the dot, without case; 0 = none
 	char *source_extension; // the files its assets are imported from (AssetRegistryImport), same format; 0 = none
@@ -45,8 +46,6 @@ struct asset_type_desc_t
 	// nobody holds is unloaded (AssetManagerUnloadUnused). 0 = nothing of this type is loaded.
 	asset_release_t *release;
 	asset_unload_unused_t *unload_unused;
-
-	b32 b_data_asset; // a Data Asset: a reflected struct in its own file, only data, edited with the Data Asset Inspector
 };
 
 #define ASSETS_MAX  512
@@ -106,6 +105,11 @@ AssetRegistryIsOfType(asset_registry_t *asset_registry, soft_asset_t soft, u32 t
 /** A class of asset by its number, the engine's or one of the game's in use; 0 if there is none. */
 global_f asset_type_desc_t*
 AssetTypeDesc(u32 type);
+
+/** A class of Data Assets (ClassKind_DataAsset): a reflected struct in its own file, only data, edited with the Data Asset Inspector.
+ * False if there is no such class. */
+global_f b32
+AssetTypeIsDataAsset(u32 type);
 
 /** Every class of asset, the engine's and then the added ones: idx < AssetTypeCount() (AssetType_None is not one). */
 global_f u32

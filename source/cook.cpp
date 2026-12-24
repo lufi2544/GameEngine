@@ -220,8 +220,7 @@ CookOfType(u32 asset_type)
 			return k_asset_cooks[idx].cook;
 		}
 	}
-	asset_type_desc_t *desc = AssetTypeDesc(asset_type);
-	return (desc && desc->b_data_asset) ? DataAssetCook : CookCopyFiles;
+	return AssetTypeIsDataAsset(asset_type) ? DataAssetCook : CookCopyFiles;
 }
 
 /////////////

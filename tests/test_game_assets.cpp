@@ -1,4 +1,4 @@
-/* The game's classes of asset (game_module_data.h, asset_file.h, asset_manager.h): types the game declares (kind GameTypeKind_DataAsset)
+/* The game's classes of asset (game_module_data.h, asset_file.h, asset_manager.h): types the game declares (kind ClassKind_DataAsset)
  * with numbers of its own, rows like the engine's classes, found by the scan, read and written with the game's reflection (its arrays
  * as blocks of elements), and kept by AssetManagerGet, which checks the class the caller expects. The game's tables
  * are made here, as a DLL would give them. */
@@ -64,7 +64,7 @@ struct tests_game_asset_types_t
 	member_definition notes_members[4];
 	type_definition types[TestsGameMeta_num];
 	type_definition *table[TestsGameMeta_num];
-	game_type_desc_t game_types[2];
+	class_desc_t game_types[2];
 	game_module_data_t types_of_game;
 
 	tests_game_asset_types_t()
@@ -89,8 +89,8 @@ struct tests_game_asset_types_t
 		{
 			table[idx] = idx ? &types[idx] : 0;
 		}
-		game_types[0] = { GameTypeKind_DataAsset, TESTS_GAME_ASSET_TYPE,     (char*)"Notes", TestsGameMeta_notes };
-		game_types[1] = { GameTypeKind_DataAsset, TESTS_GAME_ASSET_TYPE + 1, (char*)"Other", TestsGameMeta_tag   };
+		game_types[0] = { ClassKind_DataAsset, TESTS_GAME_ASSET_TYPE,     (char*)"Notes", TestsGameMeta_notes };
+		game_types[1] = { ClassKind_DataAsset, TESTS_GAME_ASSET_TYPE + 1, (char*)"Other", TestsGameMeta_tag   };
 		types_of_game = {};
 		types_of_game.reflection = table;
 		types_of_game.reflection_count = TestsGameMeta_num;
@@ -173,9 +173,10 @@ TEST_CASE_FIXTURE(tests_game_assets_fixture_t, "a game's class of asset: a row l
 	CHECK(notes->asset_type == TESTS_GAME_ASSET_TYPE);
 	CHECK(TestsText(notes->file_name) == "Notes");
 	CHECK(TestsText(notes->name) == "Notes");
-	CHECK(notes->b_data_asset);
+	CHECK(AssetTypeIsDataAsset(TESTS_GAME_ASSET_TYPE));
 	CHECK(AssetTypeDesc(TESTS_GAME_ASSET_TYPE + 1) == nullptr);
-	CHECK_FALSE(AssetTypeDesc(AssetType_Texture)->b_data_asset);
+	CHECK_FALSE(AssetTypeIsDataAsset(AssetType_Texture));
+	CHECK_FALSE(AssetTypeIsDataAsset(TESTS_GAME_ASSET_TYPE + 1)); // no such class
 
 	// Every class: the engine's (without None), then the game's.
 	REQUIRE(AssetTypeCount() == (AssetType_Num - 1) + 1);
@@ -208,7 +209,7 @@ TEST_CASE_FIXTURE(tests_game_assets_fixture_t, "classes of asset that are not va
 	}
 	SUBCASE("a component with the number of a class")
 	{
-		bad.game_types[1] = { GameTypeKind_Component, TESTS_GAME_ASSET_TYPE, (char*)"Tagged", TestsGameMeta_tag };
+		bad.game_types[1] = { ClassKind_Component, TESTS_GAME_ASSET_TYPE, (char*)"Tagged", TestsGameMeta_tag };
 		bad.types_of_game.type_count = 2;
 	}
 	SUBCASE("two with the same name")
@@ -230,7 +231,11 @@ TEST_CASE_FIXTURE(tests_game_assets_fixture_t, "classes of asset that are not va
 	}
 	SUBCASE("a kind the engine does not know")
 	{
-		bad.game_types[0].kind = GameTypeKind_Num;
+		bad.game_types[0].kind = ClassKind_Num;
+	}
+	SUBCASE("an asset with code of its own: only the engine has them")
+	{
+		bad.game_types[0].kind = ClassKind_Asset;
 	}
 	CHECK_FALSE(GameModuleDataRead(TestsModuleData(), &bad.types_of_game, (char*)"tests"));
 	CHECK(AssetTypeDesc(TESTS_GAME_ASSET_TYPE) != nullptr); // the ones in use stay
