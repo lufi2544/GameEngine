@@ -1,7 +1,8 @@
 # Everything a Windows PC needs to build and run the engine (setup.bat, in the project's folder, calls it). Each step only does
 # what is missing, so it can be run again.
-#   1. Git: only if it is needed to bring the submodules;
-#   2. the submodules (source/MayoranaFramework, source/mayorana-reflection), by https: no SSH key nor GitHub account;
+#   1. Git: only if the submodules need it and there is none, not even the one inside GitHub Desktop or SourceTree;
+#   2. the submodules (source/MayoranaFramework, source/mayorana-reflection), in the version the project asks for, by https: no SSH
+#      key nor GitHub account. One with changes of its own (files, or commits not pushed) stays as it is;
 #   3. the C++ compiler and the Windows SDK: the Build Tools of Visual Studio 2022, if no Visual Studio here has them;
 #   4. builds everything, which is also the check that it works.
 # D3D11, its shader compiler and the rest the engine uses come with Windows 10 and 11.
@@ -42,7 +43,8 @@ function Install-Program($Name, $Url, $Signer, $Arguments)
 	}
 }
 
-# git.exe, also if it was installed after this console was opened. Null if there is none.
+# git.exe, also if it was installed after this console was opened, or the one GitHub Desktop and SourceTree bring for themselves. Null if
+# there is none.
 function Find-Git
 {
 	$Command = Get-Command git.exe -ErrorAction SilentlyContinue
@@ -52,10 +54,19 @@ function Find-Git
 		$Path = Join-Path $Folder 'Git\cmd\git.exe'
 		if(Test-Path $Path) { return $Path }
 	}
+	# GitHub Desktop has a folder per version (app-3.4.12), and the old one stays a while.
+	$Desktop = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'GitHubDesktop\app-*\resources\app\git\cmd\git.exe') -ErrorAction SilentlyContinue |
+		Sort-Object LastWriteTime -Descending | Select-Object -First 1
+	if($Desktop) { return $Desktop.FullName }
+	foreach($Folder in @('cmd', 'bin'))
+	{
+		$Path = Join-Path $env:LOCALAPPDATA "Atlassian\SourceTree\git_local\$Folder\git.exe"
+		if(Test-Path $Path) { return $Path }
+	}
 	return $null
 }
 
-# Git, on the project. Its submodules are written with SSH addresses: here they go by https. Its text goes to the console as it is.
+# Git, on the project. A submodule inside another, or a clone from before, can have an SSH address: here it goes by https. Its text goes to the console as it is.
 function Invoke-Git
 {
 	& $script:Git -C $Root -c 'url.https://github.com/.insteadOf=git@github.com:' @args | Out-Host
@@ -66,6 +77,35 @@ function Test-Submodules
 {
 	return (Test-Path (Join-Path $Root 'source\MayoranaFramework\source\mayorana.h')) -and
 	       (Test-Path (Join-Path $Root 'source\mayorana-reflection\source\mayorana-reflection.cpp'))
+}
+
+# Each submodule in the version the project asks for. What is not there is brought; what is in another version is moved, unless that would
+# touch someone's work.
+function Update-Submodules
+{
+	$Lines = @(& $script:Git -C $Root submodule status)
+	if($LASTEXITCODE -ne 0) { throw 'git submodule status failed' }
+	foreach($Line in $Lines)
+	{
+		# "-<commit> <path>" not there, "+<commit> <path> (<name>)" another version, "U..." a merge not finished, " ..." as it has to be.
+		if($Line -notmatch '^([-+U ])[0-9a-f]+ (.+?)( \(.*\))?$') { throw "git submodule status: $Line" }
+		$State = $Matches[1]
+		$Path = $Matches[2]
+		if($State -eq ' ') { continue }
+		if($State -ne '-')
+		{
+			$Folder = Join-Path $Root $Path
+			$Changes = @(& $script:Git -C $Folder status --porcelain)
+			$Commits = @(& $script:Git -C $Folder rev-list HEAD --not --remotes)
+			if(($State -eq 'U') -or $Changes -or $Commits)
+			{
+				Write-Host "$Path is not in the version the project asks for, but it has changes of yours: left as it is" -ForegroundColor Yellow
+				continue
+			}
+			Write-Host "$Path is in another version: moved to the one the project asks for"
+		}
+		Invoke-Git submodule update --init --recursive -- $Path
+	}
 }
 
 # The compiler and the SDK, as the build finds them.
@@ -88,7 +128,7 @@ try
 	if($HasRepository -or -not (Test-Submodules))
 	{
 		$Git = Find-Git
-		if(-not $Git)
+		if(-not $Git -and -not (Test-Submodules))
 		{
 			$Release = Invoke-RestMethod -UseBasicParsing 'https://api.github.com/repos/git-for-windows/git/releases/latest'
 			$Asset = $Release.assets | Where-Object { $_.name -match '^Git-[\d.]+-64-bit\.exe$' } | Select-Object -First 1
@@ -97,21 +137,24 @@ try
 			$Git = Find-Git
 			if(-not $Git) { throw 'Git was installed but it is not found: open another console and run setup.bat again' }
 		}
+		if($Git) { Write-Host "Git: $Git" }
+		else { Write-Host 'There is no Git to look at their version: left as they are' }
+
 		if(-not $HasRepository)
 		{
 			# Downloaded as a .zip: made a repository, which knows the version of each submodule. The files stay as they are.
 			Invoke-Git init --quiet
 			Invoke-Git remote add origin $Repository
 		}
-		& $Git -C $Root rev-parse --quiet --verify HEAD | Out-Null
-		if($LASTEXITCODE -ne 0)
+		if($Git)
 		{
-			Invoke-Git fetch --quiet origin main
-			Invoke-Git reset --quiet --mixed FETCH_HEAD
-		}
-		if(-not (Test-Submodules))
-		{
-			Invoke-Git submodule update --init --recursive
+			& $Git -C $Root rev-parse --quiet --verify HEAD | Out-Null
+			if($LASTEXITCODE -ne 0)
+			{
+				Invoke-Git fetch --quiet origin main
+				Invoke-Git reset --quiet --mixed FETCH_HEAD
+			}
+			Update-Submodules
 		}
 	}
 	if(-not (Test-Submodules)) { throw 'the submodules are not in source\' }
