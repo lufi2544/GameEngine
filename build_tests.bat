@@ -16,7 +16,8 @@ set MAYORANA_DIR=%SRC_DIR%/MayoranaFramework/source
 set MAYORANA_REF=%SRC_DIR%/mayorana-reflection/source
 set FLAGS=MAYORANA
 set BINARY_NAME=engine_tests
-set BUILD_DIR=%THIS_DIR%/build
+:: The MSVC environment script comes with the framework (a submodule), so a fresh clone builds as it is.
+set BUILD_DIR=%SRC_DIR%/MayoranaFramework
 
 set MODE=%1
 if "%MODE%"=="" set MODE=debug
@@ -42,7 +43,7 @@ call %BUILD_DIR%/setup_cl_x64.bat
 :: The real game too: the tests that read data/ know its components (game_module_data.h). In a cmd of its own: build.bat sets its own
 :: variables (CFLAGS...) and goes to its own folder. First: it generates the reflection, which the rest needs.
 pushd "%THIS_DIR%"
-cmd /c build.bat dll %MODE%
+cmd /c .\build.bat dll %MODE%
 set GAME_RESULT=%errorlevel%
 popd
 if not "%GAME_RESULT%"=="0" exit /b 1

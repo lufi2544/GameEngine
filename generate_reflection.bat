@@ -46,12 +46,16 @@ if errorlevel 1 (
 )
 
 set HEADERS="%MAYORANA_DIR%\mayorana.h"
-for %%f in ("%SRC_DIR%\*.h") do set HEADERS=!HEADERS! "%%f"
+rem By their names, from source\: with whole paths, the list goes over the 8191 characters of a cmd line if the folder is a long one.
+pushd "%SRC_DIR%"
+for %%f in (*.h) do set HEADERS=!HEADERS! "%%f"
 
 rem -t: the components its structs declare (MY_STRUCT(Component=Mesh)), their enum and names in their own header.
 rem -s: the sizes of its MY_PROPERTY(ConfigSize) arrays (data\engine_sizes.config), a #define each.
 "%TOOL_EXE%" -o "%OUT_FILE%" -t "%TYPES_FILE%" engine -s "%DATA_DIR%\engine_sizes.config" "%SIZES_FILE%" %HEADERS%
-if errorlevel 1 (
+set REFLECTION_RESULT=%errorlevel%
+popd
+if not "%REFLECTION_RESULT%"=="0" (
 	echo Reflection: generation FAILED
 	exit /b 1
 )

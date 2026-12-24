@@ -196,11 +196,35 @@ TestsRunReflectionTool(char *header, char *side = 0, char *sizes = 0)
 	return exit_code;
 }
 
+/** What the tool generated, its lines ending in \n: it writes text, and on Windows they end in \r\n. */
+static string_t
+TestsReadGeneratedFile(const char *path)
+{
+	buffer_t file = {};
+	if(!PlatformReadFile(TestsFileArena(), (char*)path, &file))
+	{
+		return TestsText("<missing>");
+	}
+	u8 *bytes = (u8*)file.data;
+	u64 size = 0;
+	for(u64 idx = 0;
+		idx < file.size;
+		++idx)
+	{
+		if(bytes[idx] != '\r')
+		{
+			bytes[size++] = bytes[idx];
+		}
+	}
+	file.size = size;
+	return TestsText(file);
+}
+
 TEST_CASE("MY_STRUCT(Component=...) / MY_STRUCT(DataAsset=...) for a game: its enum and names in the header of types, its rows after the reflection")
 {
 	PlatformDeleteFile((char*)TESTS_REFLECTION_TYPES);
 	CHECK_EQ(TestsRunReflectionTool((char*)"declared_types.h", (char*)"game"), 0u);
-	string_t types = TestsReadWholeFile(TESTS_REFLECTION_TYPES);
+	string_t types = TestsReadGeneratedFile(TESTS_REFLECTION_TYPES);
 	string_t generated = TestsReadWholeFile(TESTS_REFLECTION_GENERATED);
 	CAPTURE(types);
 
@@ -225,7 +249,7 @@ TEST_CASE("MY_STRUCT(Component=...) for an engine: ComponentType_ from 1, compon
 {
 	PlatformDeleteFile((char*)TESTS_REFLECTION_TYPES);
 	CHECK_EQ(TestsRunReflectionTool((char*)"declared_components.h", (char*)"engine"), 0u);
-	string_t types = TestsReadWholeFile(TESTS_REFLECTION_TYPES);
+	string_t types = TestsReadGeneratedFile(TESTS_REFLECTION_TYPES);
 	string_t generated = TestsReadWholeFile(TESTS_REFLECTION_GENERATED);
 	CAPTURE(types);
 

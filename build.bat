@@ -20,7 +20,8 @@ set MAIN_FILE=%SRC_DIR%/win32_main.cpp
 set MAYORANA_DIR=%SRC_DIR%/MayoranaFramework/source
 set MAYORANA_REF=%SRC_DIR%/mayorana-reflection/source
 set FLAGS=MAYORANA
-set BUILD_DIR=%THIS_DIR%/build
+:: The MSVC environment script comes with the framework (a submodule), so a fresh clone builds as it is.
+set BUILD_DIR=%SRC_DIR%/MayoranaFramework
 
 set TARGET=all
 set MODE=debug

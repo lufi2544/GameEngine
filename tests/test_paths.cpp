@@ -95,7 +95,9 @@ TEST_CASE("PathsAbsolute of a relative path starts at bin/: the same file, whole
 	REQUIRE(PathsAbsolute(bin, sizeof(bin), BinDir()));
 	REQUIRE(PathsAbsolute(engine, sizeof(engine), EngineDir()));
 	REQUIRE(PathsAbsolute(data, sizeof(data), AssetsDir()));
-	REQUIRE(PlatformExecutablePath(executable, sizeof(executable)));
+	char executable_native[PLATFORM_MAX_PATH]; // as the system says it: with \ on Windows
+	REQUIRE(PlatformExecutablePath(executable_native, sizeof(executable_native)));
+	REQUIRE(PathsAbsolute(executable, sizeof(executable), executable_native));
 
 	// bin/ is where engine_tests is; engine/ is above it, and data/ inside engine/.
 	u32 bin_length = cstr_size(bin);
