@@ -342,4 +342,131 @@ TEST_CASE("arrays and sizes that cannot be: the tool says why and generates noth
 	PlatformDeleteFile((char*)TESTS_REFLECTION_OUTPUT);
 }
 
+/////////////
+/// MY_FUNCTION(): what the blueprints can call
+
+TEST_CASE("MY_FUNCTION(): the struct of its parameters, its bridge and its row, all from its signature")
+{
+	CHECK_EQ(TestsRunReflectionTool((char*)"functions.h", (char*)"game"), 0u);
+	string_t generated = TestsReadWholeFile(TESTS_REFLECTION_GENERATED);
+	CAPTURE(generated);
+
+	// Its parameters: a struct in their order, reflected as any other. The call and the component are not in it.
+	CHECK(TestsContains(generated.to_cstr(), (char*)"struct function_TestsHealthDamage_t\n{\n\ts32 amount;\n\tenum_tests_damage damage;\n};"));
+	CHECK(TestsContains(generated.to_cstr(), (char*)"{\"damage\", MetaType_enum_tests_damage, OFFSET_OF(function_TestsHealthDamage_t, damage), 0, 0}"));
+	CHECK(TestsContains(generated.to_cstr(), (char*)"&definition_of_function_TestsHealthDamage_t,"));
+	CHECK_FALSE(TestsContains(generated.to_cstr(), (char*)"function_TestsHealthIsAlive_t")); // it has none
+
+	// Its bridge, in the order of the signature.
+	CHECK(TestsContains(generated.to_cstr(), (char*)"\tTestsHealthDamage(call, (tests_health_t*)component, "
+	                    "((function_TestsHealthDamage_t*)parameters)->amount, ((function_TestsHealthDamage_t*)parameters)->damage);\n\treturn true;"));
+	CHECK(TestsContains(generated.to_cstr(), (char*)"\treturn TestsHealthIsAlive(call, (tests_health_t*)component);"));
+
+	// Its row: what it is, the comment above it in one line (a block or lines of //), its component.
+	CHECK(TestsContains(generated.to_cstr(), (char*)"{ BlueprintFunction_Action, \"TestsHealthDamage\", \"Takes health away, \\\"for real\\\".\", "
+	                    "GameType_Health, MetaType_function_TestsHealthDamage_t, blueprint_bridge_TestsHealthDamage }"));
+	CHECK(TestsContains(generated.to_cstr(), (char*)"{ BlueprintFunction_Question, \"TestsHealthIsAlive\", \"Whether it is still alive.\", "
+	                    "GameType_Health, MetaType_none, blueprint_bridge_TestsHealthIsAlive }"));
+	CHECK(TestsContains(generated.to_cstr(), (char*)"{ BlueprintFunction_Wait, \"TestsWait\", \"\", 0, MetaType_function_TestsWait_t, blueprint_bridge_TestsWait }"));
+	CHECK_FALSE(TestsContains(generated.to_cstr(), (char*)"TestsNotMarked"));
+
+	// Without any, nothing of all this.
+	CHECK_EQ(TestsRunReflectionTool((char*)"declared_types.h", (char*)"game"), 0u);
+	CHECK_FALSE(TestsContains(TestsReadWholeFile(TESTS_REFLECTION_GENERATED).to_cstr(), (char*)"blueprint"));
+
+	PlatformDeleteFile((char*)TESTS_REFLECTION_TYPES);
+	PlatformDeleteFile((char*)TESTS_REFLECTION_GENERATED);
+	PlatformDeleteFile((char*)TESTS_REFLECTION_OUTPUT);
+}
+
+TEST_CASE("functions that cannot be: the tool says why and generates nothing")
+{
+	struct tests_function_refused_t
+	{
+		char *header;
+		char *says;
+	};
+	tests_function_refused_t refused[] =
+	{
+		{ (char*)"function_no_call.h",       (char*)"the first parameter of a MY_FUNCTION is a blueprint_call_t"  },
+		{ (char*)"function_empty.h",         (char*)"the first parameter of a MY_FUNCTION is a blueprint_call_t"  },
+		{ (char*)"function_return.h",        (char*)"returns void or b32"                                         },
+		{ (char*)"function_wait_void.h",     (char*)"a MY_FUNCTION(Wait) returns b32"                             },
+		{ (char*)"function_pointer.h",       (char*)"out is a pointer"                                            },
+		{ (char*)"function_not_component.h", (char*)"tests_plain_t is not a component"                            },
+		{ (char*)"function_unknown_type.h",  (char*)"the type of b_on, b32, is not reflected (a bool is)"         },
+		{ (char*)"function_array.h",         (char*)"is not a type and a name"                                    },
+		{ (char*)"function_repeated.h",      (char*)"two MY_FUNCTION called TestsBad"                             },
+		{ (char*)"function_unknown_param.h", (char*)"unknown MY_FUNCTION parameter \"Fast\""                      },
+		{ (char*)"function_struct.h",        (char*)"MY_FUNCTION() is not before a function"                      },
+	};
+	for(u32 idx = 0;
+		idx < ArrayCount(refused);
+		++idx)
+	{
+		CAPTURE(refused[idx].header);
+		PlatformDeleteFile((char*)TESTS_REFLECTION_GENERATED);
+		CHECK(TestsRunReflectionTool(refused[idx].header, (char*)"game") != 0u);
+
+		string_t output = TestsReadWholeFile(TESTS_REFLECTION_OUTPUT);
+		CAPTURE(output);
+		CHECK(TestsContains(output.to_cstr(), refused[idx].says));
+		CHECK_EQ(TestsReadWholeFile(TESTS_REFLECTION_GENERATED), "<missing>");
+	}
+	PlatformDeleteFile((char*)TESTS_REFLECTION_TYPES);
+	PlatformDeleteFile((char*)TESTS_REFLECTION_OUTPUT);
+}
+
+/** The engine's own function with this name, 0 if it is not exposed. */
+static blueprint_function_desc_t*
+TestsFindBlueprintFunction(const char *name)
+{
+	for(u32 idx = 0;
+		idx < ArrayCount(k_blueprint_functions_reflected);
+		++idx)
+	{
+		if(cstr_compare(k_blueprint_functions_reflected[idx].name, (char*)name))
+		{
+			return (blueprint_function_desc_t*)&k_blueprint_functions_reflected[idx];
+		}
+	}
+	return 0;
+}
+
+TEST_CASE("the engine's functions: called with only their row, their parameters set through the reflection")
+{
+	// A Wait: its parameter, found by its name in its struct, as an editor or a file would.
+	blueprint_function_desc_t *wait = TestsFindBlueprintFunction("WaitSeconds");
+	REQUIRE(wait);
+	CHECK_EQ(wait->kind, (u32)BlueprintFunction_Wait);
+	CHECK_EQ(wait->component, 0u);
+	CHECK(cstr_compare(wait->help, (char*)"Waits this long."));
+	type_definition *parameters = ReflectionFindType(wait->parameters);
+	REQUIRE(parameters);
+	const member_definition *seconds = TestsFindMember(parameters, "seconds");
+	REQUIRE(seconds);
+	CHECK_EQ(seconds->meta_type, (u32)MetaType_f32);
+	u8 values[64] = {};
+	REQUIRE(parameters->size <= sizeof(values));
+	*(f32*)(values + seconds->offset) = 2.0f;
+
+	blueprint_call_t call = {};
+	call.seconds = 1.5f;
+	CHECK_FALSE(wait->bridge(&call, 0, values));
+	call.seconds = 2.0f;
+	CHECK(wait->bridge(&call, 0, values));
+
+	// A question of a component: it gets the component, and has no parameters.
+	blueprint_function_desc_t *is_mirrored = TestsFindBlueprintFunction("SpriteIsMirrored");
+	REQUIRE(is_mirrored);
+	CHECK_EQ(is_mirrored->kind, (u32)BlueprintFunction_Question);
+	CHECK_EQ(is_mirrored->component, (u32)ComponentType_Sprite);
+	CHECK_EQ(is_mirrored->parameters, (u32)MetaType_none);
+	sprite_component_t sprite = SpriteComponent();
+	CHECK_FALSE(is_mirrored->bridge(&call, &sprite, 0));
+	sprite.b_mirrored = true;
+	CHECK(is_mirrored->bridge(&call, &sprite, 0));
+	CHECK(TestsFindBlueprintFunction("LevelRequestChange") == nullptr); // not marked
+}
+
 TEST_SUITE_END();

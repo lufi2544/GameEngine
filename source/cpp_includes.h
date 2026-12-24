@@ -62,6 +62,7 @@
 #include "controllable.cpp"
 #include "player_start.cpp"
 #include "subsystem.cpp"
+#include "blueprint_functions.cpp"
 #include "cook_settings.cpp"
 #include "cook.cpp"
 #include "editor.cpp"

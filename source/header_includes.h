@@ -65,6 +65,8 @@
 #include "data_asset_inspector.h"
 #include "editor_tab.h"
 #include "editor_script.h"
+#include "blueprint_types.h"     // what a function has to be for the blueprints to call it
+#include "blueprint_functions.h" // the engine's ones (MY_FUNCTION)
 
 /// REFLECTION
 // Generated on every build by generate_reflection.bat from every MY_STRUCT / MY_ENUM.
