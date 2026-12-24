@@ -10,7 +10,7 @@
 #
 # Without a paid signature from Apple, another Mac says it does not know who made it: System Settings > Privacy & Security > Open Anyway.
 
-THIS_DIR="$(cd "$(dirname "$0")" && pwd)"
+THIS_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 BIN_DIR="$THIS_DIR/bin"
 OUT_DIR="$THIS_DIR/cooked/macos"
 WORK_DIR="$THIS_DIR/cooked/macos_work"
@@ -27,8 +27,8 @@ case "$NAME" in
 	""|*/*|*:*|.*) fail "data/game_name.txt has to have the name of the game, without / : nor a dot at the start" ;;
 esac
 
-"$THIS_DIR/build.sh" editor || fail "the editor does not build"
-"$THIS_DIR/build.sh" cooked || fail "the game does not build"
+"$THIS_DIR/scripts/build.sh" editor || fail "the editor does not build"
+"$THIS_DIR/scripts/build.sh" cooked || fail "the game does not build"
 
 rm -rf "$WORK_DIR"
 CONTENTS="$WORK_DIR/$NAME.app/Contents"

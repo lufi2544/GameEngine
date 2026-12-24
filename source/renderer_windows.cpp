@@ -1606,9 +1606,10 @@ RendererOpenView(renderer_t *renderer, window_t *window, u32 width, u32 height)
 bool RenderInitWindows(renderer_t *_renderer, renderer_init_params _params)
 {
 	DXGI_SWAP_CHAIN_DESC swap_chain_description = RendererSwapChainDesc(_params.window_handle, _params.width, _params.height);
+	D3D_DRIVER_TYPE driver_type = RendererChooseDriverType();
 	HRESULT hr = D3D11CreateDeviceAndSwapChain(
 											   0, 
-											   RendererChooseDriverType(),
+											   driver_type,
 											   0,
 											   0,
 											   0,
@@ -1621,11 +1622,17 @@ bool RenderInitWindows(renderer_t *_renderer, renderer_init_params _params)
 											   &_renderer->context
 											   );
 	
-	
-	
+	// A PC without a GPU that knows D3D11 (a virtual machine, a remote desktop, no driver): in software, slow but it runs.
+	if(FAILED(hr) && (driver_type != D3D_DRIVER_TYPE_WARP))
+	{
+		LOG(LogRenderer, Warning, "No GPU with D3D11 (0x%08lx): rendering in software (WARP)", (unsigned long)hr);
+		hr = D3D11CreateDeviceAndSwapChain(0, D3D_DRIVER_TYPE_WARP, 0, 0, 0, 0, D3D11_SDK_VERSION, &swap_chain_description,
+		                                   &_renderer->view->swap_chain, &_renderer->device, 0, &_renderer->context);
+	}
 	
 	if(FAILED(hr))
 	{
+		LOG(LogRenderer, Error, "RenderInitWindows: no D3D11 device (0x%08lx)", (unsigned long)hr);
 		return false;
 	}
 	

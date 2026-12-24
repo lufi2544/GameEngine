@@ -10,7 +10,7 @@
 # editor and engine build game.dylib too: without it they do not start.
 # build_editor.sh / build_engine.sh call this one: the flags live only here. The macOS twin of build.bat.
 
-THIS_DIR="$(cd "$(dirname "$0")" && pwd)"
+THIS_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 SRC_DIR="$THIS_DIR/source"
 TESTS_DIR="$THIS_DIR/tests"
 BIN_DIR="$THIS_DIR/bin"
@@ -103,7 +103,7 @@ compile()
 
 # Type metadata for the reflection system, rebuilt every time so it never gets out of sync with the code. The engine's
 # and the game's: game.dll needs its own too (its components, GameModuleData).
-"$THIS_DIR/generate_reflection.sh" || exit 1
+"$THIS_DIR/scripts/generate_reflection.sh" || exit 1
 
 # The game's code first: the executables do not start without it.
 compile_dll || exit 1

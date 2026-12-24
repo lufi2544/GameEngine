@@ -6,7 +6,7 @@
 # Same compiler flags and frameworks as build.sh, so the tests compile the engine exactly like the game.
 # With the editor (WITH_EDITOR=1), so its logic can be tested too. The macOS twin of build_tests.bat.
 
-THIS_DIR="$(cd "$(dirname "$0")" && pwd)"
+THIS_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 SRC_DIR="$THIS_DIR/source"
 TESTS_DIR="$THIS_DIR/tests"
 BIN_DIR="$THIS_DIR/bin"
@@ -46,7 +46,7 @@ cd "$BIN_DIR" || exit 1
 
 # The real game too: the tests that read data/ know its components (game_module_data.h).
 # First: it generates the reflection, which the rest needs.
-"$THIS_DIR/build.sh" dll "$MODE" || exit 1
+"$THIS_DIR/scripts/build.sh" dll "$MODE" || exit 1
 
 # test_game <name> <its define> -> test_game_<name>.dylib
 test_game()

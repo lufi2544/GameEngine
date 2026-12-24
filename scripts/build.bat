@@ -12,16 +12,16 @@ setlocal
 :: build_editor.bat / build_engine.bat call this one: the flags live only here.
 
 :: Set variables
-set THIS_DIR=%~dp0
-set SRC_DIR=%THIS_DIR%/source
-set TESTS_DIR=%~dp0/tests
-set BIN_DIR=bin
+:: This folder, and the project's, above it. Before any shift: it moves %0 too, and dp0 would be another folder.
+set SCRIPTS_DIR=%~dp0
+for %%d in ("%~dp0..") do set THIS_DIR=%%~fd\
+set SRC_DIR=%THIS_DIR%source
+set TESTS_DIR=%THIS_DIR%tests
+set BIN_DIR=%THIS_DIR%bin
 set MAIN_FILE=%SRC_DIR%/win32_main.cpp
 set MAYORANA_DIR=%SRC_DIR%/MayoranaFramework/source
 set MAYORANA_REF=%SRC_DIR%/mayorana-reflection/source
 set FLAGS=MAYORANA
-:: The MSVC environment script comes with the framework (a submodule), so a fresh clone builds as it is.
-set BUILD_DIR=%SRC_DIR%/MayoranaFramework
 
 set TARGET=all
 set MODE=debug
@@ -53,7 +53,7 @@ set SUBSYSTEM_FLAGS=/SUBSYSTEM:CONSOLE
 set ICON_FILE=
 if "%TARGET%"=="cooked" (
 	set MODE=release
-	set BIN_DIR=bin\cooked
+	set BIN_DIR=%THIS_DIR%bin\cooked
 	REM Without a console; it starts where the others do (win32_crt.cpp).
 	set SUBSYSTEM_FLAGS=/SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup
 	set ICON_FILE=icon.res
@@ -85,16 +85,17 @@ if "%MODE%"=="release" (
 	set DLL_LINK_FLAGS=
 )
 
-if not exist %BIN_DIR% mkdir %BIN_DIR%
+if not exist "%BIN_DIR%" mkdir "%BIN_DIR%"
 
-cd %BIN_DIR%
+cd /d "%BIN_DIR%"
 
-:: Set up MSVC environment (ensure it's the correct script)
-call %BUILD_DIR%/setup_cl_x64.bat
+:: Set up MSVC environment
+call "%SCRIPTS_DIR%setup_cl_x64.bat"
+if errorlevel 1 exit /b 1
 
 :: Type metadata for the reflection system, rebuilt every time so it never gets out of sync with the code. The engine's
 :: and the game's: game.dll needs its own too (its components, GameModuleData).
-call "%THIS_DIR%generate_reflection.bat"
+call "%SCRIPTS_DIR%generate_reflection.bat"
 if errorlevel 1 exit /b 1
 
 :: The game's code first: the executables do not start without it.
@@ -129,7 +130,7 @@ exit /b 0
 echo Building game.dll (%MODE%)...
 echo building > game.dll.lock
 del game_link_*.pdb > NUL 2> NUL
-cl /LD /Fe:game.dll /Fo:game_dll.obj /Fd:game_dll_vc.pdb %CFLAGS% -I%SRC_DIR% -I%MAYORANA_DIR% -I%MAYORANA_REF% %SRC_DIR%/game/game_main.cpp -D%FLAGS% /link /DLL /PDB:game_link_%random%.pdb %DLL_LINK_FLAGS% /nologo
+cl /LD /Fe:game.dll /Fo:game_dll.obj /Fd:game_dll_vc.pdb %CFLAGS% -I"%SRC_DIR%" -I"%MAYORANA_DIR%" -I"%MAYORANA_REF%" "%SRC_DIR%/game/game_main.cpp" -D%FLAGS% /link /DLL /PDB:game_link_%random%.pdb %DLL_LINK_FLAGS% /nologo
 set DLL_RESULT=%errorlevel%
 del game.dll.lock
 exit /b %DLL_RESULT%
@@ -138,5 +139,5 @@ exit /b %DLL_RESULT%
 :: Each executable has its own .obj and compiler .pdb (/Fo, /Fd) so the two builds never overwrite each other's.
 :compile
 echo Building %1 (%MODE%)...
-cl /Fe:%1 /Fo:%1.obj /Fd:%1_vc.pdb %CFLAGS% -I%SRC_DIR% -I%TESTS_DIR% -I%MAYORANA_DIR% -I%MAYORANA_REF% %MAIN_FILE% -D%FLAGS% -DWITH_EDITOR=%2 /link user32.lib gdi32.lib D3D11.lib d3dcompiler.lib winmm.lib %ICON_FILE% %SUBSYSTEM_FLAGS% %LINK_FLAGS% /nologo
+cl /Fe:%1 /Fo:%1.obj /Fd:%1_vc.pdb %CFLAGS% -I"%SRC_DIR%" -I"%TESTS_DIR%" -I"%MAYORANA_DIR%" -I"%MAYORANA_REF%" "%MAIN_FILE%" -D%FLAGS% -DWITH_EDITOR=%2 /link user32.lib gdi32.lib D3D11.lib d3dcompiler.lib winmm.lib %ICON_FILE% %SUBSYSTEM_FLAGS% %LINK_FLAGS% /nologo
 exit /b %errorlevel%

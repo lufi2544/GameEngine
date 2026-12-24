@@ -4,7 +4,7 @@ set -e
 # -----------------------------
 # Set variables
 # -----------------------------
-THIS_DIR="$(cd "$(dirname "$0")" && pwd)"
+THIS_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 SRC_DIR="$THIS_DIR/source"
 TESTS_DIR="$THIS_DIR/tests"
 BIN_DIR="$THIS_DIR/bin"

@@ -43,8 +43,8 @@ command_list = {
 		.save_dirty_files = true,
 		.cursor_at_end = false,
 		.cmd = {
-			{ "build.bat", .os = "win" },
-			{ "./build.sh", .os = "mac" },
+			{ "scripts\\build.bat", .os = "win" },
+			{ "./scripts/build.sh", .os = "mac" },
 		},
 	},
 
@@ -55,8 +55,8 @@ command_list = {
 		.save_dirty_files = true,
 		.cursor_at_end = false,
 		.cmd = {
-			{ "build_editor.bat", .os = "win" },
-			{ "./build_editor.sh", .os = "mac" },
+			{ "scripts\\build_editor.bat", .os = "win" },
+			{ "./scripts/build_editor.sh", .os = "mac" },
 		},
 	},
 
@@ -67,8 +67,8 @@ command_list = {
 		.save_dirty_files = true,
 		.cursor_at_end = false,
 		.cmd = {
-			{ "build_engine.bat", .os = "win" },
-			{ "./build_engine.sh", .os = "mac" },
+			{ "scripts\\build_engine.bat", .os = "win" },
+			{ "./scripts/build_engine.sh", .os = "mac" },
 		},
 	},
 
@@ -80,8 +80,8 @@ command_list = {
 		.save_dirty_files = true,
 		.cursor_at_end = false,
 		.cmd = {
-			{ "build.bat dll", .os = "win" },
-			{ "./build.sh dll", .os = "mac" },
+			{ "scripts\\build.bat dll", .os = "win" },
+			{ "./scripts/build.sh dll", .os = "mac" },
 		},
 	},
 
@@ -92,8 +92,8 @@ command_list = {
 		.save_dirty_files = true,
 		.cursor_at_end = false,
 		.cmd = {
-			{ "run_editor.bat", .os = "win" },
-			{ "./run_editor.sh", .os = "mac" },
+			{ "scripts\\run_editor.bat", .os = "win" },
+			{ "./scripts/run_editor.sh", .os = "mac" },
 		},
 	},
 
@@ -104,13 +104,13 @@ command_list = {
 		.save_dirty_files = true,
 		.cursor_at_end = false,
 		.cmd = {
-			{ "run_engine.bat", .os = "win" },
-			{ "./run_engine.sh", .os = "mac" },
+			{ "scripts\\run_engine.bat", .os = "win" },
+			{ "./scripts/run_engine.sh", .os = "mac" },
 		},
 	},
 
 	// Builds the tests and runs the quick check (every suite except the slow ones, plus boot: build.bat first).
-	// build_tests.bat goes in its own cmd: it leaves the folder in bin/.
+	// build_tests.bat goes in its own cmd: without call, a .bat does not come back to the line that ran it.
 	{
 		.name = "tests",
 		.out = "*compilation*",
@@ -118,8 +118,8 @@ command_list = {
 		.save_dirty_files = true,
 		.cursor_at_end = false,
 		.cmd = {
-			{ "cmd /c .\\build_tests.bat && .\\run_tests.bat", .os = "win" },
-			{ "./build_tests.sh && ./run_tests.sh", .os = "mac" },
+			{ "cmd /c .\\scripts\\build_tests.bat && .\\scripts\\run_tests.bat", .os = "win" },
+			{ "./scripts/build_tests.sh && ./scripts/run_tests.sh", .os = "mac" },
 		},
 	},
 
@@ -130,7 +130,7 @@ command_list = {
 		.save_dirty_files = true,
 		.cursor_at_end = false,
 		.cmd = {
-			{ "bash build_linux.sh", .os = "linux" },
+			{ "bash scripts/build_linux.sh", .os = "linux" },
 		},
 	},
 
@@ -141,7 +141,7 @@ command_list = {
 		.save_dirty_files = true,
 		.cursor_at_end = false,
 		.cmd = {
-			{ "bash run_linux.sh", .os = "linux" },
+			{ "bash scripts/run_linux.sh", .os = "linux" },
 		},
 	},
 };

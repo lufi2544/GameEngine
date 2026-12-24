@@ -14,7 +14,7 @@
 #   2. Runs it over each list of headers. Marking a type is enough, there is no list to update.
 # Returns 1 on failure, so the caller stops the build.
 
-THIS_DIR="$(cd "$(dirname "$0")" && pwd)"
+THIS_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 SRC_DIR="$THIS_DIR/source"
 BIN_DIR="$THIS_DIR/bin"
 MAYORANA_DIR="$SRC_DIR/MayoranaFramework/source"

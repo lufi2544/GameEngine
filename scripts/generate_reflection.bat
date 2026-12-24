@@ -15,7 +15,8 @@
 
 setlocal enabledelayedexpansion
 
-set THIS_DIR=%~dp0
+:: The project's folder, above this one.
+for %%d in ("%~dp0..") do set THIS_DIR=%%~fd\
 set SRC_DIR=%THIS_DIR%source
 set BIN_DIR=%THIS_DIR%bin
 set MAYORANA_DIR=%SRC_DIR%\MayoranaFramework\source
