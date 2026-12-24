@@ -128,6 +128,7 @@ struct tests_game_module_data_table_t
 	type_definition *table[3];
 	class_desc_t game_types[2];
 	game_mode_type_desc_t modes[2];
+	blueprint_function_desc_t functions[2];
 	game_module_data_t types_of_game;
 
 	tests_game_module_data_table_t()
@@ -151,6 +152,10 @@ struct tests_game_module_data_table_t
 		types_of_game.game_modes = modes;
 		types_of_game.game_mode_count = 2;
 		types_of_game.game_mode_default = 2;
+		functions[0] = { BlueprintFunction_Action, (char*)"BadHurt", (char*)"Hurts it.", GAME_TYPE_FIRST, 2, 0, 0 };
+		functions[1] = { BlueprintFunction_Question, (char*)"BadIsHurt", 0, 0, 0, 0, 0 };
+		types_of_game.functions = functions;
+		types_of_game.function_count = 2;
 	}
 
 	b32 Read()
@@ -241,9 +246,79 @@ TEST_CASE_FIXTURE(tests_game_module_data_fixture_t, "types that are not valid ar
 		none.types_of_game.game_mode_default = 0;
 		CHECK_FALSE(none.Read());
 	}
+	SUBCASE("a blueprint function without a name, of no known kind, or repeated")
+	{
+		tests_game_module_data_table_t unnamed;
+		unnamed.functions[0].name = (char*)"";
+		CHECK_FALSE(unnamed.Read());
+		tests_game_module_data_table_t kind;
+		kind.functions[0].kind = BlueprintFunction_Num;
+		CHECK_FALSE(kind.Read());
+		tests_game_module_data_table_t repeated;
+		repeated.functions[1].name = (char*)"BadHurt";
+		CHECK_FALSE(repeated.Read());
+		tests_game_module_data_table_t engine;
+		engine.functions[1].name = (char*)"WaitSeconds";
+		CHECK_FALSE(engine.Read());
+	}
+	SUBCASE("a blueprint function of a component that is not there, or whose parameters are not a struct")
+	{
+		tests_game_module_data_table_t component;
+		component.functions[0].component = GAME_TYPE_FIRST + 5;
+		CHECK_FALSE(component.Read());
+		tests_game_module_data_table_t parameters;
+		parameters.functions[0].parameters = 1; // s32
+		CHECK_FALSE(parameters.Read());
+	}
+	SUBCASE("a blueprint value that gives nothing or a type that is not there, or another kind that gives something")
+	{
+		tests_game_module_data_table_t nothing;
+		nothing.functions[1].kind = BlueprintFunction_Value;
+		CHECK_FALSE(nothing.Read());
+		tests_game_module_data_table_t unknown;
+		unknown.functions[1].kind = BlueprintFunction_Value;
+		unknown.functions[1].result = 3;
+		CHECK_FALSE(unknown.Read());
+		tests_game_module_data_table_t action;
+		action.functions[0].result = 1;
+		CHECK_FALSE(action.Read());
+	}
 	CHECK_FALSE(GameModuleDataHasPending(TestsModuleData()));
 	CHECK(Stats() != nullptr);
 	CHECK(ComponentFindTypeByName((char*)"Bad", 3) == nullptr);
+	CHECK(BlueprintFunctionFind((char*)"BadHurt") == nullptr);
+}
+
+TEST_CASE_FIXTURE(tests_game_module_data_fixture_t, "its blueprint functions are in the table with the engine's, with its component and its struct; without a game they go")
+{
+	Load(TESTS_LIBRARY("test_game_components"));
+	tests_game_module_data_table_t good;
+	REQUIRE(good.Read());
+	CHECK(BlueprintFunctionFind((char*)"BadHurt") == nullptr); // not until they are in use
+	GameModuleDataApplyPending(TestsModuleData(), TestsSharedData());
+	blueprint_function_desc_t *hurt = BlueprintFunctionFind((char*)"BadHurt");
+	REQUIRE(hurt != nullptr);
+	CHECK(TestsText(hurt->help) == "Hurts it.");
+	CHECK_EQ(hurt->component, (u32)GAME_TYPE_FIRST);
+	REQUIRE(ReflectionFindType(hurt->parameters) != nullptr);
+	CHECK(TestsText(ReflectionFindType(hurt->parameters)->name) == "tests_bad_t");
+	REQUIRE(BlueprintFunctionFind((char*)"BadIsHurt") != nullptr);
+	CHECK(TestsText(BlueprintFunctionFind((char*)"BadIsHurt")->help) == "");
+	CHECK(BlueprintFunctionFind((char*)"WaitSeconds") != nullptr);
+
+	// What a value gives, by the engine's number: an s32 is 1 for this game.
+	good.functions[1].kind = BlueprintFunction_Value;
+	good.functions[1].result = 1;
+	REQUIRE(good.Read());
+	GameModuleDataApplyPending(TestsModuleData(), TestsSharedData());
+	REQUIRE(BlueprintFunctionFind((char*)"BadIsHurt") != nullptr);
+	CHECK_EQ(BlueprintFunctionFind((char*)"BadIsHurt")->result, (u32)MetaType_s32);
+
+	good.types_of_game.function_count = 0;
+	REQUIRE(good.Read());
+	GameModuleDataApplyPending(TestsModuleData(), TestsSharedData());
+	CHECK(BlueprintFunctionFind((char*)"BadHurt") == nullptr);
+	CHECK(BlueprintFunctionFind((char*)"WaitSeconds") != nullptr);
 }
 
 TEST_CASE_FIXTURE(tests_game_module_data_fixture_t, "valid types read aside are not in use until applied")

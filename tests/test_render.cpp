@@ -325,6 +325,11 @@ TEST_CASE("render: the game's widgets, a child in its parent's element and a bar
 	TestsRenderLevelWith("widgets", "widgets", "--game " TESTS_LIBRARY("test_game_widgets"));
 }
 
+TEST_CASE("render: a blueprint that turns a character round and takes a crate away, with functions of the engine and of the game")
+{
+	TestsRenderLevel("blueprint");
+}
+
 TEST_CASE("render: an empty level")
 {
 	TestsRenderLevel("empty");

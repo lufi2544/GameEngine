@@ -38,6 +38,8 @@ GAME_EXPORT GAME_MODULE_DATA(GameModuleData)
 	types->game_modes = (game_mode_type_desc_t*)k_game_mode_types;
 	types->game_mode_count = ArrayCount(k_game_mode_types);
 	types->game_mode_default = GameModeType_Explore;
+	types->functions = (blueprint_function_desc_t*)k_game_functions;
+	types->function_count = ArrayCount(k_game_functions);
 }
 
 /////////////
@@ -158,6 +160,7 @@ GAME_EXPORT GAME_INIT(GameInit)
 	GAME_ENTRY(api);
 	game_state_t *state = push_struct(&memory->permanent, game_state_t); // already zero
 	ProgressStart(&state->progress);
+	QuestManagerInit(&state->quest_manager, shared_data, &memory->transient);
 	event_manager_t *event_manager = SUBSYSTEM(shared_data, EventManager);
 	action_manager_t *action_manager = SUBSYSTEM(shared_data, ActionManager);
 	action_set_t *character = ActionManagerRegisterSet(action_manager, event_manager, (action_set_desc_t*)&k_character_set);
@@ -171,6 +174,10 @@ GAME_EXPORT GAME_INIT(GameInit)
 	void *mode_memory = push_size(&memory->permanent, GAME_MODE_STATE_MAX_SIZE);
 	GameModeManagerRegister(SUBSYSTEM(shared_data, GameModeManager), (game_mode_callbacks_desc_t*)k_game_mode_callbacks,
 	                        ArrayCount(k_game_mode_callbacks), mode_memory, GAME_MODE_STATE_MAX_SIZE, &memory->transient, state);
+
+	// The code of what its blueprints call (what they are was declared in GameModuleData): each one gets the game's state as context.
+	BlueprintManagerRegister(SUBSYSTEM(shared_data, BlueprintManager), (blueprint_function_code_t*)k_game_function_code,
+	                         ArrayCount(k_game_function_code), state);
 	LOG(LogGame, Log, "Game started");
 }
 

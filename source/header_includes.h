@@ -55,6 +55,7 @@
 #include "application_components.h"
 #include "game_mode.h"
 #include "widget_manager.h"
+#include "blueprint.h"           // the asset, the component and who runs them
 #include "cook_settings.h" // what goes in the cooked game
 #include "cook.h"
 #include "editor_tool.h"
@@ -63,8 +64,10 @@
 #include "animation_tool.h"
 #include "widget_tool.h"
 #include "data_asset_inspector.h"
+#include "blueprint_editor.h"
 #include "editor_tab.h"
 #include "editor_script.h"
+#include "blueprint_functions.h" // the engine's ones (MY_FUNCTION)
 
 /// REFLECTION
 // Generated on every build by generate_reflection.bat from every MY_STRUCT / MY_ENUM.

@@ -148,7 +148,7 @@ WidgetManagerInit(widget_manager_t *widget_manager, arena_t *memory, engine_shar
 	widget_manager->roots = push_array_zeroed(memory, max_widgets, u32);
 	widget_manager->max_widgets = max_widgets;
 	widget_manager->max_assets = max_assets;
-	widget_manager->event = EventManagerCreateEvent(SUBSYSTEM(shared_data, EventManager), (char*)"widget");
+	widget_manager->event = EventManagerCreateEvent(SUBSYSTEM(shared_data, EventManager), (char*)"widget", EventOwner_Engine);
 	return true;
 }
 

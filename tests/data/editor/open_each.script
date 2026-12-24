@@ -17,6 +17,9 @@ expect saved ../data/widgets/test_bar.asset
 open ../data/dialogs/test_talk.asset
 expect front ../data/dialogs/test_talk.asset
 expect saved ../data/dialogs/test_talk.asset
+open ../data/blueprints/test_begin.asset
+expect front ../data/blueprints/test_begin.asset
+expect saved ../data/blueprints/test_begin.asset
 open ../data/actors/test_crate.asset
 expect front ../data/actors/test_crate.asset
 show ../data/actors/test_crate.asset
@@ -37,6 +40,9 @@ expect no_tab ../data/widgets/test_bar.asset
 show ../data/dialogs/test_talk.asset
 key Ctrl+W
 expect no_tab ../data/dialogs/test_talk.asset
+show ../data/blueprints/test_begin.asset
+key Ctrl+W
+expect no_tab ../data/blueprints/test_begin.asset
 open ../data/levels/test_alley.level
 expect notice "Opened test_alley.level"
 expect windows 1

@@ -130,6 +130,22 @@ BattleModeInfoUnit(battle_state_t *battle)
 	return battle->selection.b_hover ? BattleUnitsAt(&battle->units, &battle->board, battle->selection.hover) : BATTLE_NO_UNIT;
 }
 
+/* Won: each enemy that fell is something that has happened. Not while it is fought: lost, it is fought again from the start. */
+internal_f void
+BattleModeSayDefeated(game_state_t *state, battle_state_t *battle, engine_shared_data_t *shared_data)
+{
+	for(u32 idx = 0;
+		idx < battle->units.count;
+		++idx)
+	{
+		battle_unit_t *unit = &battle->units.units[idx];
+		if((unit->team == UnitTeam_Enemy) && !unit->b_alive)
+		{
+			QuestManagerHappened(&state->quest_manager, shared_data, Happened_Defeated, unit->name, unit->actor);
+		}
+	}
+}
+
 /* What the battle does in a frame (its controls are let go of after it, BattleModeUpdate). */
 internal_f void
 BattleModeFrame(game_state_t *state, game_mode_frame_t *frame)
@@ -146,7 +162,12 @@ BattleModeFrame(game_state_t *state, game_mode_frame_t *frame)
 	if(b_action_ended)
 	{
 		// What it did may end the battle (after the action: the last hit is seen).
+		b32 b_was_over = BattleTurnsIsOver(&battle->turns);
 		BattleTurnsCheckEnd(&battle->turns, &battle->units);
+		if(!b_was_over && (battle->turns.phase == BattlePhase_Victory))
+		{
+			BattleModeSayDefeated(state, battle, frame->shared_data);
+		}
 	}
 
 	if(battle->turns.phase == BattlePhase_PlayerTurn)

@@ -1,0 +1,140 @@
+version 1
+asset Blueprint
+{
+	nodes
+	{
+		{
+			id 1
+			function "OnInteract"
+			target ""
+			x 40
+			y 60
+			next
+			{
+				2
+			}
+		}
+		{
+			id 2
+			function "FlagHas"
+			target ""
+			x 300
+			y 60
+			next
+			{
+				3
+				4
+			}
+			values
+			{
+				{
+					name "flag"
+					text "recycled"
+					from 0
+					output ""
+				}
+			}
+		}
+		{
+			id 3
+			function "DialogSay"
+			target ""
+			x 560
+			y -40
+			values
+			{
+				{
+					name "dialog"
+					text "../data/dialogs/example_recycler_after.asset"
+					from 0
+					output ""
+				}
+			}
+		}
+		{
+			id 4
+			function "DialogSay"
+			target ""
+			x 560
+			y 80
+			next
+			{
+				5
+			}
+			values
+			{
+				{
+					name "dialog"
+					text "../data/dialogs/example_recycler_pay.asset"
+					from 0
+					output ""
+				}
+			}
+		}
+		{
+			id 5
+			function "CreditsGive"
+			target ""
+			x 860
+			y 80
+			next
+			{
+				6
+			}
+			values
+			{
+				{
+					name "amount"
+					text ""
+					from 8
+					output ""
+				}
+			}
+		}
+		{
+			id 6
+			function "FlagSet"
+			target ""
+			x 1120
+			y 80
+			values
+			{
+				{
+					name "flag"
+					text "recycled"
+					from 0
+					output ""
+				}
+			}
+		}
+		{
+			id 7
+			function "DeckCount"
+			target ""
+			x 300
+			y 240
+		}
+		{
+			id 8
+			function "Multiply"
+			target ""
+			x 560
+			y 240
+			values
+			{
+				{
+					name "a"
+					text ""
+					from 7
+					output ""
+				}
+				{
+					name "b"
+					text "2"
+					from 0
+					output ""
+				}
+			}
+		}
+	}
+}

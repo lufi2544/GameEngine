@@ -37,7 +37,7 @@ struct loaded_mesh_t
 	vec3_t max;
 };
 
-#define REFLECTED_ASSETS_MAX           64
+#define REFLECTED_ASSETS_MAX           128
 #define REFLECTED_ASSET_SIZE_MAX       Kilobyte(64) // one asset's struct
 #define REFLECTED_ASSET_RELOAD_SECONDS 0.5f
 

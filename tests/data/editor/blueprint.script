@@ -1,0 +1,35 @@
+# A blueprint made as somebody would: boxes added from the menu, searched by their name, undone, saved and opened again. One is the game's:
+# the editor has it without knowing it. The asset is a copy the test makes. Each one is made in the middle of the graph: the first goes
+# before the second is made, or the right button would open its menu.
+open ../data/blueprints/test_script_copy.asset
+expect front ../data/blueprints/test_script_copy.asset
+expect saved ../data/blueprints/test_script_copy.asset
+right_click "###graph"
+type "credits give"
+expect no_box "  WaitSeconds"
+click "  CreditsGive"
+expect box "5  CreditsGive"
+expect dirty ../data/blueprints/test_script_copy.asset
+key Ctrl+Z
+expect no_box "5  CreditsGive"
+expect saved ../data/blueprints/test_script_copy.asset
+# One that gives a value, the game's too.
+right_click "###graph"
+type "deck count"
+click "  DeckCount"
+expect box "Gives: s32"
+key Ctrl+Z
+expect saved ../data/blueprints/test_script_copy.asset
+right_click "###graph"
+type "wait"
+click "  WaitSeconds"
+expect box "5  WaitSeconds"
+expect box "Wait: goes on when it is over"
+key Ctrl+S
+expect saved ../data/blueprints/test_script_copy.asset
+expect notice "something wrong"
+key Ctrl+W
+expect no_tab ../data/blueprints/test_script_copy.asset
+open ../data/blueprints/test_script_copy.asset
+expect box "5  WaitSeconds"
+expect saved ../data/blueprints/test_script_copy.asset

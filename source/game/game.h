@@ -61,6 +61,8 @@ struct game_state_t
 	f32 seconds_played; // since the game started (in the editor, since Play)
 	game_controls_t controls;
 	progress_t progress;           // what the player has done and has (story/progress.h)
+	quest_manager_t quest_manager; // the quests, and what happens that they wait for (story/quest_manager.h)
+	b32 b_shop_asked;              // a blueprint wants the card shop open (ShopOpen): Explore opens it
 	dialog_player_t dialog_player; // the dialog being said, whatever the mode (dialog/dialog_player.h)
 };
 

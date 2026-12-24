@@ -130,6 +130,11 @@ ExploreModeBegin(void *context, game_mode_frame_t *frame)
 		}
 	}
 	state->progress.arrive_door = 0;
+	if(!NameIsNone(state->progress.arrive_level))
+	{
+		QuestManagerHappened(&state->quest_manager, frame->shared_data, Happened_Entered, state->progress.arrive_level, possessed);
+		state->progress.arrive_level = NAME_NONE;
+	}
 	ExploreFloorRead(&explore->floor, frame->shared_data, frame->arena, possessed);
 	ExploreEverybodyFacePlayer(frame->shared_data, frame->arena, possessed);
 }
@@ -173,7 +178,20 @@ ExploreAfterDialog(game_state_t *state, explore_state_t *explore, engine_shared_
 	}
 }
 
-/* The interact action on what is near: talking, or through the door. */
+/** Through a door: its level is asked for, and the player will come in by the door it says. False (logged) if there is no such level. */
+internal_f b32
+ExploreGoThroughDoor(game_state_t *state, engine_shared_data_t *shared_data, door_component_t *door)
+{
+	if(!LevelRequestChange(shared_data, NameText(door->level))) // it says why not
+	{
+		return false;
+	}
+	state->progress.arrive_door = door->target_door;
+	state->progress.arrive_level = door->level;
+	return true;
+}
+
+/* The interact action on what is near: talking, through the door, or what its blueprint says. */
 internal_f void
 ExploreInteract(game_state_t *state, explore_state_t *explore, engine_shared_data_t *shared_data, explore_near_t *near)
 {
@@ -189,8 +207,23 @@ ExploreInteract(game_state_t *state, explore_state_t *explore, engine_shared_dat
 			CharacterFacePoint(shared_data, player->handle, speaker->transform.position);
 			CharacterFacePoint(shared_data, speaker->handle, player->transform.position);
 		}
+		// A quest was waiting for this and has something to say: what they usually say is for the next time.
+		if(speaker && QuestManagerHappened(&state->quest_manager, shared_data, Happened_Talked, speaker->name, near->actor))
+		{
+			return;
+		}
 		b32 b_after = (trigger->after != Story_None) && StoryHas(&state->progress, trigger->after) && !NameIsNone(trigger->dialog_after.path);
 		ExploreSay(state, explore, shared_data, b_after ? trigger->dialog_after : trigger->dialog, trigger->sets, trigger->outcome);
+		return;
+	}
+	if(near->interactable)
+	{
+		blueprint_call_t call = {};
+		call.shared_data = shared_data;
+		call.actor = near->actor;
+		OnInteract(&call);
+		actor_t *used = ActorManagerFindActor(SUBSYSTEM(shared_data, ActorManager), near->actor);
+		QuestManagerHappened(&state->quest_manager, shared_data, Happened_Used, used ? used->name : NAME_NONE, near->actor);
 		return;
 	}
 	door_component_t *door = near->door;
@@ -202,10 +235,7 @@ ExploreInteract(game_state_t *state, explore_state_t *explore, engine_shared_dat
 		}
 		return;
 	}
-	if(LevelRequestChange(shared_data, NameText(door->level))) // it says why not
-	{
-		state->progress.arrive_door = door->target_door;
-	}
+	ExploreGoThroughDoor(state, shared_data, door);
 }
 
 /* What Explore does in a frame (its controls are let go of after it, ExploreModeUpdate). */
@@ -249,6 +279,13 @@ ExploreModeFrame(game_state_t *state, game_mode_frame_t *frame)
 		ExploreSay(state, explore, shared_data, next_dialog, Story_None, DialogOutcome_None);
 	}
 
+	// A blueprint opened the shop.
+	if(state->b_shop_asked && !b_in_dialog && !CardsScreenIsOpen(&explore->cards_screen))
+	{
+		CardsScreenOpen(&explore->cards_screen, shared_data, CardsPage_Buy);
+	}
+	state->b_shop_asked = false;
+
 	// The player's cards: open and closed with the deck action, never in the middle of a jump or a dialog.
 	b32 b_on_ground = (player->jump_time == 0.0f);
 	if(CardsScreenIsOpen(&explore->cards_screen))
@@ -281,7 +318,7 @@ ExploreModeFrame(game_state_t *state, game_mode_frame_t *frame)
 		                               CharacterState_Idle);
 	}
 	explore_near_t near = ExploreFindNear(shared_data, frame->arena, actor->transform.position, possessed);
-	ExploreHudUpdate(&explore->hud, shared_data, &state->progress, &near, b_free);
+	ExploreHudUpdate(&explore->hud, shared_data, &state->progress, &state->quest_manager, &near, b_free);
 }
 
 internal_f void

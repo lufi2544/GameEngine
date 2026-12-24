@@ -1,0 +1,41 @@
+# A character whose blueprint (data/blueprints/test_begin.asset) turns it round and takes the crate away: a function of the engine about its
+# own component, another one about another actor, and a question of the game's between them. There must be no crate, and he looks to the other side.
+camera
+{
+	target { x 0 y 0.5 z 0 }
+	view_height 6
+}
+actor
+{
+	name "jax"
+	transform
+	{
+		position { x -0.6 y 0 z 0.6 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Sprite
+	{
+		texture_name "../data/textures/golden_jax.asset"
+		height 1.8
+	}
+	component Blueprint
+	{
+		blueprint "../data/blueprints/test_begin.asset"
+	}
+}
+actor
+{
+	name "crate"
+	transform
+	{
+		position { x 1 y 0.45 z -1 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 0.45 y 0.45 z 0.45 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/cube_simple_uv.asset"
+		texture_name "../data/textures/crate.asset"
+	}
+}

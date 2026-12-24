@@ -1001,6 +1001,7 @@ EngineGameUpdate(engine_t *engine, f32 dt)
 		TRACE(GameUpdate);
 		GameModuleUpdate(SUBSYSTEM(&engine->shared_data, GameModule), &g_input, dt);
 	}
+	BlueprintManagerUpdate(SUBSYSTEM(&engine->shared_data, BlueprintManager), dt); // after the game: what it said happens in this frame
 	EngineProcessGameUI(engine, view_width, view_height, dt);
 	actor_manager_t *actor_manager = SUBSYSTEM(&engine->shared_data, ActorManager);
 	AnimationsManagerUpdate(SUBSYSTEM(&engine->shared_data, AnimationsManager), actor_manager, dt); // after: what the game asks for is seen now

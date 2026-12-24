@@ -27,7 +27,7 @@
 #define EDITOR_TAB_CLOSE_FRAMES    4  // its memory waits this long: the render thread may still be drawing from it
 #define EDITOR_TAB_WINDOW_WIDTH    1280 // of a new window
 #define EDITOR_TAB_WINDOW_HEIGHT   760
-#define EDITOR_TAB_MEMORY          (Megabyte(2) + Kilobyte(512)) // the UI's boxes, 1.6 MB, and the editor's state and history
+#define EDITOR_TAB_MEMORY          Megabyte(3) // the UI's boxes, 1.6 MB, and the editor's state and history
 #define EDITOR_TAB_WINDOW_MEMORY   (Megabyte(1) + Kilobyte(768)) // the UI of a window's tabs
 #define EDITOR_TABS_MEMORY         (EDITOR_TABS_MAX * EDITOR_TAB_MEMORY + WINDOWS_MAX * EDITOR_TAB_WINDOW_MEMORY + Kilobyte(64))
 static_assert(EDITOR_TABS_MAX <= HandleKind_PreviewLast - HandleKind_PreviewFirst + 1, "Every tab needs a kind of handle for its world");
@@ -42,6 +42,7 @@ enum enum_editor_tab_kind
 	EditorTab_DataAsset,
 	EditorTab_Mesh,
 	EditorTab_Texture,
+	EditorTab_Blueprint,
 
 	EditorTab_Num
 };

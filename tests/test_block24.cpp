@@ -414,6 +414,7 @@ struct tests_block24_explore_t : tests_block24_t
 			GameControlsEndFrame(&state.controls);
 		}
 		ExploreModeUpdate(&state, &explore_frame);
+		BlueprintManagerUpdate(SUBSYSTEM(&g_engine->shared_data, BlueprintManager), explore_frame.dt); // after the mode, as the engine
 	}
 
 	actor_t *Named(const char *name)

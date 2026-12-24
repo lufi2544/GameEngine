@@ -32,7 +32,7 @@ EventManagerFindEvent(event_manager_t *event_manager, u32 event)
 }
 
 global_f u32
-EventManagerCreateEvent(event_manager_t *event_manager, char *name)
+EventManagerCreateEvent(event_manager_t *event_manager, char *name, u32 owner)
 {
 	if(!event_manager)
 	{
@@ -48,6 +48,7 @@ EventManagerCreateEvent(event_manager_t *event_manager, char *name)
 			continue;
 		}
 		event->b_in_use = true;
+		event->owner = owner;
 		text_format(event->name, sizeof(event->name), "%s", name);
 		return ((event->version & 0xFFFF) << 16) | (idx + 1);
 	}
@@ -157,6 +158,24 @@ EventManagerUnbindOwner(event_manager_t *event_manager, u32 owner)
 				EventManagerFreeListener(listener);
 				++count;
 			}
+		}
+	}
+	return count;
+}
+
+global_f u32
+EventManagerDestroyOwner(event_manager_t *event_manager, u32 owner)
+{
+	u32 count = 0;
+	for(u32 idx = 0;
+		event_manager && (idx < EVENT_MANAGER_MAX_EVENTS);
+		++idx)
+	{
+		event_t *event = &event_manager->events[idx];
+		if(event->b_in_use && (event->owner == owner))
+		{
+			EventManagerDestroyEvent(event_manager, ((event->version & 0xFFFF) << 16) | (idx + 1));
+			++count;
 		}
 	}
 	return count;

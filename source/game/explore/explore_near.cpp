@@ -21,11 +21,12 @@ ExploreFindNear(engine_shared_data_t *shared_data, arena_t *arena, vec3_t positi
 		}
 		dialog_trigger_component_t *trigger = GAME_ACTOR_FIND_COMPONENT(actor, DialogTrigger);
 		door_component_t *door = trigger ? 0 : GAME_ACTOR_FIND_COMPONENT(actor, Door);
-		if(!trigger && !door)
+		interactable_component_t *interactable = (trigger || door) ? 0 : GAME_ACTOR_FIND_COMPONENT(actor, Interactable);
+		if(!trigger && !door && !interactable)
 		{
 			continue;
 		}
-		f32 radius = trigger ? trigger->radius : door->radius;
+		f32 radius = trigger ? trigger->radius : (door ? door->radius : interactable->radius);
 		f32 dx = actor->transform.position.x - position.x;
 		f32 dz = actor->transform.position.z - position.z;
 		f32 squared = dx * dx + dz * dz;
@@ -34,6 +35,7 @@ ExploreFindNear(engine_shared_data_t *shared_data, arena_t *arena, vec3_t positi
 			nearest.actor = alive[idx];
 			nearest.trigger = trigger;
 			nearest.door = door;
+			nearest.interactable = interactable;
 			nearest_squared = squared;
 		}
 	}

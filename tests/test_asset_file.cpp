@@ -32,7 +32,8 @@ TEST_CASE("every type with an asset file is written and read back the same")
 		type < AssetType_Num;
 		++type)
 	{
-		if(AssetTypeDesc(type)->meta_type == MetaType_none) // levels have no .asset; actors, below
+		// Levels have no .asset; actors, below; a Data Asset is its own struct (test_blueprint, test_game_assets).
+		if((AssetTypeDesc(type)->meta_type == MetaType_none) || AssetTypeIsDataAsset(type))
 		{
 			continue;
 		}

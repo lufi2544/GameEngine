@@ -20,6 +20,7 @@
 #include "level_file.h" // live_level_t
 #include "assets.h"     // asset_registry_t
 #include "asset_manager.h"
+#include "blueprint_types.h" // what a function has to be for the blueprints to call it: game.dll declares its own
 #include "engine_api.h"
 #include "game_api.h"
 #include "game_module.h"

@@ -145,7 +145,7 @@ ActionManagerRegisterSet(action_manager_t *action_manager, event_manager_t *even
 		}
 		char event_name[EVENT_NAME_MAX];
 		text_format(event_name, sizeof(event_name), "%s.%s", desc->name, action_name);
-		action->on_action = EventManagerCreateEvent(event_manager, event_name);
+		action->on_action = EventManagerCreateEvent(event_manager, event_name, EventOwner_Engine);
 		++set->count; // counted before the check: freeing it destroys the events made so far
 		if(!action->on_action || NameIsNone(set->name) || NameIsNone(action->name))
 		{

@@ -172,6 +172,17 @@ struct door_component_t
 	soft_asset_t locked_dialog; // a Dialog, said while it is closed
 };
 
+/* Something the interact action uses: what it does is said by the actor's blueprint, which hears OnInteract. */
+MY_STRUCT(Component=Interactable)
+struct interactable_component_t
+{
+	MY_PROPERTY()
+	name_t label; // what the player reads next to it ("Old terminal"); none = the actor's name
+
+	MY_PROPERTY()
+	f32 radius;   // world units on the ground, from this actor to the player
+};
+
 /* What nobody walks through nor stands on: size_x x size_z tiles around where its actor is (a crate). */
 MY_STRUCT(Component=Obstacle)
 struct obstacle_component_t

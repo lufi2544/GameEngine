@@ -3,6 +3,10 @@
  * know about the tests. No engine, no GPU. The board is 8 x 6 tiles, tile (0, 0) at world (0, 0). */
 
 #include "game/game_headers.h"
+// The bodies of its events and what calls its blueprint functions: only that of its reflection, the rest is the engine's here.
+#define REFLECTION_ONLY_FUNCTIONS
+#include "game/generated/game_reflection_generated.h"
+#undef REFLECTION_ONLY_FUNCTIONS
 #include "game/game_code.cpp"
 
 TEST_SUITE_BEGIN("battle");

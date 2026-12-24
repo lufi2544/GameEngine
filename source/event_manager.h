@@ -3,7 +3,7 @@
 /* Events (subsystem EventManager): something that happens, and who wants to know. An event is a number, made when its owner
  * starts (the input manager makes one per device, the action manager one per action); its listeners are a fixed array.
  *
- *     u32 jumped = EventManagerCreateEvent(event_manager, (char*)"jump");
+ *     u32 jumped = EventManagerCreateEvent(event_manager, (char*)"jump", EventOwner_Engine);
  *     event_handle_t handle = EventManagerBind(event_manager, jumped, GameOnJump, state, EventOwner_Game);
  *     EventManagerBroadcast(event_manager, jumped, &value);  // GameOnJump(state, &value), now
  *     EventManagerUnbind(event_manager, handle);
@@ -29,6 +29,7 @@ struct event_t
 {
 	b32 b_in_use;
 	u32 version;                // goes up when it is destroyed: its old number names nobody
+	u32 owner;                  // enum_event_owner: who made it
 	char name[EVENT_NAME_MAX];  // for the log and the debugger
 	event_listener_t listeners[EVENT_MAX_LISTENERS];
 };
@@ -41,9 +42,9 @@ struct event_manager_t
 global_f b32
 EventManagerInit(event_manager_t *event_manager, arena_t *memory, engine_shared_data_t *shared_data);
 
-/** A new event without listeners: its number, 0 (logged) if there is no room. */
+/** A new event without listeners: its number, 0 (logged) if there is no room. owner: whose it is (enum_event_owner). */
 global_f u32
-EventManagerCreateEvent(event_manager_t *event_manager, char *name);
+EventManagerCreateEvent(event_manager_t *event_manager, char *name, u32 owner);
 
 /** The event and its listeners go: their handles and its number name nobody. An old number does nothing. */
 global_f void
@@ -61,6 +62,10 @@ EventManagerUnbind(event_manager_t *event_manager, event_handle_t handle);
 /** Every listener of this owner, of every event: the game's when it stops. How many went. */
 global_f u32
 EventManagerUnbindOwner(event_manager_t *event_manager, u32 owner);
+
+/** Every event this owner made goes, with whoever listens to it: the game's when it stops. How many went. */
+global_f u32
+EventManagerDestroyOwner(event_manager_t *event_manager, u32 owner);
 
 /** Calls every listener of the event now, with this payload (valid during the calls). An old number does nothing. */
 global_f void

@@ -1,0 +1,168 @@
+version 1
+asset Blueprint
+{
+	nodes
+	{
+		{
+			id 1
+			function "OnInteract"
+			target ""
+			x 40
+			y 120
+			next
+			{
+				2
+			}
+		}
+		{
+			id 2
+			function "FlagHas"
+			target ""
+			x 300
+			y 120
+			next
+			{
+				3
+				4
+			}
+			values
+			{
+				{
+					name "flag"
+					text "bought_memory"
+					from 0
+					output ""
+				}
+			}
+		}
+		{
+			id 3
+			function "DialogSay"
+			target ""
+			x 560
+			y 40
+			values
+			{
+				{
+					name "dialog"
+					text "../data/dialogs/example_terminal_after.asset"
+					from 0
+					output ""
+				}
+			}
+		}
+		{
+			id 4
+			function "CreditsHas"
+			target ""
+			x 560
+			y 200
+			next
+			{
+				5
+				8
+			}
+			values
+			{
+				{
+					name "amount"
+					text "20"
+					from 0
+					output ""
+				}
+			}
+		}
+		{
+			id 5
+			function "DialogSay"
+			target ""
+			x 820
+			y 120
+			next
+			{
+				6
+			}
+			values
+			{
+				{
+					name "dialog"
+					text "../data/dialogs/example_terminal_offer.asset"
+					from 0
+					output ""
+				}
+			}
+		}
+		{
+			id 6
+			function "CreditsTake"
+			target ""
+			x 1080
+			y 120
+			next
+			{
+				7
+			}
+			values
+			{
+				{
+					name "amount"
+					text "20"
+					from 0
+					output ""
+				}
+			}
+		}
+		{
+			id 7
+			function "FlagSet"
+			target ""
+			x 1340
+			y 120
+			next
+			{
+				9
+			}
+			values
+			{
+				{
+					name "flag"
+					text "bought_memory"
+					from 0
+					output ""
+				}
+			}
+		}
+		{
+			id 8
+			function "DialogSay"
+			target ""
+			x 820
+			y 300
+			values
+			{
+				{
+					name "dialog"
+					text "../data/dialogs/example_terminal_poor.asset"
+					from 0
+					output ""
+				}
+			}
+		}
+		{
+			id 9
+			function "CardGive"
+			target ""
+			x 1600
+			y 120
+			values
+			{
+				{
+					name "card"
+					text "Card_Patch"
+					from 0
+					output ""
+				}
+			}
+		}
+	}
+}

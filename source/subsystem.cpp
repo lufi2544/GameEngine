@@ -47,6 +47,8 @@ static const subsystem_desc_t k_subsystems[] =
 	// Read before the memory of the others (it says how big it is), with memory of its own: ConfigBoot.
 	{ Subsystem_Config,            "config",             sizeof(subsystem_Config_t),            enum_memory_sandbox_num,
 	  0,                                        true  },
+	{ Subsystem_BlueprintManager,  "blueprint manager",  sizeof(subsystem_BlueprintManager_t),  enum_memory_sandbox_blueprint_manager,
+	  (subsystem_init_t*)BlueprintManagerInit,  false },
 };
 static_assert((ArrayCount(k_subsystems)) == Subsystem_Num, "Every subsystem needs its row in k_subsystems, in enum order");
 

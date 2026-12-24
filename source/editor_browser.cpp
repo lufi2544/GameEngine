@@ -22,6 +22,7 @@ static const editor_asset_look_t k_editor_asset_looks[] =
 	{ AssetType_Animation,  "Animation", UI_COLOR(168, 108, 224, 255) },
 	{ AssetType_Widget,     "Widget",    UI_COLOR(224, 128, 188, 255) },
 	{ AssetType_Level,      "Level",     UI_COLOR(236, 150, 62, 255)  },
+	{ AssetType_Blueprint,  "Blueprint", UI_COLOR(96, 122, 236, 255)  },
 };
 static_assert((ArrayCount(k_editor_asset_looks)) == AssetType_Num, "One row per class of asset of the engine, in enum order");
 

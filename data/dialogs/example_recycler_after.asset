@@ -1,0 +1,19 @@
+version 1
+asset Dialog
+{
+	widget "../data/widgets/dialog_widget.asset"
+	speakers
+	{
+		{
+			name "Recycler"
+			color { r 0.6 g 0.9 b 0.4 a 1 }
+		}
+	}
+	lines
+	{
+		{
+			speaker "Recycler"
+			text "Once per person. I counted you already."
+		}
+	}
+}

@@ -1,0 +1,23 @@
+version 1
+asset Dialog
+{
+	widget "../data/widgets/dialog_widget.asset"
+	speakers
+	{
+		{
+			name "Pixel"
+			color { r 1 g 0.5 b 0.8 a 1 }
+		}
+	}
+	lines
+	{
+		{
+			speaker "Pixel"
+			text "My chip! Nine hundred thousand points, all here."
+		}
+		{
+			speaker "Pixel"
+			text "Fifty credits. Do not tell anybody I pay my debts."
+		}
+	}
+}

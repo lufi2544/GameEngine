@@ -1,0 +1,70 @@
+version 1
+asset Blueprint
+{
+	nodes
+	{
+		{
+			id 1
+			function "OnBegin"
+			target ""
+			x 40
+			y 40
+			next
+			{
+				2
+			}
+		}
+		{
+			id 2
+			function "QuestIsAt"
+			target ""
+			x 300
+			y 40
+			next
+			{
+				0
+				3
+			}
+			values
+			{
+				{
+					name "quest"
+					text "../data/quests/pixel_chip.asset"
+					from 0
+					output ""
+				}
+				{
+					name "step"
+					text "2"
+					from 0
+					output ""
+				}
+			}
+		}
+		{
+			id 3
+			function "ActorDestroy"
+			target ""
+			x 560
+			y 80
+		}
+		{
+			id 4
+			function "OnInteract"
+			target ""
+			x 40
+			y 240
+			next
+			{
+				5
+			}
+		}
+		{
+			id 5
+			function "ActorDestroy"
+			target ""
+			x 300
+			y 240
+		}
+	}
+}

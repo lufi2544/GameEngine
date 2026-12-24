@@ -94,7 +94,8 @@ GameCodeApiMatches(platform_library_t *library, char *path)
 	   (theirs.action_set_size != ours.action_set_size) || (theirs.game_module_data_size != ours.game_module_data_size) ||
 	   (theirs.game_type_size != ours.game_type_size) ||
 	   (theirs.member_definition_size != ours.member_definition_size) ||
-	   (theirs.type_definition_size != ours.type_definition_size) || (theirs.game_mode_type_size != ours.game_mode_type_size))
+	   (theirs.type_definition_size != ours.type_definition_size) || (theirs.game_mode_type_size != ours.game_mode_type_size) ||
+	   (theirs.function_size != ours.function_size))
 	{
 		LOG(LogGameModule, Error, "%s was built with other structs than the engine (game_api.h, engine_api.h, "
 		    "input_keys.h, action_types.h): build both again", path);
@@ -487,6 +488,7 @@ GameModuleForgetInput(engine_shared_data_t *shared_data)
 	// Its functions are in the DLL: after a reload they would point to code that is not there any more.
 	event_manager_t *event_manager = SUBSYSTEM(shared_data, EventManager);
 	EventManagerUnbindOwner(event_manager, EventOwner_Game);
+	EventManagerDestroyOwner(event_manager, EventOwner_Game);
 	ActionManagerClear(SUBSYSTEM(shared_data, ActionManager), event_manager);
 	player_controller_t *player_controller = SUBSYSTEM(shared_data, PlayerController);
 	if(player_controller)
@@ -576,6 +578,7 @@ GameModuleStop(game_module_t *game_module)
 	GameModuleForgetInput(shared_data);
 	GameModeManagerForget(game_mode_manager); // its callbacks are code of the DLL, as its listeners
 	LevelForgetRequest(shared_data); // the editor puts its own level back: the one the game wanted does not come after it
+	BlueprintManagerClear(SUBSYSTEM(shared_data, BlueprintManager)); // what they call is the game's
 	WidgetManagerClear(SUBSYSTEM(shared_data, WidgetManager)); // its widgets are the game's (their names tables, code of the DLL)
 	AssetManagerClearReflected(SUBSYSTEM(shared_data, AssetManager)); // the assets it asked for: its classes may be others next time
 	ActorManagerDestroySpawned(SUBSYSTEM(shared_data, ActorManager)); // what was born for the game goes with it
