@@ -15,7 +15,7 @@ actor
 	}
 	component Sprite
 	{
-		texture_name "../data/textures/kira.asset"
+		texture_name "../data/textures/golden_kira.asset"
 		height 1.8
 	}
 	component Animation
@@ -33,7 +33,7 @@ actor
 	}
 	component Sprite
 	{
-		texture_name "../data/textures/kira.asset"
+		texture_name "../data/textures/golden_kira.asset"
 		height 2.4
 	}
 	component Animation
@@ -51,7 +51,7 @@ actor
 	}
 	component Sprite
 	{
-		texture_name "../data/textures/jax.asset"
+		texture_name "../data/textures/golden_jax.asset"
 		height 1.8
 	}
 }

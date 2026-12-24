@@ -8,8 +8,8 @@ asset Animation
 		id 1
 		name "idle"
 		texture "../data/textures/block24/preacher_sheet.asset"
-		cell_width 50
-		cell_height 75
+		cell_width 54
+		cell_height 113
 		first_cell 0
 		frame_count 4
 		fps 5

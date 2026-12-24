@@ -8,8 +8,8 @@ asset Animation
 		id 1
 		name "idle"
 		texture "../data/textures/block24/gunner_sheet.asset"
-		cell_width 60
-		cell_height 73
+		cell_width 94
+		cell_height 109
 		first_cell 0
 		frame_count 4
 		fps 5
@@ -23,8 +23,8 @@ asset Animation
 		id 2
 		name "walk"
 		texture "../data/textures/block24/gunner_sheet.asset"
-		cell_width 60
-		cell_height 73
+		cell_width 94
+		cell_height 109
 		first_cell 6
 		frame_count 6
 		fps 10
@@ -38,8 +38,8 @@ asset Animation
 		id 3
 		name "attack"
 		texture "../data/textures/block24/gunner_sheet.asset"
-		cell_width 60
-		cell_height 73
+		cell_width 94
+		cell_height 109
 		first_cell 12
 		frame_count 6
 		fps 10
@@ -53,8 +53,8 @@ asset Animation
 		id 4
 		name "hurt"
 		texture "../data/textures/block24/gunner_sheet.asset"
-		cell_width 60
-		cell_height 73
+		cell_width 94
+		cell_height 109
 		first_cell 18
 		frame_count 3
 		fps 10

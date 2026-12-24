@@ -4,7 +4,7 @@ TEST_SUITE_BEGIN("animation");
 
 #define TESTS_ANIMATION_FILE "engine_tests_animation.tmp"
 
-// Two states in a sheet of 12 cells of 16 x 16 (kira.png is 48 x 64): idle goes round, shoot ends and goes back to it.
+// Two states in a sheet of 12 cells of 16 x 16 (golden_kira.png is 48 x 64): idle goes round, shoot ends and goes back to it.
 #define TESTS_ANIMATION_IDLE "state { id 1 name \"idle\" texture \"tests_kira.asset\" cell_width 16 cell_height 16 frame_count 4 fps 4 }"
 #define TESTS_ANIMATION_SHOOT "state { id 3 name \"shoot\" texture \"tests_kira.asset\" cell_width 16 cell_height 16 first_cell 4 frame_count 2 fps 10 b_loop false next 1 }"
 
@@ -22,9 +22,9 @@ struct tests_animation_fixture_t
 	{
 		sandbox_before = *EngineRequestMemory(enum_memory_sandbox_animations_manager);
 		REQUIRE(AnimationsManagerInit(&animations_manager, EngineRequestMemory(enum_memory_sandbox_animations_manager), &g_engine->shared_data));
-		assets.Add(AssetType_Texture, "tests_kira.asset", "../data/textures/kira.png");
+		assets.Add(AssetType_Texture, "tests_kira.asset", "../data/textures/golden_kira.png");
 		// Its sheet as if it was loaded already: taking an animation takes its drawings, and there is no GPU to load them.
-		assets.AddLoadedTexture("../data/textures/kira.png");
+		assets.AddLoadedTexture("../data/textures/golden_kira.png");
 	}
 
 	~tests_animation_fixture_t()
@@ -261,7 +261,7 @@ struct tests_animated_fixture_t : tests_animation_fixture_t
 		file = Write("initial 1 " TESTS_ANIMATION_IDLE " " TESTS_ANIMATION_SHOOT " state { id 4 name \"nothing yet\" }");
 		assets.Add(AssetType_Animation, TESTS_ANIMATION_FILE, "");
 		assets.Add(AssetType_Texture, "tests_jax.asset", "tests_jax.png");
-		sheet = AssetManagerTextureFind(assets.asset_manager, NameFromText(TestsLevelStrings(), (char*)"../data/textures/kira.png"));
+		sheet = AssetManagerTextureFind(assets.asset_manager, NameFromText(TestsLevelStrings(), (char*)"../data/textures/golden_kira.png"));
 		own = assets.AddLoadedTexture("tests_jax.png");
 	}
 

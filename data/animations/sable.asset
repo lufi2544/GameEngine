@@ -8,8 +8,8 @@ asset Animation
 		id 1
 		name "idle"
 		texture "../data/textures/block24/sable_sheet.asset"
-		cell_width 44
-		cell_height 68
+		cell_width 46
+		cell_height 102
 		first_cell 0
 		frame_count 4
 		fps 3
