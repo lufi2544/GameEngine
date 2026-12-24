@@ -12,7 +12,7 @@ asset Widget
 		offsets { x0 -36 y0 -100 x1 36 y1 -8 }
 		color { r 0.36 g 0.22 b 0.55 a 1 }
 		back_color { r 0.1 g 0.1 b 0.12 a 1 }
-		texture ""
+		texture "../data/textures/cards/card_frame.asset"
 		text ""
 		text_scale 1
 		b_center_text false
