@@ -32,7 +32,7 @@ struct texture_t
 
 
 /* Only the MY_PROPERTY members are saved in level files: the rest is filled at runtime when the mesh is loaded. */
-MY_STRUCT(Component=Mesh)
+MY_STRUCT(Component=Mesh, Callbacks=(Init, Attached, Transform, Changed, Destroy))
 struct mesh_component_t
 {
 	scene_proxy_t *scene_proxy;
@@ -85,23 +85,3 @@ MeshComponent()
 	
 	return result;
 }
-
-/** MeshComponent() for untyped memory: the component table (component.cpp) creates components without knowing their type. */
-global_f void
-MeshComponentInit(void *component)
-{
-	*(mesh_component_t*)component = MeshComponent();
-}
-
-callback_f void
-mesh_component_t_OnAttached(engine_shared_data_t *shared_data, actor_t *actor, void *data);
-
-callback_f void
-mesh_component_t_OnTransform(engine_shared_data_t *shared_data, actor_t *actor, void *data);
-
-callback_f void
-mesh_component_t_OnDestroy(engine_shared_data_t *shared_data, actor_t *actor, void *component);
-
-/** Its file_name or texture_name changed (the editor): it is drawn with them from now on. */
-callback_f void
-mesh_component_t_OnChanged(engine_shared_data_t *shared_data, actor_t *actor, void *component);

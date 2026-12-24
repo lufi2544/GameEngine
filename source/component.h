@@ -93,4 +93,4 @@ global_f component_asset_property_desc_t*
 ComponentAssetProperty(u32 idx);
 
 #define ATTACH_COMPONENT(manager, handle, compo_type, compo, compo_enum_type)\
-ActorManagerActorAttachComponent(manager, handle, &compo, sizeof(compo_type), compo_enum_type, &GLUE(compo_type, _OnAttached))
+ActorManagerActorAttachComponent(manager, handle, &compo, sizeof(compo_type), compo_enum_type, ComponentFindType(compo_enum_type)->on_attached)

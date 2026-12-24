@@ -1,0 +1,8 @@
+open ../data/input/test_move.asset
+expect front ../data/input/test_move.asset
+click "   3. Mouse Wheel"
+expect box "mouse"
+expect no_box "key"
+expect no_box "trigger"
+wait 30
+screenshot engine_tests_render.tmp

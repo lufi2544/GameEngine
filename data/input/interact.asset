@@ -1,0 +1,10 @@
+version 1
+asset InputAction
+{
+	type ActionType_Button
+	trigger ActionTrigger_Pressed
+	bindings
+	{
+		{ device InputDevice_Keyboard key InputKey_E mouse MouseInput_Left scale 0 }
+	}
+}

@@ -220,6 +220,7 @@ struct tests_dialog_explore_t : tests_dialog_t
 	tests_subsystem_scope_t actor_scope;
 	game_state_t state;
 	explore_state_t explore;
+	game_memory_t memory;
 	game_mode_frame_t frame;
 	actor_handle_t player;
 	actor_handle_t jax;
@@ -238,16 +239,15 @@ struct tests_dialog_explore_t : tests_dialog_t
 		frame = {};
 		frame.shared_data = &g_engine->shared_data;
 		frame.type = GameModeType_Explore;
-		frame.state = &explore;
-		frame.state_size = sizeof(explore);
-		frame.arena = &g_memory.transient;
+		memory = TestsGameMemory(&state);
+		frame.memory = &memory;
 		frame.camera = &camera;
 		frame.dt = 0.016f;
 	}
 
 	~tests_dialog_explore_t()
 	{
-		ExploreModeEnd(&state, &frame);
+		ExploreModeOnEnd(&frame, &explore);
 		DialogStop(&g_engine->shared_data, &state.dialog_player);
 		PlayerControllerUnpossess(&player_controller);
 	}
@@ -272,7 +272,7 @@ struct tests_dialog_explore_t : tests_dialog_t
 			DialogUpdate(&g_engine->shared_data, &state.dialog_player, state.controls.b_advance, frame.dt);
 			GameControlsEndFrame(&state.controls);
 		}
-		ExploreModeUpdate(&state, &frame);
+		ExploreModeOnUpdate(&frame, &explore);
 	}
 };
 

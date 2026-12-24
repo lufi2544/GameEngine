@@ -1,0 +1,17 @@
+version 1
+asset ActionSet
+{
+	actions
+	{
+		"../data/input/move_x.asset"
+		"../data/input/move_y.asset"
+		"../data/input/jump.asset"
+		"../data/input/shoot.asset"
+		"../data/input/select.asset"
+		"../data/input/cancel.asset"
+		"../data/input/end_turn.asset"
+		"../data/input/advance.asset"
+		"../data/input/interact.asset"
+		"../data/input/deck.asset"
+	}
+}

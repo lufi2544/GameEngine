@@ -41,17 +41,19 @@ struct log_t
 };
 
 
-global_f log_category_desc_t*
-LogCategoryDesc(u32 category);
+global_f char*
+LogCategoryName(u32 category);
 
 /** "Error", "Warning", "Log", "Verbose". */
 global_f char*
 LogVerbosityName(u32 verbosity);
 
+MY_GAME_API()
 global_f b32
 LogIsEnabled(u32 category, u32 verbosity);
 
 /** What LOG calls. Any thread. A text with line ends is several lines. */
+MY_GAME_API()
 global_f void
 LogWrite(u32 category, u32 verbosity, char *format, ...);
 

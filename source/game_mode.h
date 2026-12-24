@@ -27,10 +27,9 @@ struct game_mode_t
 struct game_mode_registered_t
 {
 	game_mode_t modes[GAME_MODE_TYPES_MAX]; // by type
-	void *context;                          // what the game gave with them (its state)
 	u8 *state_memory;                       // the block, the game's memory
 	u32 state_size;
-	arena_t *arena;                         // the game's temporary memory, for its callbacks
+	game_memory_t *memory;                  // the game's, for its callbacks
 	u32 active;                             // the one in use, 0 = none (the game does not run)
 	u32 requested;                          // to be in use from the next update, 0 = none
 };
@@ -55,15 +54,17 @@ global_f b32
 GameModeManagerInit(game_mode_manager_t *game_mode_manager, arena_t *memory, engine_shared_data_t *shared_data);
 
 /** What each of the game's modes does (from GameInit): a table, all at once, the block of the game's memory their states use, and
- * the game's temporary memory its callbacks get (game_mode_frame_t::arena).
+ * that memory, which its callbacks get (game_mode_frame_t::memory).
  * A row of a mode the game did not declare (GameModuleData), or whose state does not fit in the block, is left out (logged). Returns how
  * many were registered. */
+MY_GAME_API()
 global_f u32
 GameModeManagerRegister(game_mode_manager_t *game_mode_manager, game_mode_callbacks_desc_t *callbacks, u32 count,
-                        void *state_memory, u32 state_size, arena_t *arena, void *context);
+                        void *state_memory, u32 state_size, game_memory_t *memory);
 
 /** From the next update this one is in use (the one in use ends, this one begins). The same one again starts it over. False (logged)
  * if it is not registered. */
+MY_GAME_API()
 global_f b32
 GameModeManagerRequest(game_mode_manager_t *game_mode_manager, u32 type);
 
@@ -77,6 +78,7 @@ global_f void
 GameModeManagerSetUIHasMouse(game_mode_manager_t *game_mode_manager, b32 b_ui_has_mouse);
 
 /** The one in use, 0 = none. */
+MY_GAME_API()
 global_f u32
 GameModeManagerActive(game_mode_manager_t *game_mode_manager);
 

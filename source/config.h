@@ -85,6 +85,7 @@ global_f b32
 ConfigDeclareGame(config_t *config, game_config_desc_t *desc, arena_t *scratch_arena);
 
 /** The values in use of a category, 0 if it has none. */
+MY_GAME_API()
 global_f void*
 ConfigGet(config_t *config, u32 category);
 

@@ -1,49 +1,21 @@
 /* date = December 18th 2026 */
 
-internal_f GAME_INIT(GameInitStub)
+/** What game.dll exports for this one: GameFunction_LevelLoaded is "GameLevelLoaded". */
+internal_f void
+GameFunctionExportName(u32 function, char *out, u32 capacity)
 {
+	char *value_name = ReflectionFindType(MetaType_enum_game_function)->members[function].name;
+	text_format(out, capacity, "Game%s", value_name + cstr_size((char*)"GameFunction_"));
 }
-
-internal_f GAME_UPDATE(GameUpdateStub)
-{
-}
-
-internal_f GAME_LEVEL_LOADED(GameLevelLoadedStub)
-{
-}
-
-internal_f GAME_SHUTDOWN(GameShutdownStub)
-{
-}
-
-struct game_function_desc_t
-{
-	enum_game_function function;
-	char *name; // exported by game.dll
-	void *stub;
-};
-
-static const game_function_desc_t k_game_functions[] =
-{
-	{ GameFunction_Init,        "GameInit",        (void*)GameInitStub        },
-	{ GameFunction_Update,      "GameUpdate",      (void*)GameUpdateStub      },
-	{ GameFunction_LevelLoaded, "GameLevelLoaded", (void*)GameLevelLoadedStub },
-	{ GameFunction_Shutdown,    "GameShutdown",    (void*)GameShutdownStub    },
-};
-static_assert((ArrayCount(k_game_functions)) == GameFunction_Num, "Every game function has its row");
 
 /////////////
 /// The code: copies of the DLL
 
+/** No game: nothing to call. */
 internal_f void
-GameCodeUseStubs(game_code_t *code)
+GameCodeForget(game_code_t *code)
 {
-	for(u32 idx = 0;
-		idx < ArrayCount(k_game_functions);
-		++idx)
-	{
-		code->functions[k_game_functions[idx].function] = k_game_functions[idx].stub;
-	}
+	bytes_set(code->functions, 0, sizeof(code->functions));
 	code->perf_budgets = {};
 	code->config_function = 0;
 }
@@ -67,7 +39,7 @@ GameCodeUnload(game_code_t *code)
 		// Only once unloaded: Windows does not let a DLL in use be deleted.
 		GameCodeDeleteCopy(code);
 	}
-	GameCodeUseStubs(code);
+	GameCodeForget(code);
 }
 
 /** The library was built for this engine: its GameApiInfo says the same version and the same structs. False (logged) if not. */
@@ -89,7 +61,7 @@ GameCodeApiMatches(platform_library_t *library, char *path)
 		    theirs.version, ours.version);
 		return false;
 	}
-	if((theirs.memory_size != ours.memory_size) || (theirs.api_size != ours.api_size) ||
+	if((theirs.api_fingerprint != ours.api_fingerprint) || (theirs.memory_size != ours.memory_size) || (theirs.api_size != ours.api_size) ||
 	   (theirs.input_size != ours.input_size) || (theirs.transform_size != ours.transform_size) ||
 	   (theirs.action_set_size != ours.action_set_size) || (theirs.game_module_data_size != ours.game_module_data_size) ||
 	   (theirs.game_type_size != ours.game_type_size) ||
@@ -97,7 +69,7 @@ GameCodeApiMatches(platform_library_t *library, char *path)
 	   (theirs.type_definition_size != ours.type_definition_size) || (theirs.game_mode_type_size != ours.game_mode_type_size) ||
 	   (theirs.function_size != ours.function_size))
 	{
-		LOG(LogGameModule, Error, "%s was built with other structs than the engine (game_api.h, engine_api.h, "
+		LOG(LogGameModule, Error, "%s was built with other structs or functions than the engine (game_api.h, MY_GAME_API(), "
 		    "input_keys.h, action_types.h): build both again", path);
 		return false;
 	}
@@ -136,16 +108,18 @@ GameCodeLoad(game_module_data_registry_t *module_data, game_code_t *code, char *
 
 	// All or nothing: a DLL without one of them stays out.
 	for(u32 idx = 0;
-		b_ok && idx < ArrayCount(k_game_functions);
+		b_ok && idx < GameFunction_Num;
 		++idx)
 	{
-		void *function = PlatformLibraryFunction(code->library, k_game_functions[idx].name);
+		char name[64];
+		GameFunctionExportName(idx, name, sizeof(name));
+		void *function = PlatformLibraryFunction(code->library, name);
 		if(!function)
 		{
-			LOG(LogGameModule, Error, "%s exports no %s", path, k_game_functions[idx].name);
+			LOG(LogGameModule, Error, "%s exports no %s", path, name);
 			b_ok = false;
 		}
-		code->functions[k_game_functions[idx].function] = function;
+		code->functions[idx] = function;
 	}
 
 	// Its types last: read aside (game_module_data.h), they are used only if the rest of it is good. A DLL whose types are not valid
@@ -223,7 +197,7 @@ GameModuleInit(game_module_t *game_module, arena_t *own_memory, engine_shared_da
 
 	// The game's memory: the sandbox game, all of it (the engine gives it; the game never asks for memory).
 	arena_t *memory = EngineRequestMemory(enum_memory_sandbox_game);
-	GameCodeUseStubs(&game_module->code);
+	GameCodeForget(&game_module->code);
 
 	u64 transient_size = Megabyte(CONFIG(shared_data, Engine)->memory.game_transient);
 	u64 available = memory->size - memory->used;
@@ -241,10 +215,10 @@ GameModuleInit(game_module_t *game_module, arena_t *own_memory, engine_shared_da
 		    transient_size);
 	}
 
-	// The engine's own functions (engine_api_functions.h): a signature there that is not the function's does not compile here.
+	// The engine's own functions, those marked MY_GAME_API().
 	engine_api_t *api = &game_module->api;
 #define ENGINE_API(type, name, parameters) api->name = name;
-#include "engine_api_functions.h"
+#include "generated/engine_api_functions_generated.h"
 #undef ENGINE_API
 	api->trace_recording = &g_trace.recording;
 	return true;
@@ -527,8 +501,13 @@ GameModuleStart(game_module_t *game_module)
 	game_module->b_running = true;
 	actor_handle_t player = GameModuleSpawnPlayer(game_module); // before: the game sees it in GameInit
 	GameModuleDeclareConfig(game_module); // before: the game reads it in GameInit
-	((game_init_t*)game_module->code.functions[GameFunction_Init])(memory, game_module->shared_data, &game_module->api);
+	game_init_t *init = (game_init_t*)game_module->code.functions[GameFunction_Init];
+	if(init)
+	{
+		init(memory, game_module->shared_data, &game_module->api);
+	}
 	GameModulePossess(game_module, player); // after: the game is listening
+	ComponentManagerBeginNew(SUBSYSTEM(game_module->shared_data, ComponentManager)); // who is in the level, before its mode looks at them
 	GameModuleStartGameMode(game_module);  // the last: what it registered in GameInit, with the player there
 }
 
@@ -539,9 +518,13 @@ GameModuleUpdate(game_module_t *game_module, input_t *input, f32 dt)
 	{
 		GameModuleStart(game_module);
 	}
-	((game_update_t*)game_module->code.functions[GameFunction_Update])(&game_module->memory, game_module->shared_data,
-	                                                                 &game_module->api, input, dt);
+	game_update_t *update = (game_update_t*)game_module->code.functions[GameFunction_Update];
+	if(update)
+	{
+		update(&game_module->memory, game_module->shared_data, &game_module->api, input, dt);
+	}
 	GameModeManagerUpdate(SUBSYSTEM(game_module->shared_data, GameModeManager), input, dt);
+	ComponentManagerUpdate(SUBSYSTEM(game_module->shared_data, ComponentManager), dt); // after: they see what the mode decided
 }
 
 global_f void
@@ -554,9 +537,13 @@ GameModuleLevelLoaded(game_module_t *game_module)
 	// The mode of the last level ends first: it was about its actors.
 	GameModeManagerStop(SUBSYSTEM(game_module->shared_data, GameModeManager));
 	actor_handle_t player = GameModuleSpawnPlayer(game_module); // the last one went with the last level
-	((game_level_loaded_t*)game_module->code.functions[GameFunction_LevelLoaded])(&game_module->memory, game_module->shared_data,
-	                                                                             &game_module->api);
+	game_level_loaded_t *level_loaded = (game_level_loaded_t*)game_module->code.functions[GameFunction_LevelLoaded];
+	if(level_loaded)
+	{
+		level_loaded(&game_module->memory, game_module->shared_data, &game_module->api);
+	}
 	GameModulePossess(game_module, player);
+	ComponentManagerBeginNew(SUBSYSTEM(game_module->shared_data, ComponentManager));
 	GameModuleStartGameMode(game_module);
 }
 
@@ -569,12 +556,17 @@ GameModuleStop(game_module_t *game_module)
 	}
 	game_module->b_running = false;
 	engine_shared_data_t *shared_data = game_module->shared_data;
-	// Its mode ends first, while the actors are still the game's.
+	// Its components and its mode end first, while the actors are still the game's: in the order of a change of level.
+	ComponentManagerClear(SUBSYSTEM(shared_data, ComponentManager));
 	game_mode_manager_t *game_mode_manager = SUBSYSTEM(shared_data, GameModeManager);
 	GameModeManagerStop(game_mode_manager);
 	PlayerControllerUnpossess(SUBSYSTEM(shared_data, PlayerController));
 	// shared_data 0: the actors are no longer the game's (the level may already be the editor's again).
-	((game_shutdown_t*)game_module->code.functions[GameFunction_Shutdown])(&game_module->memory, 0, &game_module->api);
+	game_shutdown_t *shutdown = (game_shutdown_t*)game_module->code.functions[GameFunction_Shutdown];
+	if(shutdown)
+	{
+		shutdown(&game_module->memory, 0, &game_module->api);
+	}
 	GameModuleForgetInput(shared_data);
 	GameModeManagerForget(game_mode_manager); // its callbacks are code of the DLL, as its listeners
 	LevelForgetRequest(shared_data); // the editor puts its own level back: the one the game wanted does not come after it

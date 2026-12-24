@@ -25,12 +25,18 @@ set OUT_DIR=%SRC_DIR%\generated
 set OUT_FILE=%OUT_DIR%\reflection_generated.h
 set TYPES_FILE=%OUT_DIR%\engine_types_generated.h
 set SIZES_FILE=%OUT_DIR%\engine_sizes_generated.h
+set CALLBACKS_FILE=%OUT_DIR%\engine_callbacks_generated.cpp
+set API_FILE=%OUT_DIR%\engine_api_functions_generated.h
+set API_NAMES_FILE=%OUT_DIR%\engine_api_names_generated.h
+set SUBSYSTEM_TYPES_FILE=%OUT_DIR%\subsystem_types_generated.h
+set SUBSYSTEM_TABLE_FILE=%OUT_DIR%\subsystem_table_generated.cpp
 set DATA_DIR=%THIS_DIR%data
 set GAME_DIR=%SRC_DIR%\game
 set GAME_OUT_DIR=%GAME_DIR%\generated
 set GAME_OUT_FILE=%GAME_OUT_DIR%\game_reflection_generated.h
 set GAME_TYPES_FILE=%GAME_OUT_DIR%\game_types_generated.h
 set GAME_SIZES_FILE=%GAME_OUT_DIR%\game_sizes_generated.h
+set GAME_CALLBACKS_FILE=%GAME_OUT_DIR%\game_callbacks_generated.cpp
 
 if not exist "%BIN_DIR%" mkdir "%BIN_DIR%"
 if not exist "%OUT_DIR%" mkdir "%OUT_DIR%"
@@ -50,7 +56,8 @@ for %%f in ("%SRC_DIR%\*.h") do set HEADERS=!HEADERS! "%%f"
 
 rem -t: the components its structs declare (MY_STRUCT(Component=Mesh)), their enum and names in their own header.
 rem -s: the sizes of its MY_PROPERTY(ConfigSize) arrays (data\engine_sizes.config), a #define each.
-"%TOOL_EXE%" -o "%OUT_FILE%" -t "%TYPES_FILE%" engine -s "%DATA_DIR%\engine_sizes.config" "%SIZES_FILE%" %HEADERS%
+rem -c: the callbacks its components ask for. -a: the functions the game may call (MY_GAME_API()). -u: the subsystems (MY_ENUM(Subsystems)).
+"%TOOL_EXE%" -o "%OUT_FILE%" -t "%TYPES_FILE%" engine -s "%DATA_DIR%\engine_sizes.config" "%SIZES_FILE%" -c "%CALLBACKS_FILE%" -a "%API_FILE%" "%API_NAMES_FILE%" -u "%SUBSYSTEM_TYPES_FILE%" "%SUBSYSTEM_TABLE_FILE%" %HEADERS%
 if errorlevel 1 (
 	echo Reflection: generation FAILED
 	exit /b 1
@@ -69,7 +76,8 @@ for /d %%d in ("%GAME_DIR%\*") do (
 
 rem -t: its types (MY_STRUCT(Component=Health), MY_STRUCT(DataAsset=Dialog)), their enum and names in their own header.
 rem -s: the sizes of its MY_PROPERTY(ConfigSize) arrays (data\game_sizes.config), a #define each.
-"%TOOL_EXE%" -o "%GAME_OUT_FILE%" -t "%GAME_TYPES_FILE%" game -s "%DATA_DIR%\game_sizes.config" "%GAME_SIZES_FILE%" %GAME_HEADERS%
+rem -c: the callbacks its components and its game modes ask for.
+"%TOOL_EXE%" -o "%GAME_OUT_FILE%" -t "%GAME_TYPES_FILE%" game -s "%DATA_DIR%\game_sizes.config" "%GAME_SIZES_FILE%" -c "%GAME_CALLBACKS_FILE%" %GAME_HEADERS%
 if errorlevel 1 (
 	echo Reflection: generation of the game's FAILED
 	exit /b 1

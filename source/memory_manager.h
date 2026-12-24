@@ -32,6 +32,7 @@ enum enum_memory_sandbox
 	enum_memory_sandbox_game_ui,
 	enum_memory_sandbox_widget_manager,
 	enum_memory_sandbox_blueprint_manager,
+	enum_memory_sandbox_component_manager,
 
 	enum_memory_sandbox_num
 };
@@ -102,6 +103,8 @@ static const memory_sandbox_desc_t k_memory_sandboxes[] =
 	{ enum_memory_sandbox_widget_manager,     Megabyte(1),  TRACE_NAME("Memory widget manager KB")     },
 	// The blueprints going on (blueprint.h): all in its struct, ~20 KB (who has begun, by actor slot).
 	{ enum_memory_sandbox_blueprint_manager,  Kilobyte(64), TRACE_NAME("Memory blueprint manager KB")  },
+	// What the engine calls of the game's components (component_manager.h): all in its struct, ~45 KB (who has begun, by actor slot).
+	{ enum_memory_sandbox_component_manager,  Kilobyte(64), TRACE_NAME("Memory component manager KB")  },
 };
 static_assert((ArrayCount(k_memory_sandboxes)) == enum_memory_sandbox_num, "Every sandbox needs an entry in k_memory_sandboxes");
 static_assert(enum_memory_sandbox_num <= MEMORY_MANAGER_MAX_SANDBOXES, "Raise MEMORY_MANAGER_MAX_SANDBOXES");

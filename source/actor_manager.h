@@ -62,11 +62,13 @@ ActorManagerInitWorld(actor_manager_t *actor_manager, arena_t *memory, engine_sh
 
 /** A new actor at transform, without components, with all its component slots (MAX_COMPONENTS_PER_ACTOR). Its handle;
  * ACTOR_HANDLE_NONE if every id is alive or waiting to be reused. */
+MY_GAME_API()
 global_f actor_handle_t
 ActorManagerCreateActor(actor_manager_t *actor_manager, transform_t *transform);
 
 /** The actor the handle names, 0 if it names nobody: not an actor's handle, or its actor was destroyed (even if another one
  * has its slot now). Valid until the actor is destroyed: keep the handle, not the pointer. */
+MY_GAME_API()
 global_f actor_t*
 ActorManagerFindActor(actor_manager_t *actor_manager, actor_handle_t handle);
 
@@ -89,6 +91,7 @@ ActorManagerActorAddFlags(actor_manager_t *actor_manager, actor_handle_t handle,
 /** Engine thread, while it owns the mailbox: each component lets go of what it made (on_destroy: proxies, GPU
  * meshes), the actor stops being alive, its handles stop naming it and its id waits ACTOR_REUSE_DELAY_FRAMES to be
  * reused. A handle that names nobody: logged, nothing. */
+MY_GAME_API()
 global_f void
 ActorManagerDestroyActor(actor_manager_t *actor_manager, actor_handle_t handle);
 
@@ -103,6 +106,7 @@ global_f void
 ActorManagerBeginFrame(actor_manager_t *actor_manager);
 
 /** Number of actors alive. */
+MY_GAME_API()
 global_f u32
 ActorManagerLiveCount(actor_manager_t *actor_manager);
 
@@ -119,18 +123,21 @@ ActorManagerLiveIndex(actor_manager_t *actor_manager, actor_t *actor);
  * usually). Destroying some while going through it is safe (a handle of one destroyed names nobody). 0 (count 0) if there are
  * none, or no room in the arena (logged). A manager of 0 (the game while it stops) has no actors: every function here says 0,
  * false or nothing. */
+MY_GAME_API()
 global_f actor_handle_t*
 ActorManagerAliveActors(arena_t *arena, actor_manager_t *actor_manager, u32 *out_count);
 
 /** Moves the actor and everything drawn for it: each component reacts through its on_transform (component.cpp), e.g.
  * the mesh and sprite proxies of the render thread follow. Engine thread, while it owns the mailbox. False (logged) if the
  * handle names nobody. The engine and the game move actors with this one. */
+MY_GAME_API()
 global_f b32
 ActorManagerActorSetTransform(actor_manager_t *actor_manager, actor_handle_t handle, transform_t *transform);
 
 /** A component of this type (enum_component_type) to the actor: data is the whole struct of that type, or 0 for its defaults.
  * Its size and on_attached come from the component table: what the game calls (it knows neither). False (logged) as
  * ActorManagerActorAttachComponent, or if the type does not exist. */
+MY_GAME_API()
 global_f b32
 ActorManagerActorAddComponent(actor_manager_t *actor_manager, actor_handle_t handle, u32 type, void *data);
 

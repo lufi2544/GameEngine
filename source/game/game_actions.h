@@ -1,8 +1,9 @@
 /* date = December 20th 2026 */
 
-/* The game's actions and its sets (action_types.h): registered with the action manager when the game starts. An action is a
- * number of this enum; its name, only for the log and the debugger, comes from k_game_action_names. Here in a header for now;
- * one day in a file, read through the same ActionManagerRegisterSet. */
+/* The game's actions: a number of this enum each. What presses them is not here but in their assets (data/input/, input_asset.h): the
+ * file of an action is called as its name in k_game_action_names ("jump.asset"), and a set says which ones there are.
+ *
+ * A new one: its number, its name, its callback (k_player_actions, game.cpp), and in the editor its InputAction, added to the set. */
 
 enum enum_game_action
 {
@@ -21,7 +22,7 @@ enum enum_game_action
 	GameAction_Num
 };
 
-// Only for the log and the debugger: nothing looks for these texts.
+// The file of each one, without its extension; and what the log says.
 static const action_name_desc_t k_game_action_names[] =
 {
 	{ GameAction_None,  "none"   },
@@ -38,24 +39,5 @@ static const action_name_desc_t k_game_action_names[] =
 };
 static_assert((ArrayCount(k_game_action_names)) == GameAction_Num, "Every game action needs its name, in enum order");
 
-static const action_set_desc_t k_character_set =
-{
-	"character", (action_name_desc_t*)k_game_action_names, GameAction_Num, // k_ tables are the only const
-	{
-		{ GameAction_MoveX, ActionType_Axis,   ActionTrigger_Held,    { { InputDevice_Keyboard, InputKey_D,  1.0f },
-		                                                                { InputDevice_Keyboard, InputKey_A, -1.0f } } },
-		{ GameAction_MoveY, ActionType_Axis,   ActionTrigger_Held,    { { InputDevice_Keyboard, InputKey_W,  1.0f },
-		                                                                { InputDevice_Keyboard, InputKey_S, -1.0f } } },
-		{ GameAction_Jump,  ActionType_Button, ActionTrigger_Pressed, { { InputDevice_Keyboard, InputKey_Space } } },
-		{ GameAction_Shoot, ActionType_Button, ActionTrigger_Pressed, { { InputDevice_Mouse,    MouseInput_Left } } },
-		{ GameAction_Select, ActionType_Button, ActionTrigger_Pressed, { { InputDevice_Mouse,   MouseInput_Left } } },
-		{ GameAction_Cancel, ActionType_Button, ActionTrigger_Pressed, { { InputDevice_Mouse,   MouseInput_Right },
-		                                                                 { InputDevice_Keyboard, InputKey_Escape } } },
-		{ GameAction_EndTurn, ActionType_Button, ActionTrigger_Pressed, { { InputDevice_Keyboard, InputKey_Enter } } },
-		{ GameAction_Advance, ActionType_Button, ActionTrigger_Pressed, { { InputDevice_Keyboard, InputKey_Space },
-		                                                                  { InputDevice_Keyboard, InputKey_Enter },
-		                                                                  { InputDevice_Mouse,    MouseInput_Left } } },
-		{ GameAction_Interact, ActionType_Button, ActionTrigger_Pressed, { { InputDevice_Keyboard, InputKey_E } } },
-		{ GameAction_Deck, ActionType_Button, ActionTrigger_Pressed, { { InputDevice_Keyboard, InputKey_Tab } } },
-	},
-};
+// Its actions and what presses each one: edited in the editor (input_asset.h).
+#define GAME_CHARACTER_SET "../data/input/character.asset"

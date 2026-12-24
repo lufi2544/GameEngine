@@ -485,12 +485,6 @@ AnimationPlayerAdvance(animation_t *animation, animation_player_t *player, f32 d
 /////////////////////////////
 /// THE COMPONENT
 
-global_f void
-AnimationComponentInit(void *component)
-{
-	*(animation_component_t*)component = {};
-}
-
 global_f b32
 AnimationsManagerActorDrawing(animations_manager_t *animations_manager, actor_t *actor, name_t *out_source, animation_cell_t *out_cell)
 {
@@ -527,23 +521,22 @@ AnimationComponentTake(engine_shared_data_t *shared_data, actor_t *actor, animat
 	SpritesRefresh(shared_data, actor);
 }
 
-callback_f void
-animation_component_t_OnAttached(engine_shared_data_t *shared_data, actor_t *actor, void *component)
+internal_f void
+AnimationOnAttached(engine_shared_data_t *shared_data, actor_t *actor, animation_component_t *animation)
 {
-	AnimationComponentTake(shared_data, actor, (animation_component_t*)component);
+	AnimationComponentTake(shared_data, actor, animation);
 }
 
-callback_f void
-animation_component_t_OnChanged(engine_shared_data_t *shared_data, actor_t *actor, void *component)
+internal_f void
+AnimationOnChanged(engine_shared_data_t *shared_data, actor_t *actor, animation_component_t *animation)
 {
-	AnimationComponentTake(shared_data, actor, (animation_component_t*)component);
+	AnimationComponentTake(shared_data, actor, animation);
 }
 
-callback_f void
-animation_component_t_OnDestroy(engine_shared_data_t *shared_data, actor_t *actor, void *component)
+internal_f void
+AnimationOnDestroy(engine_shared_data_t *shared_data, actor_t *actor, animation_component_t *animation)
 {
 	// Only its animation: the proxies are its Sprite's.
-	animation_component_t *animation = (animation_component_t*)component;
 	AssetManagerRelease(shared_data, AssetType_Animation, animation->handle);
 	animation->handle = 0;
 }

@@ -141,10 +141,10 @@ LightComponent()
 	return result;
 }
 
-global_f void
-LightComponentInit(void *component)
+internal_f void
+LightOnInit(light_component_t *light)
 {
-	*(light_component_t*)component = LightComponent();
+	*light = LightComponent();
 }
 
 /** Gives the light to the renderer, which makes its proxy or updates the one it has. */
@@ -155,27 +155,26 @@ LightComponentSend(actor_t *actor, light_component_t *component)
 	RendererSetLight(component, LightWorldPosition(&component->light, &actor->transform), ActorEntityId(actor));
 }
 
-callback_f void
-light_component_t_OnAttached(engine_shared_data_t *shared_data, actor_t *actor, void *component)
+internal_f void
+LightOnAttached(engine_shared_data_t *shared_data, actor_t *actor, light_component_t *light)
 {
-	LightComponentSend(actor, (light_component_t*)component);
+	LightComponentSend(actor, light);
 }
 
-callback_f void
-light_component_t_OnChanged(engine_shared_data_t *shared_data, actor_t *actor, void *component)
+internal_f void
+LightOnChanged(engine_shared_data_t *shared_data, actor_t *actor, light_component_t *light)
 {
-	LightComponentSend(actor, (light_component_t*)component);
+	LightComponentSend(actor, light);
 }
 
-callback_f void
-light_component_t_OnTransform(engine_shared_data_t *shared_data, actor_t *actor, void *component)
+internal_f void
+LightOnTransform(engine_shared_data_t *shared_data, actor_t *actor, light_component_t *light)
 {
-	light_component_t *light = (light_component_t*)component;
 	RendererSetLightPosition(light, LightWorldPosition(&light->light, &actor->transform));
 }
 
-callback_f void
-light_component_t_OnDestroy(engine_shared_data_t *shared_data, actor_t *actor, void *component)
+internal_f void
+LightOnDestroy(engine_shared_data_t *shared_data, actor_t *actor, light_component_t *light)
 {
-	RendererDestroyLight((light_component_t*)component);
+	RendererDestroyLight(light);
 }

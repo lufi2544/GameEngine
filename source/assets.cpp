@@ -11,6 +11,8 @@ static const asset_type_desc_t k_asset_types[] =
 	{ AssetType_Widget,     ClassKind_Asset, "Widgets",      0,        0,      "Widget",     MetaType_none,            WidgetAssetRelease,     WidgetAssetUnloadUnused }, // its elements
 	{ AssetType_Level,      ClassKind_Asset, "Levels",       ".level", 0,      0,            MetaType_none,            0,                      0                         },
 	{ AssetType_Blueprint,  ClassKind_DataAsset, "Blueprints", 0,      0,      "Blueprint",  MetaType_blueprint_asset_t, 0,                    0                         },
+	{ AssetType_InputAction, ClassKind_DataAsset, "Input actions", 0,  0,      "InputAction", MetaType_input_action_asset_t, 0,                 0                         },
+	{ AssetType_ActionSet,  ClassKind_DataAsset, "Action sets", 0,     0,      "ActionSet",  MetaType_action_set_asset_t, 0,                   0                         },
 };
 static_assert((ArrayCount(k_asset_types)) == AssetType_Num, "k_asset_types needs one entry per enum_asset_type");
 

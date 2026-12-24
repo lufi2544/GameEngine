@@ -4,7 +4,8 @@
  * one day a gamepad) has its codes: the keyboard's are InputKey (input_keys.h), the mouse's enum_mouse_input. An action's
  * bindings name a device and a code (action_types.h). */
 
-enum enum_input_device
+MY_ENUM()
+enum enum_input_device : u32
 {
 	InputDevice_None,     // 0: an empty binding, the end of a list
 	InputDevice_Keyboard, // codes: InputKey
@@ -14,7 +15,8 @@ enum enum_input_device
 };
 
 /* The mouse's codes: its buttons (bool) in enum_mouse_button's order, then its axes (float). */
-enum enum_mouse_input
+MY_ENUM()
+enum enum_mouse_input : u32
 {
 	MouseInput_Left,
 	MouseInput_Right,

@@ -22,7 +22,7 @@ TEST_CASE("LOG keeps the line, its category and its verbosity")
 
 TEST_CASE("past the maximum verbosity of its category a line is not written, nor its arguments evaluated")
 {
-	REQUIRE_EQ(LogCategoryDesc(LogInput)->max_verbosity, (u32)LogVerbosity_Log);
+	REQUIRE_EQ(LogCategoryMaxVerbosity(LogInput), (u32)LogVerbosity_Log);
 	u32 before = LogLinesWritten();
 	u32 evaluated = 0;
 	LOG(LogInput, Verbose, "%u", ++evaluated);
@@ -31,13 +31,19 @@ TEST_CASE("past the maximum verbosity of its category a line is not written, nor
 	CHECK(LogIsEnabled(LogInput, LogVerbosity_Error));
 }
 
-TEST_CASE("every log category is in its own row")
+TEST_CASE("every log category has its name, from its enum")
 {
 	for(u32 category = 0; category < LogCategory_EngineNum; ++category)
 	{
-		CHECK_EQ(LogCategoryDesc(category)->category, category);
-		CHECK(LogCategoryDesc(category)->max_verbosity < (u32)LogVerbosity_Num);
+		CHECK(TestsContains(LogCategoryName(category), (char*)"Log"));
+		CHECK(LogCategoryMaxVerbosity(category) < (u32)LogVerbosity_Num);
 	}
+}
+
+TEST_CASE("a category's name is the word LOG() is written with")
+{
+	CHECK(TestsText(LogCategoryName(LogGameModule)) == "LogGameModule");
+	CHECK(TestsText(LogCategoryName(LogCategory_EngineNum)) == "LogEngine"); // one that does not exist
 }
 
 TEST_CASE("a text with line ends is several lines; a long one is cut with dots")

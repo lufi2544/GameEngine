@@ -27,6 +27,7 @@
 #include "input_types.h"        // devices and their codes: the bindings of its actions
 #include "action_types.h"       // its action sets, and the registered ones it reads
 #include "game_mode_types.h"    // its game modes: declared in GameModuleData, what each one does registered in GameInit
+#include "engine_context.h"     // what the engine calls of its components: engine_context_t
 #include "perf_budget_types.h"  // its performance budgets (GamePerfBudgets)
 #include "config_types.h"       // the configuration: CONFIG(shared_data, Engine) (and its own, phase 4 of plans/engine_config.md)
 #include "debug_draw_types.h"   // what it paints on the world (DEBUG_COLOR, the lists of a game mode's frame)

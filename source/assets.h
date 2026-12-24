@@ -21,6 +21,8 @@ enum enum_asset_type
 	AssetType_Widget,    // a piece of the game's UI: a tree of elements (widget_asset.h)
 	AssetType_Level,
 	AssetType_Blueprint, // logic made of boxes (blueprint.h)
+	AssetType_InputAction, // something the player does and what does it (input_asset.h)
+	AssetType_ActionSet,   // the actions there are at a time (input_asset.h)
 
 	AssetType_Num
 };
@@ -105,6 +107,7 @@ AssetRegistryIsOfType(asset_registry_t *asset_registry, soft_asset_t soft, u32 t
 
 /** The paths of every asset of this class (enum_asset_type, or one of the game's), in the order of the registry: name_t[*out_count], in arena.
  * 0 and none if there is none, or no room (logged). */
+MY_GAME_API()
 global_f name_t*
 AssetRegistryAssetsOfType(arena_t *arena, asset_registry_t *asset_registry, u32 asset_type, u32 *out_count);
 

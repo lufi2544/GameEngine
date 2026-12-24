@@ -314,11 +314,13 @@ DataAssetInspectorMove(data_asset_inspector_t *tool, u32 list, u32 element, b32 
 /////////////////////
 //// The UI
 
-/** What an element is called in its list: the text of its first name or soft asset, or its number. */
+/** What an element is called in its list: the text of its first name or soft asset, or if it has none its enums ("Keyboard Space"), or
+ * its number. */
 internal_f void
 DataAssetInspectorElementLabel(data_asset_inspector_t *tool, u32 list, u32 element, char *out, u32 capacity)
 {
-	type_definition *type = ReflectionFindType(tool->lists[list].member->meta_type);
+	u32 meta_type = tool->lists[list].member->meta_type;
+	type_definition *type = ReflectionFindType(meta_type);
 	u8 *data = (u8*)DataAssetInspectorElement(tool, list, element);
 	for(u32 idx = 0;
 		type && data && (idx < type->member_count);
@@ -336,6 +338,25 @@ DataAssetInspectorElementLabel(data_asset_inspector_t *tool, u32 list, u32 eleme
 		}
 	}
 	text_format(out, capacity, (char*)"%u.", element + 1);
+
+	// Its enums, the ones that are shown.
+	if(type && data && (type->flags & TypeFlag_IsEnum))
+	{
+		text_format(out, capacity, (char*)"%u. %s", element + 1, EditorEnumValueName(type, data));
+		return;
+	}
+	for(u32 idx = 0;
+		type && data && (idx < type->member_count);
+		++idx)
+	{
+		member_definition *member = (member_definition*)&type->members[idx];
+		type_definition *member_type = (member->flags & (MemberFlag_IsArray | MemberFlag_IsPointer)) ? 0 : ReflectionFindType(member->meta_type);
+		if(member_type && (member_type->flags & TypeFlag_IsEnum) && EditorMemberIsShown(type, meta_type, member, data))
+		{
+			u32 length = cstr_size(out);
+			text_format(out + length, capacity - length, (char*)" %s", EditorEnumValueName(member_type, data + member->offset));
+		}
+	}
 }
 
 internal_f void
@@ -485,7 +506,16 @@ DataAssetInspectorBuildFields(data_asset_inspector_t *tool, ui_state_t *ui, ui_r
 		char title[DATA_ASSET_INSPECTOR_NAME_MAX + 16];
 		text_format(title, sizeof(title), (char*)"%s %u", member->name, tool->selected_element + 1);
 		UILabel(ui, title);
-		EditorDrawEditableProperties(ui, member->meta_type, element, mono_font, &context);
+		context.soft_asset_type = EditorSoftAssetClass(tool->asset_type_desc->meta_type, member->name);
+		type_definition *element_type = ReflectionFindType(member->meta_type);
+		if((element_type->flags & TypeFlag_IsStruct) && (member->meta_type != MetaType_soft_asset_t) && (member->meta_type != MetaType_name_t))
+		{
+			EditorDrawEditableProperties(ui, member->meta_type, element, mono_font, &context);
+		}
+		else
+		{
+			EditorDrawEditableValue(ui, member->name, member->name, member->meta_type, element, mono_font, &context); // a value alone
+		}
 		UIColumnEnd(ui);
 	}
 	UIPanelEnd(ui);

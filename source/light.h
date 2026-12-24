@@ -102,7 +102,7 @@ global_f b32
 LightShadowFaceSees(u32 face, vec3_t light_position, f32 light_radius, vec3_t centre, f32 radius);
 
 /* Only the MY_PROPERTY members are saved in level files. */
-MY_STRUCT(Component=Light)
+MY_STRUCT(Component=Light, Callbacks=(Init, Attached, Transform, Changed, Destroy))
 struct light_component_t
 {
 	light_proxy_t *proxy; // the renderer's copy, set by the render thread; 0 until then (or if it ran out of them)
@@ -113,19 +113,3 @@ struct light_component_t
 
 global_f light_component_t
 LightComponent();
-
-/** LightComponent() for untyped memory: the component table (component.cpp) creates components without knowing their type. */
-global_f void
-LightComponentInit(void *component);
-
-callback_f void
-light_component_t_OnAttached(engine_shared_data_t *shared_data, actor_t *actor, void *component);
-
-callback_f void
-light_component_t_OnTransform(engine_shared_data_t *shared_data, actor_t *actor, void *component);
-
-callback_f void
-light_component_t_OnChanged(engine_shared_data_t *shared_data, actor_t *actor, void *component);
-
-callback_f void
-light_component_t_OnDestroy(engine_shared_data_t *shared_data, actor_t *actor, void *component);

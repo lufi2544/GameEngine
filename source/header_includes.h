@@ -40,6 +40,7 @@
 #include "event_types.h" // a listener and its handle: the game binds too
 #include "input_types.h" // devices, their codes and what happened to them: the game names them in its actions
 #include "action_types.h" // action sets, actions and bindings: the game declares its own
+#include "input_asset.h" // the same as Data Assets: what the editor edits and the action manager reads
 #include "game_mode_types.h" // game modes: the game declares them (GameModuleData) and registers what each one does
 #include "perf_budget_types.h" // performance budgets: the game declares them (GamePerfBudgets)
 #include "perf_budget.h" // ... checked and copied in the loaded code (game_module.h)
@@ -54,6 +55,8 @@
 
 #include "application_components.h"
 #include "game_mode.h"
+#include "engine_context.h"    // what the engine calls of the game's components
+#include "component_manager.h" // ... and who does it
 #include "widget_manager.h"
 #include "blueprint.h"           // the asset, the component and who runs them
 #include "cook_settings.h" // what goes in the cooked game

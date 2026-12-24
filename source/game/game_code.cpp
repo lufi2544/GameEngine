@@ -2,6 +2,7 @@
 
 /* The game's code but what the DLL exports (game.cpp): the tests compile it too, as it is. */
 
+#include "game/generated/game_callbacks_generated.cpp" // what the engine calls of its components and its modes: the prototypes and the tables
 #include "game/character_facing.cpp"
 #include "game/dialog/dialog_player.cpp"
 #include "game/deck/deck.cpp"

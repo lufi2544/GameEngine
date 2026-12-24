@@ -1,0 +1,20 @@
+# The input as assets: which device a binding is of says which other fields it has, and what is picked in one is what the list says.
+open ../data/input/test_jump.asset
+expect box "trigger"
+click "   1. Keyboard Space"
+expect box "key"
+expect no_box "mouse"
+click "Keyboard"
+click "Mouse"
+expect box "mouse"
+expect no_box "key"
+expect box "   1. Mouse Left"
+key Ctrl+Z
+expect box "   1. Keyboard Space"
+expect saved ../data/input/test_jump.asset
+# A set only takes actions.
+open ../data/input/test_set.asset
+click "Add to actions"
+click "(none)"
+expect box "Input actions"
+expect no_box "Dialog"

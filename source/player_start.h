@@ -6,21 +6,12 @@
  * it (game_module.cpp): before GameInit / GameLevelLoaded the spawn, so the game sees the actor; after, the possession, so it is
  * already listening. Like Unreal's; one day a GameMode says the class, and the player start only where (ROADMAP). */
 
-MY_STRUCT(Component=PlayerStart)
+MY_STRUCT(Component=PlayerStart, Callbacks=(Changed))
 struct player_start_component_t
 {
 	MY_PROPERTY()
 	name_t actor_type; // an actor asset ("../data/actors/kira.asset"): what is born here; none = nothing
 };
-
-global_f void
-PlayerStartComponentInit(void *component);
-
-global_f void
-player_start_component_t_OnAttached(engine_shared_data_t *shared_data, actor_t *actor, void *component);
-
-global_f void
-player_start_component_t_OnChanged(engine_shared_data_t *shared_data, actor_t *actor, void *component);
 
 /** Spawns the actor_type of the first live player start (creation order) at its place. ACTOR_HANDLE_NONE if there is none, it
  * has no actor_type, or the spawn fails (logged). */

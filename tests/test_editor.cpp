@@ -1106,8 +1106,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "components are shown without keys: tw
 		idx < 2;
 		++idx)
 	{
-		sprite_component_t sprite = {};
-		SpriteComponentInit(&sprite);
+		sprite_component_t sprite = SpriteComponent();
 		ActorManagerActorAttachComponent(&actor_manager, ActorHandleOf(actor), &sprite, sizeof(sprite), ComponentType_Sprite, TestsEditorNoAttach);
 	}
 	REQUIRE_EQ(actor->components_num, 2u);

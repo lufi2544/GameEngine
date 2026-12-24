@@ -151,10 +151,10 @@ AddonComponent()
 	return result;
 }
 
-global_f void
-AddonComponentInit(void *component)
+internal_f void
+AddonOnInit(addon_component_t *addon)
 {
-	*(addon_component_t*)component = AddonComponent();
+	*addon = AddonComponent();
 }
 
 /** Takes its shape (`shape`), and lets go of the one it held. On attach and on change: not when it only moves. */
@@ -195,34 +195,32 @@ AddonComponentSendToRenderer(engine_shared_data_t *shared_data, actor_t *actor, 
 	RendererSetAddon(component, &proxy);
 }
 
-callback_f void
-addon_component_t_OnAttached(engine_shared_data_t *shared_data, actor_t *actor, void *component)
+internal_f void
+AddonOnAttached(engine_shared_data_t *shared_data, actor_t *actor, addon_component_t *addon)
 {
-	AddonComponentTake(shared_data, (addon_component_t*)component);
-	AddonComponentSendToRenderer(shared_data, actor, (addon_component_t*)component);
+	AddonComponentTake(shared_data, addon);
+	AddonComponentSendToRenderer(shared_data, actor, addon);
 }
 
-callback_f void
-addon_component_t_OnChanged(engine_shared_data_t *shared_data, actor_t *actor, void *component)
+internal_f void
+AddonOnChanged(engine_shared_data_t *shared_data, actor_t *actor, addon_component_t *addon)
 {
-	AddonComponentTake(shared_data, (addon_component_t*)component);
-	AddonComponentSendToRenderer(shared_data, actor, (addon_component_t*)component);
+	AddonComponentTake(shared_data, addon);
+	AddonComponentSendToRenderer(shared_data, actor, addon);
 }
 
-callback_f void
-addon_component_t_OnTransform(engine_shared_data_t *shared_data, actor_t *actor, void *component)
+internal_f void
+AddonOnTransform(engine_shared_data_t *shared_data, actor_t *actor, addon_component_t *addon)
 {
-	addon_component_t *addon = (addon_component_t*)component;
 	if(addon->shape_handle != 0)
 	{
 		AddonComponentSendToRenderer(shared_data, actor, addon);
 	}
 }
 
-callback_f void
-addon_component_t_OnDestroy(engine_shared_data_t *shared_data, actor_t *actor, void *component)
+internal_f void
+AddonOnDestroy(engine_shared_data_t *shared_data, actor_t *actor, addon_component_t *addon)
 {
-	addon_component_t *addon = (addon_component_t*)component;
 	RendererDestroyAddon(addon);
 	AssetManagerRelease(shared_data, AssetType_AddonShape, addon->shape_handle);
 	addon->shape_handle = 0;

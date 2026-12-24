@@ -67,22 +67,27 @@ MeshComponentSendToRenderer(engine_shared_data_t *shared_data, actor_t *actor, m
 	                ActorEntityId(actor));
 }
 
-callback_f void
-mesh_component_t_OnAttached(engine_shared_data_t *shared_data, actor_t *actor, void *component)
+internal_f void
+MeshOnInit(mesh_component_t *mesh)
 {
-	MeshComponentSendToRenderer(shared_data, actor, (mesh_component_t*)component);
+	*mesh = MeshComponent();
 }
 
-callback_f void
-mesh_component_t_OnTransform(engine_shared_data_t *shared_data, actor_t *actor, void *component)
+internal_f void
+MeshOnAttached(engine_shared_data_t *shared_data, actor_t *actor, mesh_component_t *mesh)
 {
-	RendererSetMeshTransform((mesh_component_t*)component, &actor->transform);
+	MeshComponentSendToRenderer(shared_data, actor, mesh);
 }
 
-callback_f void
-mesh_component_t_OnDestroy(engine_shared_data_t *shared_data, actor_t *actor, void *component)
+internal_f void
+MeshOnTransform(engine_shared_data_t *shared_data, actor_t *actor, mesh_component_t *mesh)
 {
-	mesh_component_t *mesh = (mesh_component_t*)component;
+	RendererSetMeshTransform(mesh, &actor->transform);
+}
+
+internal_f void
+MeshOnDestroy(engine_shared_data_t *shared_data, actor_t *actor, mesh_component_t *mesh)
+{
 	RendererDestroyMesh(mesh);
 	AssetManagerRelease(shared_data, AssetType_Mesh, mesh->mesh_handle);
 	AssetManagerRelease(shared_data, AssetType_Texture, mesh->texture_handle);
@@ -90,8 +95,8 @@ mesh_component_t_OnDestroy(engine_shared_data_t *shared_data, actor_t *actor, vo
 	mesh->texture_handle = 0;
 }
 
-callback_f void
-mesh_component_t_OnChanged(engine_shared_data_t *shared_data, actor_t *actor, void *component)
+internal_f void
+MeshOnChanged(engine_shared_data_t *shared_data, actor_t *actor, mesh_component_t *mesh)
 {
-	MeshComponentSendToRenderer(shared_data, actor, (mesh_component_t*)component);
+	MeshComponentSendToRenderer(shared_data, actor, mesh);
 }

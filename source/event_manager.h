@@ -43,6 +43,7 @@ global_f b32
 EventManagerInit(event_manager_t *event_manager, arena_t *memory, engine_shared_data_t *shared_data);
 
 /** A new event without listeners: its number, 0 (logged) if there is no room. owner: whose it is (enum_event_owner). */
+MY_GAME_API()
 global_f u32
 EventManagerCreateEvent(event_manager_t *event_manager, char *name, u32 owner);
 
@@ -52,10 +53,12 @@ EventManagerDestroyEvent(event_manager_t *event_manager, u32 event);
 
 /** callback(context, payload) on every broadcast of the event, until it is unbound. EVENT_HANDLE_NONE (logged) if the event
  * does not exist or has no free slot. */
+MY_GAME_API()
 global_f event_handle_t
 EventManagerBind(event_manager_t *event_manager, u32 event, event_callback_t *callback, void *context, u32 owner);
 
 /** False if it named nobody (already unbound, or its event destroyed): nothing changes. */
+MY_GAME_API()
 global_f b32
 EventManagerUnbind(event_manager_t *event_manager, event_handle_t handle);
 
@@ -68,6 +71,7 @@ global_f u32
 EventManagerDestroyOwner(event_manager_t *event_manager, u32 owner);
 
 /** Calls every listener of the event now, with this payload (valid during the calls). An old number does nothing. */
+MY_GAME_API()
 global_f void
 EventManagerBroadcast(event_manager_t *event_manager, u32 event, void *payload);
 

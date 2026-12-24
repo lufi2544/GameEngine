@@ -20,16 +20,15 @@ GameModeManagerMode(game_mode_manager_t *game_mode_manager, u32 type)
 
 global_f u32
 GameModeManagerRegister(game_mode_manager_t *game_mode_manager, game_mode_callbacks_desc_t *callbacks, u32 count,
-                        void *state_memory, u32 state_size, arena_t *arena, void *context)
+                        void *state_memory, u32 state_size, game_memory_t *memory)
 {
 	if(!game_mode_manager)
 	{
 		return 0;
 	}
-	game_mode_manager->registered.context = context;
 	game_mode_manager->registered.state_memory = (u8*)state_memory;
 	game_mode_manager->registered.state_size = state_memory ? state_size : 0;
-	game_mode_manager->registered.arena = arena;
+	game_mode_manager->registered.memory = memory;
 	u32 registered = 0;
 	for(u32 idx = 0;
 		idx < count;
@@ -68,9 +67,7 @@ GameModeManagerFrame(game_mode_manager_t *game_mode_manager, u32 type, input_t *
 	frame.input = input;
 	frame.dt = dt;
 	frame.type = type;
-	frame.state = game_mode_manager->registered.state_memory;
-	frame.state_size = game_mode_manager->registered.modes[type].state_size;
-	frame.arena = game_mode_manager->registered.arena;
+	frame.memory = game_mode_manager->registered.memory;
 	frame.camera = game_mode_manager->camera;
 	frame.world_overlay = game_mode_manager->world_overlay;
 	frame.debug_draw = game_mode_manager->debug_draw;
@@ -113,7 +110,7 @@ GameModeManagerBegin(game_mode_manager_t *game_mode_manager, u32 type)
 	if(game_mode->begin)
 	{
 		game_mode_frame_t frame = GameModeManagerFrame(game_mode_manager, type, 0, 0.0f);
-		game_mode->begin(game_mode_manager->registered.context, &frame);
+		game_mode->begin(&frame, game_mode_manager->registered.state_memory);
 	}
 }
 
@@ -194,7 +191,7 @@ GameModeManagerUpdate(game_mode_manager_t *game_mode_manager, input_t *input, f3
 	if(game_mode && game_mode->update)
 	{
 		game_mode_frame_t frame = GameModeManagerFrame(game_mode_manager, game_mode_manager->registered.active, input, dt);
-		game_mode->update(game_mode_manager->registered.context, &frame);
+		game_mode->update(&frame, game_mode_manager->registered.state_memory);
 	}
 }
 
@@ -211,7 +208,7 @@ GameModeManagerStop(game_mode_manager_t *game_mode_manager)
 	if(game_mode && game_mode->end)
 	{
 		game_mode_frame_t frame = GameModeManagerFrame(game_mode_manager, type, 0, 0.0f);
-		game_mode->end(game_mode_manager->registered.context, &frame);
+		game_mode->end(&frame, game_mode_manager->registered.state_memory);
 	}
 }
 

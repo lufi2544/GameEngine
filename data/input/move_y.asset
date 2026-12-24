@@ -1,0 +1,11 @@
+version 1
+asset InputAction
+{
+	type ActionType_Axis
+	trigger ActionTrigger_Held
+	bindings
+	{
+		{ device InputDevice_Keyboard key InputKey_W mouse MouseInput_Left scale 1 }
+		{ device InputDevice_Keyboard key InputKey_S mouse MouseInput_Left scale -1 }
+	}
+}

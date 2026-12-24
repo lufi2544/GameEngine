@@ -43,6 +43,7 @@ LevelInit(level_t *level, arena_t *memory, engine_shared_data_t *shared_data);
  * for in the asset registry: false (logged) if there is no level called that. Only noted: the engine reads it at the start of the next
  * frame (EngineUpdateLevelChange), and the game is told when it is there (GameLevelLoaded). If the file is broken, the log says why and
  * the level on screen stays. Asked twice in a frame, the last one. */
+MY_GAME_API()
 global_f b32
 LevelRequestChange(engine_shared_data_t *shared_data, char *name);
 

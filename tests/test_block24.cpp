@@ -177,6 +177,17 @@ struct tests_block24_t : tests_battle_mode_t
 		AssetManagerClearReflected(tests_dialog_t::TestsDialogAssetManager());
 	}
 
+	/** The Begin of the components of the level that has just been loaded (StoryGate), as the engine does before its mode. */
+	void BeginComponents()
+	{
+		component_manager_t *component_manager = SUBSYSTEM(&g_engine->shared_data, ComponentManager);
+		ComponentManagerClear(component_manager);
+		ComponentManagerRegister(component_manager, (component_play_callbacks_t*)k_game_component_callbacks, ArrayCount(k_game_component_callbacks),
+		                         &memory);
+		ComponentManagerBeginNew(component_manager);
+		ComponentManagerClear(component_manager);
+	}
+
 	static asset_registry_t *TestsBlock24Registry()
 	{
 		static asset_registry_t registry; // big: not on the stack
@@ -388,20 +399,18 @@ struct tests_block24_explore_t : tests_block24_t
 	{
 		explore = {};
 		Load(name);
-		StoryApplyGates(&g_engine->shared_data, &g_memory.transient, &state.progress);
+		BeginComponents();
 		player = SpawnPlayer();
 		REQUIRE(PlayerControllerPossess(&player_controller, &actors.actor_manager, player));
 		explore_frame = frame;
 		explore_frame.type = GameModeType_Explore;
-		explore_frame.state = &explore;
-		explore_frame.state_size = sizeof(explore);
 		explore_frame.dt = 0.016f;
-		ExploreModeBegin(&state, &explore_frame);
+		ExploreModeOnBegin(&explore_frame, &explore);
 	}
 
 	void Leave()
 	{
-		ExploreModeEnd(&state, &explore_frame);
+		ExploreModeOnEnd(&explore_frame, &explore);
 		DialogStop(&g_engine->shared_data, &state.dialog_player);
 		PlayerControllerUnpossess(&player_controller);
 	}
@@ -413,7 +422,7 @@ struct tests_block24_explore_t : tests_block24_t
 			DialogUpdate(&g_engine->shared_data, &state.dialog_player, state.controls.b_advance, explore_frame.dt);
 			GameControlsEndFrame(&state.controls);
 		}
-		ExploreModeUpdate(&state, &explore_frame);
+		ExploreModeOnUpdate(&explore_frame, &explore);
 		BlueprintManagerUpdate(SUBSYSTEM(&g_engine->shared_data, BlueprintManager), explore_frame.dt); // after the mode, as the engine
 	}
 
@@ -693,7 +702,7 @@ struct tests_fight_t : tests_block24_t
 	{
 		tests_subsystem_scope_t no_assets(Subsystem_AssetRegistry, EmptyRegistry()); // no renderer here: its meshes and textures are not found
 		Load(map);
-		StoryApplyGates(&g_engine->shared_data, &g_memory.transient, &state.progress);
+		BeginComponents();
 		SpawnPlayer();
 		battle = {};
 		REQUIRE(BattleUnitsReadLevel(&battle.units, &battle.board, &g_engine->shared_data, &g_memory.transient));
@@ -782,7 +791,7 @@ TEST_CASE_FIXTURE(tests_block24_t, "one who calls others: a new one next to it e
 	summon_component_t summon = { { NameFromText(TestsLevelStrings(), (char*)"../data/actors/enemy_warden.asset") }, 2, 1 };
 	REQUIRE(ActorManagerActorAddComponent(&actors.actor_manager, boss, GameType_Summon, &summon));
 	Unit(UnitTeam_Player, 5.0f, 3.0f, 50, 3, 1, 4);
-	BattleModeBegin(&state, &frame);
+	BattleModeOnBegin(&frame, &battle);
 	REQUIRE(battle.b_ready);
 	battle.units.units[0].turns_acted = 1;
 	CHECK_FALSE(BattleAiSummon(&battle.board, &battle.units, 0, &g_engine->shared_data));
@@ -808,7 +817,7 @@ TEST_CASE_FIXTURE(tests_battle_mode_t, "won, in a level with a reward: its scree
 	reward.credits = 80;
 	reward.card = Card_Echo;
 	REQUIRE(ActorManagerActorAddComponent(&actors.actor_manager, enemy, GameType_BattleReward, &reward)); // on one that falls
-	BattleModeBegin(&state, &frame);
+	BattleModeOnBegin(&frame, &battle);
 	REQUIRE(battle.b_ready);
 	CHECK(battle.result.b_reward);
 	CHECK_EQ(battle.hand.count, 5u); // nobody brings cards: the player's deck
@@ -849,7 +858,7 @@ TEST_CASE_FIXTURE(tests_battle_mode_t, "an order and End turn in the same frame:
 	Grid(6, 4);
 	Unit(UnitTeam_Player, 1.0f, 1.0f, 10, 3, 1, 4);
 	Unit(UnitTeam_Enemy, 5.0f, 3.0f, 10, 2, 1, 3);
-	BattleModeBegin(&state, &frame);
+	BattleModeOnBegin(&frame, &battle);
 	Click(1, 1);
 	state.controls.b_end_turn = true;
 	Click(2, 1);

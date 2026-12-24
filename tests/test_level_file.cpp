@@ -68,8 +68,6 @@ TEST_CASE("the component table matches enum_component_type")
 		{
 			CHECK(desc->meta_type < MetaType_num);
 			CHECK(desc->size == all_type_definitions[desc->meta_type]->size);
-			CHECK(desc->init != nullptr);
-			CHECK(desc->on_attached != nullptr);
 		}
 	}
 

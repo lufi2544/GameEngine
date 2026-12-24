@@ -104,7 +104,7 @@ enum enum_story : u32
 static_assert(Story_Num <= 32, "The facts are the bits of a u32");
 
 /* An actor that is only in the level before something happens, or only after it. Looked at when the level is loaded. */
-MY_STRUCT(Component=StoryGate)
+MY_STRUCT(Component=StoryGate, Callbacks=(Begin))
 struct story_gate_component_t
 {
 	MY_PROPERTY()

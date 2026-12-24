@@ -707,7 +707,7 @@ TEST_CASE("each component_<Type>_t is the struct of its enum: the size its gener
 
 TEST_CASE("every engine component type, put together: its generated row and its own row of callbacks")
 {
-	// k_component_type_callbacks has one row per type (static_assert), but a row with the wrong number would leave one without them.
+	// Its callbacks are those it asks for in its struct. All of them ask for Changed: without it the editor does not let them be edited.
 	for(u32 type = ComponentType_None + 1;
 		type < ComponentType_Num;
 		++type)
@@ -716,11 +716,15 @@ TEST_CASE("every engine component type, put together: its generated row and its 
 		REQUIRE(component_type);
 		CAPTURE(component_type->name);
 		CHECK_EQ((u32)component_type->type, type);
-		CHECK(component_type->init != nullptr);
-		CHECK(component_type->on_attached != nullptr);
 		CHECK(component_type->on_changed != nullptr);
 		CHECK(ReflectionFindType(component_type->meta_type)->size == component_type->size);
 	}
+	component_type_desc_t *mesh = ComponentFindType(ComponentType_Mesh);
+	CHECK(mesh->init != nullptr);
+	CHECK(mesh->on_attached != nullptr);
+	CHECK(mesh->on_transform != nullptr);
+	CHECK(mesh->on_destroy != nullptr);
+	CHECK(ComponentFindType(ComponentType_PlayerStart)->init == nullptr); // it does not ask for it: all zero
 }
 
 TEST_CASE_FIXTURE(tests_actor_manager_fixture_t, "ACTOR_FIND_COMPONENT / ACTOR_FIND_COMPONENTS give the components as their own type")

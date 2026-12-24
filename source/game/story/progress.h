@@ -46,8 +46,3 @@ ProgressWinCard(progress_t *progress, u32 card);
 /** The card that waited comes in if there is room now. */
 internal_f void
 ProgressTakeWaitingCard(progress_t *progress);
-
-/** Destroys the actors of the level whose StoryGate says they are not there now. Once, when the level has just been loaded. Calls the
- * engine. */
-internal_f void
-StoryApplyGates(engine_shared_data_t *shared_data, arena_t *arena, progress_t *progress);

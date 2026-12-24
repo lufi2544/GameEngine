@@ -497,6 +497,20 @@ TEST_CASE_FIXTURE(tests_battle_t, "an enemy hits the weakest hero in its range; 
 
 /* The whole mode, in process, with its own actors, widgets and player: the units are actors with Unit and Health (the real game's
  * types), the clicks go through the player's view like the mouse does, and frames are ticked as the engine ticks the mode. */
+/** The game's memory with this state, as GameInit leaves it, and a transient of its own (the engine's is used by what the game calls). */
+static game_memory_t
+TestsGameMemory(game_state_t *state)
+{
+	static u8 transient[Megabyte(1)];
+	game_memory_t memory = {};
+	memory.permanent.data = (u8*)state;
+	memory.permanent.size = sizeof(*state);
+	memory.permanent.used = sizeof(*state);
+	memory.transient.data = transient;
+	memory.transient.size = sizeof(transient);
+	return memory;
+}
+
 struct tests_battle_mode_t
 {
 	tests_actor_manager_fixture_t actors;
@@ -508,6 +522,7 @@ struct tests_battle_mode_t
 	camera_t camera;
 	game_state_t state;
 	battle_state_t battle;
+	game_memory_t memory;
 	game_mode_frame_t frame;
 	debug_draw_list_t *world_overlay;
 
@@ -529,9 +544,8 @@ struct tests_battle_mode_t
 		frame = {};
 		frame.shared_data = &g_engine->shared_data;
 		frame.type = GameModeType_Battle;
-		frame.state = &battle;
-		frame.state_size = sizeof(battle);
-		frame.arena = &g_memory.transient;
+		memory = TestsGameMemory(&state);
+		frame.memory = &memory;
 		frame.camera = &camera;
 		frame.world_overlay = world_overlay;
 		LookAt(-1, -1); // off the board
@@ -539,7 +553,7 @@ struct tests_battle_mode_t
 
 	~tests_battle_mode_t()
 	{
-		BattleModeEnd(&state, &frame);
+		BattleModeOnEnd(&frame, &battle);
 		WidgetManagerClear(TestsWidgetManager());
 		WidgetAssetUnloadUnused(&g_engine->shared_data);
 	}
@@ -580,7 +594,7 @@ struct tests_battle_mode_t
 	{
 		frame.dt = dt;
 		DebugDrawClear(world_overlay);
-		BattleModeUpdate(&state, &frame);
+		BattleModeOnUpdate(&frame, &battle);
 	}
 
 	void Click(s32 x, s32 z)
@@ -614,7 +628,7 @@ TEST_CASE_FIXTURE(tests_battle_mode_t, "a battle: the board and units from the a
 	Grid(6, 4);
 	actor_handle_t hero = Unit(UnitTeam_Player, 0.2f, 0.9f, 10, 3, 1, 4); // off centre: placed on tile (0, 1)
 	actor_handle_t enemy = Unit(UnitTeam_Enemy, 5.0f, 1.0f, 6, 2, 1, 3);
-	BattleModeBegin(&state, &frame);
+	BattleModeOnBegin(&frame, &battle);
 	REQUIRE(battle.b_ready);
 	CHECK_EQ(battle.units.count, 2u);
 	CHECK_VEC3(Position(hero), 0.0f, 0.0f, 1.0f);
@@ -673,7 +687,7 @@ TEST_CASE_FIXTURE(tests_battle_mode_t, "cards in a battle: a widget per card of 
 	unit->cards[0] = Card_Snipe;
 	unit->cards[1] = Card_Grenade;
 	actor_handle_t enemy = Unit(UnitTeam_Enemy, 4.0f, 1.0f, 20, 2, 1, 3);
-	BattleModeBegin(&state, &frame);
+	BattleModeOnBegin(&frame, &battle);
 	REQUIRE(battle.b_ready);
 	REQUIRE_EQ(battle.hand.count, 2u);
 	Update();
@@ -703,7 +717,7 @@ TEST_CASE_FIXTURE(tests_battle_mode_t, "cards in a battle: a widget per card of 
 TEST_CASE_FIXTURE(tests_battle_mode_t, "a level without a board: no battle, and nothing breaks")
 {
 	Unit(UnitTeam_Player, 0.0f, 0.0f, 10, 3, 1, 4);
-	BattleModeBegin(&state, &frame);
+	BattleModeOnBegin(&frame, &battle);
 	CHECK_FALSE(battle.b_ready);
 	Update();
 	CHECK_EQ(world_overlay->vertex_count, 0u);

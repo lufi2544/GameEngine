@@ -122,9 +122,11 @@ global_f void
 TraceCounter(u32 name, char *text, u64 value);
 
 /** What the macros do, through trace_scope_t. */
+MY_GAME_API()
 global_f void
 TraceBegin(trace_scope_data_t *scope, u32 name, char *text, u64 value, u32 kind);
 
+MY_GAME_API()
 global_f void
 TraceEnd(trace_scope_data_t *scope);
 

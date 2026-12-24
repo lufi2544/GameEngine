@@ -10,12 +10,14 @@
  * changes nothing. The game never goes on with the memory of the old code (a struct that changed would be read wrong):
  * whoever runs it starts it again, with its memory empty.
  *
- * Without code (GameModuleLoad failed) the game is stubs that do nothing. */
+ * Without code (GameModuleLoad failed) there is nothing to call. */
 
 #define GAME_PATH_MAX        260
 #define GAME_LOCK_WARNING_MS 10000.0      // a lock that is there for longer is probably from a build that was killed
 
-enum enum_game_function
+/* What game.dll has to export: GameFunction_Init is its GameInit (the name comes from here). */
+MY_ENUM()
+enum enum_game_function : u32
 {
 	GameFunction_Init,
 	GameFunction_Update,
@@ -28,12 +30,12 @@ enum enum_game_function
 /* One loaded copy of the DLL. */
 struct game_code_t
 {
-	platform_library_t *library;       // 0: the stubs
+	platform_library_t *library;       // 0: no game
 	char path[GAME_PATH_MAX];          // loaded/game_<pid>_<0 or 1>.dll; the library itself in the cooked game
 	b32 b_copy;                        // path is a copy: deleted when it is let go of
-	void *functions[GameFunction_Num]; // enum_game_function: the DLL's, or the stubs
-	perf_budget_table_t perf_budgets;  // what it declares (GamePerfBudgets), copied: none for the stubs
-	game_config_function_t *config_function; // GameConfig: asked when the game starts. 0 = it has none (the stubs)
+	void *functions[GameFunction_Num]; // enum_game_function: the DLL's, 0 without one
+	perf_budget_table_t perf_budgets;  // what it declares (GamePerfBudgets), copied: none without a game
+	game_config_function_t *config_function; // GameConfig: asked when the game starts. 0 = it has none
 };
 
 struct game_module_t
@@ -55,7 +57,7 @@ struct game_module_t
 };
 
 /** A subsystem (subsystem.h): takes the game's memory (the game sandbox, all of it, for good) and fills the engine_api_t
- * for the engine's actor manager. The stubs until a load. memory (its own sandbox): the two copies of what the DLL declares. */
+ * for the engine's actor manager. No code until a load. memory (its own sandbox): the two copies of what the DLL declares. */
 global_f b32
 GameModuleInit(game_module_t *game_module, arena_t *memory, engine_shared_data_t *shared_data);
 
@@ -65,7 +67,7 @@ global_f void
 GameModuleForgetInput(engine_shared_data_t *shared_data);
 
 /** The first load: the DLL at `path` from now on (a copy of it). It does not start the game. Deletes the copies that
- * engines no longer running left behind. False (logged): it could not, and the game is the stubs. */
+ * engines no longer running left behind. False (logged): it could not, and there is no game. */
 global_f b32
 GameModuleLoad(game_module_t *game_module, char *path);
 
@@ -90,7 +92,7 @@ GameModuleApplyPendingData(game_module_t *game_module);
 global_f b32
 GameModuleHotReload(game_module_t *game_module);
 
-/** Stops the game, back to the stubs, and the copy deleted. */
+/** Stops the game, lets go of its code and deletes the copy. */
 global_f void
 GameModuleUnload(game_module_t *game_module);
 
@@ -102,7 +104,7 @@ GameModuleIsLoaded(game_module_t *game_module);
 global_f b32
 GameModuleDeclareConfig(game_module_t *game_module);
 
-/** The performance budgets the loaded game declares (perf_budget.h): b_declared false if it has none (or the stubs run). */
+/** The performance budgets the loaded game declares (perf_budget.h): b_declared false if it has none (or there is no game). */
 global_f perf_budget_table_t*
 GameModulePerfBudgets(game_module_t *game_module);
 
