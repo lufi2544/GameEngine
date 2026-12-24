@@ -45,10 +45,10 @@ FlagSet(blueprint_call_t *call, name_t flag)
 }
 
 internal_f b32
-QuestIsAt(blueprint_call_t *call, soft_asset_t quest, u32 step)
+QuestIsAt(blueprint_call_t *call, soft_asset_t quest, s32 step)
 {
 	quest_progress_t *progress = QuestManagerFind(&BlueprintCallGameState(call)->quest_manager, quest);
-	return progress && !progress->b_finished && (progress->steps_done + 1 == step);
+	return progress && !progress->b_finished && ((s32)progress->steps_done + 1 == step);
 }
 
 internal_f b32
@@ -58,23 +58,43 @@ QuestIsFinished(blueprint_call_t *call, soft_asset_t quest)
 	return progress && progress->b_finished;
 }
 
+internal_f s32
+QuestStep(blueprint_call_t *call, soft_asset_t quest)
+{
+	quest_progress_t *progress = QuestManagerFind(&BlueprintCallGameState(call)->quest_manager, quest);
+	return (progress && !progress->b_finished) ? ((s32)progress->steps_done + 1) : 0;
+}
+
 internal_f b32
-CreditsHas(blueprint_call_t *call, u32 amount)
+CreditsHas(blueprint_call_t *call, s32 amount)
 {
-	return BlueprintCallGameState(call)->progress.credits >= amount;
+	return (s64)BlueprintCallGameState(call)->progress.credits >= (s64)amount;
 }
 
 internal_f void
-CreditsGive(blueprint_call_t *call, u32 amount)
+CreditsGive(blueprint_call_t *call, s32 amount)
 {
-	BlueprintCallGameState(call)->progress.credits += amount;
+	BlueprintCallGameState(call)->progress.credits += (amount > 0) ? (u32)amount : 0; // less than nothing gives nothing
 }
 
 internal_f void
-CreditsTake(blueprint_call_t *call, u32 amount)
+CreditsTake(blueprint_call_t *call, s32 amount)
 {
 	progress_t *progress = &BlueprintCallGameState(call)->progress;
-	progress->credits -= (amount < progress->credits) ? amount : progress->credits;
+	u32 taken = (amount > 0) ? (u32)amount : 0;
+	progress->credits -= (taken < progress->credits) ? taken : progress->credits;
+}
+
+internal_f s32
+CreditsCount(blueprint_call_t *call)
+{
+	return (s32)BlueprintCallGameState(call)->progress.credits;
+}
+
+internal_f s32
+DeckCount(blueprint_call_t *call)
+{
+	return (s32)BlueprintCallGameState(call)->progress.deck.count;
 }
 
 internal_f void

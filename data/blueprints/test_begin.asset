@@ -29,6 +29,8 @@ asset Blueprint
 				{
 					name "amount"
 					text "60"
+					from 0
+					output ""
 				}
 			}
 		}
@@ -47,6 +49,8 @@ asset Blueprint
 				{
 					name "b_mirrored"
 					text "true"
+					from 0
+					output ""
 				}
 			}
 		}

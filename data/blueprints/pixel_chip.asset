@@ -30,10 +30,14 @@ asset Blueprint
 				{
 					name "quest"
 					text "../data/quests/pixel_chip.asset"
+					from 0
+					output ""
 				}
 				{
 					name "step"
 					text "2"
+					from 0
+					output ""
 				}
 			}
 		}

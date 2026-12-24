@@ -27,6 +27,7 @@
 #define BLUEPRINT_EDITOR_NODE_WIDTH  220.0f
 #define BLUEPRINT_EDITOR_NODE_ROW    22.0f  // its title, and each line under it
 #define BLUEPRINT_EDITOR_HANDLE      14.0f  // the square a wire is pulled from
+#define BLUEPRINT_EDITOR_VALUE_HANDLE 12.0f // the square of a value
 #define BLUEPRINT_EDITOR_LIGHT_SECONDS 0.8f // a box that was done stays lit this long, less and less
 
 struct blueprint_editor_t
@@ -52,6 +53,8 @@ struct blueprint_editor_t
 	f32 drag_y;
 	u32 wire_from;              // a wire is being pulled from this box, 0 = no
 	u32 wire_output;            // ... from this way out
+	b32 b_wire_value;           // it brings a value, not a turn: from its result or, of an event, from its parameter wire_value
+	name_t wire_value;
 
 	// The menu of the right button.
 	u32 menu_node;              // the box it is of; 0 = of nothing: the functions there are
@@ -103,9 +106,19 @@ BlueprintEditorDeleteNode(blueprint_editor_t *blueprint_editor, u32 id);
 global_f b32
 BlueprintEditorConnect(blueprint_editor_t *blueprint_editor, u32 from, u32 output, u32 to);
 
+/** The parameter of a box takes its value from another one: from its result (output = NAME_NONE) or, of an event, from its parameter `output`.
+ * from = 0 lets go of it: its text counts again. False, with a notice, if it cannot be: another type, or they would go round. */
+global_f b32
+BlueprintEditorConnectValue(blueprint_editor_t *blueprint_editor, u32 from, name_t output, u32 to, name_t parameter);
+
 /** Where a box is in the window. */
 global_f ui_rect_t
 BlueprintEditorNodeRect(blueprint_editor_t *blueprint_editor, blueprint_node_t *node);
+
+/** Where the square of a parameter is, in the window: on the left, where its wire ends; of an event, on the right, where it starts. NAME_NONE =
+ * the one of its result. */
+global_f void
+BlueprintEditorValuePoint(blueprint_editor_t *blueprint_editor, blueprint_node_t *node, name_t parameter, f32 *x, f32 *y);
 
 /** Where the wire of a way out starts, in the window: the middle of its square. */
 global_f void

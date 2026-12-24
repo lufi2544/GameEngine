@@ -141,6 +141,29 @@ struct tests_blueprint_editor_t
 		Drag(x - 8.0f, y, to_x, to_y);
 	}
 
+	name_t Name(const char *text)
+	{
+		return text[0] ? NameFromText(TestsLevelStrings(), (char*)text) : NAME_NONE;
+	}
+
+	// From the square of what a box gives ("" = its result) to the one of a parameter of another; or, taking it off, from that one.
+	void PullValue(u32 from, const char *output, u32 to, const char *parameter)
+	{
+		f32 x0 = 0.0f;
+		f32 y0 = 0.0f;
+		f32 x1 = 0.0f;
+		f32 y1 = 0.0f;
+		BlueprintEditorValuePoint(blueprint_editor, Node(from), Name(output), &x0, &y0);
+		BlueprintEditorValuePoint(blueprint_editor, Node(to), Name(parameter), &x1, &y1);
+		Drag(x0 - 8.0f, y0, x1 + 8.0f, y1);
+	}
+
+	u32 From(u32 id, const char *parameter)
+	{
+		blueprint_value_t *value = BlueprintFindValue(Node(id), (char*)parameter);
+		return value ? value->from : 0;
+	}
+
 	string_t Value(u32 id, const char *name)
 	{
 		name_t value = BlueprintNodeValue(Node(id), (char*)name);
@@ -330,6 +353,123 @@ TEST_CASE_FIXTURE(tests_blueprint_editor_t, "in Play: the box somebody waits in 
 
 	blueprint_manager.runs[0].blueprint = NameFromText(TestsLevelStrings(), (char*)"another.asset");
 	CHECK_EQ(BlueprintEditorNodeLight(blueprint_editor, 3, 0), 0.0f);
+}
+
+#define TESTS_BLUEPRINT_VALUES \
+	"{ id 1 function \"OnBegin\" next { 2 } }" \
+	"{ id 2 function \"WaitSeconds\" x 300 values { { name \"seconds\" text \"1.5\" } } }" \
+	"{ id 3 function \"ToFloat\" x 0 y 200 values { { name \"value\" text \"3\" } } }" \
+	"{ id 4 function \"Add\" x 0 y 400 }" \
+	"{ id 5 function \"Multiply\" x 300 y 400 }"
+
+TEST_CASE_FIXTURE(tests_blueprint_editor_t, "values: pulled from a result to a parameter of the same type, never round, and taken off its text is back")
+{
+	Open(TESTS_BLUEPRINT_VALUES);
+	PullValue(3, "", 2, "seconds");
+	CHECK_EQ(From(2, "seconds"), 3u);
+	CHECK(Value(2, "seconds") == "1.5"); // for when it goes
+	CHECK_EQ(Node(2)->next[0], 0u);
+	Frame();
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"seconds: ToFloat", false));
+	Key(InputKey_Z, true); // the whole pull is one change
+	CHECK_EQ(From(2, "seconds"), 0u);
+	Key(InputKey_Y, true);
+	CHECK_EQ(From(2, "seconds"), 3u);
+
+	PullValue(4, "", 2, "seconds"); // an s32
+	CHECK_EQ(From(2, "seconds"), 3u);
+	CHECK(TestsContains(blueprint_editor->notice.text, (char*)"only the same type"));
+	PullValue(4, "", 5, "a");
+	PullValue(4, "", 5, "b");
+	CHECK_EQ(From(5, "a"), 4u);
+	CHECK_EQ(From(5, "b"), 4u);
+	PullValue(5, "", 4, "a"); // round
+	CHECK_EQ(From(4, "a"), 0u);
+	CHECK(TestsContains(blueprint_editor->notice.text, (char*)"round"));
+	PullValue(4, "", 4, "b"); // itself
+	CHECK_EQ(From(4, "b"), 0u);
+
+	// Off: pulled from its parameter to another one, and to nothing.
+	f32 x = 0.0f;
+	f32 y = 0.0f;
+	BlueprintEditorValuePoint(blueprint_editor, Node(5), Name("b"), &x, &y);
+	f32 to_x = 0.0f;
+	f32 to_y = 0.0f;
+	BlueprintEditorValuePoint(blueprint_editor, Node(3), Name("value"), &to_x, &to_y);
+	Drag(x + 8.0f, y, to_x + 8.0f, to_y);
+	CHECK_EQ(From(5, "b"), 0u);
+	CHECK_EQ(From(3, "value"), 4u);
+	BlueprintEditorValuePoint(blueprint_editor, Node(2), Name("seconds"), &x, &y);
+	Drag(x + 8.0f, y, x + 400.0f, y + 250.0f);
+	CHECK_EQ(From(2, "seconds"), 0u);
+	CHECK(Value(2, "seconds") == "1.5");
+
+	// A turn does not go to a value.
+	CHECK_FALSE(BlueprintEditorConnect(blueprint_editor, 2, 0, 4));
+	CHECK_FALSE(BlueprintEditorConnect(blueprint_editor, 4, 0, 2));
+}
+
+TEST_CASE_FIXTURE(tests_blueprint_editor_t, "one that comes by a wire is not written on the right: a button takes it off, and then it is")
+{
+	Open(TESTS_BLUEPRINT_VALUES);
+	REQUIRE(BlueprintEditorConnectValue(blueprint_editor, 3, NAME_NONE, 2, Name("seconds")));
+	REQUIRE(BlueprintEditorConnectValue(blueprint_editor, 4, NAME_NONE, 5, Name("a")));
+	ClickNode(2);
+	CHECK_FALSE(UIFindBoxByKey(&window.ui, (char*)"seconds"));
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"seconds: from 3 ToFloat", false));
+	ClickText("Take its wire off");
+	CHECK_EQ(From(2, "seconds"), 0u);
+	Frame();
+	CHECK(UIFindBoxByKey(&window.ui, (char*)"seconds"));
+
+	// Writing another one leaves the wire where it was.
+	ClickNode(5);
+	ui_box_t *field = UIFindBoxByKey(&window.ui, (char*)"b");
+	REQUIRE(field);
+	Click(field->visible_rect.x0 + 3.0f, field->visible_rect.y0 + 3.0f);
+	window.Type((char*)"7");
+	window.input.b_enter_pressed = true;
+	Frame();
+	CHECK(Value(5, "b") == "7");
+	CHECK_EQ(From(5, "a"), 4u);
+}
+
+TEST_CASE_FIXTURE(tests_blueprint_editor_t, "a box that goes, or whose wires are cut, takes the values it gave; one like it has the same ones")
+{
+	Open(TESTS_BLUEPRINT_VALUES);
+	REQUIRE(BlueprintEditorConnectValue(blueprint_editor, 4, NAME_NONE, 3, Name("value")));
+	REQUIRE(BlueprintEditorConnectValue(blueprint_editor, 4, NAME_NONE, 5, Name("a")));
+	REQUIRE(BlueprintEditorConnectValue(blueprint_editor, 3, NAME_NONE, 2, Name("seconds")));
+	BlueprintEditorDuplicateNode(blueprint_editor, 5);
+	CHECK_EQ(From(6, "a"), 4u);
+	Frame();
+	CHECK(TestsContains(blueprint_editor->problem, (char*)"Nobody needs it"));
+
+	BlueprintEditorCutWires(blueprint_editor, Node(3));
+	CHECK_EQ(From(3, "value"), 0u);
+	CHECK_EQ(From(2, "seconds"), 0u);
+	CHECK(Value(3, "value") == "3");
+	BlueprintEditorDeleteNode(blueprint_editor, 4);
+	CHECK_EQ(From(5, "a"), 0u);
+	CHECK_EQ(From(6, "a"), 0u);
+	CHECK(BlueprintFindValue(Node(5), (char*)"a") == nullptr);
+}
+
+TEST_CASE_FIXTURE(tests_blueprint_editor_t, "in Play: a value that came by a wire is shown a moment, next to who gave it")
+{
+	Open(TESTS_BLUEPRINT_VALUES);
+	REQUIRE(BlueprintEditorConnectValue(blueprint_editor, 3, NAME_NONE, 2, Name("seconds")));
+	blueprint_visit_t *visit = &blueprint_manager.visits[0];
+	*visit = { blueprint_editor->file, 2, 0, 10.0f };
+	visit->parameters_type = BlueprintFunctionFind((char*)"WaitSeconds")->parameters;
+	((function_WaitSeconds_t*)visit->parameters)->seconds = 2.25f;
+	blueprint_manager.visit_count = 1;
+	blueprint_manager.seconds = 10.1f;
+	Frame();
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"seconds: ToFloat = 2.25", false));
+	blueprint_manager.seconds = 20.0f;
+	Frame();
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"seconds: ToFloat", false));
 }
 
 TEST_CASE_FIXTURE(tests_blueprint_editor_t, "as many boxes as fit, one next to the other, and one more is refused")

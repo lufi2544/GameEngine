@@ -22,11 +22,46 @@ static const blueprint_editor_kind_desc_t k_blueprint_editor_kinds[] =
 	{ BlueprintFunction_Action,   "Action",                            UI_COLOR(38, 74, 128, 255),  1 },
 	{ BlueprintFunction_Question, "Question: yes or no",               UI_COLOR(34, 104, 72, 255),  2 },
 	{ BlueprintFunction_Wait,     "Wait: goes on when it is over",     UI_COLOR(122, 82, 26, 255),  1 },
+	{ BlueprintFunction_Value,    "Value: for a parameter of another box", UI_COLOR(84, 60, 116, 255), 0 },
 };
 static_assert((ArrayCount(k_blueprint_editor_kinds)) == BlueprintFunction_Num, "One row per kind of function, in enum order");
 
 #define BLUEPRINT_EDITOR_WIRE  UI_COLOR(170, 170, 185, 255)
 #define BLUEPRINT_EDITOR_LIGHT UI_COLOR(90, 230, 130, 255) // being done
+
+/* The colour of a value, in its squares and its wire: only the same type can be wired. */
+struct blueprint_editor_type_color_t
+{
+	u32 meta_type;
+	ui_color_t color;
+};
+
+static const blueprint_editor_type_color_t k_blueprint_editor_type_colors[] =
+{
+	{ MetaType_s32,          UI_COLOR(70, 200, 190, 255)  },
+	{ MetaType_f32,          UI_COLOR(150, 215, 80, 255)  },
+	{ MetaType_bool,         UI_COLOR(215, 70, 70, 255)   },
+	{ MetaType_name_t,       UI_COLOR(225, 110, 205, 255) },
+	{ MetaType_soft_asset_t, UI_COLOR(90, 150, 240, 255)  },
+};
+#define BLUEPRINT_EDITOR_ENUM_COLOR  UI_COLOR(200, 160, 90, 255)
+#define BLUEPRINT_EDITOR_OTHER_COLOR UI_COLOR(150, 150, 150, 255)
+
+internal_f ui_color_t
+BlueprintEditorTypeColor(u32 meta_type)
+{
+	for(u32 idx = 0;
+		idx < ArrayCount(k_blueprint_editor_type_colors);
+		++idx)
+	{
+		if(k_blueprint_editor_type_colors[idx].meta_type == meta_type)
+		{
+			return k_blueprint_editor_type_colors[idx].color;
+		}
+	}
+	type_definition *type = ReflectionFindType(meta_type);
+	return (type && (type->flags & TypeFlag_IsEnum)) ? BLUEPRINT_EDITOR_ENUM_COLOR : BLUEPRINT_EDITOR_OTHER_COLOR;
+}
 
 /** The function of a box, 0 if there is none like that (any more). */
 internal_f blueprint_function_desc_t*
@@ -40,6 +75,14 @@ BlueprintEditorKind(blueprint_node_t *node)
 {
 	blueprint_function_desc_t *function = BlueprintEditorFunction(node);
 	return (blueprint_editor_kind_desc_t*)&k_blueprint_editor_kinds[function ? function->kind : (u32)BlueprintFunction_None];
+}
+
+/** The struct of its parameters, 0 if it has none. */
+internal_f type_definition*
+BlueprintEditorParameters(blueprint_node_t *node)
+{
+	blueprint_function_desc_t *function = BlueprintEditorFunction(node);
+	return function ? ReflectionFindType(function->parameters) : 0;
 }
 
 /** How many boxes it has: they are one after the other. */
@@ -293,6 +336,48 @@ BlueprintEditorDuplicateNode(blueprint_editor_t *blueprint_editor, u32 id)
 	}
 }
 
+/** No parameter takes its value from this box any more. */
+internal_f void
+BlueprintEditorCutValuesFrom(blueprint_editor_t *blueprint_editor, u32 id)
+{
+	u32 count = BlueprintEditorNodeCount(blueprint_editor);
+	for(u32 idx = 0;
+		idx < count;
+		++idx)
+	{
+		// From the last one: one that goes moves the ones after it.
+		blueprint_node_t *node = &blueprint_editor->working->nodes[idx];
+		for(u32 left = ArrayCount(node->values);
+			left > 0;
+			--left)
+		{
+			blueprint_value_t *value = &node->values[left - 1];
+			if((value->from == id) && !NameIsNone(value->name))
+			{
+				BlueprintNodeWireValue(node, value->name, 0, NAME_NONE);
+			}
+		}
+	}
+}
+
+/** Every wire of a box: the ways out it has, what its parameters take, and what the others take from it. */
+internal_f void
+BlueprintEditorCutWires(blueprint_editor_t *blueprint_editor, blueprint_node_t *node)
+{
+	bytes_set(node->next, 0, sizeof(node->next));
+	for(u32 left = ArrayCount(node->values);
+		left > 0;
+		--left)
+	{
+		blueprint_value_t *value = &node->values[left - 1];
+		if((value->from != 0) && !NameIsNone(value->name))
+		{
+			BlueprintNodeWireValue(node, value->name, 0, NAME_NONE);
+		}
+	}
+	BlueprintEditorCutValuesFrom(blueprint_editor, node->id);
+}
+
 global_f void
 BlueprintEditorDeleteNode(blueprint_editor_t *blueprint_editor, u32 id)
 {
@@ -304,7 +389,8 @@ BlueprintEditorDeleteNode(blueprint_editor_t *blueprint_editor, u32 id)
 	node->id = 0;
 	BlueprintEditorPackNodes(blueprint_editor);
 
-	// The wires that came to it.
+	// The wires that came to it, and the values that came from it.
+	BlueprintEditorCutValuesFrom(blueprint_editor, id);
 	u32 count = BlueprintEditorNodeCount(blueprint_editor);
 	for(u32 idx = 0;
 		idx < count;
@@ -347,22 +433,74 @@ BlueprintEditorConnect(blueprint_editor_t *blueprint_editor, u32 from, u32 outpu
 			EditorNoticeSay(&blueprint_editor->notice, LogVerbosity_Warning, "An event is where a blueprint begins: no wire can go to it");
 			return false;
 		}
+		if(BlueprintEditorKind(next)->kind == BlueprintFunction_Value)
+		{
+			EditorNoticeSay(&blueprint_editor->notice, LogVerbosity_Warning, "It gives a value: its wire goes to a parameter, nothing goes on to it");
+			return false;
+		}
 	}
 	node->next[output] = to;
 	return true;
 }
 
+global_f b32
+BlueprintEditorConnectValue(blueprint_editor_t *blueprint_editor, u32 from, name_t output, u32 to, name_t parameter)
+{
+	blueprint_node_t *node = BlueprintFindNode(blueprint_editor->working, to);
+	blueprint_function_desc_t *function = node ? BlueprintEditorFunction(node) : 0;
+	member_definition *member = (function && !NameIsNone(parameter)) ? BlueprintFindParameter(function, NameText(parameter)) : 0;
+	if(!member)
+	{
+		return false;
+	}
+	if(from == 0)
+	{
+		return BlueprintNodeWireValue(node, parameter, 0, NAME_NONE);
+	}
+
+	// What it gives, and whether it fits there.
+	blueprint_node_t *source = BlueprintFindNode(blueprint_editor->working, from);
+	u32 type = source ? BlueprintNodeOutputType(source, output) : (u32)MetaType_none;
+	if(type == MetaType_none)
+	{
+		return false;
+	}
+	if(function->kind == BlueprintFunction_Event)
+	{
+		EditorNoticeSay(&blueprint_editor->notice, LogVerbosity_Warning, "What an event has is a filter: it is written, not wired");
+		return false;
+	}
+	if(type != member->meta_type)
+	{
+		EditorNoticeSay(&blueprint_editor->notice, LogVerbosity_Warning, "%s is %s, and that is %s: only the same type can be wired", member->name,
+		                ReflectionFindType(member->meta_type)->name, ReflectionFindType(type)->name);
+		return false;
+	}
+	if((source == node) || BlueprintNodeNeeds(blueprint_editor->working, source, to))
+	{
+		EditorNoticeSay(&blueprint_editor->notice, LogVerbosity_Warning, "They would go round: that box needs this one already");
+		return false;
+	}
+	return BlueprintNodeWireValue(node, parameter, from, output);
+}
+
 /////////////////////
 //// What a box shows
 
-/** The lines under its title: whom it is about if it is somebody else, its ways out if they have a name, and what it is given. */
+/** The line of its first parameter: under its title, its ways out if they have a name, and whom it is about if it is somebody else. */
+internal_f u32
+BlueprintEditorFirstValueRow(blueprint_node_t *node)
+{
+	u32 outputs = BlueprintEditorKind(node)->output_count;
+	return 1 + ((outputs > 1) ? outputs : 0) + (NameIsNone(node->target) ? 0 : 1);
+}
+
+/** The lines under its title: those, and what it is given. */
 internal_f u32
 BlueprintEditorNodeRows(blueprint_node_t *node)
 {
-	blueprint_function_desc_t *function = BlueprintEditorFunction(node);
-	type_definition *type = function ? ReflectionFindType(function->parameters) : 0;
-	u32 outputs = BlueprintEditorKind(node)->output_count;
-	return ((outputs > 1) ? outputs : 0) + (NameIsNone(node->target) ? 0 : 1) + (type ? type->member_count : 0);
+	type_definition *type = BlueprintEditorParameters(node);
+	return BlueprintEditorFirstValueRow(node) - 1 + (type ? type->member_count : 0);
 }
 
 global_f ui_rect_t
@@ -385,6 +523,46 @@ BlueprintEditorOutputPoint(blueprint_editor_t *blueprint_editor, blueprint_node_
 	u32 row = (BlueprintEditorKind(node)->output_count > 1) ? (output + 1) : 0;
 	*x = rect.x1;
 	*y = rect.y0 + BLUEPRINT_EDITOR_NODE_ROW * ((f32)row + 0.5f);
+}
+
+global_f void
+BlueprintEditorValuePoint(blueprint_editor_t *blueprint_editor, blueprint_node_t *node, name_t parameter, f32 *x, f32 *y)
+{
+	// Its result, by the title; a parameter, in its line.
+	ui_rect_t rect = BlueprintEditorNodeRect(blueprint_editor, node);
+	u32 row = 0;
+	type_definition *type = BlueprintEditorParameters(node);
+	for(u32 idx = 0;
+		type && !NameIsNone(parameter) && (idx < type->member_count);
+		++idx)
+	{
+		if(cstr_compare(type->members[idx].name, NameText(parameter)))
+		{
+			row = BlueprintEditorFirstValueRow(node) + idx;
+		}
+	}
+	b32 b_right = NameIsNone(parameter) || (BlueprintEditorKind(node)->kind == BlueprintFunction_Event);
+	*x = b_right ? rect.x1 : rect.x0;
+	*y = rect.y0 + BLUEPRINT_EDITOR_NODE_ROW * ((f32)row + 0.5f);
+}
+
+/** The last time this box was done, 0 if it was not, or too long ago. */
+internal_f blueprint_visit_t*
+BlueprintEditorLastVisit(blueprint_editor_t *blueprint_editor, u32 id)
+{
+	blueprint_manager_t *blueprint_manager = SUBSYSTEM(blueprint_editor->shared_data, BlueprintManager);
+	u32 count = blueprint_manager ? blueprint_manager->visit_count : 0;
+	for(u32 back = 1;
+		(back <= count) && (back <= BLUEPRINT_VISITS_MAX);
+		++back)
+	{
+		blueprint_visit_t *visit = &blueprint_manager->visits[(count - back) % BLUEPRINT_VISITS_MAX];
+		if((visit->node == id) && NameEquals(visit->blueprint, blueprint_editor->file))
+		{
+			return visit;
+		}
+	}
+	return 0;
 }
 
 global_f f32
@@ -442,6 +620,48 @@ BlueprintEditorMixColors(ui_color_t from, ui_color_t to, f32 amount)
 	return mixed;
 }
 
+/** Where a wire that goes back goes by: between the two boxes, or under both. */
+internal_f f32
+BlueprintEditorWireLane(ui_rect_t from, ui_rect_t to, f32 apart)
+{
+	if(from.y0 > to.y1)
+	{
+		return F32Round((from.y0 + to.y1) * 0.5f);
+	}
+	if(to.y0 > from.y1)
+	{
+		return F32Round((to.y0 + from.y1) * 0.5f);
+	}
+	return ((from.y1 > to.y1) ? from.y1 : to.y1) + 10.0f + apart;
+}
+
+/** The wires that bring the values of a box, in the colour of what they bring. */
+internal_f void
+BlueprintEditorDrawValueWires(blueprint_editor_t *blueprint_editor, ui_draw_list_t *draw, blueprint_node_t *node)
+{
+	ui_rect_t to = BlueprintEditorNodeRect(blueprint_editor, node);
+	for(u32 idx = 0;
+		idx < ArrayCount(node->values);
+		++idx)
+	{
+		blueprint_value_t *value = &node->values[idx];
+		blueprint_node_t *source = BlueprintFindNode(blueprint_editor->working, value->from);
+		if(!source || NameIsNone(value->name))
+		{
+			continue;
+		}
+		f32 x0 = 0.0f;
+		f32 y0 = 0.0f;
+		f32 x1 = 0.0f;
+		f32 y1 = 0.0f;
+		BlueprintEditorValuePoint(blueprint_editor, source, value->output, &x0, &y0);
+		BlueprintEditorValuePoint(blueprint_editor, node, value->name, &x1, &y1);
+		ui_color_t color = BlueprintEditorTypeColor(BlueprintNodeOutputType(source, value->output));
+		color = BlueprintEditorMixColors(color, BLUEPRINT_EDITOR_LIGHT, BlueprintEditorNodeLight(blueprint_editor, node->id, 0));
+		EditorToolDrawArrow(draw, x0, y0, x1, y1, BlueprintEditorWireLane(BlueprintEditorNodeRect(blueprint_editor, source), to, (f32)idx * 6.0f), color);
+	}
+}
+
 /** The wires, under the boxes. */
 internal_f void
 BlueprintEditorDrawWires(ui_draw_list_t *draw, ui_box_t *box)
@@ -456,6 +676,17 @@ BlueprintEditorDrawWires(ui_draw_list_t *draw, ui_box_t *box)
 	{
 		blueprint_node_t *node = &blueprint_editor->working->nodes[idx];
 		ui_rect_t from = BlueprintEditorNodeRect(blueprint_editor, node);
+		BlueprintEditorDrawValueWires(blueprint_editor, draw, node);
+
+		// The value being pulled, to the mouse.
+		if((blueprint_editor->wire_from == node->id) && blueprint_editor->b_wire_value)
+		{
+			f32 x = 0.0f;
+			f32 y = 0.0f;
+			BlueprintEditorValuePoint(blueprint_editor, node, blueprint_editor->wire_value, &x, &y);
+			EditorToolDrawArrow(draw, x, y, blueprint_editor->mouse_x, blueprint_editor->mouse_y, from.y1 + 10.0f,
+			                    BlueprintEditorTypeColor(BlueprintNodeOutputType(node, blueprint_editor->wire_value)));
+		}
 		for(u32 output = 0;
 			output < ArrayCount(node->next);
 			++output)
@@ -466,7 +697,7 @@ BlueprintEditorDrawWires(ui_draw_list_t *draw, ui_box_t *box)
 
 			// The one being pulled, to the mouse.
 			ui_color_t orange = UI_COLOR(255, 140, 0, 255);
-			if((blueprint_editor->wire_from == node->id) && (blueprint_editor->wire_output == output))
+			if((blueprint_editor->wire_from == node->id) && !blueprint_editor->b_wire_value && (blueprint_editor->wire_output == output))
 			{
 				EditorToolDrawArrow(draw, x, y, blueprint_editor->mouse_x, blueprint_editor->mouse_y, from.y1 + 10.0f, orange);
 				continue;
@@ -479,15 +710,7 @@ BlueprintEditorDrawWires(ui_draw_list_t *draw, ui_box_t *box)
 
 			// To the title of the other. One that goes back goes round: between them, or under both.
 			ui_rect_t to = BlueprintEditorNodeRect(blueprint_editor, next);
-			f32 lane = ((from.y1 > to.y1) ? from.y1 : to.y1) + 10.0f + (f32)output * 6.0f;
-			if(from.y0 > to.y1)
-			{
-				lane = F32Round((from.y0 + to.y1) * 0.5f);
-			}
-			else if(to.y0 > from.y1)
-			{
-				lane = F32Round((to.y0 + from.y1) * 0.5f);
-			}
+			f32 lane = BlueprintEditorWireLane(from, to, (f32)output * 6.0f);
 			ui_color_t color = (node->id == blueprint_editor->selected) ? orange : BLUEPRINT_EDITOR_WIRE;
 			color = BlueprintEditorMixColors(color, BLUEPRINT_EDITOR_LIGHT, BlueprintEditorNodeLight(blueprint_editor, node->id, output + 1));
 			EditorToolDrawArrow(draw, x, y, to.x0, to.y0 + half_row, lane, color);
@@ -498,11 +721,11 @@ BlueprintEditorDrawWires(ui_draw_list_t *draw, ui_box_t *box)
 /////////////////////
 //// Its UI
 
-/** The wire was let go of: on another box, it goes there; on nothing, it is cut. */
-internal_f void
-BlueprintEditorDropWire(blueprint_editor_t *blueprint_editor)
+/** The box under the mouse, 0 if there is none. */
+internal_f blueprint_node_t*
+BlueprintEditorNodeUnderMouse(blueprint_editor_t *blueprint_editor)
 {
-	u32 target = 0;
+	blueprint_node_t *under = 0;
 	u32 count = BlueprintEditorNodeCount(blueprint_editor);
 	for(u32 idx = 0;
 		idx < count;
@@ -513,11 +736,88 @@ BlueprintEditorDropWire(blueprint_editor_t *blueprint_editor)
 		if((blueprint_editor->mouse_x >= rect.x0) && (blueprint_editor->mouse_x < rect.x1) &&
 		   (blueprint_editor->mouse_y >= rect.y0) && (blueprint_editor->mouse_y < rect.y1))
 		{
-			target = node->id; // the last one is on top
+			under = node; // the last one is on top
 		}
 	}
-	BlueprintEditorConnect(blueprint_editor, blueprint_editor->wire_from, blueprint_editor->wire_output, target);
+	return under;
+}
+
+/** The wire was let go of: on another box, it goes there; on nothing, it is cut. One that brings a value goes to the parameter in whose line
+ * it is left, and otherwise nowhere. */
+internal_f void
+BlueprintEditorDropWire(blueprint_editor_t *blueprint_editor)
+{
+	blueprint_node_t *under = BlueprintEditorNodeUnderMouse(blueprint_editor);
+	if(!blueprint_editor->b_wire_value)
+	{
+		BlueprintEditorConnect(blueprint_editor, blueprint_editor->wire_from, blueprint_editor->wire_output, under ? under->id : 0);
+	}
+	else if(under)
+	{
+		s32 row = (s32)((blueprint_editor->mouse_y - BlueprintEditorNodeRect(blueprint_editor, under).y0) / BLUEPRINT_EDITOR_NODE_ROW);
+		s32 idx = row - (s32)BlueprintEditorFirstValueRow(under);
+		type_definition *type = BlueprintEditorParameters(under);
+		if(type && (idx >= 0) && (idx < (s32)type->member_count))
+		{
+			BlueprintEditorConnectValue(blueprint_editor, blueprint_editor->wire_from, blueprint_editor->wire_value, under->id,
+			                            NameFromText(blueprint_editor->string_table, (char*)type->members[idx].name));
+		}
+	}
 	blueprint_editor->wire_from = 0;
+	blueprint_editor->b_wire_value = false;
+}
+
+/** The square of a value: of a parameter, or the result of the box (parameter = NAME_NONE). A wire is pulled from the ones that give it; from
+ * one that has a wire, that wire is taken off. While one is pulled, only the ones where it fits have their colour. */
+internal_f void
+BlueprintEditorBuildValueSquare(blueprint_editor_t *blueprint_editor, ui_state_t *ui, blueprint_node_t *node, name_t parameter, u32 meta_type)
+{
+	b32 b_gives = NameIsNone(parameter) || (BlueprintEditorKind(node)->kind == BlueprintFunction_Event);
+	blueprint_value_t *value = b_gives ? 0 : BlueprintFindValue(node, NameText(parameter));
+	b32 b_wired = value && (value->from != 0);
+
+	// On the edge of the box, inside.
+	ui_rect_t rect = BlueprintEditorNodeRect(blueprint_editor, node);
+	f32 x = 0.0f;
+	f32 y = 0.0f;
+	BlueprintEditorValuePoint(blueprint_editor, node, parameter, &x, &y);
+	x += (b_gives ? (-BLUEPRINT_EDITOR_VALUE_HANDLE - 2.0f) : 2.0f) - rect.x0;
+	y -= rect.y0 + BLUEPRINT_EDITOR_VALUE_HANDLE * 0.5f;
+	char key[BLUEPRINT_EDITOR_TEXT_MAX];
+	text_format(key, sizeof(key), "###value_%s", NameIsNone(parameter) ? (char*)"" : NameText(parameter));
+	ui_box_t *square = UIBuildBoxAt(ui, UIBoxFlag_Clickable | UIBoxFlag_DrawBackground | UIBoxFlag_DrawBorder | UIBoxFlag_DrawHotEffects, key,
+	                                { x, y, x + BLUEPRINT_EDITOR_VALUE_HANDLE, y + BLUEPRINT_EDITOR_VALUE_HANDLE });
+
+	// Full: it gives a value, has one by a wire, or the one being pulled fits. Its border says its type, but where that one does not fit.
+	ui_color_t color = BlueprintEditorTypeColor(meta_type);
+	b32 b_pulling = (blueprint_editor->wire_from != 0) && blueprint_editor->b_wire_value;
+	blueprint_node_t *source = b_pulling ? BlueprintFindNode(blueprint_editor->working, blueprint_editor->wire_from) : 0;
+	b32 b_fits = !b_gives && source && (source != node) && (BlueprintNodeOutputType(source, blueprint_editor->wire_value) == meta_type);
+	square->background_color = (b_gives || b_wired || b_fits) ? color : ui->theme.field_background;
+	square->border_color = (b_pulling && !b_fits) ? ui->theme.border : color;
+
+	ui_signal_t pull = UISignalFromBox(ui, square);
+	if(pull.b_pressed)
+	{
+		blueprint_editor->selected = node->id;
+	}
+	if(pull.b_dragging && pull.b_drag_started && b_gives)
+	{
+		blueprint_editor->wire_from = node->id;
+		blueprint_editor->b_wire_value = true;
+		blueprint_editor->wire_value = parameter;
+	}
+	else if(pull.b_dragging && pull.b_drag_started && b_wired)
+	{
+		blueprint_editor->wire_from = value->from;
+		blueprint_editor->b_wire_value = true;
+		blueprint_editor->wire_value = value->output;
+		BlueprintNodeWireValue(node, parameter, 0, NAME_NONE);
+	}
+	if(pull.b_released && b_pulling)
+	{
+		BlueprintEditorDropWire(blueprint_editor);
+	}
 }
 
 /** The square of a way out, on the right edge of its box: a wire is pulled from it. */
@@ -546,6 +846,7 @@ BlueprintEditorBuildOutput(blueprint_editor_t *blueprint_editor, ui_state_t *ui,
 	{
 		blueprint_editor->wire_from = node->id;
 		blueprint_editor->wire_output = output;
+		blueprint_editor->b_wire_value = false;
 	}
 	if(pull.b_released && (blueprint_editor->wire_from == node->id))
 	{
@@ -555,11 +856,11 @@ BlueprintEditorBuildOutput(blueprint_editor_t *blueprint_editor, ui_state_t *ui,
 
 /** A line of a box. Cut by the box, not by itself: every clip is a draw call, and there may be hundreds of lines. */
 internal_f void
-BlueprintEditorBuildRow(ui_state_t *ui, u32 row, char *text, ui_color_t color, b32 b_right)
+BlueprintEditorBuildRow(ui_state_t *ui, u32 row, char *text, ui_color_t color, b32 b_right, f32 indent = 0.0f)
 {
 	f32 top = BLUEPRINT_EDITOR_NODE_ROW * (f32)row;
 	f32 right = BLUEPRINT_EDITOR_NODE_WIDTH - 4.0f - (b_right ? BLUEPRINT_EDITOR_HANDLE : 0.0f);
-	f32 left = b_right ? (right - 40.0f) : 4.0f;
+	f32 left = b_right ? (right - 40.0f) : (4.0f + indent);
 	ui_box_t *line = UIBuildBoxAt(ui, UIBoxFlag_DrawText, "", { left, top, right, top + BLUEPRINT_EDITOR_NODE_ROW });
 	UIBoxSetText(ui, line, text, cstr_size(text));
 	line->text_color = color;
@@ -567,7 +868,7 @@ BlueprintEditorBuildRow(ui_state_t *ui, u32 row, char *text, ui_color_t color, b
 
 /** What it shows under its title. */
 internal_f void
-BlueprintEditorBuildRows(ui_state_t *ui, blueprint_node_t *node)
+BlueprintEditorBuildRows(blueprint_editor_t *blueprint_editor, ui_state_t *ui, blueprint_node_t *node)
 {
 	u32 row = 1;
 	if(BlueprintEditorKind(node)->output_count > 1)
@@ -581,18 +882,43 @@ BlueprintEditorBuildRows(ui_state_t *ui, blueprint_node_t *node)
 		text_format(text, sizeof(text), "of %s", NameText(node->target));
 		BlueprintEditorBuildRow(ui, row++, text, ui->theme.accent, false);
 	}
-	blueprint_function_desc_t *function = BlueprintEditorFunction(node);
-	type_definition *type = function ? ReflectionFindType(function->parameters) : 0;
+	type_definition *type = BlueprintEditorParameters(node);
+	b32 b_event = (BlueprintEditorKind(node)->kind == BlueprintFunction_Event);
 	for(u32 idx = 0;
 		type && (idx < type->member_count);
 		++idx)
 	{
-		// An asset by its file's name: the path does not fit.
 		member_definition *member = (member_definition*)&type->members[idx];
-		name_t value = BlueprintNodeValue(node, (char*)member->name);
-		char *shown = NameIsNone(value) ? (char*)"-" : EditorFileName(NameText(value));
-		text_format(text, sizeof(text), "%s: %s", member->name, shown);
-		BlueprintEditorBuildRow(ui, row++, text, NameIsNone(value) ? ui->theme.text_weak : ui->theme.text, false);
+		blueprint_value_t *value = BlueprintFindValue(node, (char*)member->name);
+		blueprint_node_t *source = value ? BlueprintFindNode(blueprint_editor->working, value->from) : 0;
+		if(source)
+		{
+			// By a wire: from whom and, a moment after it is done, what it was.
+			char *given = !NameIsNone(value->output) ? NameText(value->output) : NameIsNone(source->function) ? (char*)"" : NameText(source->function);
+			blueprint_visit_t *visit = BlueprintEditorLastVisit(blueprint_editor, node->id);
+			char calculated[BLUEPRINT_VALUE_TEXT_MAX] = {};
+			if(visit && (ReflectionFindType(visit->parameters_type) == type) && (BlueprintEditorNodeLight(blueprint_editor, node->id, 0) > 0.0f))
+			{
+				BlueprintWriteValueText(member, visit->parameters, calculated, sizeof(calculated));
+			}
+			text_format(text, sizeof(text), "%s: %s%s%s", member->name, given, (char*)(calculated[0] ? " = " : ""), calculated);
+			BlueprintEditorBuildRow(ui, row++, text, ui->theme.text, false, BLUEPRINT_EDITOR_VALUE_HANDLE);
+		}
+		else
+		{
+			// An asset by its file's name: the path does not fit.
+			name_t written = value ? value->text : NAME_NONE;
+			char *shown = NameIsNone(written) ? (char*)"-" : EditorFileName(NameText(written));
+			text_format(text, sizeof(text), "%s: %s", member->name, shown);
+			BlueprintEditorBuildRow(ui, row++, text, NameIsNone(written) ? ui->theme.text_weak : ui->theme.text, false,
+			                        b_event ? 0.0f : BLUEPRINT_EDITOR_VALUE_HANDLE);
+		}
+		BlueprintEditorBuildValueSquare(blueprint_editor, ui, node, NameFromText(blueprint_editor->string_table, (char*)member->name), member->meta_type);
+	}
+	blueprint_function_desc_t *function = BlueprintEditorFunction(node);
+	if(function && (function->kind == BlueprintFunction_Value))
+	{
+		BlueprintEditorBuildValueSquare(blueprint_editor, ui, node, NAME_NONE, function->result);
 	}
 }
 
@@ -648,7 +974,7 @@ BlueprintEditorBuildNode(blueprint_editor_t *blueprint_editor, ui_state_t *ui, u
 	                             { 1.0f, 1.0f, BLUEPRINT_EDITOR_NODE_WIDTH - 1.0f, BLUEPRINT_EDITOR_NODE_ROW });
 	UIBoxSetText(ui, bar, title, cstr_size(title));
 	bar->background_color = BlueprintEditorMixColors(BlueprintEditorKind(node)->color, BLUEPRINT_EDITOR_LIGHT, light * 0.5f);
-	BlueprintEditorBuildRows(ui, node);
+	BlueprintEditorBuildRows(blueprint_editor, ui, node);
 	u32 output_count = BlueprintEditorKind(node)->output_count;
 	for(u32 output = 0;
 		output < output_count;
@@ -703,9 +1029,10 @@ BlueprintEditorBuildGraph(blueprint_editor_t *blueprint_editor, ui_state_t *ui)
 	UIPopParent(ui);
 }
 
-/** The functions of the menu that go under one title: the ones of this component (0 = of none), the events apart. True if one was picked. */
+/** The functions of the menu that go under one title: the ones of this component (0 = of none), of one kind only (enum_blueprint_function_kind)
+ * or, with BlueprintFunction_None, of the ones that have no title of their own. True if one was picked. */
 internal_f b32
-BlueprintEditorBuildMenuFunctions(blueprint_editor_t *blueprint_editor, ui_state_t *ui, char *title, u32 component, b32 b_events)
+BlueprintEditorBuildMenuFunctions(blueprint_editor_t *blueprint_editor, ui_state_t *ui, char *title, u32 component, u32 kind)
 {
 	b32 b_picked = false;
 	b32 b_title = false;
@@ -714,8 +1041,8 @@ BlueprintEditorBuildMenuFunctions(blueprint_editor_t *blueprint_editor, ui_state
 		++idx)
 	{
 		blueprint_function_desc_t *function = BlueprintFunctionAt(idx);
-		b32 b_event = (function->kind == BlueprintFunction_Event);
-		if((b_event != b_events) || (function->component != component))
+		b32 b_apart = (function->kind == BlueprintFunction_Event) || ((function->kind == BlueprintFunction_Value) && (function->component == 0));
+		if(((b_apart ? function->kind : (u32)BlueprintFunction_None) != kind) || (function->component != component))
 		{
 			continue;
 		}
@@ -770,7 +1097,7 @@ BlueprintEditorBuildMenu(blueprint_editor_t *blueprint_editor, ui_state_t *ui)
 			blueprint_node_t *node = BlueprintFindNode(blueprint_editor->working, blueprint_editor->menu_node);
 			if(node)
 			{
-				bytes_set(node->next, 0, sizeof(node->next));
+				BlueprintEditorCutWires(blueprint_editor, node);
 			}
 		}
 		if(UIDropdownItem(ui, "Delete (Backspace)###menu_delete", false))
@@ -789,9 +1116,10 @@ BlueprintEditorBuildMenu(blueprint_editor_t *blueprint_editor, ui_state_t *ui)
 		UISetFocus(ui, field, (char*)"", 0);
 	}
 
-	// The events, the ones of nobody, and the ones of each component.
-	b32 b_picked = BlueprintEditorBuildMenuFunctions(blueprint_editor, ui, (char*)"Events", 0, true);
-	b_picked = BlueprintEditorBuildMenuFunctions(blueprint_editor, ui, (char*)"General", 0, false) || b_picked;
+	// The events, the ones of nobody, the values, and the ones of each component.
+	b32 b_picked = BlueprintEditorBuildMenuFunctions(blueprint_editor, ui, (char*)"Events", 0, BlueprintFunction_Event);
+	b_picked = BlueprintEditorBuildMenuFunctions(blueprint_editor, ui, (char*)"General", 0, BlueprintFunction_None) || b_picked;
+	b_picked = BlueprintEditorBuildMenuFunctions(blueprint_editor, ui, (char*)"Values", 0, BlueprintFunction_Value) || b_picked;
 	for(u32 idx = 0;
 		idx < ComponentTypeCount();
 		++idx)
@@ -799,7 +1127,7 @@ BlueprintEditorBuildMenu(blueprint_editor_t *blueprint_editor, ui_state_t *ui)
 		component_type_desc_t *component = ComponentTypeAt(idx);
 		if(component)
 		{
-			b_picked = BlueprintEditorBuildMenuFunctions(blueprint_editor, ui, component->name, component->type, false) || b_picked;
+			b_picked = BlueprintEditorBuildMenuFunctions(blueprint_editor, ui, component->name, component->type, BlueprintFunction_None) || b_picked;
 		}
 	}
 	UIPopupEnd(ui);
@@ -857,6 +1185,11 @@ BlueprintEditorBuildFunction(ui_state_t *ui, font_t *font, blueprint_function_de
 	char kind[BLUEPRINT_EDITOR_TEXT_MAX];
 	text_format(kind, sizeof(kind), "%s%s%s", k_blueprint_editor_kinds[function->kind].name, component ? ". Of " : "", component ? component->name : "");
 	UILabel(ui, kind).box->text_color = ui->theme.text_weak;
+	if(function->kind == BlueprintFunction_Value)
+	{
+		text_format(kind, sizeof(kind), "Gives: %s", ReflectionFindType(function->result)->name);
+		UILabel(ui, kind).box->text_color = BlueprintEditorTypeColor(function->result);
+	}
 	BlueprintEditorBuildText(ui, font, function->help ? function->help : (char*)"", width, ui->theme.text);
 }
 
@@ -921,7 +1254,35 @@ BlueprintEditorBuildPicked(blueprint_editor_t *blueprint_editor, ui_state_t *ui,
 		editor_property_context_t context = {};
 		context.string_table = blueprint_editor->string_table;
 		context.asset_registry = blueprint_editor->asset_registry;
-		if(EditorDrawEditableProperties(ui, function->parameters, parameters, mono_font, &context))
+		b32 b_changed = false;
+		for(u32 idx = 0;
+			idx < type->member_count;
+			++idx)
+		{
+			// One that comes by a wire is not written here: from whom, and a button to let go of it.
+			member_definition *member = (member_definition*)&type->members[idx];
+			blueprint_value_t *value = BlueprintFindValue(node, member->name);
+			if(value && (value->from != 0))
+			{
+				blueprint_node_t *source = BlueprintFindNode(blueprint_editor->working, value->from);
+				char text[BLUEPRINT_EDITOR_TEXT_MAX];
+				text_format(text, sizeof(text), "%s: from %u %s%s%s", member->name, value->from,
+				            (source && !NameIsNone(source->function)) ? NameText(source->function) : (char*)"(not there)",
+				            (char*)(NameIsNone(value->output) ? "" : ", "), NameIsNone(value->output) ? (char*)"" : NameText(value->output));
+				UILabel(ui, text).box->text_color = BlueprintEditorTypeColor(member->meta_type);
+				text_format(text, sizeof(text), "Take its wire off###unwire_%s", member->name);
+				if(UIButton(ui, text).b_clicked)
+				{
+					BlueprintNodeWireValue(node, value->name, 0, NAME_NONE);
+				}
+				continue;
+			}
+			if(EditorDrawEditableValue(ui, member->name, member->name, member->meta_type, (u8*)parameters + member->offset, mono_font, &context))
+			{
+				b_changed = true;
+			}
+		}
+		if(b_changed)
 		{
 			BlueprintNodeWriteValues(blueprint_editor->string_table, node, function, parameters);
 		}

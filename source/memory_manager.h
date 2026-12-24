@@ -71,7 +71,7 @@ static const memory_sandbox_desc_t k_memory_sandboxes[] =
 	// The editor's copy of the level for Play / Stop (a level_desc_t, ~60 KB today), its history and its tabs (editor_tab.h). Reserved in
 	// the game build too: address space nobody touches is not worth an #if in the engine. A tool runs in a process of its own, and there this
 	// sandbox is the size its table asks for (EditorAsToolInit).
-	{ enum_memory_sandbox_editor,             Megabyte(32),  TRACE_NAME("Memory editor KB")             },
+	{ enum_memory_sandbox_editor,             Megabyte(40),  TRACE_NAME("Memory editor KB")             },
 	// UI (ui_draw.h, font.h): the atlas (1 MB) and the scratch for rasterizing fonts. The editor and the tools.
 	{ enum_memory_sandbox_ui,                 Megabyte(8),  TRACE_NAME("Memory ui KB")                 },
 	// The engine's side of game.dll (game_module.h): its struct and the two copies of what the DLL declares (game_module_data.h), ~230 KB.
@@ -101,7 +101,7 @@ static const memory_sandbox_desc_t k_memory_sandboxes[] =
 	// The game's widgets and the widget assets they use (widget_manager.h): all in its struct, ~400 KB.
 	{ enum_memory_sandbox_widget_manager,     Megabyte(1),  TRACE_NAME("Memory widget manager KB")     },
 	// The blueprints going on (blueprint.h): all in its struct, ~20 KB (who has begun, by actor slot).
-	{ enum_memory_sandbox_blueprint_manager,  Kilobyte(32), TRACE_NAME("Memory blueprint manager KB")  },
+	{ enum_memory_sandbox_blueprint_manager,  Kilobyte(64), TRACE_NAME("Memory blueprint manager KB")  },
 };
 static_assert((ArrayCount(k_memory_sandboxes)) == enum_memory_sandbox_num, "Every sandbox needs an entry in k_memory_sandboxes");
 static_assert(enum_memory_sandbox_num <= MEMORY_MANAGER_MAX_SANDBOXES, "Raise MEMORY_MANAGER_MAX_SANDBOXES");

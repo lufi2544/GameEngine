@@ -13,6 +13,13 @@ expect dirty ../data/blueprints/test_script_copy.asset
 key Ctrl+Z
 expect no_box "5  CreditsGive"
 expect saved ../data/blueprints/test_script_copy.asset
+# One that gives a value, the game's too.
+right_click "###graph"
+type "deck count"
+click "  DeckCount"
+expect box "Gives: s32"
+key Ctrl+Z
+expect saved ../data/blueprints/test_script_copy.asset
 right_click "###graph"
 type "wait"
 click "  WaitSeconds"

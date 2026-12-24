@@ -12,7 +12,7 @@ OnInteract(blueprint_call_t *call);
 /* A step of the quest is done: which one, from 1. In the blueprint of a Quest. */
 MY_FUNCTION(Event)
 internal_f u32
-OnQuestStep(blueprint_call_t *call, u32 step);
+OnQuestStep(blueprint_call_t *call, s32 step);
 
 /* The last step of the quest is done (after its OnQuestStep). In the blueprint of a Quest. */
 MY_FUNCTION(Event)
@@ -53,12 +53,17 @@ FlagSet(blueprint_call_t *call, name_t flag);
 /* Whether the player is in this step of a quest: which one, from 1. */
 MY_FUNCTION()
 internal_f b32
-QuestIsAt(blueprint_call_t *call, soft_asset_t quest, u32 step);
+QuestIsAt(blueprint_call_t *call, soft_asset_t quest, s32 step);
 
 /* Whether a quest is finished. */
 MY_FUNCTION()
 internal_f b32
 QuestIsFinished(blueprint_call_t *call, soft_asset_t quest);
+
+/* The step of a quest the player is in, from 1. 0 if it is finished. */
+MY_FUNCTION()
+internal_f s32
+QuestStep(blueprint_call_t *call, soft_asset_t quest);
 
 /////////////////////////////
 /// WHAT THE PLAYER HAS
@@ -66,17 +71,27 @@ QuestIsFinished(blueprint_call_t *call, soft_asset_t quest);
 /* Whether the player has this many credits, or more. */
 MY_FUNCTION()
 internal_f b32
-CreditsHas(blueprint_call_t *call, u32 amount);
+CreditsHas(blueprint_call_t *call, s32 amount);
 
 /* Gives credits to the player. */
 MY_FUNCTION()
 internal_f void
-CreditsGive(blueprint_call_t *call, u32 amount);
+CreditsGive(blueprint_call_t *call, s32 amount);
 
 /* Takes credits from the player: all there are, if there are fewer. */
 MY_FUNCTION()
 internal_f void
-CreditsTake(blueprint_call_t *call, u32 amount);
+CreditsTake(blueprint_call_t *call, s32 amount);
+
+/* How many credits the player has. */
+MY_FUNCTION()
+internal_f s32
+CreditsCount(blueprint_call_t *call);
+
+/* How many cards the player has, in the deck or not. */
+MY_FUNCTION()
+internal_f s32
+DeckCount(blueprint_call_t *call);
 
 /* Gives a card to the player. With the deck full, it waits until there is room. */
 MY_FUNCTION()

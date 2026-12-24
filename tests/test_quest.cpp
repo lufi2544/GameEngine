@@ -6,6 +6,7 @@ TEST_SUITE_BEGIN("quest");
 
 #define TESTS_QUEST_FIRST  "engine_tests_quest_first.tmp"
 #define TESTS_QUEST_SECOND "engine_tests_quest_second.tmp"
+#define TESTS_QUEST_BLUEPRINT "engine_tests_quest_blueprint.tmp"
 
 /* Explore over the maps of Block 24, with their blueprints. */
 struct tests_quest_t : tests_block24_explore_t
@@ -24,6 +25,7 @@ struct tests_quest_t : tests_block24_explore_t
 	{
 		PlatformDeleteFile((char*)TESTS_QUEST_FIRST);
 		PlatformDeleteFile((char*)TESTS_QUEST_SECOND);
+		PlatformDeleteFile((char*)TESTS_QUEST_BLUEPRINT);
 	}
 
 	soft_asset_t AddQuest(const char *path, const char *text)
@@ -163,6 +165,60 @@ TEST_CASE_FIXTURE(tests_quest_t, "Pixel's chip, from start to end: what each one
 	                "5 OnQuestFinished > 6 DialogSay > 7 CreditsGive");
 }
 
+TEST_CASE_FIXTURE(tests_quest_t, "what an event says goes by a wire into the boxes after it, and only of the event it began with")
+{
+	TestsWriteTextFile((char*)TESTS_QUEST_BLUEPRINT, (char*)"version 1 asset Blueprint { nodes {"
+	                   "{ id 1 function \"OnQuestStep\" next { 2 } }"
+	                   "{ id 2 function \"CreditsGive\" values { { name \"amount\" from 3 } } }"
+	                   "{ id 3 function \"Multiply\" values { { name \"a\" from 1 output \"step\" } { name \"b\" text \"10\" } } }"
+	                   "{ id 4 function \"OnQuestFinished\" next { 5 } }"
+	                   "{ id 5 function \"CreditsGive\" values { { name \"amount\" from 1 output \"step\" } } } } }");
+	asset_t *asset = &TestsBlock24Registry()->assets[TestsBlock24Registry()->count++];
+	*asset = {};
+	asset->type = AssetType_Blueprint;
+	asset->path = NameFromText(TestsLevelStrings(), (char*)TESTS_QUEST_BLUEPRINT);
+	asset->name = NameText(asset->path);
+
+	u32 credits = state.progress.credits;
+	blueprint_call_t call = {};
+	call.shared_data = &g_engine->shared_data;
+	call.blueprint.path = asset->path;
+	CHECK_EQ(OnQuestStep(&call, 3), 1u);
+	BlueprintManagerUpdate(&blueprint_manager, 0.1f);
+	CHECK_EQ(Way(), "1 OnQuestStep > 2 CreditsGive (amount = 30)");
+	CHECK_EQ(state.progress.credits, credits + 30);
+
+	// It began with the other one, that says no step: it ends there.
+	CHECK_EQ(OnQuestFinished(&call), 1u);
+	BlueprintManagerUpdate(&blueprint_manager, 0.1f);
+	CHECK_EQ(Way(), "1 OnQuestStep > 2 CreditsGive (amount = 30) > 4 OnQuestFinished");
+	CHECK_EQ(state.progress.credits, credits + 30);
+	CHECK_EQ(blueprint_manager.run_count, 0u);
+}
+
+TEST_CASE_FIXTURE(tests_quest_t, "the recycler of the example: two credits for each card, calculated by its boxes, and only once")
+{
+	Start();
+	u32 credits = state.progress.credits;
+	u32 cards = state.progress.deck.count;
+	REQUIRE(cards > 0);
+	Enter("blueprint_example");
+	Interact("Recycler");
+	CHECK(TestsContains(NameText(state.dialog_player.dialog.path), (char*)"example_recycler_pay"));
+	Listen();
+	Tick();
+	CHECK_EQ(state.progress.credits, credits + cards * 2);
+	Interact("Recycler");
+	CHECK(TestsContains(NameText(state.dialog_player.dialog.path), (char*)"example_recycler_after"));
+	Listen();
+	Tick();
+	CHECK_EQ(state.progress.credits, credits + cards * 2);
+
+	// The approved way through, with what was calculated. Jax looks around by himself in the same level: his boxes are not looked at.
+	CHECK(TestsContains(Way().to_cstr(), TestsFormat("5 CreditsGive (amount = %u)", cards * 2).to_cstr()));
+	Leave();
+}
+
 TEST_CASE_FIXTURE(tests_quest_t, "every quest there is can be done: its steps wait for somebody, a thing or a level that exists, and its blueprint says it")
 {
 	u32 count = 0;
@@ -242,6 +298,9 @@ TEST_CASE_FIXTURE(tests_quest_t, "the story, marks, cards and credits from a blu
 	CreditsGive(&call, 5);
 	CreditsTake(&call, 15);
 	CHECK_EQ(state.progress.credits, 20u);
+	CreditsGive(&call, -5); // less than nothing gives nothing
+	CreditsTake(&call, -5);
+	CHECK_EQ(CreditsCount(&call), 20);
 	CreditsTake(&call, 100);
 	CHECK_EQ(state.progress.credits, 0u);
 

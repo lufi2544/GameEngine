@@ -43,7 +43,7 @@ QuestManagerAdvance(quest_manager_t *quest_manager, u32 quest_idx, quest_asset_t
 	call.shared_data = happened->shared_data;
 	call.actor = happened->actor;
 	call.blueprint = quest->blueprint;
-	u32 heard = OnQuestStep(&call, progress->steps_done);
+	u32 heard = OnQuestStep(&call, (s32)progress->steps_done);
 	if(progress->b_finished)
 	{
 		heard += OnQuestFinished(&call);

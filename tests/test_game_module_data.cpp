@@ -152,8 +152,8 @@ struct tests_game_module_data_table_t
 		types_of_game.game_modes = modes;
 		types_of_game.game_mode_count = 2;
 		types_of_game.game_mode_default = 2;
-		functions[0] = { BlueprintFunction_Action, (char*)"BadHurt", (char*)"Hurts it.", GAME_TYPE_FIRST, 2, 0 };
-		functions[1] = { BlueprintFunction_Question, (char*)"BadIsHurt", 0, 0, 0, 0 };
+		functions[0] = { BlueprintFunction_Action, (char*)"BadHurt", (char*)"Hurts it.", GAME_TYPE_FIRST, 2, 0, 0 };
+		functions[1] = { BlueprintFunction_Question, (char*)"BadIsHurt", 0, 0, 0, 0, 0 };
 		types_of_game.functions = functions;
 		types_of_game.function_count = 2;
 	}
@@ -270,6 +270,19 @@ TEST_CASE_FIXTURE(tests_game_module_data_fixture_t, "types that are not valid ar
 		parameters.functions[0].parameters = 1; // s32
 		CHECK_FALSE(parameters.Read());
 	}
+	SUBCASE("a blueprint value that gives nothing or a type that is not there, or another kind that gives something")
+	{
+		tests_game_module_data_table_t nothing;
+		nothing.functions[1].kind = BlueprintFunction_Value;
+		CHECK_FALSE(nothing.Read());
+		tests_game_module_data_table_t unknown;
+		unknown.functions[1].kind = BlueprintFunction_Value;
+		unknown.functions[1].result = 3;
+		CHECK_FALSE(unknown.Read());
+		tests_game_module_data_table_t action;
+		action.functions[0].result = 1;
+		CHECK_FALSE(action.Read());
+	}
 	CHECK_FALSE(GameModuleDataHasPending(TestsModuleData()));
 	CHECK(Stats() != nullptr);
 	CHECK(ComponentFindTypeByName((char*)"Bad", 3) == nullptr);
@@ -292,6 +305,14 @@ TEST_CASE_FIXTURE(tests_game_module_data_fixture_t, "its blueprint functions are
 	REQUIRE(BlueprintFunctionFind((char*)"BadIsHurt") != nullptr);
 	CHECK(TestsText(BlueprintFunctionFind((char*)"BadIsHurt")->help) == "");
 	CHECK(BlueprintFunctionFind((char*)"WaitSeconds") != nullptr);
+
+	// What a value gives, by the engine's number: an s32 is 1 for this game.
+	good.functions[1].kind = BlueprintFunction_Value;
+	good.functions[1].result = 1;
+	REQUIRE(good.Read());
+	GameModuleDataApplyPending(TestsModuleData(), TestsSharedData());
+	REQUIRE(BlueprintFunctionFind((char*)"BadIsHurt") != nullptr);
+	CHECK_EQ(BlueprintFunctionFind((char*)"BadIsHurt")->result, (u32)MetaType_s32);
 
 	good.types_of_game.function_count = 0;
 	REQUIRE(good.Read());

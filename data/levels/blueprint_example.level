@@ -194,3 +194,29 @@ actor
 		blueprint "../data/blueprints/example_terminal.asset"
 	}
 }
+actor
+{
+	name "Recycler"
+	transform
+	{
+		position { x -3 y 0 z -0.5 }
+		rotation { x 0 y 0 z 0 }
+		scale { x 1 y 1 z 1 }
+	}
+	component Mesh
+	{
+		file_name "../data/meshes/city/terminal.asset"
+		texture_name "../data/textures/city/terminal.asset"
+		emissive 0.6
+		wetness 0
+	}
+	component Interactable
+	{
+		label "Recycler"
+		radius 1.8
+	}
+	component Blueprint
+	{
+		blueprint "../data/blueprints/example_recycler.asset"
+	}
+}

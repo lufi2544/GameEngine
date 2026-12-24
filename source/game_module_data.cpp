@@ -589,6 +589,13 @@ GameModuleDataReadFunctions(game_module_data_table_t *table, game_module_data_t 
 			return GameModuleDataFail(table, path, "the parameters of a blueprint function are not a struct of its reflection", desc->name);
 		}
 
+		// What it gives, if it is a value and only then: a type of its reflection.
+		b32 b_value = (desc->kind == BlueprintFunction_Value);
+		if((desc->result >= theirs->reflection_count) || ((desc->result != 0) != (b_value != 0)))
+		{
+			return GameModuleDataFail(table, path, "what a blueprint function gives is not a type of its reflection", desc->name);
+		}
+
 		// Its row, its texts copied.
 		blueprint_function_desc_t *function = &table->functions[table->function_count];
 		*function = {};
@@ -597,6 +604,7 @@ GameModuleDataReadFunctions(game_module_data_table_t *table, game_module_data_t 
 		function->help = GameModuleDataCopyText(table, desc->help ? desc->help : (char*)"");
 		function->component = desc->component;
 		function->parameters = (desc->parameters != 0) ? engine_type_of[desc->parameters] : (u32)MetaType_none;
+		function->result = b_value ? engine_type_of[desc->result] : (u32)MetaType_none;
 		if(!function->name || !function->help)
 		{
 			return GameModuleDataFail(table, path, "their names do not fit (GAME_MODULE_DATA_TEXT_SIZE)", desc->name);

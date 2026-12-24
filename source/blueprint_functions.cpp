@@ -48,3 +48,72 @@ SpriteIsMirrored(blueprint_call_t *call, sprite_component_t *sprite)
 {
 	return sprite->b_mirrored;
 }
+
+/////////////////////////////
+/// NUMBERS
+
+global_f s32
+Add(blueprint_call_t *call, s32 a, s32 b)
+{
+	return (s32)((u32)a + (u32)b); // unsigned: one that does not fit goes round, and is not an error of the compiler's
+}
+
+global_f s32
+Subtract(blueprint_call_t *call, s32 a, s32 b)
+{
+	return (s32)((u32)a - (u32)b);
+}
+
+global_f s32
+Multiply(blueprint_call_t *call, s32 a, s32 b)
+{
+	return (s32)((u32)a * (u32)b);
+}
+
+global_f f32
+AddFloat(blueprint_call_t *call, f32 a, f32 b)
+{
+	return a + b;
+}
+
+global_f f32
+MultiplyFloat(blueprint_call_t *call, f32 a, f32 b)
+{
+	return a * b;
+}
+
+global_f f32
+ToFloat(blueprint_call_t *call, s32 value)
+{
+	return (f32)value;
+}
+
+global_f s32
+RandomRange(blueprint_call_t *call, s32 from, s32 to)
+{
+	// Written the other way round, it is the same range. In 64 bits: from the lowest number to the highest one does not fit in 32.
+	s64 low = (from < to) ? from : to;
+	s64 high = (from < to) ? to : from;
+	u32 random = BlueprintManagerRandom(SUBSYSTEM(call->shared_data, BlueprintManager));
+	return (s32)(low + (s64)(random % (u64)(high - low + 1)));
+}
+
+global_f f32
+RandomRangeFloat(blueprint_call_t *call, f32 from, f32 to)
+{
+	// 24 bits, the ones an f32 has: 0..1.
+	u32 random = BlueprintManagerRandom(SUBSYSTEM(call->shared_data, BlueprintManager)) >> 8;
+	return from + (to - from) * ((f32)random / (f32)0xFFFFFF);
+}
+
+global_f b32
+IsGreater(blueprint_call_t *call, s32 a, s32 b)
+{
+	return a > b;
+}
+
+global_f b32
+IsEqual(blueprint_call_t *call, s32 a, s32 b)
+{
+	return a == b;
+}

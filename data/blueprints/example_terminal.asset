@@ -30,6 +30,8 @@ asset Blueprint
 				{
 					name "flag"
 					text "bought_memory"
+					from 0
+					output ""
 				}
 			}
 		}
@@ -44,6 +46,8 @@ asset Blueprint
 				{
 					name "dialog"
 					text "../data/dialogs/example_terminal_after.asset"
+					from 0
+					output ""
 				}
 			}
 		}
@@ -63,6 +67,8 @@ asset Blueprint
 				{
 					name "amount"
 					text "20"
+					from 0
+					output ""
 				}
 			}
 		}
@@ -81,6 +87,8 @@ asset Blueprint
 				{
 					name "dialog"
 					text "../data/dialogs/example_terminal_offer.asset"
+					from 0
+					output ""
 				}
 			}
 		}
@@ -99,6 +107,8 @@ asset Blueprint
 				{
 					name "amount"
 					text "20"
+					from 0
+					output ""
 				}
 			}
 		}
@@ -117,6 +127,8 @@ asset Blueprint
 				{
 					name "flag"
 					text "bought_memory"
+					from 0
+					output ""
 				}
 			}
 		}
@@ -131,6 +143,8 @@ asset Blueprint
 				{
 					name "dialog"
 					text "../data/dialogs/example_terminal_poor.asset"
+					from 0
+					output ""
 				}
 			}
 		}
@@ -145,6 +159,8 @@ asset Blueprint
 				{
 					name "card"
 					text "Card_Patch"
+					from 0
+					output ""
 				}
 			}
 		}

@@ -11,6 +11,10 @@ TestsHealthDamage(blueprint_call_t *call, tests_health_t *health, s32 amount, en
 MY_FUNCTION()
 global_f b32 TestsHealthIsAlive(blueprint_call_t *call, tests_health_t *health);
 
+MY_FUNCTION()
+internal_f enum_tests_damage
+TestsHealthWeakness(blueprint_call_t *call, tests_health_t *health);
+
 MY_FUNCTION(Wait)
 b32
 TestsWait(blueprint_call_t *call, f32 seconds)

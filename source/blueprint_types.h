@@ -14,18 +14,24 @@
  *   - a pointer to a component, right after the call, makes it a function of that component: only for actors that have it;
  *   - the other parameters, by value and of reflected types, are what is filled in its box: a reflected struct that the tool writes
  *     (function_SpriteSetMirrored_t), read, written and edited like any other;
- *   - void is an action; b32 is a question, yes or no; MY_FUNCTION(Wait) and b32 is called every frame until it returns true.
+ *   - void is an action; b32 is a question, yes or no; MY_FUNCTION(Wait) and b32 is called every frame until it returns true;
+ *   - any other reflected type is a value: a box that nothing comes to, whose result goes by a wire into a parameter of that same type. It only
+ *     looks, it changes nothing: it is called each time somebody needs it. A yes or no for a parameter is a bool.
+ *
+ * An integer is an s32, in parameters and results: only the same type can be wired.
  *
  * MY_FUNCTION(Event) is the other way round: something that happens, that the code says and a blueprint begins with. Only its prototype is
  * written, and calling it is all there is to do (how many blueprints heard it, if somebody wants to know):
  *
  *     MY_FUNCTION(Event)
  *     internal_f u32
- *     OnQuestStep(blueprint_call_t *call, u32 step);
+ *     OnQuestStep(blueprint_call_t *call, s32 step);
  *
- * What its box has filled in is a filter: "OnQuestStep step 2" begins only with that step. */
+ * What its box has filled in is a filter: "OnQuestStep step 2" begins only with that step. What it says can be wired too, into the boxes that
+ * come after it. */
 
-#define BLUEPRINT_PARAMETERS_MAX 8 // of one function: what a box keeps (blueprint.h)
+#define BLUEPRINT_PARAMETERS_MAX      8   // of one function: what a box keeps (blueprint.h)
+#define BLUEPRINT_PARAMETERS_SIZE_MAX 128 // bytes of their struct: what is kept while a blueprint goes on
 
 enum enum_blueprint_function_kind
 {
@@ -34,6 +40,7 @@ enum enum_blueprint_function_kind
 	BlueprintFunction_Action,   // does something, and what comes after it goes on
 	BlueprintFunction_Question, // yes or no: what comes after each one
 	BlueprintFunction_Wait,     // called every frame until it is over: then what comes after it
+	BlueprintFunction_Value,    // gives what a parameter of another box needs
 
 	BlueprintFunction_Num
 };
@@ -49,9 +56,9 @@ struct blueprint_call_t
 	b32 b_first;            // it was entered now: a Wait begins what it waits for
 };
 
-/** Calls the function: component = its component of the actor (0 if it is of none), parameters = its struct (0 if it has none). What it
- * returns; true if it returns nothing. */
-typedef b32 blueprint_bridge_t(blueprint_call_t *call, void *component, void *parameters);
+/** Calls the function: component = its component of the actor (0 if it is of none), parameters = its struct (0 if it has none),
+ * result = where a value goes (of the type of its row; 0 for the rest). What a question or a Wait returns; true for the rest. */
+typedef b32 blueprint_bridge_t(blueprint_call_t *call, void *component, void *parameters, void *result);
 
 /* A function, as the reflection tool writes it (k_blueprint_functions_reflected). */
 struct blueprint_function_desc_t
@@ -61,6 +68,7 @@ struct blueprint_function_desc_t
 	char *help;     // "" = it has no comment
 	u32 component;  // the type it is of (enum_component_type), 0 = none
 	u32 parameters; // the meta_type of their struct, MetaType_none = it has none
+	u32 result;     // the meta_type of what a value gives; MetaType_none = it is not one
 	blueprint_bridge_t *bridge; // 0: an event, or a function added by a module, whose code is registered apart (BlueprintManagerRegister)
 };
 

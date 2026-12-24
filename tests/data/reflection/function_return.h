@@ -1,5 +1,5 @@
-/* Read by the reflection tests: it returns something else. */
+/* Read by the reflection tests: it returns something that is not reflected. */
 
 MY_FUNCTION()
-internal_f u32
+internal_f tests_unknown_t
 TestsBad(blueprint_call_t *call);

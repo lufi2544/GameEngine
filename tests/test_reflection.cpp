@@ -364,17 +364,20 @@ TEST_CASE("MY_FUNCTION(): the struct of its parameters, its bridge and its row, 
 
 	// Its row: what it is, the comment above it in one line (a block or lines of //), its component.
 	CHECK(TestsContains(generated.to_cstr(), (char*)"{ BlueprintFunction_Action, \"TestsHealthDamage\", \"Takes health away, \\\"for real\\\".\", "
-	                    "GameType_Health, MetaType_function_TestsHealthDamage_t, 0 }"));
+	                    "GameType_Health, MetaType_function_TestsHealthDamage_t, MetaType_none, 0 }"));
 	CHECK(TestsContains(generated.to_cstr(), (char*)"{ BlueprintFunction_Question, \"TestsHealthIsAlive\", \"Whether it is still alive.\", "
-	                    "GameType_Health, MetaType_none, 0 }"));
-	CHECK(TestsContains(generated.to_cstr(), (char*)"{ BlueprintFunction_Wait, \"TestsWait\", \"\", 0, MetaType_function_TestsWait_t, 0 }"));
+	                    "GameType_Health, MetaType_none, MetaType_none, 0 }"));
+	CHECK(TestsContains(generated.to_cstr(), (char*)"{ BlueprintFunction_Wait, \"TestsWait\", \"\", 0, MetaType_function_TestsWait_t, MetaType_none, 0 }"));
+	// What it returns is a value: its bridge leaves it where it is told, and its row says its type.
+	CHECK(TestsContains(generated.to_cstr(), (char*)"\t*(enum_tests_damage*)result = TestsHealthWeakness(call, (tests_health_t*)component);\n\treturn true;"));
+	CHECK(TestsContains(generated.to_cstr(), (char*)"{ BlueprintFunction_Value, \"TestsHealthWeakness\", \"\", GameType_Health, MetaType_none, MetaType_enum_tests_damage, 0 }"));
 	// A game's code is in a table apart: the engine's copy of its rows does not point into the DLL.
 	CHECK(TestsContains(generated.to_cstr(), (char*)"k_game_function_code[] =\n{\n"));
 	CHECK(TestsContains(generated.to_cstr(), (char*)"\t{ \"TestsHealthDamage\", blueprint_bridge_TestsHealthDamage },\n"));
 	CHECK_FALSE(TestsContains(generated.to_cstr(), (char*)"TestsNotMarked"));
 
 	// An event: no bridge, and its body.
-	CHECK(TestsContains(generated.to_cstr(), (char*)"{ BlueprintFunction_Event, \"TestsOnStep\", \"\", 0, MetaType_function_TestsOnStep_t, 0 }"));
+	CHECK(TestsContains(generated.to_cstr(), (char*)"{ BlueprintFunction_Event, \"TestsOnStep\", \"\", 0, MetaType_function_TestsOnStep_t, MetaType_none, 0 }"));
 	CHECK(TestsContains(generated.to_cstr(), (char*)"TestsOnStep(blueprint_call_t *call, u32 step)\n{\n\tfunction_TestsOnStep_t parameters = {};\n"
 	                    "\tparameters.step = step;\n\treturn BlueprintManagerSendEvent(SUBSYSTEM(call->shared_data, BlueprintManager), call, (char*)\"TestsOnStep\", &parameters);"));
 	CHECK_FALSE(TestsContains(generated.to_cstr(), (char*)"blueprint_bridge_TestsOnStep"));
@@ -399,7 +402,9 @@ TEST_CASE("functions that cannot be: the tool says why and generates nothing")
 	{
 		{ (char*)"function_no_call.h",       (char*)"the first parameter of a MY_FUNCTION is a blueprint_call_t"  },
 		{ (char*)"function_empty.h",         (char*)"the first parameter of a MY_FUNCTION is a blueprint_call_t"  },
-		{ (char*)"function_return.h",        (char*)"returns void or b32"                                         },
+		{ (char*)"function_return.h",        (char*)"it returns tests_unknown_t, that is not reflected"            },
+		{ (char*)"function_return_pointer.h", (char*)"by value, not a pointer"                                 },
+		{ (char*)"function_wait_value.h",    (char*)"a MY_FUNCTION(Wait) returns b32"                             },
 		{ (char*)"function_wait_void.h",     (char*)"a MY_FUNCTION(Wait) returns b32"                             },
 		{ (char*)"function_pointer.h",       (char*)"out is a pointer"                                            },
 		{ (char*)"function_not_component.h", (char*)"tests_plain_t is not a component"                            },
@@ -463,9 +468,9 @@ TEST_CASE("the engine's functions: called with only their row, their parameters 
 
 	blueprint_call_t call = {};
 	call.seconds = 1.5f;
-	CHECK_FALSE(wait->bridge(&call, 0, values));
+	CHECK_FALSE(wait->bridge(&call, 0, values, 0));
 	call.seconds = 2.0f;
-	CHECK(wait->bridge(&call, 0, values));
+	CHECK(wait->bridge(&call, 0, values, 0));
 
 	// A question of a component: it gets the component, and has no parameters.
 	blueprint_function_desc_t *is_mirrored = TestsFindBlueprintFunction("SpriteIsMirrored");
@@ -474,9 +479,19 @@ TEST_CASE("the engine's functions: called with only their row, their parameters 
 	CHECK_EQ(is_mirrored->component, (u32)ComponentType_Sprite);
 	CHECK_EQ(is_mirrored->parameters, (u32)MetaType_none);
 	sprite_component_t sprite = SpriteComponent();
-	CHECK_FALSE(is_mirrored->bridge(&call, &sprite, 0));
+	CHECK_FALSE(is_mirrored->bridge(&call, &sprite, 0, 0));
 	sprite.b_mirrored = true;
-	CHECK(is_mirrored->bridge(&call, &sprite, 0));
+	CHECK(is_mirrored->bridge(&call, &sprite, 0, 0));
+
+	// A value: what it gives, where it is told.
+	blueprint_function_desc_t *multiply = TestsFindBlueprintFunction("Multiply");
+	REQUIRE(multiply);
+	CHECK_EQ(multiply->kind, (u32)BlueprintFunction_Value);
+	CHECK_EQ(multiply->result, (u32)MetaType_s32);
+	function_Multiply_t numbers = { 6, -7 };
+	s32 product = 0;
+	CHECK(multiply->bridge(&call, 0, &numbers, &product));
+	CHECK_EQ(product, -42);
 	CHECK(TestsFindBlueprintFunction("LevelRequestChange") == nullptr); // not marked
 }
 

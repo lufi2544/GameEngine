@@ -193,6 +193,7 @@ TEST_CASE("goldens of the editor: the browser's cards, an editor of each kind an
 		{ "editor_widget",    0, 0, 0, 0 },
 		{ "editor_dialog",    0, 0, 0, 0 },
 		{ "editor_blueprint", 0, 0, 0, 0 },
+		{ "editor_blueprint_values", 0, 0, 0, 0 },
 		{ "editor_window",    0, 0, 0, 0 },
 	};
 	for(u32 idx = 0;
