@@ -213,8 +213,8 @@ TEST_CASE("MY_STRUCT(Component=...) / MY_STRUCT(DataAsset=...) for a game: its e
 	CHECK(TestsContains(types.to_cstr(), (char*)"typedef tests_card_t asset_Card_t;"));
 
 	// Its rows, after the MetaType_.
-	CHECK(TestsContains(generated.to_cstr(), (char*)"{ GameTypeKind_Component, GameType_Health, \"Health\", MetaType_tests_health_t }"));
-	CHECK(TestsContains(generated.to_cstr(), (char*)"{ GameTypeKind_DataAsset, GameType_Card, \"Card\", MetaType_tests_card_t }"));
+	CHECK(TestsContains(generated.to_cstr(), (char*)"{ ClassKind_Component, GameType_Health, \"Health\", MetaType_tests_health_t }"));
+	CHECK(TestsContains(generated.to_cstr(), (char*)"{ ClassKind_DataAsset, GameType_Card, \"Card\", MetaType_tests_card_t }"));
 
 	PlatformDeleteFile((char*)TESTS_REFLECTION_TYPES);
 	PlatformDeleteFile((char*)TESTS_REFLECTION_GENERATED);

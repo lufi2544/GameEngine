@@ -251,7 +251,7 @@ GameModuleDataReadReflection(game_module_data_table_t *table, game_module_data_t
 /* What every type it declares must be, whatever its kind: a name, a number of its own range not taken, a word in the files that is
  * not taken (by another of its types or one of the engine's), a struct of its reflection. */
 internal_f b32
-GameModuleDataCheckType(game_module_data_table_t *table, game_module_data_t *theirs, game_type_desc_t *desc, u32 meta_type, b32 *id_taken,
+GameModuleDataCheckType(game_module_data_table_t *table, game_module_data_t *theirs, class_desc_t *desc, u32 meta_type, b32 *id_taken,
                         char *path)
 {
 	// A name and a kind the engine knows.
@@ -259,9 +259,13 @@ GameModuleDataCheckType(game_module_data_table_t *table, game_module_data_t *the
 	{
 		return GameModuleDataFail(table, path, "a type has no name", 0);
 	}
-	if((desc->kind <= GameTypeKind_None) || (desc->kind >= GameTypeKind_Num))
+	if((desc->kind <= ClassKind_None) || (desc->kind >= ClassKind_Num))
 	{
 		return GameModuleDataFail(table, path, "a type of no known kind", desc->name);
+	}
+	if(desc->kind == ClassKind_Asset)
+	{
+		return GameModuleDataFail(table, path, "an asset with code of its own can only be the engine's, a game's is a Data Asset", desc->name);
 	}
 
 	// Its number, in the game's range and its own.
@@ -326,7 +330,7 @@ GameModuleDataCheckType(game_module_data_table_t *table, game_module_data_t *the
 
 /* A type whose data lives in an actor: a component, behaving like the engine's to the level files, the serializer and the editor. */
 internal_f b32
-GameModuleDataAddComponentType(game_module_data_table_t *table, game_type_desc_t *desc, u32 meta_type, type_definition *type, char *path)
+GameModuleDataAddComponentType(game_module_data_table_t *table, class_desc_t *desc, u32 meta_type, type_definition *type, char *path)
 {
 	// A struct that fits in a component slot (its arrays inside it). No default values: a new one is all zero (ComponentTypeInit).
 	if((type->size == 0) || (type->size > MAX_COMPONENT_SIZE))
@@ -352,7 +356,7 @@ GameModuleDataAddComponentType(game_module_data_table_t *table, game_type_desc_t
 /* A type whose data lives in its own file, only data: a Data Asset, a class of asset like the engine's reflected ones (Texture, Mesh): a
  * row of asset_type_desc_t the registry, the reader and the editor use without knowing whose it is. */
 internal_f b32
-GameModuleDataAddAssetType(game_module_data_table_t *table, game_type_desc_t *desc, u32 meta_type, type_definition *type, char *path)
+GameModuleDataAddAssetType(game_module_data_table_t *table, class_desc_t *desc, u32 meta_type, type_definition *type, char *path)
 {
 	// Its row: its word is its category too.
 	asset_type_desc_t *asset_type_desc = &table->asset_types[table->asset_type_count++];
@@ -361,7 +365,7 @@ GameModuleDataAddAssetType(game_module_data_table_t *table, game_type_desc_t *de
 	asset_type_desc->name = GameModuleDataCopyText(table, desc->name);
 	asset_type_desc->file_name = asset_type_desc->name;
 	asset_type_desc->meta_type = meta_type;
-	asset_type_desc->b_data_asset = true; // edited with the Data Asset Inspector
+	asset_type_desc->kind = desc->kind;
 	if(!asset_type_desc->name)
 	{
 		return GameModuleDataFail(table, path, "their names do not fit (GAME_MODULE_DATA_TEXT_SIZE)", desc->name);
@@ -370,7 +374,7 @@ GameModuleDataAddAssetType(game_module_data_table_t *table, game_type_desc_t *de
 	return true;
 }
 
-typedef b32 game_type_add_t(game_module_data_table_t *table, game_type_desc_t *desc, u32 meta_type, type_definition *type, char *path);
+typedef b32 game_type_add_t(game_module_data_table_t *table, class_desc_t *desc, u32 meta_type, type_definition *type, char *path);
 
 /* Where each kind of type goes. */
 struct game_type_kind_desc_t
@@ -381,11 +385,12 @@ struct game_type_kind_desc_t
 
 static const game_type_kind_desc_t k_game_type_kinds[] =
 {
-	{ GameTypeKind_None,      0                              },
-	{ GameTypeKind_Component, GameModuleDataAddComponentType },
-	{ GameTypeKind_DataAsset, GameModuleDataAddAssetType     },
+	{ ClassKind_None,      0                              },
+	{ ClassKind_Component, GameModuleDataAddComponentType },
+	{ ClassKind_Asset,     0                              }, // only the engine's (GameModuleDataCheckType)
+	{ ClassKind_DataAsset, GameModuleDataAddAssetType     },
 };
-static_assert((ArrayCount(k_game_type_kinds)) == GameTypeKind_Num, "One row per kind of game type, in enum order");
+static_assert((ArrayCount(k_game_type_kinds)) == ClassKind_Num, "One row per kind of game type, in enum order");
 
 /* Its components and its data assets in number order, whatever order the DLL declared them in (what the engine's tables get); into the
  * fingerprint. At most GAME_TYPES_MAX of each: one insertion each. */
@@ -543,7 +548,7 @@ GameModuleDataRead(game_module_data_registry_t *module_data, game_module_data_t 
 		idx < theirs->type_count;
 		++idx)
 	{
-		game_type_desc_t *desc = &theirs->types[idx];
+		class_desc_t *desc = &theirs->types[idx];
 		u32 meta_type = (desc->meta_type < GAME_MODULE_DATA_REFLECTION_MAX) ? engine_type_of[desc->meta_type] : MetaType_none;
 		if(!GameModuleDataCheckType(table, theirs, desc, meta_type, id_taken, path))
 		{

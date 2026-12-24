@@ -1753,7 +1753,7 @@ static const editor_asset_edit_desc_t k_editor_asset_edits[] =
 };
 static_assert((ArrayCount(k_editor_asset_edits)) == AssetType_Num, "One row per class of asset of the engine, in enum order");
 
-/** What Edit does with an asset of this class: its row, or for a Data Asset (b_data_asset) the Data Asset Inspector. */
+/** What Edit does with an asset of this class: its row, or for a Data Asset (AssetTypeIsDataAsset) the Data Asset Inspector. */
 internal_f editor_asset_edit_desc_t
 EditorAssetEdit(u32 asset_type)
 {
@@ -1761,9 +1761,8 @@ EditorAssetEdit(u32 asset_type)
 	{
 		return k_editor_asset_edits[asset_type];
 	}
-	asset_type_desc_t *asset_type_desc = AssetTypeDesc(asset_type);
 	editor_asset_edit_desc_t asset_edit = { asset_type, EditorAssetEdit_None, EditorTool_None };
-	if(asset_type_desc && asset_type_desc->b_data_asset)
+	if(AssetTypeIsDataAsset(asset_type))
 	{
 		asset_edit.edit = EditorAssetEdit_Tool;
 		asset_edit.tool = EditorTool_DataAsset;
@@ -2419,7 +2418,7 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 		{
 			// One entry per class of Data Asset, whoever's it is.
 			asset_type_desc_t *asset_type_desc = AssetTypeAt(idx);
-			if(!asset_type_desc->b_data_asset)
+			if(!AssetTypeIsDataAsset(asset_type_desc->asset_type))
 			{
 				continue;
 			}
@@ -3512,7 +3511,7 @@ EditorOpenTool(editor_t *editor, u32 tool, name_t asset, u32 data_asset_type)
 	editor_tool_desc_t *desc = EditorToolDesc(tool);
 	platform_process_t **process = &editor->tool_processes[tool];
 	asset_type_desc_t *asset_type_desc = AssetTypeDesc(data_asset_type);
-	b32 b_data_asset = asset_type_desc && asset_type_desc->b_data_asset && (data_asset_type >= GAME_TYPE_FIRST) &&
+	b32 b_data_asset = AssetTypeIsDataAsset(data_asset_type) && (data_asset_type >= GAME_TYPE_FIRST) &&
 	                   (data_asset_type < GAME_TYPE_FIRST + GAME_TYPES_MAX);
 	if(b_data_asset)
 	{

@@ -1,7 +1,7 @@
 /* date = December 21st 2026 */
 
 /* The Data Asset Inspector: what a Data Asset is edited with. A Data Asset is a reflected struct in its own file, only data, like Unreal's
- * (a dialog, a card: asset_type_desc_t::b_data_asset); its logic is the code that uses it. Every one of them is edited here, with its
+ * (a dialog, a card: AssetTypeIsDataAsset); its logic is the code that uses it. Every one of them is edited here, with its
  * reflection: no editor code for each class, a new class of Data Asset has an editor already. The classes with a form of their own (an
  * actor type, a widget, an animation) have their own editors: what the Assets panel's Edit opens for each class is a table
  * (k_editor_asset_edits, editor.cpp).

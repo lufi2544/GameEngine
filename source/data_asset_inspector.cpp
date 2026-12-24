@@ -711,7 +711,7 @@ DataAssetInspectorStart(engine_t *engine, memory_manager_t *memory)
 		++idx)
 	{
 		asset_type_desc_t *candidate = AssetTypeAt(idx);
-		if(candidate->b_data_asset && candidate->file_name && cstr_compare(candidate->file_name, type_name))
+		if(AssetTypeIsDataAsset(candidate->asset_type) && candidate->file_name && cstr_compare(candidate->file_name, type_name))
 		{
 			asset_type_desc = candidate;
 		}

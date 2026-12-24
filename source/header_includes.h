@@ -17,6 +17,7 @@
 #include "window.h"
 #include "math_lib.h"
 #include "name.h" // name_t: the texts the engine keeps (before everything that has one)
+#include "class_desc.h"  // class_desc_t: a component or an asset by its name, the engine's and the game's
 #include "asset_types.h" // soft_asset_t and the game's classes of asset: the game sees them too
 #include "text.h"
 #include "log.h"

@@ -126,7 +126,7 @@ struct tests_game_module_data_table_t
 	member_definition members[1];
 	type_definition types[3];
 	type_definition *table[3];
-	game_type_desc_t game_types[2];
+	class_desc_t game_types[2];
 	game_mode_type_desc_t modes[2];
 	game_module_data_t types_of_game;
 
@@ -139,8 +139,8 @@ struct tests_game_module_data_table_t
 		table[0] = 0;
 		table[1] = &types[1];
 		table[2] = &types[2];
-		game_types[0] = { GameTypeKind_Component, GAME_TYPE_FIRST,     (char*)"Bad",   2 };
-		game_types[1] = { GameTypeKind_Component, GAME_TYPE_FIRST + 1, (char*)"Other", 2 };
+		game_types[0] = { ClassKind_Component, GAME_TYPE_FIRST,     (char*)"Bad",   2 };
+		game_types[1] = { ClassKind_Component, GAME_TYPE_FIRST + 1, (char*)"Other", 2 };
 		modes[0] = { 1, (char*)"One" };
 		modes[1] = { 2, (char*)"Two" };
 		types_of_game = {};
@@ -386,7 +386,7 @@ TEST_CASE("its arrays: copied with how many fit; an array of no elements or of p
 TEST_CASE("a component with arrays is a component: they are inside it, copied with it")
 {
 	tests_arrays_types_t arrays_types;
-	game_type_desc_t component = { GameTypeKind_Component, GAME_TYPE_FIRST, (char*)"Arrays", TestsArraysMeta_arrays };
+	class_desc_t component = { ClassKind_Component, GAME_TYPE_FIRST, (char*)"Arrays", TestsArraysMeta_arrays };
 	arrays_types.types_of_game.types = &component;
 	arrays_types.types_of_game.type_count = 1;
 	CHECK(arrays_types.Read());
