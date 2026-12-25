@@ -1,0 +1,98 @@
+# The plaza (block24_plaza.level).
+# How to write one: source/game/examples/dialogs.txt
+
+Jax = #66D9FF
+Kira = #FF73BF
+Rook = #FF6659
+Terminal = #66FFCC
+Unit 7 = #B3BFD9
+
+
+== plaza_jax
+
+Jax: You look pale. Paler than your neon, I mean.
+Kira: Bad sleep. Eleven days of it. What have you got?
+Jax: Block 24 does not bury its dead, Kira. It records them.
+Jax: The last thing a hand knew how to do, pressed on a chip.
+Kira: Ghost cards. I have ten in my pocket. So?
+Jax: So someone is selling ghosts that are still warm.
+Jax: People who were eating noodles yesterday. Today: a card.
+Kira: Who sells them?
+Jax: Big Moth. He runs The Drain, the green sign over there.
+Jax: Tell Rook at the door I sent you. I will be inside.
+
+
+== plaza_jax_after
+
+Jax: You heard it too. That card talks with your voice.
+Kira: Someone is good at impressions.
+Jax: Ask Sable, at Second Hand, in the market. She knows chips.
+Jax: The Archive opened its doors when Moth fell. Go armed.
+
+
+== plaza_jax_end
+
+Jax: So. Which one are you?
+Kira: The one who came back to ask.
+Jax: The other Kira owed me forty credits.
+Kira: Then I am definitely someone else.
+Jax: Ha. Yes. That is exactly what she would say.
+
+
+== plaza_rook
+
+Rook: Jax called. Go in. Leave the attitude with me.
+Kira: You are not going to search me?
+Rook: You carry ghosts. Everybody in there carries ghosts.
+Rook: Eleven days since I saw you, by the way. You look... thin.
+
+
+== plaza_rook_after
+
+Rook: Moth is down? Then I am out of a job.
+Rook: I kept that door for a man who sold my brother in a chip.
+Rook: You go to The Archive, I go too. No charge.
+
+
+== plaza_rook_end
+
+Rook: Found my brother in the racks. He was opening a door.
+Rook: That was it. His whole ghost. Opening a door for someone.
+Rook: I left him there, awake. He seemed busy.
+
+
+== plaza_rook_locked
+
+Rook: The Drain is full. It is always full, for strangers.
+Rook: Find someone who vouches for you. Jax still has credit.
+
+
+== plaza_terminal
+
+Terminal: city_net > block 24 > notices
+Terminal: 11 days ago. One body, the plaza. Purple hair.
+Terminal: Collected by: THE ARCHIVE. Reason: preservation.
+Kira: Purple hair. Half the block has purple hair.
+Terminal: y/n?
+
+
+== plaza_terminal_end
+
+Terminal: city_net > block 24 > notices
+Terminal: Today. 1204 recordings opened their eyes.
+Terminal: Nobody knows whose doorbells to ring. Lend a couch.
+
+
+== plaza_unit7
+
+Unit 7: HOTEL MIRAI WELCOMES YOU BACK, GUEST KIRA.
+Kira: I do not have a room.
+Unit 7: CORRECT. YOUR ROOM WAS CLEARED ELEVEN DAYS AGO.
+Kira: ...Cleared by whom?
+Unit 7: NEXT OF KIN: NONE. ENJOY THE LOBBY.
+
+
+== plaza_unit7_end
+
+Unit 7: GUEST KIRA. STATUS CORRECTED: RETURNED.
+Unit 7: THE MINIBAR CHARGE FROM BEFORE STILL APPLIES.

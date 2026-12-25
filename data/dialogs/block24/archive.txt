@@ -1,0 +1,52 @@
+# The archive (the_archive.level).
+# How to write one: source/game/examples/dialogs.txt
+
+The Archivist = #66F2FF
+Kira = #FF73BF
+Jax = #66D9FF
+Echo = #FFBFF2
+Rook = #FF6659
+Warden = #80CCFF
+
+
+== archive_archivist
+
+The Archivist: Ah. The copy came back to the shelf by itself.
+Kira: What did you call me?
+The Archivist: Kira Vale. Fell in the plaza, eleven days ago.
+The Archivist: I reached her in time. I always do. I pressed her twice.
+The Archivist: One I kept as a card. The other one I let walk.
+The Archivist: I wanted to know if a ghost would notice.
+Kira: I noticed.
+The Archivist: The block will be erased one day. Not here. Not mine.
+The Archivist: Come. Lie down between the pages. It does not hurt.
+Kira: You left one thing out of the copy.
+The Archivist: Impossible. What?
+Kira: Permission.
+
+
+== archive_end
+
+The Archivist: Everything... unshelved... who will remember them?
+Kira: They will. Themselves. Open the racks, Jax. All of them.
+Jax: And your card? There is a buyer for that. A big one.
+Echo: If you are hearing this... do what I just did. Again.
+Kira: She did not run. That was the last thing she knew how to do.
+Kira: I am keeping it. It is mine. I think I am, too.
+Jax: Come on. Oba Ren wants to run her broth test on you.
+
+
+== archive_jax
+
+Jax: So many of them. Is that Mrs. Oduya? She sold me my boots.
+Jax: Kira, whatever he tells you: I know who I walked in with.
+
+
+== archive_rook
+
+Rook: I hold doors for a living. This one, I will hold open.
+
+
+== archive_warden
+
+Warden: Shelving hours are over. Please return yourself.

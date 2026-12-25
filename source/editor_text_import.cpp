@@ -235,6 +235,63 @@ EditorTextImportRemember(editor_text_import_t *text_import, name_t path)
 	return file;
 }
 
+/** The texts of a class in this folder and in the ones inside it: the assets of each text go next to it. */
+internal_f void
+EditorTextImportFolder(editor_text_import_t *text_import, engine_shared_data_t *shared_data, asset_type_desc_t *asset_type_desc, char *folder,
+                       editor_text_read_t *read, b32 b_changed_only, editor_text_import_result_t *result)
+{
+	SCRATCH_ARENA(&g_memory.transient);
+	platform_directory_list_t list = {};
+	if(!PlatformListDirectory(temp_arena, folder, &list))
+	{
+		return;
+	}
+	for(u32 idx = 0;
+		idx < list.count;
+		++idx)
+	{
+		char *name = list.entries[idx].name;
+		if(cstr_size(folder) + cstr_size(name) + 2 > PLATFORM_MAX_PATH)
+		{
+			continue;
+		}
+		char path[PLATFORM_MAX_PATH];
+		if(list.entries[idx].b_directory)
+		{
+			text_format(path, sizeof(path), "%s%s/", folder, name);
+			EditorTextImportFolder(text_import, shared_data, asset_type_desc, path, read, b_changed_only, result);
+			continue;
+		}
+		if(!AssetsHasExtension(name, asset_type_desc->text_extension))
+		{
+			continue;
+		}
+		text_format(path, sizeof(path), "%s%s", folder, name);
+
+		// Its date before reading it: if it is written meanwhile, it is seen the next time.
+		name_t source = NameFromText(SUBSYSTEM(shared_data, StringTable), path);
+		editor_text_file_t *file = EditorTextImportRemember(text_import, source);
+		u64 write_time = 0;
+		PlatformFileWriteTime(path, &write_time);
+		b32 b_changed = file && (file->write_time != write_time);
+		if(file)
+		{
+			file->write_time = write_time;
+		}
+
+		// By itself, only one that is in use: a text that somebody is still writing waits for its first Import.
+		name_t any = NAME_NONE;
+		if(b_changed_only && (!b_changed || (EditorTextImportCountOthers(shared_data, asset_type_desc->asset_type, source, 0, &any) == 0)))
+		{
+			continue;
+		}
+		if(!EditorTextImportFile(shared_data, asset_type_desc, folder, source, read, result))
+		{
+			result->failed_count += 1;
+		}
+	}
+}
+
 global_f void
 EditorTextImport(editor_text_import_t *text_import, engine_shared_data_t *shared_data, char *root, editor_text_read_t *read, b32 b_changed_only,
                  editor_text_import_result_t *result)
@@ -246,52 +303,11 @@ EditorTextImport(editor_text_import_t *text_import, engine_shared_data_t *shared
 	{
 		// The folder of each class that has texts, if it is there.
 		asset_type_desc_t *asset_type_desc = AssetTypeAt(type_idx);
-		if(!asset_type_desc->text_extension)
+		if(asset_type_desc->text_extension)
 		{
-			continue;
-		}
-		SCRATCH_ARENA(&g_memory.transient);
-		char folder[PLATFORM_MAX_PATH];
-		text_format(folder, sizeof(folder), "%s%s/", root, asset_type_desc->text_folder);
-		platform_directory_list_t list = {};
-		if(!PlatformListDirectory(temp_arena, folder, &list))
-		{
-			continue;
-		}
-
-		for(u32 idx = 0;
-			idx < list.count;
-			++idx)
-		{
-			if(list.entries[idx].b_directory || !AssetsHasExtension(list.entries[idx].name, asset_type_desc->text_extension) ||
-			   (cstr_size(folder) + cstr_size(list.entries[idx].name) + 1 > PLATFORM_MAX_PATH))
-			{
-				continue;
-			}
-			char path[PLATFORM_MAX_PATH];
-			text_format(path, sizeof(path), "%s%s", folder, list.entries[idx].name);
-
-			// Its date before reading it: if it is written meanwhile, it is seen the next time.
-			name_t source = NameFromText(SUBSYSTEM(shared_data, StringTable), path);
-			editor_text_file_t *file = EditorTextImportRemember(text_import, source);
-			u64 write_time = 0;
-			PlatformFileWriteTime(path, &write_time);
-			b32 b_changed = file && (file->write_time != write_time);
-			if(file)
-			{
-				file->write_time = write_time;
-			}
-
-			// By itself, only one that is in use: a text that somebody is still writing waits for its first Import.
-			name_t any = NAME_NONE;
-			if(b_changed_only && (!b_changed || (EditorTextImportCountOthers(shared_data, asset_type_desc->asset_type, source, 0, &any) == 0)))
-			{
-				continue;
-			}
-			if(!EditorTextImportFile(shared_data, asset_type_desc, folder, source, read, result))
-			{
-				result->failed_count += 1;
-			}
+			char folder[PLATFORM_MAX_PATH];
+			text_format(folder, sizeof(folder), "%s%s/", root, asset_type_desc->text_folder);
+			EditorTextImportFolder(text_import, shared_data, asset_type_desc, folder, read, b_changed_only, result);
 		}
 	}
 }

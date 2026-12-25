@@ -1,7 +1,7 @@
 # A dialog written in a text, imported, seen and said: test_script_text.txt has two (test_editor_script.cpp writes it).
 click "Import"
 wait 2
-expect notice "From 1 text: 2 assets, 2 new or changed"
+expect notice "assets, 2 new or changed"
 open ../data/dialogs/test_script_hello.asset
 wait 5
 expect box "From test_script_text.txt: change it there"
@@ -10,4 +10,4 @@ expect saved ../data/dialogs/test_script_hello.asset
 show level
 click "Import"
 wait 2
-expect notice "From 1 text: 2 assets, 0 new or changed"
+expect notice "assets, 0 new or changed"

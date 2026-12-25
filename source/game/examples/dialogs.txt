@@ -1,6 +1,7 @@
 # EXAMPLE OF DIALOGS WRITTEN IN A TEXT FILE
 #
-# To use it: copy this file to data/dialogs/ with the name you like, and change what it says.
+# To use it: copy this file to data/dialogs/ (or a folder in it) with the name you like, change what it says,
+# and press Import in the editor. After that, saving the file is enough.
 # A line that begins with # is a note, like these ones: it is never in the game.
 
 

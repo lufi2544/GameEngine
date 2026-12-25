@@ -1,12 +1,13 @@
 version 1
 asset Dialog
 {
-	widget "../data/widgets/dialog_widget.asset"
+	source "../data/dialogs/block24/archive.txt"
+	widget ""
 	speakers
 	{
 		{
 			name "Warden"
-			color { r 0.5 g 0.8 b 1 a 1 }
+			color { r 0.5019608 g 0.8 b 1 a 1 }
 		}
 	}
 	lines

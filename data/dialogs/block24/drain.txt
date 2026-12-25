@@ -1,0 +1,71 @@
+# The drain (the_drain.level).
+# How to write one: source/game/examples/dialogs.txt
+
+Barkeep = #CCB380
+Kira = #FF73BF
+Echo = #FFBFF2
+Jax = #66D9FF
+Gunner = #66FFB3
+Big Moth = #BF80FF
+Thug = #FF594D
+
+
+== drain_barkeep
+
+Barkeep: House rule: you break it, it was already broken.
+Kira: What do people drink here?
+Barkeep: Whatever the last guy remembered liking.
+
+
+== drain_barkeep_after
+
+Barkeep: Best night in years. Nobody paid, everybody left.
+Barkeep: Moth got his ghosts from up the hill, you know. A van.
+Barkeep: No plates. Just an eye with a book in it.
+
+
+== drain_echo
+
+Kira: One card left on him. No name on it. It is warm.
+Echo: ...is it on? Say something. Okay. Hi. It is me.
+Kira: That is my voice.
+Echo: If you are hearing this, do what I just did. Again.
+Jax: Kira... when did you record that?
+Kira: I did not.
+
+
+== drain_gunner
+
+Gunner: This arm? A sniper's. She was ninety. Lovely woman.
+Gunner: Still pulls a little to the left when I am sad.
+
+
+== drain_jax
+
+Jax: Moth is the big one. Yes, those are wings. Do not stare.
+Jax: Tab shows your cards: fifteen in the fight, five in hand.
+Jax: When you are ready, talk to him. He will not like it.
+
+
+== drain_jax_after
+
+Jax: The whole room is looking at that card in your hand.
+Jax: Sable will know. Second Hand, in the market.
+
+
+== drain_moth
+
+Big Moth: Little Kira. They told me you had stopped coming.
+Kira: You sell people who are still warm, Moth.
+Big Moth: I sell what the light leaves behind. I am a moth.
+Big Moth: Somebody records them. I only fly around the lamp.
+Kira: Who is the lamp?
+Big Moth: You really do not remember. Oh, that is delicious.
+Big Moth: Boys! Our guest is a collector's piece. Do not scratch her.
+
+
+== drain_thug
+
+Thug: You lost? The exit is the hole you came in by.
+Kira: I am looking for the man with the wings.
+Thug: Then you are lost.

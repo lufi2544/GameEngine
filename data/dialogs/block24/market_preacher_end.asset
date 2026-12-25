@@ -1,12 +1,13 @@
 version 1
 asset Dialog
 {
-	widget "../data/widgets/dialog_widget.asset"
+	source "../data/dialogs/block24/market.txt"
+	widget ""
 	speakers
 	{
 		{
 			name "Preacher"
-			color { r 0.75 g 0.6 b 1 a 1 }
+			color { r 0.7490196 g 0.6 b 1 a 1 }
 		}
 	}
 	lines

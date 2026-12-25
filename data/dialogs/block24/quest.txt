@@ -1,0 +1,23 @@
+# The quest of the chip of Pixel (data/quests/).
+# How to write one: source/game/examples/dialogs.txt
+
+Pixel = #FF80CC
+Kira = #FF73BF
+
+
+== quest_chip_ask
+
+Pixel: I lost my score chip in The Drain. Under a table, I think.
+Kira: You are ten. What were you doing in The Drain?
+Pixel: Winning. Find it and I pay you. Fifty. Real ones.
+
+
+== quest_chip_found
+
+Kira: A score chip. Sticky. This has to be Pixel's.
+
+
+== quest_chip_thanks
+
+Pixel: My chip! Nine hundred thousand points, all here.
+Pixel: Fifty credits. Do not tell anybody I pay my debts.

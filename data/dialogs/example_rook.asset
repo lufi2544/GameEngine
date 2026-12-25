@@ -1,16 +1,17 @@
 version 1
 asset Dialog
 {
-	widget "../data/widgets/dialog_widget.asset"
+	source "../data/dialogs/example_talk.txt"
+	widget ""
 	speakers
 	{
 		{
 			name "Rook"
-			color { r 1 g 0.75 b 0.3 a 1 }
+			color { r 1 g 0.7490196 b 0.3019608 a 1 }
 		}
 		{
 			name "Kira"
-			color { r 1 g 0.45 b 0.75 a 1 }
+			color { r 1 g 0.4509804 b 0.7490196 a 1 }
 		}
 	}
 	lines

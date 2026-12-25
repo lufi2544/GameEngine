@@ -295,23 +295,27 @@ TestsTextImportCheckAsset(dialog_asset_t *dialog, const char *source, dialog_spe
 	}
 }
 
-/** How many assets of the texts of root/dialogs/ do not say what their text says (or are not there). checked: the ones looked at. A text with
+/** How many assets of the texts of this folder, and of the ones inside it, do not say what their text says (or are not there). checked: the ones looked at, added. A text with
  * none of its assets made is a draft, not imported yet: it is not looked at. */
 internal_f u32
-TestsTextImportCountStale(char *root, u32 *checked)
+TestsTextImportCountStaleIn(char *folder, u32 *checked)
 {
-	*checked = 0;
 	u32 stale = 0;
 	SCRATCH_ARENA(&g_memory.transient);
-	char folder[PLATFORM_MAX_PATH];
-	text_format(folder, sizeof(folder), "%sdialogs/", root);
 	platform_directory_list_t list = {};
 	REQUIRE(PlatformListDirectory(temp_arena, folder, &list));
 	for(u32 idx = 0;
 		idx < list.count;
 		++idx)
 	{
-		if(list.entries[idx].b_directory || !AssetsHasExtension(list.entries[idx].name, (char*)".txt"))
+		if(list.entries[idx].b_directory)
+		{
+			char inside[PLATFORM_MAX_PATH];
+			text_format(inside, sizeof(inside), "%s%s/", folder, list.entries[idx].name);
+			stale += TestsTextImportCountStaleIn(inside, checked);
+			continue;
+		}
+		if(!AssetsHasExtension(list.entries[idx].name, (char*)".txt"))
 		{
 			continue;
 		}
@@ -356,6 +360,16 @@ TestsTextImportCountStale(char *root, u32 *checked)
 		}
 	}
 	return stale;
+}
+
+/** The same, of root/dialogs/, from none. */
+internal_f u32
+TestsTextImportCountStale(char *root, u32 *checked)
+{
+	*checked = 0;
+	char folder[PLATFORM_MAX_PATH];
+	text_format(folder, sizeof(folder), "%sdialogs/", root);
+	return TestsTextImportCountStaleIn(folder, checked);
 }
 
 TEST_CASE_FIXTURE(tests_text_import_t, "the example, imported: each .asset has all that its part of the text says, and nothing else")
@@ -447,7 +461,37 @@ TEST_CASE_FIXTURE(tests_text_import_t, "the imported dialogs of the project say 
 
 	// The project's.
 	CHECK_EQ(TestsTextImportCountStale((char*)"../data/", &checked), 0u);
-	MESSAGE("dialogs of data/dialogs/ made from a text: " << checked);
+	CHECK(checked >= 50); // they were looked at
+}
+
+TEST_CASE_FIXTURE(tests_text_import_t, "a text in a folder inside: its dialogs go next to it, and it is read again by itself too")
+{
+	const char *folder = TESTS_TEXT_IMPORT_FOLDER "block/";
+	const char *text = TESTS_TEXT_IMPORT_FOLDER "block/plaza.txt";
+	const char *asset = TESTS_TEXT_IMPORT_FOLDER "block/hello.asset";
+	PlatformCreateDirectory((char*)folder);
+	TestsWriteTextFile((char*)text, (char*)"Zed = #FFFFFF\n== hello\nZed: Inside.\n");
+	b32 b_imported = Import(); // bar.txt has a hello too: another folder, another file
+	u32 written = result.written_count;
+	b32 b_there = PlatformFileExists((char*)asset);
+	dialog_asset_t first = {};
+	dialog_asset_t second = {};
+	char error[SERIALIZER_ERROR_MAX];
+	b32 b_read = b_there && AssetFileLoadReflected(TestsSharedData(), (char*)asset, GameType_Dialog, &first, error);
+	Write(text, "Zed = #FFFFFF\n== hello\nZed: Changed.\n");
+	Import(true);
+	b_read = b_read && AssetFileLoadReflected(TestsSharedData(), (char*)asset, GameType_Dialog, &second, error);
+	PlatformDeleteFile((char*)text);
+	PlatformDeleteFile((char*)asset);
+	TestsRemoveDirectory((char*)folder);
+
+	REQUIRE(b_imported);
+	CHECK_EQ(written, 3u);
+	REQUIRE(b_read);
+	CHECK(TestsText(NameText(first.source)) == text);
+	CHECK(TestsText(NameText(first.lines[0].text)) == "Inside.");
+	CHECK(TestsText(NameText(second.lines[0].text)) == "Changed.");
+	CHECK(TestsText(NameText(Read(TESTS_TEXT_IMPORT_HELLO)->lines[0].text)) == "Hi.");
 }
 
 #define TESTS_TEXT_IMPORT_SAID_FOLDER TESTS_DIALOG_ROOT "/dialogs/"

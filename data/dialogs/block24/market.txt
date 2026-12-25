@@ -1,0 +1,73 @@
+# The market (block24_market.level).
+# How to write one: source/game/examples/dialogs.txt
+
+Kira = #FF73BF
+Doc Wire = #80FFA6
+Oba Ren = #FFB359
+Pixel = #FF80CC
+Preacher = #BF99FF
+
+
+== market_archive_locked
+
+Kira: No handle. No bell. Just a line of cold light.
+Kira: Whoever lives here is not expecting me. Yet.
+
+
+== market_doc
+
+Doc Wire: Come here. Pupils. Hm. Say the alphabet backwards.
+Kira: Can you?
+Doc Wire: No. But you started to. Faster than a person should.
+Doc Wire: Come by when you want to know. Or do not. Many do not.
+
+
+== market_doc_end
+
+Doc Wire: No pulse, perfect rhythm. I have had worse patients.
+Kira: You knew.
+Doc Wire: I knew you were asking questions. The dead rarely do.
+
+
+== market_oba
+
+Oba Ren: Sit, sit. You eat like you have been dead a week.
+Kira: Why does everybody say that?
+Oba Ren: Because you always came on Tuesdays. Two Tuesdays, no Kira.
+Oba Ren: Eat. A ghost cannot finish my broth. It is a good test.
+
+
+== market_oba_after
+
+Oba Ren: The young man who cut my onions is a card now.
+Oba Ren: Moth sold him to me. I cut onions perfectly. I hate it.
+Oba Ren: Whoever records them, ask why they start with the kind ones.
+
+
+== market_pixel
+
+Pixel: Psst! Batteries, eyes, half a dog. What do you need?
+Kira: Information.
+Pixel: Second Hand buys cards at half. The deck holds twenty-five.
+Pixel: Only fifteen in a fight, though. More, and your nose bleeds.
+
+
+== market_pixel_after
+
+Pixel: You beat MOTH? With that deck? Show me, show me!
+Pixel: Whoa. That one has no maker's mark. That is Archive work.
+Pixel: If they ever scan me, I want to be the half a dog.
+
+
+== market_preacher
+
+Preacher: Rejoice! The body is a draft. The Archive is the print!
+Kira: And who holds the pen?
+Preacher: The one who forgets nothing! Up the steps, the cold door.
+Preacher: Bring a deck, sister. He does love a reading.
+
+
+== market_preacher_end
+
+Preacher: They are walking out. All of them. Still in their verbs.
+Preacher: Nobody told me what you preach AFTER the resurrection.

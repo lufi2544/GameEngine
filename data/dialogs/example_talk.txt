@@ -1,0 +1,42 @@
+# Who there is to talk to in dialog_example.level.
+# How to write one: source/game/examples/dialogs.txt
+
+Unit 7 = #FF594D
+Kira = #FF73BF
+Jax = #66D9FF
+Rook = #FFBF4D
+Terminal = #59FF99
+
+
+== example_drone
+
+Unit 7: HALT. Hotel guests only.
+Kira: I have a reservation.
+Unit 7: Searching... no reservation found.
+Kira: Search again.
+Unit 7: Searching... this unit does not like you.
+
+
+== example_jax
+
+Jax: There you are. Welcome to block 24.
+Kira: Nice lights. Who are we waiting for?
+Jax: Nobody. Ask around first, then we move.
+Jax: Rook is at the bar. The drone guards the hotel.
+Kira: And the terminal by the garage?
+Jax: Old city network. It still talks, sometimes.
+
+
+== example_rook
+
+Rook: You're blocking my light.
+Kira: Jax says you know a way in.
+Rook: Jax says a lot. The way in costs.
+Kira: Put it on his tab.
+
+
+== example_terminal
+
+Terminal: CITY NETWORK 0.8 - LAST LOGIN: 11 YEARS AGO
+Terminal: 1 NEW MESSAGE: 'do not trust the drone'
+Kira: Good to know.
