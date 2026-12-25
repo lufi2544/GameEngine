@@ -25,6 +25,38 @@ CookCountRules(cook_settings_t *settings)
 	return count;
 }
 
+global_f char*
+CookExecutableNameError(char *name)
+{
+	u32 length = cstr_size(name);
+	if(length == 0)
+	{
+		return (char*)"it needs a name";
+	}
+	if((name[0] == '.') || (name[0] == ' ') || (name[length - 1] == '.') || (name[length - 1] == ' '))
+	{
+		return (char*)"it cannot start or end with a dot or a space";
+	}
+
+	// What Windows does not let in a file, and '%', that its scripts would take as theirs.
+	char *refused = (char*)"/\\:*?\"<>|%";
+	for(char *at = name;
+		*at;
+		++at)
+	{
+		for(char *other = refused;
+			*other;
+			++other)
+		{
+			if((*at == *other) || ((u8)*at < ' '))
+			{
+				return (char*)"it cannot have / \\ : * ? \" < > | nor %";
+			}
+		}
+	}
+	return 0;
+}
+
 global_f b32
 CookIsMarked(cook_settings_t *settings, char *path)
 {
@@ -61,6 +93,7 @@ CookMark(cook_settings_t *settings, name_t path, b32 b_cooked)
 	SCRATCH_ARENA(&g_memory.transient);
 	cook_settings_t *next = push_struct_zeroed(temp_arena, cook_settings_t);
 	next->start_level = settings->start_level;
+	next->executable = settings->executable;
 	char *text = NameText(path);
 	u32 length = cstr_size(text);
 	b32 b_folder = CookPathIsFolder(text);

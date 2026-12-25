@@ -196,6 +196,97 @@ TEST_CASE_FIXTURE(tests_cook_fixture_t, "the pack: what is marked with its image
 	CHECK_EQ(asset_registry->broken_count, 0u);
 }
 
+TEST_CASE_FIXTURE(tests_cook_fixture_t, "the program: its name and its icon next to the pack, the project's and the engine's if it does not say them")
+{
+	char *name_path = (char*)TESTS_COOK_ROOT "/" COOK_NAME_FILE;
+	char *icon_path = (char*)TESTS_COOK_ROOT "/" COOK_ICON_FILE;
+	char *pack = (char*)TESTS_COOK_ROOT "/game.pack";
+	REQUIRE(CookWriteExecutable(TestsSharedData(), settings, (char*)"Block 24", pack));
+	CHECK(TestsReadTextFile(name_path) == "Block 24");
+	u64 engine_size = 0;
+	u64 size = 0;
+	char engine_icon[PLATFORM_MAX_PATH];
+	REQUIRE(PathsJoin(engine_icon, sizeof(engine_icon), EngineContentDir(), (char*)"engine.ico"));
+	REQUIRE(PlatformFileSize(engine_icon, &engine_size));
+	REQUIRE(PlatformFileSize(icon_path, &size));
+	CHECK(size == engine_size);
+
+	// Its own: kept in cook.config, also when something is marked.
+	settings->executable.name = Name("Mu\xC3\xB1oz & Co");
+	settings->executable.icon.path = Name(TESTS_COOK_TEXTURE);
+	REQUIRE(CookMark(settings, Name("../data/"), true));
+	REQUIRE(CookSettingsSave(settings, (char*)TESTS_COOK_SETTINGS));
+	static cook_settings_t read;
+	char error[SERIALIZER_ERROR_MAX];
+	REQUIRE(CookSettingsLoad(&read, TestsSharedData(), (char*)TESTS_COOK_SETTINGS, error));
+	REQUIRE(CookWriteExecutable(TestsSharedData(), &read, (char*)"Block 24", pack));
+	CHECK(TestsReadTextFile(name_path) == "Mu\xC3\xB1oz & Co");
+
+	// An .ico of six sizes, each one a PNG that reads and measures what its row says.
+	buffer_t icon = {};
+	REQUIRE(PlatformReadFile(arena, icon_path, &icon));
+	REQUIRE(icon.size > 6 + 16 * 6);
+	CHECK_EQ((u32)icon.data[2], 1u);
+	REQUIRE_EQ((u32)icon.data[4], 6u);
+	u32 sizes[] = { 256, 128, 64, 48, 32, 16 };
+	for(u32 idx = 0;
+		idx < ArrayCount(sizes);
+		++idx)
+	{
+		CAPTURE(idx);
+		u8 *row = icon.data + 6 + 16 * idx;
+		CHECK_EQ((u32)row[0], sizes[idx] & 0xFF);
+		u32 bytes = 0;
+		u32 at = 0;
+		bytes_copy(&bytes, row + 8, 4);
+		bytes_copy(&at, row + 12, 4);
+		REQUIRE((u64)at + bytes <= icon.size);
+		image_t image = {};
+		CHECK(ImageDecodePNG(arena, icon.data + at, bytes, &image) == nullptr);
+		CHECK_EQ(image.width, sizes[idx]);
+		CHECK_EQ(image.height, sizes[idx]);
+	}
+
+	// What cannot be: said, and nothing is cooked.
+	const char *refused[] = { "a/b", "a:b", "a\\b", "100%", ".hidden", "ends.", "what?", " a" };
+	for(u32 idx = 0;
+		idx < ArrayCount(refused);
+		++idx)
+	{
+		CAPTURE(refused[idx]);
+		CHECK(CookExecutableNameError((char*)refused[idx]) != nullptr);
+		settings->executable.name = Name(refused[idx]);
+		CHECK_FALSE(CookWriteExecutable(TestsSharedData(), settings, (char*)"Block 24", pack));
+	}
+	CHECK(CookExecutableNameError((char*)"") != nullptr);
+	settings->executable.name = NAME_NONE;
+	settings->executable.icon.path = Name(TESTS_COOK_LEVEL); // not a texture
+	CHECK_FALSE(CookWriteExecutable(TestsSharedData(), settings, (char*)"Block 24", pack));
+	settings->executable = {};
+	PlatformDeleteFile(name_path);
+	PlatformDeleteFile(icon_path);
+}
+
+TEST_CASE("the icon's sizes: averaged, what is seen through does not count, and one that is not a square in the middle")
+{
+	// 4 x 2: red and clear, and all of it blue below.
+	u8 pixels[4 * 2 * 4] =
+	{
+		255, 0, 0, 255,   0, 255, 0, 0,   255, 0, 0, 255,   0, 255, 0, 0,
+		0, 0, 255, 255,   0, 0, 255, 255,   0, 0, 255, 255,   0, 0, 255, 255,
+	};
+	image_t image = { 4, 2, pixels };
+	u8 out_pixels[2 * 2 * 4];
+	image_t out = { 2, 2, out_pixels };
+	CookScaleIcon(&image, &out);
+	// Its square is 4 x 4 with an empty row above and another below: half of each quarter.
+	CHECK_EQ((u32)out_pixels[0], 255u);
+	CHECK_EQ((u32)out_pixels[1], 0u); // the green nobody sees
+	CHECK_EQ((u32)out_pixels[3], 63u);
+	CHECK_EQ((u32)out_pixels[2 * 4 + 4 + 2], 255u);
+	CHECK_EQ((u32)out_pixels[2 * 4 + 4 + 3], 127u);
+}
+
 TEST_CASE_FIXTURE(tests_cook_fixture_t, "a pack that is cut, or is not one, does not open")
 {
 	REQUIRE(Cook());
@@ -219,9 +310,9 @@ TEST_CASE_FIXTURE(tests_cook_fixture_t, "a pack that is cut, or is not one, does
 #define TESTS_ALONE_ROOT    "engine_tests_alone.tmp"
 #define TESTS_ALONE_BIN     TESTS_ALONE_ROOT "/bin"
 #define TESTS_ALONE_NAME    "engine_tests_alone"
-#define TESTS_ALONE_PROGRAM TESTS_ALONE_BIN "/" TESTS_PROGRAM(TESTS_ALONE_NAME)
+#define TESTS_ALONE_PROGRAM TESTS_ALONE_BIN "/" PLATFORM_EXE(TESTS_ALONE_NAME)
 #define TESTS_ALONE_PACK    TESTS_ALONE_BIN "/" PLATFORM_PACK_FILE
-#define TESTS_ALONE_LIBRARY TESTS_ALONE_BIN "/" TESTS_LIBRARY("game")
+#define TESTS_ALONE_LIBRARY TESTS_ALONE_BIN "/" COOKED_GAME_LIBRARY PLATFORM_LIBRARY_EXTENSION
 #define TESTS_ALONE_LOADED  TESTS_ALONE_BIN "/loaded" // the copies of the game's code, for the hot reload
 #define TESTS_ALONE_LOG     "engine_tests_alone.log"
 
@@ -288,10 +379,10 @@ TEST_CASE_FIXTURE(tests_alone_fixture_t, "the game finds out at start whether it
 		TestsWriteTextFile(TESTS_ALONE_PACK, (char*)"no");
 		CHECK_EQ(Run(), (s32)EngineExitCode_PackFailed);
 	}
-	SUBCASE("no pack, with data/: it is not cooked, and goes on (here, until it does not find the game's code)")
+	SUBCASE("no pack, with data/: it is not cooked, and it needs a project")
 	{
 		PlatformCreateDirectory((char*)TESTS_ALONE_ROOT "/data");
-		CHECK_EQ(Run(), (s32)EngineExitCode_GameLoadFailed);
+		CHECK_EQ(Run(), (s32)EngineExitCode_ProjectFailed);
 	}
 }
 
@@ -363,14 +454,13 @@ static string_t
 TestsCookedProgram()
 {
 	TestsInitPlatform();
-	buffer_t name = {};
-	REQUIRE(PlatformReadFile(TestsImagesArena(), (char*)"../data/game_name.txt", &name));
-	u32 length = 0;
-	while((length < name.size) && (name.data[length] != '\r') && (name.data[length] != '\n'))
-	{
-		++length;
-	}
-	string_t game = TestsText((char*)name.data, length);
+	// Called what the settings say, or as the project.
+	project_t project;
+	REQUIRE(ProjectRead(&project, TestsLevelStrings(), (char*)TESTS_PROJECT));
+	static cook_settings_t settings;
+	char error[SERIALIZER_ERROR_MAX];
+	REQUIRE(CookSettingsLoad(&settings, TestsSharedData(), (char*)"../data/" COOK_SETTINGS_FILE, error));
+	string_t game = TestsText(NameText(NameIsNone(settings.executable.name) ? project.file.name : settings.executable.name));
 	string_t program = TestsFormat(TESTS_COOKED_PROGRAM, game.to_cstr(), game.to_cstr());
 	REQUIRE_MESSAGE(PlatformFileExists(program.to_cstr()), "it is not there: run_tests cook makes it");
 	return program;

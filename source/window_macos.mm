@@ -119,7 +119,11 @@ WindowMacOSInitApplication()
 	[g_app setActivationPolicy:NSApplicationActivationPolicyRegular];
 	[g_app finishLaunching];
 
-	// The Dock's icon. Without the file the program has the system's.
+	// The Dock's icon: the cooked game has its own, in its .app. Without the file the program has the system's.
+	if(ContentIsCooked())
+	{
+		return;
+	}
 	char path[PLATFORM_MAX_PATH];
 	PathsJoin(path, sizeof(path), EngineContentDir(), (char*)WINDOW_ICON_FILE);
 	SCRATCH_ARENA(&g_memory.transient);

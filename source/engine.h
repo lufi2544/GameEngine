@@ -53,6 +53,7 @@ enum enum_engine_exit_code
 	EngineExitCode_ToolFailed = 6,      // --tool could not start (no GPU, no UI)
 	EngineExitCode_PackFailed = 8,      // the cooked game: its game.pack is broken, or there is neither it nor data/
 	EngineExitCode_CookFailed = 9,      // --cook: something could not be cooked (the log: what), there is no pack
+	EngineExitCode_ProjectFailed = 10,  // --project: there is none like that, or it does not read (project.h). Or no project was given
 	EngineExitCode_ScriptFailed = 7,    // --script: badly written, or something in it was not as it says (the log: which line)
 };
 
@@ -77,6 +78,7 @@ struct game_build_t
 
 struct engine_t
 {
+	project_t *project;       // the game that is open (project.h); 0 = none: a tool by itself, or the cooked game
 	config_t *config;         // read first (ConfigBoot, config.h): what it gives the subsystems
 	window_t main_window;
 	window_manager_t window_manager; // that one and its children

@@ -65,7 +65,7 @@ TEST_SUITE_BEGIN("editor_live");
 
 #define TESTS_SCRIPT_FILE   "engine_tests_script.tmp"
 #define TESTS_SCRIPT_CONFIG "engine_tests_script_config.tmp"
-#define TESTS_SCRIPTS       "../tests/data/editor/" // from bin/
+#define TESTS_SCRIPTS       "../../../tests/data/editor/"
 #define TESTS_SCRIPT_LEVEL  "--level ../data/levels/test_alley.level"
 
 /** The editor following the script of this file, at 240 frames per second: a script is counted in frames, and at 60 it would take four times

@@ -4,6 +4,8 @@ setlocal EnableDelayedExpansion
 :: The project's folder, above this one.
 set SCRIPTS_DIR=%~dp0
 for %%d in ("%~dp0..") do set THIS_DIR=%%~fd\
+:: The game whose content the tests read.
+set PROJECT=projectphoenix
 
 :: Usage: run_tests.bat [category|suite ...] [doctest options]
 ::
@@ -20,16 +22,16 @@ for %%d in ("%~dp0..") do set THIS_DIR=%%~fd\
 ::                                 never in the quick check nor in all (run it when the editor is touched)
 ::   run_tests.bat data -s         options starting with - go to doctest as they are
 ::
-:: Runs from bin/ like the game, so ../data paths resolve the same way. Returns 0 only if everything passed.
+:: Runs from bin/ (engine_tests goes to the saved\ of its project by itself, like the game: ../data is its content). Returns 0 only if everything passed.
 ::
 :: Categories: one line per category, the suites it runs (TEST_SUITE_BEGIN names). A new suite goes in one of them.
-set CATEGORY_core=smoke,log,memory,subsystem,perf,math,light,string_table,platform,window,input,paths,events,input_manager,actions,player_controller,player_start,camera,debug_draw,picking,image_writer,image_reader,command_line,ui,assets,asset_file,addon,animation,widgets,perf_budget,config,game_assets,blueprint
+set CATEGORY_core=smoke,log,memory,subsystem,perf,math,light,string_table,platform,window,input,paths,project,project_selector,events,input_manager,actions,player_controller,player_start,camera,debug_draw,picking,image_writer,image_reader,command_line,ui,assets,asset_file,addon,animation,widgets,perf_budget,config,game_assets,blueprint
 set CATEGORY_threading=trace,mailbox,actors,game_module,game_module_data,game_mode,component_manager
 set CATEGORY_data=text,reflection,serializer,level_file,level_change
 :: editor: the editor logic, with simulated mouse, keys and pick answers (engine_tests is built with the editor); and editor_live, the real
 :: editor following scripts (--script). That one only when asked: left out of the quick check and of all.
 set CATEGORY_editor=editor,editor_browser,asset_references,editor_tab,editor_script,editor_live,telemetry,animation_tool,widget_tool,data_asset_inspector,blueprint_editor
-:: game: the game's rules (source\game\battle\...), compiled into engine_tests as they are.
+:: game: the game's rules (projects\projectphoenix\source\game\battle\...), compiled into engine_tests as they are.
 set CATEGORY_game=battle,dialog,quest,block24
 :: functional: launches the real game (bin/engine.exe + game.dll, build.bat) with levels and checks exit code and --dump.
 set CATEGORY_functional=functional
@@ -102,7 +104,7 @@ if "%B_ANY_SELECTION%"=="0" (
 set COOK_TEST_DIR=%THIS_DIR%cooked\windows_test
 if "%B_COOK%"=="1" (
 	if exist "%COOK_TEST_DIR%" rmdir /s /q "%COOK_TEST_DIR%"
-	call "%SCRIPTS_DIR%cook.bat"
+	call "%SCRIPTS_DIR%cook.bat" %PROJECT%
 	if errorlevel 1 (
 		echo [run_tests] FAILED
 		exit /b 1
@@ -182,6 +184,9 @@ if errorlevel 1 exit /b 1
 :: The telemetry tool, in a window of its own.
 call :boot_one editor --tool telemetry
 if errorlevel 1 exit /b 1
+:: The list of the projects: what it is without one.
+call :boot_one editor --tool projects
+if errorlevel 1 exit /b 1
 exit /b 0
 
 :: The editor with an asset of each kind of tab.
@@ -204,8 +209,9 @@ exit /b 0
 :: :boot_one <game|editor> [option value]: bin/<name>.exe with the start level.
 :boot_one
 set BOOT_EXE=%1.exe
-set BOOT_ARGS=
-if not "%~2"=="" set BOOT_ARGS='%~2','%~3',
+set BOOT_ARGS='--project','%PROJECT%',
+if not "%~2"=="" set BOOT_ARGS=%BOOT_ARGS%'%~2','%~3',
+if "%~2"=="--tool" set BOOT_ARGS='%~2','%~3',
 set BOOT_SHOT=%THIS_DIR%bin\run_tests_boot_%1.png
 if exist "%BOOT_SHOT%" del "%BOOT_SHOT%"
 powershell -NoProfile -Command "$p = Start-Process -FilePath '.\%BOOT_EXE%' -ArgumentList %BOOT_ARGS%'--window','minimized','--log','run_tests_boot.log','--screenshot','\"%BOOT_SHOT%\"','--frames','30' -PassThru -WindowStyle Minimized; if(-not $p.WaitForExit(30000)) { $p.Kill(); exit 2 }; exit $p.ExitCode"

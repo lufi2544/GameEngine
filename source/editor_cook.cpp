@@ -184,6 +184,38 @@ EditorCookFolderAssets(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, 
 	UIColumnEnd(ui);
 }
 
+/** What the program is called and its icon. */
+internal_f void
+EditorCookBuildExecutable(editor_t *editor, editor_frame_t *frame, ui_state_t *ui)
+{
+	cook_executable_t *executable = &editor->cook.settings.executable;
+	UILabel(ui, "The program");
+	editor_property_context_t context = {};
+	context.string_table = frame->string_table;
+	context.selected_asset = editor->selected_asset;
+	context.asset_registry = frame->asset_registry;
+	if(EditorDrawEditableProperties(ui, MetaType_cook_executable_t, executable, &context))
+	{
+		editor->b_settings_dirty[EDITOR_SETTINGS_COOK] = true;
+	}
+	if(!NameIsNone(executable->name) && UIButton(ui, "Use the project's name###cook_project_name").b_clicked)
+	{
+		executable->name = NAME_NONE;
+		editor->b_settings_dirty[EDITOR_SETTINGS_COOK] = true;
+	}
+	char *error = NameIsNone(executable->name) ? 0 : CookExecutableNameError(NameText(executable->name));
+	if(error)
+	{
+		UILabel(ui, "It cannot be called that:").box->text_color = EDITOR_TOOL_RED;
+		UILabel(ui, error).box->text_color = EDITOR_TOOL_RED;
+	}
+	else
+	{
+		UILabel(ui, "Without a name, the project's").box->text_color = ui->theme.text_weak;
+		UILabel(ui, "Without an icon, the engine's").box->text_color = ui->theme.text_weak;
+	}
+}
+
 internal_f void
 EditorBuildCook(editor_t *editor, editor_frame_t *frame, ui_state_t *ui)
 {
@@ -232,6 +264,8 @@ EditorBuildCook(editor_t *editor, editor_frame_t *frame, ui_state_t *ui)
 	text_format(text, sizeof(text), "%u of %u assets, %s%s", marked, asset_registry->count, size_text, b_dirty ? ". Not saved" : "");
 	EditorDrawText(ui, text, cstr_size(text));
 	UIRowEnd(ui);
+	EditorCookBuildExecutable(editor, frame, ui);
+	UISeparator(ui);
 	UISearchField(ui, (char*)"Search###cook_search", cook->search, sizeof(cook->search), 200.0f);
 	UISeparator(ui);
 

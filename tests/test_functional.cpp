@@ -28,7 +28,8 @@ TestsStartEngine(char *arguments, const char *executable = TESTS_ENGINE_EXE, con
 	// Its own log file: the last session's of whoever is working stays. Not the project's configuration (config.h): what somebody
 	// has in theirs does not change the tests.
 	char *config = TestsContains(arguments, "--config") ? (char*)"" : (char*)"--config none "; // unless the test gives its own
-	string_t command_line = TestsFormat("%s --window %s %s--log " TESTS_FUNCTIONAL_LOG " %s", executable, window, config, arguments);
+	char *project = TestsContains(arguments, "--project") ? (char*)"" : (char*)"--project " TESTS_PROJECT " ";
+	string_t command_line = TestsFormat("%s --window %s %s%s--log " TESTS_FUNCTIONAL_LOG " %s", executable, window, project, config, arguments);
 	platform_process_t *process = PlatformProcessStart(command_line.to_cstr(), (char*)".", (char*)TESTS_FUNCTIONAL_OUTPUT);
 	REQUIRE_MESSAGE(process != nullptr, "could not launch " << command_line);
 	return process;
@@ -134,7 +135,7 @@ TEST_CASE("--trace records the whole run: the frames of both threads and of the 
 	char *path = (char*)"engine_tests_functional.trace";
 	PlatformDeleteFile((char*)path);
 	// The level of the tests, not the one of the game: water painted there would draw the meshes twice (its reflection).
-	REQUIRE_EQ(TestsRunEngine("--level ../tests/data/test_alley.level --frames 20 --game " TESTS_LIBRARY("test_game_a")
+	REQUIRE_EQ(TestsRunEngine("--level ../../../tests/data/test_alley.level --frames 20 --game " TESTS_LIBRARY("test_game_a")
 	                          " --trace engine_tests_functional.trace"), EngineExitCode_Ok);
 	static trace_file_t file;
 	char *reason = 0;
@@ -265,7 +266,7 @@ TestsRunMoveGame(const char *executable)
 	return dump->actors[0].transform.position;
 }
 
-TEST_CASE("opened from another folder, the engine finds everything: it starts by going to bin/ (paths.h)")
+TEST_CASE("opened from another folder, the engine finds everything: it starts by going to its project (paths.h)")
 {
 	// From engine/, "../data/levels/test_alley.level" would be a folder that does not exist: the default level must not care.
 	TestsInitPlatform();
@@ -274,13 +275,13 @@ TEST_CASE("opened from another folder, the engine finds everything: it starts by
 	REQUIRE(PathsAbsolute(engine_path, sizeof(engine_path), (char*)TESTS_ENGINE_EXE));
 	REQUIRE(PathsAbsolute(engine_folder, sizeof(engine_folder), EngineDir()));
 	PlatformDeleteFile((char*)TESTS_FUNCTIONAL_DUMP);
-	string_t command_line = TestsFormat("\"%s\" --window minimized --config none --log " TESTS_FUNCTIONAL_LOG " --frames " TESTS_FUNCTIONAL_FRAMES
+	string_t command_line = TestsFormat("\"%s\" --project " TESTS_PROJECT " --window minimized --config none --log " TESTS_FUNCTIONAL_LOG " --frames " TESTS_FUNCTIONAL_FRAMES
 	                                    " --dump " TESTS_FUNCTIONAL_DUMP, engine_path);
 	platform_process_t *process = PlatformProcessStart(command_line.to_cstr(), engine_folder, (char*)TESTS_FUNCTIONAL_OUTPUT);
 	REQUIRE_MESSAGE(process != nullptr, "could not launch " << command_line);
 	CHECK_EQ(TestsWaitEngine(process), EngineExitCode_Ok);
 
-	// Its relative paths were bin/'s too: the dump is here, and it is the default level.
+	// Its relative paths were the project's too: the dump is here, and it is the default level.
 	level_desc_t *expected = TestsLevel(0);
 	level_desc_t *dump = TestsLevel(1);
 	char error[SERIALIZER_ERROR_MAX];
@@ -291,6 +292,19 @@ TEST_CASE("opened from another folder, the engine finds everything: it starts by
 	PlatformDeleteFile((char*)TESTS_FUNCTIONAL_DUMP);
 	REQUIRE(b_dump_loaded);
 	CHECK(TestsWriteLevel(dump) == TestsWriteLevel(expected));
+}
+
+TEST_CASE("a --project that does not exist, or none in the game, is an exit code of its own")
+{
+	CHECK_EQ(TestsRunEngine((char*)"--project engine_tests_no_such --frames 3"), (s32)EngineExitCode_ProjectFailed);
+	CHECK_EQ(TestsRunEngine((char*)"--project engine_tests_no_such --frames 3", TESTS_EDITOR_EXE), (s32)EngineExitCode_ProjectFailed);
+	char log[PLATFORM_MAX_PATH];
+	REQUIRE(PathsAbsolute(log, sizeof(log), (char*)TESTS_FUNCTIONAL_LOG));
+	platform_process_t *process = PlatformProcessStart(TestsFormat("%s --window minimized --log \"%s\"", TESTS_ENGINE_EXE, log).to_cstr(), (char*)".",
+	                                                   (char*)TESTS_FUNCTIONAL_OUTPUT);
+	REQUIRE(process != nullptr);
+	CHECK_EQ(TestsWaitEngine(process), (s32)EngineExitCode_ProjectFailed);
+	CHECK(TestsContains(TestsReadTextFile(TESTS_FUNCTIONAL_LOG).to_cstr(), "--project <its folder in projects/>"));
 }
 
 TEST_CASE("the default level: the player is born at its player start and possessed, and not saved in the --dump")
@@ -629,6 +643,69 @@ TEST_CASE("--width/--height render exactly that size, and the render tests' devi
 
 	PlatformDeleteFile((char*)paths[0]);
 	PlatformDeleteFile((char*)paths[1]);
+}
+
+TEST_CASE("without a project: the editor is the list of them, the engine says it needs one")
+{
+	// The arguments as they are, without the project the other tests give.
+	const char *programs[] = { TESTS_EDITOR_EXE, TESTS_ENGINE_EXE };
+	s32 exit_codes[] = { EngineExitCode_Ok, EngineExitCode_ProjectFailed };
+	for(u32 idx = 0;
+		idx < ArrayCount(programs);
+		++idx)
+	{
+		CAPTURE(programs[idx]);
+		string_t command = TestsFormat("%s --window minimized --frames 5 --log " TESTS_FUNCTIONAL_LOG, programs[idx]);
+		platform_process_t *process = PlatformProcessStart(command.to_cstr(), (char*)".", (char*)TESTS_FUNCTIONAL_OUTPUT);
+		REQUIRE(process != nullptr);
+		CHECK_EQ(TestsWaitEngine(process), exit_codes[idx]);
+	}
+}
+
+/** The library of the project the tests build. */
+struct tests_built_project_t : tests_new_projects_t
+{
+	~tests_built_project_t()
+	{
+		PlatformDeleteFile((char*)TESTS_LIBRARY(TESTS_PROJECT_FOLDER));
+	}
+};
+
+TEST_CASE_FIXTURE(tests_built_project_t, "a new project builds as it comes, and it runs (slow)")
+{
+	project_t project;
+	REQUIRE(ProjectCreate(&project, TestsLevelStrings(), (char*)TESTS_PROJECT_NAME));
+	char command[PLATFORM_MAX_PATH];
+	text_format(command, sizeof(command), (char*)PLATFORM_BUILD_GAME_COMMAND(GAME_BUILD_MODE), project.folder);
+	platform_process_t *build = PlatformProcessStart(command, EngineDir(), (char*)TESTS_FUNCTIONAL_OUTPUT);
+	REQUIRE(build != nullptr);
+	u32 exit_code = 1;
+	f64 give_up = PlatformNow() + 180000.0;
+	while(!PlatformProcessPoll(build, &exit_code) && (PlatformNow() < give_up))
+	{
+		PlatformSleep(20.0);
+	}
+	PlatformProcessClose(build);
+	string_t said = TestsReadTextFile(TESTS_FUNCTIONAL_OUTPUT);
+	CAPTURE(said);
+	REQUIRE_EQ(exit_code, 0u);
+
+	// Its own level, with its own configuration: the crate has turned.
+	CHECK_EQ(TestsRunEngine("--project " TESTS_PROJECT_FOLDER " --config ../data/engine.config --frames 20 --dump " TESTS_FUNCTIONAL_DUMP), EngineExitCode_Ok);
+	string_t log = TestsReadTextFile(TestsProjectPath(TESTS_PROJECT_FOLDER, "saved/" TESTS_FUNCTIONAL_LOG).to_cstr());
+	CAPTURE(log);
+	CHECK(TestsContains(log.to_cstr(), "Game started"));
+	const char *whose[] = { "[LogConfig] Error", "[LogLevel] Error", "[LogAssetRegistry] Error", "[LogGameModule] Error", "[LogBlueprint] Error", "[LogGame] Error" };
+	for(u32 idx = 0;
+		idx < ArrayCount(whose);
+		++idx)
+	{
+		CHECK_FALSE(TestsContains(log.to_cstr(), (char*)whose[idx]));
+	}
+	string_t dump = TestsReadTextFile(TestsProjectPath(TESTS_PROJECT_FOLDER, "saved/" TESTS_FUNCTIONAL_DUMP).to_cstr());
+	CHECK(TestsContains(dump.to_cstr(), "component Spin"));
+	CHECK(TestsContains(dump.to_cstr(), "name \"Crate\""));
+	CHECK_EQ(TestsRunEngine("--project " TESTS_PROJECT_FOLDER " --config ../data/engine.config --frames 5", TESTS_EDITOR_EXE), EngineExitCode_Ok);
 }
 
 TEST_CASE("a bad command line does not start the game")

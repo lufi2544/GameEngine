@@ -1,7 +1,7 @@
 /* date = December 18th 2026 */
 
 /* What the compiler calls on its own when the C library is not linked (release, WITH_CRT 0): the engine's executables
- * (win32_crt.cpp) and game.dll (game/game_main.cpp) each include it. */
+ * (win32_crt.cpp) and game.dll (game_main.cpp of the project) each include it. */
 
 #if !WITH_CRT
 

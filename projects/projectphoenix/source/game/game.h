@@ -13,10 +13,6 @@ enum enum_character_state
  * fight by turns). Each one is its state, marked MY_STRUCT(GameMode=...) in its own folder: enum_game_mode_type and their tables are generated.
  * A level says which one it is played with (game_mode "Battle"). */
 
-/* The block the modes' states share, one mode at a time (the game mode manager zeroes what a mode takes at its begin): from the
- * permanent memory, once, when the game starts. */
-#define GAME_MODE_STATE_MAX_SIZE Megabyte(1)
-
 /* What the actions said (their callbacks write it): the player's controls, whatever the mode. The one-shot ones (jump, shoot, select...)
  * are of this frame: the mode in use reads them and lets them go at the end of its frame (GameControlsEndFrame). */
 struct game_controls_t

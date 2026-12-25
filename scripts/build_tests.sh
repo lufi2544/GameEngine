@@ -9,6 +9,7 @@
 THIS_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 SRC_DIR="$THIS_DIR/source"
 TESTS_DIR="$THIS_DIR/tests"
+PROJECT=projectphoenix # the game whose content and rules the tests read
 BIN_DIR="$THIS_DIR/bin"
 MAIN_FILE="$TESTS_DIR/engine_tests.cpp"
 MAYORANA_DIR="$SRC_DIR/MayoranaFramework/source"
@@ -46,7 +47,7 @@ cd "$BIN_DIR" || exit 1
 
 # The real game too: the tests that read data/ know its components (game_module_data.h).
 # First: it generates the reflection, which the rest needs.
-"$THIS_DIR/scripts/build.sh" dll "$MODE" || exit 1
+"$THIS_DIR/scripts/build.sh" dll "$MODE" "$PROJECT" || exit 1
 
 # test_game <name> <its define> -> test_game_<name>.dylib
 test_game()
@@ -73,6 +74,6 @@ test_game mirror "-DTEST_GAME_MIRROR" || exit 1
 
 echo "Building tests $MODE..."
 # Objective-C++: the engine's macOS layer (Cocoa, Metal) is in the same translation unit.
-$CXX -x objective-c++ -o "$BINARY_NAME" $CFLAGS -DWITH_CRT=1 -I"$SRC_DIR" -I"$TESTS_DIR" -I"$MAYORANA_DIR" -I"$MAYORANA_REF" \
+$CXX -x objective-c++ -o "$BINARY_NAME" $CFLAGS -DWITH_CRT=1 -I"$THIS_DIR/projects/$PROJECT/source" -I"$SRC_DIR" -I"$TESTS_DIR" -I"$MAYORANA_DIR" -I"$MAYORANA_REF" \
 	"$MAIN_FILE" -D$FLAGS -DWITH_EDITOR=1 $FRAMEWORKS
 exit $?

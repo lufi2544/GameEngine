@@ -6,8 +6,9 @@
 
 // TESTS_PROGRAM(name), in each platform's file: an executable of bin/ to launch (PlatformProcessStart). "engine.exe" on
 // Windows, "./engine" on macOS (a name without a folder would be looked for in the PATH there, not here).
-// TESTS_LIBRARY(name): a library of bin/ ("test_game_a.dll", "test_game_a.dylib").
-#define TESTS_LIBRARY(name) name PLATFORM_LIBRARY_EXTENSION
+// TESTS_LIBRARY(name): a library of bin/ ("test_game_a.dll", "test_game_a.dylib"), from the project's saved/ (the working folder).
+#define TESTS_PROJECT "projectphoenix" // the one whose content the tests read (project.h)
+#define TESTS_LIBRARY(name) "../../../bin/" name PLATFORM_LIBRARY_EXTENSION
 
 /** Inside a loop that waits for another thread: tells the CPU (it saves power and lets the other core of the pair run). */
 static void

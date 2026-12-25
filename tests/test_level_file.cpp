@@ -3,7 +3,7 @@
 
 TEST_SUITE_BEGIN("level_file");
 
-#define TESTS_ALLEY_LEVEL "../tests/data/test_alley.level"
+#define TESTS_ALLEY_LEVEL "../../../tests/data/test_alley.level"
 
 static arena_t*
 TestsLevelArena()
@@ -421,7 +421,7 @@ TEST_CASE("every level the game ships loads without errors or warnings")
 TEST_CASE("a missing file is reported, not a crash")
 {
 	char error[SERIALIZER_ERROR_MAX];
-	CHECK_FALSE(LevelFileLoad(TestsLevelArena(), (char*)"../tests/data/no_such.level", TestsLevelStrings(), TestsLevel(0), error));
+	CHECK_FALSE(LevelFileLoad(TestsLevelArena(), (char*)"../../../tests/data/no_such.level", TestsLevelStrings(), TestsLevel(0), error));
 	CHECK(TestsText(error) == "could not read the file");
 }
 

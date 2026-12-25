@@ -38,7 +38,6 @@ static const config_field_desc_t k_engine_config_fields[] =
 	{ "memory.addon_shapes",        ConfigApply_Restart, 1,     256                      },
 	{ "game.start_level",           ConfigApply_Restart, 0,     0                        },
 	{ "game.game_mode",             ConfigApply_Live,    0,     0                        },
-	{ "game.library",               ConfigApply_Restart, 0,     0                        },
 	{ "game.dir",                   ConfigApply_Restart, 0,     0                        },
 	{ "editor.snap",                ConfigApply_Live,    0.01f, 100                      },
 	{ "editor.rotation_snap",       ConfigApply_Live,    1,     90                       },
@@ -80,7 +79,6 @@ ConfigEngineDefaults(config_t *config, engine_config_t *out)
 	out->memory.trace = 64;
 	out->memory.addon_shapes = 16;
 	out->game.start_level = NameFromText(&config->string_table, (char*)"test_alley.level");
-	out->game.library = NameFromText(&config->string_table, (char*)"game");
 	out->game.dir = NameFromText(&config->string_table, (char*)"../data/");
 	out->editor.snap = 0.5f;
 	out->editor.rotation_snap = 15.0f;
@@ -296,19 +294,6 @@ ConfigApplyCommandLine(config_t *config, engine_config_t *data)
 	if(CommandLineHas((char*)"level"))
 	{
 		data->game.start_level = NameFromText(&config->string_table, CommandLineGet((char*)"level"));
-	}
-	if(CommandLineHas((char*)"game"))
-	{
-		// Without its extension, as in the file: the same on every platform.
-		char library[PLATFORM_MAX_PATH];
-		text_format(library, sizeof(library), (char*)"%s", CommandLineGet((char*)"game"));
-		u32 length = cstr_size(library);
-		u32 extension = cstr_size((char*)PLATFORM_LIBRARY_EXTENSION);
-		if((length > extension) && cstr_compare(library + length - extension, (char*)PLATFORM_LIBRARY_EXTENSION))
-		{
-			library[length - extension] = 0;
-		}
-		data->game.library = NameFromText(&config->string_table, library);
 	}
 }
 

@@ -14,7 +14,7 @@
  * new code (a reload stops the game, it never goes on with the memory of the old code). Every start finds its memory
  * empty. While nobody plays, no game code runs (but to read a text, GameImportText): the level being edited is the editor's.
  *
- * Rules for the game's code (source/game/):
+ * Rules for the game's code (projects/<project>/source/game/):
  *   - never g_memory nor SCRATCH_ARENA (in the DLL they are an empty copy): its own arenas only;
  *   - no state in globals of the DLL: a start does not set them back. It goes in game_memory_t;
  *   - the input only through the input_t of GameUpdate (InputIsKeyPressed(input, key)...): g_input and its wrappers

@@ -1,14 +1,16 @@
 @echo off
 setlocal
 
-:: Usage: build.bat [all|editor|engine|dll|cooked] [debug|release]   (defaults: all, debug; any order)
+:: Usage: build.bat [all|editor|engine|dll|cooked] [debug|release] [project]   (defaults: all, debug, projectphoenix; any order)
+::   project: a folder of projects\, the game whose code is built. The editor and the engine are the same for all of them.
 ::   editor -> bin/editor.exe (WITH_EDITOR=1): opens the level in the editor, Play to run the game.
 ::   engine -> bin/engine.exe (WITH_EDITOR=0): runs the game, nothing of the editor compiled in.
-::   dll    -> bin/game.dll   only: the game's code (source/game/), which both executables load.
+::   dll    -> bin/<library>.dll only: the project's code (projects/<project>/source/game/), which both executables load. Its name, the
+::             library of its .project.
 ::   cooked -> bin/cooked/: engine to give to people: release, without a console and with its icon inside. The same code: that it is the
 ::             cooked game it sees by itself, by its game.pack (ContentIsCooked). cook.bat calls it and packs it.
 ::   all    -> everything but cooked (what the tests need, and what to build before a commit).
-:: editor and engine build game.dll too: without it they do not start.
+:: editor and engine build the project's code too: without it they do not open it.
 :: build_editor.bat / build_engine.bat call this one: the flags live only here.
 
 :: Set variables
@@ -25,6 +27,7 @@ set FLAGS=MAYORANA
 
 set TARGET=all
 set MODE=debug
+set PROJECT=projectphoenix
 :parse_arguments
 if "%~1"=="" goto arguments_done
 if /i "%~1"=="all" (
@@ -41,16 +44,29 @@ if /i "%~1"=="all" (
 	set MODE=debug
 ) else if /i "%~1"=="release" (
 	set MODE=release
+) else if exist "%THIS_DIR%projects\%~1\*.project" (
+	set PROJECT=%~1
 ) else (
-	echo build.bat: unknown argument "%~1". Usage: build.bat [all^|editor^|engine^|dll^|cooked] [debug^|release]
+	echo build.bat: unknown argument "%~1". Usage: build.bat [all^|editor^|engine^|dll^|cooked] [debug^|release] [a folder of projects\]
 	exit /b 1
 )
 shift
 goto parse_arguments
 :arguments_done
 
+:: What its code is called: between the quotes of the line of its .project.
+set PROJECT_DIR=%THIS_DIR%projects\%PROJECT%
+set LIBRARY=
+for %%f in ("%PROJECT_DIR%\*.project") do for /f "usebackq tokens=1,2" %%a in ("%%~ff") do if "%%a"=="library" set LIBRARY=%%~b
+if "%LIBRARY%"=="" (
+	echo build.bat: projects\%PROJECT% has no .project that says its library
+	exit /b 1
+)
+
 set SUBSYSTEM_FLAGS=/SUBSYSTEM:CONSOLE
 set ICON_FILE=
+:: The icon of the cooked game: cook.bat says which one. By itself, the engine's.
+if "%COOK_ICON%"=="" set COOK_ICON=%THIS_DIR%data\engine\engine.ico
 if "%TARGET%"=="cooked" (
 	set MODE=release
 	set BIN_DIR=%THIS_DIR%bin\cooked
@@ -95,7 +111,7 @@ if errorlevel 1 exit /b 1
 
 :: Type metadata for the reflection system, rebuilt every time so it never gets out of sync with the code. The engine's
 :: and the game's: game.dll needs its own too (its components, GameModuleData).
-call "%SCRIPTS_DIR%generate_reflection.bat"
+call "%SCRIPTS_DIR%generate_reflection.bat" %PROJECT%
 if errorlevel 1 exit /b 1
 
 :: The game's code first: the executables do not start without it.
@@ -104,7 +120,7 @@ if errorlevel 1 exit /b 1
 if "%TARGET%"=="dll" exit /b 0
 
 if "%TARGET%"=="cooked" (
-	echo 1 ICON "%THIS_DIR:\=/%data/engine/engine.ico"> icon.rc
+	echo 1 ICON "%COOK_ICON:\=/%"> icon.rc
 	rc /nologo /fo icon.res icon.rc
 	if errorlevel 1 exit /b 1
 	call :compile engine 0
@@ -122,17 +138,17 @@ if not "%TARGET%"=="editor" (
 )
 exit /b 0
 
-:: :compile_dll -> game.dll, from its own translation unit (source/game/game_main.cpp). Its own .obj and .pdb too.
-:: Hot reload (game_module.h): an engine running loads a copy of game.dll, so the linker can write this one.
-::   - game.dll.lock exists while it is written: the engine does not take a DLL the linker has not finished;
+:: :compile_dll -> <library>.dll, from its own translation unit (the project's source/game/game_main.cpp). Its own .obj and .pdb too.
+:: Hot reload (game_module.h): an engine running loads a copy of it, so the linker can write this one.
+::   - <library>.dll.lock exists while it is written: the engine does not take a DLL the linker has not finished;
 ::   - the linker's .pdb has a new name every build: a debugger keeps the old one open, and the DLL names its own.
 :compile_dll
-echo Building game.dll (%MODE%)...
-echo building > game.dll.lock
-del game_link_*.pdb > NUL 2> NUL
-cl /LD /Fe:game.dll /Fo:game_dll.obj /Fd:game_dll_vc.pdb %CFLAGS% -I"%SRC_DIR%" -I"%MAYORANA_DIR%" -I"%MAYORANA_REF%" "%SRC_DIR%/game/game_main.cpp" -D%FLAGS% /link /DLL /PDB:game_link_%random%.pdb %DLL_LINK_FLAGS% /nologo
+echo Building %LIBRARY%.dll, the code of %PROJECT% (%MODE%)...
+echo building > %LIBRARY%.dll.lock
+del %LIBRARY%_link_*.pdb > NUL 2> NUL
+cl /LD /Fe:%LIBRARY%.dll /Fo:%LIBRARY%_dll.obj /Fd:%LIBRARY%_dll_vc.pdb %CFLAGS% -I"%PROJECT_DIR%\source" -I"%SRC_DIR%" -I"%MAYORANA_DIR%" -I"%MAYORANA_REF%" "%PROJECT_DIR%/source/game/game_main.cpp" -D%FLAGS% /link /DLL /PDB:%LIBRARY%_link_%random%.pdb %DLL_LINK_FLAGS% /nologo
 set DLL_RESULT=%errorlevel%
-del game.dll.lock
+del %LIBRARY%.dll.lock
 exit /b %DLL_RESULT%
 
 :: :compile <executable name> <WITH_EDITOR 0|1>

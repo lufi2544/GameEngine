@@ -2,35 +2,12 @@
 
 #include "game/game_actions.h"
 
-GAME_EXPORT GAME_API_INFO(GameApiInfo)
-{
-	*info = GameApiInfoOfThisBuild();
-}
-
-/////////////
-/// Its types: what the engine copies when it loads the DLL (game_module_data.h)
-
-// Every type it declares (k_game_types) is generated from its structs (MY_STRUCT(Component=...), MY_STRUCT(DataAsset=...)), at the end of
-// its reflection.
-
-GAME_EXPORT GAME_MODULE_DATA(GameModuleData)
-{
-	// k_ tables are the only const: the casts live here, at the border.
-	types->types = (class_desc_t*)k_game_types;
-	types->type_count = ArrayCount(k_game_types);
-	types->reflection = (type_definition**)all_type_definitions;
-	types->reflection_count = ArrayCount(all_type_definitions);
-	types->game_modes = (game_mode_type_desc_t*)k_game_mode_types;
-	types->game_mode_count = ArrayCount(k_game_mode_types);
-	types->game_mode_default = GameModeType_Explore;
-	types->functions = (blueprint_function_desc_t*)k_game_functions;
-	types->function_count = ArrayCount(k_game_functions);
-}
+// What it says to the engine when it is loaded (its types, its game modes, its functions) is generated: generated/game_module_generated.cpp.
 
 /////////////
 /// Its performance budgets (game_perf_budgets.h): only data, asked when the DLL is loaded
 
-GAME_EXPORT GAME_PERF_BUDGETS(GamePerfBudgets)
+PROJECTPHOENIX_API GAME_PERF_BUDGETS(GamePerfBudgets)
 {
 	budgets->budgets = (perf_budget_desc_t*)k_game_perf_budgets; // the k_ table's const: cast here, at the border
 	budgets->count = ArrayCount(k_game_perf_budgets);
@@ -39,7 +16,7 @@ GAME_EXPORT GAME_PERF_BUDGETS(GamePerfBudgets)
 /////////////
 /// Its configuration (game_config.h): which of its types, its defaults and its fields; asked when the game starts
 
-GAME_EXPORT GAME_CONFIG(GameConfig)
+PROJECTPHOENIX_API GAME_CONFIG(GameConfig)
 {
 	// The k_ tables' const: cast here, at the border.
 	config->type_name = (char*)"game_config_t";
@@ -47,15 +24,6 @@ GAME_EXPORT GAME_CONFIG(GameConfig)
 	config->defaults = (void*)&k_game_config_default;
 	config->fields = (config_field_desc_t*)k_game_config_fields;
 	config->field_count = ArrayCount(k_game_config_fields);
-}
-
-/////////////
-/// A text to assets: each class with MY_STRUCT(DataAsset=..., Import=(...)) has who reads its texts (DialogImportText)
-
-GAME_EXPORT GAME_IMPORT_TEXT(GameImportText)
-{
-	GAME_ENTRY(api);
-	return GameImportText_Generated(shared_data, import);
 }
 
 /////////////
@@ -135,13 +103,10 @@ static const action_callback_desc_t k_player_actions[] =
 	{ GameAction_Deck, PlayerOnDeck },
 };
 
-static_assert(sizeof(explore_state_t) <= GAME_MODE_STATE_MAX_SIZE, "explore_state_t does not fit in the game mode block");
-static_assert(sizeof(battle_state_t) <= GAME_MODE_STATE_MAX_SIZE, "battle_state_t does not fit in the game mode block");
-
 /////////////
 /// The game
 
-GAME_EXPORT GAME_INIT(GameInit)
+PROJECTPHOENIX_API GAME_INIT(GameInit)
 {
 	GAME_ENTRY(api);
 	game_state_t *state = push_struct(&memory->permanent, game_state_t); // already zero
@@ -156,22 +121,12 @@ GAME_EXPORT GAME_INIT(GameInit)
 	ActionSetBindActions(character, event_manager, (action_callback_desc_t*)k_player_actions, ArrayCount(k_player_actions), state,
 	                     EventOwner_Game);
 
-	// The modes' states share one block, from the permanent memory: the manager zeroes it for each one.
-	void *mode_memory = push_size(&memory->permanent, GAME_MODE_STATE_MAX_SIZE);
-	GameModeManagerRegister(SUBSYSTEM(shared_data, GameModeManager), (game_mode_callbacks_desc_t*)k_game_mode_callbacks,
-	                        ArrayCount(k_game_mode_callbacks), mode_memory, GAME_MODE_STATE_MAX_SIZE, memory);
-
-	// What the engine calls of its components (Callbacks=(...) in their structs).
-	ComponentManagerRegister(SUBSYSTEM(shared_data, ComponentManager), (component_play_callbacks_t*)k_game_component_callbacks,
-	                         ArrayCount(k_game_component_callbacks), memory);
-
-	// The code of what its blueprints call (what they are was declared in GameModuleData): each one gets the game's state as context.
-	BlueprintManagerRegister(SUBSYSTEM(shared_data, BlueprintManager), (blueprint_function_code_t*)k_game_function_code,
-	                         ArrayCount(k_game_function_code), state);
+	// Its game modes, its components' callbacks and what its blueprints call: each function gets the game's state.
+	GameModuleRegister(memory, shared_data, state);
 	LOG(LogGame, Log, "Game started");
 }
 
-GAME_EXPORT GAME_UPDATE(GameUpdate)
+PROJECTPHOENIX_API GAME_UPDATE(GameUpdate)
 {
 	GAME_ENTRY(api);
 	TRACE(UpdateGameState);
@@ -186,7 +141,7 @@ GAME_EXPORT GAME_UPDATE(GameUpdate)
 	// What the level is played with is in its mode, which the engine ticks right after this.
 }
 
-GAME_EXPORT GAME_LEVEL_LOADED(GameLevelLoaded)
+PROJECTPHOENIX_API GAME_LEVEL_LOADED(GameLevelLoaded)
 {
 	GAME_ENTRY(api);
 	// The actors of before are gone: the engine possesses the new player and begins the new level's mode right after this. What was
@@ -195,7 +150,7 @@ GAME_EXPORT GAME_LEVEL_LOADED(GameLevelLoaded)
 	DialogStop(shared_data, &state->dialog_player);
 }
 
-GAME_EXPORT GAME_SHUTDOWN(GameShutdown)
+PROJECTPHOENIX_API GAME_SHUTDOWN(GameShutdown)
 {
 	GAME_ENTRY(api);
 	game_state_t *state = GameState(memory);

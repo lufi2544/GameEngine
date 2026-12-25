@@ -1,7 +1,7 @@
 /* tests_platform.h for macOS. */
 
-#define TESTS_PROGRAM(name) "./" name
-#define TESTS_COOKED_PROGRAM "../cooked/macos_test/%s.app/Contents/MacOS/%s" // the copy run_tests.sh cook makes; twice the game's name
+#define TESTS_PROGRAM(name) "../../../bin/" name // from the project's saved/
+#define TESTS_COOKED_PROGRAM "../../../cooked/macos_test/%s.app/Contents/MacOS/%s" // the copy run_tests.sh cook makes; twice the program's name
 
 #define TESTS_RENDER_PLATFORM "macos"             // tests/data/render/<this>/: its goldens
 #define TESTS_RENDER_DEVICE   "--device hardware" // the GPU: there is no software Metal
@@ -14,7 +14,7 @@
 #define TESTS_SHELL_EXIT_0 "/bin/sh -c \"exit 0\""
 // A relative program with a folder, run in its own folder (like the game's build: "./build.sh" from engine/). Exits with 7.
 #define TESTS_RELATIVE_SCRIPT "./exit_7.sh"
-#define TESTS_BIN_IN_PATH "/bin\n" // how bin/ ends a folder in what that command writes
+#define TESTS_WORKING_IN_PATH "/saved\n" // how the working folder ends in what that command writes
 #define TESTS_SHELL_ONE_SECOND "/bin/sleep 1" // ends with 0 after a second
 
 static void

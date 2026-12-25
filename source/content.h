@@ -12,6 +12,8 @@
 #define PACK_MAGIC   0x4B434150 // "PACK"
 #define PACK_VERSION 1
 
+#define COOKED_GAME_LIBRARY "game" // the game's code, next to the cooked game: always called this
+
 struct pack_file_t
 {
 	u64 offset;      // of its bytes, from the start of the pack

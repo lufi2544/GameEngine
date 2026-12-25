@@ -19,6 +19,7 @@
 #include "platform.cpp"
 #include "paths.cpp"
 #include "content.cpp"
+#include "project.cpp"
 
 #include "image_writer.cpp"
 #include "image_reader.cpp"
@@ -77,6 +78,7 @@
 #include "data_asset_inspector.cpp"
 #include "blueprint_editor.cpp"
 #include "editor_tool.cpp"
+#include "project_selector.cpp"
 #include "editor_references.cpp"
 #include "editor_tab.cpp"
 #include "editor_script.cpp"

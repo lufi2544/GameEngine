@@ -178,6 +178,7 @@ TEST_CASE("enum values by name")
 #define TESTS_REFLECTION_OUTPUT    "engine_tests_reflection_output.tmp"
 #define TESTS_REFLECTION_EXTRA     "engine_tests_reflection_extra.tmp"
 #define TESTS_REFLECTION_EXTRA_2   "engine_tests_reflection_extra_2.tmp"
+#define TESTS_REFLECTION_EXTRA_3   "engine_tests_reflection_extra_2_3.tmp"
 
 /** Runs the tool of bin/ (generate_reflection leaves it there) over one test header; its exit code. What it generates goes to
  * TESTS_REFLECTION_GENERATED, what it says to TESTS_REFLECTION_OUTPUT. side ("engine", "game"; 0 = none): the header of types it asks
@@ -187,9 +188,9 @@ static u32
 TestsRunReflectionTool(char *header, char *side = 0, char *sizes = 0, char *options = 0)
 {
 	string_t types = side ? TestsFormat((char*)"-t %s %s ", TESTS_REFLECTION_TYPES, side) : TestsText((char*)"");
-	string_t sizes_option = sizes ? TestsFormat((char*)"-s ../tests/data/reflection/%s %s ", sizes, TESTS_REFLECTION_SIZES) :
+	string_t sizes_option = sizes ? TestsFormat((char*)"-s ../../../tests/data/reflection/%s %s ", sizes, TESTS_REFLECTION_SIZES) :
 	                                TestsText((char*)"");
-	string_t command = TestsFormat((char*)"%s -o %s %s%s%s ../tests/data/reflection/%s", TESTS_PROGRAM("mayorana-reflection"),
+	string_t command = TestsFormat((char*)"%s -o %s %s%s%s ../../../tests/data/reflection/%s", TESTS_PROGRAM("mayorana-reflection"),
 	                               TESTS_REFLECTION_GENERATED, types.to_cstr(), sizes_option.to_cstr(),
 	                               options ? options : (char*)"", header);
 	platform_process_t *process = PlatformProcessStart(command.to_cstr(), (char*)".", (char*)TESTS_REFLECTION_OUTPUT);
@@ -309,6 +310,78 @@ TEST_CASE("Import=(txt, dialogs): the texts in the row of the class, who reads t
 	CHECK_FALSE(TestsContains(readers.to_cstr(), (char*)"Card"));
 
 	PlatformDeleteFile((char*)TESTS_REFLECTION_EXTRA);
+	PlatformDeleteFile((char*)TESTS_REFLECTION_TYPES);
+	PlatformDeleteFile((char*)TESTS_REFLECTION_GENERATED);
+	PlatformDeleteFile((char*)TESTS_REFLECTION_OUTPUT);
+}
+
+/** The tool over a game's header with -p. Returns its exit code. */
+static u32
+TestsRunReflectionModule(const char *header, const char *project)
+{
+	string_t options = TestsFormat((char*)"-c " TESTS_REFLECTION_EXTRA_3 " -p %s " TESTS_REFLECTION_EXTRA " " TESTS_REFLECTION_EXTRA_2, project);
+	return TestsRunReflectionTool((char*)header, (char*)"game", 0, options.to_cstr());
+}
+
+TEST_CASE("-p: what every game writes the same, with the project's name and only the tables it has")
+{
+	CHECK_EQ(TestsRunReflectionModule("module.h", "my-game"), 0u);
+	string_t mark = TestsReadGeneratedFile(TESTS_REFLECTION_EXTRA);
+	CHECK(TestsContains(mark.to_cstr(), (char*)"#define MY_GAME_API GAME_EXPORT"));
+	string_t module = TestsReadGeneratedFile(TESTS_REFLECTION_EXTRA_2);
+	CAPTURE(module);
+	CHECK(TestsContains(module.to_cstr(), (char*)"MY_GAME_API GAME_API_INFO(GameApiInfo)"));
+	CHECK(TestsContains(module.to_cstr(), (char*)"types->game_mode_default = GameModeType_Walk;"));
+	CHECK(TestsContains(module.to_cstr(), (char*)"u8 Fight[sizeof(tests_fight_t)];"));
+	CHECK(TestsContains(module.to_cstr(), (char*)"GameModeManagerRegister("));
+	CHECK_FALSE(TestsContains(module.to_cstr(), (char*)"k_game_types"));
+	CHECK_FALSE(TestsContains(module.to_cstr(), (char*)"ComponentManagerRegister("));
+	CHECK_FALSE(TestsContains(module.to_cstr(), (char*)"BlueprintManagerRegister("));
+	CHECK_FALSE(TestsContains(module.to_cstr(), (char*)"GameImportText"));
+
+	// Its components and its texts.
+	CHECK_EQ(TestsRunReflectionModule("callbacks_game.h", "block24"), 0u);
+	module = TestsReadGeneratedFile(TESTS_REFLECTION_EXTRA_2);
+	CHECK(TestsContains(module.to_cstr(), (char*)"BLOCK24_API GAME_MODULE_DATA(GameModuleData)"));
+	CHECK(TestsContains(module.to_cstr(), (char*)"types->type_count = ArrayCount(k_game_types);"));
+	CHECK(TestsContains(module.to_cstr(), (char*)"ComponentManagerRegister("));
+	CHECK(TestsContains(module.to_cstr(), (char*)"types->game_mode_default = GameModeType_Battle;")); // the only one: nobody has to say it
+	CHECK_EQ(TestsRunReflectionModule("import.h", "block24"), 0u);
+	CHECK(TestsContains(TestsReadGeneratedFile(TESTS_REFLECTION_EXTRA_2).to_cstr(), (char*)"BLOCK24_API GAME_IMPORT_TEXT(GameImportText)"));
+
+	// One that adds nothing yet names no table.
+	CHECK_EQ(TestsRunReflectionModule("module_empty.h", "a"), 0u);
+	module = TestsReadGeneratedFile(TESTS_REFLECTION_EXTRA_2);
+	CHECK(TestsContains(module.to_cstr(), (char*)"GameModuleRegister("));
+	CHECK_FALSE(TestsContains(module.to_cstr(), (char*)"k_game_"));
+	CHECK_FALSE(TestsContains(TestsReadGeneratedFile(TESTS_REFLECTION_GENERATED).to_cstr(), (char*)"k_game_types"));
+
+	// What is wrong, said.
+	struct refused_t
+	{
+		const char *header;
+		const char *project;
+		const char *says;
+	};
+	refused_t refused[] =
+	{
+		{ "module_no_default.h",   "a",  "MY_STRUCT(GameMode=Fight, Default)"      },
+		{ "module_two_defaults.h", "a",  "are both the Default game mode"          },
+		{ "default_component.h",   "a",  "is Default, and it is not a game mode"   },
+		{ "module.h",              "24", "has to start with a letter"              },
+	};
+	for(u32 idx = 0;
+		idx < ArrayCount(refused);
+		++idx)
+	{
+		CAPTURE(refused[idx].header);
+		CHECK(TestsRunReflectionModule(refused[idx].header, refused[idx].project) != 0u);
+		CHECK(TestsContains(TestsReadGeneratedFile(TESTS_REFLECTION_OUTPUT).to_cstr(), (char*)refused[idx].says));
+	}
+
+	PlatformDeleteFile((char*)TESTS_REFLECTION_EXTRA);
+	PlatformDeleteFile((char*)TESTS_REFLECTION_EXTRA_2);
+	PlatformDeleteFile((char*)TESTS_REFLECTION_EXTRA_3);
 	PlatformDeleteFile((char*)TESTS_REFLECTION_TYPES);
 	PlatformDeleteFile((char*)TESTS_REFLECTION_GENERATED);
 	PlatformDeleteFile((char*)TESTS_REFLECTION_OUTPUT);

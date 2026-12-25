@@ -20,9 +20,23 @@ struct cook_rule_t
 	bool b_cooked;
 };
 
+/* The program that is given: what it is called and its icon. */
+MY_STRUCT()
+struct cook_executable_t
+{
+	MY_PROPERTY()
+	name_t name; // of the file, of its window and of the folder where it keeps its logs. None = the project's
+
+	MY_PROPERTY()
+	soft_asset_t icon; // a texture: a square one, of 256 or more. None = the engine's
+};
+
 MY_STRUCT()
 struct cook_settings_t
 {
+	MY_PROPERTY()
+	cook_executable_t executable;
+
 	MY_PROPERTY()
 	cook_rule_t rules[COOK_RULES_MAX]; // up to the first one without a path
 
@@ -38,6 +52,10 @@ CookSettingsLoad(cook_settings_t *settings, engine_shared_data_t *shared_data, c
 
 global_f b32
 CookSettingsSave(cook_settings_t *settings, char *path);
+
+/** Why a program cannot be called this, on any of the platforms; 0 = it can. */
+global_f char*
+CookExecutableNameError(char *name);
 
 /** Whether this asset, or a folder as a whole (its path ends in '/'), is marked. */
 global_f b32

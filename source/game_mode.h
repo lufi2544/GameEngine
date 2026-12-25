@@ -14,7 +14,7 @@
  * without that one, the rules the game says are its default, with no asset. While the game runs, GameModeManagerRequestAsset changes it
  * at the start of the next frame.
  *
- * Its state: one block that the game takes from its own permanent memory, GAME_MODE_STATE_MAX_SIZE, and gives to the manager when it
+ * Its state: one block that the game takes from its own permanent memory, as big as the biggest (GameModuleRegister, generated), and gives to the manager when it
  * registers its modes. Only one mode is in use at a time, so they all use the same block, one after the other: at each begin the
  * manager zeroes what that mode declared and passes it in game_mode_frame_t::state. What lasts between modes is in the game's own
  * state, not here.

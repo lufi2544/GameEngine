@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 
-# Usage: cook.sh
+# Usage: cook.sh <project>   (its folder in projects/: cook.sh projectphoenix)
 #
 # The game that is given to people: cooked/macos/<name>.app and its .zip. The macOS twin of cook.bat (each platform cooks its own).
 #   1. builds it (build.sh cooked) and the editor, which does the cook;
 #   2. cooks what is marked in Settings > Cook into game.pack (editor --cook);
 #   3. puts the .app together, signs it for this Mac only and compresses it.
-# The name of the game is the line of data/game_name.txt. If something fails, what there was in cooked/ stays as it was.
+# Its name and its icon are the ones of Settings > Cook, or the project's and the engine's: the cook leaves them next to the pack. If something fails, what there was in cooked/ stays as it was.
 #
 # Without a paid signature from Apple, another Mac says it does not know who made it: System Settings > Privacy & Security > Open Anyway.
 
@@ -22,34 +22,43 @@ fail()
 	exit 1
 }
 
-NAME="$(head -n 1 "$THIS_DIR/data/game_name.txt" | tr -d '\r')"
-case "$NAME" in
-	""|*/*|*:*|.*) fail "data/game_name.txt has to have the name of the game, without / : nor a dot at the start" ;;
-esac
+PROJECT="$1"
+PROJECT_FILE="$(ls "$THIS_DIR/projects/$PROJECT"/*.project 2> /dev/null | head -n 1)"
+[ -n "$PROJECT" ] && [ -f "$PROJECT_FILE" ] || fail "which project? cook.sh <its folder in projects/>"
+# The text between the first and the last quotes of a line of the .project.
+project_value()
+{
+	sed -n 's/^[[:space:]]*'"$1"'[[:space:]]*"\(.*\)".*$/\1/p' "$PROJECT_FILE" | head -n 1
+}
+LIBRARY="$(project_value library)"
 
-"$THIS_DIR/scripts/build.sh" editor || fail "the editor does not build"
-"$THIS_DIR/scripts/build.sh" cooked || fail "the game does not build"
+"$THIS_DIR/scripts/build.sh" editor "$PROJECT" || fail "the editor does not build"
+"$THIS_DIR/scripts/build.sh" cooked "$PROJECT" || fail "the game does not build"
 
 rm -rf "$WORK_DIR"
-CONTENTS="$WORK_DIR/$NAME.app/Contents"
-mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources" || fail "$WORK_DIR could not be made"
+mkdir -p "$WORK_DIR" || fail "$WORK_DIR could not be made"
 
 echo "Cooking..."
-"$BIN_DIR/editor" --cook "$CONTENTS/Resources/game.pack" --log "$THIS_DIR/logs/cook.log" || fail "the content could not be cooked (above, and logs/cook.log)"
+"$BIN_DIR/editor" --project "$PROJECT" --cook "$WORK_DIR/game.pack" --log "$THIS_DIR/projects/$PROJECT/saved/logs/cook.log" || fail "the content could not be cooked (above, and saved/logs/cook.log of the project)"
+
+NAME="$(cat "$WORK_DIR/game.name")"
+CONTENTS="$WORK_DIR/$NAME.app/Contents"
+mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources" || fail "$CONTENTS could not be made"
+mv "$WORK_DIR/game.pack" "$CONTENTS/Resources/game.pack" || fail "the pack"
 
 cp "$BIN_DIR/cooked/engine" "$CONTENTS/MacOS/$NAME" || fail "the executable"
-cp "$BIN_DIR/cooked/game.dylib" "$CONTENTS/MacOS/game.dylib" || fail "the game's code"
+cp "$BIN_DIR/cooked/$LIBRARY.dylib" "$CONTENTS/MacOS/game.dylib" || fail "the game's code"
 
-# The icon, in the sizes macOS asks for, from the engine's.
+# The icon, in the sizes macOS asks for.
 ICONS="$WORK_DIR/icon.iconset"
 mkdir "$ICONS"
-sips -s format png "$THIS_DIR/data/engine/engine.ico" --out "$WORK_DIR/icon.png" > /dev/null || fail "the icon"
+sips -s format png "$WORK_DIR/game.ico" --out "$WORK_DIR/icon.png" > /dev/null || fail "the icon"
 for size in 16 32 128 256; do
 	sips -z $size $size "$WORK_DIR/icon.png" --out "$ICONS/icon_${size}x${size}.png" > /dev/null || fail "the icon"
 	sips -z $((size * 2)) $((size * 2)) "$WORK_DIR/icon.png" --out "$ICONS/icon_${size}x${size}@2x.png" > /dev/null || fail "the icon"
 done
 iconutil -c icns "$ICONS" -o "$CONTENTS/Resources/icon.icns" || fail "the icon"
-rm -rf "$ICONS" "$WORK_DIR/icon.png"
+rm -rf "$ICONS" "$WORK_DIR/icon.png" "$WORK_DIR/game.ico" "$WORK_DIR/game.name"
 
 # Who it is, for macOS. Its identifier: the name with only letters, numbers and dashes.
 IDENTIFIER="$(echo "$NAME" | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z0-9\n' '-')"

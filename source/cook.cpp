@@ -464,6 +464,170 @@ CookRun(engine_shared_data_t *shared_data, cook_settings_t *settings, char *path
 	return true;
 }
 
+/////////////
+/// Who the program is: its name and its icon
+
+/** The image at this size (a square), its colors averaged; a small one keeps its pixels. One that is not a square goes in the middle. */
+internal_f void
+CookScaleIcon(image_t *image, image_t *out)
+{
+	u32 side = (image->width > image->height) ? image->width : image->height;
+	s32 left = (s32)(side - image->width) / 2;
+	s32 top = (s32)(side - image->height) / 2;
+	for(u32 y = 0;
+		y < out->height;
+		++y)
+	{
+		for(u32 x = 0;
+			x < out->width;
+			++x)
+		{
+			// The pixels of the image under this one: at least one.
+			u32 x0 = x * side / out->width;
+			u32 y0 = y * side / out->height;
+			u32 x1 = (x + 1) * side / out->width;
+			u32 y1 = (y + 1) * side / out->height;
+			x1 = (x1 > x0) ? x1 : (x0 + 1);
+			y1 = (y1 > y0) ? y1 : (y0 + 1);
+
+			// What is seen through counts less: its color is not anybody's.
+			u64 color[3] = {};
+			u64 alpha = 0;
+			for(u32 from_y = y0;
+				from_y < y1;
+				++from_y)
+			{
+				for(u32 from_x = x0;
+					from_x < x1;
+					++from_x)
+				{
+					s32 at_x = (s32)from_x - left;
+					s32 at_y = (s32)from_y - top;
+					if((at_x < 0) || (at_y < 0) || (at_x >= (s32)image->width) || (at_y >= (s32)image->height))
+					{
+						continue;
+					}
+					u8 *pixel = image->pixels + ((u64)at_y * image->width + at_x) * 4;
+					color[0] += (u64)pixel[0] * pixel[3];
+					color[1] += (u64)pixel[1] * pixel[3];
+					color[2] += (u64)pixel[2] * pixel[3];
+					alpha += pixel[3];
+				}
+			}
+			u8 *to = out->pixels + ((u64)y * out->width + x) * 4;
+			to[0] = (u8)(alpha ? (color[0] / alpha) : 0);
+			to[1] = (u8)(alpha ? (color[1] / alpha) : 0);
+			to[2] = (u8)(alpha ? (color[2] / alpha) : 0);
+			to[3] = (u8)(alpha / ((u64)(x1 - x0) * (y1 - y0)));
+		}
+	}
+}
+
+/** An .ico: its header, a row per size and each one as a PNG (Windows Vista and later, and macOS, read them). */
+internal_f b32
+CookWriteIcon(image_t *image, char *path)
+{
+	static const u32 k_sizes[] = { 256, 128, 64, 48, 32, 16 };
+	SCRATCH_ARENA(&g_memory.transient);
+	u32 header_size = 6 + 16 * ArrayCount(k_sizes);
+	u8 *pngs[ArrayCount(k_sizes)] = {};
+	u64 sizes[ArrayCount(k_sizes)] = {};
+	u64 total = header_size;
+	for(u32 idx = 0;
+		idx < ArrayCount(k_sizes);
+		++idx)
+	{
+		image_t scaled = {};
+		scaled.width = k_sizes[idx];
+		scaled.height = k_sizes[idx];
+		scaled.pixels = (u8*)push_size(temp_arena, scaled.width * scaled.height * 4);
+		CookScaleIcon(image, &scaled);
+		pngs[idx] = ImageEncodePNG(temp_arena, &scaled, &sizes[idx]);
+		if(!pngs[idx])
+		{
+			return false;
+		}
+		total += sizes[idx];
+	}
+
+	u8 *file = (u8*)push_size(temp_arena, (u32)total);
+	bytes_set(file, 0, header_size);
+	file[2] = 1; // an icon
+	file[4] = (u8)(ArrayCount(k_sizes));
+	u32 at = header_size;
+	for(u32 idx = 0;
+		idx < ArrayCount(k_sizes);
+		++idx)
+	{
+		u8 *row = file + 6 + 16 * idx;
+		row[0] = (u8)k_sizes[idx]; // 256 is written 0
+		row[1] = (u8)k_sizes[idx];
+		row[4] = 1;  // planes
+		row[6] = 32; // bits of a pixel
+		u32 size = (u32)sizes[idx];
+		bytes_copy(row + 8, &size, 4);
+		bytes_copy(row + 12, &at, 4);
+		bytes_copy(file + at, pngs[idx], size);
+		at += size;
+	}
+	return PlatformWriteFile(path, file, total);
+}
+
+global_f b32
+CookWriteExecutable(engine_shared_data_t *shared_data, cook_settings_t *settings, char *project_name, char *pack_path)
+{
+	// Next to the pack.
+	char folder[PLATFORM_MAX_PATH];
+	char name_path[PLATFORM_MAX_PATH];
+	char icon_path[PLATFORM_MAX_PATH];
+	u32 length = cstr_size(pack_path);
+	while((length > 0) && (pack_path[length - 1] != '/') && (pack_path[length - 1] != '\\'))
+	{
+		--length;
+	}
+	text_format(folder, sizeof(folder), "%.*s", (s32)length, pack_path);
+	if(!PathsJoin(name_path, sizeof(name_path), folder, (char*)COOK_NAME_FILE) || !PathsJoin(icon_path, sizeof(icon_path), folder, (char*)COOK_ICON_FILE))
+	{
+		return false;
+	}
+
+	char *name = NameIsNone(settings->executable.name) ? project_name : NameText(settings->executable.name);
+	char *error = CookExecutableNameError(name);
+	if(error)
+	{
+		LOG(LogCook, Error, "The program cannot be called \"%s\": %s (Settings > Cook)", name, error);
+		return false;
+	}
+	b32 b_ok = PlatformWriteFile(name_path, name, cstr_size(name));
+
+	// Its icon: the one of the engine as it is, or the texture's image.
+	if(NameIsNone(settings->executable.icon.path))
+	{
+		char engine_icon[PLATFORM_MAX_PATH];
+		b_ok = b_ok && PathsJoin(engine_icon, sizeof(engine_icon), EngineContentDir(), (char*)"engine.ico") && PlatformCopyFile(engine_icon, icon_path);
+	}
+	else
+	{
+		SCRATCH_ARENA(&g_memory.transient);
+		asset_registry_t *asset_registry = SUBSYSTEM(shared_data, AssetRegistry);
+		image_t image = {};
+		asset_t *asset = AssetRegistryIsOfType(asset_registry, settings->executable.icon, AssetType_Texture) ?
+		                 AssetRegistryFind(asset_registry, settings->executable.icon.path) : 0;
+		error = asset ? ImageReadPNG(temp_arena, NameText(AssetFileSource(&asset->desc)), &image) : (char*)"it is not a texture of the project";
+		if(error)
+		{
+			LOG(LogCook, Error, "The icon %s cannot be used: %s (Settings > Cook)", NameText(settings->executable.icon.path), error);
+			return false;
+		}
+		b_ok = b_ok && CookWriteIcon(&image, icon_path);
+	}
+	if(!b_ok)
+	{
+		LOG(LogCook, Error, "The name and the icon of the program could not be written in %s", folder);
+	}
+	return b_ok;
+}
+
 global_f int
 CookMain(engine_t *engine, char *path)
 {
@@ -476,7 +640,9 @@ CookMain(engine_t *engine, char *path)
 	{
 		return EngineExitCode_CookFailed;
 	}
-	if(!GameModuleReadTypes(SUBSYSTEM(&engine->shared_data, GameModule), CommandLineGet("game")))
+	char library[PLATFORM_MAX_PATH];
+	if(!ProjectLibraryPath(engine->project, library, sizeof(library)) ||
+	   !GameModuleReadTypes(SUBSYSTEM(&engine->shared_data, GameModule), library))
 	{
 		return EngineExitCode_GameLoadFailed;
 	}
@@ -489,6 +655,10 @@ CookMain(engine_t *engine, char *path)
 	if(!CookSettingsLoad(settings, &engine->shared_data, settings_path, error))
 	{
 		LOG(LogCook, Error, "%s: %s", settings_path, error);
+		return EngineExitCode_CookFailed;
+	}
+	if(!CookWriteExecutable(&engine->shared_data, settings, NameText(engine->project->file.name), path))
+	{
 		return EngineExitCode_CookFailed;
 	}
 	return CookRun(&engine->shared_data, settings, path) ? EngineExitCode_Ok : EngineExitCode_CookFailed;

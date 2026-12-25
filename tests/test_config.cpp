@@ -185,13 +185,12 @@ TEST_CASE_FIXTURE(tests_config_t, "out of its range: set to it; the command line
 {
 	TestsConfigWrite((char*)"version 1 config Engine { frame { target_fps 5 } render { bloom_strength 100 } "
 	                   "window { width 1000 } }");
-	config_t *config = TestsConfigBoot("--config " TESTS_CONFIG_FILE " --width 800 --level city.level --game other" PLATFORM_LIBRARY_EXTENSION);
+	config_t *config = TestsConfigBoot("--config " TESTS_CONFIG_FILE " --width 800 --level city.level");
 	engine_config_t *engine = &config->engine;
 	CHECK_EQ(engine->frame.target_fps, 15u);           // its least
 	CHECK_EQ(engine->render.bloom_strength, 4.0f);     // its most
 	CHECK_EQ(engine->window.width, 800u);              // the command line
 	CHECK(TestsText(NameText(engine->game.start_level)) == "city.level");
-	CHECK(TestsText(NameText(engine->game.library)) == "other"); // without its extension, as in the file
 	CHECK(TestsText(config->categories[ConfigCategory_Engine].path) == TESTS_CONFIG_FILE);
 }
 

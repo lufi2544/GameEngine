@@ -4,12 +4,15 @@ build/
 # What cook.sh / cook.bat make: the game to give to people.
 cooked/
 
-screenshots/
-logs/
-traces/
+# What running a project leaves: its logs, screenshots and traces.
+projects/*/saved/
+# The ones of before the projects.
+/screenshots/
+/logs/
+/traces/
 source/generated/
-source/game/generated/
+projects/*/source/game/generated/
 # Render test candidates: a golden is approved by renaming <name>.candidate.png to <name>.png.
 *.candidate.png
 # What was deleted in the editor.
-data/.trash/
+projects/*/data/.trash/

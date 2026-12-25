@@ -1,7 +1,7 @@
 /* date = December 19th 2026 */
 
 /* paths.h: the engine's folders, joining paths and making them whole. engine_tests starts like the engine (PathsInit): its
- * working folder is bin/. */
+ * working folder is its project's, projects/projectphoenix/saved/. */
 
 TEST_SUITE_BEGIN("paths");
 
@@ -15,6 +15,7 @@ static tests_engine_dir_t k_tests_engine_dirs[] =
 {
 	{ EngineDir,        "EngineDir" },
 	{ BinDir,           "BinDir" },
+	{ ProjectsDir,      "ProjectsDir" },
 	{ AssetsDir,        "AssetsDir" },
 	{ LevelsDir,        "LevelsDir" },
 	{ ActorsDir,        "ActorsDir" },
@@ -31,7 +32,7 @@ static tests_engine_dir_t k_tests_engine_dirs[] =
 	{ LoadedDir,        "LoadedDir" },
 };
 
-TEST_CASE("every folder is relative to bin/ and ends in '/', ready to put a file name after it")
+TEST_CASE("every folder is relative and ends in '/', ready to put a file name after it")
 {
 	for(u32 idx = 0;
 		idx < ArrayCount(k_tests_engine_dirs);
@@ -46,10 +47,10 @@ TEST_CASE("every folder is relative to bin/ and ends in '/', ready to put a file
 	}
 }
 
-TEST_CASE("the working folder is bin/, and the folders that come with the engine are there")
+TEST_CASE("the working folder is the project's, and the folders of the engine and of the project are there")
 {
 	CHECK(PlatformFileExists((char*)TESTS_PROGRAM("engine_tests")));
-	char *(*k_shipped[])() = { EngineDir, BinDir, AssetsDir, LevelsDir, ActorsDir, AddonsDir, AnimationsDir, BlueprintsDir, ShadersDir,
+	char *(*k_shipped[])() = { EngineDir, BinDir, ProjectsDir, AssetsDir, LevelsDir, ActorsDir, AddonsDir, AnimationsDir, BlueprintsDir, ShadersDir,
 	                           EngineContentDir, EditorContentDir };
 	for(u32 idx = 0;
 		idx < ArrayCount(k_shipped);
@@ -61,6 +62,33 @@ TEST_CASE("the working folder is bin/, and the folders that come with the engine
 	char path[PLATFORM_MAX_PATH];
 	CHECK(PlatformFileExists(PathsJoin(path, sizeof(path), EngineContentDir(), (char*)"engine.ico")));
 	CHECK(PlatformFileExists(PathsJoin(path, sizeof(path), LevelsDir(), (char*)"test_alley.level")));
+}
+
+TEST_CASE("without a project the relative paths start in bin/, with one in its saved/; the cooked game asks for what is in its pack by the paths of a project")
+{
+	char whole[PLATFORM_MAX_PATH];
+	char shaders[PLATFORM_MAX_PATH];
+	char bin[PLATFORM_MAX_PATH];
+	REQUIRE(PathsAbsolute(shaders, sizeof(shaders), ShadersDir()));
+	REQUIRE(PathsAbsolute(bin, sizeof(bin), BinDir()));
+	string_t project_shaders = TestsText(ShadersDir());
+	CHECK(TestsText(PathsProjectFolder()) == TESTS_PROJECT);
+
+	// As it starts: the same folders of the engine, from another place.
+	REQUIRE(PathsInit());
+	CHECK(TestsText(PathsProjectFolder()) == "");
+	CHECK(TestsText(PathsAbsolute(whole, sizeof(whole), (char*)".")) == TestsText(bin));
+	CHECK(TestsText(PathsAbsolute(whole, sizeof(whole), ShadersDir())) == TestsText(shaders));
+	CHECK(PlatformFileExists(ProjectsDir()));
+
+	// The pack says its paths as a project does: a cook made in one is read by them.
+	PathsSetCooked();
+	CHECK(TestsText(ShadersDir()) == project_shaders);
+	CHECK(TestsText(BinDir()) == "./"); // its library, next to it
+
+	REQUIRE(PathsInit());
+	REQUIRE(PathsSetProject((char*)TESTS_PROJECT));
+	CHECK(TestsText(ShadersDir()) == project_shaders);
 }
 
 TEST_CASE("PathsJoin puts one '/' between folder and file, and says when it does not fit")
@@ -87,7 +115,7 @@ TEST_CASE("PathsAbsolute resolves '.' and '..' and keeps what starts the path")
 	CHECK(PathsAbsolute(path, 4, (char*)"/abc/def") == nullptr);
 }
 
-TEST_CASE("PathsAbsolute of a relative path starts at bin/: the same file, whole")
+TEST_CASE("PathsAbsolute of a relative path starts at the working folder: the same file, whole")
 {
 	char bin[PLATFORM_MAX_PATH];
 	char engine[PLATFORM_MAX_PATH];
@@ -100,10 +128,10 @@ TEST_CASE("PathsAbsolute of a relative path starts at bin/: the same file, whole
 	REQUIRE(PlatformExecutablePath(executable_native, sizeof(executable_native)));
 	REQUIRE(PathsAbsolute(executable, sizeof(executable), executable_native));
 
-	// bin/ is where engine_tests is; engine/ is above it, and data/ inside engine/.
+	// bin/ is where engine_tests is, with the engine's folder above it; the project's content is in its own.
 	u32 bin_length = cstr_size(bin);
 	CHECK(bytes_compare(executable, bin, bin_length));
-	CHECK(TestsText(data) == TestsFormat("%s/data", engine));
+	CHECK(TestsText(data) == TestsFormat("%s/projects/" TESTS_PROJECT "/data", engine));
 	CHECK(TestsText(bin) == TestsFormat("%s/bin", engine));
 	CHECK(PlatformFileExists(data));
 }

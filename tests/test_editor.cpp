@@ -1728,7 +1728,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Add blueprint asks for one; the one g
 // An actor type on disk (no components: no render commands) and its card in the browser.
 struct tests_editor_place_fixture_t : tests_editor_fixture_t
 {
-	char *path = (char*)"../bin/engine_tests_place.asset";
+	char *path = (char*)"../saved/engine_tests_place.asset";
 	tests_editor_ui_t ui;
 	s32 row_x;
 	s32 row_y;
@@ -1742,6 +1742,7 @@ struct tests_editor_place_fixture_t : tests_editor_fixture_t
 		REQUIRE(ActorAssetSave(path, &desc));
 		editor_ui = &ui;
 		string_table = TestsLevelStrings();
+		editor.browser.folder = NameFromText(string_table, (char*)"../saved");
 		asset_registry = TestsAssets({ { AssetType_Actor, path }, { AssetType_Mesh, "../data/meshes/cube.asset" } });
 		Step();
 		Step();

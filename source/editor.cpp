@@ -1273,6 +1273,7 @@ static const editor_soft_asset_class_t k_editor_soft_asset_classes[] =
 {
 	{ MetaType_action_set_asset_t, "actions", AssetType_InputAction },
 	{ MetaType_game_mode_asset_t, "blueprint", AssetType_Blueprint },
+	{ MetaType_cook_executable_t, "icon", AssetType_Texture },
 };
 
 global_f u32
@@ -2717,7 +2718,7 @@ EditorBuildGameButtons(editor_t *editor, editor_frame_t *frame, ui_state_t *ui)
 		tool < EditorTool_Num;
 		++tool)
 	{
-		if(UIDropdownItem(ui, EditorToolDesc(tool)->title, false))
+		if(!EditorToolDesc(tool)->b_hidden && UIDropdownItem(ui, EditorToolDesc(tool)->title, false))
 		{
 			frame->open_tool = tool;
 		}
@@ -4023,7 +4024,7 @@ EditorOpenTool(editor_t *editor, u32 tool)
 	char output[PLATFORM_MAX_PATH];
 	if(PlatformExecutablePath(path, sizeof(path)))
 	{
-		text_format(command, sizeof(command), "\"%s\" --tool %s --log \"%s%s.log\"", path, desc->name, LogsDir(), desc->name);
+		text_format(command, sizeof(command), "\"%s\" --project %s --tool %s --log \"%s%s.log\"", path, PathsProjectFolder(), desc->name, LogsDir(), desc->name);
 		text_format(output, sizeof(output), "%s%s_output.log", LogsDir(), desc->name);
 		*process = PlatformProcessStart(command, BinDir(), output);
 	}
@@ -4221,7 +4222,8 @@ EditorRenameAsset(editor_t *editor, engine_t *engine, editor_tabs_t *editor_tabs
 	{
 		EditorNotify(editor, LogVerbosity_Error, "NOT renamed, %s: %s", name, renamed.reason);
 		return;
-	}
+	}	editor->cook.b_loaded = editor->b_settings_dirty[EDITOR_SETTINGS_COOK]; // its rules and its icon may name it: read again
+
 	EngineScanAssets(engine);
 	EditorTabsAssetRenamed(editor_tabs, engine, path, &renamed);
 	editor->selected_asset = renamed.path;
@@ -4551,7 +4553,7 @@ EditorRunLevel(engine_t *engine, editor_tabs_t *editor_tabs, editor_tab_frame_t 
 	EditorNotifyTrace(editor, &engine->trace);
 	if(frame.b_build_game_request && EngineBuildGame(engine))
 	{
-		EditorNotify(editor, LogVerbosity_Log, "Building game.dll...");
+		EditorNotify(editor, LogVerbosity_Log, "Building the game...");
 	}
 	// One finished (EngineBeginFrame looks every frame): its output is in the log. If it went well the reload says so,
 	// when the new code is really in.

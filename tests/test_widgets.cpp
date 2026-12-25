@@ -4,9 +4,9 @@
 
 TEST_SUITE_BEGIN("widgets");
 
-#define TESTS_WIDGET_HUD   "../tests/data/widgets/test_hud.asset"
-#define TESTS_WIDGET_BADGE "../tests/data/widgets/test_badge.asset"
-#define TESTS_WIDGET_BAR   "../tests/data/widgets/test_bar.asset"
+#define TESTS_WIDGET_HUD   "../../../tests/data/widgets/test_hud.asset"
+#define TESTS_WIDGET_BADGE "../../../tests/data/widgets/test_badge.asset"
+#define TESTS_WIDGET_BAR   "../../../tests/data/widgets/test_bar.asset"
 
 enum enum_tests_hud_element
 {

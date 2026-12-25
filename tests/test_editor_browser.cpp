@@ -150,7 +150,7 @@ TEST_CASE("new assets: each class is made valid, in that folder, and never over 
 {
 	TestsInitEngineMemory();
 	engine_shared_data_t *shared_data = TestsSharedData();
-	char *folder = (char*)"../bin/tests_browser_new";
+	char *folder = (char*)"tests_browser_new";
 	u32 types[] = { AssetType_Actor, AssetType_Animation, AssetType_Widget, AssetType_Level };
 	for(u32 idx = 0;
 		idx < ArrayCount(types);

@@ -92,8 +92,8 @@ command_list = {
 		.save_dirty_files = true,
 		.cursor_at_end = false,
 		.cmd = {
-			{ "scripts\\run_editor.bat", .os = "win" },
-			{ "./scripts/run_editor.sh", .os = "mac" },
+			{ "scripts\\run_editor.bat projectphoenix", .os = "win" },
+			{ "./scripts/run_editor.sh projectphoenix", .os = "mac" },
 		},
 	},
 
@@ -104,8 +104,8 @@ command_list = {
 		.save_dirty_files = true,
 		.cursor_at_end = false,
 		.cmd = {
-			{ "scripts\\run_engine.bat", .os = "win" },
-			{ "./scripts/run_engine.sh", .os = "mac" },
+			{ "scripts\\run_engine.bat projectphoenix", .os = "win" },
+			{ "./scripts/run_engine.sh projectphoenix", .os = "mac" },
 		},
 	},
 

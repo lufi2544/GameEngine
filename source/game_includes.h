@@ -1,8 +1,7 @@
-/* date = December 18th 2026 */
+/* date = December 25th 2026 */
 
-/* game.dll: the game's code, its only translation unit (build.bat dll). The engine loads it (game_module.h) and calls
- * what game.cpp exports. It includes the pieces of the engine that are only types and inline functions on data, never
- * the engine itself (game_api.h says why). */
+/* The pieces of the engine a game's code sees: only types and inline functions on data, never the engine itself (game_api.h says why). The first
+ * thing its translation unit includes (its game_main.cpp). */
 
 #include "mayorana.h"
 #include "windows_names.h" // near and far: windows.h takes them as macros
@@ -38,17 +37,3 @@
 #include "engine_api.h"
 #include "game_api.h"
 #include "engine_api_game.h"    // the engine's functions by their own names, LOG and TRACE
-
-#include "game/game_headers.h"
-
-// The game's reflection (generate_reflection.sh): after every type it describes. Its printers say printf: ours here, no CRT.
-#define printf console_print
-#include "game/generated/game_reflection_generated.h"
-#undef printf
-
-#include "game/game_code.cpp"
-#include "game/game.cpp"
-
-#ifdef _WINDOWS
-#include "win32_crt_memory.cpp" // release: the DLL does not link the C library either (on macOS libSystem is the OS)
-#endif // _WINDOWS

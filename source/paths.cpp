@@ -6,6 +6,7 @@ enum enum_engine_path
 {
 	EnginePath_Engine,
 	EnginePath_Bin,
+	EnginePath_Projects,
 	EnginePath_Assets,
 	EnginePath_Levels,
 	EnginePath_Actors,
@@ -24,35 +25,52 @@ enum enum_engine_path
 	EnginePath_Num
 };
 
-struct engine_path_desc_t
+/* Where the relative paths start, the working folder. */
+enum enum_paths_from
 {
-	u32 path;       // enum_engine_path
-	char *relative; // from bin/, ending in '/'
+	PathsFrom_Bin,     // the executable's folder: no project yet (the list of them, a tool by itself)
+	PathsFrom_Project, // projects/<folder>/saved/
+	PathsFrom_Cooked,  // the cooked game's own folder. What it reads is in its pack, by the paths of a project
+
+	PathsFrom_Num
 };
 
+struct engine_path_desc_t
+{
+	u32 path; // enum_engine_path
+	char *relative[PathsFrom_Num]; // ending in '/'
+};
+
+// The project's are the same from everywhere, "../data/...": they are what the assets have saved.
 static const engine_path_desc_t k_engine_paths[] =
 {
-	{ EnginePath_Engine,        "../"                                },
-	{ EnginePath_Bin,           "./"                                 },
-	{ EnginePath_Assets,        "../data/"                           },
-	{ EnginePath_Levels,        "../data/levels/"                    },
-	{ EnginePath_Actors,        "../data/actors/"                    },
-	{ EnginePath_Addons,        "../data/addons/"                    },
-	{ EnginePath_Animations,    "../data/animations/"                },
-	{ EnginePath_Widgets,       "../data/widgets/"                   },
-	{ EnginePath_Blueprints,    "../data/blueprints/"                },
-	{ EnginePath_Shaders,       "../data/" PLATFORM_SHADERS_FOLDER   },
-	{ EnginePath_EngineContent, "../data/engine/"                    },
-	{ EnginePath_EditorContent, "../data/editor/"                    },
-	{ EnginePath_Logs,          "../logs/"                           },
-	{ EnginePath_Screenshots,   "../screenshots/"                    },
-	{ EnginePath_Traces,        "../traces/"                         },
-	{ EnginePath_Loaded,        "loaded/"                            },
+	{ EnginePath_Engine,        { "../",                              "../../../",                              "../"                                    } },
+	{ EnginePath_Bin,           { "./",                               "../../../bin/",                          "./"                                     } },
+	{ EnginePath_Projects,      { "../projects/",                     "../../",                                 "../projects/"                           } },
+	{ EnginePath_Assets,        { "../data/",                         "../data/",                               "../data/"                               } },
+	{ EnginePath_Levels,        { "../data/levels/",                  "../data/levels/",                        "../data/levels/"                        } },
+	{ EnginePath_Actors,        { "../data/actors/",                  "../data/actors/",                        "../data/actors/"                        } },
+	{ EnginePath_Addons,        { "../data/addons/",                  "../data/addons/",                        "../data/addons/"                        } },
+	{ EnginePath_Animations,    { "../data/animations/",              "../data/animations/",                    "../data/animations/"                    } },
+	{ EnginePath_Widgets,       { "../data/widgets/",                 "../data/widgets/",                       "../data/widgets/"                       } },
+	{ EnginePath_Blueprints,    { "../data/blueprints/",              "../data/blueprints/",                    "../data/blueprints/"                    } },
+	{ EnginePath_Shaders,       { "../data/" PLATFORM_SHADERS_FOLDER, "../../../data/" PLATFORM_SHADERS_FOLDER, "../../../data/" PLATFORM_SHADERS_FOLDER } },
+	{ EnginePath_EngineContent, { "../data/engine/",                  "../../../data/engine/",                  "../../../data/engine/"                  } },
+	{ EnginePath_EditorContent, { "../data/editor/",                  "../../../data/editor/",                  "../../../data/editor/"                  } },
+	{ EnginePath_Logs,          { "logs/",                            "logs/",                                  "logs/"                                  } },
+	{ EnginePath_Screenshots,   { "screenshots/",                     "screenshots/",                           "screenshots/"                           } },
+	{ EnginePath_Traces,        { "traces/",                          "traces/",                                "traces/"                                } },
+	{ EnginePath_Loaded,        { "loaded/",                          "loaded/",                                "loaded/"                                } },
 };
 static_assert((ArrayCount(k_engine_paths)) == EnginePath_Num, "Every engine path needs its row, in enum order");
 
-// The executable's folder, whole, without the last '/': written once by PathsInit, read-only after (any thread).
-global char g_paths_bin_folder[PLATFORM_MAX_PATH];
+global u32 g_paths_from; // enum_paths_from. Written at start (PathsSetProject, PathsSetCooked), read-only after (any thread)
+
+// The project's folder in projects/, "" = none: the same.
+global char g_paths_project_folder[PLATFORM_MAX_PATH];
+
+// The working folder, whole, without the last '/': the same. The executable's until there is a project.
+global char g_paths_working_folder[PLATFORM_MAX_PATH];
 
 // What the executable is called, without its extension: the same.
 global char g_paths_executable_name[PLATFORM_MAX_PATH];
@@ -86,11 +104,12 @@ PathsDir(u32 path)
 			return g_paths_user_folders[idx];
 		}
 	}
-	return k_engine_paths[path].relative; // k_ tables are the only const: the string is never written
+	return k_engine_paths[path].relative[g_paths_from]; // k_ tables are the only const: the string is never written
 }
 
 global_f char* EngineDir()        { return PathsDir(EnginePath_Engine); }
 global_f char* BinDir()           { return PathsDir(EnginePath_Bin); }
+global_f char* ProjectsDir()      { return PathsDir(EnginePath_Projects); }
 global_f char* AssetsDir()        { return PathsDir(EnginePath_Assets); }
 global_f char* LevelsDir()        { return PathsDir(EnginePath_Levels); }
 global_f char* ActorsDir()        { return PathsDir(EnginePath_Actors); }
@@ -168,7 +187,7 @@ GameDir()
 global_f char*
 GameAssetDir()
 {
-	// Today the same folder: the game's assets are right in it. The project pipeline will give them a folder of their own.
+	// The same folder: the game's assets are right in it.
 	return GameDir();
 }
 
@@ -209,9 +228,47 @@ PathsInit()
 	{
 		--length; // without the separator
 	}
-	bytes_copy(g_paths_bin_folder, executable, length);
-	g_paths_bin_folder[length] = 0;
-	return PlatformSetWorkingDirectory(g_paths_bin_folder);
+	bytes_copy(g_paths_working_folder, executable, length);
+	g_paths_working_folder[length] = 0;
+	g_paths_from = PathsFrom_Bin;
+	g_paths_project_folder[0] = 0;
+	return PlatformSetWorkingDirectory(g_paths_working_folder);
+}
+
+global_f void
+PathsSetCooked()
+{
+	g_paths_from = PathsFrom_Cooked;
+}
+
+global_f b32
+PathsSetProject(char *folder)
+{
+	char project[PLATFORM_MAX_PATH];
+	char saved[PLATFORM_MAX_PATH];
+	char whole[PLATFORM_MAX_PATH];
+	if(!PathsJoin(project, sizeof(project), ProjectsDir(), folder) || !PathsJoin(saved, sizeof(saved), project, (char*)"saved") ||
+	   !PathsAbsolute(whole, sizeof(whole), saved))
+	{
+		return false; // it says why
+	}
+
+	// saved/ is not in git: made the first time.
+	if(!PlatformCreateDirectory(whole) || !PlatformSetWorkingDirectory(whole))
+	{
+		LOG(LogPlatform, Error, "%s could not be the working folder (error %u)", whole, PlatformLastError());
+		return false;
+	}
+	bytes_copy(g_paths_working_folder, whole, cstr_size(whole) + 1);
+	bytes_copy(g_paths_project_folder, folder, cstr_size(folder) + 1);
+	g_paths_from = PathsFrom_Project;
+	return true;
+}
+
+global_f char*
+PathsProjectFolder()
+{
+	return g_paths_project_folder;
 }
 
 global_f char*
@@ -275,12 +332,12 @@ PathsAbsolute(char *out, u32 capacity, char *path)
 	}
 	else
 	{
-		if(!g_paths_bin_folder[0])
+		if(!g_paths_working_folder[0])
 		{
 			LOG(LogPlatform, Error, "PathsAbsolute: PathsInit has not found the executable's folder");
 			return 0;
 		}
-		text_format(whole, sizeof(whole), "%s/%s", g_paths_bin_folder, path);
+		text_format(whole, sizeof(whole), "%s/%s", g_paths_working_folder, path);
 	}
 
 	// Part by part: "." goes, ".." takes the last one out. What starts it (the root, the drive) is kept.

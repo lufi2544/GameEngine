@@ -13,6 +13,8 @@ set SCRIPTS_DIR=%~dp0
 for %%d in ("%~dp0..") do set THIS_DIR=%%~fd\
 set SRC_DIR=%THIS_DIR%source
 set TESTS_DIR=%THIS_DIR%tests
+:: The game whose content and rules the tests read.
+set PROJECT=projectphoenix
 set BIN_DIR=%THIS_DIR%bin
 set MAIN_FILE=%TESTS_DIR%/engine_tests.cpp
 set MAYORANA_DIR=%SRC_DIR%/MayoranaFramework/source
@@ -45,7 +47,7 @@ if errorlevel 1 exit /b 1
 :: The real game too: the tests that read data/ know its components (game_module_data.h). In a cmd of its own: build.bat sets its own
 :: variables (CFLAGS...) and goes to its own folder. First: it generates the reflection, which the rest needs.
 pushd "%SCRIPTS_DIR%"
-cmd /c .\build.bat dll %MODE%
+cmd /c .\build.bat dll %MODE% %PROJECT%
 set GAME_RESULT=%errorlevel%
 popd
 if not "%GAME_RESULT%"=="0" exit /b 1
@@ -82,7 +84,7 @@ if errorlevel 1 exit /b 1
 
 echo Building tests %MODE%...
 
-cl /Fe:%BINARY_NAME% %CFLAGS% -I"%SRC_DIR%" -I"%TESTS_DIR%" -I"%MAYORANA_DIR%" -I"%MAYORANA_REF%" "%MAIN_FILE%" -D%FLAGS% -DWITH_EDITOR=1 /link user32.lib gdi32.lib D3D11.lib d3dcompiler.lib winmm.lib /SUBSYSTEM:CONSOLE /nologo
+cl /Fe:%BINARY_NAME% %CFLAGS% -I"%THIS_DIR%projects\%PROJECT%\source" -I"%SRC_DIR%" -I"%TESTS_DIR%" -I"%MAYORANA_DIR%" -I"%MAYORANA_REF%" "%MAIN_FILE%" -D%FLAGS% -DWITH_EDITOR=1 /link user32.lib gdi32.lib D3D11.lib d3dcompiler.lib winmm.lib /SUBSYSTEM:CONSOLE /nologo
 exit /b %errorlevel%
 
 :: :test_game <name> <its define> -> test_game_<name>.dll

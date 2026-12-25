@@ -42,6 +42,10 @@ EngineInitFramePipeline(engine_t *engine)
 	{
 		WindowSetTitle(&engine->main_window, PathsExecutableName()); // the game's name
 	}
+	else if(engine->project)
+	{
+		WindowSetTitle(&engine->main_window, NameText(engine->project->file.name));
+	}
 	WindowManagerInit(&engine->window_manager, &engine->main_window);
 	for(u32 idx = 0;
 		idx < 2;
@@ -120,7 +124,9 @@ EngineInit(engine_t *engine)
 	// Without its code there is no game to run (nor to Play in the editor): it says why and quits. It only loads it: the
 	// game starts with its first frame (EngineGameUpdate), which in the editor is Play. The first thing: the actor assets and the
 	// level name the game's components too (GameModuleData, game_module_data.h).
-	b32 b_game_loaded = GameModuleLoad(SUBSYSTEM(&engine->shared_data, GameModule), CommandLineGet("game"));
+	char library[PLATFORM_MAX_PATH];
+	b32 b_game_loaded = ProjectLibraryPath(engine->project, library, sizeof(library)) &&
+	                    GameModuleLoad(SUBSYSTEM(&engine->shared_data, GameModule), library);
 	if(!b_game_loaded)
 	{
 		engine->exit_code = EngineExitCode_GameLoadFailed;
@@ -712,14 +718,15 @@ EngineBuildGame(engine_t *engine)
 	game_build_t *build = &engine->game_build;
 	if(build->process)
 	{
-		LOG(LogBuild, Warning, "game.dll is already being built");
+		LOG(LogBuild, Warning, "The game is already being built");
 		return false;
 	}
     
 	PlatformCreateDirectory(LogsDir());
 	char output_path[PLATFORM_MAX_PATH];
 	PathsJoin(output_path, sizeof(output_path), LogsDir(), (char*)GAME_BUILD_OUTPUT_FILE);
-	char *command = (char*)PLATFORM_BUILD_GAME_COMMAND(GAME_BUILD_MODE);
+	char command[PLATFORM_MAX_PATH];
+	text_format(command, sizeof(command), (char*)PLATFORM_BUILD_GAME_COMMAND(GAME_BUILD_MODE), PathsProjectFolder());
 	build->process = PlatformProcessStart(command, EngineDir(), output_path);
 	if(!build->process)
 	{
@@ -727,7 +734,7 @@ EngineBuildGame(engine_t *engine)
 		++build->finished_count;
 		return false;
 	}
-	LOG(LogBuild, Log, "Building game.dll (" GAME_BUILD_MODE ")...");
+	LOG(LogBuild, Log, "Building the code of %s (" GAME_BUILD_MODE ")...", PathsProjectFolder());
 	return true;
 }
 
@@ -815,11 +822,11 @@ EngineUpdateGameBuild(engine_t *engine)
 	++build->finished_count;
 	if(build->result == GameBuild_Succeeded)
 	{
-		LOG(LogBuild, Log, "game.dll built");
+		LOG(LogBuild, Log, "The game is built");
 	}
 	else
 	{
-		LOG(LogBuild, Error, "game.dll did not build (exit code %u): the game keeps running the last one", exit_code);
+		LOG(LogBuild, Error, "The game did not build (exit code %u): the game keeps running the last one", exit_code);
 	}
 }
 

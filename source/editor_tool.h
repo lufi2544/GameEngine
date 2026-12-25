@@ -13,6 +13,7 @@ enum enum_editor_tool
 {
 	EditorTool_None,
 	EditorTool_Telemetry,
+	EditorTool_Projects, // what the editor is when it is opened without a project (project_selector.h)
 
 	EditorTool_Num
 };
@@ -44,6 +45,7 @@ struct editor_tool_desc_t
 	editor_tool_update_t *update;
 	memory_sandbox_desc_t *sandboxes;   // what it takes of the editor sandbox (it runs in a process of its own: all it is)
 	u32 sandbox_count;
+	b32 b_hidden; // not in the Tools list
 };
 
 /////////////////////
@@ -176,8 +178,8 @@ EditorFilePanelBuild(ui_state_t *ui, editor_file_panel_t *panel);
 global_f editor_tool_desc_t*
 EditorToolDesc(u32 tool);
 
-/** Runs the tool of --tool until its window closes (or Esc). Returns the exit code. */
+/** Runs the tool with this name (--tool's) until its window closes (or Esc). Returns the exit code. */
 global_f u32
-EditorAsToolRun(engine_t *engine);
+EditorAsToolRun(engine_t *engine, char *name);
 
 #endif // WITH_EDITOR

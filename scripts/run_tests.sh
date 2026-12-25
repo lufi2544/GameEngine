@@ -17,12 +17,12 @@
 #                                from there. Only here too (run it when the cook, or how files are read, is touched)
 #   run_tests.sh data -s         options starting with - go to doctest as they are
 #
-# Runs from bin/ like the game, so ../data paths resolve the same way. Returns 0 only if everything passed.
+# The project it uses is $PROJECT: the tests read its content. Returns 0 only if everything passed.
 # The macOS twin of run_tests.bat.
 #
 # Categories: one line per category, the suites it runs (TEST_SUITE_BEGIN names). A new suite goes in one of them,
 # here and in run_tests.bat.
-CATEGORY_core=smoke,log,memory,subsystem,perf,math,light,string_table,platform,window,input,paths,events,input_manager,actions,player_controller,player_start,camera,debug_draw,picking,image_writer,image_reader,command_line,ui,assets,asset_file,addon,animation,widgets,perf_budget,config,game_assets,blueprint
+CATEGORY_core=smoke,log,memory,subsystem,perf,math,light,string_table,platform,window,input,paths,project,project_selector,events,input_manager,actions,player_controller,player_start,camera,debug_draw,picking,image_writer,image_reader,command_line,ui,assets,asset_file,addon,animation,widgets,perf_budget,config,game_assets,blueprint
 CATEGORY_threading=trace,mailbox,actors,game_module,game_module_data,game_mode,component_manager
 CATEGORY_data=text,reflection,serializer,level_file,level_change
 # editor: the editor logic, with simulated mouse, keys and pick answers (engine_tests is built with the editor); and editor_live, the real
@@ -42,6 +42,7 @@ CATEGORY_performance=performance
 CATEGORY_cook=cook,cook_live
 
 THIS_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+PROJECT=projectphoenix # TESTS_PROJECT (tests/tests_platform.h)
 
 SUITES=""
 DOCTEST_OPTIONS=()
@@ -111,7 +112,7 @@ remove_cook_copy()
 }
 if [ "$B_COOK" = "1" ]; then
 	remove_cook_copy
-	"$THIS_DIR/scripts/cook.sh" > "$THIS_DIR/bin/run_tests_cook.log" 2>&1 || { tail -n 20 "$THIS_DIR/bin/run_tests_cook.log"; echo "[run_tests] FAILED"; exit 1; }
+	"$THIS_DIR/scripts/cook.sh" "$PROJECT" > "$THIS_DIR/bin/run_tests_cook.log" 2>&1 || { tail -n 20 "$THIS_DIR/bin/run_tests_cook.log"; echo "[run_tests] FAILED"; exit 1; }
 	mkdir -p "$COOK_TEST_DIR" && ditto -x -k "$THIS_DIR"/cooked/macos/*.zip "$COOK_TEST_DIR" && chmod -R a-w "$COOK_TEST_DIR" || exit 1
 fi
 
@@ -131,7 +132,7 @@ if [ -n "$LEFT_OUT" ]; then
 	LEFT_OUT_FILTER=("-tse=${LEFT_OUT:1}")
 fi
 
-# boot_one <engine|editor> [option value]: bin/<name> with the start level, minimized and without taking the focus. Launches
+# boot_one <engine|editor> [option value]: bin/<name> with the first level of $PROJECT, minimized and without taking the focus. Launches
 # the game like a player would and checks it renders and quits cleanly. A crash gives a non zero exit code; a hang is killed
 # after 30 seconds.
 boot_one()
@@ -140,7 +141,7 @@ boot_one()
 	shift
 	local shot="$THIS_DIR/bin/run_tests_boot_$executable.png"
 	rm -f "$shot"
-	"./$executable" "$@" --window minimized --log run_tests_boot.log --screenshot "$shot" --frames 30 > /dev/null 2>&1 &
+	"./$executable" --project "$PROJECT" "$@" --window minimized --log run_tests_boot.log --screenshot "$shot" --frames 30 > /dev/null 2>&1 &
 	local pid=$!
 	local waited=0
 	while kill -0 "$pid" 2> /dev/null; do
@@ -177,6 +178,8 @@ boot()
 	boot_one editor --perf on || return 1
 	# The telemetry tool, in a window of its own.
 	boot_one editor --tool telemetry || return 1
+	# The list of the projects: what it is without one.
+	boot_one editor --tool projects || return 1
 	return 0
 }
 

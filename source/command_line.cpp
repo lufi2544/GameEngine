@@ -2,8 +2,9 @@
 
 static const command_line_option_desc_t k_command_line_options[] =
 {
+	{ "project",    CommandLineKind_Text, 0, 0, "the game to open: its folder in projects/ (project.h)" },
 	{ "config",     CommandLineKind_Text, CONFIG_ENGINE_FILE, 0, "the engine's configuration (config.h), or none: its defaults (the tests)", AssetsDir },
-	{ "level",      CommandLineKind_Text, "test_alley.level", 0, "starting level (.level file, relative to bin/); without it, the configuration's (game.start_level)", LevelsDir },
+	{ "level",      CommandLineKind_Text, "test_alley.level", 0, "starting level (.level file, from the project's saved/); without it, the configuration's (game.start_level)", LevelsDir },
 	{ "frames",     CommandLineKind_U32,  0, 0, "quit after N frames (with --screenshot: take it at frame N, once every mesh is loaded)" },
 	{ "seconds",    CommandLineKind_U32,  0, 0, "quit after N seconds from the first frame (a time, whatever the frames take: the performance tests)" },
 	{ "screenshot", CommandLineKind_Text, 0, 0, "save a frame as PNG at this path and quit" },
@@ -17,7 +18,7 @@ static const command_line_option_desc_t k_command_line_options[] =
 	{ "script",     CommandLineKind_Text, 0, 0, "a file with what to do in the editor, and what there has to be then (editor_script.h). It quits at its end" },
 #endif
 	{ "time-step",  CommandLineKind_U32,  0, 0, "milliseconds each frame lasts for the game, whatever it took (default: what it took): the same frame N every time" },
-	{ "game",       CommandLineKind_Text, "game" PLATFORM_LIBRARY_EXTENSION, 0, "the game's code (a library built by build.bat / build.sh, relative to bin/)" },
+	{ "game",       CommandLineKind_Text, 0, 0, "the game's code, instead of the project's (a library, from the project's saved/): the tests" },
 	{ "device",     CommandLineKind_Text, "hardware", PLATFORM_RENDER_DEVICES, "GPU to render with: hardware, or warp (Windows: D3D11 in software, same image on every PC)" },
 	{ "width",      CommandLineKind_U32,  0, 0, "size of the drawing area in pixels, with --height (default: the usual window)" },
 	{ "height",     CommandLineKind_U32,  0, 0, "see --width" },

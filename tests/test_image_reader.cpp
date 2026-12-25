@@ -2,7 +2,7 @@
 
 TEST_SUITE_BEGIN("image_reader");
 
-#define TESTS_PNG "../tests/data/png/"
+#define TESTS_PNG "../../../tests/data/png/"
 
 static buffer_t
 TestsReadPNGFile(arena_t *arena, char *path)

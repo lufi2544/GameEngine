@@ -353,7 +353,9 @@ EditorFilePanelBuild(ui_state_t *ui, editor_file_panel_t *panel)
 static const editor_tool_desc_t k_editor_tools[] =
 {
 	{ EditorTool_Telemetry, "telemetry", "Telemetry", TelemetryToolInit, TelemetryToolUpdate,
-	  (memory_sandbox_desc_t*)k_telemetry_sandboxes, ArrayCount(k_telemetry_sandboxes) },
+	  (memory_sandbox_desc_t*)k_telemetry_sandboxes, ArrayCount(k_telemetry_sandboxes), false },
+	{ EditorTool_Projects, PROJECT_SELECTOR_TOOL, "Projects", ProjectSelectorToolInit, ProjectSelectorToolUpdate,
+	  (memory_sandbox_desc_t*)k_project_selector_sandboxes, ArrayCount(k_project_selector_sandboxes), true },
 };
 static_assert((ArrayCount(k_editor_tools)) == EditorTool_Num - 1, "Every tool has its row (all but None)");
 
@@ -477,13 +479,12 @@ EditorAsToolLoop(engine_t *engine, editor_tool_window_t *window, editor_tool_des
 }
 
 global_f u32
-EditorAsToolRun(engine_t *engine)
+EditorAsToolRun(engine_t *engine, char *name)
 {
-	char *name = CommandLineGet("tool");
 	editor_tool_desc_t *tool = EditorToolFindByName(name);
 	if(!tool)
 	{
-		LOG(LogCommandLine, Error, "--tool %s: there is no such tool", name);
+		LOG(LogCommandLine, Error, "%s: there is no such tool (--tool)", name);
 		return EngineExitCode_BadCommandLine;
 	}
 	if(!EditorAsToolInit(engine, &g_editor_tool_window, tool))

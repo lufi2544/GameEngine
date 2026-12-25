@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 
-# Usage: build.sh [all|editor|engine|dll|cooked] [debug|release]   (defaults: all, debug; any order)
+# Usage: build.sh [all|editor|engine|dll|cooked] [debug|release] [project]   (defaults: all, debug, projectphoenix; any order)
+#   project: a folder of projects/, the game whose code is built. The editor and the engine are the same for all of them.
 #   editor -> bin/editor (WITH_EDITOR=1): opens the level in the editor, Play to run the game.
 #   engine -> bin/engine (WITH_EDITOR=0): runs the game, nothing of the editor compiled in.
-#   dll    -> bin/game.dylib only: the game's code (source/game/), which both executables load.
+#   dll    -> bin/<library>.dylib only: the project's code (projects/<project>/source/game/), which both executables load. Its name, the
+#             library of its .project.
 #   cooked -> bin/cooked/: engine to give to people: release, for the two kinds of Mac. The same code: that it is the cooked game it sees by
 #             itself, by its game.pack (ContentIsCooked). cook.sh calls it and packs it.
 #   all    -> everything but cooked (what the tests need, and what to build before a commit).
-# editor and engine build game.dylib too: without it they do not start.
+# editor and engine build the project's code too: without it they do not open it.
 # build_editor.sh / build_engine.sh call this one: the flags live only here. The macOS twin of build.bat.
 
 THIS_DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -21,16 +23,28 @@ FLAGS=MAYORANA
 
 TARGET=all
 MODE=debug
+PROJECT=projectphoenix
 for argument in "$@"; do
 	case "$argument" in
 		all|editor|engine|dll|cooked) TARGET="$argument" ;;
 		debug|release)         MODE="$argument" ;;
 		*)
-			echo "build.sh: unknown argument \"$argument\". Usage: build.sh [all|editor|engine|dll|cooked] [debug|release]"
-			exit 1
+			if [ -z "$argument" ] || [ ! -d "$THIS_DIR/projects/$argument" ]; then
+				echo "build.sh: unknown argument \"$argument\". Usage: build.sh [all|editor|engine|dll|cooked] [debug|release] [a folder of projects/]"
+				exit 1
+			fi
+			PROJECT="$argument"
 			;;
 	esac
 done
+
+# What its code is called: between the quotes of the line of its .project.
+PROJECT_DIR="$THIS_DIR/projects/$PROJECT"
+LIBRARY="$(cat "$PROJECT_DIR"/*.project 2> /dev/null | sed -n 's/^[[:space:]]*library[[:space:]]*"\([A-Za-z0-9_-]*\)".*$/\1/p' | head -n 1)"
+if [ -z "$LIBRARY" ]; then
+	echo "build.sh: projects/$PROJECT has no .project that says its library"
+	exit 1
+fi
 
 if [ "$TARGET" = "cooked" ]; then
 	MODE=release
@@ -79,17 +93,17 @@ FRAMEWORKS="-framework Cocoa -framework Metal -framework QuartzCore -framework C
 mkdir -p "$BIN_DIR"
 cd "$BIN_DIR" || exit 1
 
-# compile_dll -> game.dylib, from its own translation unit (source/game/game_main.cpp).
-# Hot reload (game_module.h): an engine running loads a copy of game.dylib, so the linker can write this one.
-#   game.dylib.lock exists while it is written: the engine does not take a library the linker has not finished.
+# compile_dll -> <library>.dylib, from its own translation unit (the project's source/game/game_main.cpp).
+# Hot reload (game_module.h): an engine running loads a copy of it, so the linker can write this one.
+#   <library>.dylib.lock exists while it is written: the engine does not take a library the linker has not finished.
 compile_dll()
 {
-	echo "Building game.dylib ($MODE)..."
-	echo building > game.dylib.lock
-	$CXX -dynamiclib -o game.dylib $CFLAGS $ENGINE_FLAGS -nostdlib++ -I"$SRC_DIR" -I"$MAYORANA_DIR" -I"$MAYORANA_REF" \
-		"$SRC_DIR/game/game_main.cpp" -D$FLAGS
+	echo "Building $LIBRARY.dylib, the code of $PROJECT ($MODE)..."
+	echo building > "$LIBRARY.dylib.lock"
+	$CXX -dynamiclib -o "$LIBRARY.dylib" $CFLAGS $ENGINE_FLAGS -nostdlib++ -I"$PROJECT_DIR/source" -I"$SRC_DIR" -I"$MAYORANA_DIR" -I"$MAYORANA_REF" \
+		"$PROJECT_DIR/source/game/game_main.cpp" -D$FLAGS
 	local result=$?
-	rm -f game.dylib.lock
+	rm -f "$LIBRARY.dylib.lock"
 	return $result
 }
 
@@ -103,7 +117,7 @@ compile()
 
 # Type metadata for the reflection system, rebuilt every time so it never gets out of sync with the code. The engine's
 # and the game's: game.dll needs its own too (its components, GameModuleData).
-"$THIS_DIR/scripts/generate_reflection.sh" || exit 1
+"$THIS_DIR/scripts/generate_reflection.sh" "$PROJECT" || exit 1
 
 # The game's code first: the executables do not start without it.
 compile_dll || exit 1

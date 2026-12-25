@@ -13,7 +13,7 @@
 TEST_SUITE_BEGIN("render");
 
 // TESTS_RENDER_PLATFORM (the folder of its goldens) and TESTS_RENDER_DEVICE come from each platform's tests file.
-#define TESTS_RENDER_DATA          "../tests/data/render/"
+#define TESTS_RENDER_DATA          "../../../tests/data/render/"
 #define TESTS_RENDER_FAILURES      "render_failures"
 #define TESTS_RENDER_SCREENSHOT    "engine_tests_render.tmp"
 #define TESTS_RENDER_ARGUMENTS     TESTS_RENDER_DEVICE " --width 1280 --height 720 --frames 5"

@@ -1,7 +1,7 @@
 /* tests_platform.h for Windows. */
 
-#define TESTS_PROGRAM(name) name ".exe"
-#define TESTS_COOKED_PROGRAM "..\\cooked\\windows_test\\%s\\%s.exe" // the copy run_tests.bat cook makes; twice the game's name
+#define TESTS_PROGRAM(name) "..\\..\\..\\bin\\" name ".exe" // from the project's saved/
+#define TESTS_COOKED_PROGRAM "..\\..\\..\\cooked\\windows_test\\%s\\%s.exe" // the copy run_tests.bat cook makes; twice the program's name
 
 #define TESTS_RENDER_PLATFORM "windows"       // tests/data/render/<this>/: its goldens
 #define TESTS_RENDER_DEVICE   "--device warp" // D3D11 in software: the same image on every PC
@@ -14,7 +14,7 @@
 #define TESTS_SHELL_EXIT_0 "cmd /c exit 0"
 // A relative program with a folder, run in its own folder (like the game's build: ".\build.bat" from engine/). Exits with 7.
 #define TESTS_RELATIVE_SCRIPT "cmd /c \"set NoDefaultCurrentDirectoryInExePath=&& .\\exit_7.bat\""
-#define TESTS_BIN_IN_PATH "\\bin" // how bin/ ends a folder in what that command writes
+#define TESTS_WORKING_IN_PATH "\\saved" // how the working folder ends in what that command writes
 #define TESTS_SHELL_ONE_SECOND "ping -n 2 127.0.0.1" // ends with 0 after a second (between its two pings)
 
 static void

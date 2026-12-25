@@ -31,6 +31,7 @@
 #include "reflection_table.h" // the reflected types, the engine's and the added ones: one table
 #include "serializer.h"
 #include "serializer_disk.h"
+#include "project.h" // the game that is open: its folder in projects/
 #include "widget_types.h"  // widgets: what the game names and gets (handles, ids, events)
 #include "widget_asset.h"  // asset Widget: its elements (asset_file.h reads it)
 #include "asset_file.h"
@@ -68,6 +69,7 @@
 #include "editor_text_import.h" // Data Assets from a text a person writes
 #include "editor.h"
 #include "telemetry.h"
+#include "project_selector.h"
 #include "animation_tool.h"
 #include "widget_tool.h"
 #include "data_asset_inspector.h"
