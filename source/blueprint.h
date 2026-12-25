@@ -15,7 +15,7 @@
  *     }
  *
  * An actor has one with the component Blueprint: with its other components it is an "actor blueprint" (what it can do is what its
- * components' functions do). Anything else that has one (a quest of the game) says its events to it by its path (blueprint_call_t::blueprint).
+ * components' functions do). Anything else that has one (a quest of the game) says its events to it by its path (BlueprintManagerSendEvent).
  *
  * A value may come by a wire instead: "from" is the box that gives it, a function that returns something, or the event it began with, whose
  * parameter "output" is. The text stays, for when the wire goes:
@@ -23,7 +23,25 @@
  *     { id 3 function "CreditsGive" values { { name "amount" from 4 } } }
  *     { id 4 function "Multiply" values { { name "a" from 1 output "step" } { name "b" text "10" } } }
  *
- * A box that gives a value has no turn of its own: it is called when somebody needs it, each time, after the ones it needs itself. A Wait
+ * One that gives a struct is broken into its members, and "output" is one of them; of a struct that an event says, both ("hit.damage"). Only
+ * one level: a struct inside another goes whole. Without "output", what the box gives, whole:
+ *
+ *     { id 3 function "IsGreater" values { { name "a" from 5 output "health" } } }
+ *
+ * Whom a box is about may come by a wire too, like one more parameter, called "(actor)" (BLUEPRINT_TARGET): "the one that hit me". Its
+ * target, if it has one, does not count then:
+ *
+ *     { id 2 function "ActorDestroy" values { { name "(actor)" from 1 output "attacker" } } }
+ *
+ * A blueprint has properties too, to keep things: "times", a number that begins at 0. The asset says which there are and how they begin; what
+ * they are worth while the game plays is of each actor that runs it (blueprint_memory_t), and nothing of it is saved: the logic is shared,
+ * what it keeps is not. Its boxes are functions like the rest, that say which one (blueprint_functions.h):
+ *
+ *     properties { { name "times" type BlueprintProperty_Number text "0" } }
+ *     nodes { { id 2 function "PropertyAddNumber" values { { name "property" text "times" } { name "amount" text "1" } } } }
+ *
+ * A box that gives a value has no turn of its own: it is called when somebody needs it, each time (once for all
+ * the wires that go from it to the same box), after the ones it needs itself. A Wait
  * takes its values when it is entered, and keeps them while it waits.
  *
  * The BlueprintManager (a subsystem) runs them, only while the game plays: an event starts a run at each of its boxes that hears it, and
@@ -40,6 +58,48 @@
 #define BLUEPRINT_VALUES_PER_BOX 64   // called to fill one box: more is a wire that goes round
 #define BLUEPRINT_VALUE_TEXT_MAX 256
 #define BLUEPRINT_ADDED_FUNCTIONS_MAX 128 // what a module may declare
+#define BLUEPRINT_TARGET         "(actor)" // the value of a box that is whom it is about: no parameter can be called that
+#define BLUEPRINT_NODE_VALUES_MAX 9 // of a box: its parameters (BLUEPRINT_PARAMETERS_MAX) and whom it is about
+#define BLUEPRINT_NEEDS_MAX      16   // components that one needs
+
+#define BLUEPRINT_PROPERTIES_MAX 16   // of one blueprint
+#define BLUEPRINT_MEMORIES_MAX   128  // actors (and blueprints of assets) with properties in use at once
+#define BLUEPRINT_PROPERTY       "property" // the parameter that says which one, in the functions of the properties
+
+MY_ENUM()
+enum enum_blueprint_property_type : u32
+{
+	BlueprintProperty_Number,
+	BlueprintProperty_Decimal,
+	BlueprintProperty_YesNo,
+	BlueprintProperty_Actor, // nobody until it is set
+
+	BlueprintProperty_Num
+};
+
+/* Something that the blueprint keeps for whoever runs it. */
+MY_STRUCT()
+struct blueprint_property_t
+{
+	MY_PROPERTY()
+	name_t name; // none = empty
+
+	MY_PROPERTY()
+	enum_blueprint_property_type type;
+
+	MY_PROPERTY()
+	name_t text; // how it begins, as in a file: "3", "true". None = zero, no, nobody
+};
+
+/* What each type is, and its functions: the boxes that use it. */
+struct blueprint_property_type_desc_t
+{
+	u32 type;      // enum_blueprint_property_type
+	u32 meta_type; // of its value
+	char *get;
+	char *set;
+	char *add;     // 0 = it has none
+};
 
 /* A parameter of a box, by name. One that is not there is zero (in an event: any). */
 MY_STRUCT()
@@ -55,7 +115,7 @@ struct blueprint_value_t
 	u32 from;    // the box that gives it: the text does not count. 0 = nobody, the text does
 
 	MY_PROPERTY()
-	name_t output; // of an event: which of its parameters
+	name_t output; // which of what it gives: a parameter of an event, a member of a struct ("health"), or both ("hit.damage"). None = the whole
 };
 
 MY_STRUCT()
@@ -80,15 +140,20 @@ struct blueprint_node_t
 	u32 next[2];     // ids, 0 = nothing. Of a question: [0] yes, [1] no; of the rest, only [0]
 
 	MY_PROPERTY()
-	blueprint_value_t values[BLUEPRINT_PARAMETERS_MAX];
+	blueprint_value_t values[BLUEPRINT_NODE_VALUES_MAX];
 };
 
 MY_STRUCT()
 struct blueprint_asset_t
 {
 	MY_PROPERTY()
+	blueprint_property_t properties[BLUEPRINT_PROPERTIES_MAX]; // one after the other
+
+	MY_PROPERTY()
 	blueprint_node_t nodes[BLUEPRINT_NODES_MAX]; // id 0 = empty
 };
+
+static_assert(BLUEPRINT_NODE_VALUES_MAX == BLUEPRINT_PARAMETERS_MAX + 1, "A box keeps its parameters and whom it is about");
 
 /* The actor runs this blueprint. */
 MY_STRUCT(Component=Blueprint, Callbacks=(Changed))
@@ -135,8 +200,36 @@ BlueprintNodeValue(blueprint_node_t *node, char *name);
 global_f blueprint_value_t*
 BlueprintFindValue(blueprint_node_t *node, char *name);
 
-/** What type a wire from this box gives (a meta_type): what its function returns or, of an event, its parameter `output`. MetaType_none if
- * it gives nothing like that. */
+/** What a type of property is (enum_blueprint_property_type). */
+global_f blueprint_property_type_desc_t*
+BlueprintPropertyType(u32 type);
+
+/** The type of property that this function uses, 0 if it is not one of the functions of the properties. */
+global_f blueprint_property_type_desc_t*
+BlueprintPropertyTypeOfFunction(blueprint_function_desc_t *function);
+
+/** The property with this name, 0 if there is none. */
+global_f blueprint_property_t*
+BlueprintFindProperty(blueprint_asset_t *blueprint, name_t name);
+
+/** How a property begins, into value (cleared before): false if its text cannot be read. */
+global_f b32
+BlueprintPropertyReadStart(blueprint_property_t *property, u64 *value);
+
+/** If a function is about an actor, so its box says which one (itself, by its name or by a wire): it asks for it, or for one of its components. */
+global_f b32
+BlueprintFunctionIsAboutActor(blueprint_function_desc_t *function);
+
+/** If whom this box is about comes by a wire. */
+global_f b32
+BlueprintNodeTargetIsWired(blueprint_node_t *node);
+
+/** The struct that this type is broken into, member by member; 0 if it is one value (also a name, an asset and an actor). */
+global_f type_definition*
+BlueprintBrokenType(u32 meta_type);
+
+/** What type a wire from this box gives (a meta_type): what its function returns or its member `output`; of an event, its parameter `output`
+ * or a member of it ("hit.damage"). MetaType_none if it gives nothing like that. */
 global_f u32
 BlueprintNodeOutputType(blueprint_node_t *node, name_t output);
 
@@ -163,10 +256,27 @@ global_f void
 BlueprintNodeWriteValues(string_table_t *string_table, blueprint_node_t *node, blueprint_function_desc_t *function, void *parameters);
 
 /** What is wrong with this box, by itself: there is no such function, a value that cannot be read, a wire to no box or to an event, nobody
- * comes to it, a wire that brings a value of another type or goes round. False if nothing is; problem: SERIALIZER_ERROR_MAX chars. What depends on the actor (it has no such component) is only seen
- * when it runs. */
+ * comes to it, a wire that brings a value of another type or goes round. False if nothing is; problem: SERIALIZER_ERROR_MAX chars. What depends on the actor (it has no such component)
+ * is not here: BlueprintNeeds. */
 global_f b32
 BlueprintNodeProblem(blueprint_asset_t *blueprint, blueprint_node_t *node, string_table_t *string_table, char *problem);
+
+/* What a blueprint needs of whoever has it: the components of its boxes that are about itself. Not written anywhere: it is what its boxes say. */
+struct blueprint_needs_t
+{
+	u32 components[BLUEPRINT_NEEDS_MAX]; // each one once, in the order of the boxes
+	u32 component_count;
+	char *asset_event;                   // an event it begins with that is of a Data Asset (an actor never hears it), 0 = none
+	u32 asset_type;                      // ... and its class
+};
+
+/** A box about another actor needs nothing of this one. */
+global_f void
+BlueprintNeeds(blueprint_asset_t *blueprint, blueprint_needs_t *needs);
+
+/** The names of the ones this actor has not, "Unit, Sprite" (actor = 0: of all of them). How many. */
+global_f u32
+BlueprintNeedsWriteMissing(blueprint_needs_t *needs, actor_t *actor, char *text, u32 text_size);
 
 /////////////////////////////
 /// RUNNING THEM
@@ -178,6 +288,7 @@ struct blueprint_run_t
 	actor_handle_t actor; // who it is running for
 	b32 b_of_actor;       // the blueprint is that actor's: it ends with it
 	u32 event_node;       // the box it began in
+	name_t event;   // its name
 	u32 node;             // the one it is in
 	f32 seconds;          // in it
 	b32 b_entered;        // it was called already: it waits
@@ -186,6 +297,7 @@ struct blueprint_run_t
 	u32 event_type;
 	u32 parameters_type;
 	u64 event_parameters[BLUEPRINT_PARAMETERS_SIZE_MAX / sizeof(u64)];
+	actor_handle_t target; // whom its box is about, if it came by a wire
 	u64 parameters[BLUEPRINT_PARAMETERS_SIZE_MAX / sizeof(u64)];
 };
 
@@ -200,6 +312,22 @@ struct blueprint_visit_t
 	u64 parameters[BLUEPRINT_PARAMETERS_SIZE_MAX / sizeof(u64)];
 };
 
+/* What a blueprint keeps for whoever runs it: the properties of its asset, with what they are worth now. */
+struct blueprint_memory_value_t
+{
+	name_t name;
+	u32 type;  // enum_blueprint_property_type
+	u64 value; // of that type, from its first byte
+};
+
+struct blueprint_memory_t
+{
+	name_t blueprint;
+	actor_handle_t actor; // none = the blueprint is of an asset (a quest), that has only one
+	blueprint_memory_value_t values[BLUEPRINT_PROPERTIES_MAX];
+	u32 value_count;
+};
+
 struct blueprint_manager_t
 {
 	engine_shared_data_t *shared_data;
@@ -209,6 +337,9 @@ struct blueprint_manager_t
 
 	blueprint_visit_t visits[BLUEPRINT_VISITS_MAX]; // a ring: the last one is visit_count - 1
 	u32 visit_count;
+
+	blueprint_memory_t memories[BLUEPRINT_MEMORIES_MAX]; // from the first time that a box uses one of its properties until its actor goes
+	u32 memory_count;
 	f32 seconds;                                    // playing
 	u32 random;                                     // the state of BlueprintManagerRandom, never 0
 
@@ -235,12 +366,25 @@ BlueprintManagerRandom(blueprint_manager_t *blueprint_manager);
 global_f void
 BlueprintVisitWriteValues(blueprint_node_t *node, blueprint_visit_t *visit, char *text, u32 text_size);
 
+/** What this blueprint keeps for that actor (none = it is of an asset), 0 if it has not used any of its properties yet. */
+global_f blueprint_memory_t*
+BlueprintManagerFindMemory(blueprint_manager_t *blueprint_manager, name_t blueprint, actor_handle_t actor);
+
+/** Where the value of a property is. It has to be there: whoever calls the functions of the properties has seen it. */
+global_f u64*
+BlueprintMemoryValue(blueprint_memory_t *memory, name_t property);
+
+/** If what this event of the actor began is still going on, in its blueprint. */
+MY_GAME_API()
+global_f b32
+BlueprintManagerIsDoing(blueprint_manager_t *blueprint_manager, actor_handle_t actor, char *event);
+
 /** This event has happened: what the body of a MY_FUNCTION(Event) calls. Every box of it whose values are the same starts a run, unless the
  * last one it started for that actor is still going on. They begin with the next BlueprintManagerUpdate, never here. parameters: its
- * struct, 0 if it has none. How many started. */
+ * struct, 0 if it has none. blueprint: who hears it; SOFT_ASSET_NONE = the ones of the actor. How many started. */
 MY_GAME_API()
 global_f u32
-BlueprintManagerSendEvent(blueprint_manager_t *blueprint_manager, blueprint_call_t *call, char *event, void *parameters);
+BlueprintManagerSendEvent(blueprint_manager_t *blueprint_manager, actor_handle_t actor, soft_asset_t blueprint, char *event, void *parameters);
 
 /** A frame of the game: OnBegin for whoever is new, and every run until it waits or ends. What an event starts meanwhile waits for the
  * next one. Engine thread, while it owns the mailbox. */

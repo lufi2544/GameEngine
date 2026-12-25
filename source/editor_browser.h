@@ -65,6 +65,11 @@ EditorAssetTypeName(u32 asset_type);
 global_f name_t*
 EditorBrowserFolders(arena_t *arena, asset_registry_t *asset_registry, string_table_t *string_table, u32 *count);
 
+/** The button of a class: only that one is asked for, or all of them if it was the only one. b_add (Ctrl): it goes with the ones there are, or
+ * out of them. */
+global_f void
+EditorBrowserPickType(editor_browser_t *browser, u32 asset_type, b32 b_add);
+
 /** True if a class is asked for or something is searched: then what is in the folders inside the open one is shown too. */
 global_f b32
 EditorBrowserIsFiltering(editor_browser_t *browser);

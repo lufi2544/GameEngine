@@ -6,24 +6,24 @@ expect front ../data/blueprints/test_script_copy.asset
 expect saved ../data/blueprints/test_script_copy.asset
 right_click "###graph"
 type "credits give"
-expect no_box "  WaitSeconds"
-click "  CreditsGive"
-expect box "5  CreditsGive"
+expect no_box "  Wait Seconds"
+click "  Credits Give"
+expect box "5  Credits Give"
 expect dirty ../data/blueprints/test_script_copy.asset
 key Ctrl+Z
-expect no_box "5  CreditsGive"
+expect no_box "5  Credits Give"
 expect saved ../data/blueprints/test_script_copy.asset
 # One that gives a value, the game's too.
 right_click "###graph"
 type "deck count"
-click "  DeckCount"
-expect box "Gives: s32"
+click "  Deck Count"
+expect box "Gives: a whole number"
 key Ctrl+Z
 expect saved ../data/blueprints/test_script_copy.asset
 right_click "###graph"
 type "wait"
-click "  WaitSeconds"
-expect box "5  WaitSeconds"
+click "  Wait Seconds"
+expect box "5  Wait Seconds"
 expect box "Wait: goes on when it is over"
 key Ctrl+S
 expect saved ../data/blueprints/test_script_copy.asset
@@ -31,5 +31,5 @@ expect notice "something wrong"
 key Ctrl+W
 expect no_tab ../data/blueprints/test_script_copy.asset
 open ../data/blueprints/test_script_copy.asset
-expect box "5  WaitSeconds"
+expect box "5  Wait Seconds"
 expect saved ../data/blueprints/test_script_copy.asset

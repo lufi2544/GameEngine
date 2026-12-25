@@ -2,4 +2,4 @@
 
 MY_FUNCTION(Event)
 internal_f b32
-TestsBad(blueprint_call_t *call);
+TestsBad(engine_shared_data_t *shared_data, actor_t *actor);

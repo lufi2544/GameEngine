@@ -84,6 +84,14 @@ EditorCopiesCanStep(editor_copies_t *history, s32 step);
 
 struct editor_notice_t;
 
+/* An asset that was asked to be opened from where it is used (the Open next to an asset property): whoever has the tabs does it. */
+struct editor_open_asset_t
+{
+	name_t path;  // none = no
+	b32 b_window; // in a window of its own (Ctrl + click)
+	actor_handle_t actor; // the one that uses it, none = it is not an actor's
+};
+
 /** A notice in place of the one there is (EditorNoticeSet). */
 global_f void
 EditorNoticeSay(editor_notice_t *notice, u32 verbosity, char *format, ...);
@@ -117,6 +125,7 @@ enum enum_editor_file_action
 	EditorFileAction_Save,
 	EditorFileAction_Undo,
 	EditorFileAction_Redo,
+	EditorFileAction_Error, // what is wrong was clicked: go to it
 
 	EditorFileAction_Num
 };
@@ -133,6 +142,7 @@ struct editor_file_panel_t
 	editor_copies_t *history;
 	char *error;         // what is wrong in the asset; "" = nothing
 	ui_color_t error_color;
+	b32 b_error_button;  // it can be clicked
 };
 
 /** Builds it, and what was asked in it: whoever has the asset does it. */

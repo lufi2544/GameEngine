@@ -93,6 +93,7 @@ struct widget_tool_t
 	f32 drag_mouse_y;
 
 	editor_notice_t notice;
+	editor_open_asset_t open_asset; // asked for this frame: the tab opens it
 };
 
 /** memory: WIDGET_TOOL_MEMORY bytes. Nothing open. */

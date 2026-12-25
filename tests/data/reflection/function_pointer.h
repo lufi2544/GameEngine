@@ -1,5 +1,5 @@
-/* Read by the reflection tests: a pointer that is not its component. */
+/* Read by the reflection tests: a pointer after a value. */
 
 MY_FUNCTION()
 internal_f void
-TestsBad(blueprint_call_t *call, s32 amount, s32 *out);
+TestsBad(s32 amount, actor_t *actor);

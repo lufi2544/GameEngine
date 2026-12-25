@@ -2,4 +2,4 @@
 
 MY_FUNCTION(Wait)
 internal_f s32
-TestsBad(blueprint_call_t *call);
+TestsBad();

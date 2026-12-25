@@ -27,7 +27,7 @@ BattleSelectionPickCard(battle_selection_t *selection, battle_units_t *units, ba
 		return;
 	}
 	selection->card_slot = slot;
-	if((selection->unit != BATTLE_NO_UNIT) && units->units[selection->unit].b_alive)
+	if((selection->unit != BATTLE_NO_UNIT) && units->units[selection->unit].b_alive && !units->units[selection->unit].b_lost_turn)
 	{
 		return;
 	}
@@ -36,7 +36,7 @@ BattleSelectionPickCard(battle_selection_t *selection, battle_units_t *units, ba
 		(idx < units->count) && (selection->unit == BATTLE_NO_UNIT);
 		++idx)
 	{
-		if(units->units[idx].b_alive && (units->units[idx].team == UnitTeam_Player))
+		if(units->units[idx].b_alive && !units->units[idx].b_lost_turn && (units->units[idx].team == UnitTeam_Player))
 		{
 			selection->unit = idx;
 		}

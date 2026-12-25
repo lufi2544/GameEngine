@@ -95,6 +95,28 @@ TEST_CASE_FIXTURE(tests_browser_t, "filters: several classes at once, with the s
 	CHECK(Find() == "../data/actors ../data/meshes ../data/meshes_old ../data/textures ");
 }
 
+TEST_CASE_FIXTURE(tests_browser_t, "the button of a class: only that one; the same again, all; with Ctrl, one more or one less")
+{
+	EditorBrowserPickType(&browser, AssetType_Texture, false);
+	CHECK(Find() == "../data/textures/Kira_walk.asset ");
+	EditorBrowserPickType(&browser, AssetType_Actor, false); // in its place
+	CHECK(Find() == "../data/actors/kira.asset ");
+	EditorBrowserPickType(&browser, AssetType_Texture, true);
+	CHECK(Find() == "../data/actors/kira.asset ../data/textures/Kira_walk.asset ");
+	EditorBrowserPickType(&browser, AssetType_Texture, false); // of the two, this one stays
+	CHECK(Find() == "../data/textures/Kira_walk.asset ");
+	EditorBrowserPickType(&browser, AssetType_Texture, false);
+	CHECK_FALSE(EditorBrowserIsFiltering(&browser));
+	EditorBrowserPickType(&browser, AssetType_Actor, true);
+	EditorBrowserPickType(&browser, AssetType_Actor, true);
+	CHECK_FALSE(EditorBrowserIsFiltering(&browser));
+
+	// What is searched stays.
+	CHECK(Search("kira") == "../data/actors/kira.asset ../data/textures/Kira_walk.asset ");
+	EditorBrowserPickType(&browser, AssetType_Actor, false);
+	CHECK(Find() == "../data/actors/kira.asset ");
+}
+
 TEST_CASE("new assets: each class is made valid, in that folder, and never over another")
 {
 	TestsInitEngineMemory();

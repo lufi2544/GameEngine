@@ -583,6 +583,45 @@ GameModuleDataReadFunctions(game_module_data_table_t *table, game_module_data_t 
 			return GameModuleDataFail(table, path, "a blueprint function is of a component that is not there", desc->name);
 		}
 
+		// The Data Asset whose event it is, the same.
+		b32 b_asset_type = (desc->asset_type == 0);
+		for(u32 asset = 0;
+			asset < table->asset_type_count;
+			++asset)
+		{
+			b_asset_type = b_asset_type || (table->asset_types[asset].asset_type == desc->asset_type);
+		}
+		if(!b_asset_type)
+		{
+			return GameModuleDataFail(table, path, "a blueprint function is of a Data Asset that is not there", desc->name);
+		}
+
+		// The classes of its assets: the engine's or one of those it declares (0 = any).
+		b32 b_classes = (desc->loaded_count <= ArrayCount(desc->asset_types));
+		for(u32 parameter = 0;
+			parameter < ArrayCount(desc->asset_types);
+			++parameter)
+		{
+			b32 b_class = (desc->asset_types[parameter] == 0) ? (parameter >= desc->loaded_count) : false;
+			for(u32 asset = 0;
+				asset < table->asset_type_count;
+				++asset)
+			{
+				b_class = b_class || ((desc->asset_types[parameter] != 0) && (table->asset_types[asset].asset_type == desc->asset_types[parameter]));
+			}
+			b_classes = b_classes && b_class;
+		}
+		if(!b_classes)
+		{
+			return GameModuleDataFail(table, path, "an asset of a blueprint function is of a Data Asset that is not there", desc->name);
+		}
+
+		// The mode whose state it asks for, one of those it declares (0 = none).
+		if((desc->game_mode != 0) && !GameModuleDataFindGameMode(table, desc->game_mode))
+		{
+			return GameModuleDataFail(table, path, "a blueprint function is of a game mode that is not there", desc->name);
+		}
+
 		// The struct of its parameters, by the engine's number.
 		if((desc->parameters >= theirs->reflection_count) || ((desc->parameters != 0) && !(theirs->reflection[desc->parameters]->flags & TypeFlag_IsStruct)))
 		{
@@ -603,8 +642,13 @@ GameModuleDataReadFunctions(game_module_data_table_t *table, game_module_data_t 
 		function->name = GameModuleDataCopyText(table, desc->name);
 		function->help = GameModuleDataCopyText(table, desc->help ? desc->help : (char*)"");
 		function->component = desc->component;
+		function->asset_type = desc->asset_type;
+		function->b_actor = desc->b_actor;
+		function->game_mode = desc->game_mode;
 		function->parameters = (desc->parameters != 0) ? engine_type_of[desc->parameters] : (u32)MetaType_none;
 		function->result = b_value ? engine_type_of[desc->result] : (u32)MetaType_none;
+		bytes_copy(function->asset_types, desc->asset_types, sizeof(function->asset_types));
+		function->loaded_count = desc->loaded_count;
 		if(!function->name || !function->help)
 		{
 			return GameModuleDataFail(table, path, "their names do not fit (GAME_MODULE_DATA_TEXT_SIZE)", desc->name);

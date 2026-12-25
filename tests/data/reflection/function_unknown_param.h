@@ -2,4 +2,4 @@
 
 MY_FUNCTION(Fast)
 internal_f void
-TestsBad(blueprint_call_t *call);
+TestsBad();

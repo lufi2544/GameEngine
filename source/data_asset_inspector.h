@@ -55,6 +55,7 @@ struct data_asset_inspector_t
 	editor_copies_t history; // how it was after each change (DATA_ASSET_INSPECTOR_UNDO_MAX)
 
 	editor_notice_t notice;
+	editor_open_asset_t open_asset; // asked for this frame: the tab opens it
 };
 
 /** memory: DATA_ASSET_INSPECTOR_MEMORY bytes. asset_type_desc: the class; the tool has it at 0 if it cannot edit it. Nothing open. */

@@ -82,6 +82,10 @@ MY_GAME_API()
 global_f u32
 GameModeManagerActive(game_mode_manager_t *game_mode_manager);
 
+/** The state of this mode, if it is the one in use and has one; 0 if not (the block is another's). */
+global_f void*
+GameModeManagerActiveState(game_mode_manager_t *game_mode_manager, u32 type);
+
 /** The game started, or another level is in: the level's mode begins (by its name; 0 or one the game does not have: its default). */
 global_f void
 GameModeManagerStart(game_mode_manager_t *game_mode_manager, name_t level_game_mode);

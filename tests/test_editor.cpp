@@ -1639,6 +1639,51 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Save as type: only with a name; the a
 	CHECK(NameEquals(first->type, type));
 }
 
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "Add blueprint asks for one; the one given is an edit that can be undone, and then the button opens it")
+{
+	tests_editor_ui_t ui(&editor);
+	editor_ui = &ui;
+	string_table = TestsLevelStrings();
+	const char *path = "../data/blueprints/tests_door.asset";
+	asset_registry = TestsAssets({ { AssetType_Blueprint, path } });
+	SelectFirst();
+	Step();
+	ui_box_t *button = TestsEditorFindUIBox(&editor.ui, "Add blueprint", true);
+	REQUIRE(button);
+	s32 x = (s32)button->rect.x0 + 5;
+	s32 y = (s32)button->rect.y0 + 5;
+	Click(x, y);
+	CHECK(frame.b_add_blueprint_request);
+	CHECK(NameIsNone(frame.asset_opened));
+
+	// What EditorAddBlueprint does once there is a file.
+	name_t blueprint = asset_registry->assets[0].path;
+	EditorSetBlueprint(&editor, blueprint);
+	blueprint_component_t *component = (blueprint_component_t*)ACTOR_FIND_COMPONENT(first, Blueprint);
+	REQUIRE(component);
+	CHECK(NameEquals(component->blueprint, blueprint));
+	CHECK(editor.b_dirty);
+	editor.unreadable_blueprint = blueprint; // there is no such file
+	Step();
+	CHECK(TestsEditorFindUIBox(&editor.ui, "Add blueprint", true) == nullptr);
+	Click(x, y);
+	CHECK_FALSE(frame.b_add_blueprint_request);
+	CHECK(NameEquals(frame.asset_opened, blueprint));
+	CHECK(ActorHandleEqual(frame.asset_opened_by, ActorHandleOf(first)));
+
+	EditorUndo(&editor);
+	CHECK(ACTOR_FIND_COMPONENT(first, Blueprint) == nullptr);
+	EditorRedo(&editor);
+	CHECK(ACTOR_FIND_COMPONENT(first, Blueprint) != nullptr);
+
+	// A component that names nothing: that one is used, not another.
+	((blueprint_component_t*)ACTOR_FIND_COMPONENT(first, Blueprint))->blueprint = NAME_NONE;
+	Step();
+	CHECK(TestsEditorFindUIBox(&editor.ui, "Add blueprint", true) != nullptr);
+	EditorSetBlueprint(&editor, blueprint);
+	CHECK_EQ(first->components_num, 1u);
+}
+
 // An actor type on disk (no components: no render commands) and its card in the browser.
 struct tests_editor_place_fixture_t : tests_editor_fixture_t
 {
@@ -2770,6 +2815,69 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "the < button of an asset property ass
 	CHECK(editor.b_dirty);
 	CHECK(commands > 0);
 
+	// Open, next to it: asks for that texture, and changes nothing. With Ctrl, in a window.
+	ui_box_t *open = TestsEditorFindUIKey(&editor.ui, UIKeyFromString(component_key, "open_texture_name"));
+	REQUIRE(open);
+	s32 open_x = (s32)((open->rect.x0 + open->rect.x1) * 0.5f);
+	s32 open_y = (s32)((open->rect.y0 + open->rect.y1) * 0.5f);
+	Click(open_x, open_y);
+	CHECK(NameEquals(frame.asset_opened, asset_registry->assets[1].path));
+	CHECK_FALSE(frame.b_open_in_window);
+	CHECK(NameEquals(attached->texture_name, asset_registry->assets[1].path));
+
+	// One that is not an asset of the project: there is nothing to open.
+	attached->texture_name = old_texture;
+	Step();
+	Click(open_x, open_y);
+	CHECK(NameIsNone(frame.asset_opened));
+
+	g_engine_reserver = previous_reserver;
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "an actor without what its blueprint needs: said under it, with a button that adds it and can be undone")
+{
+	tests_mailbox_fixture_t mailbox_fixture; // own mailbox: the sprite sends renderer commands
+	reserver_t *previous_reserver = g_engine_reserver;
+	reserver_t reserver = {};
+	reserver.id = -1;
+	g_engine_reserver = &reserver;
+	string_table = TestsLevelStrings();
+	arena_t memory = TestsReflectedAssetMemory();
+	REQUIRE(AssetManagerInit(assets_scope.asset_manager, &memory, &g_engine->shared_data));
+	const char *path = "engine_tests_needs.tmp";
+	TestsWriteTextFile((char*)path, "version 1 asset Blueprint { nodes { { id 1 function \"OnBegin\" next { 2 } } { id 2 function \"SpriteSetMirrored\" } } }");
+	asset_registry = TestsAssets({ { AssetType_Blueprint, path } });
+	blueprint_component_t blueprint = { asset_registry->assets[0].path };
+	REQUIRE(ActorManagerActorAddComponent(&actor_manager, ActorHandleOf(first), ComponentType_Blueprint, &blueprint));
+
+	tests_editor_ui_t ui(&editor);
+	editor_ui = &ui;
+	PressKey(InputKey_Tab);
+	REQUIRE(EditorSelectedActor(&editor) == first);
+	Step();
+	CHECK(TestsEditorFindUIBox(&editor.ui, (char*)"It needs Sprite", false));
+	ui_box_t *add = TestsEditorFindUIBox(&editor.ui, (char*)"Add Sprite", true);
+	REQUIRE(add);
+	REQUIRE(RenderMailBoxAsignReserver(&reserver));
+	Click((s32)((add->rect.x0 + add->rect.x1) * 0.5f), (s32)((add->rect.y0 + add->rect.y1) * 0.5f));
+	Step();
+	CHECK(ACTOR_FIND_COMPONENT(first, Sprite) != nullptr);
+	CHECK(TestsEditorFindUIBox(&editor.ui, (char*)"It needs Sprite", false) == nullptr);
+	PressCtrlKey(InputKey_Z);
+	Step();
+	CHECK(ACTOR_FIND_COMPONENT(EditorSelectedActor(&editor), Sprite) == nullptr);
+	CHECK(TestsEditorFindUIBox(&editor.ui, (char*)"It needs Sprite", false) != nullptr);
+	RenderMailBoxReturnReserver(&reserver);
+
+	// One that cannot be read says nothing, and is not tried each frame.
+	AssetManagerClearReflected(assets_scope.asset_manager);
+	TestsWriteTextFile((char*)path, "version 1 asset Blueprint { nodes ");
+	Step();
+	CHECK(NameEquals(editor.unreadable_blueprint, blueprint.blueprint));
+	CHECK(TestsEditorFindUIBox(&editor.ui, (char*)"It needs Sprite", false) == nullptr);
+
+	AssetManagerClearReflected(assets_scope.asset_manager);
+	PlatformDeleteFile((char*)path);
 	g_engine_reserver = previous_reserver;
 }
 

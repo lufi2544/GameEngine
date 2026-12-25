@@ -180,20 +180,298 @@ TEST_CASE_FIXTURE(tests_quest_t, "what an event says goes by a wire into the box
 	asset->name = NameText(asset->path);
 
 	u32 credits = state.progress.credits;
-	blueprint_call_t call = {};
-	call.shared_data = &g_engine->shared_data;
-	call.blueprint.path = asset->path;
-	CHECK_EQ(OnQuestStep(&call, 3), 1u);
+	quest_asset_t quest = {};
+	CHECK_EQ(OnQuestStep(&g_engine->shared_data, 0, &quest, 3), 0u); // it has no blueprint: nobody hears it
+	quest.blueprint.path = asset->path;
+	CHECK_EQ(OnQuestStep(&g_engine->shared_data, 0, &quest, 3), 1u);
 	BlueprintManagerUpdate(&blueprint_manager, 0.1f);
 	CHECK_EQ(Way(), "1 OnQuestStep > 2 CreditsGive (amount = 30)");
 	CHECK_EQ(state.progress.credits, credits + 30);
 
 	// It began with the other one, that says no step: it ends there.
-	CHECK_EQ(OnQuestFinished(&call), 1u);
+	CHECK_EQ(OnQuestFinished(&g_engine->shared_data, 0, &quest), 1u);
 	BlueprintManagerUpdate(&blueprint_manager, 0.1f);
 	CHECK_EQ(Way(), "1 OnQuestStep > 2 CreditsGive (amount = 30) > 4 OnQuestFinished");
 	CHECK_EQ(state.progress.credits, credits + 30);
 	CHECK_EQ(blueprint_manager.run_count, 0u);
+}
+
+TEST_CASE_FIXTURE(tests_quest_t, "a hit in a fight: whoever is still alive is told how much, and its blueprint hears it; who has no Unit, nothing")
+{
+	Load("the_drain");
+	SpawnPlayer();
+	battle_units_t *units = &battle.units;
+	REQUIRE(BattleUnitsReadLevel(units, &battle.board, &g_engine->shared_data, &g_memory.transient));
+	u32 hero = BATTLE_NO_UNIT;
+	u32 foe = BATTLE_NO_UNIT;
+	for(u32 idx = 0;
+		idx < units->count;
+		++idx)
+	{
+		u32 *whose = (units->units[idx].team == UnitTeam_Player) ? &hero : &foe;
+		*whose = (*whose == BATTLE_NO_UNIT) ? idx : *whose;
+	}
+	REQUIRE(hero != BATTLE_NO_UNIT);
+	REQUIRE(foe != BATTLE_NO_UNIT);
+
+	// The foe gives as many credits as it is hurt, and whoever did it goes.
+	TestsWriteTextFile((char*)TESTS_QUEST_BLUEPRINT, (char*)"version 1 asset Blueprint { nodes { { id 1 function \"OnHit\" next { 2 } }"
+	                   "{ id 2 function \"CreditsGive\" next { 3 } values { { name \"amount\" from 1 output \"damage\" } } }"
+	                   "{ id 3 function \"ActorDestroy\" values { { name \"(actor)\" from 1 output \"attacker\" } } } } }");
+	asset_t *asset = &TestsBlock24Registry()->assets[TestsBlock24Registry()->count++];
+	*asset = {};
+	asset->type = AssetType_Blueprint;
+	asset->path = NameFromText(TestsLevelStrings(), (char*)TESTS_QUEST_BLUEPRINT);
+	asset->name = NameText(asset->path);
+	blueprint_component_t blueprint = { asset->path };
+	REQUIRE(ActorManagerActorAddComponent(&actors.actor_manager, units->units[foe].actor, ComponentType_Blueprint, &blueprint));
+
+	battle_order_t attack = {};
+	attack.type = BattleOrder_Attack;
+	attack.unit = hero;
+	attack.target = foe;
+	attack.damage = 1;
+	units->units[foe].health = 2;
+	u32 credits = state.progress.credits;
+	BattleActionStart(&battle.action, &battle.board, units, &attack, &g_engine->shared_data);
+	REQUIRE(BattleActionUpdate(&battle.action, &battle.board, units, &g_engine->shared_data, BATTLE_ATTACK_HIT_SECONDS));
+
+	// Its blueprint, with the next frame. (That its code goes before: test_reflection.cpp, the body the tool writes.)
+	CHECK_EQ(state.progress.credits, credits);
+	BlueprintManagerUpdate(&blueprint_manager, 0.1f);
+	CHECK(TestsContains(Way().to_cstr(), (char*)"1 OnHit > 2 CreditsGive (amount = 1)")); // and what the others of the level do
+	CHECK_EQ(state.progress.credits, credits + 1);
+	CHECK_FALSE(ActorManagerActorIsAlive(&actors.actor_manager, units->units[hero].actor));
+	CHECK(ActorManagerActorIsAlive(&actors.actor_manager, units->units[foe].actor));
+
+	// Nobody, and somebody who does not fight, even with a blueprint that waits for it.
+	CHECK_EQ(OnHit(&g_engine->shared_data, 0, 1, ACTOR_HANDLE_NONE), 0u);
+	actor_t *actor = ActorManagerFindActor(&actors.actor_manager, units->units[foe].actor);
+	for(u32 idx = 0;
+		idx < actor->components_num;
+		++idx)
+	{
+		if(actor->components[idx].type == GameType_Unit)
+		{
+			REQUIRE(ActorManagerActorRemoveComponent(&actors.actor_manager, actor->handle, idx));
+			break;
+		}
+	}
+	CHECK_EQ(OnHit(&g_engine->shared_data, actor, 1, ACTOR_HANDLE_NONE), 0u);
+	battle = {};
+}
+
+/* The example of a fight with a blueprint, in the Battle mode as the engine ticks it. */
+struct tests_battle_blueprint_t : tests_quest_t
+{
+	game_mode_manager_t game_mode_manager;
+	tests_subsystem_scope_t game_mode_scope;
+	game_mode_frame_t battle_frame;
+
+	tests_battle_blueprint_t() :
+		game_mode_scope(Subsystem_GameModeManager, &game_mode_manager)
+	{
+		game_mode_manager = {};
+		game_mode_manager.registered.modes[GameModeType_Battle].state_size = sizeof(battle);
+		game_mode_manager.registered.state_memory = (u8*)&battle;
+		game_mode_manager.registered.active = GameModeType_Battle;
+		Load("battle_blueprint_example");
+	}
+
+	~tests_battle_blueprint_t()
+	{
+		DialogStop(&g_engine->shared_data, &state.dialog_player);
+		battle = {};
+	}
+
+	void BeginBattle()
+	{
+		battle = {};
+		battle_frame = frame;
+		battle_frame.type = GameModeType_Battle;
+		battle_frame.dt = 0.05f;
+		BattleModeOnBegin(&battle_frame, &battle);
+		REQUIRE(battle.b_ready);
+	}
+
+	void EndBattle()
+	{
+		BattleModeOnEnd(&battle_frame, &battle);
+	}
+
+	void Tick(u32 frames = 1)
+	{
+		for(u32 idx = 0;
+			idx < frames;
+			++idx)
+		{
+			if(DialogIsActive(&state.dialog_player))
+			{
+				DialogUpdate(&g_engine->shared_data, &state.dialog_player, state.controls.b_advance, battle_frame.dt);
+				GameControlsEndFrame(&state.controls);
+			}
+			BattleModeOnUpdate(&battle_frame, &battle);
+			BlueprintManagerUpdate(&blueprint_manager, battle_frame.dt);
+		}
+	}
+
+	/** The first unit alive of a team. */
+	u32 First(u32 team)
+	{
+		for(u32 idx = 0;
+			idx < battle.units.count;
+			++idx)
+		{
+			if(battle.units.units[idx].b_alive && (battle.units.units[idx].team == team))
+			{
+				return idx;
+			}
+		}
+		return BATTLE_NO_UNIT;
+	}
+
+	void Attack(u32 unit, u32 target, s32 damage)
+	{
+		battle_order_t attack = {};
+		attack.type = BattleOrder_Attack;
+		attack.unit = unit;
+		attack.target = target;
+		attack.damage = damage;
+		BattleActionStart(&battle.action, &battle.board, &battle.units, &attack, &g_engine->shared_data);
+	}
+
+	/** This blueprint, in the file of the test, on the actor of a unit. */
+	void Give(u32 unit, const char *nodes)
+	{
+		TestsWriteTextFile((char*)TESTS_QUEST_BLUEPRINT, TestsFormat("version 1 asset Blueprint { nodes { %s } }", nodes).to_cstr());
+		asset_t *asset = &TestsBlock24Registry()->assets[TestsBlock24Registry()->count++];
+		*asset = {};
+		asset->type = AssetType_Blueprint;
+		asset->path = NameFromText(TestsLevelStrings(), (char*)TESTS_QUEST_BLUEPRINT);
+		asset->name = NameText(asset->path);
+		blueprint_component_t blueprint = { asset->path };
+		REQUIRE(ActorManagerActorAddComponent(&actors.actor_manager, battle.units.units[unit].actor, ComponentType_Blueprint, &blueprint));
+	}
+};
+
+TEST_CASE_FIXTURE(tests_battle_blueprint_t, "the example of a fight: the first time it is hit below half its health it talks, while the fight waits, and stuns who hit it; it pays when it falls")
+{
+	BeginBattle();
+	u32 hero = First(UnitTeam_Player);
+	u32 brick = First(UnitTeam_Enemy);
+	battle_unit_t *units = battle.units.units;
+	Attack(hero, brick, 3); // 5 of 8: over half
+	Tick(20);
+	CHECK_EQ(units[brick].health, 5);
+	CHECK_FALSE(DialogIsActive(&state.dialog_player));
+
+	Attack(hero, brick, 2); // 3 of 8
+	Tick(20);
+	REQUIRE(DialogIsActive(&state.dialog_player));
+	CHECK_FALSE(units[hero].b_stunned);
+	state.controls.b_end_turn = true; // taken by who talks: the turn stays
+	Tick();
+	CHECK_EQ(battle.turns.phase, (u32)BattlePhase_PlayerTurn);
+	for(u32 press = 0;
+		(press < 20) && DialogIsActive(&state.dialog_player);
+		++press)
+	{
+		state.controls.b_advance = true;
+		Tick();
+	}
+	Tick(2);
+	CHECK(units[hero].b_stunned);
+
+	// Only the first time: it keeps that it talked.
+	units[hero].b_stunned = false;
+	Attack(hero, brick, 1);
+	Tick(20);
+	CHECK_FALSE(DialogIsActive(&state.dialog_player));
+	CHECK_FALSE(units[hero].b_stunned);
+
+	// It falls: it pays, and leaves.
+	u32 credits = state.progress.credits;
+	actor_handle_t actor = units[brick].actor;
+	Attack(hero, brick, 3);
+	Tick(20);
+	CHECK_FALSE(units[brick].b_alive);
+	CHECK_EQ(state.progress.credits, credits + 5);
+	CHECK_FALSE(ActorManagerActorIsAlive(&actors.actor_manager, actor));
+	EndBattle();
+}
+
+TEST_CASE_FIXTURE(tests_battle_blueprint_t, "the turns are told to the side whose turn it is; a fallen one waits for its blueprint, and a blueprint can end the fight")
+{
+	// The hero's: on the second turn, it is hurt so much that it falls, and takes a while to leave.
+	BeginBattle();
+	EndBattle();
+	battle = {};
+	BattleUnitsReadLevel(&battle.units, &battle.board, &g_engine->shared_data, &g_memory.transient);
+	u32 hero = First(UnitTeam_Player);
+	Give(hero, "{ id 1 function \"OnTurnStart\" next { 2 } values { { name \"turn\" text \"2\" } } } { id 2 function \"UnitDamage\" values { { name \"amount\" text \"100\" } } }"
+	           "{ id 3 function \"OnDied\" next { 4 } } { id 4 function \"WaitSeconds\" values { { name \"seconds\" text \"1\" } } }");
+	BeginBattle();
+	Tick(2);
+	CHECK(battle.units.units[hero].b_alive); // the first turn is not the second
+	for(u32 idx = 0;
+		idx < battle.units.count;
+		++idx)
+	{
+		battle.units.units[idx].attack_damage = 0; // only the blueprint hurts
+		battle.units.units[idx].b_stunned = (battle.units.units[idx].team == UnitTeam_Enemy);
+		if((battle.units.units[idx].team == UnitTeam_Player) && (idx != hero))
+		{
+			BattleUnitsDamage(&battle.units, &battle.board, idx, 100);
+		}
+	}
+	state.controls.b_end_turn = true;
+	Tick();
+	CHECK_EQ(battle.turns.phase, (u32)BattlePhase_EnemyTurn);
+	for(u32 frame_idx = 0;
+		(frame_idx < 200) && battle.units.units[hero].b_alive;
+		++frame_idx)
+	{
+		Tick();
+	}
+	CHECK_FALSE(battle.units.units[hero].b_alive);
+	CHECK_EQ(BattleTurn(&battle), 2);
+	Tick(5);
+	CHECK_EQ(battle.turns.phase, (u32)BattlePhase_Defeat); // nobody gave an order: it is over all the same
+	CHECK(ActorManagerActorIsAlive(&actors.actor_manager, battle.units.units[hero].actor));
+	Tick(20);
+	CHECK_FALSE(ActorManagerActorIsAlive(&actors.actor_manager, battle.units.units[hero].actor));
+	EndBattle();
+}
+
+TEST_CASE_FIXTURE(tests_battle_blueprint_t, "how a unit is, healing and stunning it from a blueprint; somebody who does not fight changes nothing")
+{
+	BeginBattle();
+	u32 enemy = First(UnitTeam_Enemy);
+	battle_unit_t *unit = &battle.units.units[enemy];
+	actor_t *actor = ActorManagerFindActor(&actors.actor_manager, unit->actor);
+	unit->health = 2;
+	unit_info_t info = UnitInfo(&battle, actor, 0);
+	CHECK_EQ(info.health, 2);
+	CHECK_EQ(info.max_health, 8);
+	CHECK_EQ(info.health_percent, 25);
+	CHECK(info.b_enemy);
+	CHECK_FALSE(info.b_stunned);
+	UnitHeal(&battle, actor, 0, 3);
+	UnitStun(&battle, actor, 0);
+	CHECK_EQ(unit->health, 5);
+	CHECK(UnitInfo(&battle, actor, 0).b_stunned);
+	UnitDamage(&g_engine->shared_data, &battle, actor, 0, -4);
+	CHECK_EQ(unit->health, 5);
+
+	transform_t transform = TransformIdentity();
+	actor_t *nobody = ActorManagerFindActor(&actors.actor_manager, ActorManagerCreateActor(&actors.actor_manager, &transform));
+	CHECK_EQ(UnitInfo(&battle, nobody, 0).max_health, 0);
+	UnitHeal(&battle, nobody, 0, 3);
+	UnitDamage(&g_engine->shared_data, &battle, nobody, 0, 3);
+	UnitStun(&battle, nobody, 0);
+	EndBattle();
+	battle = {};
+	CHECK_EQ(BattleTurn(&battle), 0);
 }
 
 TEST_CASE_FIXTURE(tests_quest_t, "the recycler of the example: two credits for each card, calculated by its boxes, and only once")
@@ -216,6 +494,25 @@ TEST_CASE_FIXTURE(tests_quest_t, "the recycler of the example: two credits for e
 
 	// The approved way through, with what was calculated. Jax looks around by himself in the same level: his boxes are not looked at.
 	CHECK(TestsContains(Way().to_cstr(), TestsFormat("5 CreditsGive (amount = %u)", cards * 2).to_cstr()));
+	Leave();
+}
+
+TEST_CASE_FIXTURE(tests_quest_t, "the terminal of the example: once it has sold what it had, the third time it is used it says something else")
+{
+	Start();
+	ProgressSetFlag(&state.progress, NameFromText(TestsLevelStrings(), (char*)"bought_memory"));
+	Enter("blueprint_example");
+	const char *said[] = { "example_terminal_after", "example_terminal_after", "example_terminal_again", "example_terminal_again" };
+	for(u32 idx = 0;
+		idx < ArrayCount(said);
+		++idx)
+	{
+		CAPTURE(idx);
+		Interact("Terminal");
+		CHECK(TestsContains(NameText(state.dialog_player.dialog.path), (char*)said[idx]));
+		Listen();
+		Tick();
+	}
 	Leave();
 }
 
@@ -286,45 +583,89 @@ TEST_CASE_FIXTURE(tests_quest_t, "every blueprint of data/: its boxes are functi
 	}
 }
 
+TEST_CASE_FIXTURE(tests_quest_t, "the actors of the levels have what their blueprints need")
+{
+	const char *levels[] = { "block24_plaza", "the_drain", "block24_market", "second_hand", "the_archive", "blueprint_example", "battle_blueprint_example" };
+	u32 checked = 0;
+	for(u32 level_idx = 0;
+		level_idx < ArrayCount(levels);
+		++level_idx)
+	{
+		Load(levels[level_idx]);
+		u32 count = 0;
+		actor_handle_t *alive = Alive(&count);
+		for(u32 idx = 0;
+			idx < count;
+			++idx)
+		{
+			actor_t *actor = ActorManagerFindActor(&actors.actor_manager, alive[idx]);
+			blueprint_component_t *component = (blueprint_component_t*)ACTOR_FIND_COMPONENT(actor, Blueprint);
+			if(!component || NameIsNone(component->blueprint))
+			{
+				continue;
+			}
+			soft_asset_t soft = { component->blueprint };
+			blueprint_asset_t *blueprint = (blueprint_asset_t*)AssetManagerGet(SUBSYSTEM(&g_engine->shared_data, AssetManager), soft, AssetType_Blueprint);
+			REQUIRE(blueprint);
+			blueprint_needs_t needs;
+			BlueprintNeeds(blueprint, &needs);
+			char missing[128];
+			BlueprintNeedsWriteMissing(&needs, actor, missing, sizeof(missing));
+			CHECK_MESSAGE(TestsText(missing) == "", levels[level_idx] << ", " << NameText(component->blueprint) << " needs " << missing);
+			CHECK(needs.asset_event == nullptr);
+			++checked;
+		}
+	}
+	CHECK(checked > 0);
+
+	// The one of a quest is not an actor's.
+	soft_asset_t quest = { NameFromText(TestsLevelStrings(), (char*)"../data/blueprints/quest_pixel_chip.asset") };
+	blueprint_asset_t *blueprint = (blueprint_asset_t*)AssetManagerGet(SUBSYSTEM(&g_engine->shared_data, AssetManager), quest, AssetType_Blueprint);
+	REQUIRE(blueprint);
+	blueprint_needs_t needs;
+	BlueprintNeeds(blueprint, &needs);
+	CHECK_EQ(needs.asset_type, (u32)GameType_Quest);
+	CHECK(needs.asset_event != nullptr);
+}
+
 TEST_CASE_FIXTURE(tests_quest_t, "the story, marks, cards and credits from a blueprint; what is taken never goes under zero")
 {
 	blueprint_call_t call = {};
 	call.shared_data = &g_engine->shared_data;
-	call.context = &state;
 	call.b_first = true;
 	state.progress.credits = 30;
-	CHECK(CreditsHas(&call, 30));
-	CHECK_FALSE(CreditsHas(&call, 31));
-	CreditsGive(&call, 5);
-	CreditsTake(&call, 15);
+	CHECK(CreditsHas(&state, 30));
+	CHECK_FALSE(CreditsHas(&state, 31));
+	CreditsGive(&state, 5);
+	CreditsTake(&state, 15);
 	CHECK_EQ(state.progress.credits, 20u);
-	CreditsGive(&call, -5); // less than nothing gives nothing
-	CreditsTake(&call, -5);
-	CHECK_EQ(CreditsCount(&call), 20);
-	CreditsTake(&call, 100);
+	CreditsGive(&state, -5); // less than nothing gives nothing
+	CreditsTake(&state, -5);
+	CHECK_EQ(CreditsCount(&state), 20);
+	CreditsTake(&state, 100);
 	CHECK_EQ(state.progress.credits, 0u);
 
-	CHECK_FALSE(StoryHasHappened(&call, Story_MetSable));
-	StorySetHappened(&call, Story_MetSable);
-	CHECK(StoryHasHappened(&call, Story_MetSable));
+	CHECK_FALSE(StoryHasHappened(&state, Story_MetSable));
+	StorySetHappened(&state, Story_MetSable);
+	CHECK(StoryHasHappened(&state, Story_MetSable));
 
 	name_t key = NameFromText(TestsLevelStrings(), (char*)"found_key");
-	CHECK_FALSE(FlagHas(&call, key));
-	FlagSet(&call, key);
-	FlagSet(&call, key); // once
-	CHECK(FlagHas(&call, key));
+	CHECK_FALSE(FlagHas(&state, key));
+	FlagSet(&state, key);
+	FlagSet(&state, key); // once
+	CHECK(FlagHas(&state, key));
 	CHECK_EQ(state.progress.flag_count, 1u);
-	CHECK_FALSE(FlagHas(&call, NAME_NONE));
+	CHECK_FALSE(FlagHas(&state, NAME_NONE));
 
 	u32 cards = state.progress.deck.count;
-	CardGive(&call, Card_Hook);
+	CardGive(&state, Card_Hook);
 	CHECK_EQ(state.progress.deck.count, cards + 1);
 
 	soft_asset_t none = SOFT_ASSET_NONE;
-	CHECK(DialogSay(&call, none)); // nothing to say: it is over, the blueprint goes on
+	CHECK(DialogSay(&call, &state, none)); // nothing to say: it is over, the blueprint goes on
 
 	Enter("block24_market");
-	ShopOpen(&call);
+	ShopOpen(&state);
 	Tick();
 	CHECK(CardsScreenIsOpen(&explore.cards_screen));
 	Leave();

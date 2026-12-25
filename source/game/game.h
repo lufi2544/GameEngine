@@ -49,6 +49,7 @@ GameControlsEndFrame(game_controls_t *controls)
 
 /* The game's state: at the start of game_memory_t::permanent, all zero every time the game starts. Only what every mode shares:
  * what is only of a mode is in that mode's state. */
+MY_STRUCT(GameState)
 struct game_state_t
 {
 	f32 seconds_played; // since the game started (in the editor, since Play)

@@ -27,7 +27,9 @@ struct battle_unit_t
 	u32 turns_acted;           // of its own turns, this one too
 	s32 damage_bonus;  // this turn: to its attack and its cards
 	b32 b_stunned;     // it loses its next turn
+	b32 b_lost_turn;   // a hero: this is the turn it loses, it can do nothing, nor play cards
 	b32 b_alive;
+	b32 b_leaving;     // fallen, and its actor goes when what its OnDied began is over (battle_actions.h)
 	b32 b_moved;       // this turn
 	b32 b_attacked;    // this turn: it is done
 	u32 cards[UNIT_CARDS_MAX]; // enum_card: what it brings to the shared deck (heroes)
@@ -50,6 +52,14 @@ BattleUnitsAt(battle_units_t *units, battle_board_t *board, battle_tile_t tile);
 /** It goes to that tile (free): the board says so at once, its actor walks there after (battle_actions.h). */
 global_f void
 BattleUnitsMove(battle_units_t *units, battle_board_t *board, u32 unit, battle_tile_t tile);
+
+/** The unit of an actor, alive or fallen; BATTLE_NO_UNIT if it does not fight. */
+global_f u32
+BattleUnitsOfActor(battle_units_t *units, actor_handle_t actor);
+
+/** Gets health back, up to its most. Nothing if it fell. */
+global_f void
+BattleUnitsHeal(battle_units_t *units, u32 unit, s32 amount);
 
 /** Takes damage (never below 0). True if it died: it leaves the board. */
 global_f b32
@@ -76,7 +86,7 @@ BattleUnitsIsDone(battle_units_t *units, u32 unit);
 global_f u32
 BattleUnitsHeroNumber(battle_units_t *units, u32 unit);
 
-/** A new turn of that team: its units may move and attack again. */
+/** A new turn of that team: its units may move and attack again. A hero that was stunned loses this one (an enemy: battle_ai.cpp). */
 global_f void
 BattleUnitsBeginTurn(battle_units_t *units, u32 team);
 

@@ -33,8 +33,11 @@ enum enum_handle_kind
 	HandleKind_EditorPick = 15, // the editor's pick ids (gizmo handles, editor_select.h): drawn in the ID buffer like actors
 };
 
+/* Reflected so a blueprint can carry one from box to box by a wire. It is good only while the game runs: it is never written in a file. */
+MY_STRUCT()
 struct actor_handle_t
 {
+	MY_PROPERTY()
 	u32 value;
 };
 

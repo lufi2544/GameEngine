@@ -612,6 +612,7 @@ EditorSelect(editor_t *editor, actor_t *actor)
 
 	EditorHistoryFlush(editor); // the edit of the one selected so far is recorded first
 	editor->selected = ActorHandleOf(actor);
+	editor->unreadable_blueprint = NAME_NONE;
 	editor->select.drag_axis = GizmoAxis_None;
 	if(actor)
 	{
@@ -954,6 +955,26 @@ EditorDrawUseAssetButton(ui_state_t *ui, char *member_name, u32 asset_type, edit
 	return false;
 }
 
+global_f void
+EditorDrawOpenAssetButton(ui_state_t *ui, char *member_name, editor_property_context_t *context, name_t path)
+{
+	if(!context->open_asset)
+	{
+		return;
+	}
+
+	// A level has no tab: it would take the place of the one that is being edited.
+	asset_t *asset = (context->asset_registry && !NameIsNone(path)) ? AssetRegistryFind(context->asset_registry, path) : 0;
+	b32 b_can_open = asset && (EditorTabKindOfAsset(asset->type) != EditorTab_None);
+	char key[128];
+	text_format(key, sizeof(key), "Open###open_%s", member_name);
+	if(EditorToolButton(ui, key, b_can_open))
+	{
+		context->open_asset->path = asset->path;
+		context->open_asset->b_window = ui->input.b_ctrl;
+	}
+}
+
 /** An asset property as a dropdown: shows the current asset's file name (the whole path if it is not a known asset)
  * and lists the assets of its type by file name. Returns true if another one was picked (*slot = its path). */
 internal_f b32
@@ -962,7 +983,7 @@ EditorDrawAssetDropdown(ui_state_t *ui, char *member_name, u32 asset_type, edito
 {
 	asset_t *current = context->asset_registry ? AssetRegistryFind(context->asset_registry, *slot) : 0;
 	char *shown = current ? current->name : (NameIsNone(*slot) ? (char*)"(none)" : NameText(*slot));
-	if(!UIDropdownBegin(ui, member_name, shown, cstr_size(shown)))
+	if(!UIDropdownBegin(ui, member_name, shown, cstr_size(shown), EDITOR_ASSET_FIELD_WIDTH))
 	{
 		return false;
 	}
@@ -1073,7 +1094,7 @@ EditorDrawSoftAssetDropdown(ui_state_t *ui, char *member_name, editor_property_c
 {
 	asset_t *current = context->asset_registry ? AssetRegistryFind(context->asset_registry, slot->path) : 0;
 	char *shown = current ? current->name : (NameIsNone(slot->path) ? (char*)"(none)" : NameText(slot->path));
-	if(!UIDropdownBegin(ui, member_name, shown, cstr_size(shown)))
+	if(!UIDropdownBegin(ui, member_name, shown, cstr_size(shown), EDITOR_ASSET_FIELD_WIDTH))
 	{
 		return false;
 	}
@@ -1313,6 +1334,7 @@ EditorDrawEditableValue(ui_state_t *ui, char *label, char *property_name, u32 me
 				{
 					b_changed = true;
 				}
+				EditorDrawOpenAssetButton(ui, label, context, *slot);
 				UIRowEnd(ui);
 				return b_changed;
 			}
@@ -1374,15 +1396,23 @@ EditorDrawEditableValue(ui_state_t *ui, char *label, char *property_name, u32 me
 		type_definition *member_type = ReflectionFindType(meta_type);
 		if(meta_type == MetaType_soft_asset_t)
 		{
+			UIRowBegin(ui, "");
 			if(EditorDrawSoftAssetDropdown(ui, label, context, (soft_asset_t*)value))
 			{
 				b_changed = true;
 			}
+			EditorDrawOpenAssetButton(ui, label, context, ((soft_asset_t*)value)->path);
+			UIRowEnd(ui);
+		}
+		else if(meta_type == MetaType_actor_handle_t)
+		{
+			// Good only while the game runs: there is nothing to write.
+			EditorDrawReadOnlyRow(ui, property_name, (char*)"(an actor)");
 		}
 		else if(member_type && (member_type->flags & TypeFlag_IsStruct))
 		{
 			UIColumnBegin(ui, label);
-			EditorDrawText(ui, label, cstr_size(label));
+			EditorDrawText(ui, label, UIDisplayLength(label));
 			if(meta_type == MetaType_light_color_t)
 			{
 				// Seen, not only its numbers; a click opens the picker.
@@ -2338,6 +2368,78 @@ EditorBuildGameButtons(editor_t *editor, editor_frame_t *frame, ui_state_t *ui)
 	UIDropdownEnd(ui);
 }
 
+/** Its logic, in one click: the blueprint it has, opened, or a new one. */
+internal_f void
+EditorBuildBlueprintButton(editor_t *editor, editor_frame_t *frame, ui_state_t *ui)
+{
+	actor_t *actor = EditorSelectedActor(editor);
+	blueprint_component_t *component = (blueprint_component_t*)ACTOR_FIND_COMPONENT(actor, Blueprint);
+	if(component && !NameIsNone(component->blueprint))
+	{
+		// Off if its file is not there: the component below says which one.
+		asset_t *asset = frame->asset_registry ? AssetRegistryFind(frame->asset_registry, component->blueprint) : 0;
+		if(EditorToolButton(ui, "Edit blueprint###actor_blueprint", asset && (asset->type == AssetType_Blueprint)))
+		{
+			frame->asset_opened = component->blueprint;
+			frame->b_open_in_window = ui->input.b_ctrl;
+			frame->asset_opened_by = editor->selected;
+		}
+		return;
+	}
+	b32 b_room = component || (actor->components_num < LEVEL_MAX_COMPONENTS_PER_ACTOR);
+	frame->b_add_blueprint_clicked = EditorToolButton(ui, "Add blueprint###actor_blueprint", b_room);
+}
+
+/** Under the component Blueprint: what its blueprint needs and this actor has not, each one with a button that adds it. As it is saved. */
+internal_f void
+EditorBuildBlueprintNeeds(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, name_t path)
+{
+	// Its asset. One that cannot be read says why in the log, once.
+	asset_t *asset = (frame->asset_registry && !NameIsNone(path)) ? AssetRegistryFind(frame->asset_registry, path) : 0;
+	if(!asset || (asset->type != AssetType_Blueprint) || NameEquals(path, editor->unreadable_blueprint))
+	{
+		return;
+	}
+	soft_asset_t soft = { path };
+	blueprint_asset_t *blueprint = (blueprint_asset_t*)AssetManagerGet(SUBSYSTEM(editor->shared_data, AssetManager), soft, AssetType_Blueprint);
+	if(!blueprint)
+	{
+		editor->unreadable_blueprint = path;
+		return;
+	}
+
+	blueprint_needs_t needs;
+	BlueprintNeeds(blueprint, &needs);
+	actor_t *actor = EditorSelectedActor(editor);
+	for(u32 idx = 0;
+		idx < needs.component_count;
+		++idx)
+	{
+		component_type_desc_t *component = ComponentFindType(needs.components[idx]);
+		if(!component || ActorFindComponent(actor, (u8)component->type))
+		{
+			continue;
+		}
+		char text[128];
+		UIRowBegin(ui, "");
+		text_format(text, sizeof(text), "It needs %s", component->name);
+		UILabel(ui, text).box->text_color = EDITOR_TOOL_RED;
+		UISpacer(ui, 8.0f);
+		text_format(text, sizeof(text), "Add %s###add_needed_%u", component->name, component->type);
+		if(EditorToolButton(ui, text, actor->components_num < LEVEL_MAX_COMPONENTS_PER_ACTOR))
+		{
+			frame->add_component_type = component->type;
+		}
+		UIRowEnd(ui);
+	}
+	if(needs.asset_event)
+	{
+		char text[128];
+		text_format(text, sizeof(text), "%s: an actor never hears it", needs.asset_event);
+		UILabel(ui, text).box->text_color = EDITOR_TOOL_RED;
+	}
+}
+
 global_f void
 EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, font_t *font, font_t *mono_font)
 {
@@ -2445,7 +2547,19 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 
 				// The actor asset it was made from, and a new one made from it (called like the actor: it needs a name).
 				name_t actor_type = EditorSelectedActor(editor)->type;
+				UIRowBegin(ui, "");
 				EditorDrawReadOnlyRow(ui, "Type", !NameIsNone(actor_type) ? EditorFileName(NameText(actor_type)) : (char*)"(none)");
+				editor_open_asset_t open_type = {};
+				editor_property_context_t type_context = {};
+				type_context.asset_registry = frame->asset_registry;
+				type_context.open_asset = &open_type;
+				EditorDrawOpenAssetButton(ui, (char*)"type", &type_context, actor_type);
+				UIRowEnd(ui);
+				if(!NameIsNone(open_type.path))
+				{
+					frame->asset_opened = open_type.path;
+					frame->b_open_in_window = open_type.b_window;
+				}
 				ui_signal_t save_type = UIButton(ui, "Save as type");
 				if(NameIsNone(EditorSelectedActor(editor)->name))
 				{
@@ -2453,6 +2567,8 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 				}
 				frame->b_save_type_clicked = save_type.b_clicked && !NameIsNone(EditorSelectedActor(editor)->name);
 			}
+
+			EditorBuildBlueprintButton(editor, frame, ui);
 
 			UISeparator(ui);
 			UILabel(ui, "Transform");
@@ -2502,17 +2618,29 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 					context.component_type = component_type->type;
 					context.selected_asset = editor->selected_asset;
 					context.asset_registry = frame->asset_registry;
+					editor_open_asset_t open_asset = {};
+					context.open_asset = &open_asset;
 					if(EditorDrawEditableProperties(ui, component_type->meta_type, component->component, mono_font,
 					                                &context))
 					{
 						component_type->on_changed(editor->shared_data, EditorSelectedActor(editor), component->component);
 						editor->b_changed = true;
 					}
+					if(!NameIsNone(open_asset.path))
+					{
+						frame->asset_opened = open_asset.path;
+						frame->b_open_in_window = open_asset.b_window;
+						frame->asset_opened_by = editor->selected;
+					}
 				}
 				else
 				{
 					// No on_changed: an edit would not show, read only.
 					EditorDrawReadOnlyProperties(ui, component_type->meta_type, component->component);
+				}
+				if(component->type == ComponentType_Blueprint)
+				{
+					EditorBuildBlueprintNeeds(editor, frame, ui, ((blueprint_component_t*)component->component)->blueprint);
 				}
 				UIColumnEnd(ui);
 			}
@@ -2877,6 +3005,65 @@ EditorSetType(editor_t *editor, name_t type)
 		EditorSelectedActor(editor)->type = type;
 		editor->b_changed = true;
 	}
+}
+
+global_f void
+EditorSetBlueprint(editor_t *editor, name_t blueprint)
+{
+	actor_t *actor = EditorSelectedActor(editor);
+	if(!actor)
+	{
+		return;
+	}
+	blueprint_component_t *component = (blueprint_component_t*)ACTOR_FIND_COMPONENT(actor, Blueprint);
+	if(component)
+	{
+		component->blueprint = blueprint;
+	}
+	else
+	{
+		blueprint_component_t added = { blueprint };
+		if(!ActorManagerActorAddComponent(editor->actor_manager, editor->selected, ComponentType_Blueprint, &added))
+		{
+			return;
+		}
+	}
+	// Recorded now: another tab goes to the front, and this one may not be looked at for a while.
+	editor->b_changed = true;
+	EditorHistoryFlush(editor);
+	editor->b_dirty = true;
+}
+
+global_f void
+EditorAddBlueprint(editor_t *editor, editor_frame_t *frame, engine_t *engine)
+{
+	// Called like the actor; without a name, like its type.
+	actor_t *actor = EditorSelectedActor(editor);
+	name_t type = !NameIsNone(editor->type_path) ? editor->type_path : actor->type;
+	char name[PLATFORM_MAX_PATH] = "blueprint";
+	if(!NameIsNone(actor->name))
+	{
+		text_format(name, sizeof(name), "%s", NameText(actor->name));
+	}
+	else if(!NameIsNone(type))
+	{
+		char *file_name = EditorFileName(NameText(type));
+		text_format(name, sizeof(name), "%.*s", (s32)(cstr_size(file_name) - cstr_size((char*)ASSET_FILE_EXTENSION)), file_name);
+	}
+
+	char *reason = 0;
+	name_t path = EditorBrowserNewAsset(&engine->shared_data, BlueprintsDir(), name, AssetType_Blueprint, &reason);
+	if(NameIsNone(path))
+	{
+		EditorNotify(editor, LogVerbosity_Error, "Blueprint NOT made: %s", reason);
+		return;
+	}
+	EngineScanAssets(engine);
+	EditorSetBlueprint(editor, path);
+	frame->asset_opened = path;
+	frame->b_open_in_window = false;
+	frame->asset_opened_by = editor->selected;
+	EditorNotify(editor, LogVerbosity_Log, "New: %s", EditorFileName(NameText(path)));
 }
 
 /** Something to save: an edit in progress, or a history that is not where it was saved. */
@@ -3386,6 +3573,7 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 		EditorUpdateLevelRequests(editor, frame);
 	}
 	frame->b_save_type_request = frame->b_save_type_clicked && EditorSelectedActor(editor) && (editor->select.drag_axis == GizmoAxis_None);
+	frame->b_add_blueprint_request = frame->b_add_blueprint_clicked && EditorSelectedActor(editor) && (editor->select.drag_axis == GizmoAxis_None);
 	EditorUpdateOutput(editor, frame);
 }
 
@@ -3685,6 +3873,10 @@ EditorRunLevel(engine_t *engine, editor_tabs_t *editor_tabs, editor_tab_frame_t 
 			EditorNotify(editor, LogVerbosity_Error, "NOT saved as a type: %s", reason);
 		}
 	}
+	if(frame.b_add_blueprint_request)
+	{
+		EditorAddBlueprint(editor, &frame, engine);
+	}
 	if(frame.log_copy)
 	{
 		if(PlatformSetClipboardText(frame.log_copy, frame.log_copy_length))
@@ -3745,7 +3937,7 @@ EditorRunLevel(engine_t *engine, editor_tabs_t *editor_tabs, editor_tab_frame_t 
 	}
 	if(!NameIsNone(frame.asset_opened) && !frame.b_open_level_clicked)
 	{
-		EditorTabsAskOpen(editor_tabs, frame.asset_opened, frame.b_open_in_window);
+		EditorTabsAskOpen(editor_tabs, frame.asset_opened, frame.b_open_in_window, frame.asset_opened_by);
 	}
 	EditorReloadAnimations(editor, engine, dt);
 	EditorNotifyTrace(editor, &engine->trace);

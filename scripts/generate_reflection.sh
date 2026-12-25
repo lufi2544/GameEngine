@@ -75,8 +75,8 @@ fi
 
 echo "Reflection: generated $OUT_FILE"
 
-# The game's: the engine types it may use in its structs (vec3_t... with math_lib.h, name_t with name.h, soft_asset_t with asset_types.h), under the game's own numbers.
-GAME_HEADERS=("$MAYORANA_DIR/mayorana.h" "$SRC_DIR/math_lib.h" "$SRC_DIR/name.h" "$SRC_DIR/asset_types.h")
+# The game's: the engine types it may use in its structs (vec3_t... with math_lib.h, name_t with name.h, soft_asset_t with asset_types.h, actor_handle_t with actor_types.h), under the game's own numbers.
+GAME_HEADERS=("$MAYORANA_DIR/mayorana.h" "$SRC_DIR/math_lib.h" "$SRC_DIR/name.h" "$SRC_DIR/asset_types.h" "$SRC_DIR/actor_types.h")
 for header in "$GAME_DIR"/*.h "$GAME_DIR"/*/*.h; do
 	if [ -f "$header" ] && [ "$(dirname "$header")" != "$GAME_OUT_DIR" ]; then
 		GAME_HEADERS+=("$header")

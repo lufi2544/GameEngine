@@ -10,6 +10,12 @@ BattleTurnsBegin(battle_turns_t *turns, battle_units_t *units)
 	BattleTurnsCheckEnd(turns, units);
 }
 
+global_f u32
+BattleTurnsRound(battle_turns_t *turns)
+{
+	return (turns->turn + 1) / 2;
+}
+
 global_f b32
 BattleTurnsIsOver(battle_turns_t *turns)
 {

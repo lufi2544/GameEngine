@@ -62,6 +62,7 @@ struct editor_tab_t
 	editor_notice_t *notice; // where its editor says things
 	actor_manager_t *world;  // of its own, 0 = it has none
 	u32 handle_kind;         // enum_handle_kind of its actors
+	actor_handle_t opened_from; // the actor it was opened from, of the level or of another tab; none = nobody
 };
 
 /* What a tab has in a frame. */
@@ -142,6 +143,7 @@ struct editor_tabs_t
 	editor_tab_request_t request;
 	name_t ask_open;     // an asset to open, none = no
 	b32 b_ask_window;    // ... in a window of its own
+	actor_handle_t ask_actor; // ... from this actor
 	b32 b_start_done;    // the one of --asset was looked at
 };
 
@@ -149,9 +151,9 @@ struct editor_tabs_t
 global_f b32
 EditorTabsInit(editor_tabs_t *editor_tabs, arena_t *memory);
 
-/** Opens this asset at the end of the frame (or brings it to the front, if it is open). */
+/** Opens this asset at the end of the frame (or brings it to the front, if it is open). actor: the one it is opened from, none = nobody. */
 global_f void
-EditorTabsAskOpen(editor_tabs_t *editor_tabs, name_t asset, b32 b_window);
+EditorTabsAskOpen(editor_tabs_t *editor_tabs, name_t asset, b32 b_window, actor_handle_t actor);
 
 /** The one that has this asset, 0 if it is not open. */
 global_f editor_tab_t*

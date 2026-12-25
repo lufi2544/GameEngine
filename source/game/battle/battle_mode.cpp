@@ -12,6 +12,28 @@
 #include "game/battle/battle_hud.cpp"
 #include "game/battle/battle_hand_widgets.cpp"
 #include "game/battle/battle_result.cpp"
+#include "game/battle/battle_blueprint.cpp"
+
+/* The turn that begins, to every unit of the side whose turn it is. */
+internal_f void
+BattleModeSayTurn(battle_state_t *battle, engine_shared_data_t *shared_data)
+{
+	if(BattleTurnsIsOver(&battle->turns))
+	{
+		return;
+	}
+	u32 team = (battle->turns.phase == BattlePhase_PlayerTurn) ? UnitTeam_Player : UnitTeam_Enemy;
+	for(u32 idx = 0;
+		idx < battle->units.count;
+		++idx)
+	{
+		battle_unit_t *unit = &battle->units.units[idx];
+		if(unit->b_alive && (unit->team == team))
+		{
+			OnTurnStart(shared_data, ActorManagerFindActor(SUBSYSTEM(shared_data, ActorManager), unit->actor), (s32)BattleTurnsRound(&battle->turns));
+		}
+	}
+}
 
 internal_f void
 BattleModeOnBegin(game_mode_frame_t *frame, battle_state_t *battle)
@@ -46,12 +68,13 @@ BattleModeOnBegin(game_mode_frame_t *frame, battle_state_t *battle)
 	BattleSelectionClear(&battle->selection);
 	BattleHudBegin(&battle->hud, frame->shared_data, &battle->units);
 	BattleHandWidgetsBegin(&battle->hand_widgets, frame->shared_data);
+	BattleModeSayTurn(battle, frame->shared_data);
 	LOG(LogGame, Log, "The battle begins");
 }
 
 /* The other side's turn. */
 internal_f void
-BattleModeEndTurn(battle_state_t *battle)
+BattleModeEndTurn(battle_state_t *battle, engine_shared_data_t *shared_data)
 {
 	BattleSelectionClear(&battle->selection);
 	BattleTurnsEnd(&battle->turns, &battle->units);
@@ -63,6 +86,7 @@ BattleModeEndTurn(battle_state_t *battle)
 	{
 		BattleAiBegin(&battle->ai);
 	}
+	BattleModeSayTurn(battle, shared_data);
 }
 
 /* The player's turn: the tile under the mouse, a card picked, its clicks become orders, End turn. */
@@ -110,7 +134,7 @@ BattleModePlayerTurn(battle_state_t *battle, game_controls_t *controls, game_mod
 	}
 	if(BattleHudTakeEndTurn(&battle->hud) || controls->b_end_turn)
 	{
-		BattleModeEndTurn(battle);
+		BattleModeEndTurn(battle, frame->shared_data);
 	}
 }
 
@@ -153,9 +177,10 @@ BattleModeFrame(game_state_t *state, game_mode_frame_t *frame, battle_state_t *b
 	b32 b_was_running = battle->action.b_running;
 	BattleActionUpdate(&battle->action, &battle->board, &battle->units, frame->shared_data, frame->dt);
 	b32 b_action_ended = b_was_running && !battle->action.b_running;
-	if(b_action_ended)
+	BattleActionRemoveLeaving(&battle->units, frame->shared_data, false);
+	if(!battle->action.b_running)
 	{
-		// What it did may end the battle (after the action: the last hit is seen).
+		// What an action did, or a blueprint, may end the battle (after the action: the last hit is seen).
 		b32 b_was_over = BattleTurnsIsOver(&battle->turns);
 		BattleTurnsCheckEnd(&battle->turns, &battle->units);
 		if(!b_was_over && (battle->turns.phase == BattlePhase_Victory))
@@ -164,7 +189,18 @@ BattleModeFrame(game_state_t *state, game_mode_frame_t *frame, battle_state_t *b
 		}
 	}
 
-	if(battle->turns.phase == BattlePhase_PlayerTurn)
+	if((battle->selection.unit != BATTLE_NO_UNIT) && !battle->units.units[battle->selection.unit].b_alive)
+	{
+		BattleSelectionClear(&battle->selection); // the one picked fell
+	}
+
+	// While somebody talks, the fight waits: what was being done ends, and nobody does anything else.
+	b32 b_talking = DialogIsActive(&state->dialog_player);
+	if(b_talking)
+	{
+		battle->selection.b_hover = false;
+	}
+	else if(battle->turns.phase == BattlePhase_PlayerTurn)
 	{
 		BattleModePlayerTurn(battle, &state->controls, frame);
 	}
@@ -174,7 +210,7 @@ BattleModeFrame(game_state_t *state, game_mode_frame_t *frame, battle_state_t *b
 		if(BattleAiUpdate(&battle->ai, &battle->board, &battle->units, &battle->action, frame->shared_data, frame->dt) &&
 		   !battle->action.b_running)
 		{
-			BattleModeEndTurn(battle);
+			BattleModeEndTurn(battle, frame->shared_data);
 		}
 	}
 	if(b_action_ended && (battle->selection.unit != BATTLE_NO_UNIT) && (battle->selection.card_slot == BATTLE_NO_CARD) &&
@@ -184,13 +220,13 @@ BattleModeFrame(game_state_t *state, game_mode_frame_t *frame, battle_state_t *b
 		BattleSelectionPick(&battle->selection, &battle->board, &battle->units, battle->selection.unit);
 	}
 
-	if(BattleTurnsIsOver(&battle->turns))
+	if(BattleTurnsIsOver(&battle->turns) && !b_talking)
 	{
 		BattleResultUpdate(&battle->result, frame->shared_data, &state->progress, battle->turns.phase == BattlePhase_Victory,
 		                   state->controls.b_end_turn);
 	}
 
-	b32 b_player_turn = (battle->turns.phase == BattlePhase_PlayerTurn);
+	b32 b_player_turn = (battle->turns.phase == BattlePhase_PlayerTurn) && !b_talking;
 	b32 b_player_acts = b_player_turn && !battle->action.b_running;
 	BattleSelectionDraw(&battle->selection, &battle->board, &battle->units, &battle->hand, frame, b_player_acts);
 	// It tells about the card under the mouse, else the one picked, else a unit.
@@ -216,6 +252,7 @@ BattleModeOnEnd(game_mode_frame_t *frame, battle_state_t *battle)
 	{
 		return;
 	}
+	BattleActionRemoveLeaving(&battle->units, frame->shared_data, true);
 	BattleResultEnd(&battle->result, frame->shared_data);
 	BattleHandWidgetsEnd(&battle->hand_widgets, frame->shared_data);
 	BattleHudEnd(&battle->hud, frame->shared_data);

@@ -136,6 +136,16 @@ GameModeManagerActive(game_mode_manager_t *game_mode_manager)
 	return game_mode_manager ? game_mode_manager->registered.active : 0;
 }
 
+global_f void*
+GameModeManagerActiveState(game_mode_manager_t *game_mode_manager, u32 type)
+{
+	if((type == 0) || (GameModeManagerActive(game_mode_manager) != type) || (game_mode_manager->registered.modes[type].state_size == 0))
+	{
+		return 0;
+	}
+	return game_mode_manager->registered.state_memory;
+}
+
 global_f void
 GameModeManagerStart(game_mode_manager_t *game_mode_manager, name_t level_game_mode)
 {

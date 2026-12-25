@@ -1,0 +1,19 @@
+version 1
+asset Dialog
+{
+	widget "../data/widgets/dialog_widget.asset"
+	speakers
+	{
+		{
+			name "Brick"
+			color { r 1 g 0.35 b 0.3 a 1 }
+		}
+	}
+	lines
+	{
+		{
+			speaker "Brick"
+			text "That one hurt. My turn: sit down."
+		}
+	}
+}

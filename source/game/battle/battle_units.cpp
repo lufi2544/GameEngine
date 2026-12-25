@@ -34,6 +34,33 @@ BattleUnitsMove(battle_units_t *units, battle_board_t *board, u32 unit, battle_t
 	it->b_moved = true;
 }
 
+global_f u32
+BattleUnitsOfActor(battle_units_t *units, actor_handle_t actor)
+{
+	for(u32 idx = 0;
+		idx < units->count;
+		++idx)
+	{
+		if(ActorHandleEqual(units->units[idx].actor, actor))
+		{
+			return idx;
+		}
+	}
+	return BATTLE_NO_UNIT;
+}
+
+global_f void
+BattleUnitsHeal(battle_units_t *units, u32 unit, s32 amount)
+{
+	battle_unit_t *it = &units->units[unit];
+	if(!it->b_alive || (amount <= 0))
+	{
+		return;
+	}
+	s32 missing = it->max_health - it->health;
+	it->health += (amount < missing) ? amount : missing;
+}
+
 global_f b32
 BattleUnitsDamage(battle_units_t *units, battle_board_t *board, u32 unit, s32 damage)
 {
@@ -57,6 +84,10 @@ global_f void
 BattleUnitsPush(battle_units_t *units, battle_board_t *board, u32 unit, battle_tile_t from, s32 tiles)
 {
 	battle_unit_t *it = &units->units[unit];
+	if(!it->b_alive)
+	{
+		return; // off the board already
+	}
 	battle_tile_t at = it->tile;
 	s32 dx = at.x - from.x;
 	s32 dz = at.z - from.z;
@@ -119,7 +150,7 @@ BattleUnitsCanAttack(battle_units_t *units, u32 unit, battle_tile_t from, u32 ta
 	}
 	battle_unit_t *it = &units->units[unit];
 	battle_unit_t *other = &units->units[target];
-	return other->b_alive && (other->team != it->team) && (BattleTileDistance(from, other->tile) <= it->attack_range);
+	return it->b_alive && other->b_alive && (other->team != it->team) && (BattleTileDistance(from, other->tile) <= it->attack_range);
 }
 
 global_f b32
@@ -173,11 +204,21 @@ BattleUnitsBeginTurn(battle_units_t *units, u32 team)
 		idx < units->count;
 		++idx)
 	{
-		if(units->units[idx].team == team)
+		battle_unit_t *unit = &units->units[idx];
+		if(unit->team == team)
 		{
-			units->units[idx].damage_bonus = 0;
-			units->units[idx].b_moved = false;
-			units->units[idx].b_attacked = false;
+			unit->damage_bonus = 0;
+			unit->b_moved = false;
+			unit->b_attacked = false;
+
+			// A stunned hero has done everything already. An enemy's is lost when it comes to it.
+			unit->b_lost_turn = unit->b_stunned && (team == UnitTeam_Player);
+			if(unit->b_lost_turn)
+			{
+				unit->b_stunned = false;
+				unit->b_moved = true;
+				unit->b_attacked = true;
+			}
 		}
 	}
 }

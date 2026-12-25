@@ -175,6 +175,52 @@ TEST_CASE_FIXTURE(tests_battle_t, "turns: the player's first, then the enemy's, 
 	CHECK_EQ(turns.phase, (u32)BattlePhase_Victory); // over: nothing changes it
 }
 
+TEST_CASE_FIXTURE(tests_battle_t, "a stunned hero loses its next turn, cards too, and only that one; healing stops at the most; the fallen do nothing")
+{
+	u32 hero = Hero(1, 1, Card_Strike);
+	u32 other = Hero(1, 3, Card_Strike);
+	u32 enemy = Add(UnitTeam_Enemy, 2, 1);
+	battle_turns_t turns;
+	BattleTurnsBegin(&turns, &units);
+	CHECK_EQ(BattleTurnsRound(&turns), 1u);
+	units.units[hero].b_stunned = true;
+	CHECK(BattleCardCanTarget(&board, &units, hero, Card_Strike, battle_tile_t{ 2, 1 })); // this turn, still
+	BattleTurnsEnd(&turns, &units);
+	CHECK_EQ(BattleTurnsRound(&turns), 1u);
+	BattleTurnsEnd(&turns, &units);
+	CHECK_EQ(BattleTurnsRound(&turns), 2u);
+	CHECK(BattleUnitsIsDone(&units, hero));
+	CHECK_FALSE(units.units[hero].b_stunned);
+	CHECK_FALSE(BattleCardCanTarget(&board, &units, hero, Card_Strike, battle_tile_t{ 2, 1 }));
+	CHECK_FALSE(BattleUnitsIsDone(&units, other));
+
+	// A card picked goes to the one that can play it.
+	hand.cards[0] = Card_Strike;
+	hand.count = 1;
+	battle_selection_t selection = {};
+	selection.unit = hero;
+	BattleSelectionPickCard(&selection, &units, &hand, 0);
+	CHECK_EQ(selection.unit, other);
+	BattleTurnsEnd(&turns, &units);
+	BattleTurnsEnd(&turns, &units);
+	CHECK_FALSE(BattleUnitsIsDone(&units, hero));
+
+	units.units[hero].health = 7;
+	BattleUnitsHeal(&units, hero, 2);
+	CHECK_EQ(units.units[hero].health, 9);
+	BattleUnitsHeal(&units, hero, 0x7FFFFFFF);
+	CHECK_EQ(units.units[hero].health, 10);
+	BattleUnitsHeal(&units, hero, -3);
+	CHECK_EQ(units.units[hero].health, 10);
+
+	CHECK(BattleUnitsDamage(&units, &board, enemy, 100));
+	BattleUnitsHeal(&units, enemy, 5);
+	CHECK_EQ(units.units[enemy].health, 0);
+	CHECK_FALSE(BattleUnitsCanAttack(&units, enemy, units.units[enemy].tile, hero));
+	BattleUnitsPush(&units, &board, enemy, battle_tile_t{ 1, 1 }, 2);
+	CHECK_EQ(BattleUnitsAt(&units, &board, battle_tile_t{ 4, 1 }), (u32)BATTLE_NO_UNIT); // it is not on the board again
+}
+
 TEST_CASE_FIXTURE(tests_battle_t, "no heroes left is a defeat")
 {
 	u32 hero = Add(UnitTeam_Player, 0, 0, 2);

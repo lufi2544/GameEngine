@@ -2,4 +2,4 @@
 
 MY_FUNCTION()
 internal_f tests_unknown_t
-TestsBad(blueprint_call_t *call);
+TestsBad();

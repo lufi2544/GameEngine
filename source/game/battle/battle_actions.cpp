@@ -124,23 +124,67 @@ BattleActionWalk(battle_action_t *action, battle_board_t *board, battle_units_t 
 	return true;
 }
 
-/* The units that fell (a bit each) leave the level. */
+/* Its code, before its blueprint (battle_blueprint.h): it shows that it hurts, and back to idle by itself. */
 internal_f void
-BattleActionRemoveFallen(battle_units_t *units, engine_shared_data_t *shared_data, u32 fallen)
+OnHit_Implementation(engine_shared_data_t *shared_data, actor_t *actor, unit_component_t *unit, s32 damage, actor_handle_t attacker)
+{
+	AnimationsManagerActorSetState(SUBSYSTEM(shared_data, AnimationsManager), SUBSYSTEM(shared_data, ActorManager), actor->handle, CharacterState_Hurt);
+}
+
+/* A unit that had more health before: it is told how much and by whom, or it falls. A fallen one's actor goes now, or when what its
+ * OnDied began is over. */
+internal_f void
+BattleActionTellDamage(battle_unit_t *unit, engine_shared_data_t *shared_data, s32 health_before, actor_handle_t attacker)
+{
+	if(unit->health >= health_before)
+	{
+		return;
+	}
+	actor_manager_t *actor_manager = SUBSYSTEM(shared_data, ActorManager);
+	actor_t *actor = ActorManagerFindActor(actor_manager, unit->actor);
+	if(unit->b_alive)
+	{
+		OnHit(shared_data, actor, health_before - unit->health, attacker);
+		return;
+	}
+	LOG(LogGame, Log, "A unit of team %u falls", unit->team);
+	if(OnDied(shared_data, actor, attacker) > 0)
+	{
+		unit->b_leaving = true;
+		BattleActionAnimate(shared_data, unit, CharacterState_Hurt);
+		return;
+	}
+	ActorManagerDestroyActor(actor_manager, unit->actor);
+}
+
+global_f void
+BattleActionDamageUnit(battle_board_t *board, battle_units_t *units, u32 unit, s32 damage, engine_shared_data_t *shared_data)
+{
+	s32 health_before = units->units[unit].health;
+	if(damage > 0)
+	{
+		BattleUnitsDamage(units, board, unit, damage);
+		BattleActionTellDamage(&units->units[unit], shared_data, health_before, ACTOR_HANDLE_NONE);
+	}
+}
+
+global_f void
+BattleActionRemoveLeaving(battle_units_t *units, engine_shared_data_t *shared_data, b32 b_all)
 {
 	for(u32 idx = 0;
 		idx < units->count;
 		++idx)
 	{
-		if(fallen & (1u << idx))
+		battle_unit_t *unit = &units->units[idx];
+		if(unit->b_leaving && (b_all || !BlueprintManagerIsDoing(SUBSYSTEM(shared_data, BlueprintManager), unit->actor, (char*)"OnDied")))
 		{
-			LOG(LogGame, Log, "A unit of team %u falls", units->units[idx].team);
-			ActorManagerDestroyActor(SUBSYSTEM(shared_data, ActorManager), units->units[idx].actor);
+			unit->b_leaving = false;
+			ActorManagerDestroyActor(SUBSYSTEM(shared_data, ActorManager), unit->actor);
 		}
 	}
 }
 
-/* What a hit did: the fallen go, every unit stands on its tile (a card may push), and who was hurt shows it. */
+/* What a hit did: every unit stands on its tile (a card may push), who was hurt shows it, and the fallen go. */
 internal_f void
 BattleActionHit(battle_action_t *action, battle_board_t *board, battle_units_t *units, engine_shared_data_t *shared_data)
 {
@@ -152,20 +196,15 @@ BattleActionHit(battle_action_t *action, battle_board_t *board, battle_units_t *
 	{
 		health_before[idx] = units->units[idx].health;
 	}
-	u32 fallen = 0;
 	if(order->type == BattleOrder_Card)
 	{
+		u32 fallen = 0;
 		BattleCardApply(board, units, order->unit, order->card, order->tile, &fallen);
 	}
-	else if(BattleUnitsDamage(units, board, order->target, order->damage))
-	{
-		fallen = (1u << order->target);
-	}
-	else if(units->units[order->unit].attack_push > 0)
+	else if(!BattleUnitsDamage(units, board, order->target, order->damage) && (units->units[order->unit].attack_push > 0))
 	{
 		BattleUnitsPush(units, board, order->target, units->units[order->unit].tile, (s32)units->units[order->unit].attack_push);
 	}
-	BattleActionRemoveFallen(units, shared_data, fallen);
 	for(u32 idx = 0;
 		idx < units->count;
 		++idx)
@@ -175,11 +214,8 @@ BattleActionHit(battle_action_t *action, battle_board_t *board, battle_units_t *
 		{
 			vec3_t centre = BattleBoardTileCentre(board, unit->tile);
 			BattleActionPlace(shared_data, unit, centre.x, centre.z);
-			if(unit->health < health_before[idx])
-			{
-				BattleActionAnimate(shared_data, unit, CharacterState_Hurt); // back to idle by itself
-			}
 		}
+		BattleActionTellDamage(unit, shared_data, health_before[idx], units->units[order->unit].actor);
 	}
 }
 
@@ -205,6 +241,11 @@ BattleActionUpdate(battle_action_t *action, battle_board_t *board, battle_units_
 {
 	if(!action->b_running)
 	{
+		return false;
+	}
+	if(!units->units[action->order.unit].b_alive && !action->b_hit)
+	{
+		action->b_running = false; // it fell on its way (a blueprint)
 		return false;
 	}
 	action->seconds += dt;

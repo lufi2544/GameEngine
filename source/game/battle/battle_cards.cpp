@@ -33,7 +33,7 @@ global_f b32
 BattleCardCanTarget(battle_board_t *board, battle_units_t *units, u32 user, u32 card, battle_tile_t tile)
 {
 	card_desc_t *desc = BattleCardDesc(card);
-	if(!desc || (user >= units->count) || !units->units[user].b_alive || !BattleBoardInside(board, tile))
+	if(!desc || (user >= units->count) || !units->units[user].b_alive || units->units[user].b_lost_turn || !BattleBoardInside(board, tile))
 	{
 		return false;
 	}
@@ -127,8 +127,7 @@ BattleCardApply(battle_board_t *board, battle_units_t *units, u32 user, u32 card
 		battle_unit_t *unit = &units->units[there];
 		if(unit->team == it->team)
 		{
-			unit->health += desc->heal;
-			unit->health = (unit->health < unit->max_health) ? unit->health : unit->max_health;
+			BattleUnitsHeal(units, there, desc->heal);
 			continue;
 		}
 		if((desc->damage > 0) && BattleUnitsDamage(units, board, there, desc->damage + it->damage_bonus))

@@ -620,7 +620,15 @@ struct tests_fight_t : tests_block24_t
 
 	void Falls(u32 fallen)
 	{
-		BattleActionRemoveFallen(&battle.units, &g_engine->shared_data, fallen);
+		for(u32 idx = 0;
+			idx < battle.units.count;
+			++idx)
+		{
+			if(fallen & (1u << idx))
+			{
+				ActorManagerDestroyActor(&actors.actor_manager, battle.units.units[idx].actor);
+			}
+		}
 	}
 
 	void Hit(u32 unit)

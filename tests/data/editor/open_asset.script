@@ -1,0 +1,16 @@
+# From where an asset is used to its editor: the Open next to it, in the tab of an actor and in a Data Asset; again, it is the same tab.
+open ../data/actors/test_crate.asset
+expect front ../data/actors/test_crate.asset
+click "###open_file_name"
+expect front ../data/meshes/cube_simple_uv.asset
+show ../data/actors/test_crate.asset
+click "###open_file_name"
+expect front ../data/meshes/cube_simple_uv.asset
+expect saved ../data/actors/test_crate.asset
+# A Data Asset: the widget of a dialog.
+open ../data/dialogs/test_talk.asset
+expect front ../data/dialogs/test_talk.asset
+click "###open_widget"
+expect front ../data/widgets/dialog_widget.asset
+expect saved ../data/dialogs/test_talk.asset
+expect windows 1

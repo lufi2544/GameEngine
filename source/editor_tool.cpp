@@ -196,9 +196,15 @@ EditorFilePanelBuild(ui_state_t *ui, editor_file_panel_t *panel)
 	// How it is.
 	if(panel->error[0])
 	{
-		ui_box_t *error = UIBuildBox(ui, UIBoxFlag_DrawText, "");
+		u32 flags = UIBoxFlag_DrawText | (panel->b_error_button ? (UIBoxFlag_Clickable | UIBoxFlag_DrawBackground | UIBoxFlag_DrawHotEffects) : 0);
+		ui_box_t *error = UIBuildBox(ui, flags, (char*)(panel->b_error_button ? "###file_error" : ""));
+		error->background_color = ui->theme.panel_background;
 		UIBoxSetText(ui, error, panel->error, cstr_size(panel->error));
 		error->text_color = panel->error_color;
+		if(panel->b_error_button && UISignalFromBox(ui, error).b_clicked)
+		{
+			action = EditorFileAction_Error;
+		}
 	}
 	else if(panel->b_dirty)
 	{

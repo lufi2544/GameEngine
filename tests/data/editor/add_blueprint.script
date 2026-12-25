@@ -1,0 +1,19 @@
+# From an actor to its logic in a click: a new blueprint called like it, on the actor and open; then the button opens that one. Undone, the
+# actor has none, and the file stays: the next one has a number.
+click "New"
+click "###actor_name"
+type test_script_door
+key Enter
+click "Add blueprint"
+expect front ../data/blueprints/test_script_door.asset
+expect saved ../data/blueprints/test_script_door.asset
+expect box "1  On Begin"
+show level
+expect dirty level
+click "Edit blueprint"
+expect front ../data/blueprints/test_script_door.asset
+show level
+key Ctrl+Z
+expect no_box "Edit blueprint"
+click "Add blueprint"
+expect front ../data/blueprints/test_script_door_2.asset
