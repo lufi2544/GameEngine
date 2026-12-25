@@ -1393,6 +1393,47 @@ TEST_CASE_FIXTURE(tests_blueprint_editor_t, "a property: added, named, its boxes
 	CHECK(TestsContains(blueprint_editor->problem, (char*)"no property times"));
 }
 
+TEST_CASE_FIXTURE(tests_blueprint_editor_t, "a property that is a list: its boxes in the menu, its line, and another type takes them to theirs")
+{
+	Open("{ id 1 function \"OnBegin\" next { 2 } } { id 2 function \"WaitSeconds\" x 300 }");
+	ClickText("+ Add property");
+	REQUIRE(BlueprintEditorRenameProperty(blueprint_editor, 0, (char*)"met"));
+	Frame();
+	ClickText("a whole number");
+	ClickText("a list of actors");
+	CHECK_EQ((u32)blueprint_editor->working->properties[0].type, (u32)BlueprintProperty_Actors);
+	Frame();
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"met = empty", true));
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"It begins empty", false));
+
+	f32 x = 0.0f;
+	f32 y = 0.0f;
+	BlueprintEditorOutputPoint(blueprint_editor, Node(2), 0, &x, &y);
+	Drag(x - 8.0f, y, 800.0f, 500.0f);
+	Frame();
+	CHECK_FALSE(TestsEditorFindUIBox(&window.ui, (char*)"  Set met", true));
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"  Add to met", true));
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"  Take from met", true));
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"  Empty met", true));
+	ClickText("  If it is in met");
+	CHECK_EQ(Node(2)->next[0], 3u);
+	CHECK(TestsText(NameText(Node(3)->function)) == "PropertyListHasActor");
+	Frame();
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"3  If it is in met", false));
+
+	// What it gives is a list, for a loop.
+	blueprint_node_t *get = BlueprintEditorAddNode(blueprint_editor, (char*)"PropertyGetActors", 0.0f, 300.0f);
+	get->values[0].name = Name("property");
+	get->values[0].text = Name("met");
+	CHECK_EQ(BlueprintNodeOutputType(blueprint_editor->working, get, Name("actors")), (u32)MetaType_blueprint_list_t);
+
+	BlueprintEditorSetPropertyType(blueprint_editor, 0, BlueprintProperty_Numbers);
+	CHECK(TestsText(NameText(Node(3)->function)) == "PropertyListHasNumber");
+	CHECK(TestsText(NameText(Node(4)->function)) == "PropertyGetNumbers");
+	CHECK(Value(3, "property") == "met");
+	CHECK_FALSE(window.ui.b_out_of_boxes);
+}
+
 TEST_CASE_FIXTURE(tests_blueprint_editor_t, "a property is picked in its panel, and a box of one can use another of its type; what was edited is saved and read")
 {
 	Open("{ id 1 function \"OnBegin\" next { 2 } } { id 2 function \"PropertySetNumber\" x 300 values { { name \"property\" text \"value\" } } }");

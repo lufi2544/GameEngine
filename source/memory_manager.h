@@ -102,7 +102,7 @@ static const memory_sandbox_desc_t k_memory_sandboxes[] =
 	// The game's widgets and the widget assets they use (widget_manager.h): all in its struct, ~800 KB.
 	{ enum_memory_sandbox_widget_manager,     Megabyte(2),  TRACE_NAME("Memory widget manager KB")     },
 	// The blueprints going on (blueprint.h): all in its struct, ~20 KB (who has begun, by actor slot).
-	{ enum_memory_sandbox_blueprint_manager,  Kilobyte(256), TRACE_NAME("Memory blueprint manager KB")  },
+	{ enum_memory_sandbox_blueprint_manager,  Kilobyte(640), TRACE_NAME("Memory blueprint manager KB")  },
 	// What the engine calls of the game's components (component_manager.h): all in its struct, ~45 KB (who has begun, by actor slot).
 	{ enum_memory_sandbox_component_manager,  Kilobyte(64), TRACE_NAME("Memory component manager KB")  },
 };

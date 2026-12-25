@@ -132,12 +132,32 @@ BlueprintNodeValue(blueprint_node_t *node, char *name)
 
 static const blueprint_property_type_desc_t k_blueprint_property_types[] =
 {
-	{ BlueprintProperty_Number,  MetaType_s32,            "PropertyGetNumber",  "PropertySetNumber",  "PropertyAddNumber" },
-	{ BlueprintProperty_Decimal, MetaType_f32,            "PropertyGetDecimal", "PropertySetDecimal", 0                   },
-	{ BlueprintProperty_YesNo,   MetaType_bool,           "PropertyGetYesNo",   "PropertySetYesNo",   0                   },
-	{ BlueprintProperty_Actor,   MetaType_actor_handle_t, "PropertyGetActor",   "PropertySetActor",   0                   },
+	{ BlueprintProperty_Number,  MetaType_s32,            0, { "PropertyGetNumber",  "PropertySetNumber",  "PropertyAddNumber" } },
+	{ BlueprintProperty_Decimal, MetaType_f32,            0, { "PropertyGetDecimal", "PropertySetDecimal" } },
+	{ BlueprintProperty_YesNo,   MetaType_bool,           0, { "PropertyGetYesNo",   "PropertySetYesNo" } },
+	{ BlueprintProperty_Actor,   MetaType_actor_handle_t, 0, { "PropertyGetActor",   "PropertySetActor" } },
+	{ BlueprintProperty_Numbers, MetaType_s32,            "a list of numbers",
+	  { "PropertyGetNumbers", 0, "PropertyListAddNumber", "PropertyListTakeNumber", "PropertyListHasNumber", "PropertyListEmptyNumbers" } },
+	{ BlueprintProperty_Actors,  MetaType_actor_handle_t, "a list of actors",
+	  { "PropertyGetActors",  0, "PropertyListAddActor",  "PropertyListTakeActor",  "PropertyListHasActor",  "PropertyListEmptyActors" } },
 };
 static_assert((ArrayCount(k_blueprint_property_types)) == BlueprintProperty_Num, "A row per type of property, in enum order");
+
+/* What each one does, before the name of the property: "Add to times". */
+static const char *k_blueprint_property_words[] = { "Get", "Set", "Add to", "Take from", "If it is in", "Empty" };
+static_assert((ArrayCount(k_blueprint_property_words)) == BlueprintPropertyFunction_Num, "The words of each function, in enum order");
+
+/** Which of the functions of this type it is, BlueprintPropertyFunction_Num if none. */
+internal_f u32
+BlueprintPropertyWhichFunction(blueprint_property_type_desc_t *type, char *function)
+{
+	u32 which = 0;
+	while((which < BlueprintPropertyFunction_Num) && !(type->functions[which] && cstr_compare(type->functions[which], function)))
+	{
+		++which;
+	}
+	return which;
+}
 
 global_f blueprint_property_type_desc_t*
 BlueprintPropertyType(u32 type)
@@ -153,7 +173,7 @@ BlueprintPropertyTypeOfFunction(blueprint_function_desc_t *function)
 		++idx)
 	{
 		blueprint_property_type_desc_t *desc = (blueprint_property_type_desc_t*)&k_blueprint_property_types[idx];
-		if(cstr_compare(function->name, desc->get) || cstr_compare(function->name, desc->set) || (desc->add && cstr_compare(function->name, desc->add)))
+		if(BlueprintPropertyWhichFunction(desc, function->name) != BlueprintPropertyFunction_Num)
 		{
 			return desc;
 		}
@@ -185,7 +205,7 @@ BlueprintFunctionWriteName(blueprint_function_desc_t *function, name_t property,
 		text_format(text, text_size, "%s", function->title ? function->title : function->name);
 		return text;
 	}
-	char *what = cstr_compare(function->name, type->get) ? (char*)"Get" : cstr_compare(function->name, type->set) ? (char*)"Set" : (char*)"Add to";
+	char *what = (char*)k_blueprint_property_words[BlueprintPropertyWhichFunction(type, function->name)];
 	text_format(text, text_size, "%s %s", what, NameIsNone(property) ? (char*)"(nothing)" : NameText(property));
 	return text;
 }
@@ -549,7 +569,7 @@ global_f b32
 BlueprintPropertyReadStart(blueprint_property_t *property, u64 *value)
 {
 	*value = 0;
-	if(NameIsNone(property->text))
+	if(NameIsNone(property->text) || BlueprintPropertyType(property->type)->list)
 	{
 		return true;
 	}
@@ -1330,8 +1350,8 @@ BlueprintManagerFindMemory(blueprint_manager_t *blueprint_manager, name_t bluepr
 	return 0;
 }
 
-global_f u64*
-BlueprintMemoryValue(blueprint_memory_t *memory, name_t property)
+global_f blueprint_memory_value_t*
+BlueprintMemoryFind(blueprint_memory_t *memory, name_t property)
 {
 	for(u32 idx = 0;
 		idx < memory->value_count;
@@ -1339,11 +1359,17 @@ BlueprintMemoryValue(blueprint_memory_t *memory, name_t property)
 	{
 		if(NameEquals(memory->values[idx].name, property))
 		{
-			return &memory->values[idx].value;
+			return &memory->values[idx];
 		}
 	}
 	LOG(LogBlueprint, Error, "%s keeps no property %s: nobody looked before asking", NameText(memory->blueprint), NameText(property));
-	return &memory->values[0].value;
+	return &memory->values[0];
+}
+
+global_f u64*
+BlueprintMemoryValue(blueprint_memory_t *memory, name_t property)
+{
+	return &BlueprintMemoryFind(memory, property)->value;
 }
 
 global_f b32
@@ -1536,6 +1562,7 @@ BlueprintManagerRunMemory(blueprint_manager_t *blueprint_manager, blueprint_run_
 	{
 		blueprint_property_t *property = &blueprint->properties[idx];
 		blueprint_memory_value_t *value = &memory->values[idx];
+		*value = {};
 		value->name = property->name;
 		value->type = property->type;
 		if(!BlueprintPropertyReadStart(property, &value->value))
@@ -1549,7 +1576,7 @@ BlueprintManagerRunMemory(blueprint_manager_t *blueprint_manager, blueprint_run_
 		{
 			if(NameEquals(before.values[old].name, value->name) && (before.values[old].type == value->type))
 			{
-				value->value = before.values[old].value;
+				*value = before.values[old];
 			}
 		}
 	}

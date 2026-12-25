@@ -866,6 +866,66 @@ TEST_CASE_FIXTURE(tests_blueprint_fixture_t, "properties: the logic is shared, w
 	CHECK_EQ(blueprint_manager.memory_count, 0u);
 }
 
+TEST_CASE_FIXTURE(tests_blueprint_fixture_t, "a property that is a list: put in, asked, gone through and taken off by its boxes; each actor has its own")
+{
+	transform_t transform = TransformIdentity();
+	actor_handle_t other = ActorManagerCreateActor(actor_manager, &transform);
+	Write("{ id 1 function \"OnBegin\" next { 2 } }"
+	      "{ id 2 function \"Repeat\" next { 3 4 } values { { name \"times\" text \"3\" } } }"
+	      "{ id 3 function \"PropertyListAddNumber\" values { { name \"property\" text \"seen\" } { name \"value\" from 2 output \"index\" } } }"
+	      "{ id 4 function \"PropertyListHasNumber\" next { 5 } values { { name \"property\" text \"seen\" } { name \"value\" text \"2\" } } }"
+	      "{ id 5 function \"PropertyListTakeNumber\" next { 6 } values { { name \"property\" text \"seen\" } { name \"value\" text \"1\" } } }"
+	      "{ id 6 function \"ForEach\" next { 7 8 } values { { name \"list\" from 9 output \"numbers\" } } }"
+	      "{ id 7 function \"IsEqual\" values { { name \"a\" from 6 output \"element\" } } }"
+	      "{ id 8 function \"PropertyListAddActor\" next { 11 } values { { name \"property\" text \"met\" } { name \"value\" from 10 } } }"
+	      "{ id 9 function \"PropertyGetNumbers\" values { { name \"property\" text \"seen\" } } }"
+	      "{ id 10 function \"Self\" }"
+	      "{ id 11 function \"PropertyListHasActor\" values { { name \"property\" text \"met\" } { name \"value\" from 10 } } } }"
+	      "properties { { name \"seen\" type BlueprintProperty_Numbers } { name \"met\" type BlueprintProperty_Actors }");
+	AssetManagerClearReflected(assets.asset_manager);
+	blueprint_component_t component = { path };
+	REQUIRE(ActorManagerActorAddComponent(actor_manager, actor, ComponentType_Blueprint, &component));
+	Update(0.1f);
+	CHECK(TestsContains(Way().to_cstr(), (char*)"4 PropertyListHasNumber (property = seen) = Yes"));
+	CHECK(TestsContains(Way().to_cstr(), (char*)"6 ForEach (list = 2 in it) = 0 > 7 IsEqual (a = 0) = Yes > 6 ForEach = 1 > 7 IsEqual (a = 2) = No > 6 ForEach = Done"));
+	CHECK(TestsContains(Way().to_cstr(), (char*)"= Yes"));
+	blueprint_memory_t *memory = BlueprintManagerFindMemory(&blueprint_manager, path, actor);
+	REQUIRE(memory);
+
+	// The actors: each one once, nobody never, and one that goes from the level goes from it.
+	engine_shared_data_t *shared_data = blueprint_manager.shared_data;
+	name_t met = NameFromText(TestsLevelStrings(), (char*)"met");
+	CHECK(PropertyListHasActor(memory, met, actor));
+	PropertyListAddActor(shared_data, memory, met, actor);
+	PropertyListAddActor(shared_data, memory, met, ACTOR_HANDLE_NONE);
+	PropertyListAddActor(shared_data, memory, met, other);
+	blueprint_actors_t actors = PropertyGetActors(shared_data, memory, met);
+	CHECK(ActorHandleEqual(actors.actors[0], actor));
+	CHECK(ActorHandleEqual(actors.actors[1], other));
+	CHECK(ActorHandleEqual(actors.actors[2], ACTOR_HANDLE_NONE));
+	ActorManagerDestroyActor(actor_manager, other);
+	CHECK(ActorHandleEqual(PropertyGetActors(shared_data, memory, met).actors[1], ACTOR_HANDLE_NONE));
+	PropertyListTakeActor(memory, met, actor);
+	CHECK_FALSE(PropertyListHasActor(memory, met, actor));
+
+	// As many as fit: one more is not in it, and nothing else is written. Emptied, there are none.
+	name_t seen = NameFromText(TestsLevelStrings(), (char*)"seen");
+	PropertyListEmptyNumbers(memory, seen);
+	CHECK_EQ(PropertyGetNumbers(memory, seen).numbers_count, 0u);
+	for(u32 idx = 0;
+		idx <= BLUEPRINT_KEPT_MAX;
+		++idx)
+	{
+		PropertyListAddNumber(memory, seen, (s32)idx);
+	}
+	blueprint_numbers_t numbers = PropertyGetNumbers(memory, seen);
+	CHECK_EQ(numbers.numbers_count, (u32)BLUEPRINT_KEPT_MAX);
+	CHECK_EQ(numbers.numbers[BLUEPRINT_KEPT_MAX - 1], BLUEPRINT_KEPT_MAX - 1);
+	CHECK_FALSE(PropertyListHasNumber(memory, seen, BLUEPRINT_KEPT_MAX));
+	CHECK(PropertyListHasNumber(memory, seen, 0));
+	CHECK_EQ(PropertyGetActors(shared_data, memory, met).actors[0].value, 0u);
+}
+
 TEST_CASE_FIXTURE(tests_blueprint_fixture_t, "properties when the file changes while it plays: a new one begins, the same ones stay, one of another type begins again")
 {
 	static blueprint_asset_t blueprint;

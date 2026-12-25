@@ -95,6 +95,74 @@ MY_FUNCTION()
 global_f void
 PropertySetActor(blueprint_memory_t *memory, name_t property, actor_handle_t value);
 
+/* What is in a property that is a list. */
+MY_STRUCT()
+struct blueprint_numbers_t
+{
+	MY_PROPERTY()
+	s32 numbers[BLUEPRINT_KEPT_MAX];
+
+	MY_PROPERTY()
+	u32 numbers_count; // a 0 is a number like any other
+};
+
+MY_STRUCT()
+struct blueprint_actors_t
+{
+	MY_PROPERTY()
+	actor_handle_t actors[BLUEPRINT_KEPT_MAX];
+};
+
+/* The numbers in this list now: to go through them, or to know how many there are. */
+MY_FUNCTION()
+global_f blueprint_numbers_t
+PropertyGetNumbers(blueprint_memory_t *memory, name_t property);
+
+/* Puts a number at the end of this list, to remember it. Up to 32. */
+MY_FUNCTION(Required=(value))
+global_f void
+PropertyListAddNumber(blueprint_memory_t *memory, name_t property, s32 value);
+
+/* Takes a number off this list: remove it, forget it. Every time that it is there. */
+MY_FUNCTION(Required=(value))
+global_f void
+PropertyListTakeNumber(blueprint_memory_t *memory, name_t property, s32 value);
+
+/* Whether a number is in this list: it has it, it contains it, already. */
+MY_FUNCTION(Required=(value))
+global_f b32
+PropertyListHasNumber(blueprint_memory_t *memory, name_t property, s32 value);
+
+/* Takes everything off this list: clear it, forget them all. */
+MY_FUNCTION()
+global_f void
+PropertyListEmptyNumbers(blueprint_memory_t *memory, name_t property);
+
+/* The actors in this list now: to go through them, or to know how many there are. */
+MY_FUNCTION()
+global_f blueprint_actors_t
+PropertyGetActors(engine_shared_data_t *shared_data, blueprint_memory_t *memory, name_t property);
+
+/* Puts an actor in this list, to remember who it was: only once, if it is there already nothing changes. Up to 32. */
+MY_FUNCTION()
+global_f void
+PropertyListAddActor(engine_shared_data_t *shared_data, blueprint_memory_t *memory, name_t property, actor_handle_t value);
+
+/* Takes an actor off this list: remove it, forget it. */
+MY_FUNCTION()
+global_f void
+PropertyListTakeActor(blueprint_memory_t *memory, name_t property, actor_handle_t value);
+
+/* Whether an actor is in this list: it has it, it contains it, already met. */
+MY_FUNCTION()
+global_f b32
+PropertyListHasActor(blueprint_memory_t *memory, name_t property, actor_handle_t value);
+
+/* Takes everyone off this list: clear it, forget them all. */
+MY_FUNCTION()
+global_f void
+PropertyListEmptyActors(blueprint_memory_t *memory, name_t property);
+
 /////////////////////////////
 /// LISTS: whatever they are of (blueprint_list_t)
 

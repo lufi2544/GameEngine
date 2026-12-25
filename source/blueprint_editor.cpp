@@ -1024,12 +1024,11 @@ BlueprintEditorSetPropertyType(blueprint_editor_t *blueprint_editor, u32 idx, u3
 			continue;
 		}
 
-		// "Add to" stays as it is if the new type has none: it says what is wrong.
-		char *function = NameText(user->function);
-		b32 b_get = cstr_compare(function, before->get);
-		if(b_get || cstr_compare(function, before->set))
+		// The one of the new type that does the same. One that it has not ("Add to" of a yes or no) stays as it is: it says what is wrong.
+		u32 which = BlueprintPropertyWhichFunction(before, NameText(user->function));
+		if((which != BlueprintPropertyFunction_Num) && after->functions[which])
 		{
-			user->function = NameFromText(blueprint_editor->string_table, b_get ? after->get : after->set);
+			user->function = NameFromText(blueprint_editor->string_table, after->functions[which]);
 
 			// Only which property, and a value by a wire (into the parameter of the new one): what was written is of the old type.
 			blueprint_value_t old[BLUEPRINT_NODE_VALUES_MAX];
@@ -3241,7 +3240,7 @@ BlueprintEditorBuildMenuCount(blueprint_editor_t *blueprint_editor, ui_state_t *
 
 	// The box is picked after it: what is shown on the right is how much it adds.
 	blueprint_property_t *property = BlueprintEditorAddProperty(blueprint_editor, (char*)"times");
-	blueprint_function_desc_t *function = BlueprintFunctionFind(BlueprintPropertyType(BlueprintProperty_Number)->add);
+	blueprint_function_desc_t *function = BlueprintFunctionFind(BlueprintPropertyType(BlueprintProperty_Number)->functions[BlueprintPropertyFunction_Add]);
 	if(property && function)
 	{
 		blueprint_node_t *node = BlueprintEditorAddFromMenu(blueprint_editor, function, property->name);
@@ -3266,12 +3265,11 @@ BlueprintEditorBuildMenuProperties(blueprint_editor_t *blueprint_editor, ui_stat
 	{
 		blueprint_property_t *property = &blueprint_editor->working->properties[idx];
 		blueprint_property_type_desc_t *type = BlueprintPropertyType(property->type);
-		char *functions[] = { type->get, type->set, type->add };
 		for(u32 which = 0;
-			which < ArrayCount(functions);
+			which < BlueprintPropertyFunction_Num;
 			++which)
 		{
-			blueprint_function_desc_t *function = functions[which] ? BlueprintFunctionFind(functions[which]) : 0;
+			blueprint_function_desc_t *function = type->functions[which] ? BlueprintFunctionFind(type->functions[which]) : 0;
 			char shown[BLUEPRINT_EDITOR_TEXT_MAX];
 			char text[SERIALIZER_ERROR_MAX * 2];
 			if(!function || !BlueprintEditorMenuHas(blueprint_editor, function))
@@ -3742,7 +3740,7 @@ BlueprintEditorBuildProperty(blueprint_editor_t *blueprint_editor, ui_state_t *u
 
 	// Its type. What it was worth does not fit in another one.
 	char shown[BLUEPRINT_EDITOR_TEXT_MAX];
-	char *type_name = BlueprintEditorTypeName(type->meta_type, shown, sizeof(shown)); // not always in shown
+	char *type_name = type->list ? type->list : BlueprintEditorTypeName(type->meta_type, shown, sizeof(shown)); // not always in shown
 	if(UIDropdownBegin(ui, "type###property_type", type_name, cstr_size(type_name)))
 	{
 		for(u32 other = 0;
@@ -3751,8 +3749,9 @@ BlueprintEditorBuildProperty(blueprint_editor_t *blueprint_editor, ui_state_t *u
 		{
 			char other_name[BLUEPRINT_EDITOR_TEXT_MAX];
 			char item[BLUEPRINT_EDITOR_TEXT_MAX];
+			blueprint_property_type_desc_t *other_type = BlueprintPropertyType(other);
 			text_format(item, sizeof(item), "%s###property_type_%u",
-			            BlueprintEditorTypeName(BlueprintPropertyType(other)->meta_type, other_name, sizeof(other_name)), other);
+			            other_type->list ? other_type->list : BlueprintEditorTypeName(other_type->meta_type, other_name, sizeof(other_name)), other);
 			if(UIDropdownItem(ui, item, other == (u32)property->type) && (other != (u32)property->type))
 			{
 				BlueprintEditorSetPropertyType(blueprint_editor, idx, other);
@@ -3765,9 +3764,9 @@ BlueprintEditorBuildProperty(blueprint_editor_t *blueprint_editor, ui_state_t *u
 	type = BlueprintPropertyType(property->type);
 	u64 value = 0;
 	BlueprintPropertyReadStart(property, &value);
-	if(type->type == BlueprintProperty_Actor)
+	if(type->list || (type->type == BlueprintProperty_Actor))
 	{
-		UILabel(ui, "It begins as nobody").box->text_color = ui->theme.text_weak;
+		UILabel(ui, (char*)(type->list ? "It begins empty" : "It begins as nobody")).box->text_color = ui->theme.text_weak;
 	}
 	else
 	{
@@ -3840,7 +3839,14 @@ BlueprintEditorBuildProperties(blueprint_editor_t *blueprint_editor, ui_state_t 
 		}
 		char shown[BLUEPRINT_VALUE_TEXT_MAX];
 		member_definition member = { "value", meta_type, 0, 0, 0 };
-		BlueprintWriteValueText(&member, &value, shown, sizeof(shown));
+		if(BlueprintPropertyType(property->type)->list)
+		{
+			text_format(shown, sizeof(shown), (char*)((value > 0) ? "%u in it" : "empty"), (u32)value);
+		}
+		else
+		{
+			BlueprintWriteValueText(&member, &value, shown, sizeof(shown));
+		}
 		actor_t *actor = (property->type == BlueprintProperty_Actor) ?
 		                 ActorManagerFindActor(SUBSYSTEM(blueprint_editor->shared_data, ActorManager), *(actor_handle_t*)&value) : 0;
 		char text[BLUEPRINT_EDITOR_TEXT_MAX * 2];

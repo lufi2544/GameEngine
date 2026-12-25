@@ -69,6 +69,7 @@
 #define BLUEPRINT_COMMENTS_MAX   16
 #define BLUEPRINT_REROUTES_MAX   64
 #define BLUEPRINT_PROPERTIES_MAX 16   // of one blueprint
+#define BLUEPRINT_KEPT_MAX       32   // in a property that is a list
 #define BLUEPRINT_MEMORIES_MAX   128  // actors (and blueprints of assets) with properties in use at once
 #define BLUEPRINT_PROPERTY       "property" // the parameter that says which one, in the functions of the properties
 
@@ -78,7 +79,9 @@ enum enum_blueprint_property_type : u32
 	BlueprintProperty_Number,
 	BlueprintProperty_Decimal,
 	BlueprintProperty_YesNo,
-	BlueprintProperty_Actor, // nobody until it is set
+	BlueprintProperty_Actor,   // nobody until it is set
+	BlueprintProperty_Numbers, // a list: empty until something is put in it
+	BlueprintProperty_Actors,  // the same: each one only once, and it goes from it when it goes from the level
 
 	BlueprintProperty_Num
 };
@@ -94,17 +97,28 @@ struct blueprint_property_t
 	enum_blueprint_property_type type;
 
 	MY_PROPERTY()
-	name_t text; // how it begins, as in a file: "3", "true". None = zero, no, nobody
+	name_t text; // how it begins, as in a file: "3", "true". None = zero, no, nobody. Of a list, nothing: it begins empty
 };
 
 /* What each type is, and its functions: the boxes that use it. */
+enum enum_blueprint_property_function
+{
+	BlueprintPropertyFunction_Get,
+	BlueprintPropertyFunction_Set,
+	BlueprintPropertyFunction_Add,
+	BlueprintPropertyFunction_Take,
+	BlueprintPropertyFunction_Has,
+	BlueprintPropertyFunction_Empty,
+
+	BlueprintPropertyFunction_Num
+};
+
 struct blueprint_property_type_desc_t
 {
 	u32 type;      // enum_blueprint_property_type
-	u32 meta_type; // of its value
-	char *get;
-	char *set;
-	char *add;     // 0 = it has none
+	u32 meta_type; // of its value; of a list, of each one in it
+	char *list;    // what a list is called, 0 = it is not one
+	char *functions[BlueprintPropertyFunction_Num]; // 0 = it has none
 };
 
 /* A parameter of a box, by name. One that is not there is zero (in an event: any). */
@@ -440,7 +454,10 @@ struct blueprint_memory_value_t
 {
 	name_t name;
 	u32 type;  // enum_blueprint_property_type
-	u64 value; // of that type, from its first byte
+	u64 value; // of that type, from its first byte; of a list, how many there are
+
+	// The ones of a list, one after the other: s32 or actor_handle_t. The rest of the properties do not use them.
+	u32 elements[BLUEPRINT_KEPT_MAX];
 };
 
 struct blueprint_memory_t
@@ -500,6 +517,10 @@ BlueprintManagerFindMemory(blueprint_manager_t *blueprint_manager, name_t bluepr
 /** Where the value of a property is. It has to be there: whoever calls the functions of the properties has seen it. */
 global_f u64*
 BlueprintMemoryValue(blueprint_memory_t *memory, name_t property);
+
+/** The property itself, where a list has its elements. The same: it has to be there. */
+global_f blueprint_memory_value_t*
+BlueprintMemoryFind(blueprint_memory_t *memory, name_t property);
 
 /** If what this event of the actor began is still going on, in its blueprint. */
 MY_GAME_API()

@@ -112,6 +112,143 @@ PropertySetActor(blueprint_memory_t *memory, name_t property, actor_handle_t val
 	*(actor_handle_t*)BlueprintMemoryValue(memory, property) = value;
 }
 
+/// Its lists: the elements are 4 bytes each, a number or an actor, and are compared as they are.
+
+internal_f void
+BlueprintKeptAdd(blueprint_memory_value_t *kept, u32 element)
+{
+	if(kept->value == ArrayCount(kept->elements))
+	{
+		LOG(LogBlueprint, Warning, "%s is full, that one is not in it: %u at most (BLUEPRINT_KEPT_MAX)", NameText(kept->name), BLUEPRINT_KEPT_MAX);
+		return;
+	}
+	kept->elements[kept->value++] = element;
+}
+
+/** The ones that are this one go; the rest close up, in their order. */
+internal_f void
+BlueprintKeptTake(blueprint_memory_value_t *kept, u32 element)
+{
+	u32 left = 0;
+	for(u32 idx = 0;
+		idx < kept->value;
+		++idx)
+	{
+		if(kept->elements[idx] != element)
+		{
+			kept->elements[left++] = kept->elements[idx];
+		}
+	}
+	kept->value = left;
+}
+
+internal_f b32
+BlueprintKeptHas(blueprint_memory_value_t *kept, u32 element)
+{
+	for(u32 idx = 0;
+		idx < kept->value;
+		++idx)
+	{
+		if(kept->elements[idx] == element)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+/** The actors that are not in the level any more go from it. */
+internal_f void
+BlueprintKeptDropGone(engine_shared_data_t *shared_data, blueprint_memory_value_t *kept)
+{
+	actor_manager_t *actor_manager = SUBSYSTEM(shared_data, ActorManager);
+	u32 left = 0;
+	for(u32 idx = 0;
+		idx < kept->value;
+		++idx)
+	{
+		if(ActorManagerActorIsAlive(actor_manager, { kept->elements[idx] }))
+		{
+			kept->elements[left++] = kept->elements[idx];
+		}
+	}
+	kept->value = left;
+}
+
+global_f blueprint_numbers_t
+PropertyGetNumbers(blueprint_memory_t *memory, name_t property)
+{
+	blueprint_memory_value_t *kept = BlueprintMemoryFind(memory, property);
+	blueprint_numbers_t list = {};
+	list.numbers_count = (u32)kept->value;
+	bytes_copy(list.numbers, kept->elements, kept->value * sizeof(s32));
+	return list;
+}
+
+global_f void
+PropertyListAddNumber(blueprint_memory_t *memory, name_t property, s32 value)
+{
+	BlueprintKeptAdd(BlueprintMemoryFind(memory, property), (u32)value);
+}
+
+global_f void
+PropertyListTakeNumber(blueprint_memory_t *memory, name_t property, s32 value)
+{
+	BlueprintKeptTake(BlueprintMemoryFind(memory, property), (u32)value);
+}
+
+global_f b32
+PropertyListHasNumber(blueprint_memory_t *memory, name_t property, s32 value)
+{
+	return BlueprintKeptHas(BlueprintMemoryFind(memory, property), (u32)value);
+}
+
+global_f void
+PropertyListEmptyNumbers(blueprint_memory_t *memory, name_t property)
+{
+	BlueprintMemoryFind(memory, property)->value = 0;
+}
+
+global_f blueprint_actors_t
+PropertyGetActors(engine_shared_data_t *shared_data, blueprint_memory_t *memory, name_t property)
+{
+	blueprint_memory_value_t *kept = BlueprintMemoryFind(memory, property);
+	BlueprintKeptDropGone(shared_data, kept);
+	blueprint_actors_t list = {};
+	bytes_copy(list.actors, kept->elements, kept->value * sizeof(actor_handle_t));
+	return list;
+}
+
+global_f void
+PropertyListAddActor(engine_shared_data_t *shared_data, blueprint_memory_t *memory, name_t property, actor_handle_t value)
+{
+	// Nobody is not somebody to remember.
+	blueprint_memory_value_t *kept = BlueprintMemoryFind(memory, property);
+	BlueprintKeptDropGone(shared_data, kept);
+	if(!ActorHandleEqual(value, ACTOR_HANDLE_NONE) && !BlueprintKeptHas(kept, value.value))
+	{
+		BlueprintKeptAdd(kept, value.value);
+	}
+}
+
+global_f void
+PropertyListTakeActor(blueprint_memory_t *memory, name_t property, actor_handle_t value)
+{
+	BlueprintKeptTake(BlueprintMemoryFind(memory, property), value.value);
+}
+
+global_f b32
+PropertyListHasActor(blueprint_memory_t *memory, name_t property, actor_handle_t value)
+{
+	return BlueprintKeptHas(BlueprintMemoryFind(memory, property), value.value);
+}
+
+global_f void
+PropertyListEmptyActors(blueprint_memory_t *memory, name_t property)
+{
+	BlueprintMemoryFind(memory, property)->value = 0;
+}
+
 /////////////////////////////
 /// LISTS
 
