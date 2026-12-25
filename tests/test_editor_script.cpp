@@ -177,6 +177,7 @@ TEST_CASE("--script: the scripts of tests/data/editor")
 		{ "import_text",   TESTS_SCRIPT_SIZE },
 		{ "references",    TESTS_SCRIPT_SIZE },
 		{ "rename",        TESTS_SCRIPT_SIZE " --level " TESTS_SCRIPT_BOX_LEVEL },
+		{ "game_mode", "--level ../data/levels/test_alley.level" },
 		{ "input",         TESTS_SCRIPT_SIZE },
 		{ "eight_tabs",    TESTS_SCRIPT_SIZE },
 		{ "game_reload",   TESTS_SCRIPT_SIZE " --game " TESTS_SCRIPT_GAME },

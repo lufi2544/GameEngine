@@ -7,7 +7,7 @@ lighting
 {
 	ambient { r 0.37 g 0.41 b 0.55 }
 }
-game_mode "Battle"
+game_mode "../data/game_modes/battle.asset"
 actor
 {
 	name "floor"

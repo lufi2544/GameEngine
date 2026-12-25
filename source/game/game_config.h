@@ -11,6 +11,8 @@ struct game_config_battle_t
 	u32 hand_seed;      // the shared deck's shuffle: the same seed, the same draws
 	MY_PROPERTY()
 	u32 plays_per_turn; // cards the heroes may play in a turn
+	MY_PROPERTY()
+	name_t game_mode;   // the GameMode asset of a fight that begins without another level (BattleRequest); none = the rules alone
 };
 
 MY_STRUCT()
@@ -32,13 +34,14 @@ struct game_config_t
 
 typedef game_config_t config_Game_t; // CONFIG(shared_data, Game)
 
-static const game_config_t k_game_config_default = { { 0x9E3779B9u, 3 }, {} };
+static const game_config_t k_game_config_default = { { 0x9E3779B9u, 3, {} }, {} };
 
 static const config_field_desc_t k_game_config_fields[] =
 {
 	//  path                   when              min  max
 	{ "battle.hand_seed",      ConfigApply_Live, 1,   4294967295.0f },
 	{ "battle.plays_per_turn", ConfigApply_Live, 1,   10            },
+	{ "battle.game_mode",      ConfigApply_Live, 0,   0             },
 	{ "dialog.widget",         ConfigApply_Live, 0,   0             },
 };
 

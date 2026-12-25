@@ -29,7 +29,7 @@ struct level_t
 	live_level_t live;       // the level on screen: EngineLoadLevel / EngineSaveLevel
 	level_change_t change;
 	lighting_t lighting;     // its ambient light, copied into every frame
-	name_t game_mode;     // the game mode it is played with, by name (game_mode.h); none = the game's default
+	name_t game_mode;     // the GameMode asset it is played with, its path (game_mode.h); none = the default
 };
 
 struct engine_shared_data_t;

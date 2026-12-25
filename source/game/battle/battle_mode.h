@@ -45,3 +45,7 @@ struct battle_state_t
 	battle_hand_widgets_t hand_widgets;
 	battle_result_t result;
 };
+
+/** A fight begins the next frame, in this level: with the GameMode asset of the configuration (battle.game_mode). */
+internal_f void
+BattleRequest(engine_shared_data_t *shared_data);

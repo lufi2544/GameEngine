@@ -1159,12 +1159,14 @@ EditorMakeAsset(editor_property_context_t *context, u32 asset_type, char *name)
 
 /** An asset as a dropdown: shows the current one's name (the whole path if it is not a known asset) and lists the ones of the class, or every one with
  * a title for each class (AssetType_None; the registry is sorted by class). What is typed searches in it, and Enter picks the first; with a class,
- * it can be the name of a new one. b_none: it can be none. True if another one was picked (*slot = its path). */
+ * it can be the name of a new one. none_text: what it is called when it is none; 0 = it cannot be. True if another one was picked (*slot = its
+ * path). */
 internal_f b32
-EditorDrawAssetPicker(ui_state_t *ui, char *member_name, u32 asset_type, b32 b_none, editor_property_context_t *context, name_t *slot)
+EditorDrawAssetPicker(ui_state_t *ui, char *member_name, u32 asset_type, char *none_text, editor_property_context_t *context, name_t *slot)
 {
 	asset_t *current = context->asset_registry ? AssetRegistryFind(context->asset_registry, *slot) : 0;
-	char shown[PLATFORM_MAX_PATH] = "(none)";
+	char shown[PLATFORM_MAX_PATH];
+	text_format(shown, sizeof(shown), "%s", none_text ? none_text : (char*)"(none)");
 	if(current)
 	{
 		EditorAssetShownName(current->name, shown, sizeof(shown));
@@ -1182,7 +1184,9 @@ EditorDrawAssetPicker(ui_state_t *ui, char *member_name, u32 asset_type, b32 b_n
 
 	// None, while nothing is searched.
 	name_t picked = *slot;
-	if(b_none && (search[0] == 0) && UIDropdownItem(ui, "(none)###none", NameIsNone(*slot)))
+	char none_item[128];
+	text_format(none_item, sizeof(none_item), "%s###none", none_text);
+	if(none_text && (search[0] == 0) && UIDropdownItem(ui, none_item, NameIsNone(*slot)))
 	{
 		picked = NAME_NONE;
 	}
@@ -1254,7 +1258,7 @@ EditorDrawAssetPicker(ui_state_t *ui, char *member_name, u32 asset_type, b32 b_n
 internal_f b32
 EditorDrawAssetDropdown(ui_state_t *ui, char *member_name, u32 asset_type, editor_property_context_t *context, name_t *slot)
 {
-	return EditorDrawAssetPicker(ui, member_name, asset_type, false, context, slot);
+	return EditorDrawAssetPicker(ui, member_name, asset_type, 0, context, slot);
 }
 
 /* The soft assets of the engine's Data Assets that can only be of one class: the asset does not say it, whoever loads it does. */
@@ -1342,7 +1346,7 @@ EditorMemberIsShown(type_definition *type, u32 meta_type, member_definition *mem
 internal_f b32
 EditorDrawSoftAssetDropdown(ui_state_t *ui, char *member_name, editor_property_context_t *context, soft_asset_t *slot)
 {
-	return EditorDrawAssetPicker(ui, member_name, context->soft_asset_type, true, context, &slot->path);
+	return EditorDrawAssetPicker(ui, member_name, context->soft_asset_type, (char*)"(none)", context, &slot->path);
 }
 
 /** The array that has the names this property can be: a struct with an array called like it in plural, of structs with a `name` (the `speaker`
@@ -1366,6 +1370,33 @@ EditorFindNames(editor_property_context_t *context, char *property_name)
 		}
 	}
 	return 0;
+}
+
+/** The rules of a GameMode asset, one of the modes the game declares. True if another one was picked. */
+internal_f b32
+EditorDrawGameModeRulesDropdown(ui_state_t *ui, char *label, editor_property_context_t *context, name_t *slot)
+{
+	char *shown = NameIsNone(*slot) ? (char*)"(none)" : NameText(*slot);
+	if(!UIDropdownBegin(ui, label, shown, cstr_size(shown)))
+	{
+		return false;
+	}
+	game_mode_manager_t *game_mode_manager = SUBSYSTEM(context->shared_data, GameModeManager);
+	name_t picked = *slot;
+	for(u32 idx = 0;
+		idx < GameModeManagerModeCount(game_mode_manager);
+		++idx)
+	{
+		char *name = GameModeManagerModeName(game_mode_manager, GameModeManagerModeAt(game_mode_manager, idx));
+		if(UIDropdownItem(ui, name, !NameIsNone(*slot) && cstr_compare(NameText(*slot), name)))
+		{
+			picked = NameFromText(context->string_table, name);
+		}
+	}
+	UIDropdownEnd(ui);
+	b32 b_changed = !NameEquals(picked, *slot);
+	*slot = picked;
+	return b_changed;
 }
 
 /** A name that is one of the elements of names, as a dropdown. True if another one was picked, or (none). */
@@ -1608,6 +1639,12 @@ EditorDrawEditableValue(ui_state_t *ui, char *label, char *property_name, u32 me
 				EditorDrawOpenAssetButton(ui, label, context, *slot);
 				UIRowEnd(ui);
 				return b_changed;
+			}
+
+			// The rules of a game mode: one of the game's.
+			if((context->names_type == MetaType_game_mode_asset_t) && cstr_compare(property_name, "mode") && context->shared_data)
+			{
+				return EditorDrawGameModeRulesDropdown(ui, label, context, slot);
 			}
 
 			// One of the names its asset has.
@@ -2466,8 +2503,7 @@ EditorBuildLogPanel(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, f32
 
 /** Builds this frame's editor panel. The UI owns input over its panel, so the world cannot also consume that mouse.
  * Only decides: what was clicked goes into the frame and EditorUpdate applies it. */
-/** The rules the level is played with: one of the game's modes (GameModuleData, game_mode.h), by name, or the game's default. A name
- * the game does not have (it was renamed) is shown as it is: Play uses the default then. */
+/** What the level is played with: a GameMode asset (game_mode.h), or the default. */
 internal_f void
 EditorBuildGameModeDropdown(editor_t *editor, editor_frame_t *frame, ui_state_t *ui)
 {
@@ -2476,44 +2512,43 @@ EditorBuildGameModeDropdown(editor_t *editor, editor_frame_t *frame, ui_state_t 
 		return;
 	}
 	UISeparator(ui);
+
+	// The default: the configuration's asset, or the rules the game says.
 	game_mode_manager_t *game_mode_manager = SUBSYSTEM(frame->shared_data, GameModeManager);
-	char *default_name = GameModeManagerModeName(game_mode_manager, GameModeManagerDefaultMode(game_mode_manager));
-	char default_text[64];
-	text_format(default_text, sizeof(default_text), "Default (%s)", default_name ? default_name : "none");
-	name_t now = *frame->game_mode;
-	char *shown = !NameIsNone(now) ? NameText(now) : default_text;
-	if(!UIDropdownBegin(ui, "Game mode###level_game_mode", shown, cstr_size(shown)))
+	engine_config_t *config = CONFIG(frame->shared_data, Engine);
+	char default_name[PLATFORM_MAX_PATH] = "none";
+	char *default_rules = GameModeManagerModeName(game_mode_manager, GameModeManagerDefaultMode(game_mode_manager));
+	if(config && !NameIsNone(config->game.game_mode))
 	{
-		return;
+		EditorAssetShownName(NameText(config->game.game_mode), default_name, sizeof(default_name));
 	}
-	b32 b_chosen = false;
-	name_t chosen = now;
-	if(UIDropdownItem(ui, default_text, NameIsNone(now)))
+	else if(default_rules)
 	{
-		chosen = NAME_NONE;
-		b_chosen = true;
+		text_format(default_name, sizeof(default_name), "%s", default_rules);
 	}
-	for(u32 idx = 0;
-		idx < GameModeManagerModeCount(game_mode_manager);
-		++idx)
+	char default_text[96];
+	text_format(default_text, sizeof(default_text), "Default (%s)", default_name);
+
+	editor_open_asset_t open_asset = {};
+	editor_property_context_t context = {};
+	context.string_table = frame->string_table;
+	context.asset_registry = frame->asset_registry;
+	context.open_asset = &open_asset;
+	context.shared_data = frame->shared_data;
+	char *label = (char*)"Game mode###level_game_mode";
+	name_t before = *frame->game_mode;
+	UIRowBegin(ui, "");
+	if(EditorDrawAssetPicker(ui, label, AssetType_GameMode, default_text, &context, frame->game_mode) && !editor->b_game_mode_changed)
 	{
-		char *name = GameModeManagerModeName(game_mode_manager, GameModeManagerModeAt(game_mode_manager, idx));
-		b32 b_now = !NameIsNone(now) && cstr_compare(NameText(now), name);
-		if(UIDropdownItem(ui, name, b_now) && frame->string_table)
-		{
-			chosen = NameFromText(frame->string_table, name);
-			b_chosen = true;
-		}
+		editor->game_mode_before = before;
+		editor->b_game_mode_changed = true;
 	}
-	UIDropdownEnd(ui);
-	if(b_chosen && (!NameEquals(chosen, now)))
+	EditorDrawOpenAssetButton(ui, label, &context, *frame->game_mode);
+	UIRowEnd(ui);
+	if(!NameIsNone(open_asset.path))
 	{
-		if(!editor->b_game_mode_changed)
-		{
-			editor->game_mode_before = now;
-			editor->b_game_mode_changed = true;
-		}
-		*frame->game_mode = chosen;
+		frame->asset_opened = open_asset.path;
+		frame->b_open_in_window = open_asset.b_window;
 	}
 }
 

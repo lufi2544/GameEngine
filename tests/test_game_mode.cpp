@@ -3,8 +3,12 @@
 
 TEST_SUITE_BEGIN("game_mode");
 
+#define TESTS_GAME_MODE_FIGHT "engine_tests_mode_fight.asset"
+#define TESTS_GAME_MODE_BOSS  "engine_tests_mode_boss.asset" // the same rules as the fight's
+
 struct tests_game_mode_fixture_t : tests_game_module_fixture_t
 {
+	tests_assets_scope_t assets;
 	game_mode_manager_t game_mode_manager;
 	tests_subsystem_scope_t game_mode_scope;
 	level_t screen_level;
@@ -15,14 +19,41 @@ struct tests_game_mode_fixture_t : tests_game_module_fixture_t
 		level_scope(Subsystem_Level, &screen_level)
 	{
 		GameModeManagerInit(&game_mode_manager, 0, &g_engine->shared_data);
+		arena_t reflected_memory = TestsReflectedAssetMemory();
+		AssetManagerInit(assets.asset_manager, &reflected_memory, &g_engine->shared_data);
 		screen_level = {};
+		Mode(TESTS_GAME_MODE_FIGHT, "Fight");
+		Mode(TESTS_GAME_MODE_BOSS, "Fight");
 		Build(TESTS_LIBRARY("test_game_modes"));
 		REQUIRE(GameModuleLoad(&game_module, (char*)TESTS_GAME_DLL));
 	}
 
-	void LevelSays(const char *name)
+	~tests_game_mode_fixture_t()
 	{
-		screen_level.game_mode = name ? NameFromText(TestsLevelStrings(), (char*)name) : NAME_NONE;
+		CONFIG(&g_engine->shared_data, Engine)->game.game_mode = NAME_NONE;
+		PlatformDeleteFile((char*)TESTS_GAME_MODE_FIGHT);
+		PlatformDeleteFile((char*)TESTS_GAME_MODE_BOSS);
+	}
+
+	/** A GameMode asset with these rules. */
+	soft_asset_t Mode(const char *file, const char *mode)
+	{
+		char text[128];
+		text_format(text, sizeof(text), "version 1 asset GameMode { mode \"%s\" }", mode);
+		TestsWriteTextFile((char*)file, text);
+		soft_asset_t soft = { assets.Add(AssetType_GameMode, file, "") };
+		return soft;
+	}
+
+	void LevelSays(const char *path)
+	{
+		screen_level.game_mode = path ? NameFromText(TestsLevelStrings(), (char*)path) : NAME_NONE;
+	}
+
+	char *Asset()
+	{
+		soft_asset_t asset = GameModeManagerActiveAsset(&game_mode_manager);
+		return NameIsNone(asset.path) ? (char*)"(none)" : NameText(asset.path);
 	}
 };
 
@@ -60,25 +91,37 @@ TEST_CASE_FIXTURE(tests_game_mode_fixture_t, "a level that says nothing: the def
 	CHECK_FALSE(GameModeManagerRequest(&game_mode_manager, TestGameMode_Walk));
 }
 
-TEST_CASE_FIXTURE(tests_game_mode_fixture_t, "the level names the one it is played with")
+TEST_CASE_FIXTURE(tests_game_mode_fixture_t, "the level names the asset it is played with, and the asset its rules")
 {
-	LevelSays("Fight");
+	LevelSays(TESTS_GAME_MODE_FIGHT);
 	Update();
+	CHECK(TestsText(Asset()) == TESTS_GAME_MODE_FIGHT);
 	CHECK_EQ(GameModeManagerActive(&game_mode_manager), (u32)TestGameMode_Fight);
 	CHECK_EQ(State()->mode_begins[TestGameMode_Fight], 1u);
 	CHECK_EQ(State()->mode_begins[TestGameMode_Walk], 0u);
 	CHECK_FALSE(State()->b_mode_frame_wrong);
 }
 
-TEST_CASE_FIXTURE(tests_game_mode_fixture_t, "a name the game does not have: the default; one with nothing registered: nothing runs")
+TEST_CASE_FIXTURE(tests_game_mode_fixture_t, "an asset that is not there, or with rules the game does not have: the default; with nothing registered: nothing runs")
 {
-	LevelSays("Swim");
+	LevelSays("engine_tests_not_there.asset");
 	Update();
 	CHECK_EQ(GameModeManagerActive(&game_mode_manager), (u32)TestGameMode_Walk);
+	CHECK(TestsText(Asset()) == "(none)");
 	GameModuleStop(&game_module);
 
-	LevelSays("Unregistered");
+	Mode("engine_tests_mode_swim.asset", "Swim");
+	LevelSays("engine_tests_mode_swim.asset");
 	Update();
+	PlatformDeleteFile((char*)"engine_tests_mode_swim.asset");
+	CHECK_EQ(GameModeManagerActive(&game_mode_manager), (u32)TestGameMode_Walk);
+	State()->mode_begins[TestGameMode_Walk] = 0;
+	GameModuleStop(&game_module);
+
+	Mode("engine_tests_mode_empty.asset", "Unregistered");
+	LevelSays("engine_tests_mode_empty.asset");
+	Update();
+	PlatformDeleteFile((char*)"engine_tests_mode_empty.asset");
 	CHECK_EQ(GameModeManagerActive(&game_mode_manager), 0u);
 	CHECK_EQ(State()->mode_begins[TestGameMode_Walk] + State()->mode_begins[TestGameMode_Fight], 0u);
 }
@@ -111,7 +154,7 @@ TEST_CASE_FIXTURE(tests_game_mode_fixture_t, "a request changes it at the next u
 TEST_CASE_FIXTURE(tests_game_mode_fixture_t, "another level: the mode of the last one ends, the new one's begins")
 {
 	Update();
-	LevelSays("Fight");
+	LevelSays(TESTS_GAME_MODE_FIGHT);
 	GameModuleLevelLoaded(&game_module);
 	CHECK_EQ(State()->mode_ends[TestGameMode_Walk], 1u);
 	CHECK_EQ(GameModeManagerActive(&game_mode_manager), (u32)TestGameMode_Fight);
@@ -147,6 +190,101 @@ TEST_CASE_FIXTURE(tests_game_mode_fixture_t, "a mode draws where the engine says
 	GameModuleStop(&game_module);
 	CHECK(game_mode_manager.world_overlay == &world_overlay);
 	GameModeManagerSetDraw(&game_mode_manager, 0, 0, 0);
+}
+
+TEST_CASE_FIXTURE(tests_game_mode_fixture_t, "a level that says nothing: the configuration's asset; the level's goes first")
+{
+	config_t *config = SUBSYSTEM(&g_engine->shared_data, Config);
+	CONFIG(&g_engine->shared_data, Engine)->game.game_mode = NameFromText(&config->string_table, (char*)TESTS_GAME_MODE_FIGHT);
+	Update();
+	CHECK_EQ(GameModeManagerActive(&game_mode_manager), (u32)TestGameMode_Fight);
+	CHECK(TestsText(Asset()) == TESTS_GAME_MODE_FIGHT);
+
+	LevelSays(TESTS_GAME_MODE_BOSS);
+	GameModuleLevelLoaded(&game_module);
+	CHECK(TestsText(Asset()) == TESTS_GAME_MODE_BOSS);
+}
+
+TEST_CASE_FIXTURE(tests_game_mode_fixture_t, "an asset asked for while it runs: the same rules by another asset start over; by their number, no asset")
+{
+	LevelSays(TESTS_GAME_MODE_FIGHT);
+	Update();
+	soft_asset_t boss = { NameFromText(TestsLevelStrings(), (char*)TESTS_GAME_MODE_BOSS) };
+	REQUIRE(GameModeManagerRequestAsset(&game_mode_manager, boss));
+	CHECK(TestsText(Asset()) == TESTS_GAME_MODE_FIGHT); // not yet
+	Update();
+	CHECK(TestsText(Asset()) == TESTS_GAME_MODE_BOSS);
+	CHECK_EQ(State()->mode_ends[TestGameMode_Fight], 1u);
+	CHECK_EQ(State()->mode_begins[TestGameMode_Fight], 2u);
+
+	// One that is not there asks for nothing.
+	soft_asset_t nobody = { NameFromText(TestsLevelStrings(), (char*)"engine_tests_not_there.asset") };
+	CHECK_FALSE(GameModeManagerRequestAsset(&game_mode_manager, nobody));
+	Update();
+	CHECK(TestsText(Asset()) == TESTS_GAME_MODE_BOSS);
+
+	REQUIRE(GameModeManagerRequest(&game_mode_manager, TestGameMode_Walk));
+	Update();
+	CHECK_EQ(GameModeManagerActive(&game_mode_manager), (u32)TestGameMode_Walk);
+	CHECK(TestsText(Asset()) == "(none)");
+	GameModuleStop(&game_module);
+	CHECK(TestsText(Asset()) == "(none)");
+}
+
+TEST_CASE("the project's game modes: every one has rules the game has, and the levels and the configurations name one that is there")
+{
+	TestsInitEngineMemory();
+	tests_assets_scope_t assets;
+	arena_t reflected_memory = TestsReflectedAssetMemory();
+	AssetManagerInit(assets.asset_manager, &reflected_memory, &g_engine->shared_data);
+	AssetRegistryScan(assets.asset_registry, AssetsDir(), TestsSharedData());
+	game_mode_manager_t *game_mode_manager = SUBSYSTEM(TestsSharedData(), GameModeManager);
+	u32 modes = 0;
+	for(u32 idx = 0;
+		idx < assets.asset_registry->count;
+		++idx)
+	{
+		asset_t *asset = &assets.asset_registry->assets[idx];
+		CAPTURE(NameText(asset->path));
+		SCRATCH_ARENA(&g_memory.transient);
+		if(asset->type == AssetType_GameMode)
+		{
+			soft_asset_t soft = { asset->path };
+			game_mode_asset_t *game_mode = (game_mode_asset_t*)AssetManagerGet(assets.asset_manager, soft, AssetType_GameMode);
+			REQUIRE(game_mode);
+			CHECK(GameModeManagerFindModeByName(game_mode_manager, game_mode->mode) != 0);
+			++modes;
+		}
+		else if(asset->type == AssetType_Level)
+		{
+			level_desc_t *level = TestsLevel(0);
+			char error[SERIALIZER_ERROR_MAX];
+			REQUIRE(LevelFileLoad(TestsLevelArena(), NameText(asset->path), TestsLevelStrings(), level, error));
+			asset_t *named = NameIsNone(level->game_mode) ? 0 : AssetRegistryFind(assets.asset_registry, level->game_mode);
+			CHECK((NameIsNone(level->game_mode) || (named && (named->type == AssetType_GameMode))));
+		}
+	}
+	CHECK(modes >= 2);
+	for(u32 idx = 0;
+		idx < 2;
+		++idx)
+	{
+		// As it is written in the project's files.
+		SCRATCH_ARENA(&g_memory.transient);
+		buffer_t text = {};
+		REQUIRE(PlatformReadFile(temp_arena, (char*)(idx ? "../data/game.config" : "../data/engine.config"), &text));
+		char *path = (char*)(idx ? "../data/game_modes/battle.asset" : "../data/game_modes/explore.asset");
+		CHECK(PlatformFileExists(path));
+		bool b_named = false;
+		u32 length = cstr_size(path);
+		for(u64 at = 0;
+			at + length <= text.size;
+			++at)
+		{
+			b_named = b_named || bytes_compare((char*)text.data + at, path, length);
+		}
+		CHECK(b_named);
+	}
 }
 
 TEST_SUITE_END();

@@ -37,6 +37,7 @@ static const config_field_desc_t k_engine_config_fields[] =
 	{ "memory.trace",               ConfigApply_Restart, 1,     512                      },
 	{ "memory.addon_shapes",        ConfigApply_Restart, 1,     256                      },
 	{ "game.start_level",           ConfigApply_Restart, 0,     0                        },
+	{ "game.game_mode",             ConfigApply_Live,    0,     0                        },
 	{ "game.library",               ConfigApply_Restart, 0,     0                        },
 	{ "game.dir",                   ConfigApply_Restart, 0,     0                        },
 	{ "editor.snap",                ConfigApply_Live,    0.01f, 100                      },

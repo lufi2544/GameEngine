@@ -133,6 +133,9 @@ struct engine_config_game_t
 	name_t library; // the game's code, relative to bin/, without its extension: each platform adds its own
 
 	MY_PROPERTY()
+	name_t game_mode; // the path of the GameMode asset a level that says none is played with (game_mode.h)
+
+	MY_PROPERTY()
 	name_t dir; // the game's folder, relative to bin/ (GameDir, paths.h): its assets are in it (GameAssetDir)
 };
 

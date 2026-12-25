@@ -14,6 +14,22 @@
 #include "game/battle/battle_result.cpp"
 #include "game/battle/battle_function_library.cpp"
 
+internal_f void
+BattleRequest(engine_shared_data_t *shared_data)
+{
+	game_mode_manager_t *game_mode_manager = SUBSYSTEM(shared_data, GameModeManager);
+	name_t configured = GameConfig(shared_data)->battle.game_mode;
+	soft_asset_t asset = SOFT_ASSET_NONE;
+	if(!NameIsNone(configured))
+	{
+		asset.path = NameFromText(SUBSYSTEM(shared_data, StringTable), NameText(configured)); // the configuration's texts are of another table
+	}
+	if(NameIsNone(asset.path) || !GameModeManagerRequestAsset(game_mode_manager, asset))
+	{
+		GameModeManagerRequest(game_mode_manager, GameModeType_Battle);
+	}
+}
+
 /* The turn that begins, to every unit of the side whose turn it is. */
 internal_f void
 BattleModeSayTurn(battle_state_t *battle, engine_shared_data_t *shared_data)

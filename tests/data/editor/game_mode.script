@@ -1,0 +1,9 @@
+# A level is played with a GameMode asset: picked in the Inspector, opened from there.
+open ../data/game_modes/battle.asset
+expect front ../data/game_modes/battle.asset
+show level
+click "###level_game_mode"
+click "###../data/game_modes/battle.asset"
+click "###open_level_game_mode"
+expect front ../data/game_modes/battle.asset
+expect saved ../data/game_modes/battle.asset

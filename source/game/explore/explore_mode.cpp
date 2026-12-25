@@ -160,7 +160,7 @@ ExploreAfterDialog(game_state_t *state, explore_state_t *explore, engine_shared_
 	StorySet(&state->progress, explore->sets);
 	if(explore->outcome == DialogOutcome_Battle)
 	{
-		GameModeManagerRequest(SUBSYSTEM(shared_data, GameModeManager), GameModeType_Battle); // the next frame, in this level
+		BattleRequest(shared_data);
 	}
 	else if(explore->outcome == DialogOutcome_Shop)
 	{

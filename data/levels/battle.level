@@ -5,7 +5,7 @@ camera
 	target { x -0.5 y 0 z -0.5 }
 	view_height 11
 }
-game_mode "Battle"
+game_mode "../data/game_modes/battle.asset"
 actor
 {
 	transform

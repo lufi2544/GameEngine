@@ -96,9 +96,28 @@ GameModeManagerSetDraw(game_mode_manager_t *game_mode_manager, camera_t *camera,
 	}
 }
 
-/* It is in use from now on: its state zero, then its begin. */
+/* The rules of a GameMode asset, 0 (logged) if it cannot be read or the game does not have them. */
+internal_f u32
+GameModeManagerModeOfAsset(game_mode_manager_t *game_mode_manager, soft_asset_t soft)
+{
+	game_mode_asset_t *asset = (game_mode_asset_t*)AssetManagerGet(SUBSYSTEM(game_mode_manager->shared_data, AssetManager), soft, AssetType_GameMode);
+	if(!asset)
+	{
+		LOG(LogGameModule, Warning, "The game mode %s could not be read", NameIsNone(soft.path) ? (char*)"(none)" : NameText(soft.path));
+		return 0;
+	}
+	u32 type = GameModeManagerFindModeByName(game_mode_manager, asset->mode);
+	if(!type)
+	{
+		LOG(LogGameModule, Warning, "%s: its mode, %s, is not one of the game's", NameText(soft.path),
+		    NameIsNone(asset->mode) ? (char*)"(none)" : NameText(asset->mode));
+	}
+	return type;
+}
+
+/* It is in use from now on: its state zero, then its begin. asset: the one it is in use by, or none. */
 internal_f void
-GameModeManagerBegin(game_mode_manager_t *game_mode_manager, u32 type)
+GameModeManagerBegin(game_mode_manager_t *game_mode_manager, u32 type, soft_asset_t asset)
 {
 	game_mode_t *game_mode = &game_mode_manager->registered.modes[type];
 	if(game_mode->state_size > 0)
@@ -106,7 +125,9 @@ GameModeManagerBegin(game_mode_manager_t *game_mode_manager, u32 type)
 		bytes_set(game_mode_manager->registered.state_memory, 0, game_mode->state_size); // nothing of the last mode
 	}
 	game_mode_manager->registered.active = type;
-	LOG(LogGameModule, Log, "Game mode %s begins", GameModeManagerModeName(game_mode_manager, type));
+	game_mode_manager->registered.active_asset = asset;
+	LOG(LogGameModule, Log, "Game mode %s begins (%s)", GameModeManagerModeName(game_mode_manager, type),
+	    NameIsNone(asset.path) ? (char*)"no asset" : NameText(asset.path));
 	if(game_mode->begin)
 	{
 		game_mode_frame_t frame = GameModeManagerFrame(game_mode_manager, type, 0, 0.0f);
@@ -127,6 +148,19 @@ GameModeManagerRequest(game_mode_manager_t *game_mode_manager, u32 type)
 		return false;
 	}
 	game_mode_manager->registered.requested = type;
+	game_mode_manager->registered.requested_asset = SOFT_ASSET_NONE;
+	return true;
+}
+
+global_f b32
+GameModeManagerRequestAsset(game_mode_manager_t *game_mode_manager, soft_asset_t asset)
+{
+	u32 type = game_mode_manager ? GameModeManagerModeOfAsset(game_mode_manager, asset) : 0;
+	if(!type || !GameModeManagerRequest(game_mode_manager, type))
+	{
+		return false; // it says why
+	}
+	game_mode_manager->registered.requested_asset = asset;
 	return true;
 }
 
@@ -134,6 +168,12 @@ global_f u32
 GameModeManagerActive(game_mode_manager_t *game_mode_manager)
 {
 	return game_mode_manager ? game_mode_manager->registered.active : 0;
+}
+
+global_f soft_asset_t
+GameModeManagerActiveAsset(game_mode_manager_t *game_mode_manager)
+{
+	return game_mode_manager ? game_mode_manager->registered.active_asset : SOFT_ASSET_NONE;
 }
 
 global_f void*
@@ -155,18 +195,25 @@ GameModeManagerStart(game_mode_manager_t *game_mode_manager, name_t level_game_m
 	}
 	GameModeManagerStop(game_mode_manager);
 	game_mode_manager->registered.requested = 0;
-	u32 type = GameModeManagerDefaultMode(game_mode_manager);
-	if(!NameIsNone(level_game_mode))
+	game_mode_manager->registered.requested_asset = SOFT_ASSET_NONE;
+
+	// The level's asset.
+	soft_asset_t asset = { level_game_mode };
+	u32 type = NameIsNone(asset.path) ? 0 : GameModeManagerModeOfAsset(game_mode_manager, asset);
+
+	// Else the configuration's: its texts are of another table.
+	engine_config_t *config = CONFIG(game_mode_manager->shared_data, Engine);
+	if(!type && config && !NameIsNone(config->game.game_mode))
 	{
-		u32 named = GameModeManagerFindModeByName(game_mode_manager, level_game_mode);
-		if(named)
-		{
-			type = named;
-		}
-		else
-		{
-			LOG(LogGameModule, Warning, "The level's game mode %s is not one of the game's: the default one", NameText(level_game_mode));
-		}
+		asset.path = NameFromText(SUBSYSTEM(game_mode_manager->shared_data, StringTable), NameText(config->game.game_mode));
+		type = GameModeManagerModeOfAsset(game_mode_manager, asset);
+	}
+
+	// Else the game's default rules, by no asset.
+	if(!type)
+	{
+		asset = SOFT_ASSET_NONE;
+		type = GameModeManagerDefaultMode(game_mode_manager);
 	}
 	if(!type)
 	{
@@ -177,7 +224,7 @@ GameModeManagerStart(game_mode_manager_t *game_mode_manager, name_t level_game_m
 		LOG(LogGameModule, Warning, "The game mode %s has nothing registered: nothing runs for it", GameModeManagerModeName(game_mode_manager, type));
 		return;
 	}
-	GameModeManagerBegin(game_mode_manager, type);
+	GameModeManagerBegin(game_mode_manager, type, asset);
 }
 
 global_f void
@@ -190,11 +237,13 @@ GameModeManagerUpdate(game_mode_manager_t *game_mode_manager, input_t *input, f3
 	if(game_mode_manager->registered.requested)
 	{
 		u32 type = game_mode_manager->registered.requested;
+		soft_asset_t asset = game_mode_manager->registered.requested_asset;
 		game_mode_manager->registered.requested = 0;
+		game_mode_manager->registered.requested_asset = SOFT_ASSET_NONE;
 		GameModeManagerStop(game_mode_manager);
 		if(GameModeManagerMode(game_mode_manager, type))
 		{
-			GameModeManagerBegin(game_mode_manager, type);
+			GameModeManagerBegin(game_mode_manager, type, asset);
 		}
 	}
 	game_mode_t *game_mode = GameModeManagerMode(game_mode_manager, game_mode_manager->registered.active);
@@ -214,6 +263,7 @@ GameModeManagerStop(game_mode_manager_t *game_mode_manager)
 	}
 	u32 type = game_mode_manager->registered.active;
 	game_mode_manager->registered.active = 0;
+	game_mode_manager->registered.active_asset = SOFT_ASSET_NONE;
 	game_mode_t *game_mode = GameModeManagerMode(game_mode_manager, type);
 	if(game_mode && game_mode->end)
 	{

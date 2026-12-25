@@ -118,7 +118,7 @@ CardGive(game_state_t *state, enum_card card)
 internal_f void
 BattleStart(engine_shared_data_t *shared_data)
 {
-	GameModeManagerRequest(SUBSYSTEM(shared_data, GameModeManager), GameModeType_Battle); // the next frame, in this level
+	BattleRequest(shared_data);
 }
 
 internal_f void

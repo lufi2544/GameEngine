@@ -55,7 +55,7 @@ struct level_desc_t
 {
 	camera_t camera; // isometric defaults + the values in the file, ready to use (CameraUpdate done)
 	lighting_t lighting; // light.h: full ambient if the file says nothing
-	name_t game_mode; // the game mode it is played with (game_mode.h), by name; none = the game's default
+	name_t game_mode; // the GameMode asset it is played with (game_mode.h), its path; none = the default
 	level_actor_desc_t *actors; // actor_capacity of them (LevelDescCreate): limits.max_actors of the configuration
 	u32 actor_capacity;
 	u32 actor_count;

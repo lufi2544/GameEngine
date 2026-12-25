@@ -23,6 +23,7 @@ enum enum_asset_type
 	AssetType_Blueprint, // logic made of boxes (blueprint.h)
 	AssetType_InputAction, // something the player does and what does it (input_asset.h)
 	AssetType_ActionSet,   // the actions there are at a time (input_asset.h)
+	AssetType_GameMode,    // what a level is played with (game_mode.h)
 
 	AssetType_Num
 };

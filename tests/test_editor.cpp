@@ -3248,11 +3248,13 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "the level's ambient light: edited wit
 	CHECK_EQ(lighting.ambient.r, 0.25f);
 }
 
-TEST_CASE_FIXTURE(tests_editor_fixture_t, "the level's game mode: chosen with nothing selected among the game's, undone, kept by Play / Stop")
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "the level's game mode: its asset, chosen with nothing selected, undone, kept by Play / Stop")
 {
 	tests_editor_ui_t ui(&editor);
 	editor_ui = &ui;
 	string_table = TestsLevelStrings();
+	asset_registry = TestsAssets({ { AssetType_Mesh, "../data/crate.obj" }, { AssetType_GameMode, "../data/game_modes/explore.asset" },
+	                               { AssetType_GameMode, "../data/game_modes/battle.asset" } });
 	Step();
 	Step();
 	u64 dropdown_key = UIKeyFromString(TestsEditorPanelKey("Inspector"), "level_game_mode");
@@ -3262,12 +3264,13 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "the level's game mode: chosen with no
 	Click((s32)dropdown->rect.x0 + 10, (s32)dropdown->rect.y0 + 5);
 	Step();
 	u64 popup_key = UIKeyFromString(UIKeyFromString(0, "###ui_popup_root"), "###ui_popup_box");
-	REQUIRE(TestsEditorFindUIKey(&editor.ui, UIKeyFromString(popup_key, "Explore")));
-	ui_box_t *battle = TestsEditorFindUIKey(&editor.ui, UIKeyFromString(popup_key, "Battle"));
+	REQUIRE(TestsEditorFindUIKey(&editor.ui, UIKeyFromString(popup_key, "###../data/game_modes/explore.asset")));
+	CHECK(!TestsEditorFindUIKey(&editor.ui, UIKeyFromString(popup_key, "###../data/crate.obj"))); // only game modes
+	ui_box_t *battle = TestsEditorFindUIKey(&editor.ui, UIKeyFromString(popup_key, "###../data/game_modes/battle.asset"));
 	REQUIRE(battle);
 	Click((s32)battle->rect.x0 + 5, (s32)battle->rect.y0 + 3);
 	REQUIRE(!NameIsNone(game_mode));
-	CHECK(TestsText(NameText(game_mode)) == "Battle");
+	CHECK(TestsText(NameText(game_mode)) == "../data/game_modes/battle.asset");
 	CHECK(editor.b_dirty);
 	Step();
 	CHECK_EQ(editor.history.count, 1u);
@@ -3281,7 +3284,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "the level's game mode: chosen with no
 	CHECK_FALSE(editor.b_dirty);
 	PressCtrlKey(InputKey_Y);
 	REQUIRE(!NameIsNone(game_mode));
-	CHECK(TestsText(NameText(game_mode)) == "Battle");
+	CHECK(TestsText(NameText(game_mode)) == "../data/game_modes/battle.asset");
 
 	// Play takes it in its copy, Stop puts it back.
 	name_t chosen = game_mode;
