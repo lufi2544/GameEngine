@@ -3679,6 +3679,11 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 		editor->browser.b_open = !editor->browser.b_open;
 		editor->b_log_open = false;
 	}
+	if(b_drawer_keys && editor->browser.b_open && !frame->b_ui_wants_keyboard && !NameIsNone(editor->selected_asset) && IsKeyPressed(InputKey_Ctrl) &&
+	   IsKeyJustPressed(InputKey_R))
+	{
+		editor->browser.b_rename_asked = true;
+	}
 	if(!editor->browser.b_open)
 	{
 		EditorBrowserReleaseThumbnails(&editor->browser, frame->shared_data);
@@ -4089,6 +4094,66 @@ EditorNotifyTrace(editor_t *editor, engine_trace_t *trace)
 	}
 }
 
+/** The asset gets the name written in the browser, and everything that names it changes: files, tabs and the level. */
+internal_f void
+EditorRenameAsset(editor_t *editor, engine_t *engine, editor_tabs_t *editor_tabs, name_t path)
+{
+	level_t *screen_level = SUBSYSTEM(&engine->shared_data, Level);
+	char *name = EditorFileName(NameText(path));
+	if(editor->b_playing || screen_level->change.b_active)
+	{
+		EditorNotify(editor, LogVerbosity_Warning, "NOT renamed, %s: stop the game first", name);
+		return;
+	}
+
+	// What is open and not saved may name it, whatever its file says: saved later, it would name something that is not there.
+	char unsaved[EDITOR_NOTICE_MAX];
+	u32 unsaved_count = EditorTabsWriteUnsaved(editor_tabs, unsaved, sizeof(unsaved));
+	if(editor->b_dirty || (unsaved_count > 0))
+	{
+		EditorNotify(editor, LogVerbosity_Warning, "NOT renamed, %s: save first %s%s%s", name, editor->b_dirty ? (char*)"the level" : (char*)"",
+		             (editor->b_dirty && (unsaved_count > 0)) ? (char*)", " : (char*)"", unsaved);
+		return;
+	}
+	SCRATCH_ARENA(&g_memory.transient);
+	asset_files_renamed_t renamed;
+	if(!AssetFilesRename(temp_arena, &engine->shared_data, AssetsDir(), path, editor->browser.rename_name, &renamed))
+	{
+		EditorNotify(editor, LogVerbosity_Error, "NOT renamed, %s: %s", name, renamed.reason);
+		return;
+	}
+	EngineScanAssets(engine);
+	EditorTabsAssetRenamed(editor_tabs, engine, path, &renamed);
+	editor->selected_asset = renamed.path;
+	if(!EditorBrowserMatches(EditorFileName(NameText(renamed.path)), editor->browser.search))
+	{
+		EditorBrowserClearFilters(&editor->browser); // still seen, with its new name
+	}
+
+	// The level on screen, if it is it or names it: from its file, seen from the same place.
+	name_t level = screen_level->live.path ? NameFromText(SUBSYSTEM(&engine->shared_data, StringTable), screen_level->live.path) : NAME_NONE;
+	b32 b_level = NameEquals(level, path);
+	level = b_level ? renamed.path : level;
+	for(u32 idx = 0;
+		idx < renamed.changed_count;
+		++idx)
+	{
+		b_level = b_level || NameEquals(level, renamed.changed[idx]);
+	}
+	char *reason = 0;
+	if(b_level && !NameIsNone(level))
+	{
+		if(!EngineRequestLevel(engine, NameText(level), &reason))
+		{
+			EditorNotify(editor, LogVerbosity_Error, "%s could NOT be read again: %s", EditorFileName(NameText(level)), reason);
+			return;
+		}
+		screen_level->change.level->camera = *g_engine_camera;
+	}
+	EditorNotify(editor, LogVerbosity_Log, "%s is %s now, %u file%s changed with it", name, EditorFileName(NameText(renamed.path)), renamed.changed_count,
+	             (renamed.changed_count == 1) ? (char*)"" : (char*)"s");
+}
+
 global_f EDITOR_LEVEL_CHANGING(EditorLevelChanging)
 {
 	EditorForgetLevel(&g_editor);
@@ -4333,6 +4398,24 @@ EditorRunLevel(engine_t *engine, editor_tabs_t *editor_tabs, editor_tab_frame_t 
 		{
 			EditorNotify(editor, LogVerbosity_Error, "NOT made: %s", reason);
 		}
+	}
+	if(!NameIsNone(frame.asset_duplicated))
+	{
+		name_t copy = AssetFilesDuplicate(&engine->shared_data, frame.asset_duplicated, &reason);
+		if(!NameIsNone(copy))
+		{
+			EngineScanAssets(engine);
+			editor->selected_asset = copy;
+			EditorNotify(editor, LogVerbosity_Log, "New: %s", EditorFileName(NameText(copy)));
+		}
+		else
+		{
+			EditorNotify(editor, LogVerbosity_Error, "NOT duplicated, %s: %s", EditorFileName(NameText(frame.asset_duplicated)), reason);
+		}
+	}
+	if(!NameIsNone(frame.asset_renamed))
+	{
+		EditorRenameAsset(editor, engine, editor_tabs, frame.asset_renamed);
 	}
 	if(!NameIsNone(frame.path_copied))
 	{

@@ -256,8 +256,40 @@ EditorActorTabReadText(editor_tab_t *tab, engine_t *engine, buffer_t text)
 	return b_begun;
 }
 
+internal_f b32
+EditorActorTabReadFile(editor_tab_t *tab, engine_t *engine)
+{
+	SCRATCH_ARENA(&g_memory.transient);
+	buffer_t text = {};
+	return PlatformReadFile(temp_arena, NameText(tab->asset), &text) && EditorActorTabReadText(tab, engine, text);
+}
+
 /////////////////////
 //// An animation, a widget, a blueprint, a Data Asset: their tools
+
+internal_f b32
+EditorAnimationTabReadFile(editor_tab_t *tab, engine_t *engine)
+{
+	return AnimationToolOpen((animation_tool_t*)tab->state, tab->asset);
+}
+
+internal_f b32
+EditorWidgetTabReadFile(editor_tab_t *tab, engine_t *engine)
+{
+	return WidgetToolOpen((widget_tool_t*)tab->state, tab->asset);
+}
+
+internal_f b32
+EditorBlueprintTabReadFile(editor_tab_t *tab, engine_t *engine)
+{
+	return BlueprintEditorOpen((blueprint_editor_t*)tab->state, tab->asset);
+}
+
+internal_f b32
+EditorDataAssetTabReadFile(editor_tab_t *tab, engine_t *engine)
+{
+	return DataAssetInspectorOpen((data_asset_inspector_t*)tab->state, tab->asset);
+}
 
 internal_f b32
 EditorAnimationTabOpen(editor_tab_t *tab, engine_t *engine)
@@ -742,14 +774,17 @@ static const editor_tab_kind_desc_t k_editor_tab_kinds[] =
 	{ EditorTab_None },
 	{ EditorTab_Level,     true,  0, 0, EditorLevelTabIsDirty, 0, 0, 0 },
 	{ EditorTab_Actor,     true,  EditorActorTabOpen, EditorActorTabUpdate, EditorActorTabIsDirty, EditorActorTabClose,
-	  EditorActorTabWriteText, EditorActorTabReadText },
-	{ EditorTab_Animation, false, EditorAnimationTabOpen, EditorAnimationTabUpdate, EditorAnimationTabIsDirty, EditorAnimationTabClose, 0, 0 },
-	{ EditorTab_Widget,    false, EditorWidgetTabOpen, EditorWidgetTabUpdate, EditorWidgetTabIsDirty, EditorWidgetTabClose, 0, 0 },
+	  EditorActorTabWriteText, EditorActorTabReadText, EditorActorTabReadFile },
+	{ EditorTab_Animation, false, EditorAnimationTabOpen, EditorAnimationTabUpdate, EditorAnimationTabIsDirty, EditorAnimationTabClose, 0, 0,
+	  EditorAnimationTabReadFile },
+	{ EditorTab_Widget,    false, EditorWidgetTabOpen, EditorWidgetTabUpdate, EditorWidgetTabIsDirty, EditorWidgetTabClose, 0, 0,
+	  EditorWidgetTabReadFile },
 	{ EditorTab_DataAsset, false, EditorDataAssetTabOpen, EditorDataAssetTabUpdate, EditorDataAssetTabIsDirty, 0,
-	  EditorDataAssetTabWriteText, EditorDataAssetTabReadText },
+	  EditorDataAssetTabWriteText, EditorDataAssetTabReadText, EditorDataAssetTabReadFile },
 	{ EditorTab_Mesh,      true,  EditorMeshTabOpen, EditorMeshTabUpdate, 0, EditorMeshTabClose, 0, 0 },
 	{ EditorTab_Texture,   false, EditorTextureTabOpen, EditorTextureTabUpdate, 0, EditorTextureTabClose, 0, 0 },
-	{ EditorTab_Blueprint, false, EditorBlueprintTabOpen, EditorBlueprintTabUpdate, EditorBlueprintTabIsDirty, 0, 0, 0 },
+	{ EditorTab_Blueprint, false, EditorBlueprintTabOpen, EditorBlueprintTabUpdate, EditorBlueprintTabIsDirty, 0, 0, 0,
+	  EditorBlueprintTabReadFile },
 	{ EditorTab_References, false, EditorReferencesTabOpen, EditorReferencesTabUpdate, 0, 0, 0, 0 },
 };
 static_assert((ArrayCount(k_editor_tab_kinds)) == EditorTab_Num, "One row per kind of tab, in enum order");
@@ -868,6 +903,51 @@ EditorTabsAnyDirty(editor_tabs_t *editor_tabs)
 		}
 	}
 	return false;
+}
+
+global_f void
+EditorTabsAssetRenamed(editor_tabs_t *editor_tabs, engine_t *engine, name_t from, asset_files_renamed_t *renamed)
+{
+	for(u32 idx = EDITOR_TAB_LEVEL + 1;
+		idx < ArrayCount(editor_tabs->tabs);
+		++idx)
+	{
+		editor_tab_t *tab = &editor_tabs->tabs[idx];
+		if(tab->kind == EditorTab_References)
+		{
+			// The names it keeps, and what it knows of the files.
+			editor_references_t *editor_references = (editor_references_t*)tab->state;
+			editor_references->center = NameEquals(editor_references->center, from) ? renamed->path : editor_references->center;
+			for(u32 at = 0;
+				at < editor_references->back_count;
+				++at)
+			{
+				editor_references->back[at] = NameEquals(editor_references->back[at], from) ? renamed->path : editor_references->back[at];
+			}
+			AssetReferencesBegin(&editor_references->asset_references, SUBSYSTEM(&engine->shared_data, AssetRegistry));
+			continue;
+		}
+
+		// Its own, or one of the files that changed.
+		b32 b_changed = false;
+		if((tab->kind != EditorTab_None) && NameEquals(tab->asset, from))
+		{
+			tab->asset = renamed->path;
+			b_changed = true;
+		}
+		for(u32 at = 0;
+			at < renamed->changed_count;
+			++at)
+		{
+			b_changed = b_changed || ((tab->kind != EditorTab_None) && NameEquals(tab->asset, renamed->changed[at]));
+		}
+		editor_tab_read_file_t *read_file = EditorTabKind(tab)->read_file;
+		if(b_changed && read_file && !read_file(tab, engine))
+		{
+			EditorNotify(&g_editor, LogVerbosity_Error, "%s closed: it could not be read again (see the log)", EditorFileName(NameText(tab->asset)));
+			EditorTabsClose(editor_tabs, idx);
+		}
+	}
 }
 
 global_f u32

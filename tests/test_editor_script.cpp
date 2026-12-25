@@ -138,10 +138,15 @@ TestsRunScript(const char *script)
 #define TESTS_SCRIPT_TEXT   "../data/dialogs/test_script_text.txt"
 #define TESTS_SCRIPT_HELLO  "../data/dialogs/test_script_hello.asset"
 #define TESTS_SCRIPT_BYE    "../data/dialogs/test_script_bye.asset"
+#define TESTS_SCRIPT_BOX    "../data/actors/test_script_box.asset"
+#define TESTS_SCRIPT_BOX_2  "../data/actors/test_script_box_2.asset"
+#define TESTS_SCRIPT_CASE   "../data/actors/test_script_case.asset"
+#define TESTS_SCRIPT_BOX_LEVEL "../data/levels/test_script_box.level"
+#define TESTS_SCRIPT_ROOM   "../data/levels/test_script_room.level"
 #define TESTS_SCRIPT_STATS  "../data/actors/test_script_stats.asset"
 
 /* The files the scripts write: deleted before (one that crashed left them) and after. */
-static const char *k_tests_script_files[] = { TESTS_SCRIPT_COPY, TESTS_SCRIPT_BLUEPRINT, TESTS_SCRIPT_NEW, TESTS_SCRIPT_DOOR, TESTS_SCRIPT_DOOR_2, TESTS_SCRIPT_TALK, TESTS_SCRIPT_DIALOG, TESTS_SCRIPT_NPC, TESTS_SCRIPT_TEXT, TESTS_SCRIPT_HELLO, TESTS_SCRIPT_BYE, TESTS_SCRIPT_STATS, TESTS_SCRIPT_GAME, TESTS_SCRIPT_GAME_B };
+static const char *k_tests_script_files[] = { TESTS_SCRIPT_COPY, TESTS_SCRIPT_BLUEPRINT, TESTS_SCRIPT_NEW, TESTS_SCRIPT_DOOR, TESTS_SCRIPT_DOOR_2, TESTS_SCRIPT_TALK, TESTS_SCRIPT_DIALOG, TESTS_SCRIPT_NPC, TESTS_SCRIPT_TEXT, TESTS_SCRIPT_HELLO, TESTS_SCRIPT_BYE, TESTS_SCRIPT_STATS, TESTS_SCRIPT_BOX, TESTS_SCRIPT_BOX_2, TESTS_SCRIPT_CASE, TESTS_SCRIPT_BOX_LEVEL, TESTS_SCRIPT_ROOM, TESTS_SCRIPT_GAME, TESTS_SCRIPT_GAME_B };
 
 static void
 TestsDeleteScriptFiles()
@@ -171,6 +176,7 @@ TEST_CASE("--script: the scripts of tests/data/editor")
 		{ "talk",          TESTS_SCRIPT_SIZE " --level " TESTS_SCRIPT_TALK },
 		{ "import_text",   TESTS_SCRIPT_SIZE },
 		{ "references",    TESTS_SCRIPT_SIZE },
+		{ "rename",        TESTS_SCRIPT_SIZE " --level " TESTS_SCRIPT_BOX_LEVEL },
 		{ "input",         TESTS_SCRIPT_SIZE },
 		{ "eight_tabs",    TESTS_SCRIPT_SIZE },
 		{ "game_reload",   TESTS_SCRIPT_SIZE " --game " TESTS_SCRIPT_GAME },
@@ -191,6 +197,9 @@ TEST_CASE("--script: the scripts of tests/data/editor")
 	                   "component PlayerStart { actor_type \"../data/actors/kira.asset\" } }");
 	TestsWriteTextFile(TESTS_SCRIPT_TEXT, (char*)"Zed = #FF73BF\n== test_script_hello\nZed: Hello.\n== test_script_bye\nZed: Bye.\n");
 	TestsWriteTextFile(TESTS_SCRIPT_STATS, (char*)"version 1 asset Actor { component Stats { lives 4321 speed 1 team TestTeam_Red label \"a\" } }");
+	REQUIRE(PlatformCopyFile((char*)"../data/actors/test_crate.asset", (char*)TESTS_SCRIPT_BOX));
+	TestsWriteTextFile(TESTS_SCRIPT_BOX_LEVEL, (char*)"camera { target { x 0 y 0 z 0 } view_height 12 } actor { type \"" TESTS_SCRIPT_BOX "\" name \"box\" "
+	                   "transform { position { x 0.5 y 0 z 0.5 } rotation { x 0 y 0 z 0 } scale { x 1 y 1 z 1 } } }");
 	for(u32 idx = 0;
 		idx < ArrayCount(scripts);
 		++idx)

@@ -393,6 +393,7 @@ TestsLevelStrings()
 #include "test_editor.cpp"
 #include "test_editor_browser.cpp"
 #include "test_asset_references.cpp"
+#include "test_asset_files.cpp"
 #include "test_telemetry.cpp"
 #include "test_animation_tool.cpp"
 #include "test_reflection.cpp"

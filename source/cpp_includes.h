@@ -70,6 +70,7 @@
 #include "asset_references.cpp"
 #include "editor.cpp"
 #include "editor_text_import.cpp"
+#include "asset_files.cpp"
 #include "telemetry.cpp"
 #include "animation_tool.cpp"
 #include "widget_tool.cpp"

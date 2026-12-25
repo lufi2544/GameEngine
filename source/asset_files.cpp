@@ -1,0 +1,481 @@
+/* asset_files.h. */
+
+#if WITH_EDITOR
+
+/* What a file has to say from now on. */
+struct asset_files_change_t
+{
+	char *from;       // the path
+	char *to;
+	char *from_level; // a level's name, with its extension ("the_drain.level"); 0 = it is not a level
+	char *to_level;
+};
+
+/* A file that names it, with its text of before and of after. */
+struct asset_files_text_t
+{
+	name_t path;
+	buffer_t before;
+	buffer_t after;
+};
+
+global_f u32
+AssetFilesExtensionAt(char *name)
+{
+	u32 length = cstr_size(name);
+	for(u32 idx = length;
+		idx > 0;
+		--idx)
+	{
+		if(name[idx - 1] == '.')
+		{
+			return idx - 1;
+		}
+	}
+	return length;
+}
+
+/** If this text has "level" in it: a member that names one ("level", "start_level"). */
+internal_f b32
+AssetFilesSaysLevel(char *text, u32 length)
+{
+	for(u32 idx = 0;
+		idx + 5 <= length;
+		++idx)
+	{
+		if(bytes_compare(text + idx, (char*)"level", 5))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+/** What goes instead of a text between quotes; 0 = it stays. out_length: of the new one. */
+internal_f char*
+AssetFilesInstead(asset_files_change_t *change, serializer_token_t *token, b32 b_says_level, u32 *out_length)
+{
+	if((token->length == cstr_size(change->from)) && bytes_compare(token->text, change->from, token->length))
+	{
+		*out_length = cstr_size(change->to);
+		return change->to;
+	}
+	if(!b_says_level || !change->from_level)
+	{
+		return 0;
+	}
+
+	// By its name: with its extension (the configuration) or without it (the doors).
+	u32 whole = cstr_size(change->from_level);
+	u32 name = AssetFilesExtensionAt(change->from_level);
+	if((token->length == whole) && bytes_compare(token->text, change->from_level, whole))
+	{
+		*out_length = cstr_size(change->to_level);
+		return change->to_level;
+	}
+	if((token->length == name) && bytes_compare(token->text, change->from_level, name))
+	{
+		*out_length = AssetFilesExtensionAt(change->to_level);
+		return change->to_level;
+	}
+	return 0;
+}
+
+/** The text with the new names, the rest byte by byte as it was. out: where it goes, 0 = only how much it takes (out_size). How many
+ * names there were. */
+internal_f u32
+AssetFilesChangeText(string_table_t *string_table, buffer_t text, asset_files_change_t *change, char *out, u64 *out_size)
+{
+	u32 count = 0;
+	u64 size = 0;
+	u64 copied = 0; // of text, already in out
+	serializer_token_t word = {};  // the last one without quotes: the member
+	serializer_token_t named = {}; // the last one with them
+	serializer_reader_t reader = SerializerReaderBegin(text, string_table);
+	for(serializer_token_t token = SerializerNextToken(&reader);
+		(token.type != enum_serializer_token_end) && (token.type != enum_serializer_token_error);
+		token = SerializerNextToken(&reader))
+	{
+		if(token.type == enum_serializer_token_word)
+		{
+			word = token;
+		}
+		if(token.type != enum_serializer_token_string)
+		{
+			continue;
+		}
+
+		// A value of a blueprint is { name "level" text "the_drain" }: what says level is the text before.
+		b32 b_value = (word.length == 4) && bytes_compare(word.text, (char*)"text", 4);
+		b32 b_says_level = b_value ? AssetFilesSaysLevel(named.text, named.length) : AssetFilesSaysLevel(word.text, word.length);
+		named = token;
+		u32 length = 0;
+		char *instead = AssetFilesInstead(change, &token, b_says_level, &length);
+		if(!instead)
+		{
+			continue;
+		}
+
+		// What there is up to it, and the new name.
+		u64 at = (u64)(token.text - (char*)text.data);
+		if(out)
+		{
+			bytes_copy(out + size, (char*)text.data + copied, (u32)(at - copied));
+			bytes_copy(out + size + (at - copied), instead, length);
+		}
+		size += (at - copied) + length;
+		copied = at + token.length;
+		++count;
+	}
+	if(out)
+	{
+		bytes_copy(out + size, (char*)text.data + copied, (u32)(text.size - copied));
+	}
+	*out_size = size + (text.size - copied);
+	return count;
+}
+
+/** The files that can name an asset: every one of the registry, and the configuration's. 0 if there is no room. */
+internal_f name_t*
+AssetFilesAll(arena_t *arena, asset_registry_t *asset_registry, string_table_t *string_table, char *root, u32 *out_count)
+{
+	*out_count = 0;
+	platform_directory_list_t list = {};
+	if(!PlatformListDirectory(arena, root, &list) ||
+	   (arena->used + (asset_registry->count + list.count + 1) * sizeof(name_t) + 16 > arena->size))
+	{
+		return 0;
+	}
+	name_t *files = push_array(arena, asset_registry->count + list.count + 1, name_t);
+	for(u32 idx = 0;
+		idx < asset_registry->count;
+		++idx)
+	{
+		files[(*out_count)++] = asset_registry->assets[idx].path;
+	}
+	for(u32 idx = 0;
+		idx < list.count;
+		++idx)
+	{
+		char *name = list.entries[idx].name;
+		if(!list.entries[idx].b_directory && cstr_compare(name + AssetFilesExtensionAt(name), ".config"))
+		{
+			char path[PLATFORM_MAX_PATH];
+			files[(*out_count)++] = NameFromText(string_table, PathsJoin(path, sizeof(path), root, name));
+		}
+	}
+	return files;
+}
+
+/** The names before and after, in the change. to: 0 = only to look for it. */
+internal_f asset_files_change_t
+AssetFilesChange(char *from, char *to)
+{
+	asset_files_change_t change = {};
+	change.from = from;
+	change.to = to ? to : from;
+	if(cstr_compare(from + AssetFilesExtensionAt(from), ".level"))
+	{
+		change.from_level = EditorFileName(change.from);
+		change.to_level = EditorFileName(change.to);
+	}
+	return change;
+}
+
+global_f u32
+AssetFilesCountUsers(asset_registry_t *asset_registry, string_table_t *string_table, char *root, name_t path)
+{
+	SCRATCH_ARENA(&g_memory.transient);
+	asset_files_change_t change = AssetFilesChange(NameText(path), 0);
+	u32 file_count = 0;
+	name_t *files = AssetFilesAll(temp_arena, asset_registry, string_table, root, &file_count);
+	u32 count = 0;
+	for(u32 idx = 0;
+		idx < file_count;
+		++idx)
+	{
+		SCRATCH_ARENA(&g_memory.transient);
+		buffer_t text = {};
+		u64 size = 0;
+		if(!NameEquals(files[idx], path) && PlatformReadFile(temp_arena, NameText(files[idx]), &text) &&
+		   (AssetFilesChangeText(string_table, text, &change, 0, &size) > 0))
+		{
+			++count;
+		}
+	}
+	return count;
+}
+
+/** The path of the asset with its new name. False, with the reason, if it cannot be called so. */
+internal_f b32
+AssetFilesNewPath(char *path, char *new_name, char *out, char *reason)
+{
+	char *extension = path + AssetFilesExtensionAt(path);
+	u32 folder_length = (u32)(EditorFileName(path) - path);
+	u32 length = cstr_size(new_name);
+	u32 extension_length = cstr_size(extension);
+
+	// Written with its extension: that is not part of the name.
+	if((length > extension_length) && cstr_compare(new_name + length - extension_length, extension))
+	{
+		length -= extension_length;
+	}
+	if(length == 0)
+	{
+		text_format(reason, ASSET_FILES_REASON_MAX, "it needs a name");
+		return false;
+	}
+	if(folder_length + length + extension_length + 16 > PLATFORM_MAX_PATH) // and what the files written aside add
+	{
+		text_format(reason, ASSET_FILES_REASON_MAX, "the name is too long for a file");
+		return false;
+	}
+	text_format(out, PLATFORM_MAX_PATH, "%.*s%.*s%s", (s32)folder_length, path, (s32)length, new_name, extension);
+	b32 b_only_case = (cstr_size(out) == cstr_size(path));
+	for(u32 idx = 0;
+		out[idx];
+		++idx)
+	{
+		if((idx >= folder_length) && !AssetFileIsNameChar(out[idx]))
+		{
+			out[idx] = '_'; // as the new assets'
+		}
+		b_only_case = b_only_case && (EditorBrowserLowerCase(out[idx]) == EditorBrowserLowerCase(path[idx]));
+	}
+	if(cstr_compare(out, path))
+	{
+		text_format(reason, ASSET_FILES_REASON_MAX, "it is already called that");
+		return false;
+	}
+	if(!b_only_case && PlatformFileExists(out)) // with other capitals the disk says it is there: it is itself
+	{
+		text_format(reason, ASSET_FILES_REASON_MAX, "%s is already there", EditorFileName(out));
+		return false;
+	}
+	return true;
+}
+
+/** Where the new text of a file waits. */
+internal_f void
+AssetFilesAside(name_t path, char *out)
+{
+	text_format(out, PLATFORM_MAX_PATH, "%s.renaming", NameText(path));
+}
+
+/** The files that name the asset, with their texts of before and after. False, with the reason, if one cannot be read or they do not fit. */
+internal_f b32
+AssetFilesRead(arena_t *arena, name_t *files, u32 file_count, string_table_t *string_table, asset_files_change_t *change, asset_files_text_t *texts,
+               u32 *text_count, char *reason)
+{
+	*text_count = 0;
+	for(u32 idx = 0;
+		idx < file_count;
+		++idx)
+	{
+		// Read into what is left; given back if it does not name it.
+		u64 used = arena->used;
+		buffer_t before = {};
+		if(!PlatformReadFile(arena, NameText(files[idx]), &before))
+		{
+			text_format(reason, ASSET_FILES_REASON_MAX, "%s could not be read, and it may use it", EditorFileName(NameText(files[idx])));
+			return false;
+		}
+		u64 size = 0;
+		if(AssetFilesChangeText(string_table, before, change, 0, &size) == 0)
+		{
+			arena->used = used;
+			continue;
+		}
+		if(arena->used + size + 16 > arena->size)
+		{
+			text_format(reason, ASSET_FILES_REASON_MAX, "there is no memory for the files that use it");
+			return false;
+		}
+		asset_files_text_t *text = &texts[(*text_count)++];
+		text->path = files[idx];
+		text->before = before;
+		text->after = create_buffer(arena, (u32)size);
+		AssetFilesChangeText(string_table, before, change, (char*)text->after.data, &size);
+	}
+	return true;
+}
+
+/** The files with their new text, and the asset with its new name. False if something failed: then all is as it was. */
+internal_f b32
+AssetFilesApply(asset_files_text_t *texts, u32 count, char *from, char *to, char *reason)
+{
+	// Aside first: what can fail (the disk full, a folder that is only read) fails before anything changes.
+	char aside[PLATFORM_MAX_PATH];
+	u32 written = 0;
+	while(written < count)
+	{
+		AssetFilesAside(texts[written].path, aside);
+		if(!PlatformWriteFile(aside, texts[written].after.data, texts[written].after.size))
+		{
+			text_format(reason, ASSET_FILES_REASON_MAX, "%s could not be written", EditorFileName(NameText(texts[written].path)));
+			break;
+		}
+		++written;
+	}
+
+	// Each one in its place, and the asset the last.
+	u32 placed = 0;
+	while((written == count) && (placed < count))
+	{
+		AssetFilesAside(texts[placed].path, aside);
+		if(!PlatformRenameFile(aside, NameText(texts[placed].path)))
+		{
+			text_format(reason, ASSET_FILES_REASON_MAX, "%s could not be changed", EditorFileName(NameText(texts[placed].path)));
+			break;
+		}
+		++placed;
+	}
+	if((written == count) && (placed == count))
+	{
+		if(PlatformRenameFile(from, to))
+		{
+			return true;
+		}
+		text_format(reason, ASSET_FILES_REASON_MAX, "%s could not be renamed: another program may have it", EditorFileName(from));
+	}
+
+	// Back: the ones in their place with their text of before, the ones aside away.
+	for(u32 idx = 0;
+		idx < written;
+		++idx)
+	{
+		if(idx >= placed)
+		{
+			AssetFilesAside(texts[idx].path, aside);
+			PlatformDeleteFile(aside);
+		}
+		else if(!PlatformWriteFile(NameText(texts[idx].path), texts[idx].before.data, texts[idx].before.size))
+		{
+			LOG(LogEditor, Error, "%s could NOT be put back: it names %s, that is not there", NameText(texts[idx].path), to);
+		}
+	}
+	return false;
+}
+
+/** The text a Data Asset was made from (editor_text_import.h), if it is still there: it is what gives it its name. None = it has none. */
+internal_f name_t
+AssetFilesTextOf(engine_shared_data_t *shared_data, asset_t *asset, void **out_data, arena_t *arena)
+{
+	if(!AssetTypeIsDataAsset(asset->type))
+	{
+		return NAME_NONE;
+	}
+	type_definition *type = ReflectionFindType(AssetTypeDesc(asset->type)->meta_type);
+	void *data = push_size_zeroed(arena, type->size);
+	char error[SERIALIZER_ERROR_MAX];
+	name_t *source = AssetFileTextSource(asset->type, data);
+	if(!source || !AssetFileLoadReflected(shared_data, NameText(asset->path), asset->type, data, error))
+	{
+		return NAME_NONE;
+	}
+	*out_data = data;
+	return PlatformFileExists(NameText(*source)) ? *source : NAME_NONE;
+}
+
+global_f b32
+AssetFilesRename(arena_t *arena, engine_shared_data_t *shared_data, char *root, name_t path, char *new_name, asset_files_renamed_t *renamed)
+{
+	TRACE(AssetFilesRename);
+	*renamed = {};
+	SCRATCH_ARENA(&g_memory.transient);
+	asset_registry_t *asset_registry = SUBSYSTEM(shared_data, AssetRegistry);
+	string_table_t *string_table = SUBSYSTEM(shared_data, StringTable);
+	asset_t *asset = AssetRegistryFind(asset_registry, path);
+	if(!asset)
+	{
+		text_format(renamed->reason, sizeof(renamed->reason), "it is not there any more");
+		return false;
+	}
+	char to[PLATFORM_MAX_PATH];
+	if(!AssetFilesNewPath(NameText(path), new_name, to, renamed->reason))
+	{
+		return false;
+	}
+	void *data = 0;
+	name_t source = AssetFilesTextOf(shared_data, asset, &data, temp_arena);
+	if(!NameIsNone(source))
+	{
+		text_format(renamed->reason, sizeof(renamed->reason), "its name is the one it has in %s: change it there", EditorFileName(NameText(source)));
+		return false;
+	}
+
+	// Who names it, and what each one will say.
+	asset_files_change_t change = AssetFilesChange(NameText(path), to);
+	u32 file_count = 0;
+	name_t *files = AssetFilesAll(temp_arena, asset_registry, string_table, root, &file_count);
+	if(!files || (temp_arena->used + file_count * sizeof(asset_files_text_t) + 16 > temp_arena->size))
+	{
+		text_format(renamed->reason, sizeof(renamed->reason), "the files that use it could not be looked at");
+		return false;
+	}
+	asset_files_text_t *texts = push_array(temp_arena, file_count, asset_files_text_t);
+	u32 text_count = 0;
+	if(!AssetFilesRead(temp_arena, files, file_count, string_table, &change, texts, &text_count, renamed->reason) ||
+	   !AssetFilesApply(texts, text_count, NameText(path), to, renamed->reason))
+	{
+		return false;
+	}
+
+	// What changed, for whoever has them open. The asset itself, if it names itself, has its new name now.
+	renamed->path = NameFromText(string_table, to);
+	renamed->changed = push_array(arena, text_count + 1, name_t);
+	for(u32 idx = 0;
+		idx < text_count;
+		++idx)
+	{
+		if(!NameEquals(texts[idx].path, path))
+		{
+			renamed->changed[renamed->changed_count++] = texts[idx].path;
+		}
+	}
+	LOG(LogEditor, Log, "%s is %s now: %u files changed with it", NameText(path), to, renamed->changed_count);
+	return true;
+}
+
+global_f name_t
+AssetFilesDuplicate(engine_shared_data_t *shared_data, name_t path, char **reason)
+{
+	SCRATCH_ARENA(&g_memory.transient);
+	*reason = "it is not there any more";
+	asset_t *asset = AssetRegistryFind(SUBSYSTEM(shared_data, AssetRegistry), path);
+	if(!asset)
+	{
+		return NAME_NONE;
+	}
+
+	// The next free name beside it.
+	char *text = NameText(path);
+	char *file_name = EditorFileName(text);
+	char folder[PLATFORM_MAX_PATH];
+	char name[PLATFORM_MAX_PATH];
+	char copy[PLATFORM_MAX_PATH];
+	text_format(folder, sizeof(folder), "%.*s", (s32)(file_name - text), text);
+	text_format(name, sizeof(name), "%.*s", (s32)AssetFilesExtensionAt(file_name), file_name);
+	if(!AssetFileNewPath(copy, folder, name, reason, file_name + AssetFilesExtensionAt(file_name)))
+	{
+		return NAME_NONE;
+	}
+
+	// One made from a text is written without it: the next import would not know what to do with two.
+	*reason = "the file could not be written";
+	void *data = 0;
+	name_t source = AssetFilesTextOf(shared_data, asset, &data, temp_arena);
+	b32 b_written = false;
+	if(NameIsNone(source))
+	{
+		b_written = PlatformCopyFile(text, copy);
+	}
+	else
+	{
+		*AssetFileTextSource(asset->type, data) = NAME_NONE;
+		b_written = AssetFileSaveReflected(copy, asset->type, data);
+	}
+	return b_written ? NameFromText(SUBSYSTEM(shared_data, StringTable), copy) : NAME_NONE;
+}
+
+#endif // WITH_EDITOR

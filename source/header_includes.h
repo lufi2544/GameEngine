@@ -63,6 +63,7 @@
 #include "cook_settings.h" // what goes in the cooked game
 #include "cook.h"
 #include "asset_references.h" // which asset uses which
+#include "asset_files.h" // renaming and duplicating assets
 #include "editor_tool.h"
 #include "editor_text_import.h" // Data Assets from a text a person writes
 #include "editor.h"

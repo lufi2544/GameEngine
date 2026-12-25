@@ -686,6 +686,10 @@ EditorBrowserBuildItems(editor_t *editor, editor_frame_t *frame, ui_state_t *ui,
 		u32 flags = UIBoxFlag_Clickable | UIBoxFlag_DrawBackground | UIBoxFlag_DrawHotEffects | UIBoxFlag_Clip;
 		ui_box_t *card = UIBuildBoxAt(ui, flags, key, { x, y, x + item_width, y + item_height });
 		b32 b_selected = NameEquals(item->path, editor->selected_asset);
+		if(b_selected)
+		{
+			browser->selected_rect = { area->rect.x0 + x, area->rect.y0 + y, area->rect.x0 + x + item_width, area->rect.y0 + y + item_height };
+		}
 		card->background_color = b_selected ? EDITOR_LOG_SELECTED_COLOR : (browser->b_list ? ui->theme.panel_background : ui->theme.button_background);
 		card->border_color = ui->theme.accent;
 		card->flags |= (b_selected && !browser->b_list) ? UIBoxFlag_DrawBorder : 0;
@@ -1020,6 +1024,15 @@ EditorBrowserBuildMenu(editor_browser_t *browser, editor_frame_t *frame, ui_stat
 	{
 		frame->references_asked = browser->menu_path;
 	}
+	if(asset && UIDropdownItem(ui, "Duplicate###menu_duplicate", false))
+	{
+		frame->asset_duplicated = browser->menu_path;
+	}
+	if(asset && UIDropdownItem(ui, "Rename... (Ctrl+R)###menu_rename", false))
+	{
+		frame->asset_clicked = browser->menu_path;
+		browser->b_rename_asked = true;
+	}
 	if(UIDropdownItem(ui, "Copy its path###menu_copy", false))
 	{
 		frame->path_copied = browser->menu_path;
@@ -1029,6 +1042,60 @@ EditorBrowserBuildMenu(editor_browser_t *browser, editor_frame_t *frame, ui_stat
 		frame->path_shown = browser->menu_path;
 	}
 	UIDropdownEnd(ui);
+}
+
+/** The box where the selected asset gets another name, under its card. What it changes is said before it is done. */
+internal_f void
+EditorBrowserBuildRename(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, u64 rename_key)
+{
+	editor_browser_t *browser = &editor->browser;
+	asset_t *asset = AssetRegistryFind(frame->asset_registry, editor->selected_asset);
+	b32 b_new = browser->b_rename_asked && asset && NameIsNone(frame->asset_clicked); // clicked in the menu, it is the selected one from the next frame
+	if(b_new)
+	{
+		browser->b_rename_asked = false;
+		browser->rename_path = asset->path;
+		browser->rename_users = AssetFilesCountUsers(frame->asset_registry, SUBSYSTEM(frame->shared_data, StringTable), AssetsDir(), asset->path);
+		text_format(browser->rename_name, sizeof(browser->rename_name), "%.*s", (s32)AssetFilesExtensionAt(asset->name), asset->name);
+		UIPopupOpen(ui, rename_key);
+	}
+	ui_rect_t anchor = browser->selected_rect;
+	if(anchor.x1 <= anchor.x0)
+	{
+		anchor = { ui->popup_open_x, ui->popup_open_y, ui->popup_open_x, ui->popup_open_y }; // out of sight
+	}
+	anchor.x1 = anchor.x0 + EDITOR_BROWSER_RENAME_WIDTH;
+	if(!UIPopupBegin(ui, rename_key, anchor))
+	{
+		return;
+	}
+
+	// Enter renames; a click somewhere else only leaves what was written there.
+	b32 b_done = false;
+	ui_signal_t field = UITextField(ui, "New name###browser_rename_name", browser->rename_name, cstr_size(browser->rename_name));
+	if(b_new)
+	{
+		UISetFocus(ui, field.box, browser->rename_name, cstr_size(browser->rename_name));
+	}
+	if(field.b_committed)
+	{
+		u32 length = 0;
+		char *text = UIEditText(ui, &length);
+		text_format(browser->rename_name, sizeof(browser->rename_name), "%.*s", (s32)length, text);
+		b_done = ui->input.b_enter_pressed;
+	}
+	char users[96];
+	text_format(users, sizeof(users), (browser->rename_users == 0) ? (char*)"No file uses it" :
+	            (browser->rename_users == 1) ? (char*)"%u file uses it: it will be changed too" : (char*)"%u files use it: they will be changed too",
+	            browser->rename_users);
+	UILabel(ui, users);
+	b_done = UIButton(ui, "Rename###browser_rename_do").b_clicked || b_done;
+	UIDropdownEnd(ui);
+	if(b_done)
+	{
+		frame->asset_renamed = browser->rename_path;
+		UIPopupClose(ui);
+	}
 }
 
 /** The whole browser in rect. Returns its box. */
@@ -1068,6 +1135,7 @@ EditorBuildBrowser(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, ui_r
 	panel->border_color = ui->theme.border;
 	panel->child_layout_axis = UIAxis_Y;
 	u64 menu_key = UIKeyFromString(panel->key, "###browser_menu");
+	browser->selected_rect = {};
 	UIPushParent(ui, panel);
 
 	// Its top edge: dragged, it is taller or shorter (EditorBuildUI keeps it in range).
@@ -1121,5 +1189,6 @@ EditorBuildBrowser(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, ui_r
 	UIPopParent(ui);
 
 	EditorBrowserBuildMenu(browser, frame, ui, menu_key);
+	EditorBrowserBuildRename(editor, frame, ui, UIKeyFromString(panel->key, "###browser_rename"));
 	return panel;
 }

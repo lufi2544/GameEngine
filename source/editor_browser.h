@@ -23,6 +23,7 @@
 #define EDITOR_BROWSER_GAP              8.0f   // between cards
 #define EDITOR_BROWSER_ROW_HEIGHT       22.0f  // as a list
 #define EDITOR_BROWSER_MENU_WIDTH       190.0f
+#define EDITOR_BROWSER_RENAME_WIDTH    320.0f
 #define EDITOR_BROWSER_TYPES_MAX        (AssetType_Num + GAME_TYPES_MAX)
 
 /* The picture of a texture's card, held (AssetManagerTexture) while it is here. */
@@ -54,6 +55,11 @@ struct editor_browser_t
 	b32 b_list;                                // rows, not cards
 	name_t closed_folders[EDITOR_BROWSER_CLOSED_MAX];
 	name_t menu_path;                          // what the menu of the right click is of
+	ui_rect_t selected_rect;                   // where the one selected is seen this frame, empty = it is not
+	b32 b_rename_asked;                        // Ctrl+R or the menu: the one selected gets its box to be renamed
+	name_t rename_path;                        // the one that has it
+	u32 rename_users;                          // the files that name it
+	char rename_name[PLATFORM_MAX_PATH];       // the name written in it
 	char new_name[EDITOR_BROWSER_NAME_MAX];
 	editor_browser_thumbnail_t thumbnails[EDITOR_BROWSER_THUMBNAILS_MAX];
 	editor_browser_blueprint_t blueprints[EDITOR_BROWSER_BLUEPRINTS_MAX];

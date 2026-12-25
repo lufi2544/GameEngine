@@ -98,6 +98,9 @@ typedef void editor_tab_close_t(editor_tab_t *tab);
 typedef b32 editor_tab_write_text_t(editor_tab_t *tab, arena_t *arena, buffer_t *text);
 typedef b32 editor_tab_read_text_t(editor_tab_t *tab, engine_t *engine, buffer_t text);
 
+/** Its file says something else now (an asset it names was renamed) and there was nothing to save: it is read again, in the same tab. */
+typedef b32 editor_tab_read_file_t(editor_tab_t *tab, engine_t *engine);
+
 struct editor_tab_kind_desc_t
 {
 	u32 kind;
@@ -108,6 +111,7 @@ struct editor_tab_kind_desc_t
 	editor_tab_close_t *close;           // 0 = it took nothing
 	editor_tab_write_text_t *write_text; // 0 = it has nothing of the game's types
 	editor_tab_read_text_t *read_text;
+	editor_tab_read_file_t *read_file;   // 0 = it shows nothing its file names
 };
 
 enum enum_editor_tab_request
@@ -184,6 +188,10 @@ EditorTabsClose(editor_tabs_t *editor_tabs, u32 tab);
 /** If some asset that is open is not saved. */
 global_f b32
 EditorTabsAnyDirty(editor_tabs_t *editor_tabs);
+
+/** This asset has another name (asset_files.h) and these files were changed with it: the tabs of all of them go on, as their files are now. */
+global_f void
+EditorTabsAssetRenamed(editor_tabs_t *editor_tabs, engine_t *engine, name_t from, asset_files_renamed_t *renamed);
 
 /** The names of the assets that are open and not saved, in text ("a.asset, b.asset"), without the level: it is played as it is. How many. */
 global_f u32

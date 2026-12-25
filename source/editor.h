@@ -127,6 +127,8 @@ struct editor_frame_t
 	actor_handle_t asset_opened_by; // ... the actor that uses it, none = asked from somewhere else
 	u32 new_asset_type;    // the browser's New: make one of this class in the open folder, AssetType_None = no
 	name_t references_asked; // the browser's menu: the references of this asset
+	name_t asset_renamed;    // ... this one gets the name written in the browser (rename_name), none = no
+	name_t asset_duplicated; // ... and a copy of this one
 	name_t path_copied;    // the browser's menu: this path to the clipboard
 	name_t path_shown;     // ... and this one shown in the system's file browser
 	b32 b_browser_clicked; // the Content button, as Ctrl+B

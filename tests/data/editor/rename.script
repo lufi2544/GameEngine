@@ -1,0 +1,43 @@
+# An asset copied and renamed from the browser: what names it changes too, open (its tab, the level) or not.
+open ../data/actors/test_script_box.asset
+show level
+click "Search"
+type test_script_box
+right_click "###asset_../data/actors/test_script_box.asset"
+click "Duplicate"
+expect notice "New: test_script_box_2.asset"
+expect box "###asset_../data/actors/test_script_box_2.asset"
+right_click "###asset_../data/actors/test_script_box.asset"
+click "Rename... (Ctrl+R)"
+expect box "1 file uses it: it will be changed too"
+type test_script_case
+key Enter
+expect notice "test_script_box.asset is test_script_case.asset now, 1 file changed with it"
+expect saved ../data/actors/test_script_case.asset
+expect no_tab ../data/actors/test_script_box.asset
+wait 10
+expect saved level
+# The level itself, with the key and the button.
+click "###folder_../data"
+click "Search"
+type _box.level
+click "###asset_../data/levels/test_script_box.level"
+key Ctrl+R
+type test_script_room
+click "###browser_rename_do"
+expect notice "test_script_box.level is test_script_room.level now, 0 files changed with it"
+wait 10
+expect box "test_script_room.level"
+# Something open and not saved: first that.
+open ../data/animations/test_script_copy.asset
+click "Duplicate (Ctrl+D)"
+expect dirty ../data/animations/test_script_copy.asset
+show level
+click "###folder_../data"
+click "Search"
+type test_script_room
+click "###asset_../data/levels/test_script_room.level"
+key Ctrl+R
+type nothing
+key Enter
+expect notice "save first test_script_copy.asset"

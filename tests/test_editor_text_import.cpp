@@ -116,6 +116,21 @@ TEST_CASE_FIXTURE(tests_text_import_t, "a text to its dialogs: each one in its f
 	CHECK(TestsText(NameText(Read(TESTS_TEXT_IMPORT_BYE)->lines[0].text)) == "So long.");
 }
 
+TEST_CASE_FIXTURE(tests_text_import_t, "one made from a text gets its name there, and a copy of it is made by hand")
+{
+	REQUIRE(Import());
+	name_t hello = NameFromText(TestsLevelStrings(), (char*)TESTS_TEXT_IMPORT_HELLO);
+	asset_files_renamed_t renamed;
+	CHECK_FALSE(AssetFilesRename(TestsTextArena(), TestsSharedData(), (char*)TESTS_TEXT_IMPORT_ROOT, hello, (char*)"other", &renamed));
+	CHECK(TestsText(renamed.reason) == "its name is the one it has in bar.txt: change it there");
+	char *reason = 0;
+	name_t copy = AssetFilesDuplicate(TestsSharedData(), hello, &reason);
+	REQUIRE_FALSE(NameIsNone(copy));
+	CHECK(NameIsNone(Read(NameText(copy))->source));
+	CHECK_EQ(DialogLineCount(&dialog), 2u);
+	PlatformDeleteFile(NameText(copy));
+}
+
 TEST_CASE_FIXTURE(tests_text_import_t, "never over a dialog made by hand or of another text; with anything wrong nothing is written, and it says where")
 {
 	string_t hand = TestsReadWholeFile(TESTS_TEXT_IMPORT_HAND);
