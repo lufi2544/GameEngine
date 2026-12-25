@@ -90,6 +90,25 @@ DeckCount(game_state_t *state)
 	return (s32)state->progress.deck.count;
 }
 
+internal_f card_list_t
+DeckCards(game_state_t *state)
+{
+	card_list_t list = {};
+	for(u32 idx = 0;
+		idx < state->progress.deck.count;
+		++idx)
+	{
+		list.cards[idx] = (enum_card)state->progress.deck.cards[idx].card;
+	}
+	return list;
+}
+
+internal_f b32
+CardIs(enum_card card, enum_card is)
+{
+	return card == is;
+}
+
 internal_f void
 CardGive(game_state_t *state, enum_card card)
 {

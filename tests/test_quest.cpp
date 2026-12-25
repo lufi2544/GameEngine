@@ -400,6 +400,46 @@ TEST_CASE_FIXTURE(tests_battle_blueprint_t, "the example of a fight: the first t
 	EndBattle();
 }
 
+TEST_CASE_FIXTURE(tests_battle_blueprint_t, "the example of a loop: when the second thug falls, each one of its side gets health back, and then it pays; the heroes nothing")
+{
+	BeginBattle();
+	battle_unit_t *units = battle.units.units;
+	u32 hero = First(UnitTeam_Player);
+	u32 brick = First(UnitTeam_Enemy);
+	u32 boss = brick + 1;
+	u32 drone = brick + 2;
+	REQUIRE_EQ(units[boss].team, (u32)UnitTeam_Enemy);
+	REQUIRE_EQ(units[drone].team, (u32)UnitTeam_Enemy);
+	units[hero].health = 1;
+	units[brick].health = 2;
+	units[drone].health = 4;
+	u32 credits = state.progress.credits;
+	Attack(hero, boss, 100);
+	Tick(20);
+	CHECK_FALSE(units[boss].b_alive);
+	CHECK_EQ(units[brick].health, 5);
+	CHECK_EQ(units[drone].health, 5); // its most
+	CHECK_EQ(units[hero].health, 1);
+	CHECK_EQ(state.progress.credits, credits + 10);
+
+	// The lists of the game.
+	unit_list_t enemies = UnitsAll(&battle, true);
+	CHECK(ActorHandleEqual(enemies.units[0], units[brick].actor));
+	CHECK(ActorHandleEqual(enemies.units[1], units[drone].actor));
+	CHECK(ActorHandleEqual(enemies.units[2], ACTOR_HANDLE_NONE));
+	CHECK(ActorHandleEqual(UnitsAll(&battle, false).units[0], units[hero].actor));
+	card_list_t cards = DeckCards(&state);
+	for(u32 idx = 0;
+		idx < ArrayCount(cards.cards);
+		++idx)
+	{
+		CHECK_EQ((u32)cards.cards[idx], (idx < state.progress.deck.count) ? state.progress.deck.cards[idx].card : (u32)Card_None);
+	}
+	CHECK(CardIs(Card_Strike, Card_Strike));
+	CHECK_FALSE(CardIs(Card_Strike, Card_Snipe));
+	EndBattle();
+}
+
 TEST_CASE_FIXTURE(tests_battle_blueprint_t, "the turns are told to the side whose turn it is; a fallen one waits for its blueprint, and a blueprint can end the fight")
 {
 	// The hero's: on the second turn, it is hurt so much that it falls, and takes a while to leave.

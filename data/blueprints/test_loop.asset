@@ -1,0 +1,120 @@
+version 1
+asset Blueprint
+{
+	nodes
+	{
+		{
+			id 1
+			function "OnBegin"
+			target ""
+			x 40
+			y 40
+			next
+			{
+				2
+			}
+		}
+		{
+			id 2
+			function "ForEach"
+			target ""
+			x 340
+			y 40
+			next
+			{
+				5
+			}
+			values
+			{
+				{
+					name "list"
+					text ""
+					from 4
+					through 1
+					output "actors"
+				}
+			}
+		}
+		{
+			id 3
+			function "IsEqual"
+			target ""
+			x 640
+			y 240
+			next
+			{
+				2
+			}
+			b_next_stops
+			{
+				true
+			}
+			values
+			{
+				{
+					name "a"
+					text ""
+					from 2
+					through 0
+					output "index"
+				}
+				{
+					name "b"
+					text "3"
+					from 0
+					through 0
+					output ""
+				}
+			}
+		}
+		{
+			id 4
+			function "ActorsWith"
+			target ""
+			x 40
+			y 240
+			values
+			{
+				{
+					name "component"
+					text "Light"
+					from 0
+					through 0
+					output ""
+				}
+			}
+		}
+		{
+			id 5
+			function "SpriteSetMirrored"
+			target ""
+			x 640
+			y 40
+			next
+			{
+				3
+			}
+			values
+			{
+				{
+					name "b_mirrored"
+					text "true"
+					from 0
+					through 0
+					output ""
+				}
+				{
+					name "(actor)"
+					text ""
+					from 2
+					through 0
+					output "element"
+				}
+			}
+		}
+	}
+	reroutes
+	{
+		{ id 1 x 315 y 190 through 0 }
+	}
+}

@@ -23,6 +23,9 @@
  *     and it may ask for the blueprint_call_t too (since when it waits);
  *   - any other reflected type is a value: a box that nothing comes to, whose result goes by a wire into a parameter of that same type. It only
  *     looks, it changes nothing: it is called each time somebody needs it. A yes or no for a parameter is a bool.
+ *   - several of something, a list, is a fixed array in the struct that a value gives (or an event says): it has a line of its own in its box. How
+ *     many of them there are: up to the last one that is not zero or, if a zero is one more, what the member called <array>_count says. It goes into
+ *     a parameter blueprint_list_t, whatever its elements are: of a ForEach, that goes through them one by one.
  *
  * An integer is an s32, in parameters and results: only the same type can be wired.
  *
@@ -53,7 +56,24 @@ enum enum_blueprint_function_kind
 	BlueprintFunction_Wait,     // called every frame until it is over: then what comes after it
 	BlueprintFunction_Value,    // gives what a parameter of another box needs
 
+	// Only the engine's, done by the BlueprintManager itself (k_blueprint_loop_functions, blueprint.cpp): a module cannot declare them.
+	BlueprintFunction_Loop,     // what comes after its first way out is done once for each turn; then, its second one
+
 	BlueprintFunction_Num
+};
+
+/* A list that comes by a wire, of any type: whoever takes it knows what its elements are by reflection. Only the parameter of a function that takes
+ * any list (ListCount), and valid only during the call: a Wait cannot have one. Nothing of it is written in a file. */
+MY_STRUCT()
+struct blueprint_list_t
+{
+	MY_PROPERTY()
+	u32 element_type; // meta_type
+
+	MY_PROPERTY()
+	u32 count;
+
+	void *elements;   // one after the other, where they were given
 };
 
 /* A call: what every function has, whatever its parameters. Only a Wait sees it. Valid only during the call. */

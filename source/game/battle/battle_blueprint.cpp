@@ -31,6 +31,24 @@ UnitInfo(battle_state_t *battle, actor_t *actor, unit_component_t *unit)
 	return info;
 }
 
+internal_f unit_list_t
+UnitsAll(battle_state_t *battle, bool b_enemies)
+{
+	unit_list_t list = {};
+	u32 count = 0;
+	for(u32 idx = 0;
+		idx < battle->units.count;
+		++idx)
+	{
+		battle_unit_t *unit = &battle->units.units[idx];
+		if(unit->b_alive && ((unit->team == UnitTeam_Enemy) == b_enemies))
+		{
+			list.units[count++] = unit->actor;
+		}
+	}
+	return list;
+}
+
 internal_f void
 UnitHeal(battle_state_t *battle, actor_t *actor, unit_component_t *unit, s32 amount)
 {

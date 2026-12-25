@@ -51,6 +51,19 @@ MY_FUNCTION(Title="How the unit is")
 internal_f unit_info_t
 UnitInfo(battle_state_t *battle, actor_t *actor, unit_component_t *unit);
 
+/* The units of one side of the fight. */
+MY_STRUCT()
+struct unit_list_t
+{
+	MY_PROPERTY()
+	actor_handle_t units[BATTLE_UNITS_MAX];
+};
+
+/* The units of a side that are still alive: everyone, all the heroes or all the enemies, to go through them. */
+MY_FUNCTION(Title="The units of a side")
+internal_f unit_list_t
+UnitsAll(battle_state_t *battle, bool b_enemies);
+
 /* Gives health back to a unit: life, a cure, up to its most. */
 MY_FUNCTION(Title="Heal the unit", Required=(amount))
 internal_f void

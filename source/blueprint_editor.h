@@ -221,7 +221,7 @@ BlueprintEditorDeleteNode(blueprint_editor_t *blueprint_editor, u32 id);
 
 /** The way out `output` of a box goes on to another one; to = 0 cuts it. False, with a notice, if it cannot be: to itself, or to an event. */
 global_f b32
-BlueprintEditorConnect(blueprint_editor_t *blueprint_editor, u32 from, u32 output, u32 to);
+BlueprintEditorConnect(blueprint_editor_t *blueprint_editor, u32 from, u32 output, u32 to, b32 b_stops = false);
 
 /** The parameter of a box takes its value from another one: its result (output = NAME_NONE), or the part of what it gives called `output`.
  * from = 0 lets go of it: its text counts again. False, with a notice, if it cannot be: another type, or they would go round. */

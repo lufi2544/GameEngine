@@ -1172,6 +1172,130 @@ TEST_CASE_FIXTURE(tests_blueprint_editor_t, "a struct is broken into its members
 	CHECK(TestsContains(blueprint_editor->notice.text, (char*)"that is vec3"));
 }
 
+TEST_CASE_FIXTURE(tests_blueprint_editor_t, "a list has its line; its wire only goes into what takes one, and let go of on nothing the menu has only that")
+{
+	tests_struct_functions_t functions(&blueprint_manager);
+	Open("{ id 1 function \"OnBegin\" next { 2 } } { id 2 function \"ListIsEmpty\" x 300 } { id 3 function \"TestsGiveLists\" x 0 y 200 } { id 4 function \"IsEqual\" x 300 y 200 }");
+	Frame();
+	CHECK(TestsContains(blueprint_editor->problem, (char*)"needs its list"));
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"list: -", false)); // not an empty one: none
+	auto pull = [&](const char *output, u32 to, const char *parameter)
+	{
+		f32 x0 = 0.0f;
+		f32 y0 = 0.0f;
+		f32 x1 = 0.0f;
+		f32 y1 = 0.0f;
+		BlueprintEditorValuePoint(blueprint_editor, Node(3), Name(output), &x0, &y0, true);
+		BlueprintEditorValuePoint(blueprint_editor, Node(to), Name(parameter), &x1, &y1);
+		Drag(x0 - 8.0f, y0, x1 + 8.0f, y1);
+	};
+	pull("values", 2, "list");
+	CHECK_EQ(From(2, "list"), 3u);
+	CHECK(TestsText(NameText(BlueprintFindValue(Node(2), (char*)"list")->output)) == "values");
+	pull("values", 4, "a");
+	CHECK_EQ(From(4, "a"), 0u);
+	CHECK(TestsContains(blueprint_editor->notice.text, (char*)"that is a list"));
+	pull("id", 2, "list"); // the one it had stays
+	CHECK(TestsText(NameText(BlueprintFindValue(Node(2), (char*)"list")->output)) == "values");
+
+	// Let go of on nothing.
+	f32 x = 0.0f;
+	f32 y = 0.0f;
+	BlueprintEditorValuePoint(blueprint_editor, Node(3), Name("next"), &x, &y, true);
+	Drag(x - 8.0f, y, 700.0f, 650.0f);
+	Frame();
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"  How many there are", false));
+	CHECK_FALSE(TestsEditorFindUIBox(&window.ui, (char*)"  a + b", true));
+	ClickText("  How many there are");
+	CHECK_EQ(From(5, "list"), 3u);
+	CHECK_FALSE(window.ui.b_out_of_boxes);
+}
+
+TEST_CASE_FIXTURE(tests_blueprint_editor_t, "a loop: with its list its element has a line, that goes to what takes one; what it goes through, picked from the components")
+{
+	Open("{ id 1 function \"OnBegin\" next { 2 } } { id 2 function \"ForEach\" x 300 } { id 3 function \"ActorsWith\" y 200 } { id 4 function \"ActorDestroy\" x 600 }");
+	Frame();
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"Each one", false));
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"When it is done", false));
+	CHECK_FALSE(TestsEditorFindUIBox(&window.ui, (char*)"element", false));
+	f32 x0 = 0.0f;
+	f32 y0 = 0.0f;
+	f32 x1 = 0.0f;
+	f32 y1 = 0.0f;
+	BlueprintEditorValuePoint(blueprint_editor, Node(3), Name("actors"), &x0, &y0, true);
+	BlueprintEditorValuePoint(blueprint_editor, Node(2), Name("list"), &x1, &y1);
+	Drag(x0 - 8.0f, y0, x1 + 8.0f, y1);
+	Frame();
+	CHECK_EQ(From(2, "list"), 3u);
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"element", false));
+	BlueprintEditorValuePoint(blueprint_editor, Node(2), Name("element"), &x0, &y0, true);
+	BlueprintEditorValuePoint(blueprint_editor, Node(4), Name(BLUEPRINT_TARGET), &x1, &y1);
+	Drag(x0 - 8.0f, y0, x1 + 8.0f, y1);
+	CHECK_EQ(From(4, BLUEPRINT_TARGET), 2u);
+
+	// It is not after "Each one" yet; and the component, from the list.
+	blueprint_editor->selected = 4;
+	Frame();
+	char problem[SERIALIZER_ERROR_MAX] = {};
+	CHECK(BlueprintNodeProblem(blueprint_editor->working, Node(4), TestsLevelStrings(), problem));
+	CHECK(TestsContains(problem, (char*)"It uses what box 2 goes through"));
+	BlueprintEditorOutputPoint(blueprint_editor, Node(2), 0, &x0, &y0);
+	ui_rect_t rect = BlueprintEditorNodeRect(blueprint_editor, Node(4));
+	Drag(x0 - 8.0f, y0, rect.x0 + 60.0f, rect.y0 + 8.0f);
+	CHECK_EQ(Node(2)->next[0], 4u);
+	blueprint_editor->selected = 3;
+	Frame();
+	ClickText("(pick one)");
+	ClickText("Light");
+	blueprint_value_t *component = BlueprintFindValue(Node(3), (char*)BLUEPRINT_COMPONENT);
+	REQUIRE(component);
+	CHECK(TestsText(NameText(component->text)) == "Light");
+	Frame();
+	CHECK_FALSE(blueprint_editor->problem[0]);
+	CHECK_FALSE(window.ui.b_out_of_boxes);
+}
+
+TEST_CASE_FIXTURE(tests_blueprint_editor_t, "the Stop of a loop: a wire let go of there stops it, in the rest of the box it goes on to it; its right click takes it off")
+{
+	Open("{ id 1 function \"OnBegin\" next { 2 } } { id 2 function \"Repeat\" x 300 next { 3 } values { { name \"times\" text \"3\" } } } { id 3 function \"IsEqual\" x 300 y 300 }");
+	Frame();
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"Stop", false));
+	auto pull = [&](f32 to_x, f32 to_row)
+	{
+		f32 x = 0.0f;
+		f32 y = 0.0f;
+		BlueprintEditorOutputPoint(blueprint_editor, Node(3), 0, &x, &y);
+		ui_rect_t rect = BlueprintEditorNodeRect(blueprint_editor, Node(2));
+		Drag(x - 8.0f, y, rect.x0 + to_x, rect.y0 + (to_row + 0.5f) * BLUEPRINT_EDITOR_NODE_ROW);
+	};
+	pull(8.0f, 1.0f);
+	CHECK_EQ(Node(3)->next[0], 2u);
+	CHECK(Node(3)->b_next_stops[0]);
+	Frame();
+	CHECK_FALSE(blueprint_editor->problem[0]);
+
+	// It ends in its square.
+	blueprint_editor_wire_t wire;
+	REQUIRE(BlueprintEditorFindWire(blueprint_editor->working, Node(3), BLUEPRINT_NODE_VALUES_MAX, &wire));
+	editor_tool_point_t start;
+	editor_tool_point_t end;
+	BlueprintEditorWireEnds(blueprint_editor, &wire, &start, &end);
+	CHECK_EQ(end.y, Node(2)->y + 1.5f * BLUEPRINT_EDITOR_NODE_ROW);
+
+	// Into the title, only its next turn; and off, with the right click.
+	pull(60.0f, 0.0f);
+	CHECK_EQ(Node(3)->next[0], 2u);
+	CHECK_FALSE(Node(3)->b_next_stops[0]);
+	pull(8.0f, 1.0f);
+	REQUIRE(Node(3)->b_next_stops[0]);
+	ui_rect_t rect = BlueprintEditorNodeRect(blueprint_editor, Node(2));
+	RightClick(rect.x0 + 8.0f, rect.y0 + 1.5f * BLUEPRINT_EDITOR_NODE_ROW);
+	Frame();
+	CHECK_EQ(Node(3)->next[0], 0u);
+	CHECK_FALSE(Node(3)->b_next_stops[0]);
+	CHECK_FALSE(window.ui.b_out_of_boxes);
+}
+
 TEST_CASE_FIXTURE(tests_blueprint_editor_t, "an actor by a wire: into the line that says whom a box is about, off again, and the menu has what is about an actor")
 {
 	Open("{ id 1 function \"OnBegin\" next { 2 } } { id 2 function \"SpriteSetMirrored\" x 300 } { id 3 function \"Self\" x 0 y 300 }"
@@ -1554,6 +1678,36 @@ TEST_CASE_FIXTURE(tests_blueprint_reroutes_t, "with a box or a bridge picked, it
 	editor_tool_point_t nothing = At(300.0f, 550.0f);
 	Click(nothing.x, nothing.y);
 	CHECK_FALSE(BlueprintEditorHasPicked(blueprint_editor));
+}
+
+TEST_CASE_FIXTURE(tests_blueprint_reroutes_t, "a bridge of a list has its mark, the one of a value and the one of what comes after do not")
+{
+	tests_struct_functions_t functions(&blueprint_manager);
+	Open("{ id 1 function \"OnBegin\" next { 2 } next_through { 1 } } { id 2 function \"ListIsEmpty\" x 500 next { 4 } values { { name \"list\" from 3 through 2 output \"values\" } } }"
+	     "{ id 3 function \"TestsGiveLists\" x 0 y 200 } { id 4 function \"IsEqual\" x 900 values { { name \"a\" from 5 through 3 } } } { id 5 function \"Add\" x 500 y 300 }"
+	     "} reroutes { { id 1 x 400 y 20 } { id 2 x 400 y 300 } { id 3 x 820 y 200 }");
+	Frame();
+	b32 b_list[] = { false, true, false };
+	for(u32 idx = 0;
+		idx < ArrayCount(b_list);
+		++idx)
+	{
+		CAPTURE(idx);
+		blueprint_reroute_t *reroute = Reroute(idx);
+		ui_rect_t at = BlueprintEditorToWindow(blueprint_editor, reroute->x, reroute->y, 0.0f, 0.0f);
+		b32 b_square = false;
+		b32 b_mark = false;
+		for(ui_box_t *box = window.ui.root;
+			box;
+			box = UIBoxAfter(box, window.ui.root))
+		{
+			b32 b_there = ((box->rect.x1 - box->rect.x0) < 30.0f) && (at.x0 >= box->rect.x0) && (at.x0 <= box->rect.x1) && (at.y0 >= box->rect.y0) && (at.y0 <= box->rect.y1);
+			b_square = b_square || b_there;
+			b_mark = b_mark || (b_there && (box->custom_draw == BlueprintEditorDrawListSquare));
+		}
+		CHECK(b_square);
+		CHECK_EQ(b_mark, b_list[idx]);
+	}
 }
 
 TEST_CASE_FIXTURE(tests_blueprint_reroutes_t, "as many bridges as there can be, all in one wire, and one more is refused")

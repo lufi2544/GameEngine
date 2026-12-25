@@ -21,11 +21,8 @@ TestsBlueprintWay(blueprint_manager_t *blueprint_manager)
 		blueprint_node_t *node = blueprint ? BlueprintFindNode(blueprint, visit->node) : 0;
 		blueprint_function_desc_t *function = node ? BlueprintFunctionFind(NameText(node->function)) : 0;
 		REQUIRE(function);
-		const char *answer = "";
-		if(function->kind == BlueprintFunction_Question)
-		{
-			answer = visit->output ? " = No" : " = Yes";
-		}
+		char answer[32];
+		BlueprintVisitWriteAnswer(function, visit, answer, sizeof(answer));
 		char values[BLUEPRINT_VALUE_TEXT_MAX]; // what came by its wires: "(amount = 20)"
 		BlueprintVisitWriteValues(node, visit, values, sizeof(values));
 		way = TestsFormat("%s%s%u %s%s%s%s", way.to_cstr(), idx ? " > " : "", visit->node, function->name, values[0] ? " " : "", values, answer);
@@ -47,8 +44,8 @@ TestsGiveVec3Bridge(blueprint_call_t *call, blueprint_given_t *given, void *para
 
 struct tests_struct_functions_t
 {
-	blueprint_function_desc_t rows[3];
-	blueprint_function_code_t code[2];
+	blueprint_function_desc_t rows[4];
+	blueprint_function_code_t code[3];
 
 	tests_struct_functions_t(blueprint_manager_t *blueprint_manager)
 	{
@@ -66,6 +63,17 @@ struct tests_struct_functions_t
 		rows[2].name = (char*)"TestsTakeVec3";
 		rows[2].help = (char*)"";
 		rows[2].parameters = MetaType_transform_t; // three of them
+		rows[3].kind = BlueprintFunction_Value;
+		rows[3].name = (char*)"TestsGiveLists";
+		rows[3].help = (char*)"";
+		rows[3].result = MetaType_blueprint_node_t; // a struct with arrays: next, of numbers, and values, of structs
+		code[2] = { (char*)"TestsGiveLists", [](blueprint_call_t *call, blueprint_given_t *given, void *parameters, void *result) -> b32
+		{
+			blueprint_node_t *node = (blueprint_node_t*)result;
+			node->values[0].from = 1;
+			node->values[2].from = 3; // the one before it is a zero in the middle: it counts
+			return true;
+		} };
 		code[0] = { (char*)"TestsGiveVec3", TestsGiveVec3Bridge };
 		code[1] = { (char*)"TestsTakeVec3", [](blueprint_call_t *call, blueprint_given_t *given, void *parameters, void *result) -> b32 { return true; } };
 		g_tests_struct_calls = 0;
@@ -506,6 +514,290 @@ TEST_CASE_FIXTURE(tests_blueprint_fixture_t, "a struct is broken: a member, two 
 	CHECK(TestsContains(problem, (char*)"box 9, that does not give it: health"));
 	Update(0.1f);
 	CHECK_EQ(Way(), "1 OnBegin");
+}
+
+TEST_CASE_FIXTURE(tests_blueprint_fixture_t, "a list: an array of a struct, into what takes any; how many there are, none, and what is wrong")
+{
+	tests_struct_functions_t functions(&blueprint_manager);
+	Begin("{ id 1 function \"OnBegin\" next { 2 } }"
+	      "{ id 2 function \"ListIsEmpty\" next { 3 } values { { name \"list\" from 9 output \"next\" } } }"
+	      "{ id 3 function \"ListIsEmpty\" next { 0 4 } values { { name \"list\" from 9 output \"values\" } } }"
+	      "{ id 4 function \"IsEqual\" values { { name \"a\" from 5 } { name \"b\" text \"3\" } } }"
+	      "{ id 5 function \"ListCount\" values { { name \"list\" from 9 output \"values\" } } }"
+	      "{ id 9 function \"TestsGiveLists\" }");
+	Update(0.1f);
+	CHECK_EQ(Way(), "1 OnBegin > 2 ListIsEmpty (list = 0 in it) = Yes > 3 ListIsEmpty (list = 3 in it) = No > 4 IsEqual (a = 3) = Yes");
+
+	// What it is to a wire: a list, and of what.
+	soft_asset_t soft = { path };
+	blueprint_asset_t *blueprint = (blueprint_asset_t*)AssetManagerGet(assets.asset_manager, soft, AssetType_Blueprint);
+	blueprint_node_t *lists = BlueprintFindNode(blueprint, 9);
+	name_t values = NameFromText(TestsLevelStrings(), (char*)"values");
+	CHECK_EQ(BlueprintNodeOutputType(blueprint, lists, values), (u32)MetaType_blueprint_list_t);
+	CHECK_EQ(BlueprintNodeOutputElementType(blueprint, lists, values), (u32)MetaType_blueprint_value_t);
+	CHECK_EQ(BlueprintNodeOutputType(blueprint, lists, NameFromText(TestsLevelStrings(), (char*)"id")), (u32)MetaType_u32);
+
+	// One where a number goes, a number where one goes, none, and one written.
+	const char *wrong[][2] =
+	{
+		{ "{ id 2 function \"IsEqual\" values { { name \"a\" from 9 output \"next\" } } }", "Box 2: a is s32, and box 9 gives blueprint_list_t" },
+		{ "{ id 2 function \"ListIsEmpty\" values { { name \"list\" from 9 output \"id\" } } }", "Box 2: list is blueprint_list_t, and box 9 gives u32" },
+		{ "{ id 2 function \"ListIsEmpty\" }", "needs its list: pull a wire" },
+		{ "{ id 2 function \"ListIsEmpty\" values { { name \"list\" text \"3\" } } }", "it cannot be written" },
+	};
+	for(u32 idx = 0;
+		idx < ArrayCount(wrong);
+		++idx)
+	{
+		Write(TestsFormat("{ id 1 function \"OnBegin\" next { 2 } } %s { id 9 function \"TestsGiveLists\" }", (char*)wrong[idx][0]).to_cstr());
+		AssetManagerClearReflected(assets.asset_manager);
+		blueprint = (blueprint_asset_t*)AssetManagerGet(assets.asset_manager, soft, AssetType_Blueprint);
+		u32 node = 0;
+		char problem[SERIALIZER_ERROR_MAX];
+		CHECK(BlueprintFindProblem(blueprint, TestsLevelStrings(), &node, problem));
+		CAPTURE(problem);
+		CHECK(TestsContains(problem, (char*)wrong[idx][1]));
+	}
+}
+
+TEST_CASE_FIXTURE(tests_blueprint_fixture_t, "a loop: once for each, one inside another, by a number, and what is after it when it is done; empty, only that")
+{
+	tests_struct_functions_t functions(&blueprint_manager);
+	SUBCASE("part 1")
+	{
+		Begin("{ id 1 function \"OnBegin\" next { 2 } }"
+		      "{ id 2 function \"ForEach\" next { 3 4 } values { { name \"list\" from 9 output \"values\" } } }"
+		      "{ id 3 function \"IsEqual\" values { { name \"a\" from 8 } { name \"b\" from 2 output \"index\" } } }"
+		      "{ id 4 function \"ForEach\" next { 3 5 } values { { name \"list\" from 9 output \"next\" } } }"
+		      "{ id 5 function \"IsEqual\" values { { name \"a\" text \"1\" } } }"
+		      "{ id 8 function \"Add\" values { { name \"a\" from 2 output \"index\" } { name \"b\" text \"0\" } } }"
+		      "{ id 9 function \"TestsGiveLists\" }");
+		Update(0.1f);
+		CHECK_EQ(Way(), "1 OnBegin > 2 ForEach (list = 3 in it) = 0 > 3 IsEqual (a = 0, b = 0) = Yes > 2 ForEach = 1 > 3 IsEqual (a = 1, b = 1) = Yes > "
+		                "2 ForEach = 2 > 3 IsEqual (a = 2, b = 2) = Yes > 2 ForEach = Done > 4 ForEach (list = 0 in it) = Done > 5 IsEqual = No");
+		CHECK_EQ(blueprint_manager.run_count, 0u);
+
+	}
+	SUBCASE("part 2")
+	{
+		Begin("{ id 1 function \"OnBegin\" next { 2 } }"
+		      "{ id 2 function \"Repeat\" next { 3 6 } values { { name \"times\" text \"2\" } } }"
+		      "{ id 3 function \"Repeat\" next { 4 } values { { name \"times\" text \"2\" } } }"
+		      "{ id 4 function \"IsGreater\" values { { name \"a\" from 2 output \"index\" } { name \"b\" from 3 output \"index\" } } }"
+		      "{ id 6 function \"IsEqual\" }");
+		Update(0.1f);
+		CHECK_EQ(Way(), "1 OnBegin > 2 Repeat = 0 > 3 Repeat = 0 > 4 IsGreater (a = 0, b = 0) = No > 3 Repeat = 1 > 4 IsGreater (a = 0, b = 1) = No > 3 Repeat = Done > "
+		                "2 Repeat = 1 > 3 Repeat = 0 > 4 IsGreater (a = 1, b = 0) = Yes > 3 Repeat = 1 > 4 IsGreater (a = 1, b = 1) = No > 3 Repeat = Done > 2 Repeat = Done > 6 IsEqual = Yes");
+	}
+}
+
+TEST_CASE_FIXTURE(tests_blueprint_fixture_t, "stopping a loop goes on after it, only the one it is in; and something that waits, in each turn")
+{
+	SUBCASE("part 1")
+	{
+		Begin("{ id 1 function \"OnBegin\" next { 2 } }"
+		      "{ id 2 function \"Repeat\" next { 3 6 } values { { name \"times\" text \"2\" } } }"
+		      "{ id 3 function \"Repeat\" next { 4 } values { { name \"times\" text \"9\" } } }"
+		      "{ id 4 function \"IsEqual\" next { 3 } b_next_stops { true } values { { name \"a\" from 3 output \"index\" } { name \"b\" text \"1\" } } }"
+		      "{ id 6 function \"IsEqual\" }");
+		Update(0.1f);
+		CHECK_EQ(Way(), "1 OnBegin > 2 Repeat = 0 > 3 Repeat = 0 > 4 IsEqual (a = 0) = No > 3 Repeat = 1 > 4 IsEqual (a = 1) = Yes > 3 Repeat = Done > "
+		                "2 Repeat = 1 > 3 Repeat = 0 > 4 IsEqual (a = 0) = No > 3 Repeat = 1 > 4 IsEqual (a = 1) = Yes > 3 Repeat = Done > 2 Repeat = Done > 6 IsEqual = Yes");
+	}
+	SUBCASE("part 2")
+	{
+		Begin("{ id 1 function \"OnBegin\" next { 2 } }"
+		      "{ id 2 function \"Repeat\" next { 3 } values { { name \"times\" text \"3\" } } }"
+		      "{ id 3 function \"WaitSeconds\" values { { name \"seconds\" text \"1\" } } }");
+		Update(0.5f);
+		REQUIRE_EQ(blueprint_manager.run_count, 1u);
+		CHECK_EQ(blueprint_manager.runs[0].loops[0].index, 0);
+		Update(1.1f);
+		REQUIRE_EQ(blueprint_manager.run_count, 1u);
+		CHECK_EQ(blueprint_manager.runs[0].loops[0].index, 1);
+		Update(1.1f);
+		Update(1.1f);
+		CHECK_EQ(blueprint_manager.run_count, 0u);
+	}
+}
+
+TEST_CASE_FIXTURE(tests_blueprint_fixture_t, "from a loop inside another, the one outside is stopped: both are over; one that is not in its turns is refused")
+{
+	SUBCASE("the one outside")
+	{
+		Begin("{ id 1 function \"OnBegin\" next { 2 } }"
+		      "{ id 2 function \"Repeat\" next { 3 6 } values { { name \"times\" text \"5\" } } }"
+		      "{ id 3 function \"Repeat\" next { 4 } values { { name \"times\" text \"5\" } } }"
+		      "{ id 4 function \"IsEqual\" next { 2 } b_next_stops { true } }"
+		      "{ id 6 function \"IsEqual\" }");
+		Update(0.1f);
+		CHECK_EQ(Way(), "1 OnBegin > 2 Repeat = 0 > 3 Repeat = 0 > 4 IsEqual = Yes > 2 Repeat = Done > 6 IsEqual = Yes");
+	}
+	SUBCASE("not in it")
+	{
+		Begin("{ id 1 function \"OnBegin\" next { 2 } b_next_stops { true } } { id 2 function \"Repeat\" next { 3 3 } values { { name \"times\" text \"5\" } } } { id 3 function \"IsEqual\" }");
+		Update(0.1f);
+		CHECK_EQ(Way(), "1 OnBegin");
+	}
+	CHECK_EQ(blueprint_manager.run_count, 0u);
+}
+
+TEST_CASE_FIXTURE(tests_blueprint_fixture_t, "a loop goes through a copy: destroying the actors in its turns skips none, and one that is gone has no turn")
+{
+	transform_t transform = TransformIdentity();
+	actor_handle_t others[4];
+	light_component_t light = {};
+	for(u32 idx = 0;
+		idx < ArrayCount(others);
+		++idx)
+	{
+		others[idx] = ActorManagerCreateActor(actor_manager, &transform);
+		REQUIRE(ActorManagerActorAddComponent(actor_manager, others[idx], ComponentType_Light, &light));
+	}
+	Begin("{ id 1 function \"OnBegin\" next { 2 } }"
+	      "{ id 2 function \"ForEach\" next { 3 4 } values { { name \"list\" from 9 output \"actors\" } } }"
+	      "{ id 3 function \"WaitSeconds\" next { 5 } values { { name \"seconds\" text \"1\" } } }"
+	      "{ id 5 function \"ActorDestroy\" values { { name \"(actor)\" from 2 output \"element\" } } }"
+	      "{ id 4 function \"IsEqual\" }"
+	      "{ id 9 function \"ActorsWith\" values { { name \"component\" text \"Light\" } } }");
+	Update(0.1f);
+	ActorManagerDestroyActor(actor_manager, others[2]); // while the first one waits
+	Update(1.1f);
+	CHECK_FALSE(ActorManagerActorIsAlive(actor_manager, others[0]));
+	CHECK(ActorManagerActorIsAlive(actor_manager, others[1]));
+	Update(1.1f);
+	Update(1.1f);
+	CHECK_FALSE(ActorManagerActorIsAlive(actor_manager, others[1]));
+	CHECK_FALSE(ActorManagerActorIsAlive(actor_manager, others[3]));
+	CHECK_EQ(blueprint_manager.run_count, 0u);
+	CHECK(TestsContains(Way().to_cstr(), (char*)"2 ForEach = 1 > 3 WaitSeconds > 5 ActorDestroy > 2 ForEach = 3 > ")); // 2 was gone
+	CHECK(TestsContains(Way().to_cstr(), (char*)"2 ForEach = Done > 4 IsEqual = Yes"));
+}
+
+TEST_CASE_FIXTURE(tests_blueprint_fixture_t, "a loop of many turns is spread over the frames; one turn that goes round without waiting ends, and more loops inside than there can be, too")
+{
+	SUBCASE("part 1")
+	{
+		Begin("{ id 1 function \"OnBegin\" next { 2 } }"
+		      "{ id 2 function \"Repeat\" next { 3 } values { { name \"times\" text \"1000\" } } }"
+		      "{ id 3 function \"IsEqual\" }");
+		Update(0.1f);
+		REQUIRE_EQ(blueprint_manager.run_count, 1u);
+		s32 turn = blueprint_manager.runs[0].loops[0].index;
+		CHECK(turn > 400);
+		CHECK(turn < 600);
+		Update(0.1f);
+		CHECK_EQ(blueprint_manager.run_count, 0u); // 2000 boxes: two frames
+		blueprint_visit_t *last = &blueprint_manager.visits[(blueprint_manager.visit_count - 1) % BLUEPRINT_VISITS_MAX];
+		CHECK_EQ(last->node, 2u);
+		CHECK_EQ(last->output, 1u);
+	}
+	SUBCASE("part 2")
+	{
+		// 3 and 4 go round inside one turn.
+		Begin("{ id 1 function \"OnBegin\" next { 2 } }"
+		      "{ id 2 function \"Repeat\" next { 3 } values { { name \"times\" text \"5\" } } }"
+		      "{ id 3 function \"IsEqual\" next { 4 4 } } { id 4 function \"IsEqual\" next { 3 3 } }");
+		u32 before = blueprint_manager.visit_count;
+		Update(0.1f);
+		CHECK_EQ(blueprint_manager.run_count, 0u);
+		CHECK(blueprint_manager.visit_count - before <= BLUEPRINT_BOXES_PER_FRAME + 1);
+	}
+	SUBCASE("part 3")
+	{
+		string_t nested = TestsFormat("{ id 1 function \"OnBegin\" next { 2 } }");
+		for(u32 idx = 0;
+			idx <= BLUEPRINT_LOOPS_MAX;
+			++idx)
+		{
+			nested = TestsFormat("%s { id %u function \"Repeat\" next { %u } values { { name \"times\" text \"2\" } } }", nested.to_cstr(), idx + 2, idx + 3);
+		}
+		Begin(TestsFormat("%s { id %u function \"IsEqual\" }", nested.to_cstr(), BLUEPRINT_LOOPS_MAX + 3).to_cstr());
+		Update(0.1f);
+		CHECK_EQ(blueprint_manager.run_count, 0u);
+		CHECK_FALSE(TestsContains(Way().to_cstr(), (char*)"IsEqual"));
+	}
+}
+
+TEST_CASE_FIXTURE(tests_blueprint_fixture_t, "what is wrong with a loop is known before it is done: what is not in its turns, nothing to stop, a component there is not")
+{
+	const char *wrong[][2] =
+	{
+		{ "{ id 2 function \"Repeat\" next { 0 3 } values { { name \"times\" text \"2\" } } } { id 3 function \"IsEqual\" values { { name \"a\" from 2 output \"index\" } } }",
+		  "It uses what box 2 goes through" },
+		{ "{ id 2 function \"IsEqual\" next { 3 } b_next_stops { true } } { id 3 function \"Repeat\" next { 4 } values { { name \"times\" text \"2\" } } } { id 4 function \"IsEqual\" }",
+		  "It stops the loop of box 3, and it is not after" },
+		{ "{ id 2 function \"IsEqual\" next { 3 } b_next_stops { true } } { id 3 function \"IsEqual\" }", "It stops box 3, that is not a loop" },
+		{ "{ id 2 function \"ForEach\" }", "needs its list" },
+		{ "{ id 2 function \"ForEach\" next { 3 } values { { name \"list\" from 9 output \"actors\" } } } { id 3 function \"IsEqual\" values { { name \"a\" from 2 output \"element\" } } }"
+		  "{ id 9 function \"ActorsWith\" values { { name \"component\" text \"Light\" } } }", "a is s32, and box 2 gives actor_handle_t" },
+		{ "{ id 2 function \"ListIsEmpty\" values { { name \"list\" from 9 output \"actors\" } } } { id 9 function \"ActorsWith\" values { { name \"component\" text \"Wings\" } } }",
+		  "there is no component Wings" },
+		// Two loops that take their list one from the other: neither has one.
+		{ "{ id 2 function \"ForEach\" next { 3 } values { { name \"list\" from 3 output \"element\" } } } { id 3 function \"ForEach\" values { { name \"list\" from 2 output \"element\" } } }", "Box " },
+	};
+	soft_asset_t soft = { path };
+	for(u32 idx = 0;
+		idx < ArrayCount(wrong);
+		++idx)
+	{
+		Write(TestsFormat("{ id 1 function \"OnBegin\" next { 2 } } %s", (char*)wrong[idx][0]).to_cstr());
+		AssetManagerClearReflected(assets.asset_manager);
+		blueprint_asset_t *blueprint = (blueprint_asset_t*)AssetManagerGet(assets.asset_manager, soft, AssetType_Blueprint);
+		u32 node = 0;
+		char problem[SERIALIZER_ERROR_MAX] = {};
+		CHECK(BlueprintFindProblem(blueprint, TestsLevelStrings(), &node, problem));
+		CAPTURE(problem);
+		CHECK(TestsContains(problem, (char*)wrong[idx][1]));
+	}
+}
+
+TEST_CASE("how many there are in a list: up to the last one that is not zero or, if it says so by its side, that many")
+{
+	struct tests_counted_t
+	{
+		s32 points[4];
+		u32 points_count;
+	};
+	member_definition members[] =
+	{
+		{ (char*)"points", MetaType_s32, OFFSET_OF(tests_counted_t, points), MemberFlag_IsArray, 4 },
+		{ (char*)"points_count", MetaType_u32, OFFSET_OF(tests_counted_t, points_count), 0, 0 },
+	};
+	type_definition type = {};
+	type.name = (char*)"tests_counted_t";
+	type.size = sizeof(tests_counted_t);
+	type.members = members;
+	type.flags = TypeFlag_IsStruct;
+	tests_counted_t counted = { { 5, 0, 0, 0 }, 3 };
+
+	type.member_count = 2;
+	blueprint_list_t list = BlueprintListOfArray(&type, &members[0], &counted);
+	CHECK_EQ(list.count, 3u);
+	CHECK_EQ(list.element_type, (u32)MetaType_s32);
+	CHECK(list.elements == counted.points);
+	counted.points_count = 90; // more than there can be
+	CHECK_EQ(BlueprintListOfArray(&type, &members[0], &counted).count, 4u);
+
+	type.member_count = 1; // without it
+	CHECK_EQ(BlueprintListOfArray(&type, &members[0], &counted).count, 1u);
+}
+
+TEST_CASE("a list is only there during the call: no function that waits takes one")
+{
+	for(u32 idx = 0;
+		idx < BlueprintFunctionCount();
+		++idx)
+	{
+		blueprint_function_desc_t *function = BlueprintFunctionAt(idx);
+		type_definition *type = ReflectionFindType(function->parameters);
+		for(u32 member = 0;
+			type && (function->kind == BlueprintFunction_Wait) && (member < type->member_count);
+			++member)
+		{
+			CHECK_MESSAGE(type->members[member].meta_type != MetaType_blueprint_list_t, function->name);
+		}
+	}
 }
 
 TEST_CASE_FIXTURE(tests_blueprint_fixture_t, "a struct that an event says: one of its members, the whole of it, and as a filter")

@@ -96,6 +96,33 @@ global_f void
 PropertySetActor(blueprint_memory_t *memory, name_t property, actor_handle_t value);
 
 /////////////////////////////
+/// LISTS: whatever they are of (blueprint_list_t)
+
+/* The actors that ActorsWith found. */
+#define BLUEPRINT_ACTORS_MAX 128
+MY_STRUCT()
+struct actor_list_t
+{
+	MY_PROPERTY()
+	actor_handle_t actors[BLUEPRINT_ACTORS_MAX];
+};
+
+/* The actors of the level that have this component: everyone, all of them, to go through them. This one too, if it has it. */
+MY_FUNCTION(Title="The actors with a component")
+global_f actor_list_t
+ActorsWith(engine_shared_data_t *shared_data, name_t component);
+
+/* How many there are in a list: its size, its length, the count of them. */
+MY_FUNCTION(Title="How many there are")
+global_f s32
+ListCount(blueprint_list_t list);
+
+/* Whether there is nothing in a list: none, no one left. */
+MY_FUNCTION(Title="If the list is empty")
+global_f b32
+ListIsEmpty(blueprint_list_t list);
+
+/////////////////////////////
 /// NUMBERS
 
 /* a and b together: a sum. */

@@ -571,17 +571,17 @@ GameModuleDataReadFunctions(game_module_data_table_t *table, game_module_data_t 
 		{
 			return GameModuleDataFail(table, path, "a blueprint function has no name", 0);
 		}
-		if((desc->kind <= BlueprintFunction_None) || (desc->kind >= BlueprintFunction_Num))
+		if((desc->kind <= BlueprintFunction_None) || (desc->kind > BlueprintFunction_Value))
 		{
 			return GameModuleDataFail(table, path, "a blueprint function of no known kind", desc->name);
 		}
 
 		// Its name: not one of the engine's, nor another of its own.
 		for(u32 engine_idx = 0;
-			engine_idx < ArrayCount(k_blueprint_functions_reflected);
+			engine_idx < BlueprintFunctionEngineCount();
 			++engine_idx)
 		{
-			if(cstr_compare(k_blueprint_functions_reflected[engine_idx].name, desc->name))
+			if(cstr_compare(BlueprintFunctionAt(engine_idx)->name, desc->name))
 			{
 				return GameModuleDataFail(table, path, "a blueprint function has the name of one of the engine's", desc->name);
 			}

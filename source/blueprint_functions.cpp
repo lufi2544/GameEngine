@@ -113,6 +113,55 @@ PropertySetActor(blueprint_memory_t *memory, name_t property, actor_handle_t val
 }
 
 /////////////////////////////
+/// LISTS
+
+global_f actor_list_t
+ActorsWith(engine_shared_data_t *shared_data, name_t component)
+{
+	actor_list_t list = {};
+	char *name = NameIsNone(component) ? (char*)"" : NameText(component);
+	component_type_desc_t *type = ComponentFindTypeByName(name, cstr_size(name));
+	if(!type)
+	{
+		LOG(LogBlueprint, Error, "ActorsWith: there is no component %s", name);
+		return list;
+	}
+	actor_manager_t *actor_manager = SUBSYSTEM(shared_data, ActorManager);
+	SCRATCH_ARENA(&g_memory.transient);
+	u32 alive_count = 0;
+	actor_handle_t *alive = ActorManagerAliveActors(temp_arena, actor_manager, &alive_count);
+	u32 count = 0;
+	for(u32 idx = 0;
+		idx < alive_count;
+		++idx)
+	{
+		if(!ActorFindComponent(ActorManagerFindActor(actor_manager, alive[idx]), type->type))
+		{
+			continue;
+		}
+		if(count == ArrayCount(list.actors))
+		{
+			LOG(LogBlueprint, Warning, "ActorsWith: more than %u actors with %s, the rest are not in the list (BLUEPRINT_ACTORS_MAX)", BLUEPRINT_ACTORS_MAX, name);
+			break;
+		}
+		list.actors[count++] = alive[idx];
+	}
+	return list;
+}
+
+global_f s32
+ListCount(blueprint_list_t list)
+{
+	return (s32)list.count;
+}
+
+global_f b32
+ListIsEmpty(blueprint_list_t list)
+{
+	return list.count == 0;
+}
+
+/////////////////////////////
 /// NUMBERS
 
 global_f s32

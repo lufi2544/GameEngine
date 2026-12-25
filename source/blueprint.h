@@ -53,7 +53,10 @@
 
 #define BLUEPRINT_NODES_MAX      128
 #define BLUEPRINT_RUNS_MAX       32   // going on at the same time
-#define BLUEPRINT_BOXES_PER_FRAME 64  // of one run: more is a wire that goes back without anything that waits
+#define BLUEPRINT_BOXES_PER_FRAME 64  // of one run, in one turn of a loop if it is in one: more is a wire that goes back without anything that waits
+#define BLUEPRINT_LOOPS_MAX      4    // of one run, one inside another
+#define BLUEPRINT_LOOP_SIZE_MAX  1024 // bytes of the elements that one goes through: its own copy
+#define BLUEPRINT_LOOP_BOXES_PER_FRAME 1024 // of one run, with the turns of its loops: the rest of them, the next frame
 #define BLUEPRINT_VISITS_MAX     64   // the last boxes that were done
 #define BLUEPRINT_VALUES_PER_BOX 64   // called to fill one box: more is a wire that goes round
 #define BLUEPRINT_VALUE_TEXT_MAX 256
@@ -147,6 +150,9 @@ struct blueprint_node_t
 
 	MY_PROPERTY()
 	u32 next_through[2]; // the last reroute that each of those wires goes through, 0 = none
+
+	MY_PROPERTY()
+	bool b_next_stops[2]; // that wire goes into the "Stop" of a loop, from one of its turns: it ends there, and what comes after it goes on
 
 	MY_PROPERTY()
 	blueprint_value_t values[BLUEPRINT_NODE_VALUES_MAX];
@@ -287,9 +293,28 @@ global_f type_definition*
 BlueprintBrokenType(u32 meta_type);
 
 /** What type a wire from this box gives (a meta_type): what its function returns or its member `output`; of an event, its parameter `output`
- * or a member of it ("hit.damage"). MetaType_none if it gives nothing like that. */
+ * or a member of it ("hit.damage"); of a loop, its element, that is of the type of its list, or its index. MetaType_none if it gives nothing like that. */
 global_f u32
-BlueprintNodeOutputType(blueprint_node_t *node, name_t output);
+BlueprintNodeOutputType(blueprint_asset_t *blueprint, blueprint_node_t *node, name_t output);
+
+/** Of a list (BlueprintNodeOutputType says MetaType_blueprint_list_t), the type of its elements; of the rest, the same. */
+global_f u32
+BlueprintNodeOutputElementType(blueprint_asset_t *blueprint, blueprint_node_t *node, name_t output);
+
+/* What a loop gives, only to what is done in its turns: the element of this one ("element.health", if it is a struct), if it goes through a list, and
+ * which one it is, from 0. */
+#define BLUEPRINT_COMPONENT    "component" // a text parameter with this name is a type of component: picked from a list, and one there is
+#define BLUEPRINT_LOOP_ELEMENT "element"
+#define BLUEPRINT_LOOP_INDEX   "index"
+
+/** The functions of the engine, its loops too; the rest up to BlueprintFunctionCount are the added ones. */
+global_f u32
+BlueprintFunctionEngineCount();
+
+/** The array `member` of a struct, as a list: how many there are is what its <name>_count says or, without one, up to the last one that is not zero.
+ * It points into the struct: nothing is copied. */
+global_f blueprint_list_t
+BlueprintListOfArray(type_definition *type, member_definition *member, void *struct_data);
 
 /** The parameter `name` of this box comes from another one from now on (from = 0: from nobody, its text counts again). It does not look whether
  * it makes sense (BlueprintNodeProblem). False if it has no room for it. */
@@ -347,6 +372,32 @@ BlueprintNeedsWriteMissing(blueprint_needs_t *needs, actor_t *actor, char *text,
 /////////////////////////////
 /// RUNNING THEM
 
+/* What the boxes of the loops are given (BlueprintFunction_Loop). */
+MY_STRUCT()
+struct blueprint_for_each_t
+{
+	MY_PROPERTY()
+	blueprint_list_t list;
+};
+
+MY_STRUCT()
+struct blueprint_repeat_t
+{
+	MY_PROPERTY(Required)
+	s32 times;
+};
+
+/* A loop that a run is in. Its elements are a copy, of when it began: what its turns do does not move the ones that are left. */
+struct blueprint_loop_t
+{
+	u32 node;
+	u32 element_type; // meta_type, MetaType_none = it only counts
+	u32 count;
+	s32 index;        // the turn, from 0
+	u32 boxes;        // blueprint_run_t::boxes when it began
+	u64 elements[BLUEPRINT_LOOP_SIZE_MAX / sizeof(u64)];
+};
+
 /* A blueprint that is going on. */
 struct blueprint_run_t
 {
@@ -365,6 +416,11 @@ struct blueprint_run_t
 	u64 event_parameters[BLUEPRINT_PARAMETERS_SIZE_MAX / sizeof(u64)];
 	actor_handle_t target; // whom its box is about, if it came by a wire
 	u64 parameters[BLUEPRINT_PARAMETERS_SIZE_MAX / sizeof(u64)];
+
+	blueprint_loop_t loops[BLUEPRINT_LOOPS_MAX]; // the ones it is in, the last one inside the others
+	u32 loop_count;
+	b32 b_stop; // it goes into the "Stop" of the loop of its box
+	u32 boxes; // done without waiting, the turns of a loop that are over apart (BLUEPRINT_BOXES_PER_FRAME)
 };
 
 /* A box that was done. */
@@ -376,6 +432,7 @@ struct blueprint_visit_t
 	f32 seconds; // when, in blueprint_manager_t::seconds
 	u32 parameters_type; // what it was given, a struct of this type; MetaType_none = nothing
 	u64 parameters[BLUEPRINT_PARAMETERS_SIZE_MAX / sizeof(u64)];
+	u32 turn; // of a loop: which one it began, from 0
 };
 
 /* What a blueprint keeps for whoever runs it: the properties of its asset, with what they are worth now. */
@@ -427,6 +484,10 @@ BlueprintManagerRegister(blueprint_manager_t *blueprint_manager, blueprint_funct
 /** A number at random, 32 bits (xorshift). Another start each time the program runs: a test sets blueprint_manager_t::random. */
 global_f u32
 BlueprintManagerRandom(blueprint_manager_t *blueprint_manager);
+
+/** What came out of the box of a visit: " = Yes", of a loop which turn it began (" = 0") or " = Done"; "" if there is only one way. */
+global_f void
+BlueprintVisitWriteAnswer(blueprint_function_desc_t *function, blueprint_visit_t *visit, char *text, u32 text_size);
 
 /** What this box was given by its wires, "(amount = 20)": what the log says after its name. "" if it has none. */
 global_f void

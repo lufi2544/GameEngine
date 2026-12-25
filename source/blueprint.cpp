@@ -22,21 +22,42 @@ struct blueprint_functions_added_t
 
 global blueprint_functions_added_t g_blueprint_functions_added;
 
+/* The ones that are not a call to somebody's code: the BlueprintManager does them (BlueprintManagerTurnLoop). */
+#define BLUEPRINT_FOR_EACH_LIST "list"
+static const blueprint_function_desc_t k_blueprint_loop_functions[] =
+{
+	{ BlueprintFunction_Loop, (char*)"ForEach", (char*)"Goes through a list: a loop. What comes after \"Each one\" is done once for each, with its element. A wire into its \"Stop\" ends it before: break. Then, when it is done, what comes after that.",
+	  0, 0, false, 0, MetaType_blueprint_for_each_t, MetaType_none, {}, 0, 0, (char*)"For each one in a list" },
+	{ BlueprintFunction_Loop, (char*)"Repeat", (char*)"The same so many times: a loop, for a number. What comes after \"Each one\" is done that many times. A wire into its \"Stop\" ends it before: break. Then, when it is done, what comes after that.",
+	  0, 0, false, 0, MetaType_blueprint_repeat_t, MetaType_none, {}, 0, 0, (char*)"Repeat some times" },
+};
+
+global_f u32
+BlueprintFunctionEngineCount()
+{
+	return ArrayCount(k_blueprint_functions_reflected) + ArrayCount(k_blueprint_loop_functions);
+}
+
 global_f u32
 BlueprintFunctionCount()
 {
-	return ArrayCount(k_blueprint_functions_reflected) + g_blueprint_functions_added.count;
+	return BlueprintFunctionEngineCount() + g_blueprint_functions_added.count;
 }
 
 global_f blueprint_function_desc_t*
 BlueprintFunctionAt(u32 idx)
 {
-	u32 engine_count = ArrayCount(k_blueprint_functions_reflected);
-	if(idx < engine_count)
+	// The tables are const: the one cast for them.
+	u32 reflected_count = ArrayCount(k_blueprint_functions_reflected);
+	if(idx < reflected_count)
 	{
-		return (blueprint_function_desc_t*)&k_blueprint_functions_reflected[idx]; // the table is const: the one cast for it
+		return (blueprint_function_desc_t*)&k_blueprint_functions_reflected[idx];
 	}
-	u32 added = idx - engine_count;
+	if(idx < BlueprintFunctionEngineCount())
+	{
+		return (blueprint_function_desc_t*)&k_blueprint_loop_functions[idx - reflected_count];
+	}
+	u32 added = idx - BlueprintFunctionEngineCount();
 	return (added < g_blueprint_functions_added.count) ? &g_blueprint_functions_added.rows[added] : 0;
 }
 
@@ -218,11 +239,12 @@ global_f type_definition*
 BlueprintBrokenType(u32 meta_type)
 {
 	type_definition *type = ReflectionFindType(meta_type);
-	b32 b_value = (meta_type == MetaType_name_t) || (meta_type == MetaType_soft_asset_t) || (meta_type == MetaType_actor_handle_t);
+	b32 b_value = (meta_type == MetaType_name_t) || (meta_type == MetaType_soft_asset_t) || (meta_type == MetaType_actor_handle_t) ||
+	              (meta_type == MetaType_blueprint_list_t);
 	return (type && (type->flags & TypeFlag_IsStruct) && !b_value) ? type : 0;
 }
 
-/** The member of a struct called like the first `length` chars of name, 0 if there is none. An array is not one: it has no value to give. */
+/** The member of a struct called like the first `length` chars of name, 0 if there is none. */
 internal_f member_definition*
 BlueprintFindMember(type_definition *type, char *name, u32 length)
 {
@@ -231,7 +253,7 @@ BlueprintFindMember(type_definition *type, char *name, u32 length)
 		++idx)
 	{
 		member_definition *member = (member_definition*)&type->members[idx]; // the generated tables are const
-		if((member->array_count == 0) && (cstr_size(member->name) == length) && bytes_compare(member->name, name, length))
+		if((cstr_size(member->name) == length) && bytes_compare(member->name, name, length))
 		{
 			return member;
 		}
@@ -239,21 +261,96 @@ BlueprintFindMember(type_definition *type, char *name, u32 length)
 	return 0;
 }
 
-/** Where what a wire takes is in what its box gives: of a value, the struct (or the number) its function returns; of an event, the struct of its
- * parameters. Returns its type; MetaType_none if there is nothing like that. */
-internal_f u32
-BlueprintNodeFindOutput(blueprint_node_t *node, name_t output, u32 *offset)
+/* What a wire takes of what its box gives. */
+struct blueprint_output_t
 {
-	*offset = 0;
+	u32 meta_type;             // MetaType_none = there is nothing like that
+	u32 offset;                // of a value, in the struct (or the number) its function returns; of an event, in the struct of its parameters
+	member_definition *list;   // it is an array: which one, 0 = it is not
+	type_definition *of;       // ... of this struct
+	u32 of_offset;             // ... that is there
+
+	b32 b_index;               // of a loop: its index. The rest of what it gives is in the element of the turn, and the offsets are from there
+	u32 loop_element_type;     // the type of that element
+};
+
+/** One more step into what a box gives: this member of the struct that is at `offset`. */
+internal_f void
+BlueprintOutputEnter(blueprint_output_t *output, type_definition *type, member_definition *member)
+{
+	output->list = (member->flags & MemberFlag_IsArray) ? member : 0;
+	output->of = type;
+	output->of_offset = output->offset;
+	output->offset += (u32)member->offset;
+	output->meta_type = member->meta_type;
+}
+
+internal_f blueprint_output_t
+BlueprintNodeFindOutput(blueprint_asset_t *blueprint, blueprint_node_t *node, name_t output, u32 depth = 0);
+
+/** What a loop gives: its index, or its element, that is of what the list that comes to it has. */
+internal_f blueprint_output_t
+BlueprintLoopFindOutput(blueprint_asset_t *blueprint, blueprint_node_t *node, name_t output, u32 depth)
+{
+	blueprint_output_t found = {};
+	char *word = NameIsNone(output) ? (char*)"" : NameText(output);
+	if(cstr_compare(word, (char*)BLUEPRINT_LOOP_INDEX))
+	{
+		found.meta_type = MetaType_s32;
+		found.b_index = true;
+		return found;
+	}
+
+	// "element", or "element.member".
+	u32 length = cstr_size((char*)BLUEPRINT_LOOP_ELEMENT);
+	b32 b_element = (cstr_size(word) >= length) && bytes_compare(word, (char*)BLUEPRINT_LOOP_ELEMENT, length) && (!word[length] || (word[length] == '.'));
+	blueprint_value_t *value = BlueprintFindValue(node, (char*)BLUEPRINT_FOR_EACH_LIST);
+	blueprint_node_t *source = (value && (value->from != 0)) ? BlueprintFindNode(blueprint, value->from) : 0;
+
+	// Its list may be part of the element of another loop, and that one's... As many as there can be; more, they go round.
+	if(!b_element || !source || (depth == BLUEPRINT_LOOPS_MAX))
+	{
+		return found;
+	}
+	blueprint_output_t list = BlueprintNodeFindOutput(blueprint, source, value->output, depth + 1);
+	if(!list.list)
+	{
+		return found;
+	}
+	found.meta_type = list.meta_type;
+	found.loop_element_type = list.meta_type;
+	if(word[length])
+	{
+		word += length + 1;
+		type_definition *type = BlueprintBrokenType(list.meta_type);
+		member_definition *member = BlueprintFindMember(type, word, cstr_size(word));
+		if(!member)
+		{
+			return {};
+		}
+		BlueprintOutputEnter(&found, type, member);
+	}
+	return found;
+}
+
+internal_f blueprint_output_t
+BlueprintNodeFindOutput(blueprint_asset_t *blueprint, blueprint_node_t *node, name_t output, u32 depth)
+{
+	blueprint_output_t found = {};
 	blueprint_function_desc_t *function = NameIsNone(node->function) ? 0 : BlueprintFunctionFind(NameText(node->function));
+	if(function && (function->kind == BlueprintFunction_Loop))
+	{
+		return BlueprintLoopFindOutput(blueprint, node, output, depth);
+	}
 	b32 b_event = function && (function->kind == BlueprintFunction_Event);
 	if(!function || (!b_event && (function->kind != BlueprintFunction_Value)))
 	{
-		return MetaType_none;
+		return found;
 	}
 	if(NameIsNone(output))
 	{
-		return b_event ? (u32)MetaType_none : function->result;
+		found.meta_type = b_event ? (u32)MetaType_none : function->result;
+		return found;
 	}
 
 	// The first word: a parameter of the event, or a member of the result.
@@ -263,33 +360,74 @@ BlueprintNodeFindOutput(blueprint_node_t *node, name_t output, u32 *offset)
 	{
 		++length;
 	}
-	member_definition *member = BlueprintFindMember(b_event ? ReflectionFindType(function->parameters) : BlueprintBrokenType(function->result), word, length);
+	type_definition *type = b_event ? ReflectionFindType(function->parameters) : BlueprintBrokenType(function->result);
+	member_definition *member = BlueprintFindMember(type, word, length);
 	if(!member)
 	{
-		return MetaType_none;
+		return found;
 	}
-	*offset = (u32)member->offset;
+	BlueprintOutputEnter(&found, type, member);
 	if(!word[length])
 	{
-		return member->meta_type;
+		return found;
 	}
 
 	// The second one, only of an event: a member of that parameter.
 	word += length + 1;
-	member = b_event ? BlueprintFindMember(BlueprintBrokenType(member->meta_type), word, cstr_size(word)) : 0;
+	type = (b_event && !found.list) ? BlueprintBrokenType(member->meta_type) : 0;
+	member = BlueprintFindMember(type, word, cstr_size(word));
 	if(!member)
 	{
-		return MetaType_none;
+		return {};
 	}
-	*offset += (u32)member->offset;
-	return member->meta_type;
+	BlueprintOutputEnter(&found, type, member);
+	return found;
 }
 
 global_f u32
-BlueprintNodeOutputType(blueprint_node_t *node, name_t output)
+BlueprintNodeOutputType(blueprint_asset_t *blueprint, blueprint_node_t *node, name_t output)
 {
-	u32 offset = 0;
-	return BlueprintNodeFindOutput(node, output, &offset);
+	blueprint_output_t found = BlueprintNodeFindOutput(blueprint, node, output);
+	return found.list ? (u32)MetaType_blueprint_list_t : found.meta_type;
+}
+
+global_f u32
+BlueprintNodeOutputElementType(blueprint_asset_t *blueprint, blueprint_node_t *node, name_t output)
+{
+	return BlueprintNodeFindOutput(blueprint, node, output).meta_type;
+}
+
+global_f blueprint_list_t
+BlueprintListOfArray(type_definition *type, member_definition *member, void *struct_data)
+{
+	blueprint_list_t list = {};
+	list.element_type = member->meta_type;
+	list.elements = (u8*)struct_data + member->offset;
+
+	// The one that says how many, never more than there can be.
+	char name[BLUEPRINT_NAME_MAX];
+	text_format(name, sizeof(name), "%s_count", member->name);
+	member_definition *count = BlueprintFindMember(type, name, cstr_size(name));
+	if(count && !(count->flags & MemberFlag_IsArray) && ((count->meta_type == MetaType_u32) || (count->meta_type == MetaType_s32)))
+	{
+		s32 said = *(s32*)((u8*)struct_data + count->offset);
+		list.count = (said < 0) ? 0 : ((u32)said > member->array_count) ? member->array_count : (u32)said;
+		return list;
+	}
+	list.count = SerializerArrayUsed(member, struct_data);
+	return list;
+}
+
+/** What a wire takes, from what its box gave to the parameter it goes to. A list is not copied: it points to where it was given. */
+internal_f void
+BlueprintTakeOutput(blueprint_output_t *output, void *given, void *parameter)
+{
+	if(output->list)
+	{
+		*(blueprint_list_t*)parameter = BlueprintListOfArray(output->of, output->list, (u8*)given + output->of_offset);
+		return;
+	}
+	bytes_copy(parameter, (u8*)given + output->offset, ReflectionFindType(output->meta_type)->size);
 }
 
 global_f b32
@@ -386,6 +524,11 @@ BlueprintReadValue(string_table_t *string_table, member_definition *member, name
 	if(member->meta_type == MetaType_actor_handle_t)
 	{
 		text_format(error, SERIALIZER_ERROR_MAX, "%s is an actor: it comes by a wire, it cannot be written", member->name);
+		return false;
+	}
+	if(member->meta_type == MetaType_blueprint_list_t)
+	{
+		text_format(error, SERIALIZER_ERROR_MAX, "%s is a list: it comes by a wire, it cannot be written", member->name);
 		return false;
 	}
 
@@ -509,6 +652,12 @@ BlueprintWriteValueText(member_definition *member, void *parameters, char *text,
 		return;
 	}
 
+	if(member->meta_type == MetaType_blueprint_list_t)
+	{
+		text_format(text, text_size, "%u in it", ((blueprint_list_t*)at)->count); // its elements may be gone already
+		return;
+	}
+
 	// "x 1.5": what comes after the name, in one line.
 	SCRATCH_ARENA(&g_memory.transient);
 	serializer_writer_t writer = SerializerWriterBegin(temp_arena, BLUEPRINT_VALUE_TEXT_MAX);
@@ -619,7 +768,7 @@ BlueprintNodeWiresProblem(blueprint_asset_t *blueprint, blueprint_node_t *node, 
 			return true;
 		}
 		blueprint_node_t *source = BlueprintFindNode(blueprint, value->from);
-		u32 type = source ? BlueprintNodeOutputType(source, value->output) : (u32)MetaType_none;
+		u32 type = source ? BlueprintNodeOutputType(blueprint, source, value->output) : (u32)MetaType_none;
 		if(type == MetaType_none)
 		{
 			text_format(problem, SERIALIZER_ERROR_MAX, (char*)(source ? "%s comes from box %u, that does not give it: %s" : "%s comes from box %u, that is not there"),
@@ -699,6 +848,82 @@ BlueprintNodeLacksValue(blueprint_node_t *node, blueprint_function_desc_t *funct
 	return false;
 }
 
+/** If going on from `from` it gets to `to`, without coming back to `without`. */
+internal_f b32
+BlueprintNodeGoesTo(blueprint_asset_t *blueprint, u32 from, u32 to, u32 without)
+{
+	// Each box once: the ones found and not looked at yet, in ids. Two wires each, so no more than twice them.
+	b32 looked[BLUEPRINT_NODES_MAX] = {};
+	u32 found[BLUEPRINT_NODES_MAX * 2 + 1];
+	u32 found_count = 0;
+	found[found_count++] = from;
+	while(found_count > 0)
+	{
+		blueprint_node_t *node = BlueprintFindNode(blueprint, found[--found_count]);
+		if(!node || (node->id == without) || looked[node - blueprint->nodes])
+		{
+			continue;
+		}
+		if(node->id == to)
+		{
+			return true;
+		}
+		looked[node - blueprint->nodes] = true;
+		found[found_count++] = node->next[0];
+		found[found_count++] = node->next[1];
+	}
+	return false;
+}
+
+/** If it is the box of a loop. Asked for each two boxes in every frame of the editor: only its table is looked at, not every function. */
+internal_f b32
+BlueprintNodeIsLoop(blueprint_node_t *node)
+{
+	for(u32 idx = 0;
+		(node->id != 0) && !NameIsNone(node->function) && (idx < ArrayCount(k_blueprint_loop_functions));
+		++idx)
+	{
+		if((k_blueprint_loop_functions[idx].kind == BlueprintFunction_Loop) && cstr_compare(k_blueprint_loop_functions[idx].name, NameText(node->function)))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+/** A box that needs what a loop gives, or that stops one, has to be in its turns: after its "Each one". */
+internal_f b32
+BlueprintNodeLoopProblem(blueprint_asset_t *blueprint, blueprint_node_t *node, blueprint_function_desc_t *function, char *problem)
+{
+	if((function->kind == BlueprintFunction_Value) || (function->kind == BlueprintFunction_Event))
+	{
+		return false; // whoever takes that value says it
+	}
+	for(u32 idx = 0;
+		idx < ArrayCount(blueprint->nodes);
+		++idx)
+	{
+		blueprint_node_t *loop = &blueprint->nodes[idx];
+		if((loop == node) || !BlueprintNodeIsLoop(loop))
+		{
+			continue;
+		}
+		b32 b_needs = BlueprintNodeNeeds(blueprint, node, loop->id);
+		b32 b_stops = (node->b_next_stops[0] && (node->next[0] == loop->id)) || (node->b_next_stops[1] && (node->next[1] == loop->id));
+		if(!b_needs && !b_stops)
+		{
+			continue;
+		}
+		if(!BlueprintNodeGoesTo(blueprint, loop->next[0], node->id, loop->id))
+		{
+			text_format(problem, SERIALIZER_ERROR_MAX, "It %s box %u%s, and it is not after its \"Each one\"", (char*)(b_needs ? "uses what" : "stops the loop of"), loop->id,
+			            (char*)(b_needs ? " goes through" : ""));
+			return true;
+		}
+	}
+	return false;
+}
+
 global_f b32
 BlueprintNodeProblem(blueprint_asset_t *blueprint, blueprint_node_t *node, string_table_t *string_table, char *problem)
 {
@@ -729,7 +954,7 @@ BlueprintNodeProblem(blueprint_asset_t *blueprint, blueprint_node_t *node, strin
 		return true;
 	}
 
-	// The actors it asks for: only a wire gives them.
+	// The actors and the lists it asks for: only a wire gives them.
 	for(u32 idx = 0;
 		type && (function->kind != BlueprintFunction_Event) && (idx < type->member_count);
 		++idx)
@@ -741,6 +966,11 @@ BlueprintNodeProblem(blueprint_asset_t *blueprint, blueprint_node_t *node, strin
 			text_format(problem, SERIALIZER_ERROR_MAX, "\"%s\" needs its %s: pull a wire from a box that gives an actor (This actor)", shown, member->name);
 			return true;
 		}
+		if((member->meta_type == MetaType_blueprint_list_t) && (!value || (value->from == 0)))
+		{
+			text_format(problem, SERIALIZER_ERROR_MAX, "\"%s\" needs its %s: pull a wire from a box that gives one", shown, member->name);
+			return true;
+		}
 	}
 
 	// The texts and assets it cannot do without.
@@ -749,7 +979,27 @@ BlueprintNodeProblem(blueprint_asset_t *blueprint, blueprint_node_t *node, strin
 		return true;
 	}
 
-	// Its wires: only a question has two, and a value none.
+	// A component there is.
+	for(u32 idx = 0;
+		type && (idx < type->member_count);
+		++idx)
+	{
+		member_definition *member = (member_definition*)&type->members[idx];
+		blueprint_value_t *value = BlueprintFindValue(node, member->name);
+		if((member->meta_type == MetaType_name_t) && cstr_compare(member->name, (char*)BLUEPRINT_COMPONENT) && value && (value->from == 0) &&
+		   !ComponentFindTypeByName(NameText(value->text), cstr_size(NameText(value->text))))
+		{
+			text_format(problem, SERIALIZER_ERROR_MAX, "\"%s\": there is no component %s", shown, NameText(value->text));
+			return true;
+		}
+	}
+
+	if(BlueprintNodeLoopProblem(blueprint, node, function, problem))
+	{
+		return true;
+	}
+
+	// Its wires: only a question and a loop have two, and a value none.
 	for(u32 output = 0;
 		output < ArrayCount(node->next);
 		++output)
@@ -763,7 +1013,7 @@ BlueprintNodeProblem(blueprint_asset_t *blueprint, blueprint_node_t *node, strin
 			text_format(problem, SERIALIZER_ERROR_MAX, "\"%s\" gives a value: nothing goes on after it", shown);
 			return true;
 		}
-		if((output > 0) && (function->kind != BlueprintFunction_Question))
+		if((output > 0) && (function->kind != BlueprintFunction_Question) && (function->kind != BlueprintFunction_Loop))
 		{
 			text_format(problem, SERIALIZER_ERROR_MAX, "\"%s\" has only one way out, and two wires", shown);
 			return true;
@@ -773,6 +1023,11 @@ BlueprintNodeProblem(blueprint_asset_t *blueprint, blueprint_node_t *node, strin
 		if(!next || (next_function && (next_function->kind == BlueprintFunction_Event)))
 		{
 			text_format(problem, SERIALIZER_ERROR_MAX, (char*)(next ? "It goes on to an event, that nobody calls" : "It goes on to a box that is not there"));
+			return true;
+		}
+		if(node->b_next_stops[output] && !BlueprintNodeIsLoop(next))
+		{
+			text_format(problem, SERIALIZER_ERROR_MAX, "It stops box %u, that is not a loop", next->id);
 			return true;
 		}
 		if(next_function && (next_function->kind == BlueprintFunction_Value))
@@ -1414,12 +1669,29 @@ BlueprintManagerCallFunction(blueprint_manager_t *blueprint_manager, blueprint_r
 	return true;
 }
 
+/** The loop of this box, if the run is in it; 0 if it is not. */
+internal_f blueprint_loop_t*
+BlueprintRunFindLoop(blueprint_run_t *run, u32 node)
+{
+	for(u32 idx = 0;
+		idx < run->loop_count;
+		++idx)
+	{
+		if(run->loops[idx].node == node)
+		{
+			return &run->loops[idx];
+		}
+	}
+	return 0;
+}
+
 /** Fills the parameters of a box (parameters: its struct, 0 if it has none): its texts and, over them, what comes by its wires, from the event
  * or from the boxes that give a value, which are filled first the same way. values_left: how many more may be called for the box whose turn
- * it is, so wires that go round end. False, with error, if something is not right. */
+ * it is, so wires that go round end. arena: where what the
+ * boxes give is left, as a list points into it: it has to be there until the box is called. False, with error, if something is not right. */
 internal_f b32
 BlueprintManagerFillParameters(blueprint_manager_t *blueprint_manager, blueprint_run_t *run, blueprint_asset_t *blueprint, blueprint_node_t *node,
-                               blueprint_function_desc_t *function, void *parameters, actor_handle_t *target, u32 *values_left, char *error)
+                               blueprint_function_desc_t *function, void *parameters, actor_handle_t *target, u32 *values_left, char *error, arena_t *arena)
 {
 	if(!BlueprintNodeReadValues(SUBSYSTEM(blueprint_manager->shared_data, StringTable), node, function, parameters, error) ||
 	   BlueprintNodeLacksValue(node, function, error))
@@ -1428,7 +1700,6 @@ BlueprintManagerFillParameters(blueprint_manager_t *blueprint_manager, blueprint
 	}
 
 	// What each box called here gave: two wires from the same one are of the same call.
-	SCRATCH_ARENA(&g_memory.transient);
 	void *results[ArrayCount(node->values)] = {};
 	for(u32 idx = 0;
 		idx < ArrayCount(node->values);
@@ -1443,14 +1714,17 @@ BlueprintManagerFillParameters(blueprint_manager_t *blueprint_manager, blueprint
 		char *name = NameIsNone(value->name) ? (char*)"" : NameText(value->name);
 		member_definition *member = BlueprintFindParameter(function, name);
 		blueprint_node_t *source = BlueprintFindNode(blueprint, value->from);
-		u32 offset = 0;
-		if(!member || !source || (BlueprintNodeFindOutput(source, value->output, &offset) != member->meta_type))
+		blueprint_output_t output = {};
+		if(source)
+		{
+			output = BlueprintNodeFindOutput(blueprint, source, value->output);
+		}
+		if(!member || !source || ((output.list ? (u32)MetaType_blueprint_list_t : output.meta_type) != member->meta_type))
 		{
 			text_format(error, SERIALIZER_ERROR_MAX, "%s does not come from box %u: it is not there, or gives something else", name, value->from);
 			return false;
 		}
 		u8 *at = (member == &k_blueprint_target_member) ? (u8*)target : ((u8*)parameters + member->offset);
-		u32 size = ReflectionFindType(member->meta_type)->size;
 		blueprint_function_desc_t *source_function = BlueprintFunctionFind(NameText(source->function));
 
 		// Of the event it began with: what it said.
@@ -1461,7 +1735,25 @@ BlueprintManagerFillParameters(blueprint_manager_t *blueprint_manager, blueprint
 				text_format(error, SERIALIZER_ERROR_MAX, "%s comes from %s (box %u), and it did not begin there", name, source_function->name, source->id);
 				return false;
 			}
-			bytes_copy(at, (u8*)run->event_parameters + offset, size);
+			BlueprintTakeOutput(&output, run->event_parameters, at);
+			continue;
+		}
+
+		// Of a loop: what its turn has.
+		if(source_function->kind == BlueprintFunction_Loop)
+		{
+			blueprint_loop_t *loop = BlueprintRunFindLoop(run, source->id);
+			if(!loop || (!output.b_index && (loop->element_type != output.loop_element_type)))
+			{
+				text_format(error, SERIALIZER_ERROR_MAX, "%s comes from the loop of box %u, and it is not in it", name, source->id);
+				return false;
+			}
+			void *given = &loop->index;
+			if(!output.b_index)
+			{
+				given = (u8*)loop->elements + (u64)loop->index * ReflectionFindType(loop->element_type)->size;
+			}
+			BlueprintTakeOutput(&output, given, at);
 			continue;
 		}
 
@@ -1474,7 +1766,7 @@ BlueprintManagerFillParameters(blueprint_manager_t *blueprint_manager, blueprint
 		}
 		if(results[idx])
 		{
-			bytes_copy(at, (u8*)results[idx] + offset, size);
+			BlueprintTakeOutput(&output, results[idx], at);
 			continue;
 		}
 
@@ -1485,17 +1777,17 @@ BlueprintManagerFillParameters(blueprint_manager_t *blueprint_manager, blueprint
 			return false;
 		}
 		--*values_left;
-		results[idx] = push_size_zeroed(temp_arena, ReflectionFindType(source_function->result)->size);
+		results[idx] = push_size_zeroed(arena, ReflectionFindType(source_function->result)->size);
 		type_definition *type = ReflectionFindType(source_function->parameters);
-		void *source_parameters = type ? push_size_zeroed(temp_arena, type->size) : 0;
+		void *source_parameters = type ? push_size_zeroed(arena, type->size) : 0;
 		b32 answer = false;
 		actor_handle_t source_target = ACTOR_HANDLE_NONE;
-		if(!BlueprintManagerFillParameters(blueprint_manager, run, blueprint, source, source_function, source_parameters, &source_target, values_left, error) ||
+		if(!BlueprintManagerFillParameters(blueprint_manager, run, blueprint, source, source_function, source_parameters, &source_target, values_left, error, arena) ||
 		   !BlueprintManagerCallFunction(blueprint_manager, run, source, source_function, source_parameters, results[idx], &answer, error, source_target))
 		{
 			return false;
 		}
-		bytes_copy(at, (u8*)results[idx] + offset, size);
+		BlueprintTakeOutput(&output, results[idx], at);
 	}
 	return true;
 }
@@ -1538,7 +1830,7 @@ BlueprintManagerCallNode(blueprint_manager_t *blueprint_manager, blueprint_run_t
 	{
 		u32 values_left = BLUEPRINT_VALUES_PER_BOX;
 		run->target = ACTOR_HANDLE_NONE;
-		if(!BlueprintManagerFillParameters(blueprint_manager, run, blueprint, node, function, parameters, &run->target, &values_left, error))
+		if(!BlueprintManagerFillParameters(blueprint_manager, run, blueprint, node, function, parameters, &run->target, &values_left, error, temp_arena))
 		{
 			return false;
 		}
@@ -1549,6 +1841,114 @@ BlueprintManagerCallNode(blueprint_manager_t *blueprint_manager, blueprint_run_t
 		bytes_copy(run->parameters, parameters, type->size);
 	}
 	return BlueprintManagerCallFunction(blueprint_manager, run, node, function, parameters, 0, answer, error, run->target);
+}
+
+/** The box of a loop: it begins or, if the run is in it already, its next turn. b_each: there is one more; false, it is over. False, with error, if
+ * something is not right. */
+internal_f b32
+BlueprintManagerTurnLoop(blueprint_manager_t *blueprint_manager, blueprint_run_t *run, blueprint_asset_t *blueprint, blueprint_node_t *node,
+                         blueprint_function_desc_t *function, b32 *b_each, char *error)
+{
+	blueprint_loop_t *loop = BlueprintRunFindLoop(run, node->id);
+	if(run->b_stop)
+	{
+		// Into its "Stop": it is over, and the ones inside it too.
+		if(!loop)
+		{
+			text_format(error, SERIALIZER_ERROR_MAX, "there is no loop to stop, it is not in it");
+			return false;
+		}
+		run->loop_count = (u32)(loop - run->loops);
+		run->boxes = loop->boxes;
+		run->parameters_type = MetaType_none;
+		*b_each = false;
+		return true;
+	}
+	if(loop)
+	{
+		// Also by a wire that goes back to it: the ones inside it are over. What its last turn did does not count for the next one.
+		run->loop_count = (u32)(loop - run->loops) + 1;
+		run->boxes = loop->boxes;
+		++loop->index;
+		run->parameters_type = MetaType_none; // what it was given was said when it began
+	}
+	else
+	{
+		if(run->loop_count == ArrayCount(run->loops))
+		{
+			text_format(error, SERIALIZER_ERROR_MAX, "it is inside %u loops already (BLUEPRINT_LOOPS_MAX)", BLUEPRINT_LOOPS_MAX);
+			return false;
+		}
+		SCRATCH_ARENA(&g_memory.transient);
+		void *parameters = push_size_zeroed(temp_arena, ReflectionFindType(function->parameters)->size);
+		u32 values_left = BLUEPRINT_VALUES_PER_BOX;
+		if(!BlueprintManagerFillParameters(blueprint_manager, run, blueprint, node, function, parameters, &run->target, &values_left, error, temp_arena))
+		{
+			return false;
+		}
+		run->parameters_type = function->parameters;
+		bytes_copy(run->parameters, parameters, ReflectionFindType(function->parameters)->size);
+
+		// How many turns, and its own copy of what it goes through.
+		loop = &run->loops[run->loop_count];
+		loop->node = node->id;
+		loop->index = 0;
+		loop->boxes = run->boxes;
+		loop->element_type = MetaType_none;
+		if(function->parameters == MetaType_blueprint_repeat_t)
+		{
+			s32 times = ((blueprint_repeat_t*)parameters)->times;
+			loop->count = (times > 0) ? (u32)times : 0;
+		}
+		else
+		{
+			blueprint_list_t *list = &((blueprint_for_each_t*)parameters)->list;
+			type_definition *type = ReflectionFindType(list->element_type);
+			u64 size = type ? ((u64)list->count * type->size) : 0;
+			if(!type || (size > sizeof(loop->elements)))
+			{
+				text_format(error, SERIALIZER_ERROR_MAX, "its list does not fit: %u of %s, %u bytes at most (BLUEPRINT_LOOP_SIZE_MAX)", list->count,
+				            type ? type->name : (char*)"nothing", BLUEPRINT_LOOP_SIZE_MAX);
+				return false;
+			}
+			loop->count = list->count;
+			loop->element_type = list->element_type;
+			bytes_copy(loop->elements, list->elements, size);
+		}
+		++run->loop_count;
+	}
+
+	// An actor that is not there any more has no turn.
+	actor_manager_t *actor_manager = SUBSYSTEM(blueprint_manager->shared_data, ActorManager);
+	while((loop->element_type == MetaType_actor_handle_t) && ((u32)loop->index < loop->count) &&
+	      !ActorManagerActorIsAlive(actor_manager, ((actor_handle_t*)loop->elements)[loop->index]))
+	{
+		++loop->index;
+	}
+	*b_each = ((u32)loop->index < loop->count);
+	if(!*b_each)
+	{
+		--run->loop_count;
+	}
+	return true;
+}
+
+global_f void
+BlueprintVisitWriteAnswer(blueprint_function_desc_t *function, blueprint_visit_t *visit, char *text, u32 text_size)
+{
+	text[0] = 0;
+	if(function->kind == BlueprintFunction_Question)
+	{
+		text_format(text, text_size, (char*)((visit->output == 0) ? " = Yes" : " = No"));
+	}
+	else if((function->kind == BlueprintFunction_Loop) && (visit->output == 0))
+	{
+		text_format(text, text_size, " = %u", visit->turn);
+	}
+	else if(function->kind == BlueprintFunction_Loop)
+	{
+		text_format(text, text_size, " = Done");
+	}
 }
 
 global_f void
@@ -1590,13 +1990,12 @@ BlueprintManagerVisit(blueprint_manager_t *blueprint_manager, blueprint_run_t *r
 	visit->seconds = blueprint_manager->seconds;
 	visit->parameters_type = run->parameters_type;
 	bytes_copy(visit->parameters, run->parameters, sizeof(visit->parameters));
+	blueprint_loop_t *loop = BlueprintRunFindLoop(run, run->node);
+	visit->turn = loop ? (u32)loop->index : 0;
 	++blueprint_manager->visit_count;
 
-	char *answer = (char*)"";
-	if(function->kind == BlueprintFunction_Question)
-	{
-		answer = (output == 0) ? (char*)" = Yes" : (char*)" = No";
-	}
+	char answer[32];
+	BlueprintVisitWriteAnswer(function, visit, answer, sizeof(answer));
 	char values[BLUEPRINT_VALUE_TEXT_MAX];
 	BlueprintVisitWriteValues(node, visit, values, sizeof(values));
 	LOG(LogBlueprint, Log, "%s: %u %s%s%s%s", NameText(run->blueprint), run->node, function->name, values[0] ? " " : "", values, answer);
@@ -1609,12 +2008,18 @@ BlueprintManagerAdvanceRun(blueprint_manager_t *blueprint_manager, blueprint_run
 	actor_manager_t *actor_manager = SUBSYSTEM(blueprint_manager->shared_data, ActorManager);
 	run->seconds += run->b_entered ? dt : 0.0f;
 	for(u32 box = 0;
-		box < BLUEPRINT_BOXES_PER_FRAME;
+		box < BLUEPRINT_LOOP_BOXES_PER_FRAME;
 		++box)
 	{
-		if(run->node == 0)
+		// Nothing comes after the last one: it is over or, in a loop, that turn is.
+		b32 b_turn_over = (run->node == 0);
+		if(b_turn_over)
 		{
-			return false; // nothing comes after the last one
+			if(run->loop_count == 0)
+			{
+				return false;
+			}
+			run->node = run->loops[run->loop_count - 1].node;
 		}
 		if(run->b_of_actor && !ActorManagerActorIsAlive(actor_manager, run->actor))
 		{
@@ -1637,11 +2042,25 @@ BlueprintManagerAdvanceRun(blueprint_manager_t *blueprint_manager, blueprint_run
 			return false;
 		}
 
-		// Called, but for the one it began in: that one already happened.
-		b32 result = true;
-		if(node->id != run->event_node)
+		if(b_turn_over && (function->kind != BlueprintFunction_Loop))
 		{
-			char error[SERIALIZER_ERROR_MAX];
+			LOG(LogBlueprint, Warning, "%s: box %u was a loop and is not any more, it ends there", NameText(run->blueprint), node->id);
+			return false;
+		}
+
+		// Called, but for the one it began in, that already happened, and the ones of the loops, that are nobody's.
+		b32 result = true;
+		char error[SERIALIZER_ERROR_MAX];
+		if(function->kind == BlueprintFunction_Loop)
+		{
+			if(!BlueprintManagerTurnLoop(blueprint_manager, run, blueprint, node, function, &result, error))
+			{
+				LOG(LogBlueprint, Error, "%s, box %u: %s", NameText(run->blueprint), node->id, error);
+				return false;
+			}
+		}
+		else if(node->id != run->event_node)
+		{
 			if(!BlueprintManagerCallNode(blueprint_manager, run, blueprint, node, function, &result, error))
 			{
 				LOG(LogBlueprint, Error, "%s, box %u: %s", NameText(run->blueprint), node->id, error);
@@ -1650,20 +2069,35 @@ BlueprintManagerAdvanceRun(blueprint_manager_t *blueprint_manager, blueprint_run
 			if((function->kind == BlueprintFunction_Wait) && !result)
 			{
 				run->b_entered = true;
+
+				// It waits, so it does not go round without stopping.
+				run->boxes = 0;
+				for(u32 idx = 0;
+					idx < run->loop_count;
+					++idx)
+				{
+					run->loops[idx].boxes = 0;
+				}
 				return true;
 			}
 		}
 
 		// Done: the next one.
-		u32 output = ((function->kind == BlueprintFunction_Question) && !result) ? 1 : 0;
+		b32 b_two_ways = (function->kind == BlueprintFunction_Question) || (function->kind == BlueprintFunction_Loop);
+		u32 output = (b_two_ways && !result) ? 1 : 0;
 		BlueprintManagerVisit(blueprint_manager, run, node, function, output);
 		run->node = node->next[output];
+		run->b_stop = node->b_next_stops[output];
 		run->seconds = 0.0f;
 		run->b_entered = false;
+		if(++run->boxes == BLUEPRINT_BOXES_PER_FRAME)
+		{
+			LOG(LogBlueprint, Error, "%s: %u boxes in a frame, it goes round without anything that waits: it ends there", NameText(run->blueprint),
+			    BLUEPRINT_BOXES_PER_FRAME);
+			return false;
+		}
 	}
-	LOG(LogBlueprint, Error, "%s: %u boxes in a frame, it goes round without anything that waits: it ends there", NameText(run->blueprint),
-	    BLUEPRINT_BOXES_PER_FRAME);
-	return false;
+	return true; // its loops have many turns: the rest, the next frame
 }
 
 global_f void
@@ -1710,7 +2144,11 @@ BlueprintManagerUpdate(blueprint_manager_t *blueprint_manager, f32 dt)
 	{
 		if(!NameIsNone(blueprint_manager->runs[idx].blueprint))
 		{
-			blueprint_manager->runs[kept++] = blueprint_manager->runs[idx];
+			if(kept != idx)
+			{
+				blueprint_manager->runs[kept] = blueprint_manager->runs[idx];
+			}
+			++kept;
 		}
 	}
 	blueprint_manager->run_count = kept;

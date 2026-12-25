@@ -94,6 +94,24 @@ MY_FUNCTION(Title="How many cards the player has")
 internal_f s32
 DeckCount(game_state_t *state);
 
+/* The cards of the player. */
+MY_STRUCT()
+struct card_list_t
+{
+	MY_PROPERTY()
+	enum_card cards[DECK_CARDS_MAX];
+};
+
+/* Every card the player has, in the deck or not: all of them, to go through them. */
+MY_FUNCTION(Title="The player's cards")
+internal_f card_list_t
+DeckCards(game_state_t *state);
+
+/* Whether a card is this one: compare two cards. */
+MY_FUNCTION(Title="If it is this card")
+internal_f b32
+CardIs(enum_card card, enum_card is);
+
 /* Gives a card to the player. With the deck full, it waits until there is room. */
 MY_FUNCTION(Title="Give a card to the player")
 internal_f void

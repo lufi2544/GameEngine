@@ -1,0 +1,5 @@
+open ../data/blueprints/test_loop.asset
+expect front ../data/blueprints/test_loop.asset
+click "###node_2"
+wait 30
+screenshot engine_tests_render.tmp

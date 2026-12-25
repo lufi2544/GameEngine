@@ -1,0 +1,108 @@
+version 1
+asset Blueprint
+{
+	nodes
+	{
+		{
+			id 1
+			function "OnDied"
+			target ""
+			x 40
+			y 40
+			next
+			{
+				2
+			}
+		}
+		{
+			id 2
+			function "ForEach"
+			target ""
+			x 380
+			y 40
+			next
+			{
+				3
+				4
+			}
+			values
+			{
+				{
+					name "list"
+					text ""
+					from 5
+					through 0
+					output "units"
+				}
+			}
+		}
+		{
+			id 3
+			function "UnitHeal"
+			target ""
+			x 720
+			y 40
+			values
+			{
+				{
+					name "amount"
+					text "3"
+					from 0
+					through 0
+					output ""
+				}
+				{
+					name "(actor)"
+					text ""
+					from 2
+					through 0
+					output "element"
+				}
+			}
+		}
+		{
+			id 4
+			function "CreditsGive"
+			target ""
+			x 720
+			y 240
+			values
+			{
+				{
+					name "amount"
+					text "10"
+					from 0
+					through 0
+					output ""
+				}
+			}
+		}
+		{
+			id 5
+			function "UnitsAll"
+			target ""
+			x 40
+			y 240
+			values
+			{
+				{
+					name "b_enemies"
+					text "true"
+					from 0
+					through 0
+					output ""
+				}
+			}
+		}
+	}
+	comments
+	{
+		{
+			text "When he falls, his side gets health back: each one of them, and then the player is paid"
+			x 20
+			y -10
+			width 980
+			height 340
+		}
+	}
+}
