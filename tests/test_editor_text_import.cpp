@@ -256,6 +256,244 @@ TEST_CASE_FIXTURE(tests_text_import_t, "the Inspector: one from a text is only s
 	InputReleaseAll();
 }
 
+//// The assets, against the text they come from
+
+struct tests_text_import_line_t
+{
+	const char *speaker;
+	const char *text;
+};
+
+/** The .asset on disk is this dialog and nothing else: its text, who speaks in it with their colours, and every line in its order. */
+internal_f void
+TestsTextImportCheckAsset(dialog_asset_t *dialog, const char *source, dialog_speaker_t *speakers, u32 speaker_count, const tests_text_import_line_t *lines,
+                          u32 line_count)
+{
+	CHECK(TestsText(NameText(dialog->source)) == source);
+	CHECK(NameIsNone(dialog->widget.path));
+	for(u32 idx = 0;
+		idx < ArrayCount(dialog->speakers);
+		++idx)
+	{
+		CAPTURE(idx);
+		dialog_speaker_t none = {};
+		dialog_speaker_t *expected = (idx < speaker_count) ? &speakers[idx] : &none;
+		CHECK(NameEquals(dialog->speakers[idx].name, expected->name));
+		CHECK_EQ(dialog->speakers[idx].color.r, expected->color.r);
+		CHECK_EQ(dialog->speakers[idx].color.g, expected->color.g);
+		CHECK_EQ(dialog->speakers[idx].color.b, expected->color.b);
+		CHECK_EQ(dialog->speakers[idx].color.a, expected->color.a);
+	}
+	CHECK_EQ(DialogLineCount(dialog), line_count);
+	for(u32 idx = 0;
+		idx < line_count;
+		++idx)
+	{
+		CAPTURE(idx);
+		CHECK(cstr_compare(NameText(dialog->lines[idx].speaker), (char*)lines[idx].speaker));
+		CHECK(cstr_compare(NameText(dialog->lines[idx].text), (char*)lines[idx].text));
+	}
+}
+
+/** How many assets of the texts of root/dialogs/ do not say what their text says (or are not there). checked: the ones looked at. A text with
+ * none of its assets made is a draft, not imported yet: it is not looked at. */
+internal_f u32
+TestsTextImportCountStale(char *root, u32 *checked)
+{
+	*checked = 0;
+	u32 stale = 0;
+	SCRATCH_ARENA(&g_memory.transient);
+	char folder[PLATFORM_MAX_PATH];
+	text_format(folder, sizeof(folder), "%sdialogs/", root);
+	platform_directory_list_t list = {};
+	REQUIRE(PlatformListDirectory(temp_arena, folder, &list));
+	for(u32 idx = 0;
+		idx < list.count;
+		++idx)
+	{
+		if(list.entries[idx].b_directory || !AssetsHasExtension(list.entries[idx].name, (char*)".txt"))
+		{
+			continue;
+		}
+
+		// What the text says now.
+		char source[PLATFORM_MAX_PATH];
+		text_format(source, sizeof(source), "%s%s", folder, list.entries[idx].name);
+		buffer_t text = {};
+		REQUIRE(PlatformReadFile(temp_arena, source, &text));
+		text_import_t import = {};
+		import.asset_type = GameType_Dialog;
+		import.arena = temp_arena;
+		import.text = (char*)text.data;
+		import.size = (u32)text.size;
+		REQUIRE_MESSAGE(GameImportText_Generated(TestsSharedData(), &import), source << ", line " << import.error_line << ": " << import.error);
+
+		// The files, byte by byte.
+		u32 there = 0;
+		u32 different = 0;
+		for(u32 said = 0;
+			said < import.count;
+			++said)
+		{
+			char path[PLATFORM_MAX_PATH];
+			text_format(path, sizeof(path), "%s%s" ASSET_FILE_EXTENSION, folder, NameText(import.assets[said].name));
+			*AssetFileTextSource(GameType_Dialog, import.assets[said].data) = NameFromText(TestsLevelStrings(), source);
+			buffer_t expected = {};
+			REQUIRE(AssetFileWriteText(temp_arena, GameType_Dialog, import.assets[said].data, &expected));
+			buffer_t file = {};
+			b32 b_there = PlatformFileExists(path) && PlatformReadFile(temp_arena, path, &file);
+			there += b_there ? 1 : 0;
+			if(!b_there || !(TestsText(file) == TestsText(expected)))
+			{
+				MESSAGE(path << " does not say what " << source << " says: press Import");
+				++different;
+			}
+		}
+		if(there > 0)
+		{
+			*checked += import.count;
+			stale += different;
+		}
+	}
+	return stale;
+}
+
+TEST_CASE_FIXTURE(tests_text_import_t, "the example, imported: each .asset has all that its part of the text says, and nothing else")
+{
+	SCRATCH_ARENA(&g_memory.transient);
+	buffer_t example = {};
+	REQUIRE(PlatformReadFile(temp_arena, (char*)"../source/game/examples/dialogs.txt", &example));
+	REQUIRE(SerializerDiskWrite((char*)TESTS_TEXT_IMPORT_BAR, example));
+	const char *paths[] = { TESTS_TEXT_IMPORT_FOLDER "example_bar_rook.asset", TESTS_TEXT_IMPORT_FOLDER "example_bar_rook_after.asset" };
+	b32 b_imported = Import();
+	dialog_asset_t dialogs[2] = {};
+	string_t after_file = TestsReadWholeFile(paths[1]);
+	u32 types[2] = {};
+	for(u32 idx = 0;
+		idx < ArrayCount(paths);
+		++idx)
+	{
+		// Read as the game reads them; gone before anything is checked, or the folder would stay.
+		char error[SERIALIZER_ERROR_MAX];
+		asset_t *asset = AssetRegistryFind(asset_registry, NameFromText(TestsLevelStrings(), (char*)paths[idx]));
+		types[idx] = asset ? asset->type : 0;
+		b_imported = b_imported && AssetFileLoadReflected(TestsSharedData(), (char*)paths[idx], GameType_Dialog, &dialogs[idx], error);
+		PlatformDeleteFile((char*)paths[idx]);
+	}
+	REQUIRE_MESSAGE(b_imported, result.error);
+	CHECK_EQ(result.asset_count, 2u);
+	CHECK_EQ(types[0], (u32)GameType_Dialog);
+	CHECK_EQ(types[1], (u32)GameType_Dialog);
+
+	dialog_speaker_t speakers[] =
+	{
+		{ NameFromText(TestsLevelStrings(), (char*)"Rook"), { 1.0f, 176.0f / 255.0f, 64.0f / 255.0f, 1.0f } },
+		{ NameFromText(TestsLevelStrings(), (char*)"Kira"), { 1.0f, 115.0f / 255.0f, 191.0f / 255.0f, 1.0f } },
+	};
+	static const tests_text_import_line_t k_lines[] =
+	{
+		{ "Rook", "You again." },
+		{ "Kira", "I pay my debts." },
+		{ "Rook", "Sure you do. And one day the rain of this block is going to fall up." },
+		{ "Kira", "Then I will need a taller hat." },
+	};
+	static const tests_text_import_line_t k_after[] = { { "Rook", "Drink something or leave." } };
+	TestsTextImportCheckAsset(&dialogs[0], TESTS_TEXT_IMPORT_BAR, speakers, 2, k_lines, ArrayCount(k_lines));
+	TestsTextImportCheckAsset(&dialogs[1], TESTS_TEXT_IMPORT_BAR, speakers, 1, k_after, ArrayCount(k_after));
+
+	// The file itself, whole.
+	CHECK(after_file == "version 1\nasset Dialog\n{\n\tsource \"" TESTS_TEXT_IMPORT_BAR "\"\n\twidget \"\"\n\tspeakers\n\t{\n\t\t{\n\t\t\tname \"Rook\"\n"
+	                    "\t\t\tcolor { r 1 g 0.6901961 b 0.2509804 a 1 }\n\t\t}\n\t}\n\tlines\n\t{\n\t\t{\n\t\t\tspeaker \"Rook\"\n"
+	                    "\t\t\ttext \"Drink something or leave.\"\n\t\t}\n\t}\n}\n");
+}
+
+TEST_CASE_FIXTURE(tests_text_import_t, "letters that a file could break come back the same from the .asset: quotes, bars, braces, accents, the longest line")
+{
+	char longest[256];
+	bytes_set(longest, 'x', 255);
+	longest[255] = 0;
+	string_t text = TestsFormat("Mu\xC3\xB1oz = #000000\n== hello\nMu\xC3\xB1oz: \"C:\\new\\table\" { lines } # 100%% \\\" == x: y\nMu\xC3\xB1oz: \xC2\xBFQu\xC3\xA9?\nMu\xC3\xB1oz: %s\n", longest);
+	TestsWriteTextFile(TESTS_TEXT_IMPORT_BAR, text.to_cstr());
+	REQUIRE_MESSAGE(Import(), result.error);
+	dialog_speaker_t speaker = { NameFromText(TestsLevelStrings(), (char*)"Mu\xC3\xB1oz"), { 0.0f, 0.0f, 0.0f, 1.0f } };
+	tests_text_import_line_t lines[] =
+	{
+		{ "Mu\xC3\xB1oz", "\"C:\\new\\table\" { lines } # 100% \\\" == x: y" },
+		{ "Mu\xC3\xB1oz", "\xC2\xBFQu\xC3\xA9?" },
+		{ "Mu\xC3\xB1oz", longest },
+	};
+	TestsTextImportCheckAsset(Read(TESTS_TEXT_IMPORT_HELLO), TESTS_TEXT_IMPORT_BAR, &speaker, 1, lines, ArrayCount(lines));
+
+	// And imported again they are the same file.
+	REQUIRE(Import());
+	CHECK_EQ(result.written_count, 0u);
+}
+
+TEST_CASE_FIXTURE(tests_text_import_t, "the imported dialogs of the project say what their texts say; one that does not is found")
+{
+	// Here first, that it does find them: a draft is not looked at, one imported is right, one changed by hand or taken away is not.
+	u32 checked = 0;
+	CHECK_EQ(TestsTextImportCountStale((char*)TESTS_TEXT_IMPORT_ROOT, &checked), 0u);
+	CHECK_EQ(checked, 0u);
+	REQUIRE(Import());
+	CHECK_EQ(TestsTextImportCountStale((char*)TESTS_TEXT_IMPORT_ROOT, &checked), 0u);
+	CHECK_EQ(checked, 2u);
+	Read(TESTS_TEXT_IMPORT_BYE);
+	dialog.lines[0].text = NameFromText(TestsLevelStrings(), (char*)"By hand.");
+	REQUIRE(AssetFileSaveReflected((char*)TESTS_TEXT_IMPORT_BYE, GameType_Dialog, &dialog));
+	CHECK_EQ(TestsTextImportCountStale((char*)TESTS_TEXT_IMPORT_ROOT, &checked), 1u);
+	PlatformDeleteFile((char*)TESTS_TEXT_IMPORT_BYE);
+	CHECK_EQ(TestsTextImportCountStale((char*)TESTS_TEXT_IMPORT_ROOT, &checked), 1u);
+
+	// The project's.
+	CHECK_EQ(TestsTextImportCountStale((char*)"../data/", &checked), 0u);
+	MESSAGE("dialogs of data/dialogs/ made from a text: " << checked);
+}
+
+#define TESTS_TEXT_IMPORT_SAID_FOLDER TESTS_DIALOG_ROOT "/dialogs/"
+#define TESTS_TEXT_IMPORT_SAID_TEXT   TESTS_TEXT_IMPORT_SAID_FOLDER "bar.txt"
+#define TESTS_TEXT_IMPORT_SAID_ASSET  TESTS_TEXT_IMPORT_SAID_FOLDER "hello.asset"
+
+/* The dialog player of test_dialog.cpp, with a text imported in its folder. */
+struct tests_text_import_said_t : tests_dialog_t
+{
+	tests_text_import_said_t()
+	{
+		PlatformCreateDirectory((char*)TESTS_TEXT_IMPORT_SAID_FOLDER);
+		TestsWriteTextFile(TESTS_TEXT_IMPORT_SAID_TEXT, (char*)"Kira = #FF0000\nRook = #0000FF\n== hello\nKira: Hi.\nRook: You again.\n");
+	}
+
+	~tests_text_import_said_t()
+	{
+		PlatformDeleteFile((char*)TESTS_TEXT_IMPORT_SAID_TEXT);
+		PlatformDeleteFile((char*)TESTS_TEXT_IMPORT_SAID_ASSET);
+		TestsRemoveDirectory((char*)TESTS_TEXT_IMPORT_SAID_FOLDER);
+	}
+};
+
+TEST_CASE_FIXTURE(tests_text_import_said_t, "from the text to the screen: an imported dialog is said in the game, each one with their colour, to its end")
+{
+	static editor_text_import_t text_import;
+	text_import = {};
+	editor_text_import_result_t result;
+	EditorTextImport(&text_import, &g_engine->shared_data, (char*)TESTS_DIALOG_ROOT "/", GameImportText_Generated, false, &result);
+	REQUIRE_MESSAGE(result.failed_count == 0, result.error);
+	REQUIRE(AssetRegistryScan(TestsDialogRegistry(), (char*)TESTS_DIALOG_ROOT, TestsSharedData()));
+
+	REQUIRE(DialogStart(&g_engine->shared_data, &dialog_player, Soft((char*)TESTS_TEXT_IMPORT_SAID_ASSET)));
+	Frame(false, 10.0f);
+	CHECK(Shown(TestsDialogBox_Speaker) == "Kira");
+	CHECK(Box(TestsDialogBox_Speaker)->text_color == UI_COLOR(255, 0, 0, 255));
+	CHECK(Shown(TestsDialogBox_Text) == "Hi.");
+	Frame(true);
+	Frame(false, 10.0f);
+	CHECK(Shown(TestsDialogBox_Speaker) == "Rook");
+	CHECK(Box(TestsDialogBox_Speaker)->text_color == UI_COLOR(0, 0, 255, 255));
+	CHECK(Shown(TestsDialogBox_Text) == "You again.");
+	Frame(true);
+	CHECK_FALSE(DialogIsActive(&dialog_player));
+}
+
 TEST_SUITE_END();
 
 #endif // WITH_EDITOR
