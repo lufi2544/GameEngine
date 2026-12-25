@@ -1681,6 +1681,58 @@ BlueprintEditorWireIsPicked(blueprint_editor_t *blueprint_editor, blueprint_edit
 	return b_picked;
 }
 
+/** If it is one of the wires of what the mouse is on: that wire, or the ones of that square or bridge. */
+internal_f b32
+BlueprintEditorWireIsHovered(blueprint_editor_t *blueprint_editor, blueprint_editor_wire_t *wire)
+{
+	blueprint_editor_hover_t *hover = &blueprint_editor->hover;
+	b32 b_hovered = false;
+	switch(hover->kind)
+	{
+		case BlueprintEditorHover_Wire:
+		{
+			b_hovered = wire->value ? ((wire->to->id == hover->node) && ((u32)(wire->value - wire->to->values) == hover->slot)) :
+			                          ((wire->from->id == hover->node) && (BLUEPRINT_NODE_VALUES_MAX + wire->output == hover->slot));
+		} break;
+		case BlueprintEditorHover_Output:
+		{
+			b_hovered = !wire->value && (wire->from->id == hover->node) && (wire->output == hover->slot);
+		} break;
+		case BlueprintEditorHover_Stop:
+		{
+			b_hovered = !wire->value && (wire->to->id == hover->node) && wire->from->b_next_stops[wire->output];
+		} break;
+		case BlueprintEditorHover_Value:
+		{
+			b_hovered = wire->value && (wire->to->id == hover->node) && NameEquals(wire->value->name, hover->value);
+		} break;
+		case BlueprintEditorHover_Gives:
+		{
+			b_hovered = wire->value && (wire->from->id == hover->node) && NameEquals(wire->value->output, hover->value);
+		} break;
+		case BlueprintEditorHover_Reroute:
+		{
+			blueprint_reroute_t *reroutes[BLUEPRINT_REROUTES_MAX];
+			u32 count = BlueprintEditorWireReroutes(blueprint_editor->working, *wire->through, reroutes);
+			for(u32 idx = 0;
+				!b_hovered && (idx < count);
+				++idx)
+			{
+				b_hovered = (reroutes[idx]->id == hover->node);
+			}
+		} break;
+	}
+	return b_hovered;
+}
+
+/** If a wire is seen less: there is something picked, or under the mouse, and it is not one of its own. */
+internal_f b32
+BlueprintEditorWireIsDim(blueprint_editor_t *blueprint_editor, blueprint_editor_wire_t *wire)
+{
+	b32 b_any = BlueprintEditorHasPicked(blueprint_editor) || (blueprint_editor->hover.kind != BlueprintEditorHover_None);
+	return b_any && !BlueprintEditorWireIsPicked(blueprint_editor, wire) && !BlueprintEditorWireIsHovered(blueprint_editor, wire);
+}
+
 /** The colour of a wire: what it brings or, of a turn, which way out it is; less of it with something else picked, and lit when it was gone through. */
 internal_f ui_color_t
 BlueprintEditorWireColor(blueprint_editor_t *blueprint_editor, blueprint_editor_wire_t *wire, b32 b_dim, ui_color_t background)
@@ -1703,9 +1755,9 @@ BlueprintEditorWireColor(blueprint_editor_t *blueprint_editor, blueprint_editor_
 
 /** How wide a wire is, in the window: what comes after is seen before what it brings. */
 internal_f f32
-BlueprintEditorWireThickness(blueprint_editor_t *blueprint_editor, b32 b_value)
+BlueprintEditorWireThickness(blueprint_editor_t *blueprint_editor, b32 b_value, b32 b_hovered = false)
 {
-	f32 thickness = (b_value ? BLUEPRINT_EDITOR_WIRE_VALUE : BLUEPRINT_EDITOR_WIRE_TURN) * BlueprintEditorScale(blueprint_editor);
+	f32 thickness = ((b_value ? BLUEPRINT_EDITOR_WIRE_VALUE : BLUEPRINT_EDITOR_WIRE_TURN) + (b_hovered ? BLUEPRINT_EDITOR_WIRE_WIDER : 0.0f)) * BlueprintEditorScale(blueprint_editor);
 	return (thickness > 1.0f) ? thickness : 1.0f;
 }
 
@@ -1731,7 +1783,7 @@ BlueprintEditorDrawWire(blueprint_editor_t *blueprint_editor, ui_draw_list_t *dr
 		                blueprint_editor->graph_rect.y0 + blueprint_editor->graph_y + points[idx].y * scale };
 	}
 	u32 head = (u32)(8.0f * BlueprintEditorScale(blueprint_editor));
-	EditorToolDrawCurve(draw, points, count, BlueprintEditorWireThickness(blueprint_editor, wire->value != 0), color, (head > 4) ? head : 4, 0.2f / BlueprintEditorScale(blueprint_editor)); // from far, with less
+	EditorToolDrawCurve(draw, points, count, BlueprintEditorWireThickness(blueprint_editor, wire->value != 0, BlueprintEditorWireIsHovered(blueprint_editor, wire)), color, (head > 4) ? head : 4, 0.2f / BlueprintEditorScale(blueprint_editor)); // from far, with less
 }
 
 /** The wire at a place of the window, the nearest one, and which of its stretches: how many bridges are before that place. False if there is none. */
@@ -1849,10 +1901,9 @@ BlueprintEditorDrawWires(ui_draw_list_t *draw, ui_box_t *box)
 	u32 count = 0;
 	ui_rect_t *rects = BlueprintEditorNodeRects(temp_arena, blueprint_editor, &count);
 
-	// With something picked, first the wires that are not its own, less seen, and those over them.
-	b32 b_any_picked = BlueprintEditorHasPicked(blueprint_editor);
-	for(u32 pass = b_any_picked ? 0 : 1;
-		pass < 2;
+	// First the ones that are seen less, over them the others, and the ones of what the mouse is on over all.
+	for(u32 pass = 0;
+		pass < 3;
 		++pass)
 	{
 		for(u32 idx = 0;
@@ -1867,8 +1918,9 @@ BlueprintEditorDrawWires(ui_draw_list_t *draw, ui_box_t *box)
 
 			// The one of a way out that another one is being pulled from is about to go.
 			b32 b_pulled = !wire.value && (blueprint_editor->wire_from == wire.from->id) && !blueprint_editor->b_wire_value && (blueprint_editor->wire_output == wire.output);
-			b32 b_dim = b_any_picked && !BlueprintEditorWireIsPicked(blueprint_editor, &wire);
-			if(!b_pulled && ((b_dim != 0) == (pass == 0)))
+			b32 b_dim = BlueprintEditorWireIsDim(blueprint_editor, &wire);
+			u32 wire_pass = b_dim ? 0 : (BlueprintEditorWireIsHovered(blueprint_editor, &wire) ? 2 : 1);
+			if(!b_pulled && (wire_pass == pass))
 			{
 				BlueprintEditorDrawWire(blueprint_editor, draw, rects, count, &wire, BlueprintEditorWireColor(blueprint_editor, &wire, b_dim, box->background_color));
 			}
@@ -2498,6 +2550,10 @@ BlueprintEditorBuildValueSquare(blueprint_editor_t *blueprint_editor, ui_state_t
 	square->custom_draw = b_list ? BlueprintEditorDrawListSquare : 0;
 
 	ui_signal_t pull = UISignalFromBox(ui, square);
+	if(pull.b_hovering)
+	{
+		blueprint_editor->hover_square = { (u32)(b_gives ? BlueprintEditorHover_Gives : BlueprintEditorHover_Value), node->id, 0, parameter };
+	}
 	if(pull.b_pressed)
 	{
 		blueprint_editor->selected = node->id;
@@ -2555,6 +2611,10 @@ BlueprintEditorBuildOutput(blueprint_editor_t *blueprint_editor, ui_state_t *ui,
 	handle->border_color = color;
 
 	ui_signal_t pull = UISignalFromBox(ui, handle);
+	if(pull.b_hovering)
+	{
+		blueprint_editor->hover_square = { BlueprintEditorHover_Output, node->id, output, NAME_NONE };
+	}
 	if(pull.b_pressed)
 	{
 		blueprint_editor->selected = node->id;
@@ -2650,7 +2710,12 @@ BlueprintEditorBuildStop(blueprint_editor_t *blueprint_editor, ui_state_t *ui, b
 	f32 middle = BLUEPRINT_EDITOR_NODE_ROW * scale * (BLUEPRINT_EDITOR_STOP_ROW + 0.5f);
 	ui_box_t *square = UIBuildBoxAt(ui, UIBoxFlag_Clickable | UIBoxFlag_DrawBackground | UIBoxFlag_DrawBorder | UIBoxFlag_DrawHotEffects, "###stop",
 	                                { 2.0f, middle - side * 0.5f, 2.0f + side, middle + side * 0.5f });
-	b32 b_cut = UISignalFromBox(ui, square).b_right_clicked;
+	ui_signal_t signal = UISignalFromBox(ui, square);
+	b32 b_cut = signal.b_right_clicked;
+	if(signal.b_hovering)
+	{
+		blueprint_editor->hover_square = { BlueprintEditorHover_Stop, node->id, 0, NAME_NONE };
+	}
 
 	// If one comes: full.
 	b32 b_wired = false;
@@ -2843,7 +2908,8 @@ BlueprintEditorBuildNode(blueprint_editor_t *blueprint_editor, ui_state_t *ui, u
 	box->pref_size[UIAxis_X] = UIPixels(rect.x1 - rect.x0, 1.0f);
 	box->pref_size[UIAxis_Y] = UIPixels(rect.y1 - rect.y0, 1.0f);
 	box->background_color = ui->theme.panel_background | 0xFF000000;
-	box->border_color = BlueprintEditorIsPicked(blueprint_editor, node->id) ? ui->theme.accent : ui->theme.border;
+	box->border_color = BlueprintEditorIsPicked(blueprint_editor, node->id) ? ui->theme.accent :
+	                    blueprint_editor->b_hover_nodes[idx] ? ui->theme.text : ui->theme.border;
 	char problem[SERIALIZER_ERROR_MAX];
 	if(BlueprintNodeProblem(blueprint_editor->working, node, blueprint_editor->string_table, problem))
 	{
@@ -2977,7 +3043,6 @@ BlueprintEditorBuildReroutes(blueprint_editor_t *blueprint_editor, ui_state_t *u
 	ui_color_t colors[BLUEPRINT_REROUTES_MAX] = {};
 	b32 b_bright[BLUEPRINT_REROUTES_MAX] = {};
 	b32 b_lists[BLUEPRINT_REROUTES_MAX] = {}; // it carries a list: its square is cut in three, as the ones of the boxes
-	b32 b_any_picked = BlueprintEditorHasPicked(blueprint_editor);
 	u32 count = BlueprintEditorNodeCount(blueprint_editor);
 	for(u32 idx = 0;
 		idx < count * BLUEPRINT_EDITOR_WIRE_SLOTS;
@@ -2994,7 +3059,7 @@ BlueprintEditorBuildReroutes(blueprint_editor_t *blueprint_editor, ui_state_t *u
 		{
 			continue;
 		}
-		b32 b_dim = b_any_picked && !BlueprintEditorWireIsPicked(blueprint_editor, &wire);
+		b32 b_dim = BlueprintEditorWireIsDim(blueprint_editor, &wire);
 		ui_color_t color = BlueprintEditorWireColor(blueprint_editor, &wire, b_dim, ui->theme.field_background);
 		b32 b_list = wire.value && (BlueprintNodeOutputType(working, wire.from, wire.value->output) == MetaType_blueprint_list_t);
 		for(u32 at = 0;
@@ -3035,6 +3100,10 @@ BlueprintEditorBuildReroutes(blueprint_editor_t *blueprint_editor, ui_state_t *u
 		square->background_color = colors[idx];
 		square->border_color = (blueprint_editor->reroute_selected == reroute->id) ? UI_COLOR(255, 255, 255, 255) : ui->theme.field_background;
 		ui_signal_t signal = UISignalFromBox(ui, square);
+		if(signal.b_hovering)
+		{
+			blueprint_editor->hover_square = { BlueprintEditorHover_Reroute, reroute->id, 0, NAME_NONE };
+		}
 		if(signal.b_pressed)
 		{
 			BlueprintEditorPickNothing(blueprint_editor);
@@ -3052,6 +3121,60 @@ BlueprintEditorBuildReroutes(blueprint_editor_t *blueprint_editor, ui_state_t *u
 	if(deleted != 0)
 	{
 		BlueprintEditorDeleteReroute(blueprint_editor, deleted); // after them all: the ones after it move
+	}
+}
+
+/** What the mouse is on, with wires: the square of the frame before or, where there is nothing else, the nearest wire. Not while something is dragged or
+ * chosen in a menu. */
+internal_f void
+BlueprintEditorFindHover(blueprint_editor_t *blueprint_editor, ui_state_t *ui, b32 b_on_graph)
+{
+	blueprint_editor->hover = blueprint_editor->hover_square;
+	blueprint_editor->hover_square = {};
+	bytes_set(blueprint_editor->b_hover_nodes, 0, sizeof(blueprint_editor->b_hover_nodes));
+	if((ui->active_key != 0) || (ui->popup_key != 0) || (blueprint_editor->wire_from != 0))
+	{
+		blueprint_editor->hover = {};
+		return;
+	}
+	if(b_on_graph)
+	{
+		blueprint_editor_wire_t wire;
+		u32 stretch = 0;
+		editor_tool_point_t place = {};
+		blueprint_editor->hover = {};
+		if(BlueprintEditorWireAt(blueprint_editor, blueprint_editor->mouse_x, blueprint_editor->mouse_y, &wire, &stretch, &place))
+		{
+			blueprint_editor->hover.kind = BlueprintEditorHover_Wire;
+			blueprint_editor->hover.node = wire.value ? wire.to->id : wire.from->id;
+			blueprint_editor->hover.slot = wire.value ? (u32)(wire.value - wire.to->values) : (BLUEPRINT_NODE_VALUES_MAX + wire.output);
+		}
+	}
+	if(blueprint_editor->hover.kind == BlueprintEditorHover_None)
+	{
+		return;
+	}
+
+	// The boxes that its wires join. A square without any is nothing: the rest is seen as it was.
+	b32 b_any = false;
+	blueprint_asset_t *working = blueprint_editor->working;
+	u32 count = BlueprintEditorNodeCount(blueprint_editor);
+	for(u32 idx = 0;
+		idx < count * BLUEPRINT_EDITOR_WIRE_SLOTS;
+		++idx)
+	{
+		blueprint_editor_wire_t wire;
+		if(BlueprintEditorFindWire(working, &working->nodes[idx / BLUEPRINT_EDITOR_WIRE_SLOTS], idx % BLUEPRINT_EDITOR_WIRE_SLOTS, &wire) &&
+		   BlueprintEditorWireIsHovered(blueprint_editor, &wire))
+		{
+			b_any = true;
+			blueprint_editor->b_hover_nodes[wire.from - working->nodes] = true;
+			blueprint_editor->b_hover_nodes[wire.to - working->nodes] = true;
+		}
+	}
+	if(!b_any)
+	{
+		blueprint_editor->hover = {};
 	}
 }
 
@@ -3167,6 +3290,8 @@ BlueprintEditorBuildGraph(blueprint_editor_t *blueprint_editor, ui_state_t *ui, 
 		BlueprintEditorReleaseWire(blueprint_editor);
 		BlueprintEditorOpenMenu(blueprint_editor, ui);
 	}
+
+	BlueprintEditorFindHover(blueprint_editor, ui, signal.b_hovering);
 
 	// The comments behind the boxes, all in the letters of this zoom.
 	UIPushParent(ui, graph);

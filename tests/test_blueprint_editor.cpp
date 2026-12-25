@@ -1788,6 +1788,124 @@ TEST_CASE_FIXTURE(tests_blueprint_reroutes_t, "with a box or a bridge picked, it
 	CHECK_FALSE(BlueprintEditorHasPicked(blueprint_editor));
 }
 
+TEST_CASE_FIXTURE(tests_blueprint_reroutes_t, "what the mouse is on: its wire, or the ones of its square or bridge, are seen with their boxes, and the others less")
+{
+	// Two turns apart, and a value that goes to two boxes.
+	Open("{ id 1 function \"OnBegin\" x 0 y 0 next { 2 } } { id 2 function \"WaitSeconds\" x 500 y 0 values { { name \"seconds\" from 5 } } }"
+	     "{ id 3 function \"OnBegin\" x 0 y 200 next { 4 } } { id 4 function \"WaitSeconds\" x 500 y 200 values { { name \"seconds\" from 5 } } }"
+	     "{ id 5 function \"ToFloat\" x 0 y 400 }");
+	blueprint_editor_wire_t first;
+	blueprint_editor_wire_t second;
+	blueprint_editor_wire_t value;
+	blueprint_editor_wire_t other_value;
+	REQUIRE(BlueprintEditorFindWire(blueprint_editor->working, Node(1), TESTS_BLUEPRINT_TURN, &first));
+	REQUIRE(BlueprintEditorFindWire(blueprint_editor->working, Node(3), TESTS_BLUEPRINT_TURN, &second));
+	REQUIRE(BlueprintEditorFindWire(blueprint_editor->working, Node(2), 0, &value));
+	REQUIRE(BlueprintEditorFindWire(blueprint_editor->working, Node(4), 0, &other_value));
+	blueprint_node_t *nodes = blueprint_editor->working->nodes;
+
+	// On nothing, all the same.
+	editor_tool_point_t at = At(380.0f, 600.0f);
+	window.MoveMouse(at.x, at.y);
+	Frame();
+	Frame();
+	CHECK_EQ(blueprint_editor->hover.kind, (u32)BlueprintEditorHover_None);
+	CHECK_FALSE(BlueprintEditorWireIsDim(blueprint_editor, &first));
+
+	SUBCASE("a wire: only that one, wider, and its two boxes")
+	{
+		at = At(280.0f, 13.0f);
+		window.MoveMouse(at.x, at.y);
+		Frame();
+		Frame();
+		CHECK_EQ(blueprint_editor->hover.kind, (u32)BlueprintEditorHover_Wire);
+		CHECK(BlueprintEditorWireIsHovered(blueprint_editor, &first));
+		CHECK_FALSE(BlueprintEditorWireIsHovered(blueprint_editor, &second));
+		CHECK_FALSE(BlueprintEditorWireIsDim(blueprint_editor, &first));
+		CHECK(BlueprintEditorWireIsDim(blueprint_editor, &second));
+		CHECK(BlueprintEditorWireIsDim(blueprint_editor, &value));
+		CHECK(blueprint_editor->b_hover_nodes[Node(1) - nodes]);
+		CHECK(blueprint_editor->b_hover_nodes[Node(2) - nodes]);
+		CHECK_FALSE(blueprint_editor->b_hover_nodes[Node(3) - nodes]);
+		CHECK(BlueprintEditorWireThickness(blueprint_editor, false, true) > BlueprintEditorWireThickness(blueprint_editor, false));
+
+		// Nothing is picked by it, and nothing changes.
+		CHECK_FALSE(BlueprintEditorHasPicked(blueprint_editor));
+		CHECK_FALSE(BlueprintEditorIsDirty(blueprint_editor));
+	}
+
+	SUBCASE("a square: all of its wires; one without any changes nothing")
+	{
+		f32 x = 0.0f;
+		f32 y = 0.0f;
+		BlueprintEditorValuePoint(blueprint_editor, Node(5), NAME_NONE, &x, &y, true);
+		window.MoveMouse(x - 8.0f, y);
+		Frame();
+		Frame();
+		CHECK_EQ(blueprint_editor->hover.kind, (u32)BlueprintEditorHover_Gives);
+		CHECK(BlueprintEditorWireIsHovered(blueprint_editor, &value));
+		CHECK(BlueprintEditorWireIsHovered(blueprint_editor, &other_value));
+		CHECK(BlueprintEditorWireIsDim(blueprint_editor, &first));
+
+		BlueprintEditorValuePoint(blueprint_editor, Node(4), Name("seconds"), &x, &y);
+		window.MoveMouse(x + 8.0f, y);
+		Frame();
+		Frame();
+		CHECK_EQ(blueprint_editor->hover.kind, (u32)BlueprintEditorHover_Value);
+		CHECK_FALSE(BlueprintEditorWireIsHovered(blueprint_editor, &value));
+		CHECK(BlueprintEditorWireIsHovered(blueprint_editor, &other_value));
+
+		BlueprintEditorOutputPoint(blueprint_editor, Node(3), 0, &x, &y);
+		window.MoveMouse(x - 8.0f, y);
+		Frame();
+		Frame();
+		CHECK(BlueprintEditorWireIsHovered(blueprint_editor, &second));
+		CHECK_FALSE(BlueprintEditorWireIsHovered(blueprint_editor, &first));
+
+		BlueprintEditorOutputPoint(blueprint_editor, Node(4), 0, &x, &y);
+		window.MoveMouse(x - 8.0f, y);
+		Frame();
+		Frame();
+		CHECK_EQ(blueprint_editor->hover.kind, (u32)BlueprintEditorHover_None);
+		CHECK_FALSE(BlueprintEditorWireIsDim(blueprint_editor, &first));
+	}
+
+	SUBCASE("a bridge: the wire that goes through it")
+	{
+		DoubleClick(300.0f, 11.0f);
+		REQUIRE_EQ(RerouteCount(), 1u);
+		at = At(380.0f, 600.0f);
+		Click(at.x, at.y);
+		at = At(300.0f, 11.0f);
+		window.MoveMouse(at.x, at.y);
+		Frame();
+		Frame();
+		CHECK_EQ(blueprint_editor->hover.kind, (u32)BlueprintEditorHover_Reroute);
+		CHECK(BlueprintEditorWireIsHovered(blueprint_editor, &first));
+		CHECK_FALSE(BlueprintEditorWireIsHovered(blueprint_editor, &second));
+	}
+
+	SUBCASE("over a box, none; what is picked is still seen; and not while something is dragged")
+	{
+		at = At(100.0f, 211.0f);
+		Click(at.x, at.y); // the 3
+		CHECK_EQ(blueprint_editor->hover.kind, (u32)BlueprintEditorHover_None);
+		at = At(280.0f, 13.0f);
+		window.MoveMouse(at.x, at.y);
+		Frame();
+		Frame();
+		CHECK_FALSE(BlueprintEditorWireIsDim(blueprint_editor, &first));
+		CHECK_FALSE(BlueprintEditorWireIsDim(blueprint_editor, &second));
+		CHECK(BlueprintEditorWireIsDim(blueprint_editor, &value));
+		window.Press();
+		Frame();
+		Frame();
+		CHECK_EQ(blueprint_editor->hover.kind, (u32)BlueprintEditorHover_None);
+		window.Release();
+		Frame();
+	}
+}
+
 TEST_CASE_FIXTURE(tests_blueprint_reroutes_t, "a bridge of a list has its mark, the one of a value and the one of what comes after do not")
 {
 	tests_struct_functions_t functions(&blueprint_manager);
@@ -1856,6 +1974,8 @@ TEST_CASE_FIXTURE(tests_blueprint_reroutes_t, "as many bridges as there can be, 
 	TestsInitPlatform(); // the clock
 	f64 best = 1000.0;
 	f64 best_with = 1000.0;
+	editor_tool_point_t on = At(490.0f, 111.0f);
+	window.MoveMouse(on.x, on.y); // on a wire: the nearest one is looked for every frame
 	for(u32 idx = 0;
 		idx < 16;
 		++idx)

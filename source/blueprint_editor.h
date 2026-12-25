@@ -48,11 +48,32 @@
 #define BLUEPRINT_EDITOR_WIRE_NEAR   6.0f    // of the window: closer to a wire than this, the mouse is on it
 #define BLUEPRINT_EDITOR_WIRE_TURN   3.0f    // how wide a wire is: of what comes after
 #define BLUEPRINT_EDITOR_WIRE_VALUE  1.5f    // ... of a value
+#define BLUEPRINT_EDITOR_WIRE_WIDER  1.5f    // how much wider the ones of what the mouse is on are
 #define BLUEPRINT_EDITOR_WIRE_DIM    0.7f    // with something picked, how much of the colour of the other wires goes
 #define BLUEPRINT_EDITOR_COMMENT_MIN 80.0f   // the smallest side of a comment
 #define BLUEPRINT_EDITOR_COMMENT_AROUND 20.0f // from a comment to the boxes it is made round
 
 /* How far the boxes are seen from: its own letters each, as they are drawn dot by dot and shrunk they could not be read. */
+/* What the mouse is on that has wires. */
+enum enum_blueprint_editor_hover
+{
+	BlueprintEditorHover_None,
+	BlueprintEditorHover_Wire,    // node, slot: where BlueprintEditorFindWire finds it
+	BlueprintEditorHover_Output,  // the square of a way out: node, slot = which one
+	BlueprintEditorHover_Stop,    // the square of a loop where the wires that stop it go: node
+	BlueprintEditorHover_Value,   // the square of a parameter: node, value
+	BlueprintEditorHover_Gives,   // ... of what a box gives: node, value
+	BlueprintEditorHover_Reroute, // node = the id of the bridge
+};
+
+struct blueprint_editor_hover_t
+{
+	u32 kind; // enum_blueprint_editor_hover
+	u32 node;
+	u32 slot;
+	name_t value;
+};
+
 enum enum_blueprint_editor_zoom
 {
 	BlueprintEditorZoom_100,
@@ -99,6 +120,9 @@ struct blueprint_editor_t
 	font_t *zoom_fonts[BlueprintEditorZoom_Num]; // the tab sets them; 0 = the UI's
 	f32 mouse_x;
 	f32 mouse_y;
+	blueprint_editor_hover_t hover;        // what the mouse is on: its wires are seen, and the others less
+	blueprint_editor_hover_t hover_square; // the square it is on, said while they are made: for the next frame
+	b32 b_hover_nodes[BLUEPRINT_NODES_MAX]; // the boxes that those wires join, by their place
 	f32 drag_x;                 // what is dragged, where it was
 	f32 drag_y;
 	blueprint_editor_picked_t carried[BLUEPRINT_NODES_MAX]; // the boxes in the comment that is dragged
