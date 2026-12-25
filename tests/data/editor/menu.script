@@ -1,0 +1,42 @@
+# The menu bar, over the tabs: it does what the keys do to the tab in front, and brings the level when it is of the level.
+open ../data/animations/test_script_copy.asset
+click "Duplicate (Ctrl+D)"
+expect dirty ../data/animations/test_script_copy.asset
+click "Edit"
+click "###menu_undo"
+expect saved ../data/animations/test_script_copy.asset
+click "Edit"
+click "###menu_redo"
+expect dirty ../data/animations/test_script_copy.asset
+# What is not saved is not in the files: there is no cook.
+click "Actions"
+click "###menu_cook"
+show level
+expect notice "NOT cooked"
+show ../data/animations/test_script_copy.asset
+click "File"
+click "###menu_save"
+expect saved ../data/animations/test_script_copy.asset
+# Played and stopped with an asset in front.
+click "Actions"
+click "Play (P)"
+expect box "Stop"
+show ../data/animations/test_script_copy.asset
+click "Stop"
+expect box "Inspector"
+expect no_box "Stop"
+# The Settings: each one opens its tab of the panel; the one that is open, closes it.
+show ../data/animations/test_script_copy.asset
+click "Settings"
+click "###menu_settings_cook"
+expect box "###cook_now"
+show level
+click "Settings"
+click "###menu_settings_cook"
+expect no_box "###cook_now"
+# Of the level: placed, undone and done again.
+click "New"
+expect dirty level
+click "Edit"
+click "###menu_undo"
+expect saved level

@@ -26,6 +26,7 @@ show level
 click "Play"
 expect notice "Not saved, so the game has it as it was: a_test_script.asset"
 click "Settings"
+click "Engine"
 expect box "###Inspector"
 click "Stop"
 expect box "Actors"

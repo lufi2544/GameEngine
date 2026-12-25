@@ -30,7 +30,7 @@ set CATEGORY_threading=trace,mailbox,actors,game_module,game_module_data,game_mo
 set CATEGORY_data=text,reflection,serializer,level_file,level_change
 :: editor: the editor logic, with simulated mouse, keys and pick answers (engine_tests is built with the editor); and editor_live, the real
 :: editor following scripts (--script). That one only when asked: left out of the quick check and of all.
-set CATEGORY_editor=editor,editor_browser,asset_references,editor_tab,editor_text_import,editor_script,editor_live,telemetry,animation_tool,widget_tool,data_asset_inspector,blueprint_editor
+set CATEGORY_editor=editor,editor_browser,asset_references,editor_menu,editor_tab,editor_text_import,editor_script,editor_live,telemetry,animation_tool,widget_tool,data_asset_inspector,blueprint_editor
 :: game: the game's rules (projects\projectphoenix\source\game\battle\...), compiled into engine_tests as they are.
 set CATEGORY_game=battle,dialog,quest,block24
 :: functional: launches the real game (bin/engine.exe + game.dll, build.bat) with levels and checks exit code and --dump.

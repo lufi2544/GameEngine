@@ -5,7 +5,7 @@ expect box "b: 3"
 click "###reroute_2"
 expect box "Bridge"
 # From the square by it, to the b of "If a is greater than b".
-drag 383 401 640 250
+drag 383 425 640 274
 expect no_box "b: 3"
 expect box "b: a + b"
 expect dirty ../data/blueprints/test_reroutes.asset
@@ -14,7 +14,7 @@ expect box "b: 3"
 expect saved ../data/blueprints/test_reroutes.asset
 key Ctrl+A
 expect box "6 boxes and 4 bridges picked"
-drag 372 401 392 431
+drag 372 425 392 455
 expect dirty ../data/blueprints/test_reroutes.asset
 key Ctrl+Z
 expect saved ../data/blueprints/test_reroutes.asset

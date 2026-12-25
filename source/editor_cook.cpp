@@ -245,6 +245,12 @@ EditorBuildCook(editor_t *editor, editor_frame_t *frame, ui_state_t *ui)
 			EditorNotify(editor, LogVerbosity_Error, "NOT saved: %s could not be written", COOK_SETTINGS_FILE);
 		}
 	}
+	UISpacer(ui, 4.0f);
+	// With what is in the files: first Save.
+	if(EditorToolButton(ui, frame->b_game_building ? (char*)"Busy...###cook_now" : (char*)"Cook the game###cook_now", !b_dirty && !frame->b_game_building))
+	{
+		frame->b_cook_clicked = true;
+	}
 	UISpacer(ui, 8.0f);
 	u32 marked = 0;
 	u64 size = 0;

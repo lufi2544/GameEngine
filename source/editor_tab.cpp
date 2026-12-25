@@ -103,6 +103,13 @@ EditorLevelTabIsDirty(editor_tab_t *tab)
 	return g_editor.b_dirty;
 }
 
+/** The level's editor does it in its update, as the keys. */
+internal_f void
+EditorLevelTabFileAction(editor_tab_t *tab, u32 action)
+{
+	g_editor.file_action_asked = action;
+}
+
 /////////////////////
 //// An actor type
 
@@ -209,6 +216,12 @@ internal_f b32
 EditorActorTabIsDirty(editor_tab_t *tab)
 {
 	return ((editor_actor_tab_t*)tab->state)->editor.b_dirty;
+}
+
+internal_f void
+EditorActorTabFileAction(editor_tab_t *tab, u32 action)
+{
+	((editor_actor_tab_t*)tab->state)->editor.file_action_asked = action;
 }
 
 internal_f void
@@ -769,22 +782,97 @@ EditorReferencesTabUpdate(editor_tab_t *tab, editor_tab_frame_t *frame)
 	EditorTabAskOpen(&editor_references->open_asset);
 }
 
+/////////////////////
+//// Save, undo and redo of each one, from the menu bar
+
+internal_f void
+EditorAnimationTabFileAction(editor_tab_t *tab, u32 action)
+{
+	animation_tool_t *tool = (animation_tool_t*)tab->state;
+	if(action == EditorFileAction_Save)
+	{
+		AnimationToolSave(tool);
+	}
+	else if(action == EditorFileAction_Undo)
+	{
+		AnimationToolUndo(tool);
+	}
+	else if(action == EditorFileAction_Redo)
+	{
+		AnimationToolRedo(tool);
+	}
+}
+
+internal_f void
+EditorWidgetTabFileAction(editor_tab_t *tab, u32 action)
+{
+	widget_tool_t *tool = (widget_tool_t*)tab->state;
+	if(action == EditorFileAction_Save)
+	{
+		WidgetToolSave(tool);
+	}
+	else if(action == EditorFileAction_Undo)
+	{
+		WidgetToolUndo(tool);
+	}
+	else if(action == EditorFileAction_Redo)
+	{
+		WidgetToolRedo(tool);
+	}
+}
+
+internal_f void
+EditorDataAssetTabFileAction(editor_tab_t *tab, u32 action)
+{
+	data_asset_inspector_t *tool = (data_asset_inspector_t*)tab->state;
+	if(action == EditorFileAction_Save)
+	{
+		DataAssetInspectorSave(tool);
+	}
+	else if(action == EditorFileAction_Undo)
+	{
+		DataAssetInspectorUndo(tool);
+	}
+	else if(action == EditorFileAction_Redo)
+	{
+		DataAssetInspectorRedo(tool);
+	}
+}
+
+internal_f void
+EditorBlueprintTabFileAction(editor_tab_t *tab, u32 action)
+{
+	blueprint_editor_t *tool = (blueprint_editor_t*)tab->state;
+	if(action == EditorFileAction_Save)
+	{
+		BlueprintEditorSave(tool);
+	}
+	else if(action == EditorFileAction_Undo)
+	{
+		BlueprintEditorUndo(tool);
+	}
+	else if(action == EditorFileAction_Redo)
+	{
+		BlueprintEditorRedo(tool);
+	}
+}
+
 static const editor_tab_kind_desc_t k_editor_tab_kinds[] =
 {
 	{ EditorTab_None },
-	{ EditorTab_Level,     true,  0, 0, EditorLevelTabIsDirty, 0, 0, 0 },
+	{ EditorTab_Level,     true,  0, 0, EditorLevelTabIsDirty, 0, 0, 0, 0, EditorLevelTabFileAction },
 	{ EditorTab_Actor,     true,  EditorActorTabOpen, EditorActorTabUpdate, EditorActorTabIsDirty, EditorActorTabClose,
-	  EditorActorTabWriteText, EditorActorTabReadText, EditorActorTabReadFile },
+	  EditorActorTabWriteText, EditorActorTabReadText, EditorActorTabReadFile, EditorActorTabFileAction },
 	{ EditorTab_Animation, false, EditorAnimationTabOpen, EditorAnimationTabUpdate, EditorAnimationTabIsDirty, EditorAnimationTabClose, 0, 0,
-	  EditorAnimationTabReadFile },
+	  EditorAnimationTabReadFile, EditorAnimationTabFileAction },
 	{ EditorTab_Widget,    false, EditorWidgetTabOpen, EditorWidgetTabUpdate, EditorWidgetTabIsDirty, EditorWidgetTabClose, 0, 0,
-	  EditorWidgetTabReadFile },
+	  EditorWidgetTabReadFile, EditorWidgetTabFileAction },
 	{ EditorTab_DataAsset, false, EditorDataAssetTabOpen, EditorDataAssetTabUpdate, EditorDataAssetTabIsDirty, 0,
-	  EditorDataAssetTabWriteText, EditorDataAssetTabReadText, EditorDataAssetTabReadFile },
+	  EditorDataAssetTabWriteText, EditorDataAssetTabReadText, EditorDataAssetTabReadFile, EditorDataAssetTabFileAction },
 	{ EditorTab_Mesh,      true,  EditorMeshTabOpen, EditorMeshTabUpdate, 0, EditorMeshTabClose, 0, 0 },
 	{ EditorTab_Texture,   false, EditorTextureTabOpen, EditorTextureTabUpdate, 0, EditorTextureTabClose, 0, 0 },
 	{ EditorTab_Blueprint, false, EditorBlueprintTabOpen, EditorBlueprintTabUpdate, EditorBlueprintTabIsDirty, 0, 0, 0,
-	  EditorBlueprintTabReadFile },
+	  EditorBlueprintTabReadFile, EditorBlueprintTabFileAction },
 	{ EditorTab_References, false, EditorReferencesTabOpen, EditorReferencesTabUpdate, 0, 0, 0, 0 },
 };
 static_assert((ArrayCount(k_editor_tab_kinds)) == EditorTab_Num, "One row per kind of tab, in enum order");
@@ -1220,7 +1308,7 @@ EditorTabsBuildTab(editor_tabs_t *editor_tabs, u32 tab_idx, u32 window, ui_state
 
 	// Pulled out of the tabs: its name goes with the mouse, and where it is let go is its new place.
 	ui_input_t *input = &ui->input;
-	b32 b_outside = (input->mouse_y > EDITOR_TABS_HEIGHT * 1.5f) || (input->mouse_y < -10.0f) || (input->mouse_x < 0.0f) ||
+	b32 b_outside = (input->mouse_y > rect.y1 + EDITOR_TABS_HEIGHT * 0.5f) || (input->mouse_y < -10.0f) || (input->mouse_x < 0.0f) ||
 	                (input->mouse_x >= input->window_width);
 	if(b_level || !signal.b_drag_started || !b_outside)
 	{
@@ -1267,38 +1355,82 @@ EditorTabsBuildMenu(editor_tabs_t *editor_tabs, u32 window, ui_state_t *ui)
 	UIDropdownEnd(ui);
 }
 
-/** While the game plays, at the right of the tabs: Stop, Build game and Settings. Here they cover nothing of the game, and they are there with any
- * tab in front. */
-internal_f void
-EditorTabsBuildPlay(editor_tabs_t *editor_tabs, ui_state_t *ui, f32 window_width)
+global_f f32
+EditorTabsBottom(u32 window)
 {
-	editor_tabs->b_stop_clicked = false;
-	editor_tabs->b_build_clicked = false;
+	return ((window == WINDOW_MAIN) ? EDITOR_MENU_HEIGHT : 0.0f) + EDITOR_TABS_HEIGHT;
+}
+
+/** While the game plays, at the right of the tabs: Stop. Here it covers nothing of the game, and it is there with any tab in front. */
+internal_f void
+EditorTabsBuildStop(editor_tabs_t *editor_tabs, ui_state_t *ui, f32 window_width)
+{
 	if(!g_editor.b_playing)
 	{
 		return;
 	}
-	ui_box_t *row = UIBuildBoxAt(ui, 0, "###play_buttons", { window_width - EDITOR_TABS_PLAY_WIDTH, 3.0f, window_width, EDITOR_TABS_HEIGHT });
+	f32 bottom = EditorTabsBottom(WINDOW_MAIN);
+	ui_box_t *row = UIBuildBoxAt(ui, 0, "###play_buttons", { window_width - EDITOR_TABS_PLAY_WIDTH, bottom - EDITOR_TABS_HEIGHT + 3.0f, window_width, bottom });
 	row->child_layout_axis = UIAxis_X;
 	UIPushParent(ui, row);
 	ui_signal_t stop = UIButton(ui, "Stop###play_stop");
 	stop.box->text_color = ui->theme.accent;
-	editor_tabs->b_stop_clicked = stop.b_clicked;
-	UISpacer(ui, 4.0f);
-	if(editor_tabs->b_game_building)
+	if(stop.b_clicked)
 	{
-		UIButton(ui, "Building...###build_game").box->text_color = ui->theme.text_weak;
-	}
-	else
-	{
-		editor_tabs->b_build_clicked = UIButton(ui, "Build game (F10)###build_game").b_clicked;
-	}
-	UISpacer(ui, 4.0f);
-	if(UIButton(ui, "Settings###play_settings").b_clicked)
-	{
-		g_editor.b_settings_open = !g_editor.b_settings_open;
+		editor_tabs->menu_asked.item = EditorMenuItem_Play;
 	}
 	UIPopParent(ui);
+}
+
+/** What was picked in the menu bar, before anything of this frame is built. What is of the level brings it to the front. */
+internal_f void
+EditorTabsApplyMenu(editor_tabs_t *editor_tabs)
+{
+	editor_menu_asked_t asked = editor_tabs->menu_asked;
+	editor_tabs->menu_asked = {};
+	editor_tabs->b_play_stop_clicked = (asked.item == EditorMenuItem_Play);
+	editor_tabs->b_play_cooked_clicked = (asked.item == EditorMenuItem_PlayCooked);
+	editor_tabs->b_build_clicked = (asked.item == EditorMenuItem_BuildGame);
+	editor_tabs->b_cook_clicked = (asked.item == EditorMenuItem_Cook);
+	if(editor_tabs->b_play_stop_clicked || editor_tabs->b_play_cooked_clicked)
+	{
+		editor_tabs->windows[WINDOW_MAIN].active = EDITOR_TAB_LEVEL;
+	}
+
+	switch(asked.item)
+	{
+		case EditorMenuItem_Save:
+		case EditorMenuItem_Undo:
+		case EditorMenuItem_Redo:
+		{
+			editor_tab_t *tab = &editor_tabs->tabs[editor_tabs->windows[WINDOW_MAIN].active];
+			editor_tab_file_action_t *file_action = EditorTabKind(tab)->file_action;
+			if(file_action)
+			{
+				file_action(tab, (asked.item == EditorMenuItem_Save) ? EditorFileAction_Save :
+				            ((asked.item == EditorMenuItem_Undo) ? EditorFileAction_Undo : EditorFileAction_Redo));
+			}
+		}break;
+
+		case EditorMenuItem_Tool:
+		{
+			EditorOpenTool(&g_editor, asked.tool);
+		}break;
+
+		// The panel of the level, with that one in front; if it already was, it closes.
+		case EditorMenuItem_SettingsEngine:
+		case EditorMenuItem_SettingsGame:
+		case EditorMenuItem_SettingsCook:
+		{
+			u32 category = (asked.item == EditorMenuItem_SettingsEngine) ? (u32)ConfigCategory_Engine :
+				((asked.item == EditorMenuItem_SettingsGame) ? (u32)ConfigCategory_Game : (u32)EDITOR_SETTINGS_COOK);
+			b32 b_shown = g_editor.b_settings_open && (g_editor.settings_category == category) &&
+				(editor_tabs->windows[WINDOW_MAIN].active == EDITOR_TAB_LEVEL);
+			editor_tabs->windows[WINDOW_MAIN].active = EDITOR_TAB_LEVEL;
+			g_editor.b_settings_open = !b_shown;
+			g_editor.settings_category = category;
+		}break;
+	}
 }
 
 global_f void
@@ -1309,7 +1441,9 @@ EditorTabsBuild(editor_tabs_t *editor_tabs, u32 window, ui_input_t *input, ui_dr
 	UIBeginFrame(ui, input, draw);
 	UIPushFont(ui, font);
 	UIPushTextPadding(ui, 4.0f);
-	ui_box_t *back = UIBuildBoxAt(ui, UIBoxFlag_DrawBackground, "###tabs", { 0.0f, 0.0f, input->window_width, EDITOR_TABS_HEIGHT });
+	f32 bottom = EditorTabsBottom(window);
+	f32 top = bottom - EDITOR_TABS_HEIGHT;
+	ui_box_t *back = UIBuildBoxAt(ui, UIBoxFlag_DrawBackground, "###tabs", { 0.0f, top, input->window_width, bottom });
 	back->background_color = ui->theme.background;
 
 	// Each one as wide as its name; when they do not fit, all narrower.
@@ -1337,13 +1471,18 @@ EditorTabsBuild(editor_tabs_t *editor_tabs, u32 window, ui_input_t *input, ui_dr
 		++idx)
 	{
 		f32 width = F32Floor(widths[idx] * shrink);
-		EditorTabsBuildTab(editor_tabs, tabs[idx], window, ui, { x, 2.0f, x + width, EDITOR_TABS_HEIGHT }, names[idx]);
+		EditorTabsBuildTab(editor_tabs, tabs[idx], window, ui, { x, top + 2.0f, x + width, bottom }, names[idx]);
 		x += width + 2.0f;
 	}
 	EditorTabsBuildMenu(editor_tabs, window, ui);
 	if(window == WINDOW_MAIN)
 	{
-		EditorTabsBuildPlay(editor_tabs, ui, input->window_width);
+		EditorTabsBuildStop(editor_tabs, ui, input->window_width);
+		editor_menu_asked_t asked = EditorMenuBuild(ui, input->window_width, &editor_tabs->menu_state);
+		if(asked.item != EditorMenuItem_None)
+		{
+			editor_tabs->menu_asked = asked;
+		}
 	}
 	UIPopTextPadding(ui);
 	UIPopFont(ui);
@@ -1385,6 +1524,11 @@ internal_f void
 EditorTabsRunWindow(editor_tabs_t *editor_tabs, engine_t *engine, u32 window_idx, f32 dt)
 {
 	window_manager_t *window_manager = &engine->window_manager;
+	if(window_idx == WINDOW_MAIN)
+	{
+		EditorTabsApplyMenu(editor_tabs);
+	}
+	f32 top = EditorTabsBottom(window_idx);
 	editor_tab_window_t *window = &editor_tabs->windows[window_idx];
 	editor_tab_t *tab = &editor_tabs->tabs[window->active];
 	b32 b_main = (window_idx == WINDOW_MAIN);
@@ -1414,7 +1558,7 @@ EditorTabsRunWindow(editor_tabs_t *editor_tabs, engine_t *engine, u32 window_idx
 	}
 
 	// Minimized: there is nothing to build (the level still runs).
-	b32 b_visible = (frame.window_width > 0) && ((f32)frame.window_height > EDITOR_TABS_HEIGHT);
+	b32 b_visible = (frame.window_width > 0) && ((f32)frame.window_height > top);
 	ui_input_t content_input = input;
 	if(b_visible)
 	{
@@ -1427,7 +1571,11 @@ EditorTabsRunWindow(editor_tabs_t *editor_tabs, engine_t *engine, u32 window_idx
 		}
 		live_level_t *level = &SUBSYSTEM(&engine->shared_data, Level)->live;
 		name_t level_path = level->path ? NameFromText(SUBSYSTEM(&engine->shared_data, StringTable), level->path) : NAME_NONE;
-		editor_tabs->b_game_building = (engine->game_build.process != 0);
+		editor_menu_state_t *menu_state = &editor_tabs->menu_state;
+		menu_state->b_playing = g_editor.b_playing;
+		menu_state->b_file = EditorTabKind(tab)->file_action && !(b_level && g_editor.b_playing);
+		menu_state->b_building = (engine->game_build.process != 0) && !engine->game_build.b_cook;
+		menu_state->b_cooking = (engine->game_build.process != 0) && engine->game_build.b_cook;
 		EditorTabsBuild(editor_tabs, window_idx, &tabs_input, frame.draw, frame.font, level_path);
 		if(b_keys_here && !b_level && input.b_ctrl && IsKeyJustPressed(InputKey_W) && !UIWantsKeyboard(tab->ui))
 		{
@@ -1435,8 +1583,8 @@ EditorTabsRunWindow(editor_tabs_t *editor_tabs, engine_t *engine, u32 window_idx
 		}
 
 		// What is left for the one in front.
-		content_input.mouse_y -= EDITOR_TABS_HEIGHT;
-		content_input.window_height -= EDITOR_TABS_HEIGHT;
+		content_input.mouse_y -= top;
+		content_input.window_height -= top;
 		if(!b_content_busy && !content_input.b_mouse_elsewhere && UIWantsMouse(&window->ui))
 		{
 			EditorTabsTakeMouse(&content_input, false);
@@ -1474,7 +1622,7 @@ EditorTabsRunWindow(editor_tabs_t *editor_tabs, engine_t *engine, u32 window_idx
 	}
 
 	// Under the tabs, and then the tabs.
-	UIDrawMoveDown(frame.draw, EDITOR_TABS_HEIGHT);
+	UIDrawMoveDown(frame.draw, top);
 	UIEndFrame(&window->ui);
 	if(b_main && !b_level)
 	{
@@ -1518,7 +1666,7 @@ EditorTabsMoveToScreen(editor_tabs_t *editor_tabs, engine_t *engine, u32 tab_idx
 		u32 height = 0;
 		WindowClientToScreen(window, 0, 0, &left, &top);
 		WindowGetClientSize(window, &width, &height);
-		if((screen_x >= left) && (screen_x < left + (s32)width) && (screen_y >= top) && (screen_y < top + (s32)EDITOR_TABS_HEIGHT))
+		if((screen_x >= left) && (screen_x < left + (s32)width) && (screen_y >= top) && (screen_y < top + (s32)EditorTabsBottom(window_idx)))
 		{
 			EditorTabsMoveToWindow(editor_tabs, tab_idx, window_idx);
 			WindowBringToFront(window);

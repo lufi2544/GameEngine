@@ -14,6 +14,8 @@
  *   PLATFORM_LINE_END           how the lines of a text file the user reads end (the log)
  *   PLATFORM_RENDER_DEVICES     what --device accepts
  *   PLATFORM_BUILD_GAME_COMMAND the command that builds only a project's library, from engine/, in this mode: a format with %s, the project's folder
+ *   PLATFORM_COOK_COMMAND       the one that cooks a project with the editor there is (it may be running): the same %s
+ *   PLATFORM_COOKED_GAME        what the cook leaves, from engine/: a format with %s, the program's name
  *   PLATFORM_PACK_FILE          the cooked game's content (content.h), from the executable's folder
  *   PLATFORM_SHADERS_FOLDER     where this renderer's shaders are, under data/ (paths.h, ShadersDir) */
 #ifdef _WINDOWS
@@ -23,6 +25,8 @@
 #define PLATFORM_RENDER_DEVICES     "hardware|warp" // --device: the GPU, or WARP (D3D11 in software)
 // The variable emptied: if whoever started the engine has it set, cmd does not run what is in the current folder.
 #define PLATFORM_BUILD_GAME_COMMAND(mode) "cmd /c \"set NoDefaultCurrentDirectoryInExePath=&& .\\scripts\\build.bat dll " mode " %s\""
+#define PLATFORM_COOK_COMMAND       "cmd /c \"set NoDefaultCurrentDirectoryInExePath=&& .\\scripts\\cook.bat %s --no-editor-build\""
+#define PLATFORM_COOKED_GAME        "cooked/windows/%s"
 #define PLATFORM_PACK_FILE          "game.pack"     // next to the .exe
 #define PLATFORM_SHADERS_FOLDER     ""              // the .hlsl, in data/ itself
 #endif // _WINDOWS
@@ -33,6 +37,8 @@
 #define PLATFORM_LINE_END           "\n"
 #define PLATFORM_RENDER_DEVICES     "hardware"      // --device: only the GPU, macOS has no software renderer
 #define PLATFORM_BUILD_GAME_COMMAND(mode) "./scripts/build.sh dll " mode " %s"
+#define PLATFORM_COOK_COMMAND       "./scripts/cook.sh %s --no-editor-build"
+#define PLATFORM_COOKED_GAME        "cooked/macos/%s.app"
 #define PLATFORM_PACK_FILE          "../Resources/game.pack" // in the .app
 #define PLATFORM_SHADERS_FOLDER     "metal/"        // the .metal, in data/metal/
 #endif // _APPLE

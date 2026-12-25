@@ -2140,6 +2140,11 @@ EditorBuildSettings(editor_t *editor, editor_frame_t *frame, ui_state_t *ui)
 			editor->settings_category = category;
 		}
 	}
+	UISpacer(ui, 8.0f);
+	if(UIButton(ui, "Close###settings_close").b_clicked)
+	{
+		editor->b_settings_open = false;
+	}
 	UIRowEnd(ui);
 	if(editor->settings_category == EDITOR_SETTINGS_COOK)
 	{
@@ -2674,7 +2679,7 @@ EditorBuildDrawer(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, f32 d
 	return tabs_top;
 }
 
-/** Play, Build game and Tools: the top of the level's Inspector. */
+/** Play and Play cooked: the top of the level's Inspector. */
 internal_f void
 EditorBuildGameButtons(editor_t *editor, editor_frame_t *frame, ui_state_t *ui)
 {
@@ -2684,46 +2689,8 @@ EditorBuildGameButtons(editor_t *editor, editor_frame_t *frame, ui_state_t *ui)
 	if(!editor->b_playing)
 	{
 		frame->b_play_cooked_clicked = UIButton(ui, "Play cooked###play_cooked").b_clicked;
-		UISpacer(ui, 4.0f);
-	}
-	if(frame->b_game_building)
-	{
-		ui_signal_t building = UIButton(ui, "Building...###build_game");
-		building.box->text_color = ui->theme.text_weak;
-	}
-	else
-	{
-		frame->b_build_game_clicked = UIButton(ui, "Build game (F10)###build_game").b_clicked;
-	}
-	UISpacer(ui, 4.0f);
-	ui_signal_t tools = UIButton(ui, "Tools###tools");
-	if(tools.b_clicked)
-	{
-		UIPopupOpen(ui, tools.box->key);
 	}
 	UIRowEnd(ui);
-	// Wider than its button, to the left: on the right the window ends.
-	ui_rect_t tools_anchor = tools.box->rect;
-	tools_anchor.x0 = tools_anchor.x1 - EDITOR_UI_TOOLS_WIDTH;
-	if(!UIPopupBegin(ui, tools.box->key, tools_anchor))
-	{
-		return;
-	}
-	// The configuration, here in the editor (it changes the engine that runs); the tools below, each a program of its own.
-	if(UIDropdownItem(ui, editor->b_settings_open ? (char*)"Close settings###settings" : (char*)"Settings###settings", false))
-	{
-		editor->b_settings_open = !editor->b_settings_open;
-	}
-	for(u32 tool = EditorTool_None + 1;
-		tool < EditorTool_Num;
-		++tool)
-	{
-		if(!EditorToolDesc(tool)->b_hidden && UIDropdownItem(ui, EditorToolDesc(tool)->title, false))
-		{
-			frame->open_tool = tool;
-		}
-	}
-	UIDropdownEnd(ui);
 }
 
 /** Its logic, in one click: the blueprint it has, opened, or a new one. */
@@ -2850,7 +2817,7 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 		panel_bottom = EDITOR_UI_MARGIN + 1.0f;
 	}
 	ui_rect_t panel_rect = { panel_x, EDITOR_UI_MARGIN, panel_x + panel_width, panel_bottom };
-	// While it plays the screen is the game's: its buttons are up in the tabs (EditorTabsBuildPlay), and here only the Settings, if they are open.
+	// While it plays the screen is the game's: its buttons are up in the menu bar and the tabs (EditorTabsBuildStop), and here only the Settings, if they are open.
 	b32 b_panel = !editor->b_playing || editor->b_settings_open;
 	ui_box_t *panel = b_panel ? UIPanelBegin(ui, editor->b_playing ? (char*)"Settings###Inspector" : (char*)"Inspector", panel_rect)->parent : 0;
 	UIPushLabelWidth(ui, EDITOR_UI_LABEL_WIDTH);
@@ -3703,6 +3670,8 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 	editor->actor_manager = frame->actor_manager;
 	editor->lighting = frame->lighting;
 	editor->game_mode = frame->game_mode;
+	u32 file_action = editor->file_action_asked;
+	editor->file_action_asked = EditorFileAction_None;
 
 	// F1 is not text: it works while typing too, and in Play. Not from another window, nor behind another tab.
 	b32 b_drawer_keys = !frame->b_hidden && !(frame->ui_input && frame->ui_input->b_keyboard_elsewhere);
@@ -3905,7 +3874,8 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 		EditorSelectNext(editor, frame->actor_manager, IsKeyPressed(InputKey_Shift));
 	}
 
-	b32 b_save = b_keys && IsKeyPressed(InputKey_Ctrl) && IsKeyJustPressed(InputKey_S); // not in Play: returned above
+	b32 b_save = (b_keys && IsKeyPressed(InputKey_Ctrl) && IsKeyJustPressed(InputKey_S)) || // not in Play: returned above
+		(file_action == EditorFileAction_Save);
 	if(b_editing_type)
 	{
 		frame->b_save_edited_type_request = b_save || frame->b_save_edited_type_clicked;
@@ -3940,6 +3910,14 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 		{
 			EditorRedo(editor);
 		}
+	}
+	else if(b_idle && (file_action == EditorFileAction_Undo))
+	{
+		EditorUndo(editor);
+	}
+	else if(b_idle && (file_action == EditorFileAction_Redo))
+	{
+		EditorRedo(editor);
 	}
 
 	// Where it is on the floor is not of the type (ActorAssetSave leaves it out): it stays in the middle.
@@ -4131,18 +4109,18 @@ EditorNotifyTrace(editor_t *editor, engine_trace_t *trace)
 	}
 }
 
-/** If the files of the assets may change now. done: what is not going to be ("renamed"), for the notice. */
+/** If what the files of the project say is what is on screen, and nobody plays with it. name, done: what is not going to be done, and to whom
+ * ("renamed"), for the notice. */
 internal_f b32
-EditorMayChangeAssetFile(editor_t *editor, engine_t *engine, editor_tabs_t *editor_tabs, name_t path, char *done)
+EditorMayUseFiles(editor_t *editor, engine_t *engine, editor_tabs_t *editor_tabs, char *name, char *done)
 {
-	char *name = EditorFileName(NameText(path));
 	if(editor->b_playing || SUBSYSTEM(&engine->shared_data, Level)->change.b_active)
 	{
 		EditorNotify(editor, LogVerbosity_Warning, "NOT %s, %s: stop the game first", done, name);
 		return false;
 	}
 
-	// What is open and not saved may name it, whatever its file says: saved later, it would name something that is not there.
+	// What is open and not saved is not in its file: a cook would not have it, and it may name an asset whatever its file says.
 	char unsaved[EDITOR_NOTICE_MAX];
 	u32 unsaved_count = EditorTabsWriteUnsaved(editor_tabs, unsaved, sizeof(unsaved));
 	if(editor->b_dirty || (unsaved_count > 0))
@@ -4152,6 +4130,13 @@ EditorMayChangeAssetFile(editor_t *editor, engine_t *engine, editor_tabs_t *edit
 		return false;
 	}
 	return true;
+}
+
+/** If the files of the assets may change now. done: what is not going to be ("renamed"), for the notice. */
+internal_f b32
+EditorMayChangeAssetFile(editor_t *editor, engine_t *engine, editor_tabs_t *editor_tabs, name_t path, char *done)
+{
+	return EditorMayUseFiles(editor, engine, editor_tabs, EditorFileName(NameText(path)), done);
 }
 
 /** The asset to the trash, with its tab closed. */
@@ -4256,6 +4241,65 @@ EditorRenameAsset(editor_t *editor, engine_t *engine, editor_tabs_t *editor_tabs
 	             (renamed.changed_count == 1) ? (char*)"" : (char*)"s");
 }
 
+/** The game that is given to people, in the background, from what is in the files. */
+internal_f void
+EditorCookGame(editor_t *editor, engine_t *engine, editor_tabs_t *editor_tabs)
+{
+	char *name = NameText(engine->project->file.name);
+	if(!EditorMayUseFiles(editor, engine, editor_tabs, name, (char*)"cooked"))
+	{
+		return;
+	}
+	for(u32 category = 0;
+		category < EDITOR_SETTINGS_TABS;
+		++category)
+	{
+		if(editor->b_settings_dirty[category])
+		{
+			EditorNotify(editor, LogVerbosity_Warning, "NOT cooked, %s: save first the Settings", name);
+			return;
+		}
+	}
+	if(EngineCookGame(engine))
+	{
+		EditorNotify(editor, LogVerbosity_Log, "Cooking %s: you can go on working", name);
+	}
+}
+
+/** The cook ended: the game shown in its folder, or why not. */
+internal_f void
+EditorCookFinished(editor_t *editor, engine_t *engine)
+{
+	if(engine->game_build.result != GameBuild_Succeeded)
+	{
+		EditorNotify(editor, LogVerbosity_Error, "The cook failed: see Log (F1)");
+		return;
+	}
+
+	// Called as Settings > Cook says, or as the project (CookWriteExecutable).
+	SCRATCH_ARENA(&g_memory.transient);
+	cook_settings_t *settings = push_struct_zeroed(temp_arena, cook_settings_t);
+	char settings_path[PLATFORM_MAX_PATH];
+	char error[SERIALIZER_ERROR_MAX];
+	name_t name = engine->project->file.name;
+	if(PathsJoin(settings_path, sizeof(settings_path), AssetsDir(), (char*)COOK_SETTINGS_FILE) &&
+	   CookSettingsLoad(settings, &engine->shared_data, settings_path, error) && !NameIsNone(settings->executable.name))
+	{
+		name = settings->executable.name;
+	}
+	char file[PLATFORM_MAX_PATH];
+	char path[PLATFORM_MAX_PATH];
+	text_format(file, sizeof(file), (char*)PLATFORM_COOKED_GAME, NameText(name));
+	if(PathsJoin(path, sizeof(path), EngineDir(), file) && PlatformShowInFolder(path))
+	{
+		EditorNotify(editor, LogVerbosity_Log, "%s is cooked: %s", NameText(name), file);
+	}
+	else
+	{
+		EditorNotify(editor, LogVerbosity_Warning, "%s is cooked, but %s could not be shown", NameText(name), file);
+	}
+}
+
 global_f EDITOR_LEVEL_CHANGING(EditorLevelChanging)
 {
 	EditorForgetLevel(&g_editor);
@@ -4293,9 +4337,11 @@ EditorRunLevel(engine_t *engine, editor_tabs_t *editor_tabs, editor_tab_frame_t 
 	{
 		EditorTabBuildEditorUI(tab_frame, editor, &frame);
 	}
-	// The buttons of the tabs, that are there whatever is in front.
-	frame.b_play_stop_clicked = frame.b_play_stop_clicked || editor_tabs->b_stop_clicked;
-	frame.b_build_game_clicked = frame.b_build_game_clicked || editor_tabs->b_build_clicked;
+	// What was picked in the menu bar, that is there whatever is in front.
+	frame.b_play_stop_clicked = frame.b_play_stop_clicked || editor_tabs->b_play_stop_clicked;
+	frame.b_play_cooked_clicked = frame.b_play_cooked_clicked || editor_tabs->b_play_cooked_clicked;
+	frame.b_build_game_clicked = editor_tabs->b_build_clicked;
+	frame.b_cook_clicked = frame.b_cook_clicked || editor_tabs->b_cook_clicked;
 	b32 b_was_playing = editor->b_playing;
 	EditorUpdate(editor, &frame);
 	if(editor->b_playing && !b_was_playing)
@@ -4312,7 +4358,7 @@ EditorRunLevel(engine_t *engine, editor_tabs_t *editor_tabs, editor_tab_frame_t 
 	{
 		// The editor's panels are on top of the game's UI: where they have the mouse, the game does not.
 		engine->ui.b_game_mouse_blocked = frame.b_ui_wants_mouse;
-		engine->ui.game_top = EDITOR_TABS_HEIGHT; // the tabs are over it: what it shows begins under them
+		engine->ui.game_top = EditorTabsBottom(WINDOW_MAIN); // the menu and the tabs are over it: what it shows begins under them
 		EngineGameUpdate(engine, dt);
 	}
 	if(!editor->b_playing)
@@ -4536,10 +4582,6 @@ EditorRunLevel(engine_t *engine, editor_tabs_t *editor_tabs, editor_tab_frame_t 
 	{
 		EditorNotify(editor, LogVerbosity_Error, "%s could NOT be shown in its folder", NameText(frame.path_shown));
 	}
-	if(frame.open_tool != EditorTool_None)
-	{
-		EditorOpenTool(editor, frame.open_tool);
-	}
 	if(!NameIsNone(frame.asset_opened) && !frame.b_open_level_clicked)
 	{
 		EditorTabsAskOpen(editor_tabs, frame.asset_opened, frame.b_open_in_window, frame.asset_opened_by);
@@ -4555,12 +4597,20 @@ EditorRunLevel(engine_t *engine, editor_tabs_t *editor_tabs, editor_tab_frame_t 
 	{
 		EditorNotify(editor, LogVerbosity_Log, "Building the game...");
 	}
+	if(frame.b_cook_clicked)
+	{
+		EditorCookGame(editor, engine, editor_tabs);
+	}
 	// One finished (EngineBeginFrame looks every frame): its output is in the log. If it went well the reload says so,
 	// when the new code is really in.
 	if(editor->game_builds_seen != engine->game_build.finished_count)
 	{
 		editor->game_builds_seen = engine->game_build.finished_count;
-		if(engine->game_build.result != GameBuild_Succeeded)
+		if(engine->game_build.b_cook)
+		{
+			EditorCookFinished(editor, engine);
+		}
+		else if(engine->game_build.result != GameBuild_Succeeded)
 		{
 			EditorNotify(editor, LogVerbosity_Error, "Game build failed: see Log (F1)");
 		}

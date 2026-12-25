@@ -32,7 +32,10 @@ project_value()
 }
 LIBRARY="$(project_value library)"
 
-"$THIS_DIR/scripts/build.sh" editor "$PROJECT" || fail "the editor does not build"
+# --no-editor-build: with the one there is. The editor asks for it so (Actions > Cook the game): it is that one, running.
+if [ "$2" != "--no-editor-build" ]; then
+	"$THIS_DIR/scripts/build.sh" editor "$PROJECT" || fail "the editor does not build"
+fi
 "$THIS_DIR/scripts/build.sh" cooked "$PROJECT" || fail "the game does not build"
 
 rm -rf "$WORK_DIR"

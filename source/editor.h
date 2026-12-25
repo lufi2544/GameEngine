@@ -66,7 +66,6 @@ global_f EDITOR_APPLY_SCRIPT(EditorApplyScript);
 #define EDITOR_PLAYER_START_HEIGHT    1.8f  // world units: its post, a character's height
 #define EDITOR_PLAYER_START_ARROW     0.8f  // world units: the arrow on the ground, where the one born looks
 #define EDITOR_PLAYER_START_PIXELS    3.0f  // thickness of its lines
-#define EDITOR_UI_TOOLS_WIDTH         140.0f // the Tools list
 #define EDITOR_UI_PANEL_WIDTH         344.0f
 #define EDITOR_UI_LIST_WIDTH          240.0f // the Actors panel, on the left
 #define EDITOR_UI_MARGIN              8.0f
@@ -135,10 +134,10 @@ struct editor_frame_t
 	name_t path_shown;     // ... and this one shown in the system's file browser
 	b32 b_browser_clicked; // the Content button, as Ctrl+B
 	b32 b_log_clicked;     // the Log button, as F1
-	u32 open_tool;            // picked in the Tools list (enum_editor_tool), None = nothing
 	b32 b_game_reloaded;      // the game has new code (it is stopped): Play ends here, and the level goes back
-	b32 b_game_building;      // game.dll is being built (EngineBuildGame): the Build button waits
-	b32 b_build_game_clicked; // the Build game button, as F10
+	b32 b_game_building;      // game.dll is being built (EngineBuildGame): F10 waits
+	b32 b_build_game_clicked; // the menu's Build game, as F10
+	b32 b_cook_clicked;       // the menu's, or the one of Settings > Cook
 	char *log_copy;           // the Log panel: lines to put in the clipboard (EditorRunFrame does it), 0 = none
 	u32 log_copy_length;
 	u32 log_copy_lines;
@@ -161,7 +160,7 @@ struct editor_frame_t
 	b32 b_add_blueprint_request; // make a blueprint for the selected actor, give it to it and open it (EditorAddBlueprint)
 	b32 b_save_edited_type_request; // Ctrl+S while editing a type: write type_actor to type_path (the engine does it)
 	b32 b_run_game;        // Play: the game's update runs this frame (the editor did nothing else)
-	b32 b_build_game_request; // F10 or the Build game button: build game.dll (the engine does it, the reload follows)
+	b32 b_build_game_request; // F10 or the menu: build game.dll (the engine does it, the reload follows)
 	b32 b_save_request;    // Ctrl+S: save the level (the engine does it)
 	b32 b_save_level_as_request; // ... to a new file called level_name
 	name_t open_level_request; // this level in place of the one on screen, none = no
@@ -379,6 +378,7 @@ struct editor_t
 	// The Settings panel (the configuration, config.h): in the Inspector's place while it is open.
 	b32 b_settings_before_play; // ... as they were when Play began: Stop leaves them so
 	b32 b_settings_open;
+	u32 file_action_asked;     // Save, Undo or Redo from the menu bar (enum_editor_file_action): the next update does it, as with their keys
 	u32 settings_category;     // enum_config_category: the tab shown; EDITOR_SETTINGS_COOK = the cook's
 	b32 b_settings_dirty[EDITOR_SETTINGS_TABS]; // each tab: edited and not saved (what is edited is the file copy)
 	editor_cook_t cook;

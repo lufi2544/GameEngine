@@ -45,8 +45,12 @@ EditorScriptFindText(editor_script_t *script, char *text, b32 b_clickable, u32 *
 	if((cstr_size(text) > 3) && bytes_compare(text, (char*)"###", 3))
 	{
 		ui_box_t *box = UIFindBoxByKey(EditorScriptContentUI(script->window), text);
+		*top = box ? EditorTabsBottom(script->window) : 0.0f;
+		if(!box)
+		{
+			box = UIFindBoxByKey(&g_editor_tabs.windows[script->window].ui, text); // the menu bar's
+		}
 		*count = box ? 1 : 0;
-		*top = EDITOR_TABS_HEIGHT;
 		return box;
 	}
 	u32 content_count = 0;
@@ -54,7 +58,7 @@ EditorScriptFindText(editor_script_t *script, char *text, b32 b_clickable, u32 *
 	ui_box_t *content = UIFindBoxByText(EditorScriptContentUI(script->window), text, b_clickable, &content_count);
 	ui_box_t *tabs = UIFindBoxByText(&g_editor_tabs.windows[script->window].ui, text, b_clickable, &tabs_count);
 	*count = content_count + tabs_count;
-	*top = content ? EDITOR_TABS_HEIGHT : 0.0f;
+	*top = content ? EditorTabsBottom(script->window) : 0.0f;
 	return content ? content : tabs;
 }
 
@@ -202,7 +206,7 @@ EditorScriptOpenIn(editor_script_t *script, engine_t *engine, editor_script_comm
 		text_format(key, sizeof(key), "###asset_%s", path);
 		EditorScriptReason(script, "its card is not in the browser");
 		SetKeyState(InputKey_Ctrl, b_window);
-		u32 result = EditorScriptClickBox(script, UIFindBoxByKey(&g_editor.ui, key), EDITOR_TABS_HEIGHT, MouseButton_Left, 2);
+		u32 result = EditorScriptClickBox(script, UIFindBoxByKey(&g_editor.ui, key), EditorTabsBottom(WINDOW_MAIN), MouseButton_Left, 2);
 		if(result != EditorScriptResult_Done)
 		{
 			return result;
@@ -360,7 +364,7 @@ EditorScriptDragTabToWindow(editor_script_t *script, engine_t *engine, editor_sc
 	s32 to_x = 0;
 	s32 to_y = 0;
 	WindowClientToScreen(from, 0, 0, &from_x, &from_y);
-	WindowClientToScreen(to, 40, (s32)(EDITOR_TABS_HEIGHT * 0.5f), &to_x, &to_y);
+	WindowClientToScreen(to, 40, (s32)(EditorTabsBottom((u32)command->numbers[1]) - EDITOR_TABS_HEIGHT * 0.5f), &to_x, &to_y);
 	s32 x = to_x - from_x;
 	s32 y = to_y - from_y;
 	u32 width = 0;

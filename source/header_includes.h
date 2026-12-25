@@ -75,6 +75,7 @@
 #include "data_asset_inspector.h"
 #include "blueprint_editor.h"
 #include "editor_references.h"
+#include "editor_menu.h"
 #include "editor_tab.h"
 #include "editor_script.h"
 #include "blueprint_functions.h" // the engine's ones (MY_FUNCTION)

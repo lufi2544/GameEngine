@@ -294,7 +294,7 @@ struct tests_editor_fixture_t
 	// Click on the clickable box that shows this text (a button).
 	void ClickText(const char *text);
 
-	// Tools > Settings (or Close settings): an item of the Tools list.
+	// The Settings from the menu bar, or away with them.
 	void OpenSettings();
 
 	// Click on a field (no drag: typing), type `text` and press Enter.
@@ -343,13 +343,9 @@ TestsEditorFindUIKey(ui_state_t *ui, u64 key)
 void
 tests_editor_fixture_t::OpenSettings()
 {
-	Step(); // the UI is built in a frame: the Tools button is there after one
-	ClickText("Tools");
+	editor.b_settings_open = !editor.b_settings_open; // what the menu bar does (EditorTabsApplyMenu)
 	Step();
-	ui_box_t *item = TestsEditorFindUIKey(&editor.ui, UIKeyFromString(UIKeyFromString(UIKeyFromString(0, "###ui_popup_root"),
-	                                                                                   "###ui_popup_box"), "###settings"));
-	REQUIRE(item);
-	Click((s32)item->rect.x0 + 5, (s32)item->rect.y0 + 3);
+	Step();
 }
 
 void
@@ -2000,29 +1996,6 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Log panel: F1, the newest lines, scro
 	CHECK_FALSE(editor.b_log_open);
 }
 
-TEST_CASE_FIXTURE(tests_editor_fixture_t, "Tools: its list has Telemetry, and a click on it asks for the window once")
-{
-	tests_editor_ui_t ui(&editor);
-	editor_ui = &ui;
-	Step();
-	CHECK(TestsEditorFindUIBox(&editor.ui, "Telemetry", true) == nullptr);
-	ui_box_t *tools = TestsEditorFindUIBox(&editor.ui, "Tools", true);
-	REQUIRE(tools);
-	CHECK(tools->visible_rect.x1 == tools->rect.x1); // it fits in the panel
-	Click((s32)tools->rect.x0 + 5, (s32)tools->rect.y0 + 5);
-	CHECK_EQ(frame.open_tool, (u32)EditorTool_None);
-	Step();
-	ui_box_t *item = TestsEditorFindUIBox(&editor.ui, "Telemetry", true);
-	REQUIRE(item);
-	CHECK(item->visible_rect.x1 - item->visible_rect.x0 >= FontTextWidth(&ui.resources.font, "Telemetry", 9)); // whole
-	Click((s32)item->rect.x0 + 5, (s32)item->rect.y0 + 5);
-	CHECK_EQ(frame.open_tool, (u32)EditorTool_Telemetry);
-	CHECK(EditorSelectedActor(&editor) == nullptr);
-	Step();
-	CHECK_EQ(frame.open_tool, (u32)EditorTool_None);
-	CHECK(TestsEditorFindUIBox(&editor.ui, "Telemetry", true) == nullptr); // closed
-}
-
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "an asset opened in the browser is asked for once, in a tab or in a window with Ctrl")
 {
 	tests_editor_ui_t ui(&editor);
@@ -2044,7 +2017,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "an asset opened in the browser is ask
 	CHECK(NameIsNone(frame.asset_opened));
 }
 
-TEST_CASE_FIXTURE(tests_editor_fixture_t, "Build game: F10 and the button ask for it, also in Play; not while one is running")
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "Build game: F10 asks for it, also in Play; not while one is running")
 {
 	tests_editor_ui_t ui(&editor);
 	editor_ui = &ui;
@@ -2059,12 +2032,6 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Build game: F10 and the button ask fo
 	Update();
 	CHECK_FALSE(frame.b_build_game_request); // once per press
 
-	ui_box_t *button = TestsEditorFindUIBox(&editor.ui, (char*)"Build game (F10)", true);
-	REQUIRE(button);
-	Click((s32)button->rect.x0 + 5, (s32)button->rect.y0 + 5);
-	CHECK(frame.b_build_game_request);
-	CHECK(EditorSelectedActor(&editor) == nullptr); // the click was the button's, not the world's
-
 	PressKey(InputKey_P);
 	REQUIRE(editor.b_playing);
 	BeginFrame();
@@ -2076,14 +2043,8 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Build game: F10 and the button ask fo
 	Update();
 	PressKey(InputKey_P);
 
-	// Running: the button waits and asks for nothing.
+	// Running: the key waits.
 	b_game_building = true;
-	Step();
-	CHECK(TestsEditorFindUIBox(&editor.ui, (char*)"Build game (F10)", true) == nullptr);
-	ui_box_t *building = TestsEditorFindUIBox(&editor.ui, (char*)"Building...", true);
-	REQUIRE(building);
-	Click((s32)building->rect.x0 + 5, (s32)building->rect.y0 + 5);
-	CHECK_FALSE(frame.b_build_game_request);
 	BeginFrame();
 	SetKeyState(InputKey_F10, true);
 	Update();
@@ -2181,7 +2142,7 @@ TEST_CASE_FIXTURE(tests_editor_type_fixture_t, "editing a type: nothing of the l
 	REQUIRE(actor);
 	Step();
 	CHECK(TestsEditorFindUIBox(&editor.ui, (char*)"Play", true) == nullptr);
-	CHECK(TestsEditorFindUIBox(&editor.ui, (char*)"Tools", true) == nullptr);
+	CHECK(TestsEditorFindUIBox(&editor.ui, (char*)"Play cooked", true) == nullptr);
 	CHECK(TestsEditorCard(&editor.ui, path) == nullptr);
 	PressKey(InputKey_P);
 	CHECK_FALSE(editor.b_playing);

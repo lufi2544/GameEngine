@@ -32,7 +32,7 @@ right_click "###graph"
 type "on interact"
 click "  When the player uses it (needs Interactable)"
 wait 5
-drag 707 418 520 540            # its square, to where there is nothing
+drag 707 430 520 552            # its square, to where there is nothing
 type "dialog say"
 click "  Say a dialog"
 wait 2

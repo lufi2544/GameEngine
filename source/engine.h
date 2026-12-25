@@ -59,8 +59,9 @@ enum enum_engine_exit_code
 
 
 /* Building game.dll while the engine runs (EngineBuildGame): build.bat dll in the mode of this executable, without
- * waiting for it. When it ends its output goes to the log (LogBuild) and the hot reload takes the new DLL. */
+ * waiting for it. Or cooking the game (EngineCookGame): one at a time, both compile it. When it ends its output goes to the log (LogBuild) and the hot reload takes the new DLL. */
 #define GAME_BUILD_OUTPUT_FILE "build_game.log" // in LogsDir(): what the last build wrote, whole (built from EngineDir())
+#define GAME_COOK_OUTPUT_FILE  "cook_game.log"  // ... and the last cook. What it says of the assets, whole, is in cook.log (cook.sh)
 
 enum enum_game_build_result
 {
@@ -72,6 +73,7 @@ enum enum_game_build_result
 struct game_build_t
 {
 	platform_process_t *process; // the build running, 0 = none
+	b32 b_cook;                  // it is, or the last one was, the cook
 	u32 result;                  // enum_game_build_result, of the last one that finished
 	u32 finished_count;          // builds that finished: whoever waits for one sees this change
 };
@@ -206,6 +208,11 @@ EngineGameStop(engine_t *engine);
  * LogsDir() GAME_BUILD_OUTPUT_FILE and, when it ends, the log. */
 global_f b32
 EngineBuildGame(engine_t *engine);
+
+/** Engine thread: starts cooking the project that is open (cook.sh), in the background, with what its files say now. The same as
+ * EngineBuildGame, with GAME_COOK_OUTPUT_FILE. */
+global_f b32
+EngineCookGame(engine_t *engine);
 
 /** Engine thread: frame_data_t::frame_number of the frame being built (1 for the first one). */
 global_f u32

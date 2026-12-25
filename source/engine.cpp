@@ -712,21 +712,28 @@ CreateRenderThread(mythread_t *render_thread)
 #define GAME_BUILD_MODE "debug"
 #endif
 
-global_f b32
-EngineBuildGame(engine_t *engine)
+/** Where what a build writes goes. */
+internal_f void
+EngineGameBuildOutputPath(game_build_t *build, char *path, u32 path_size)
+{
+	PathsJoin(path, path_size, LogsDir(), build->b_cook ? (char*)GAME_COOK_OUTPUT_FILE : (char*)GAME_BUILD_OUTPUT_FILE);
+}
+
+/** Runs it from the engine's folder, without waiting. */
+internal_f b32
+EngineStartGameBuild(engine_t *engine, b32 b_cook, char *command)
 {
 	game_build_t *build = &engine->game_build;
 	if(build->process)
 	{
-		LOG(LogBuild, Warning, "The game is already being built");
+		LOG(LogBuild, Warning, "The game is already being %s", build->b_cook ? (char*)"cooked" : (char*)"built");
 		return false;
 	}
+	build->b_cook = b_cook;
     
 	PlatformCreateDirectory(LogsDir());
 	char output_path[PLATFORM_MAX_PATH];
-	PathsJoin(output_path, sizeof(output_path), LogsDir(), (char*)GAME_BUILD_OUTPUT_FILE);
-	char command[PLATFORM_MAX_PATH];
-	text_format(command, sizeof(command), (char*)PLATFORM_BUILD_GAME_COMMAND(GAME_BUILD_MODE), PathsProjectFolder());
+	EngineGameBuildOutputPath(build, output_path, sizeof(output_path));
 	build->process = PlatformProcessStart(command, EngineDir(), output_path);
 	if(!build->process)
 	{
@@ -734,7 +741,32 @@ EngineBuildGame(engine_t *engine)
 		++build->finished_count;
 		return false;
 	}
+	return true;
+}
+
+global_f b32
+EngineBuildGame(engine_t *engine)
+{
+	char command[PLATFORM_MAX_PATH];
+	text_format(command, sizeof(command), (char*)PLATFORM_BUILD_GAME_COMMAND(GAME_BUILD_MODE), PathsProjectFolder());
+	if(!EngineStartGameBuild(engine, false, command))
+	{
+		return false;
+	}
 	LOG(LogBuild, Log, "Building the code of %s (" GAME_BUILD_MODE ")...", PathsProjectFolder());
+	return true;
+}
+
+global_f b32
+EngineCookGame(engine_t *engine)
+{
+	char command[PLATFORM_MAX_PATH];
+	text_format(command, sizeof(command), (char*)PLATFORM_COOK_COMMAND, PathsProjectFolder());
+	if(!EngineStartGameBuild(engine, true, command))
+	{
+		return false;
+	}
+	LOG(LogBuild, Log, "Cooking %s...", PathsProjectFolder());
 	return true;
 }
 
@@ -757,12 +789,12 @@ EngineTextContains(char *text, u32 length, char *what)
 
 /** Every line of the build's output to the log: the compiler's errors as errors, its warnings as warnings. */
 internal_f void
-EngineLogGameBuildOutput()
+EngineLogGameBuildOutput(game_build_t *build)
 {
 	SCRATCH_ARENA(&g_memory.transient);
 	buffer_t output = {};
 	char output_path[PLATFORM_MAX_PATH];
-	PathsJoin(output_path, sizeof(output_path), LogsDir(), (char*)GAME_BUILD_OUTPUT_FILE);
+	EngineGameBuildOutputPath(build, output_path, sizeof(output_path));
 	if(!PlatformReadFile(temp_arena, output_path, &output))
 	{
 		LOG(LogBuild, Warning, "could not read %s", output_path);
@@ -788,16 +820,22 @@ EngineLogGameBuildOutput()
 		{
 			char *line = text + line_start;
 			// MSVC writes "file(line): error C2065: ...", "LINK : fatal error LNK1168: ...", "...: warning C4244: ...".
+			// The cook, "[cook] FAILED: ...", and the editor that cooks, "[LogCook] Error: ...".
 			u32 verbosity = LogVerbosity_Log;
-			if(EngineTextContains(line, length, (char*)": error") || EngineTextContains(line, length, (char*)": fatal error"))
+			if(EngineTextContains(line, length, (char*)": error") || EngineTextContains(line, length, (char*)": fatal error") ||
+			   EngineTextContains(line, length, (char*)"[cook] FAILED") || EngineTextContains(line, length, (char*)"] Error: "))
 			{
 				verbosity = LogVerbosity_Error;
 			}
-			else if(EngineTextContains(line, length, (char*)": warning"))
+			else if(EngineTextContains(line, length, (char*)": warning") || EngineTextContains(line, length, (char*)"] Warning: "))
 			{
 				verbosity = LogVerbosity_Warning;
 			}
-			LogWrite(LogBuild, verbosity, (char*)"%.*s", (s32)length, line);
+			// Not the memory that editor asks for when it starts: it says nothing of the cook.
+			if(!EngineTextContains(line, length, (char*)"Mayorana Log:"))
+			{
+				LogWrite(LogBuild, verbosity, (char*)"%.*s", (s32)length, line);
+			}
 		}
 		line_start = at + 1;
 	}
@@ -817,9 +855,21 @@ EngineUpdateGameBuild(engine_t *engine)
 	PlatformProcessClose(build->process);
 	build->process = 0;
     
-	EngineLogGameBuildOutput();
+	EngineLogGameBuildOutput(build);
 	build->result = (exit_code == 0) ? GameBuild_Succeeded : GameBuild_Failed;
 	++build->finished_count;
+	if(build->b_cook)
+	{
+		if(build->result == GameBuild_Succeeded)
+		{
+			LOG(LogBuild, Log, "The game is cooked");
+		}
+		else
+		{
+			LOG(LogBuild, Error, "The game was not cooked (exit code %u): what there was in cooked/ is as it was", exit_code);
+		}
+		return;
+	}
 	if(build->result == GameBuild_Succeeded)
 	{
 		LOG(LogBuild, Log, "The game is built");

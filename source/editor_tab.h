@@ -19,7 +19,7 @@
 #define EDITOR_TABS_MAX            8  // assets open at the same time, the level apart (one kind of handle each: HandleKind_PreviewFirst)
 #define EDITOR_TAB_LEVEL           0  // its place in the array
 #define EDITOR_TABS_HEIGHT         30.0f
-#define EDITOR_TABS_PLAY_WIDTH     250.0f // the buttons of Play, at the right
+#define EDITOR_TABS_PLAY_WIDTH     60.0f // the Stop of Play, at the right
 #define EDITOR_TAB_WIDTH_MAX       220.0f
 #define EDITOR_TAB_MENU_WIDTH      200.0f
 #define EDITOR_TAB_WORLD_ACTORS    2  // the world of an actor type or a mesh: the one that is seen, and room for it to be made again
@@ -101,6 +101,9 @@ typedef b32 editor_tab_read_text_t(editor_tab_t *tab, engine_t *engine, buffer_t
 /** Its file says something else now (an asset it names was renamed) and there was nothing to save: it is read again, in the same tab. */
 typedef b32 editor_tab_read_file_t(editor_tab_t *tab, engine_t *engine);
 
+/** Save, Undo or Redo (enum_editor_file_action), as with its keys: from the menu bar. */
+typedef void editor_tab_file_action_t(editor_tab_t *tab, u32 action);
+
 struct editor_tab_kind_desc_t
 {
 	u32 kind;
@@ -112,6 +115,7 @@ struct editor_tab_kind_desc_t
 	editor_tab_write_text_t *write_text; // 0 = it has nothing of the game's types
 	editor_tab_read_text_t *read_text;
 	editor_tab_read_file_t *read_file;   // 0 = it shows nothing its file names
+	editor_tab_file_action_t *file_action; // 0 = there is nothing to save nor undo
 };
 
 enum enum_editor_tab_request
@@ -152,9 +156,12 @@ struct editor_tabs_t
 	actor_handle_t ask_actor; // ... from this actor
 	name_t ask_references; // the references of this asset, none = no
 	b32 b_start_done;    // the one of --asset was looked at
-	b32 b_stop_clicked;  // this frame, the buttons there are while the game plays (EditorTabsBuildPlay)
+	editor_menu_state_t menu_state;
+	editor_menu_asked_t menu_asked; // picked in the menu bar: done at the start of the next frame (EditorTabsApplyMenu)
+	b32 b_play_stop_clicked;   // ... and what of it is for the level's editor, this frame
+	b32 b_play_cooked_clicked;
 	b32 b_build_clicked;
-	b32 b_game_building; // the game's library is being compiled
+	b32 b_cook_clicked;
 };
 
 /** Nothing open but the level. memory: EDITOR_TABS_MEMORY. False (logged) if it does not fit. */
@@ -196,6 +203,10 @@ EditorTabsAssetRenamed(editor_tabs_t *editor_tabs, engine_t *engine, name_t from
 /** The names of the assets that are open and not saved, in text ("a.asset, b.asset"), without the level: it is played as it is. How many. */
 global_f u32
 EditorTabsWriteUnsaved(editor_tabs_t *editor_tabs, char *text, u32 text_size);
+
+/** Where what is under the tabs of a window starts: in the main one the menu bar is over them. */
+global_f f32
+EditorTabsBottom(u32 window);
 
 /** The tabs of a window from left to right (their places in tabs), in the arena. */
 global_f u32*

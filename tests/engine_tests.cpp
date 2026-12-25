@@ -415,6 +415,7 @@ TestsLevelStrings()
 #include "test_widget_tool.cpp"
 #include "test_data_asset_inspector.cpp"
 #include "test_blueprint_editor.cpp"
+#include "test_editor_menu.cpp"
 #include "test_editor_tab.cpp" // after the Data Asset of the tests (test_data_asset_inspector)
 #include "test_battle.cpp"
 #include "test_dialog.cpp"

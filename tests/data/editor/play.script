@@ -1,13 +1,13 @@
-# While the level plays, nothing of the editor is over the game: Stop, Build game and Settings are up in the tabs, with any tab in front.
+# While the level plays, nothing of the editor is over the game: Stop is up in the tabs, and the rest in the menu bar, with any tab in front.
 expect box "Inspector"
 click "Play"
 expect box "Stop"
-expect box "Build game (F10)"
 expect no_box "Inspector"
 expect no_box "Actors"
 click "Settings"
+click "Engine"
 expect box "###Inspector"
-click "Settings"
+click "###settings_close"
 expect no_box "###Inspector"
 click "Stop"
 expect box "Inspector"

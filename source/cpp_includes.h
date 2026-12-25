@@ -80,6 +80,7 @@
 #include "editor_tool.cpp"
 #include "project_selector.cpp"
 #include "editor_references.cpp"
+#include "editor_menu.cpp"
 #include "editor_tab.cpp"
 #include "editor_script.cpp"
 #include "engine_main.cpp" // how it starts, for every platform's main

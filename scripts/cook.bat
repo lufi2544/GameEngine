@@ -27,8 +27,12 @@ for %%f in ("projects\%PROJECT%\*.project") do for /f "usebackq tokens=1,*" %%a 
 	if "%%a"=="library" set LIBRARY=%%~b
 )
 
+:: --no-editor-build: with the one there is. The editor asks for it so (Actions > Cook the game): it is that one, running,
+:: and Windows does not write over it.
+if "%~2"=="--no-editor-build" goto editor_built
 call "%SCRIPTS_DIR%build.bat" editor %PROJECT%
 if errorlevel 1 goto failed
+:editor_built
 cd /d "%THIS_DIR%"
 
 if exist "%WORK_DIR%" rmdir /s /q "%WORK_DIR%"
