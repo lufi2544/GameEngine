@@ -11,3 +11,5 @@ source/generated/
 source/game/generated/
 # Render test candidates: a golden is approved by renaming <name>.candidate.png to <name>.png.
 *.candidate.png
+# What was deleted in the editor.
+data/.trash/

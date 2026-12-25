@@ -72,7 +72,11 @@ struct tests_files_t
 
 	u32 Users(const char *file)
 	{
-		return AssetFilesCountUsers(asset_registry, TestsLevelStrings(), (char*)TESTS_FILES_ROOT, Path(file));
+		SCRATCH_ARENA(&g_memory.transient);
+		name_t *users = 0;
+		u32 count = 0;
+		CHECK(AssetFilesUsers(temp_arena, asset_registry, TestsLevelStrings(), (char*)TESTS_FILES_ROOT, Path(file), &users, &count));
+		return count;
 	}
 
 	// The files there are, whatever was written aside included.
@@ -175,6 +179,49 @@ TEST_CASE_FIXTURE(tests_files_t, "a copy beside it, with a free name; nobody use
 	CHECK(Read("crate_2.asset") == "me");
 	CHECK(NameIsNone(AssetFilesDuplicate(TestsSharedData(), Path("gone.asset"), &reason)));
 	CHECK(TestsText(reason) == "it is not there any more");
+}
+
+TEST_CASE_FIXTURE(tests_files_t, "deleted: to the trash if nobody uses it, and back")
+{
+	Add(AssetType_Texture, "crate.asset", "me");
+	Add(AssetType_Actor, "a.asset", "\"" TESTS_FILES_ROOT "crate.asset\"");
+	Write("engine.config", "start_level \"l.level\"");
+	Add(AssetType_Level, "l.level", "");
+	char reason[ASSET_FILES_REASON_MAX];
+	CHECK(NameIsNone(AssetFilesDelete(TestsSharedData(), (char*)TESTS_FILES_ROOT, Path("crate.asset"), reason)));
+	CHECK(TestsText(reason) == "a.asset uses it");
+	CHECK(Read("crate.asset") == "me");
+	CHECK(NameIsNone(AssetFilesDelete(TestsSharedData(), (char*)TESTS_FILES_ROOT, Path("l.level"), reason)));
+	CHECK(TestsText(reason) == "engine.config uses it");
+	CHECK_FALSE(PlatformFileExists((char*)TESTS_FILES_ROOT ".trash"));
+
+	// Nobody uses it now. The scan does not see the trash.
+	Write("a.asset", "");
+	name_t trash = AssetFilesDelete(TestsSharedData(), (char*)TESTS_FILES_ROOT, Path("crate.asset"), reason);
+	CHECK(TestsText(NameText(trash)) == TESTS_FILES_ROOT ".trash/crate.asset");
+	CHECK(Read("crate.asset") == "(none)");
+
+	// Another one with its name: it does not go over the first, and that one cannot go back meanwhile.
+	Write("crate.asset", "second");
+	CHECK_FALSE(AssetFilesPutBack(trash, Path("crate.asset"), reason));
+	name_t second = AssetFilesDelete(TestsSharedData(), (char*)TESTS_FILES_ROOT, Path("crate.asset"), reason);
+	CHECK(TestsText(NameText(second)) == TESTS_FILES_ROOT ".trash/crate.asset~2");
+	REQUIRE(AssetFilesPutBack(trash, Path("crate.asset"), reason));
+	CHECK(Read("crate.asset") == "me");
+	CHECK_FALSE(AssetFilesPutBack(trash, Path("b.asset"), reason)); // it is not there any more
+	PlatformDeleteFile(NameText(second));
+	TestsRemoveDirectory((char*)TESTS_FILES_ROOT ".trash");
+}
+
+TEST_CASE_FIXTURE(tests_files_t, "the trash is no assets: neither the scan nor the import see it")
+{
+	PlatformCreateDirectory((char*)TESTS_FILES_ROOT ".trash");
+	Write(".trash/old.level", "");
+	Write("new.level", "");
+	REQUIRE(AssetRegistryScan(asset_registry, (char*)TESTS_FILES_ROOT, TestsSharedData()));
+	CHECK_EQ(asset_registry->count, 1u);
+	PlatformDeleteFile(NameText(Path(".trash/old.level")));
+	TestsRemoveDirectory((char*)TESTS_FILES_ROOT ".trash");
 }
 
 TEST_SUITE_END();

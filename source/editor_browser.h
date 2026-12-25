@@ -24,6 +24,8 @@
 #define EDITOR_BROWSER_ROW_HEIGHT       22.0f  // as a list
 #define EDITOR_BROWSER_MENU_WIDTH       190.0f
 #define EDITOR_BROWSER_RENAME_WIDTH    320.0f
+#define EDITOR_BROWSER_DELETE_WIDTH    420.0f
+#define EDITOR_BROWSER_USERS_MAX       5
 #define EDITOR_BROWSER_TYPES_MAX        (AssetType_Num + GAME_TYPES_MAX)
 
 /* The picture of a texture's card, held (AssetManagerTexture) while it is here. */
@@ -60,6 +62,13 @@ struct editor_browser_t
 	name_t rename_path;                        // the one that has it
 	u32 rename_users;                          // the files that name it
 	char rename_name[PLATFORM_MAX_PATH];       // the name written in it
+	b32 b_delete_asked;                        // the menu: the one selected gets its box to be deleted
+	name_t delete_path;                        // the one that has it
+	name_t delete_users[EDITOR_BROWSER_USERS_MAX]; // the first files that name it: then it is not deleted
+	u32 delete_user_count;                     // all of them
+	name_t delete_made_from;                   // what an import would make it from again, none = nothing
+	name_t deleted_path;                       // the last one deleted, none = none: it can be put back
+	name_t deleted_trash;                      // ... and where it is
 	char new_name[EDITOR_BROWSER_NAME_MAX];
 	editor_browser_thumbnail_t thumbnails[EDITOR_BROWSER_THUMBNAILS_MAX];
 	editor_browser_blueprint_t blueprints[EDITOR_BROWSER_BLUEPRINTS_MAX];

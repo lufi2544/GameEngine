@@ -129,6 +129,8 @@ struct editor_frame_t
 	name_t references_asked; // the browser's menu: the references of this asset
 	name_t asset_renamed;    // ... this one gets the name written in the browser (rename_name), none = no
 	name_t asset_duplicated; // ... and a copy of this one
+	name_t asset_deleted;    // ... and this one to the trash
+	b32 b_put_back;          // the last one deleted (editor_browser_t), back
 	name_t path_copied;    // the browser's menu: this path to the clipboard
 	name_t path_shown;     // ... and this one shown in the system's file browser
 	b32 b_browser_clicked; // the Content button, as Ctrl+B

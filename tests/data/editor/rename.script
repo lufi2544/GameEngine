@@ -1,4 +1,4 @@
-# An asset copied and renamed from the browser: what names it changes too, open (its tab, the level) or not.
+# An asset copied, renamed, deleted and put back from the browser: what names it changes too, open (its tab, the level) or not.
 open ../data/actors/test_script_box.asset
 show level
 click "Search"
@@ -28,6 +28,27 @@ click "###browser_rename_do"
 expect notice "test_script_box.level is test_script_room.level now, 0 files changed with it"
 wait 10
 expect box "test_script_room.level"
+# Deleted and back; what somebody uses, no.
+click "###browser_search"
+key Escape
+click "Search"
+type test_script
+right_click "###asset_../data/actors/test_script_box_2.asset"
+click "Delete..."
+expect box "Delete test_script_box_2.asset? No file uses it"
+click "###browser_delete_do"
+expect notice "test_script_box_2.asset deleted"
+expect no_box "###asset_../data/actors/test_script_box_2.asset"
+click "Put back test_script_box_2.asset"
+expect box "###asset_../data/actors/test_script_box_2.asset"
+expect no_box "###browser_put_back"
+right_click "###asset_../data/actors/test_script_case.asset"
+click "Delete..."
+expect box "test_script_case.asset cannot be deleted: 1 file uses it"
+expect box "    test_script_room.level"
+click "See its references"
+expect front References
+show level
 # Something open and not saved: first that.
 open ../data/animations/test_script_copy.asset
 click "Duplicate (Ctrl+D)"

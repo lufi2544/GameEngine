@@ -182,13 +182,23 @@ AssetFilesChange(char *from, char *to)
 	return change;
 }
 
-global_f u32
-AssetFilesCountUsers(asset_registry_t *asset_registry, string_table_t *string_table, char *root, name_t path)
+global_f b32
+AssetFilesUsers(arena_t *arena, asset_registry_t *asset_registry, string_table_t *string_table, char *root, name_t path, name_t **users, u32 *out_count)
 {
+	*users = 0;
+	*out_count = 0;
 	SCRATCH_ARENA(&g_memory.transient);
 	asset_files_change_t change = AssetFilesChange(NameText(path), 0);
 	u32 file_count = 0;
 	name_t *files = AssetFilesAll(temp_arena, asset_registry, string_table, root, &file_count);
+	if(!files)
+	{
+		LOG(LogEditor, Error, "No memory, or no folder %s, to look for who uses %s", root, NameText(path));
+		return false;
+	}
+
+	// The ones that name it stay at the start of the list.
+	b32 b_all = true;
 	u32 count = 0;
 	for(u32 idx = 0;
 		idx < file_count;
@@ -197,13 +207,28 @@ AssetFilesCountUsers(asset_registry_t *asset_registry, string_table_t *string_ta
 		SCRATCH_ARENA(&g_memory.transient);
 		buffer_t text = {};
 		u64 size = 0;
-		if(!NameEquals(files[idx], path) && PlatformReadFile(temp_arena, NameText(files[idx]), &text) &&
-		   (AssetFilesChangeText(string_table, text, &change, 0, &size) > 0))
+		if(NameEquals(files[idx], path))
 		{
-			++count;
+			continue;
+		}
+		if(!PlatformReadFile(temp_arena, NameText(files[idx]), &text))
+		{
+			LOG(LogEditor, Warning, "%s could not be read: it may use %s", NameText(files[idx]), NameText(path));
+			b_all = false;
+			continue;
+		}
+		if(AssetFilesChangeText(string_table, text, &change, 0, &size) > 0)
+		{
+			files[count++] = files[idx];
 		}
 	}
-	return count;
+	if(count > 0)
+	{
+		*users = push_array(arena, count, name_t);
+		bytes_copy(*users, files, count * sizeof(name_t));
+	}
+	*out_count = count;
+	return b_all;
 }
 
 /** The path of the asset with its new name. False, with the reason, if it cannot be called so. */
@@ -476,6 +501,100 @@ AssetFilesDuplicate(engine_shared_data_t *shared_data, name_t path, char **reaso
 		b_written = AssetFileSaveReflected(copy, asset->type, data);
 	}
 	return b_written ? NameFromText(SUBSYSTEM(shared_data, StringTable), copy) : NAME_NONE;
+}
+
+global_f name_t
+AssetFilesMadeFrom(engine_shared_data_t *shared_data, name_t path)
+{
+	SCRATCH_ARENA(&g_memory.transient);
+	asset_t *asset = AssetRegistryFind(SUBSYSTEM(shared_data, AssetRegistry), path);
+	if(!asset)
+	{
+		return NAME_NONE;
+	}
+	void *data = 0;
+	name_t source = AssetTypeIsDataAsset(asset->type) ? AssetFilesTextOf(shared_data, asset, &data, temp_arena) : AssetFileSource(&asset->desc);
+	return (!NameIsNone(source) && PlatformFileExists(NameText(source))) ? source : NAME_NONE;
+}
+
+global_f name_t
+AssetFilesDelete(engine_shared_data_t *shared_data, char *root, name_t path, char *reason)
+{
+	TRACE(AssetFilesDelete);
+	SCRATCH_ARENA(&g_memory.transient);
+	asset_registry_t *asset_registry = SUBSYSTEM(shared_data, AssetRegistry);
+	string_table_t *string_table = SUBSYSTEM(shared_data, StringTable);
+	char *text = NameText(path);
+	u32 root_length = cstr_size(root);
+	if(!AssetRegistryFind(asset_registry, path) || (NameSize(path) <= root_length) || !bytes_compare(text, root, root_length))
+	{
+		text_format(reason, ASSET_FILES_REASON_MAX, "it is not there any more");
+		return NAME_NONE;
+	}
+
+	// Asked now, not when the box opened: nothing is left naming what is not there.
+	name_t *users = 0;
+	u32 user_count = 0;
+	if(!AssetFilesUsers(temp_arena, asset_registry, string_table, root, path, &users, &user_count))
+	{
+		text_format(reason, ASSET_FILES_REASON_MAX, "a file could not be read, and it may use it: see Log (F1)");
+		return NAME_NONE;
+	}
+	if(user_count > 0)
+	{
+		text_format(reason, ASSET_FILES_REASON_MAX, "%s uses it", EditorFileName(NameText(users[0])));
+		return NAME_NONE;
+	}
+
+	// Its name there says its folders too.
+	char folder[PLATFORM_MAX_PATH];
+	char name[PLATFORM_MAX_PATH];
+	text_format(name, sizeof(name), "%s", text + root_length);
+	for(u32 idx = 0;
+		name[idx];
+		++idx)
+	{
+		name[idx] = (name[idx] == '/') ? '~' : name[idx];
+	}
+	if(!PathsJoin(folder, sizeof(folder), root, (char*)ASSET_FILES_TRASH) || !PlatformCreateDirectory(folder) ||
+	   (cstr_size(folder) + cstr_size(name) + 8 > PLATFORM_MAX_PATH))
+	{
+		text_format(reason, ASSET_FILES_REASON_MAX, "%s could not be made", folder);
+		return NAME_NONE;
+	}
+
+	// The first free one: another one with the same name may have been deleted before.
+	char trash[PLATFORM_MAX_PATH];
+	text_format(trash, sizeof(trash), "%s/%s", folder, name);
+	u32 number = 2;
+	while(PlatformFileExists(trash) && (number <= ASSET_FILES_TRASH_SAME))
+	{
+		text_format(trash, sizeof(trash), "%s/%s~%u", folder, name, number++);
+	}
+	if(PlatformFileExists(trash) || !PlatformRenameFile(text, trash))
+	{
+		text_format(reason, ASSET_FILES_REASON_MAX, "it could not be moved to %s", folder);
+		return NAME_NONE;
+	}
+	LOG(LogEditor, Log, "%s deleted: it is %s", text, trash);
+	return NameFromText(string_table, trash);
+}
+
+global_f b32
+AssetFilesPutBack(name_t trash, name_t path, char *reason)
+{
+	if(PlatformFileExists(NameText(path)))
+	{
+		text_format(reason, ASSET_FILES_REASON_MAX, "there is another one with its name now");
+		return false;
+	}
+	if(!PlatformRenameFile(NameText(trash), NameText(path)))
+	{
+		text_format(reason, ASSET_FILES_REASON_MAX, "%s could not be moved", NameText(trash));
+		return false;
+	}
+	LOG(LogEditor, Log, "%s is back", NameText(path));
+	return true;
 }
 
 #endif // WITH_EDITOR

@@ -4094,16 +4094,15 @@ EditorNotifyTrace(editor_t *editor, engine_trace_t *trace)
 	}
 }
 
-/** The asset gets the name written in the browser, and everything that names it changes: files, tabs and the level. */
-internal_f void
-EditorRenameAsset(editor_t *editor, engine_t *engine, editor_tabs_t *editor_tabs, name_t path)
+/** If the files of the assets may change now. done: what is not going to be ("renamed"), for the notice. */
+internal_f b32
+EditorMayChangeAssetFile(editor_t *editor, engine_t *engine, editor_tabs_t *editor_tabs, name_t path, char *done)
 {
-	level_t *screen_level = SUBSYSTEM(&engine->shared_data, Level);
 	char *name = EditorFileName(NameText(path));
-	if(editor->b_playing || screen_level->change.b_active)
+	if(editor->b_playing || SUBSYSTEM(&engine->shared_data, Level)->change.b_active)
 	{
-		EditorNotify(editor, LogVerbosity_Warning, "NOT renamed, %s: stop the game first", name);
-		return;
+		EditorNotify(editor, LogVerbosity_Warning, "NOT %s, %s: stop the game first", done, name);
+		return false;
 	}
 
 	// What is open and not saved may name it, whatever its file says: saved later, it would name something that is not there.
@@ -4111,8 +4110,73 @@ EditorRenameAsset(editor_t *editor, engine_t *engine, editor_tabs_t *editor_tabs
 	u32 unsaved_count = EditorTabsWriteUnsaved(editor_tabs, unsaved, sizeof(unsaved));
 	if(editor->b_dirty || (unsaved_count > 0))
 	{
-		EditorNotify(editor, LogVerbosity_Warning, "NOT renamed, %s: save first %s%s%s", name, editor->b_dirty ? (char*)"the level" : (char*)"",
+		EditorNotify(editor, LogVerbosity_Warning, "NOT %s, %s: save first %s%s%s", done, name, editor->b_dirty ? (char*)"the level" : (char*)"",
 		             (editor->b_dirty && (unsaved_count > 0)) ? (char*)", " : (char*)"", unsaved);
+		return false;
+	}
+	return true;
+}
+
+/** The asset to the trash, with its tab closed. */
+internal_f void
+EditorDeleteAsset(editor_t *editor, engine_t *engine, editor_tabs_t *editor_tabs, name_t path)
+{
+	char *name = EditorFileName(NameText(path));
+	char *level = SUBSYSTEM(&engine->shared_data, Level)->live.path;
+	if(!EditorMayChangeAssetFile(editor, engine, editor_tabs, path, (char*)"deleted"))
+	{
+		return;
+	}
+	if(level && cstr_compare(level, NameText(path)))
+	{
+		EditorNotify(editor, LogVerbosity_Warning, "NOT deleted, %s: it is the level on screen, open another one first", name);
+		return;
+	}
+	char reason[ASSET_FILES_REASON_MAX];
+	name_t trash = AssetFilesDelete(&engine->shared_data, AssetsDir(), path, reason);
+	if(NameIsNone(trash))
+	{
+		EditorNotify(editor, LogVerbosity_Error, "NOT deleted, %s: %s", name, reason);
+		return;
+	}
+	editor_tab_t *tab = EditorTabsFind(editor_tabs, path);
+	if(tab)
+	{
+		EditorTabsClose(editor_tabs, (u32)(tab - editor_tabs->tabs));
+	}
+	EngineScanAssets(engine);
+	editor->selected_asset = NAME_NONE;
+	editor->browser.deleted_path = path;
+	editor->browser.deleted_trash = trash;
+	EditorNotify(editor, LogVerbosity_Log, "%s deleted: Put back undoes it", name);
+}
+
+/** The last one deleted, back. */
+internal_f void
+EditorPutBackAsset(editor_t *editor, engine_t *engine)
+{
+	editor_browser_t *browser = &editor->browser;
+	char *name = EditorFileName(NameText(browser->deleted_path));
+	char reason[ASSET_FILES_REASON_MAX];
+	if(!AssetFilesPutBack(browser->deleted_trash, browser->deleted_path, reason))
+	{
+		EditorNotify(editor, LogVerbosity_Error, "NOT put back, %s: %s", name, reason);
+		return;
+	}
+	EngineScanAssets(engine);
+	editor->selected_asset = browser->deleted_path;
+	browser->deleted_path = NAME_NONE;
+	EditorNotify(editor, LogVerbosity_Log, "%s is back", name);
+}
+
+/** The asset gets the name written in the browser, and everything that names it changes: files, tabs and the level. */
+internal_f void
+EditorRenameAsset(editor_t *editor, engine_t *engine, editor_tabs_t *editor_tabs, name_t path)
+{
+	level_t *screen_level = SUBSYSTEM(&engine->shared_data, Level);
+	char *name = EditorFileName(NameText(path));
+	if(!EditorMayChangeAssetFile(editor, engine, editor_tabs, path, (char*)"renamed"))
+	{
 		return;
 	}
 	SCRATCH_ARENA(&g_memory.transient);
@@ -4416,6 +4480,14 @@ EditorRunLevel(engine_t *engine, editor_tabs_t *editor_tabs, editor_tab_frame_t 
 	if(!NameIsNone(frame.asset_renamed))
 	{
 		EditorRenameAsset(editor, engine, editor_tabs, frame.asset_renamed);
+	}
+	if(!NameIsNone(frame.asset_deleted))
+	{
+		EditorDeleteAsset(editor, engine, editor_tabs, frame.asset_deleted);
+	}
+	if(frame.b_put_back)
+	{
+		EditorPutBackAsset(editor, engine);
 	}
 	if(!NameIsNone(frame.path_copied))
 	{

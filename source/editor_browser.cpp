@@ -1033,6 +1033,11 @@ EditorBrowserBuildMenu(editor_browser_t *browser, editor_frame_t *frame, ui_stat
 		frame->asset_clicked = browser->menu_path;
 		browser->b_rename_asked = true;
 	}
+	if(asset && UIDropdownItem(ui, "Delete...###menu_delete", false))
+	{
+		frame->asset_clicked = browser->menu_path;
+		browser->b_delete_asked = true;
+	}
 	if(UIDropdownItem(ui, "Copy its path###menu_copy", false))
 	{
 		frame->path_copied = browser->menu_path;
@@ -1055,7 +1060,9 @@ EditorBrowserBuildRename(editor_t *editor, editor_frame_t *frame, ui_state_t *ui
 	{
 		browser->b_rename_asked = false;
 		browser->rename_path = asset->path;
-		browser->rename_users = AssetFilesCountUsers(frame->asset_registry, SUBSYSTEM(frame->shared_data, StringTable), AssetsDir(), asset->path);
+		SCRATCH_ARENA(&g_memory.transient);
+		name_t *users = 0;
+		AssetFilesUsers(temp_arena, frame->asset_registry, SUBSYSTEM(frame->shared_data, StringTable), AssetsDir(), asset->path, &users, &browser->rename_users);
 		text_format(browser->rename_name, sizeof(browser->rename_name), "%.*s", (s32)AssetFilesExtensionAt(asset->name), asset->name);
 		UIPopupOpen(ui, rename_key);
 	}
@@ -1094,6 +1101,89 @@ EditorBrowserBuildRename(editor_t *editor, editor_frame_t *frame, ui_state_t *ui
 	if(b_done)
 	{
 		frame->asset_renamed = browser->rename_path;
+		UIPopupClose(ui);
+	}
+}
+
+/** The box where the selected asset is deleted, under its card: or, if somebody uses it, who. */
+internal_f void
+EditorBrowserBuildDelete(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, u64 delete_key)
+{
+	editor_browser_t *browser = &editor->browser;
+	asset_t *asset = AssetRegistryFind(frame->asset_registry, editor->selected_asset);
+	if(browser->b_delete_asked && asset && NameIsNone(frame->asset_clicked)) // clicked in the menu, it is the selected one from the next frame
+	{
+		browser->b_delete_asked = false;
+		browser->delete_path = asset->path;
+		browser->delete_made_from = AssetFilesMadeFrom(frame->shared_data, asset->path);
+		SCRATCH_ARENA(&g_memory.transient);
+		name_t *users = 0;
+		AssetFilesUsers(temp_arena, frame->asset_registry, SUBSYSTEM(frame->shared_data, StringTable), AssetsDir(), asset->path, &users,
+		                &browser->delete_user_count);
+		for(u32 idx = 0;
+			(idx < browser->delete_user_count) && (idx < ArrayCount(browser->delete_users));
+			++idx)
+		{
+			browser->delete_users[idx] = users[idx];
+		}
+		UIPopupOpen(ui, delete_key);
+	}
+	ui_rect_t anchor = browser->selected_rect;
+	if(anchor.x1 <= anchor.x0)
+	{
+		anchor = { ui->popup_open_x, ui->popup_open_y, ui->popup_open_x, ui->popup_open_y }; // out of sight
+	}
+	anchor.x1 = anchor.x0 + EDITOR_BROWSER_DELETE_WIDTH;
+	if(!UIPopupBegin(ui, delete_key, anchor))
+	{
+		return;
+	}
+	char line[PLATFORM_MAX_PATH + 64];
+	b32 b_done = false;
+	if(browser->delete_user_count > 0)
+	{
+		// Who has to stop using it first.
+		text_format(line, sizeof(line), "%s cannot be deleted: %u file%s use%s it", EditorFileName(NameText(browser->delete_path)), browser->delete_user_count,
+		            (browser->delete_user_count == 1) ? (char*)"" : (char*)"s", (browser->delete_user_count == 1) ? (char*)"s" : (char*)"");
+		UILabel(ui, line);
+		u32 shown = (browser->delete_user_count < ArrayCount(browser->delete_users)) ? browser->delete_user_count : ArrayCount(browser->delete_users);
+		for(u32 idx = 0;
+			idx < shown;
+			++idx)
+		{
+			text_format(line, sizeof(line), "    %s", EditorFileName(NameText(browser->delete_users[idx])));
+			UILabel(ui, line);
+		}
+		if(shown < browser->delete_user_count)
+		{
+			text_format(line, sizeof(line), "    and %u more", browser->delete_user_count - shown);
+			UILabel(ui, line);
+		}
+		if(UIButton(ui, "See its references###browser_delete_references").b_clicked)
+		{
+			frame->references_asked = browser->delete_path;
+			b_done = true;
+		}
+	}
+	else
+	{
+		text_format(line, sizeof(line), "Delete %s? No file uses it", EditorFileName(NameText(browser->delete_path)));
+		UILabel(ui, line);
+		UILabel(ui, "The game's code may: that is not seen here");
+		if(!NameIsNone(browser->delete_made_from))
+		{
+			text_format(line, sizeof(line), "%s stays: Import may make it again", EditorFileName(NameText(browser->delete_made_from)));
+			UILabel(ui, line);
+		}
+		if(UIButton(ui, "Delete###browser_delete_do").b_clicked)
+		{
+			frame->asset_deleted = browser->delete_path;
+			b_done = true;
+		}
+	}
+	UIDropdownEnd(ui);
+	if(b_done)
+	{
 		UIPopupClose(ui);
 	}
 }
@@ -1166,6 +1256,13 @@ EditorBuildBrowser(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, ui_r
 	{
 		browser->b_list = !browser->b_list;
 	}
+	if(!NameIsNone(browser->deleted_path))
+	{
+		UISpacer(ui, 4.0f);
+		char put_back[PLATFORM_MAX_PATH + 32];
+		text_format(put_back, sizeof(put_back), "Put back %s###browser_put_back", EditorFileName(NameText(browser->deleted_path)));
+		frame->b_put_back = UIButton(ui, put_back).b_clicked;
+	}
 	UISpacer(ui, 12.0f);
 	UISearchField(ui, "Search###browser_search", browser->search, sizeof(browser->search), EDITOR_BROWSER_SEARCH_WIDTH);
 	UISpacer(ui, 12.0f);
@@ -1190,5 +1287,6 @@ EditorBuildBrowser(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, ui_r
 
 	EditorBrowserBuildMenu(browser, frame, ui, menu_key);
 	EditorBrowserBuildRename(editor, frame, ui, UIKeyFromString(panel->key, "###browser_rename"));
+	EditorBrowserBuildDelete(editor, frame, ui, UIKeyFromString(panel->key, "###browser_delete"));
 	return panel;
 }

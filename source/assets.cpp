@@ -16,11 +16,12 @@ static const asset_type_desc_t k_asset_types[] =
 };
 static_assert((ArrayCount(k_asset_types)) == AssetType_Num, "k_asset_types needs one entry per enum_asset_type");
 
-/** Folders under the root that are not the project's assets (the editor's and the engine's own fonts). */
+/** Folders under the root that are not the project's assets (the editor's and the engine's own fonts, and what was deleted: asset_files.h). */
 static const char *k_assets_skipped_folders[] =
 {
 	"editor",
 	"engine",
+	".trash",
 };
 
 /* The added classes (a module's, in its memory): rows in number order, from GAME_TYPE_FIRST. */
