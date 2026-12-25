@@ -165,6 +165,7 @@ TEST_CASE("--script: the scripts of tests/data/editor")
 		{ "unsaved",       TESTS_SCRIPT_SIZE },
 		{ "save",          TESTS_SCRIPT_SIZE },
 		{ "blueprint",     TESTS_SCRIPT_SIZE },
+		{ "reroutes",      TESTS_SCRIPT_SIZE },
 		{ "add_blueprint", TESTS_SCRIPT_SIZE },
 		{ "browser",       TESTS_SCRIPT_SIZE },
 		{ "talk",          TESTS_SCRIPT_SIZE " --level " TESTS_SCRIPT_TALK },

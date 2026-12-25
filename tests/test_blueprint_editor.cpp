@@ -1746,7 +1746,7 @@ TEST_CASE_FIXTURE(tests_blueprint_reroutes_t, "a file whose bridges make no sens
 	CHECK_EQ(From(2, "seconds"), 3u);
 }
 
-TEST_CASE_FIXTURE(tests_blueprint_reroutes_t, "saved and read back they are the same; pasted boxes come without them")
+TEST_CASE_FIXTURE(tests_blueprint_reroutes_t, "saved and read back they are the same; pasted boxes come with theirs")
 {
 	Open(TESTS_BLUEPRINT_REROUTES);
 	DoubleClick(300.0f, 111.0f);
@@ -1762,9 +1762,9 @@ TEST_CASE_FIXTURE(tests_blueprint_reroutes_t, "saved and read back they are the 
 	BlueprintEditorCopy(blueprint_editor);
 	REQUIRE(BlueprintEditorPaste(blueprint_editor, 0.0f, 600.0f));
 	Frame();
-	CHECK_EQ(RerouteCount(), 2u);
+	CHECK_EQ(RerouteCount(), 4u);
 	CHECK_EQ(Node(4)->next[0], 5u);
-	CHECK_EQ(Node(4)->next_through[0], 0u);
+	CHECK_EQ(Node(4)->next_through[0], 4u);
 }
 
 TEST_CASE_FIXTURE(tests_blueprint_reroutes_t, "with a box or a bridge picked, its wires keep their colour and the others lose it")
@@ -1786,6 +1786,210 @@ TEST_CASE_FIXTURE(tests_blueprint_reroutes_t, "with a box or a bridge picked, it
 	editor_tool_point_t nothing = At(300.0f, 550.0f);
 	Click(nothing.x, nothing.y);
 	CHECK_FALSE(BlueprintEditorHasPicked(blueprint_editor));
+}
+
+// A value to three boxes, by a trunk of two bridges, and a turn with one.
+#define TESTS_BLUEPRINT_TRUNK \
+	"{ id 1 function \"OnBegin\" x 0 y 0 next { 2 } next_through { 3 } }" \
+	"{ id 2 function \"WaitSeconds\" x 600 y 0 values { { name \"seconds\" from 5 through 2 } } }" \
+	"{ id 3 function \"WaitSeconds\" x 600 y 200 values { { name \"seconds\" text \"4\" } } }" \
+	"{ id 4 function \"WaitSeconds\" x 600 y 400 }" \
+	"{ id 5 function \"ToFloat\" x 0 y 300 } } reroutes {" \
+	"{ id 1 x 350 y 311 } { id 2 x 450 y 311 through 1 } { id 3 x 400 y 60 }"
+
+TEST_CASE_FIXTURE(tests_blueprint_reroutes_t, "a wire is pulled from the square by a bridge: it goes through the same ones up to there; one branch off, the others stay")
+{
+	Open(TESTS_BLUEPRINT_TRUNK);
+	REQUIRE_EQ(RerouteCount(), 3u);
+
+	// The square is not there until the mouse is on the bridge.
+	CHECK(UIFindBoxByKey(&window.ui, (char*)"###reroute_pull_2") == nullptr);
+	editor_tool_point_t bridge = At(450.0f, 311.0f);
+	window.MoveMouse(bridge.x, bridge.y);
+	Frame();
+	Frame();
+	Frame();
+	CHECK(UIFindBoxByKey(&window.ui, (char*)"###reroute_pull_2") != nullptr);
+	CHECK(UIFindBoxByKey(&window.ui, (char*)"###reroute_pull_1") == nullptr);
+
+	f32 x = 0.0f;
+	f32 y = 0.0f;
+	BlueprintEditorValuePoint(blueprint_editor, Node(3), Name("seconds"), &x, &y);
+	Drag(bridge.x + BLUEPRINT_EDITOR_REROUTE, bridge.y, x + 20.0f, y);
+	CHECK_EQ(From(3, "seconds"), 5u);
+	CHECK_EQ(BlueprintFindValue(Node(3), (char*)"seconds")->through, 2u);
+	CHECK_EQ(From(2, "seconds"), 5u);
+	CHECK_EQ(Reroute(1)->x, 450.0f); // the bridge did not move
+	CHECK_EQ(RerouteCount(), 3u);
+	Key(InputKey_Z, true);
+	CHECK_EQ(From(3, "seconds"), 0u);
+	Key(InputKey_Y, true);
+	CHECK_EQ(From(3, "seconds"), 5u);
+
+	SUBCASE("from the first one, it does not go through the second; cut, the trunk is there for the others")
+	{
+		editor_tool_point_t first = At(350.0f, 311.0f);
+		window.MoveMouse(first.x, first.y);
+		Frame();
+		Frame();
+		Frame();
+		BlueprintEditorValuePoint(blueprint_editor, Node(4), Name("seconds"), &x, &y);
+		Drag(first.x + BLUEPRINT_EDITOR_REROUTE, first.y, x + 20.0f, y);
+		CHECK_EQ(BlueprintFindValue(Node(4), (char*)"seconds")->through, 1u);
+		CHECK(BlueprintEditorConnectValue(blueprint_editor, 0, NAME_NONE, 2, Name("seconds")));
+		CHECK(BlueprintEditorConnectValue(blueprint_editor, 0, NAME_NONE, 3, Name("seconds")));
+		Frame();
+		CHECK_EQ(RerouteCount(), 2u); // only the second one had nobody
+		CHECK_EQ(BlueprintFindValue(Node(4), (char*)"seconds")->through, 1u);
+	}
+
+	SUBCASE("let go of on nothing: the box made from the menu gets it by there")
+	{
+		window.MoveMouse(bridge.x, bridge.y);
+		Frame();
+		Frame();
+		Frame();
+		editor_tool_point_t nothing = At(300.0f, 560.0f);
+		Drag(bridge.x + BLUEPRINT_EDITOR_REROUTE, bridge.y, nothing.x, nothing.y);
+		CHECK(blueprint_editor->b_wire_menu);
+		blueprint_node_t *made = BlueprintEditorAddFromMenu(blueprint_editor, BlueprintFunctionFind((char*)"WaitSeconds"));
+		REQUIRE(made != nullptr);
+		CHECK_EQ(From(made->id, "seconds"), 5u);
+		CHECK_EQ(BlueprintFindValue(made, (char*)"seconds")->through, 2u);
+	}
+
+	SUBCASE("a turn has one place to go to: it changes, and keeps the bridge")
+	{
+		editor_tool_point_t turn = At(400.0f, 60.0f);
+		window.MoveMouse(turn.x, turn.y);
+		Frame();
+		Frame();
+		Frame();
+		ui_rect_t rect = BlueprintEditorNodeRect(blueprint_editor, Node(4));
+		Drag(turn.x + BLUEPRINT_EDITOR_REROUTE, turn.y, rect.x0 + 60.0f, rect.y0 + 8.0f);
+		CHECK_EQ(Node(1)->next[0], 4u);
+		CHECK_EQ(Node(1)->next_through[0], 3u);
+		CHECK_EQ(RerouteCount(), 3u);
+	}
+}
+
+TEST_CASE_FIXTURE(tests_blueprint_reroutes_t, "bridges are picked with the boxes: moved, taken off, duplicated and copied to another blueprint, each one a single undo")
+{
+	Open(TESTS_BLUEPRINT_TRUNK);
+	Key(InputKey_A, true);
+	CHECK_EQ(blueprint_editor->picked_count, 8u);
+	Frame();
+	CHECK(ShowsPart("5 boxes and 3 bridges picked"));
+
+	// A bridge moves them all, and so does a box.
+	editor_tool_point_t bridge = At(450.0f, 311.0f);
+	Drag(bridge.x, bridge.y, bridge.x + 10.0f, bridge.y + 20.0f);
+	CHECK_EQ(Reroute(1)->x, 460.0f);
+	CHECK_EQ(Reroute(0)->x, 360.0f);
+	CHECK_EQ(Reroute(0)->y, 331.0f);
+	CHECK_EQ(Node(5)->x, 10.0f);
+	ui_rect_t rect = BlueprintEditorNodeRect(blueprint_editor, Node(5));
+	Drag(rect.x0 + 60.0f, rect.y0 + 8.0f, rect.x0 + 50.0f, rect.y0 - 12.0f);
+	CHECK_EQ(Reroute(1)->x, 450.0f);
+	CHECK_EQ(Reroute(1)->y, 311.0f);
+	Key(InputKey_Z, true);
+	CHECK_EQ(Reroute(1)->x, 460.0f);
+	Key(InputKey_Z, true);
+	CHECK_EQ(Reroute(1)->x, 450.0f);
+	CHECK_EQ(Node(5)->x, 0.0f);
+
+	SUBCASE("Ctrl puts a bridge with the others, a box and a bridge with the same id are not the same, and a click leaves only one")
+	{
+		BlueprintEditorPickNothing(blueprint_editor);
+		ClickNode(2);
+		window.input.b_ctrl = true;
+		Click(bridge.x, bridge.y); // the bridge 2
+		window.input.b_ctrl = false;
+		CHECK_EQ(blueprint_editor->picked_count, 2u);
+		CHECK(BlueprintEditorIsPicked(blueprint_editor, 2));
+		CHECK(BlueprintEditorIsPlacePicked(blueprint_editor, 2, true));
+		CHECK_FALSE(BlueprintEditorIsPlacePicked(blueprint_editor, 1, true));
+		Click(bridge.x, bridge.y);
+		CHECK_EQ(blueprint_editor->picked_count, 0u);
+		CHECK_EQ(blueprint_editor->reroute_selected, 2u);
+		CHECK_EQ(blueprint_editor->selected, 0u);
+	}
+
+	SUBCASE("deleted: a bridge leaves its wire, a box takes its own")
+	{
+		BlueprintEditorPickNothing(blueprint_editor);
+		ClickNode(1);
+		window.input.b_ctrl = true;
+		Click(bridge.x, bridge.y);
+		window.input.b_ctrl = false;
+		Key(InputKey_Backspace);
+		CHECK_FALSE(Has(1));
+		CHECK_EQ(RerouteCount(), 1u);
+		CHECK_EQ(From(2, "seconds"), 5u);
+		CHECK_EQ(BlueprintFindValue(Node(2), (char*)"seconds")->through, 1u);
+		Key(InputKey_Z, true);
+		CHECK_EQ(RerouteCount(), 3u);
+		CHECK_EQ(BlueprintFindValue(Node(2), (char*)"seconds")->through, 2u);
+	}
+
+	SUBCASE("duplicated: the ones of the wires that come whole, with ids of their own and picked too")
+	{
+		BlueprintEditorPickNothing(blueprint_editor);
+		ClickNode(2);
+		window.input.b_ctrl = true;
+		ClickNode(5);
+		window.input.b_ctrl = false;
+		Key(InputKey_D, true);
+		REQUIRE_EQ(RerouteCount(), 5u); // not the one of the turn
+		CHECK_EQ(Reroute(3)->id, 4u);
+		CHECK_EQ(Reroute(3)->x, 374.0f);
+		CHECK_EQ(Reroute(4)->through, 4u);
+		CHECK_EQ(BlueprintFindValue(Node(6), (char*)"seconds")->through, 5u);
+		CHECK_EQ(BlueprintFindValue(Node(2), (char*)"seconds")->through, 2u);
+		CHECK_EQ(blueprint_editor->picked_count, 4u);
+		CHECK(BlueprintEditorIsPlacePicked(blueprint_editor, 4, true));
+		Key(InputKey_Z, true);
+		CHECK_EQ(RerouteCount(), 3u);
+	}
+
+	SUBCASE("copied to another one; with no room for them, the wires go straight")
+	{
+		Key(InputKey_C, true);
+		Open("{ id 9 function \"OnBegin\" }");
+		window.MoveMouse(500.0f, 200.0f);
+		Key(InputKey_V, true);
+		REQUIRE_EQ(RerouteCount(), 3u);
+		CHECK_EQ(Node(10)->next[0], 11u);
+		CHECK_EQ(Reroute(0)->x - Node(10)->x, 400.0f); // the one of the turn: the first box has it
+		CHECK_EQ(Reroute(0)->y - Node(10)->y, 60.0f);
+		CHECK_NE(Node(10)->next_through[0], 0u);
+
+		while(RerouteCount() < BLUEPRINT_REROUTES_MAX - 2)
+		{
+			u32 before = RerouteCount();
+			*Reroute(before) = { before + 1, 0.0f, 0.0f, Node(10)->next_through[0] };
+			Node(10)->next_through[0] = before + 1;
+		}
+		u32 count = RerouteCount();
+		BlueprintEditorPaste(blueprint_editor, 0.0f, 900.0f);
+		CHECK_EQ(RerouteCount(), count);
+		CHECK(TestsContains(blueprint_editor->notice.text, (char*)"No room for 3 more bridges"));
+		CHECK_EQ(Node(15)->next[0], 16u);
+		CHECK_EQ(Node(15)->next_through[0], 0u);
+	}
+
+	SUBCASE("a comment put round them has them in it, and takes them with it")
+	{
+		blueprint_comment_t *comment = BlueprintEditorAddComment(blueprint_editor, 0.0f, 0.0f);
+		REQUIRE(comment != nullptr);
+		Frame();
+		ui_rect_t bar = BlueprintEditorToWindow(blueprint_editor, comment->x, comment->y, 200.0f, 20.0f);
+		Drag(bar.x0 + 100.0f, bar.y0 + 8.0f, bar.x0 + 130.0f, bar.y0 + 48.0f);
+		CHECK_EQ(Node(5)->x, 30.0f);
+		CHECK_EQ(Reroute(0)->x, 380.0f);
+		CHECK_EQ(Reroute(0)->y, 351.0f);
+		CHECK_EQ(Reroute(2)->y, 100.0f);
+	}
 }
 
 TEST_CASE_FIXTURE(tests_blueprint_reroutes_t, "what the mouse is on: its wire, or the ones of its square or bridge, are seen with their boxes, and the others less")

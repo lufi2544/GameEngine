@@ -84,10 +84,11 @@ enum enum_blueprint_editor_zoom
 	BlueprintEditorZoom_Num
 };
 
-/* A box that is picked with others, or that a comment takes with it: where it was when the drag began. */
+/* A box, or a bridge, that is picked with others or that a comment takes with it: where it was when the drag began. */
 struct blueprint_editor_picked_t
 {
 	u32 id;
+	b32 b_reroute; // the id is of a bridge
 	f32 x;
 	f32 y;
 };
@@ -103,7 +104,7 @@ struct blueprint_editor_t
 	name_t file;                // its asset, none = none open
 	b32 b_unknown_keys;         // the file has things that saving would lose: it is not saved over
 	u32 selected;               // the id of the box picked, 0 = none (or several)
-	blueprint_editor_picked_t picked[BLUEPRINT_NODES_MAX]; // several: two or more, or none
+	blueprint_editor_picked_t picked[BLUEPRINT_NODES_MAX + BLUEPRINT_REROUTES_MAX]; // several: two or more, or none
 	u32 picked_count;
 	u32 comment_selected;       // the comment that is: its index + 1, 0 = none
 	u32 reroute_selected;       // the id of the bridge that is, 0 = none
@@ -125,7 +126,7 @@ struct blueprint_editor_t
 	b32 b_hover_nodes[BLUEPRINT_NODES_MAX]; // the boxes that those wires join, by their place
 	f32 drag_x;                 // what is dragged, where it was
 	f32 drag_y;
-	blueprint_editor_picked_t carried[BLUEPRINT_NODES_MAX]; // the boxes in the comment that is dragged
+	blueprint_editor_picked_t carried[BLUEPRINT_NODES_MAX + BLUEPRINT_REROUTES_MAX]; // the boxes and the bridges in the comment that is dragged
 	u32 carried_count;
 	b32 b_picking;              // a rectangle that picks is being dragged, from (pick_x, pick_y) of the window
 	f32 pick_x;
@@ -135,7 +136,7 @@ struct blueprint_editor_t
 	b32 b_wire_value;           // it brings a value, not a turn: what the box gives called wire_value (blueprint_value_t::output)
 	name_t wire_value;
 	b32 b_wire_taken;           // it was taken off a parameter: on nothing, it is only cut
-	u32 wire_through;           // ... with the bridges it had: they are for where it is left
+	u32 wire_through;           // ... with the bridges it had: they are for where it is left. Not taken: the bridge it is pulled from
 	b32 b_wire_menu;            // it was let go of on nothing: it waits at (menu_x, menu_y) while the menu is open
 
 	// The menu of the right button.
@@ -217,7 +218,7 @@ BlueprintEditorPickRect(blueprint_editor_t *blueprint_editor, ui_rect_t rect);
 global_f b32
 BlueprintEditorIsPicked(blueprint_editor_t *blueprint_editor, u32 id);
 
-/** The boxes picked, kept to be pasted, here or in another blueprint, with the wires between them and the properties they use. */
+/** The boxes picked, kept to be pasted, here or in another blueprint, with the wires between them, their bridges, and the properties they use. */
 global_f void
 BlueprintEditorCopy(blueprint_editor_t *blueprint_editor);
 

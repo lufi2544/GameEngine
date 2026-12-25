@@ -86,6 +86,8 @@ struct blueprint_clipboard_t
 	u32 node_count;
 	blueprint_property_t properties[BLUEPRINT_PROPERTIES_MAX]; // the ones those boxes use
 	u32 property_count;
+	blueprint_reroute_t reroutes[BLUEPRINT_REROUTES_MAX]; // the bridges of the wires between them
+	u32 reroute_count;
 };
 
 global blueprint_clipboard_t g_blueprint_clipboard;
@@ -1658,6 +1660,9 @@ BlueprintEditorWirePoints(blueprint_editor_t *blueprint_editor, ui_rect_t *rects
 	return count;
 }
 
+internal_f b32
+BlueprintEditorIsPlacePicked(blueprint_editor_t *blueprint_editor, u32 id, b32 b_reroute);
+
 /** If something is picked: then its wires are seen, and the others less. */
 internal_f b32
 BlueprintEditorHasPicked(blueprint_editor_t *blueprint_editor)
@@ -1665,18 +1670,22 @@ BlueprintEditorHasPicked(blueprint_editor_t *blueprint_editor)
 	return (blueprint_editor->selected != 0) || (blueprint_editor->picked_count > 0) || (blueprint_editor->reroute_selected != 0);
 }
 
-/** If a wire comes out of, or goes into, a box that is picked, or goes through the bridge that is. */
+/** If a wire comes out of, or goes into, a box that is picked, or goes through a bridge that is. */
 internal_f b32
 BlueprintEditorWireIsPicked(blueprint_editor_t *blueprint_editor, blueprint_editor_wire_t *wire)
 {
 	b32 b_picked = BlueprintEditorIsPicked(blueprint_editor, wire->from->id) || BlueprintEditorIsPicked(blueprint_editor, wire->to->id);
+	if(b_picked || !BlueprintEditorHasPicked(blueprint_editor))
+	{
+		return b_picked;
+	}
 	blueprint_reroute_t *reroutes[BLUEPRINT_REROUTES_MAX];
-	u32 count = (blueprint_editor->reroute_selected != 0) ? BlueprintEditorWireReroutes(blueprint_editor->working, *wire->through, reroutes) : 0;
+	u32 count = BlueprintEditorWireReroutes(blueprint_editor->working, *wire->through, reroutes);
 	for(u32 idx = 0;
 		!b_picked && (idx < count);
 		++idx)
 	{
-		b_picked = (reroutes[idx]->id == blueprint_editor->reroute_selected);
+		b_picked = BlueprintEditorIsPlacePicked(blueprint_editor, reroutes[idx]->id, true);
 	}
 	return b_picked;
 }
@@ -1916,8 +1925,8 @@ BlueprintEditorDrawWires(ui_draw_list_t *draw, ui_box_t *box)
 				continue;
 			}
 
-			// The one of a way out that another one is being pulled from is about to go.
-			b32 b_pulled = !wire.value && (blueprint_editor->wire_from == wire.from->id) && !blueprint_editor->b_wire_value && (blueprint_editor->wire_output == wire.output);
+			// The one of a way out that another one is being pulled from is about to go. From a bridge, it says how it gets there.
+			b32 b_pulled = !wire.value && (blueprint_editor->wire_through == 0) && (blueprint_editor->wire_from == wire.from->id) && !blueprint_editor->b_wire_value && (blueprint_editor->wire_output == wire.output);
 			b32 b_dim = BlueprintEditorWireIsDim(blueprint_editor, &wire);
 			u32 wire_pass = b_dim ? 0 : (BlueprintEditorWireIsHovered(blueprint_editor, &wire) ? 2 : 1);
 			if(!b_pulled && (wire_pass == pass))
@@ -1947,6 +1956,15 @@ BlueprintEditorDrawWires(ui_draw_list_t *draw, ui_box_t *box)
 			BlueprintEditorOutputPoint(blueprint_editor, source, blueprint_editor->wire_output, &x, &y);
 		}
 
+		// From a bridge, the first part is the one of the wire that is there.
+		blueprint_reroute_t *reroute = blueprint_editor->b_wire_taken ? 0 : BlueprintEditorFindReroute(blueprint_editor->working, blueprint_editor->wire_through);
+		if(reroute)
+		{
+			ui_rect_t at = BlueprintEditorToWindow(blueprint_editor, reroute->x, reroute->y, 0.0f, 0.0f);
+			x = at.x0;
+			y = at.y0;
+		}
+
 		// A curve too; back, it opens to both sides.
 		editor_tool_point_t start = { x, y };
 		editor_tool_point_t end = { end_x - 8.0f, end_y };
@@ -1964,26 +1982,46 @@ BlueprintEditorDrawWires(ui_draw_list_t *draw, ui_box_t *box)
 global_f b32
 BlueprintEditorIsPicked(blueprint_editor_t *blueprint_editor, u32 id)
 {
-	b32 b_picked = (id != 0) && (blueprint_editor->selected == id);
+	return BlueprintEditorIsPlacePicked(blueprint_editor, id, false);
+}
+
+/** If this box, or this bridge, is picked, by itself or with others. */
+internal_f b32
+BlueprintEditorIsPlacePicked(blueprint_editor_t *blueprint_editor, u32 id, b32 b_reroute)
+{
+	b32 b_picked = (id != 0) && ((b_reroute ? blueprint_editor->reroute_selected : blueprint_editor->selected) == id);
 	for(u32 idx = 0;
 		!b_picked && (idx < blueprint_editor->picked_count);
 		++idx)
 	{
-		b_picked = (blueprint_editor->picked[idx].id == id);
+		b_picked = (blueprint_editor->picked[idx].id == id) && ((blueprint_editor->picked[idx].b_reroute != 0) == (b_reroute != 0));
 	}
 	return b_picked;
 }
 
-/** What is picked makes sense: the boxes that went (undone) are not, one alone is `selected`, and one picked by itself leaves the others. */
+/** Where a box or a bridge is, to read it and to move it. False if it is not there any more. */
+internal_f b32
+BlueprintEditorFindPlace(blueprint_editor_t *blueprint_editor, blueprint_editor_picked_t *picked, f32 **x, f32 **y)
+{
+	blueprint_node_t *node = picked->b_reroute ? 0 : BlueprintFindNode(blueprint_editor->working, picked->id);
+	blueprint_reroute_t *reroute = picked->b_reroute ? BlueprintEditorFindReroute(blueprint_editor->working, picked->id) : 0;
+	*x = node ? &node->x : (reroute ? &reroute->x : 0);
+	*y = node ? &node->y : (reroute ? &reroute->y : 0);
+	return *x != 0;
+}
+
+/** What is picked makes sense: what went (undone) is not, one alone is `selected` (or `reroute_selected`), and one picked by itself leaves the others. */
 internal_f void
 BlueprintEditorCheckPicked(blueprint_editor_t *blueprint_editor)
 {
 	u32 count = 0;
 	for(u32 idx = 0;
-		(blueprint_editor->selected == 0) && (idx < blueprint_editor->picked_count);
+		(blueprint_editor->selected == 0) && (blueprint_editor->reroute_selected == 0) && (idx < blueprint_editor->picked_count);
 		++idx)
 	{
-		if(BlueprintFindNode(blueprint_editor->working, blueprint_editor->picked[idx].id))
+		f32 *x = 0;
+		f32 *y = 0;
+		if(BlueprintEditorFindPlace(blueprint_editor, &blueprint_editor->picked[idx], &x, &y))
 		{
 			blueprint_editor->picked[count++] = blueprint_editor->picked[idx];
 		}
@@ -1991,7 +2029,8 @@ BlueprintEditorCheckPicked(blueprint_editor_t *blueprint_editor)
 	blueprint_editor->picked_count = count;
 	if(count == 1)
 	{
-		blueprint_editor->selected = blueprint_editor->picked[0].id;
+		u32 *alone = blueprint_editor->picked[0].b_reroute ? &blueprint_editor->reroute_selected : &blueprint_editor->selected;
+		*alone = blueprint_editor->picked[0].id;
 		blueprint_editor->picked_count = 0;
 	}
 	if((blueprint_editor->comment_selected != 0) &&
@@ -2009,15 +2048,19 @@ BlueprintEditorCheckPicked(blueprint_editor_t *blueprint_editor)
 
 /** With Ctrl: this box too, or not any more. */
 internal_f void
-BlueprintEditorPickOther(blueprint_editor_t *blueprint_editor, u32 id)
+BlueprintEditorPickOther(blueprint_editor_t *blueprint_editor, u32 id, b32 b_reroute)
 {
 	// The one that was picked by itself is the first of them.
-	u32 alone = blueprint_editor->selected;
+	blueprint_editor_picked_t alone = { blueprint_editor->selected };
+	if(blueprint_editor->reroute_selected != 0)
+	{
+		alone = { blueprint_editor->reroute_selected, true };
+	}
 	u32 count = blueprint_editor->picked_count;
 	BlueprintEditorPickNothing(blueprint_editor);
-	if(alone != 0)
+	if(alone.id != 0)
 	{
-		blueprint_editor->picked[0] = { alone, 0.0f, 0.0f };
+		blueprint_editor->picked[0] = alone;
 		count = 1;
 	}
 	u32 left = 0;
@@ -2025,14 +2068,14 @@ BlueprintEditorPickOther(blueprint_editor_t *blueprint_editor, u32 id)
 		idx < count;
 		++idx)
 	{
-		if(blueprint_editor->picked[idx].id != id)
+		if((blueprint_editor->picked[idx].id != id) || ((blueprint_editor->picked[idx].b_reroute != 0) != (b_reroute != 0)))
 		{
 			blueprint_editor->picked[left++] = blueprint_editor->picked[idx];
 		}
 	}
 	if(left == count)
 	{
-		blueprint_editor->picked[left++] = { id, 0.0f, 0.0f };
+		blueprint_editor->picked[left++] = { id, b_reroute };
 	}
 	blueprint_editor->picked_count = left;
 	BlueprintEditorCheckPicked(blueprint_editor);
@@ -2051,7 +2094,20 @@ BlueprintEditorPickRect(blueprint_editor_t *blueprint_editor, ui_rect_t rect)
 		ui_rect_t box = BlueprintEditorNodeRect(blueprint_editor, node);
 		if((box.x0 < rect.x1) && (box.x1 > rect.x0) && (box.y0 < rect.y1) && (box.y1 > rect.y0))
 		{
-			blueprint_editor->picked[blueprint_editor->picked_count++] = { node->id, 0.0f, 0.0f };
+			blueprint_editor->picked[blueprint_editor->picked_count++] = { node->id };
+		}
+	}
+
+	// And the bridges.
+	for(u32 idx = 0;
+		(idx < BLUEPRINT_REROUTES_MAX) && (blueprint_editor->working->reroutes[idx].id != 0);
+		++idx)
+	{
+		blueprint_reroute_t *reroute = &blueprint_editor->working->reroutes[idx];
+		ui_rect_t at = BlueprintEditorToWindow(blueprint_editor, reroute->x, reroute->y, 0.0f, 0.0f);
+		if((at.x0 >= rect.x0) && (at.x0 <= rect.x1) && (at.y0 >= rect.y0) && (at.y0 <= rect.y1))
+		{
+			blueprint_editor->picked[blueprint_editor->picked_count++] = { reroute->id, true };
 		}
 	}
 	BlueprintEditorCheckPicked(blueprint_editor);
@@ -2065,11 +2121,12 @@ BlueprintEditorKeepPlaces(blueprint_editor_t *blueprint_editor, blueprint_editor
 		idx < count;
 		++idx)
 	{
-		blueprint_node_t *node = BlueprintFindNode(blueprint_editor->working, boxes[idx].id);
-		if(node)
+		f32 *x = 0;
+		f32 *y = 0;
+		if(BlueprintEditorFindPlace(blueprint_editor, &boxes[idx], &x, &y))
 		{
-			boxes[idx].x = node->x;
-			boxes[idx].y = node->y;
+			boxes[idx].x = *x;
+			boxes[idx].y = *y;
 		}
 	}
 }
@@ -2082,16 +2139,17 @@ BlueprintEditorMovePlaces(blueprint_editor_t *blueprint_editor, blueprint_editor
 		idx < count;
 		++idx)
 	{
-		blueprint_node_t *node = BlueprintFindNode(blueprint_editor->working, boxes[idx].id);
-		if(node)
+		f32 *place_x = 0;
+		f32 *place_y = 0;
+		if(BlueprintEditorFindPlace(blueprint_editor, &boxes[idx], &place_x, &place_y))
 		{
-			node->x = F32Round(boxes[idx].x + x);
-			node->y = F32Round(boxes[idx].y + y);
+			*place_x = F32Round(boxes[idx].x + x);
+			*place_y = F32Round(boxes[idx].y + y);
 		}
 	}
 }
 
-/** The ids of the boxes picked, one or several, in arena. */
+/** The ids of the boxes picked, one or several, in arena; not the bridges. */
 internal_f u32*
 BlueprintEditorPickedIds(arena_t *arena, blueprint_editor_t *blueprint_editor, u32 *count)
 {
@@ -2101,7 +2159,10 @@ BlueprintEditorPickedIds(arena_t *arena, blueprint_editor_t *blueprint_editor, u
 		idx < blueprint_editor->picked_count;
 		++idx)
 	{
-		ids[(*count)++] = blueprint_editor->picked[idx].id;
+		if(!blueprint_editor->picked[idx].b_reroute)
+		{
+			ids[(*count)++] = blueprint_editor->picked[idx].id;
+		}
 	}
 	if((*count == 0) && BlueprintFindNode(blueprint_editor->working, blueprint_editor->selected))
 	{
@@ -2110,7 +2171,39 @@ BlueprintEditorPickedIds(arena_t *arena, blueprint_editor_t *blueprint_editor, u
 	return ids;
 }
 
-/** The boxes picked and the properties they use, into a clipboard. */
+/** The id that a box of the clipboard has when its first one is first_id, 0 if it was not copied. */
+internal_f u32
+BlueprintEditorPastedId(blueprint_clipboard_t *clipboard, u32 id, u32 first_id)
+{
+	for(u32 idx = 0;
+		idx < clipboard->node_count;
+		++idx)
+	{
+		if(clipboard->nodes[idx].id == id)
+		{
+			return first_id + idx;
+		}
+	}
+	return 0;
+}
+
+/** The same of a bridge. */
+internal_f u32
+BlueprintEditorPastedReroute(blueprint_clipboard_t *clipboard, u32 id, u32 first_id)
+{
+	for(u32 idx = 0;
+		(id != 0) && (idx < clipboard->reroute_count);
+		++idx)
+	{
+		if(clipboard->reroutes[idx].id == id)
+		{
+			return first_id + idx;
+		}
+	}
+	return 0;
+}
+
+/** The boxes picked, the bridges between them and the properties they use, into a clipboard. */
 internal_f void
 BlueprintEditorCopyTo(blueprint_editor_t *blueprint_editor, blueprint_clipboard_t *clipboard)
 {
@@ -2143,22 +2236,32 @@ BlueprintEditorCopyTo(blueprint_editor_t *blueprint_editor, blueprint_clipboard_
 			clipboard->properties[clipboard->property_count++] = *property;
 		}
 	}
-}
 
-/** The id that a box of the clipboard has here, 0 if it was not copied. */
-internal_f u32
-BlueprintEditorPastedId(blueprint_clipboard_t *clipboard, u32 id, u32 first_id)
-{
+	// The bridges of the wires that come whole: with their two boxes. Several share some.
+	blueprint_asset_t *working = blueprint_editor->working;
 	for(u32 idx = 0;
-		idx < clipboard->node_count;
+		idx < clipboard->node_count * BLUEPRINT_EDITOR_WIRE_SLOTS;
 		++idx)
 	{
-		if(clipboard->nodes[idx].id == id)
+		blueprint_node_t *node = BlueprintFindNode(working, clipboard->nodes[idx / BLUEPRINT_EDITOR_WIRE_SLOTS].id);
+		blueprint_editor_wire_t wire;
+		if(!BlueprintEditorFindWire(working, node, idx % BLUEPRINT_EDITOR_WIRE_SLOTS, &wire) ||
+		   (BlueprintEditorPastedId(clipboard, wire.from->id, 1) == 0) || (BlueprintEditorPastedId(clipboard, wire.to->id, 1) == 0))
 		{
-			return first_id + idx;
+			continue;
+		}
+		blueprint_reroute_t *reroutes[BLUEPRINT_REROUTES_MAX];
+		u32 reroute_count = BlueprintEditorWireReroutes(working, *wire.through, reroutes);
+		for(u32 at = 0;
+			at < reroute_count;
+			++at)
+		{
+			if(BlueprintEditorPastedReroute(clipboard, reroutes[at]->id, 1) == 0)
+			{
+				clipboard->reroutes[clipboard->reroute_count++] = *reroutes[at];
+			}
 		}
 	}
-	return 0;
 }
 
 /** What a clipboard has, with its top left box at (x, y) of the graph. */
@@ -2213,8 +2316,33 @@ BlueprintEditorPasteFrom(blueprint_editor_t *blueprint_editor, blueprint_clipboa
 		top = (clipboard->nodes[idx].y < top) ? clipboard->nodes[idx].y : top;
 	}
 
-	// The boxes: a wire to one that did not come is cut.
+	// The bridges, with ids that nobody has either. If there is no room for all, none: the wires go straight.
 	BlueprintEditorPickNothing(blueprint_editor);
+	blueprint_reroute_t *reroutes = blueprint_editor->working->reroutes;
+	u32 reroute_count = 0;
+	u32 first_reroute = 1;
+	while((reroute_count < BLUEPRINT_REROUTES_MAX) && (reroutes[reroute_count].id != 0))
+	{
+		first_reroute = (reroutes[reroute_count].id >= first_reroute) ? (reroutes[reroute_count].id + 1) : first_reroute;
+		++reroute_count;
+	}
+	b32 b_reroutes = (reroute_count + clipboard->reroute_count <= BLUEPRINT_REROUTES_MAX);
+	if(!b_reroutes)
+	{
+		EditorNoticeSay(&blueprint_editor->notice, LogVerbosity_Warning, "No room for %u more bridges (BLUEPRINT_REROUTES_MAX is %u): the wires came without them",
+		                clipboard->reroute_count, BLUEPRINT_REROUTES_MAX);
+	}
+	for(u32 idx = 0;
+		b_reroutes && (idx < clipboard->reroute_count);
+		++idx)
+	{
+		blueprint_reroute_t *reroute = &clipboard->reroutes[idx];
+		reroutes[reroute_count + idx] = { first_reroute + idx, F32Round(x + reroute->x - left), F32Round(y + reroute->y - top),
+		                                  BlueprintEditorPastedReroute(clipboard, reroute->through, first_reroute) };
+		blueprint_editor->picked[blueprint_editor->picked_count++] = { first_reroute + idx, true };
+	}
+
+	// The boxes: a wire to one that did not come is cut.
 	for(u32 idx = 0;
 		idx < clipboard->node_count;
 		++idx)
@@ -2224,12 +2352,13 @@ BlueprintEditorPasteFrom(blueprint_editor_t *blueprint_editor, blueprint_clipboa
 		node->id = first_id + idx;
 		node->x = F32Round(x + node->x - left);
 		node->y = F32Round(y + node->y - top);
-		bytes_set(node->next_through, 0, sizeof(node->next_through)); // the bridges do not come
 		for(u32 output = 0;
 			output < ArrayCount(node->next);
 			++output)
 		{
 			node->next[output] = BlueprintEditorPastedId(clipboard, node->next[output], first_id);
+			b32 b_through = b_reroutes && (node->next[output] != 0);
+			node->next_through[output] = b_through ? BlueprintEditorPastedReroute(clipboard, node->next_through[output], first_reroute) : 0;
 		}
 		for(u32 at = ArrayCount(node->values);
 			at > 0;
@@ -2245,14 +2374,14 @@ BlueprintEditorPasteFrom(blueprint_editor_t *blueprint_editor, blueprint_clipboa
 			if(from != 0)
 			{
 				value->from = from;
-				value->through = 0;
+				value->through = b_reroutes ? BlueprintEditorPastedReroute(clipboard, value->through, first_reroute) : 0;
 			}
 			else
 			{
 				BlueprintNodeWireValue(node, value->name, 0, NAME_NONE);
 			}
 		}
-		blueprint_editor->picked[blueprint_editor->picked_count++] = { node->id, 0.0f, 0.0f };
+		blueprint_editor->picked[blueprint_editor->picked_count++] = { node->id };
 	}
 	BlueprintEditorCheckPicked(blueprint_editor);
 	return true;
@@ -2261,7 +2390,10 @@ BlueprintEditorPasteFrom(blueprint_editor_t *blueprint_editor, blueprint_clipboa
 global_f void
 BlueprintEditorCopy(blueprint_editor_t *blueprint_editor)
 {
-	if((blueprint_editor->picked_count == 0) && !BlueprintFindNode(blueprint_editor->working, blueprint_editor->selected))
+	SCRATCH_ARENA(&g_memory.transient);
+	u32 count = 0;
+	BlueprintEditorPickedIds(temp_arena, blueprint_editor, &count);
+	if(count == 0)
 	{
 		return; // what was copied before stays
 	}
@@ -2280,12 +2412,14 @@ BlueprintEditorPaste(blueprint_editor_t *blueprint_editor, f32 x, f32 y)
 internal_f void
 BlueprintEditorDuplicatePicked(blueprint_editor_t *blueprint_editor)
 {
-	if(blueprint_editor->picked_count == 0)
+	SCRATCH_ARENA(&g_memory.transient);
+	u32 count = 0;
+	u32 *ids = BlueprintEditorPickedIds(temp_arena, blueprint_editor, &count);
+	if(count < 2)
 	{
-		BlueprintEditorDuplicateNode(blueprint_editor, blueprint_editor->selected);
+		BlueprintEditorDuplicateNode(blueprint_editor, (count == 1) ? ids[0] : 0);
 		return;
 	}
-	SCRATCH_ARENA(&g_memory.transient);
 	blueprint_clipboard_t *clipboard = push_struct(temp_arena, blueprint_clipboard_t);
 	BlueprintEditorCopyTo(blueprint_editor, clipboard);
 	f32 left = clipboard->nodes[0].x;
@@ -2300,7 +2434,7 @@ BlueprintEditorDuplicatePicked(blueprint_editor_t *blueprint_editor)
 	BlueprintEditorPasteFrom(blueprint_editor, clipboard, left + 24.0f, top + 24.0f);
 }
 
-/** The boxes picked go, or the comment or the bridge that is. */
+/** What is picked goes: boxes, bridges (their wires stay) or a comment. */
 internal_f void
 BlueprintEditorDeletePicked(blueprint_editor_t *blueprint_editor)
 {
@@ -2317,6 +2451,18 @@ BlueprintEditorDeletePicked(blueprint_editor_t *blueprint_editor)
 	SCRATCH_ARENA(&g_memory.transient);
 	u32 count = 0;
 	u32 *ids = BlueprintEditorPickedIds(temp_arena, blueprint_editor, &count);
+
+	// The bridges first: they are put straight while their wires are there.
+	u32 picked_count = blueprint_editor->picked_count;
+	for(u32 idx = 0;
+		idx < picked_count;
+		++idx)
+	{
+		if(blueprint_editor->picked[idx].b_reroute)
+		{
+			BlueprintEditorDeleteReroute(blueprint_editor, blueprint_editor->picked[idx].id);
+		}
+	}
 	for(u32 idx = 0;
 		idx < count;
 		++idx)
@@ -2365,17 +2511,27 @@ BlueprintEditorAddComment(blueprint_editor_t *blueprint_editor, f32 x, f32 y)
 	u32 picked_count = 0;
 	u32 *ids = BlueprintEditorPickedIds(temp_arena, blueprint_editor, &picked_count);
 	ui_rect_t round = { x, y, x + 320.0f, y + 180.0f };
+	b32 b_first = true;
 	for(u32 idx = 0;
-		idx < picked_count;
+		idx < picked_count + blueprint_editor->picked_count;
 		++idx)
 	{
-		blueprint_node_t *node = BlueprintFindNode(blueprint_editor->working, ids[idx]);
-		ui_rect_t box = { node->x - BLUEPRINT_EDITOR_COMMENT_AROUND, node->y - BLUEPRINT_EDITOR_COMMENT_AROUND - BLUEPRINT_EDITOR_NODE_ROW,
+		// The boxes, and after them the bridges that are picked with them.
+		blueprint_editor_picked_t *picked = (idx >= picked_count) ? &blueprint_editor->picked[idx - picked_count] : 0;
+		blueprint_reroute_t *reroute = (picked && picked->b_reroute) ? BlueprintEditorFindReroute(blueprint_editor->working, picked->id) : 0;
+		if(picked && !reroute)
+		{
+			continue;
+		}
+		blueprint_node_t *node = picked ? 0 : BlueprintFindNode(blueprint_editor->working, ids[idx]);
+		ui_rect_t box = reroute ? ui_rect_t{ reroute->x - BLUEPRINT_EDITOR_COMMENT_AROUND, reroute->y - BLUEPRINT_EDITOR_COMMENT_AROUND - BLUEPRINT_EDITOR_NODE_ROW,
+		                                     reroute->x + BLUEPRINT_EDITOR_COMMENT_AROUND, reroute->y + BLUEPRINT_EDITOR_COMMENT_AROUND } : ui_rect_t{ node->x - BLUEPRINT_EDITOR_COMMENT_AROUND, node->y - BLUEPRINT_EDITOR_COMMENT_AROUND - BLUEPRINT_EDITOR_NODE_ROW,
 		                  node->x + BLUEPRINT_EDITOR_NODE_WIDTH + BLUEPRINT_EDITOR_COMMENT_AROUND,
 		                  node->y + BlueprintEditorNodeHeight(blueprint_editor->working, node) + BLUEPRINT_EDITOR_COMMENT_AROUND };
-		if(idx == 0)
+		if(b_first)
 		{
 			round = box;
+			b_first = false;
 		}
 		round.x0 = (box.x0 < round.x0) ? box.x0 : round.x0;
 		round.y0 = (box.y0 < round.y0) ? box.y0 : round.y0;
@@ -2452,6 +2608,27 @@ BlueprintEditorOpenMenu(blueprint_editor_t *blueprint_editor, ui_state_t *ui)
 	UIPopupOpen(ui, UIKeyFromString(0, "###blueprint_menu"));
 }
 
+/** The wire being pulled goes to this box: a value to this parameter, or what comes after (b_stops: to stop that loop). With the bridges it has: the
+ * ones of where it was taken off, or up to the one it is pulled from. */
+internal_f void
+BlueprintEditorConnectPulled(blueprint_editor_t *blueprint_editor, u32 to, name_t parameter, b32 b_stops)
+{
+	blueprint_node_t *from = BlueprintFindNode(blueprint_editor->working, blueprint_editor->wire_from);
+	blueprint_node_t *node = BlueprintFindNode(blueprint_editor->working, to);
+	if(blueprint_editor->b_wire_value)
+	{
+		if(BlueprintEditorConnectValue(blueprint_editor, blueprint_editor->wire_from, blueprint_editor->wire_value, to, parameter))
+		{
+			BlueprintFindValue(node, NameText(parameter))->through = blueprint_editor->wire_through;
+		}
+	}
+	else if(BlueprintEditorConnect(blueprint_editor, blueprint_editor->wire_from, blueprint_editor->wire_output, to, b_stops) &&
+	        (blueprint_editor->wire_through != 0))
+	{
+		from->next_through[blueprint_editor->wire_output] = blueprint_editor->wire_through;
+	}
+}
+
 /** The wire was let go of: on another box, it goes there; on nothing, the menu opens with what it fits in, and until one is picked nothing
  * changes. One that brings a value goes to the parameter in whose line it is left, and otherwise nowhere. */
 internal_f void
@@ -2474,7 +2651,7 @@ BlueprintEditorDropWire(blueprint_editor_t *blueprint_editor, ui_state_t *ui)
 		f32 row = (blueprint_editor->mouse_y - rect.y0) / (BLUEPRINT_EDITOR_NODE_ROW * BlueprintEditorScale(blueprint_editor));
 		b32 b_stops = BlueprintNodeIsLoop(under) && (row >= BLUEPRINT_EDITOR_STOP_ROW) && (row < BLUEPRINT_EDITOR_STOP_ROW + 1.0f) &&
 		              (blueprint_editor->mouse_x < (rect.x0 + rect.x1) * 0.5f);
-		BlueprintEditorConnect(blueprint_editor, blueprint_editor->wire_from, blueprint_editor->wire_output, under->id, b_stops);
+		BlueprintEditorConnectPulled(blueprint_editor, under->id, NAME_NONE, b_stops);
 	}
 	else if(under)
 	{
@@ -2492,11 +2669,9 @@ BlueprintEditorDropWire(blueprint_editor_t *blueprint_editor, ui_state_t *ui)
 			parameter = NameFromText(blueprint_editor->string_table, (char*)line.member->name);
 		}
 
-		// One that was taken off another parameter comes with its bridges.
-		if(!NameIsNone(parameter) &&
-		   BlueprintEditorConnectValue(blueprint_editor, blueprint_editor->wire_from, blueprint_editor->wire_value, under->id, parameter))
+		if(!NameIsNone(parameter))
 		{
-			BlueprintFindValue(under, NameText(parameter))->through = blueprint_editor->wire_through;
+			BlueprintEditorConnectPulled(blueprint_editor, under->id, parameter, false);
 		}
 	}
 	BlueprintEditorReleaseWire(blueprint_editor);
@@ -2741,6 +2916,47 @@ BlueprintEditorBuildStop(blueprint_editor_t *blueprint_editor, ui_state_t *ui, b
 	BlueprintEditorBuildRow(blueprint_editor, ui, (u32)BLUEPRINT_EDITOR_STOP_ROW, (char*)"Stop", ui->theme.text, false, BLUEPRINT_EDITOR_VALUE_HANDLE);
 }
 
+/** What the mouse does to a box or a bridge: a press picks it (with Ctrl, with the others), and dragging moves everything that is picked. */
+internal_f void
+BlueprintEditorPickAndMove(blueprint_editor_t *blueprint_editor, ui_state_t *ui, ui_signal_t *signal, u32 id, b32 b_reroute)
+{
+	// A click on one of several, not a drag: only this one.
+	b32 b_drag = (signal->b_dragging || signal->b_released) && signal->b_drag_started;
+	b32 b_only = signal->b_released && !b_drag && !ui->input.b_ctrl && (blueprint_editor->picked_count > 0);
+	if(signal->b_pressed && ui->input.b_ctrl)
+	{
+		BlueprintEditorPickOther(blueprint_editor, id, b_reroute);
+	}
+	else if(b_only || (signal->b_pressed && !BlueprintEditorIsPlacePicked(blueprint_editor, id, b_reroute)))
+	{
+		BlueprintEditorPickNothing(blueprint_editor);
+		u32 *alone = b_reroute ? &blueprint_editor->reroute_selected : &blueprint_editor->selected;
+		*alone = id;
+	}
+
+	// Where it was, and where it is now.
+	blueprint_editor_picked_t one = { id, b_reroute };
+	f32 *x = 0;
+	f32 *y = 0;
+	if(!BlueprintEditorFindPlace(blueprint_editor, &one, &x, &y))
+	{
+		return;
+	}
+	if(signal->b_pressed)
+	{
+		blueprint_editor->drag_x = *x;
+		blueprint_editor->drag_y = *y;
+		BlueprintEditorKeepPlaces(blueprint_editor, blueprint_editor->picked, blueprint_editor->picked_count);
+	}
+	if(b_drag && BlueprintEditorIsPlacePicked(blueprint_editor, id, b_reroute))
+	{
+		f32 scale = BlueprintEditorScale(blueprint_editor);
+		*x = F32Round(blueprint_editor->drag_x + signal->drag_delta_x / scale);
+		*y = F32Round(blueprint_editor->drag_y + signal->drag_delta_y / scale);
+		BlueprintEditorMovePlaces(blueprint_editor, blueprint_editor->picked, blueprint_editor->picked_count, signal->drag_delta_x / scale, signal->drag_delta_y / scale);
+	}
+}
+
 /** What it shows under its title. */
 internal_f void
 BlueprintEditorBuildRows(blueprint_editor_t *blueprint_editor, ui_state_t *ui, blueprint_node_t *node)
@@ -2862,33 +3078,7 @@ BlueprintEditorBuildNode(blueprint_editor_t *blueprint_editor, ui_state_t *ui, u
 	ui_box_t *box = UIBuildBox(ui, UIBoxFlag_Clickable | UIBoxFlag_DrawBackground | UIBoxFlag_DrawBorder | UIBoxFlag_Clip |
 	                           UIBoxFlag_FloatingX | UIBoxFlag_FloatingY, key);
 	ui_signal_t signal = UISignalFromBox(ui, box);
-	if(signal.b_pressed && ui->input.b_ctrl)
-	{
-		BlueprintEditorPickOther(blueprint_editor, node->id);
-	}
-	else if(signal.b_pressed && !BlueprintEditorIsPicked(blueprint_editor, node->id))
-	{
-		BlueprintEditorPickNothing(blueprint_editor);
-		blueprint_editor->selected = node->id;
-	}
-	if(signal.b_pressed)
-	{
-		blueprint_editor->drag_x = node->x;
-		blueprint_editor->drag_y = node->y;
-		BlueprintEditorKeepPlaces(blueprint_editor, blueprint_editor->picked, blueprint_editor->picked_count);
-	}
-	if((signal.b_dragging || signal.b_released) && signal.b_drag_started && BlueprintEditorIsPicked(blueprint_editor, node->id))
-	{
-		f32 scale = BlueprintEditorScale(blueprint_editor);
-		node->x = F32Round(blueprint_editor->drag_x + signal.drag_delta_x / scale);
-		node->y = F32Round(blueprint_editor->drag_y + signal.drag_delta_y / scale);
-		BlueprintEditorMovePlaces(blueprint_editor, blueprint_editor->picked, blueprint_editor->picked_count, signal.drag_delta_x / scale, signal.drag_delta_y / scale);
-	}
-	else if(signal.b_released && !ui->input.b_ctrl && (blueprint_editor->picked_count > 0))
-	{
-		BlueprintEditorPickNothing(blueprint_editor); // a click, not a drag: only this one
-		blueprint_editor->selected = node->id;
-	}
+	BlueprintEditorPickAndMove(blueprint_editor, ui, &signal, node->id, false);
 	if(signal.b_right_clicked)
 	{
 		if(!BlueprintEditorIsPicked(blueprint_editor, node->id))
@@ -2994,7 +3184,19 @@ BlueprintEditorBuildComments(blueprint_editor_t *blueprint_editor, ui_state_t *u
 				if((node->x >= comment->x) && (node->x + BLUEPRINT_EDITOR_NODE_WIDTH <= comment->x + comment->width) &&
 				   (node->y >= comment->y) && (node->y + BlueprintEditorNodeHeight(blueprint_editor->working, node) <= comment->y + comment->height))
 				{
-					blueprint_editor->carried[blueprint_editor->carried_count++] = { node->id, node->x, node->y };
+					blueprint_editor->carried[blueprint_editor->carried_count++] = { node->id, false, node->x, node->y };
+				}
+			}
+
+			// And the bridges.
+			for(u32 at = 0;
+				(at < BLUEPRINT_REROUTES_MAX) && (blueprint_editor->working->reroutes[at].id != 0);
+				++at)
+			{
+				blueprint_reroute_t *reroute = &blueprint_editor->working->reroutes[at];
+				if((reroute->x >= comment->x) && (reroute->x <= comment->x + comment->width) && (reroute->y >= comment->y) && (reroute->y <= comment->y + comment->height))
+				{
+					blueprint_editor->carried[blueprint_editor->carried_count++] = { reroute->id, true, reroute->x, reroute->y };
 				}
 			}
 		}
@@ -3025,6 +3227,62 @@ BlueprintEditorBuildComments(blueprint_editor_t *blueprint_editor, ui_state_t *u
 			comment->width = (width > BLUEPRINT_EDITOR_COMMENT_MIN) ? width : BLUEPRINT_EDITOR_COMMENT_MIN;
 			comment->height = (height > BLUEPRINT_EDITOR_COMMENT_MIN) ? height : BLUEPRINT_EDITOR_COMMENT_MIN;
 		}
+	}
+}
+
+/** The square by a bridge: from it another wire is pulled, of what goes through the bridge and through the same ones up to there. A value can go to
+ * several boxes; what comes after, only to one: there the wire changes where it goes. */
+internal_f void
+BlueprintEditorBuildReroutePull(blueprint_editor_t *blueprint_editor, ui_state_t *ui, blueprint_reroute_t *reroute, ui_rect_t rect, ui_color_t color)
+{
+	char key[32];
+	text_format(key, sizeof(key), "###reroute_pull_%u", reroute->id);
+	ui_box_t *square = UIBuildBoxAt(ui, UIBoxFlag_Clickable | UIBoxFlag_DrawBackground | UIBoxFlag_DrawBorder | UIBoxFlag_DrawHotEffects, key, rect);
+	square->background_color = ui->theme.field_background;
+	square->border_color = color;
+	ui_signal_t pull = UISignalFromBox(ui, square);
+	if(pull.b_hovering)
+	{
+		blueprint_editor->hover_square = { BlueprintEditorHover_Reroute, reroute->id, 0, NAME_NONE };
+	}
+	if(pull.b_pressed)
+	{
+		BlueprintEditorPickNothing(blueprint_editor);
+		blueprint_editor->reroute_selected = reroute->id;
+	}
+
+	// It brings what any of the wires that go through the bridge does: all come out of the same place.
+	blueprint_asset_t *working = blueprint_editor->working;
+	u32 count = BlueprintEditorNodeCount(blueprint_editor);
+	for(u32 idx = 0;
+		pull.b_dragging && pull.b_drag_started && (blueprint_editor->wire_from == 0) && (idx < count * BLUEPRINT_EDITOR_WIRE_SLOTS);
+		++idx)
+	{
+		blueprint_editor_wire_t wire;
+		if(!BlueprintEditorFindWire(working, &working->nodes[idx / BLUEPRINT_EDITOR_WIRE_SLOTS], idx % BLUEPRINT_EDITOR_WIRE_SLOTS, &wire))
+		{
+			continue;
+		}
+		blueprint_reroute_t *reroutes[BLUEPRINT_REROUTES_MAX];
+		u32 reroute_count = BlueprintEditorWireReroutes(working, *wire.through, reroutes);
+		for(u32 at = 0;
+			at < reroute_count;
+			++at)
+		{
+			if(reroutes[at] == reroute)
+			{
+				BlueprintEditorReleaseWire(blueprint_editor);
+				blueprint_editor->wire_from = wire.from->id;
+				blueprint_editor->wire_output = wire.output;
+				blueprint_editor->b_wire_value = (wire.value != 0);
+				blueprint_editor->wire_value = wire.value ? wire.value->output : NAME_NONE;
+				blueprint_editor->wire_through = reroute->id;
+			}
+		}
+	}
+	if(pull.b_released && (blueprint_editor->wire_from != 0))
+	{
+		BlueprintEditorDropWire(blueprint_editor, ui);
 	}
 }
 
@@ -3098,25 +3356,21 @@ BlueprintEditorBuildReroutes(blueprint_editor_t *blueprint_editor, ui_state_t *u
 		                                { left, top, left + side, top + side });
 		square->custom_draw = b_lists[idx] ? BlueprintEditorDrawListSquare : 0;
 		square->background_color = colors[idx];
-		square->border_color = (blueprint_editor->reroute_selected == reroute->id) ? UI_COLOR(255, 255, 255, 255) : ui->theme.field_background;
+		square->border_color = BlueprintEditorIsPlacePicked(blueprint_editor, reroute->id, true) ? UI_COLOR(255, 255, 255, 255) : ui->theme.field_background;
 		ui_signal_t signal = UISignalFromBox(ui, square);
 		if(signal.b_hovering)
 		{
 			blueprint_editor->hover_square = { BlueprintEditorHover_Reroute, reroute->id, 0, NAME_NONE };
 		}
-		if(signal.b_pressed)
-		{
-			BlueprintEditorPickNothing(blueprint_editor);
-			blueprint_editor->reroute_selected = reroute->id;
-			blueprint_editor->drag_x = reroute->x;
-			blueprint_editor->drag_y = reroute->y;
-		}
-		if((signal.b_dragging || signal.b_released) && signal.b_drag_started)
-		{
-			reroute->x = F32Round(blueprint_editor->drag_x + signal.drag_delta_x / scale);
-			reroute->y = F32Round(blueprint_editor->drag_y + signal.drag_delta_y / scale);
-		}
+		BlueprintEditorPickAndMove(blueprint_editor, ui, &signal, reroute->id, true);
 		deleted = signal.b_right_clicked ? reroute->id : deleted;
+
+		// By the one that the mouse is on, or picked alone: the square to pull another wire from.
+		b32 b_hovered = (blueprint_editor->hover.kind == BlueprintEditorHover_Reroute) && (blueprint_editor->hover.node == reroute->id);
+		if(b_hovered || (blueprint_editor->reroute_selected == reroute->id))
+		{
+			BlueprintEditorBuildReroutePull(blueprint_editor, ui, reroute, { left + side, top, left + 2.0f * side, top + side }, colors[idx]);
+		}
 	}
 	if(deleted != 0)
 	{
@@ -3378,12 +3632,11 @@ BlueprintEditorAddFromMenu(blueprint_editor_t *blueprint_editor, blueprint_funct
 	member_definition *parameter = BlueprintEditorWireParameter(blueprint_editor, function);
 	if(node && blueprint_editor->b_wire_menu && parameter)
 	{
-		BlueprintEditorConnectValue(blueprint_editor, blueprint_editor->wire_from, blueprint_editor->wire_value, node->id,
-		                            NameFromText(blueprint_editor->string_table, (char*)parameter->name));
+		BlueprintEditorConnectPulled(blueprint_editor, node->id, NameFromText(blueprint_editor->string_table, (char*)parameter->name), false);
 	}
 	else if(node && blueprint_editor->b_wire_menu)
 	{
-		BlueprintEditorConnect(blueprint_editor, blueprint_editor->wire_from, blueprint_editor->wire_output, node->id, false);
+		BlueprintEditorConnectPulled(blueprint_editor, node->id, NAME_NONE, false);
 	}
 	BlueprintEditorReleaseWire(blueprint_editor);
 	return node;
@@ -4271,7 +4524,7 @@ BlueprintEditorBuildPicked(blueprint_editor_t *blueprint_editor, ui_state_t *ui,
 	if(!node && (blueprint_editor->reroute_selected != 0))
 	{
 		UILabel(ui, "Bridge");
-		BlueprintEditorBuildText(ui, font, (char*)"Its wire goes through it: drag it to where it is clear. It changes nothing of what the blueprint does.", text_width, ui->theme.text_weak);
+		BlueprintEditorBuildText(ui, font, (char*)"Its wire goes through it: drag it to where it is clear. It changes nothing of what the blueprint does. From the square by it, another wire is pulled.", text_width, ui->theme.text_weak);
 		if(UIButton(ui, "Take it off###reroute_delete").b_clicked)
 		{
 			BlueprintEditorDeleteReroute(blueprint_editor, blueprint_editor->reroute_selected);
@@ -4283,7 +4536,19 @@ BlueprintEditorBuildPicked(blueprint_editor_t *blueprint_editor, ui_state_t *ui,
 	if(!node && (blueprint_editor->picked_count > 0))
 	{
 		char text[BLUEPRINT_EDITOR_TEXT_MAX];
-		text_format(text, sizeof(text), "%u boxes picked", blueprint_editor->picked_count);
+		u32 bridge_count = 0;
+		for(u32 idx = 0;
+			idx < blueprint_editor->picked_count;
+			++idx)
+		{
+			bridge_count += blueprint_editor->picked[idx].b_reroute ? 1 : 0;
+		}
+		u32 box_count = blueprint_editor->picked_count - bridge_count;
+		text_format(text, sizeof(text), "%u box%s picked", box_count, (char*)((box_count == 1) ? "" : "es"));
+		if(bridge_count > 0)
+		{
+			text_format(text, sizeof(text), "%u box%s and %u bridge%s picked", box_count, (char*)((box_count == 1) ? "" : "es"), bridge_count, (char*)((bridge_count == 1) ? "" : "s"));
+		}
 		UILabel(ui, text);
 		BlueprintEditorBuildText(ui, font, (char*)"Drag one: they all move. The right button: copy, delete or put a comment round them.", text_width, ui->theme.text_weak);
 		UIPopLabelWidth(ui);
