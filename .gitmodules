@@ -1,6 +1,8 @@
 [submodule "source/MayoranaFramework"]
 	path = source/MayoranaFramework
 	url = https://github.com/lufi2544/MayoranaFramework.git
+	branch = main
 [submodule "source/mayorana-reflection"]
 	path = source/mayorana-reflection
 	url = https://github.com/lufi2544/mayorana-reflection.git
+	branch = main
