@@ -572,9 +572,9 @@ UISearchField(ui_state_t *ui, char *string, char *text, u32 capacity, f32 width)
 }
 
 global_f b32
-UIDropdownBegin(ui_state_t *ui, char *string, char *current, u32 length)
+UIDropdownBegin(ui_state_t *ui, char *string, char *current, u32 length, f32 width)
 {
-	ui_box_t *field = UIFieldRowBegin(ui, string, UI_TEXT_FIELD_WIDTH);
+	ui_box_t *field = UIFieldRowBegin(ui, string, width);
 	ui_signal_t signal = UISignalFromBox(ui, field);
 	// A click while open never gets here as a click: the press outside the list closed it and was eaten.
 	if(signal.b_clicked && field->key)

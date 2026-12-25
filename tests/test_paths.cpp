@@ -21,6 +21,7 @@ static tests_engine_dir_t k_tests_engine_dirs[] =
 	{ AddonsDir,        "AddonsDir" },
 	{ AnimationsDir,    "AnimationsDir" },
 	{ WidgetsDir,       "WidgetsDir"    },
+	{ BlueprintsDir,    "BlueprintsDir" },
 	{ ShadersDir,       "ShadersDir" },
 	{ EngineContentDir, "EngineContentDir" },
 	{ EditorContentDir, "EditorContentDir" },
@@ -48,7 +49,7 @@ TEST_CASE("every folder is relative to bin/ and ends in '/', ready to put a file
 TEST_CASE("the working folder is bin/, and the folders that come with the engine are there")
 {
 	CHECK(PlatformFileExists((char*)TESTS_PROGRAM("engine_tests")));
-	char *(*k_shipped[])() = { EngineDir, BinDir, AssetsDir, LevelsDir, ActorsDir, AddonsDir, AnimationsDir, ShadersDir,
+	char *(*k_shipped[])() = { EngineDir, BinDir, AssetsDir, LevelsDir, ActorsDir, AddonsDir, AnimationsDir, BlueprintsDir, ShadersDir,
 	                           EngineContentDir, EditorContentDir };
 	for(u32 idx = 0;
 		idx < ArrayCount(k_shipped);

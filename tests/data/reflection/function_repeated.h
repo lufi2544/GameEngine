@@ -2,8 +2,8 @@
 
 MY_FUNCTION()
 internal_f void
-TestsBad(blueprint_call_t *call);
+TestsBad();
 
 MY_FUNCTION()
 internal_f void
-TestsBad(blueprint_call_t *call, s32 amount);
+TestsBad(s32 amount);

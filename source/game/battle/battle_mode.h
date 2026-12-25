@@ -13,6 +13,7 @@
  *   battle_ai           the enemies' turn
  *   battle_hud          its widgets: turn, unit, End turn, result, health bars
  *   battle_hand_widgets the hand on the screen: a widget per card
+ *   battle_blueprint    what a fight lends the blueprints of its units: boxes and events
  *   battle_result       won or lost, in a level with a BattleReward: what was won, and on to the next level
  * The cards are the player's (progress_t::deck), or the heroes' of the level if they bring any (a battle opened alone). */
 

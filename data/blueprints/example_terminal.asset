@@ -1,6 +1,14 @@
 version 1
 asset Blueprint
 {
+	properties
+	{
+		{
+			name "times"
+			type BlueprintProperty_Number
+			text "0"
+		}
+	}
 	nodes
 	{
 		{
@@ -22,7 +30,7 @@ asset Blueprint
 			y 120
 			next
 			{
-				3
+				10
 				4
 			}
 			values
@@ -39,8 +47,8 @@ asset Blueprint
 			id 3
 			function "DialogSay"
 			target ""
-			x 560
-			y 40
+			x 1080
+			y -20
 			values
 			{
 				{
@@ -159,6 +167,91 @@ asset Blueprint
 				{
 					name "card"
 					text "Card_Patch"
+					from 0
+					output ""
+				}
+			}
+		}
+		{
+			id 10
+			function "PropertyAddNumber"
+			target ""
+			x 560
+			y -120
+			next
+			{
+				11
+			}
+			values
+			{
+				{
+					name "property"
+					text "times"
+					from 0
+					output ""
+				}
+				{
+					name "amount"
+					text "1"
+					from 0
+					output ""
+				}
+			}
+		}
+		{
+			id 11
+			function "IsGreater"
+			target ""
+			x 820
+			y -120
+			next
+			{
+				13
+				3
+			}
+			values
+			{
+				{
+					name "a"
+					text ""
+					from 12
+					output ""
+				}
+				{
+					name "b"
+					text "2"
+					from 0
+					output ""
+				}
+			}
+		}
+		{
+			id 12
+			function "PropertyGetNumber"
+			target ""
+			x 560
+			y 0
+			values
+			{
+				{
+					name "property"
+					text "times"
+					from 0
+					output ""
+				}
+			}
+		}
+		{
+			id 13
+			function "DialogSay"
+			target ""
+			x 1080
+			y -120
+			values
+			{
+				{
+					name "dialog"
+					text "../data/dialogs/example_terminal_again.asset"
 					from 0
 					output ""
 				}

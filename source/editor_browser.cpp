@@ -253,6 +253,24 @@ EditorBrowserIsFiltering(editor_browser_t *browser)
 }
 
 global_f void
+EditorBrowserPickType(editor_browser_t *browser, u32 asset_type, b32 b_add)
+{
+	b32 *b_on = &browser->b_types[EditorBrowserTypeSlot(asset_type)];
+	if(b_add)
+	{
+		*b_on = !*b_on;
+		return;
+	}
+
+	// Alone, or with others: of several, the one clicked stays.
+	b32 b_was_on = *b_on;
+	*b_on = false;
+	b32 b_others = EditorBrowserHasTypes(browser);
+	bytes_set(browser->b_types, 0, sizeof(browser->b_types));
+	*b_on = !b_was_on || b_others;
+}
+
+global_f void
 EditorBrowserClearFilters(editor_browser_t *browser)
 {
 	browser->search[0] = 0;
@@ -334,6 +352,10 @@ EditorBrowserNewAsset(engine_shared_data_t *shared_data, char *folder, char *nam
 		case AssetType_Widget:
 		{
 			b_written = WidgetToolWriteNew(string_table, path);
+		} break;
+		case AssetType_Blueprint:
+		{
+			b_written = BlueprintEditorWriteNew(string_table, path);
 		} break;
 		case AssetType_Level:
 		{
@@ -780,7 +802,7 @@ EditorBrowserFilterRoom(ui_state_t *ui, char *text, f32 width, f32 *x, u32 *row_
 	*x += needed;
 }
 
-/** A button per class the project has assets of, with how many: pressed, only those are shown (and of the others pressed). In as many rows
+/** A button per class the project has assets of, with how many: pressed, only those are shown; with Ctrl, those too. In as many rows
  * as they need in this width: returns how many. */
 internal_f u32
 EditorBrowserBuildFilters(editor_browser_t *browser, asset_registry_t *asset_registry, ui_state_t *ui, f32 width)
@@ -815,7 +837,7 @@ EditorBrowserBuildFilters(editor_browser_t *browser, asset_registry_t *asset_reg
 		signal.box->text_color = EditorAssetTypeColor(desc->asset_type);
 		if(signal.b_clicked)
 		{
-			*b_on = !*b_on;
+			EditorBrowserPickType(browser, desc->asset_type, ui->input.b_ctrl);
 		}
 		UISpacer(ui, 4.0f);
 	}

@@ -208,11 +208,8 @@ ExploreInteract(game_state_t *state, explore_state_t *explore, engine_shared_dat
 	}
 	if(near->interactable)
 	{
-		blueprint_call_t call = {};
-		call.shared_data = shared_data;
-		call.actor = near->actor;
-		OnInteract(&call);
 		actor_t *used = ActorManagerFindActor(SUBSYSTEM(shared_data, ActorManager), near->actor);
+		OnInteract(shared_data, used, explore->player.actor);
 		QuestManagerHappened(&state->quest_manager, shared_data, Happened_Used, used ? used->name : NAME_NONE, near->actor);
 		return;
 	}

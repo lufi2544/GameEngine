@@ -117,9 +117,9 @@ UIFormatF32(char *dest, u32 capacity, f32 value, u32 decimals);
  *         UIDropdownEnd(ui);
  *     }
  * Returns true while the list is open (then build the items and call UIDropdownEnd). Items are keyed by their
- * text: no two the same in one list. */
+ * text: no two the same in one list. width: pixels of the box, without its label. */
 global_f b32
-UIDropdownBegin(ui_state_t *ui, char *string, char *current, u32 length);
+UIDropdownBegin(ui_state_t *ui, char *string, char *current, u32 length, f32 width = UI_TEXT_FIELD_WIDTH);
 
 /** One item of the open list (b_current: shown in the accent colour). True the frame it is clicked (closes the list). */
 global_f b32

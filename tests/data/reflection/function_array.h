@@ -2,4 +2,4 @@
 
 MY_FUNCTION()
 internal_f void
-TestsBad(blueprint_call_t *call, s32 values[4]);
+TestsBad(s32 values[4]);

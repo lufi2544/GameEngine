@@ -9,4 +9,4 @@ struct tests_plain_t
 
 MY_FUNCTION()
 internal_f void
-TestsBad(blueprint_call_t *call, tests_plain_t *plain);
+TestsBad(tests_plain_t *plain);

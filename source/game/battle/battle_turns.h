@@ -30,5 +30,9 @@ BattleTurnsEnd(battle_turns_t *turns, battle_units_t *units);
 global_f b32
 BattleTurnsCheckEnd(battle_turns_t *turns, battle_units_t *units);
 
+/** The turn's number for the player: his and the enemies' are the same one, from 1. */
+global_f u32
+BattleTurnsRound(battle_turns_t *turns);
+
 global_f b32
 BattleTurnsIsOver(battle_turns_t *turns);

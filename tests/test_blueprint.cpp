@@ -33,6 +33,52 @@ TestsBlueprintWay(blueprint_manager_t *blueprint_manager)
 	return way;
 }
 
+/* Functions of nobody that have to do with structs, added while it lives: TestsGiveVec3(f32 x) gives (x, 20, how many times it was called), and
+ * the event TestsOnMoved says a whole transform. */
+static u32 g_tests_struct_calls;
+
+static b32
+TestsGiveVec3Bridge(blueprint_call_t *call, blueprint_given_t *given, void *parameters, void *result)
+{
+	++g_tests_struct_calls;
+	*(vec3_t*)result = { *(f32*)parameters, 20.0f, (f32)g_tests_struct_calls };
+	return true;
+}
+
+struct tests_struct_functions_t
+{
+	blueprint_function_desc_t rows[3];
+	blueprint_function_code_t code[2];
+
+	tests_struct_functions_t(blueprint_manager_t *blueprint_manager)
+	{
+		bytes_set(rows, 0, sizeof(rows));
+		rows[0].kind = BlueprintFunction_Value;
+		rows[0].name = (char*)"TestsGiveVec3";
+		rows[0].help = (char*)"";
+		rows[0].parameters = MetaType_vec3_t; // x, that it also gives, and two more
+		rows[0].result = MetaType_vec3_t;
+		rows[1].kind = BlueprintFunction_Event;
+		rows[1].name = (char*)"TestsOnMoved";
+		rows[1].help = (char*)"";
+		rows[1].parameters = MetaType_transform_t;
+		rows[2].kind = BlueprintFunction_Action;
+		rows[2].name = (char*)"TestsTakeVec3";
+		rows[2].help = (char*)"";
+		rows[2].parameters = MetaType_transform_t; // three of them
+		code[0] = { (char*)"TestsGiveVec3", TestsGiveVec3Bridge };
+		code[1] = { (char*)"TestsTakeVec3", [](blueprint_call_t *call, blueprint_given_t *given, void *parameters, void *result) -> b32 { return true; } };
+		g_tests_struct_calls = 0;
+		BlueprintFunctionsAdd(rows, ArrayCount(rows));
+		BlueprintManagerRegister(blueprint_manager, code, ArrayCount(code), 0);
+	}
+
+	~tests_struct_functions_t()
+	{
+		BlueprintFunctionsRemoveAdded();
+	}
+};
+
 /* One actor with a blueprint, a sprite, and its manager. */
 struct tests_blueprint_fixture_t
 {
@@ -220,13 +266,11 @@ TEST_CASE_FIXTURE(tests_blueprint_fixture_t, "its actor goes while it waits: it 
 	Begin("{ id 1 function \"OnBegin\" next { 2 } } { id 2 function \"WaitSeconds\" next { 3 } values { { name \"seconds\" text \"0.1\" } } }"
 	      "{ id 3 function \"WaitSeconds\" }");
 	Update(0.1f);
-	blueprint_call_t call = {};
-	call.shared_data = &g_engine->shared_data;
-	call.blueprint.path = path;
-	OnBegin(&call); // to the blueprint itself
+	soft_asset_t blueprint = { path };
+	BlueprintManagerSendEvent(&blueprint_manager, ACTOR_HANDLE_NONE, blueprint, (char*)"OnBegin", 0); // to the blueprint itself
 	Update(0.0f);
 	CHECK_EQ(blueprint_manager.run_count, 2u);
-	OnBegin(&call); // while the last one goes on: not again
+	BlueprintManagerSendEvent(&blueprint_manager, ACTOR_HANDLE_NONE, blueprint, (char*)"OnBegin", 0); // while the last one goes on: not again
 	CHECK_EQ(blueprint_manager.run_count, 2u);
 
 	ActorManagerDestroyActor(actor_manager, actor);
@@ -247,6 +291,119 @@ TEST_CASE_FIXTURE(tests_blueprint_fixture_t, "its file changes while it waits: i
 	CHECK(ActorManagerActorIsAlive(actor_manager, actor));
 }
 
+/* What the function of the next test was given. */
+static blueprint_given_t g_tests_blueprint_given;
+
+static b32
+TestsBlueprintBridge(blueprint_call_t *call, blueprint_given_t *given, void *parameters, void *result)
+{
+	g_tests_blueprint_given = *given;
+	return true;
+}
+
+TEST_CASE_FIXTURE(tests_blueprint_fixture_t, "what a function asks for by its pointers is found before it is called; without it, it is not")
+{
+	blueprint_function_desc_t function = {};
+	function.kind = BlueprintFunction_Action;
+	function.name = (char*)"TestsAsks";
+	function.bridge = TestsBlueprintBridge;
+	blueprint_run_t run = {};
+	blueprint_node_t node = {};
+	b32 answer = false;
+	char error[SERIALIZER_ERROR_MAX] = {};
+
+	// Its actor, and nobody.
+	function.b_actor = true;
+	CHECK_FALSE(BlueprintManagerCallFunction(&blueprint_manager, &run, &node, &function, 0, 0, &answer, error));
+	CHECK(TestsContains(error, (char*)"is about an actor, and there is none"));
+	run.actor = actor;
+	REQUIRE(BlueprintManagerCallFunction(&blueprint_manager, &run, &node, &function, 0, 0, &answer, error));
+	CHECK(g_tests_blueprint_given.actor == ActorManagerFindActor(actor_manager, actor));
+
+	// Its component.
+	function.component = ComponentType_Sprite;
+	CHECK_FALSE(BlueprintManagerCallFunction(&blueprint_manager, &run, &node, &function, 0, 0, &answer, error));
+	CHECK(TestsContains(error, (char*)"is of Sprite, and the actor has none"));
+	AttachSprite(true);
+	REQUIRE(BlueprintManagerCallFunction(&blueprint_manager, &run, &node, &function, 0, 0, &answer, error));
+	CHECK(((sprite_component_t*)g_tests_blueprint_given.component)->b_mirrored);
+
+	// The state of a game mode, only while it is the one in use.
+	game_mode_manager_t game_mode_manager;
+	tests_subsystem_scope_t scope(Subsystem_GameModeManager, &game_mode_manager);
+	GameModeManagerInit(&game_mode_manager, 0, &g_engine->shared_data);
+	u32 state[4] = {};
+	game_mode_manager.registered.state_memory = (u8*)state;
+	game_mode_manager.registered.modes[2].state_size = sizeof(state);
+	game_mode_manager.registered.active = 1;
+	function.game_mode = 2;
+	CHECK_FALSE(BlueprintManagerCallFunction(&blueprint_manager, &run, &node, &function, 0, 0, &answer, error));
+	CHECK(TestsContains(error, (char*)"it is not the one in use"));
+	game_mode_manager.registered.active = 2;
+	REQUIRE(BlueprintManagerCallFunction(&blueprint_manager, &run, &node, &function, 0, 0, &answer, error));
+	CHECK(g_tests_blueprint_given.mode_state == (void*)state);
+}
+
+TEST_CASE_FIXTURE(tests_blueprint_fixture_t, "a Data Asset it asks for is read before it is called; none, or one that cannot be read, and it is not")
+{
+	blueprint_function_desc_t function = {};
+	function.kind = BlueprintFunction_Action;
+	function.name = (char*)"TestsAsksAsset";
+	function.bridge = TestsBlueprintBridge;
+	function.parameters = MetaType_blueprint_component_t; // a struct with an asset
+	function.asset_types[0] = AssetType_Blueprint;
+	function.loaded_count = 1;
+	blueprint_run_t run = {};
+	blueprint_node_t node = {};
+	b32 answer = false;
+	char error[SERIALIZER_ERROR_MAX] = {};
+	soft_asset_t parameters = {};
+	CHECK_FALSE(BlueprintManagerCallFunction(&blueprint_manager, &run, &node, &function, &parameters, 0, &answer, error));
+	CHECK(TestsContains(error, (char*)"a Blueprint, and it has none"));
+
+	Write("{ id 7 function \"OnBegin\" }");
+	parameters.path = path;
+	REQUIRE(BlueprintManagerCallFunction(&blueprint_manager, &run, &node, &function, &parameters, 0, &answer, error));
+	CHECK_EQ(((blueprint_asset_t*)g_tests_blueprint_given.assets[0])->nodes[0].id, 7u);
+
+	parameters.path = NameFromText(TestsLevelStrings(), (char*)"engine_tests_not_there.tmp");
+	CHECK_FALSE(BlueprintManagerCallFunction(&blueprint_manager, &run, &node, &function, &parameters, 0, &answer, error));
+	CHECK(TestsContains(error, (char*)"could not be read"));
+}
+
+TEST_CASE_FIXTURE(tests_blueprint_fixture_t, "what it needs: the components of its boxes about itself, each one once, and who lacks them; said when the game begins")
+{
+	Begin("{ id 1 function \"OnBegin\" next { 2 } }"
+	      "{ id 2 function \"SpriteSetMirrored\" next { 3 } }"
+	      "{ id 3 function \"SpriteIsMirrored\" next { 4 } }"
+	      "{ id 4 function \"AnimationSetState\" target \"crate\" }" // of another one
+	      "{ id 5 function \"NotThere\" }");
+	soft_asset_t soft = { path };
+	blueprint_asset_t *blueprint = (blueprint_asset_t*)AssetManagerGet(assets.asset_manager, soft, AssetType_Blueprint);
+	REQUIRE(blueprint);
+	blueprint_needs_t needs;
+	BlueprintNeeds(blueprint, &needs);
+	REQUIRE_EQ(needs.component_count, 1u);
+	CHECK_EQ(needs.components[0], (u32)ComponentType_Sprite);
+	CHECK(needs.asset_event == nullptr);
+
+	// Who lacks it, and the box about another one once it is about itself.
+	char text[128];
+	CHECK_EQ(BlueprintNeedsWriteMissing(&needs, ActorManagerFindActor(actor_manager, actor), text, sizeof(text)), 1u);
+	CHECK(TestsText(text) == "Sprite");
+	BlueprintFindNode(blueprint, 4)->target = NAME_NONE;
+	BlueprintNeeds(blueprint, &needs);
+	CHECK_EQ(BlueprintNeedsWriteMissing(&needs, 0, text, sizeof(text)), 2u);
+	CHECK(TestsText(text) == "Sprite, Animation");
+
+	// It is only a warning: it runs, up to the box that needs it.
+	Update(0.1f);
+	CHECK(TestsContains(Way().to_cstr(), (char*)"1 OnBegin"));
+	AttachSprite(false);
+	CHECK_EQ(BlueprintNeedsWriteMissing(&needs, ActorManagerFindActor(actor_manager, actor), text, sizeof(text)), 1u);
+	CHECK(TestsText(text) == "Animation");
+}
+
 /////////////
 /// Values that come by a wire
 
@@ -262,6 +419,234 @@ TEST_CASE_FIXTURE(tests_blueprint_fixture_t, "a value by a wire: calculated from
 	AttachSprite(true);
 	Update(0.1f);
 	CHECK_EQ(Way(), "1 OnBegin > 2 IsGreater (a = 49) = Yes > 3 WaitSeconds (seconds = 0) > 4 SpriteSetMirrored");
+}
+
+TEST_CASE_FIXTURE(tests_blueprint_fixture_t, "a struct is broken: a member, two of the same call, the whole of it, and one that is not there")
+{
+	tests_struct_functions_t functions(&blueprint_manager);
+	Begin("{ id 1 function \"OnBegin\" next { 2 } }"
+	      "{ id 2 function \"IsGreater\" next { 3 3 } values { { name \"a\" text \"2\" } } }"
+	      "{ id 3 function \"WaitSeconds\" next { 5 } values { { name \"seconds\" from 4 } } }"
+	      "{ id 4 function \"AddFloat\" values { { name \"a\" from 9 output \"z\" } { name \"b\" from 9 output \"z\" } } }"
+	      "{ id 5 function \"TestsTakeVec3\" values { { name \"position\" from 9 } } }"
+	      "{ id 9 function \"TestsGiveVec3\" values { { name \"x\" text \"7\" } } }");
+	Update(0.1f); // one call for the two wires: 1 + 1
+	CHECK_EQ(g_tests_struct_calls, 1u);
+	Update(5.0f);
+	string_t way = Way();
+	CAPTURE(way);
+	CHECK(TestsContains(way.to_cstr(), (char*)"3 WaitSeconds (seconds = 2)"));
+	CHECK(TestsContains(way.to_cstr(), (char*)"5 TestsTakeVec3 (position = "));
+	vec3_t given = *(vec3_t*)blueprint_manager.visits[blueprint_manager.visit_count - 1].parameters;
+	CHECK_EQ(given.x, 7.0f);
+	CHECK_EQ(given.y, 20.0f);
+	CHECK_EQ(given.z, 2.0f); // another box: another call
+
+	// A member that is not there (any more): wrong before it runs, and when it does.
+	Write("{ id 1 function \"OnBegin\" next { 2 } } { id 2 function \"WaitSeconds\" values { { name \"seconds\" from 9 output \"health\" } } }"
+	      "{ id 9 function \"TestsGiveVec3\" }");
+	AssetManagerClearReflected(assets.asset_manager);
+	BlueprintManagerClear(&blueprint_manager);
+	soft_asset_t soft = { path };
+	blueprint_asset_t *blueprint = (blueprint_asset_t*)AssetManagerGet(assets.asset_manager, soft, AssetType_Blueprint);
+	char problem[SERIALIZER_ERROR_MAX];
+	CHECK(BlueprintNodeProblem(blueprint, BlueprintFindNode(blueprint, 2), TestsLevelStrings(), problem));
+	CHECK(TestsContains(problem, (char*)"box 9, that does not give it: health"));
+	Update(0.1f);
+	CHECK_EQ(Way(), "1 OnBegin");
+}
+
+TEST_CASE_FIXTURE(tests_blueprint_fixture_t, "a struct that an event says: one of its members, the whole of it, and as a filter")
+{
+	tests_struct_functions_t functions(&blueprint_manager);
+	Begin("{ id 1 function \"TestsOnMoved\" next { 2 } }"
+	      "{ id 2 function \"TestsTakeVec3\" next { 3 } values { { name \"scale\" from 1 output \"position\" } } }"
+	      "{ id 3 function \"WaitSeconds\" values { { name \"seconds\" from 1 output \"position.y\" } } }"
+	      "{ id 4 function \"TestsOnMoved\" values { { name \"scale\" text \"{ x 9 y 9 z 9 }\" } } }");
+	transform_t moved = TransformIdentity();
+	moved.position = { 1.0f, 0.5f, 3.0f };
+	CHECK_EQ(BlueprintManagerSendEvent(&blueprint_manager, actor, SOFT_ASSET_NONE, (char*)"TestsOnMoved", &moved), 1u); // not the one of the other scale
+	Update(0.1f);
+	Update(1.0f);
+	string_t way = Way();
+	CAPTURE(way);
+	CHECK(TestsContains(way.to_cstr(), (char*)"3 WaitSeconds (seconds = 0.5)"));
+	vec3_t scale = ((transform_t*)blueprint_manager.visits[1].parameters)->scale;
+	CHECK_EQ(scale.x, 1.0f);
+	CHECK_EQ(scale.z, 3.0f);
+}
+
+TEST_CASE_FIXTURE(tests_blueprint_fixture_t, "properties: the logic is shared, what each actor keeps is its own; they begin as the file says, and go with the actor")
+{
+	// Each time it begins, one more; the second actor starts apart.
+	Write(TestsFormat("%s", "{ id 1 function \"OnBegin\" next { 2 } }"
+	      "{ id 2 function \"PropertyAddNumber\" next { 3 } values { { name \"property\" text \"times\" } { name \"amount\" text \"2\" } } }"
+	      "{ id 3 function \"PropertySetNumber\" next { 5 } values { { name \"property\" text \"last\" } { name \"value\" from 4 } } }"
+	      "{ id 4 function \"PropertyGetNumber\" values { { name \"property\" text \"times\" } } }"
+	      "{ id 5 function \"PropertySetActor\" next { 7 } values { { name \"property\" text \"who\" } { name \"value\" from 6 } } }"
+	      "{ id 6 function \"Self\" }"
+	      "{ id 7 function \"WaitSeconds\" values { { name \"seconds\" from 8 } } }"
+	      "{ id 8 function \"PropertyGetDecimal\" values { { name \"property\" text \"pause\" } } } }"
+	      "properties { { name \"times\" type BlueprintProperty_Number text \"5\" } { name \"last\" }"
+	      "{ name \"who\" type BlueprintProperty_Actor } { name \"pause\" type BlueprintProperty_Decimal text \"100.5\" }"
+	      "{ name \"sure\" type BlueprintProperty_YesNo text \"true\" }").to_cstr());
+	AssetManagerClearReflected(assets.asset_manager);
+	transform_t transform = TransformIdentity();
+	actor_handle_t other = ActorManagerCreateActor(actor_manager, &transform);
+	blueprint_component_t component = { path };
+	REQUIRE(ActorManagerActorAddComponent(actor_manager, actor, ComponentType_Blueprint, &component));
+	REQUIRE(ActorManagerActorAddComponent(actor_manager, other, ComponentType_Blueprint, &component));
+	Update(0.1f);
+	CHECK(TestsContains(Way().to_cstr(), (char*)"2 PropertyAddNumber (property = times)"));
+	blueprint_memory_t *memory = BlueprintManagerFindMemory(&blueprint_manager, path, actor);
+	blueprint_memory_t *other_memory = BlueprintManagerFindMemory(&blueprint_manager, path, other);
+	REQUIRE(memory);
+	REQUIRE(other_memory);
+	CHECK(memory != other_memory);
+	CHECK_EQ(PropertyGetNumber(memory, NameFromText(TestsLevelStrings(), (char*)"times")), 7);
+	CHECK_EQ(PropertyGetNumber(memory, NameFromText(TestsLevelStrings(), (char*)"last")), 7);
+	CHECK(ActorHandleEqual(PropertyGetActor(memory, NameFromText(TestsLevelStrings(), (char*)"who")), actor));
+	CHECK(ActorHandleEqual(PropertyGetActor(other_memory, NameFromText(TestsLevelStrings(), (char*)"who")), other));
+	CHECK_EQ(PropertyGetDecimal(memory, NameFromText(TestsLevelStrings(), (char*)"pause")), 100.5f);
+	CHECK(PropertyGetYesNo(memory, NameFromText(TestsLevelStrings(), (char*)"sure")));
+
+	// One changes: the other does not. It goes with its actor, and all of it when the game stops.
+	PropertySetNumber(memory, NameFromText(TestsLevelStrings(), (char*)"times"), 50);
+	CHECK_EQ(PropertyGetNumber(other_memory, NameFromText(TestsLevelStrings(), (char*)"times")), 7);
+	ActorManagerDestroyActor(actor_manager, actor);
+	Update(0.1f);
+	CHECK(BlueprintManagerFindMemory(&blueprint_manager, path, actor) == nullptr);
+	CHECK(BlueprintManagerFindMemory(&blueprint_manager, path, other) != nullptr);
+	CHECK_EQ(blueprint_manager.memory_count, 1u);
+	BlueprintManagerClear(&blueprint_manager);
+	CHECK_EQ(blueprint_manager.memory_count, 0u);
+}
+
+TEST_CASE_FIXTURE(tests_blueprint_fixture_t, "properties when the file changes while it plays: a new one begins, the same ones stay, one of another type begins again")
+{
+	static blueprint_asset_t blueprint;
+	blueprint = {};
+	string_table_t *strings = TestsLevelStrings();
+	blueprint.properties[0] = { NameFromText(strings, (char*)"times"), BlueprintProperty_Number, NAME_NONE };
+	blueprint.properties[1] = { NameFromText(strings, (char*)"sure"), BlueprintProperty_YesNo, NAME_NONE };
+	blueprint_run_t run = {};
+	run.blueprint = path;
+	run.actor = actor;
+	run.b_of_actor = true;
+	blueprint_memory_t *memory = BlueprintManagerRunMemory(&blueprint_manager, &run, &blueprint);
+	REQUIRE(memory);
+	PropertySetNumber(memory, blueprint.properties[0].name, 3);
+	PropertySetYesNo(memory, blueprint.properties[1].name, true);
+
+	blueprint.properties[2] = blueprint.properties[0];
+	blueprint.properties[0] = { NameFromText(strings, (char*)"extra"), BlueprintProperty_Number, NameFromText(strings, (char*)"9") };
+	blueprint.properties[1].type = BlueprintProperty_Decimal;
+	REQUIRE(BlueprintManagerRunMemory(&blueprint_manager, &run, &blueprint) == memory);
+	CHECK_EQ(memory->value_count, 3u);
+	CHECK_EQ(PropertyGetNumber(memory, blueprint.properties[0].name), 9);
+	CHECK_EQ(PropertyGetDecimal(memory, blueprint.properties[1].name), 0.0f);
+	CHECK_EQ(PropertyGetNumber(memory, blueprint.properties[2].name), 3);
+
+	// Of an asset (a quest): only one, whoever it is about.
+	run.b_of_actor = false;
+	blueprint_memory_t *of_asset = BlueprintManagerRunMemory(&blueprint_manager, &run, &blueprint);
+	CHECK(of_asset != memory);
+	run.actor = ACTOR_HANDLE_NONE;
+	CHECK(BlueprintManagerRunMemory(&blueprint_manager, &run, &blueprint) == of_asset);
+
+	// No room for more: it is said, not written over another one.
+	blueprint_manager.memory_count = BLUEPRINT_MEMORIES_MAX;
+	run.blueprint = NameFromText(strings, (char*)"another");
+	CHECK(BlueprintManagerRunMemory(&blueprint_manager, &run, &blueprint) == nullptr);
+	blueprint_manager.memory_count = 0;
+
+	// What is wrong with a box: no property, one that is not there, and one of another type.
+	blueprint_node_t node = {};
+	node.id = 1;
+	node.function = NameFromText(strings, (char*)"PropertyGetNumber");
+	char problem[SERIALIZER_ERROR_MAX];
+	CHECK(BlueprintNodeProblem(&blueprint, &node, strings, problem));
+	CHECK(TestsContains(problem, (char*)"which property"));
+	node.values[0].name = NameFromText(strings, (char*)"property");
+	node.values[0].text = NameFromText(strings, (char*)"gone");
+	CHECK(BlueprintNodeProblem(&blueprint, &node, strings, problem));
+	CHECK(TestsContains(problem, (char*)"no property gone"));
+	node.values[0].text = blueprint.properties[1].name;
+	CHECK(BlueprintNodeProblem(&blueprint, &node, strings, problem));
+	CHECK(TestsContains(problem, (char*)"another type"));
+}
+
+TEST_CASE_FIXTURE(tests_blueprint_fixture_t, "whom a box is about comes by a wire: before its name, and nobody or somebody who is gone ends it there")
+{
+	// Self about the crate gives the crate; the box about it has another name written, that does not count.
+	transform_t transform = TransformIdentity();
+	actor_handle_t crate = ActorManagerCreateActor(actor_manager, &transform);
+	ActorManagerFindActor(actor_manager, crate)->name = NameFromText(TestsLevelStrings(), (char*)"crate");
+	Begin("{ id 1 function \"OnBegin\" next { 2 } }"
+	      "{ id 2 function \"ActorDestroy\" target \"nobody\" next { 3 } values { { name \"(actor)\" from 9 } } }"
+	      "{ id 3 function \"SpriteSetMirrored\" }"
+	      "{ id 9 function \"Self\" target \"crate\" }");
+	Update(0.1f);
+	CHECK(TestsContains(Way().to_cstr(), (char*)"1 OnBegin > 2 ActorDestroy"));
+	CHECK_FALSE(ActorManagerActorIsAlive(actor_manager, crate));
+	CHECK(ActorManagerActorIsAlive(actor_manager, actor));
+
+	// Without anybody, or with somebody who is gone, it is not called.
+	blueprint_node_t node = {};
+	name_t target = NameFromText(TestsLevelStrings(), (char*)BLUEPRINT_TARGET);
+	REQUIRE(BlueprintNodeWireValue(&node, target, 9, NAME_NONE));
+	CHECK(BlueprintNodeTargetIsWired(&node));
+	blueprint_run_t run = {};
+	run.actor = actor;
+	b32 answer = false;
+	char error[SERIALIZER_ERROR_MAX] = {};
+	blueprint_function_desc_t *destroy = BlueprintFunctionFind((char*)"ActorDestroy");
+	CHECK_FALSE(BlueprintManagerCallFunction(&blueprint_manager, &run, &node, destroy, 0, 0, &answer, error, ACTOR_HANDLE_NONE));
+	CHECK(TestsContains(error, (char*)"it gives nobody"));
+	CHECK_FALSE(BlueprintManagerCallFunction(&blueprint_manager, &run, &node, destroy, 0, 0, &answer, error, crate));
+	CHECK(TestsContains(error, (char*)"it is not there any more"));
+	CHECK(ActorManagerActorIsAlive(actor_manager, actor));
+
+	// Its texts are written again: the wire stays.
+	node.function = NameFromText(TestsLevelStrings(), (char*)"SpriteSetMirrored");
+	function_SpriteSetMirrored_t parameters = { true };
+	BlueprintNodeWriteValues(TestsLevelStrings(), &node, BlueprintFunctionFind((char*)"SpriteSetMirrored"), &parameters);
+	CHECK(BlueprintNodeTargetIsWired(&node));
+	CHECK(TestsText(NameText(BlueprintNodeValue(&node, (char*)"b_mirrored"))) == "true");
+}
+
+TEST_CASE_FIXTURE(tests_blueprint_fixture_t, "what is wrong with an actor by a wire: written, to a box about nobody, not an actor; and it is not a need of its own")
+{
+	struct tests_wrong_t
+	{
+		const char *node;
+		const char *says;
+	};
+	tests_wrong_t wrong[] =
+	{
+		{ "{ id 2 function \"ActorDestroy\" values { { name \"(actor)\" text \"crate\" } } }", "comes by a wire" },
+		{ "{ id 2 function \"WaitSeconds\" values { { name \"(actor)\" from 9 } } }",          "(actor)" },
+		{ "{ id 2 function \"ActorDestroy\" values { { name \"(actor)\" from 8 } } }",         "box 8" },
+		{ "{ id 2 function \"SpriteSetMirrored\" values { { name \"(actor)\" from 9 } } }",    "" },
+	};
+	soft_asset_t soft = { path };
+	for(u32 idx = 0;
+		idx < ArrayCount(wrong);
+		++idx)
+	{
+		CAPTURE(wrong[idx].node);
+		Write(TestsFormat("{ id 1 function \"OnBegin\" next { 2 } } %s { id 8 function \"Add\" } { id 9 function \"Self\" target \"crate\" }", wrong[idx].node).to_cstr());
+		AssetManagerClearReflected(assets.asset_manager);
+		blueprint_asset_t *blueprint = (blueprint_asset_t*)AssetManagerGet(assets.asset_manager, soft, AssetType_Blueprint);
+		REQUIRE(blueprint);
+		char problem[SERIALIZER_ERROR_MAX];
+		CHECK_EQ(BlueprintNodeProblem(blueprint, BlueprintFindNode(blueprint, 2), TestsLevelStrings(), problem) != 0, wrong[idx].says[0] != 0);
+		CAPTURE(problem);
+		CHECK(TestsContains(problem, (char*)wrong[idx].says));
+	}
+	blueprint_needs_t needs;
+	BlueprintNeeds((blueprint_asset_t*)AssetManagerGet(assets.asset_manager, soft, AssetType_Blueprint), &needs);
+	CHECK_EQ(needs.component_count, 0u); // the Sprite has to be the crate's
 }
 
 TEST_CASE_FIXTURE(tests_blueprint_fixture_t, "a Wait takes its values when it is entered: a number at random is the same until it is over")
@@ -291,26 +676,24 @@ TEST_CASE("numbers at random: always between the two, both included, in any orde
 	BlueprintManagerInit(&blueprint_manager, 0, &g_engine->shared_data);
 	CHECK_NE(blueprint_manager.random, 0u);
 	blueprint_manager.random = 99;
-	blueprint_call_t call = {};
-	call.shared_data = &g_engine->shared_data;
 	u32 seen = 0;
 	for(u32 idx = 0;
 		idx < 200;
 		++idx)
 	{
-		s32 number = (idx & 1) ? RandomRange(&call, -1, 2) : RandomRange(&call, 2, -1);
+		s32 number = (idx & 1) ? RandomRange(&g_engine->shared_data, -1, 2) : RandomRange(&g_engine->shared_data, 2, -1);
 		REQUIRE((number >= -1 && number <= 2));
 		seen |= 1u << (number + 1);
-		f32 decimals = RandomRangeFloat(&call, 0.5f, 0.75f);
+		f32 decimals = RandomRangeFloat(&g_engine->shared_data, 0.5f, 0.75f);
 		REQUIRE((decimals >= 0.5f && decimals <= 0.75f));
 	}
 	CHECK_EQ(seen, 15u); // the four of them
-	CHECK_EQ(RandomRange(&call, 7, 7), 7);
-	RandomRange(&call, (s32)0x80000000, 0x7FFFFFFF); // the whole of it does not divide by zero
+	CHECK_EQ(RandomRange(&g_engine->shared_data, 7, 7), 7);
+	RandomRange(&g_engine->shared_data, (s32)0x80000000, 0x7FFFFFFF); // the whole of it does not divide by zero
 	blueprint_manager.random = 99;
-	s32 first = RandomRange(&call, 0, 1000000);
+	s32 first = RandomRange(&g_engine->shared_data, 0, 1000000);
 	blueprint_manager.random = 99;
-	CHECK_EQ(RandomRange(&call, 0, 1000000), first);
+	CHECK_EQ(RandomRange(&g_engine->shared_data, 0, 1000000), first);
 }
 
 TEST_CASE_FIXTURE(tests_blueprint_fixture_t, "a value of a component, of this actor or of another one, and what cannot be calculated ends it")
@@ -361,15 +744,16 @@ TEST_CASE_FIXTURE(tests_blueprint_fixture_t, "a value in the middle of the way i
 	Update(0.1f);
 	CHECK_EQ(Way(), "1 OnBegin");
 
-	// Ten boxes, each one twice the next: a thousand calls.
+	// Ten pairs of boxes, each box from the two of the next pair: a thousand calls (two wires from the same box would be only one).
 	string_t nodes = TestsText("{ id 1 function \"OnBegin\" next { 2 } } { id 2 function \"IsEqual\" values { { name \"a\" from 10 } } }");
 	for(u32 id = 10;
-		id < 20;
+		id < 30;
 		++id)
 	{
-		nodes = TestsFormat("%s { id %u function \"Add\" values { { name \"a\" from %u } { name \"b\" from %u } } }", nodes.to_cstr(), id, id + 1, id + 1);
+		u32 next = id + 2 - (id & 1);
+		nodes = TestsFormat("%s { id %u function \"Add\" values { { name \"a\" from %u } { name \"b\" from %u } } }", nodes.to_cstr(), id, next, next + 1);
 	}
-	Write(TestsFormat("%s { id 20 function \"Add\" }", nodes.to_cstr()).to_cstr());
+	Write(TestsFormat("%s { id 30 function \"Add\" } { id 31 function \"Add\" }", nodes.to_cstr()).to_cstr());
 	AssetManagerClearReflected(assets.asset_manager);
 	BlueprintManagerClear(&blueprint_manager);
 	Update(0.1f);

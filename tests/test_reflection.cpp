@@ -502,39 +502,60 @@ TEST_CASE("arrays and sizes that cannot be: the tool says why and generates noth
 
 TEST_CASE("MY_FUNCTION(): the struct of its parameters, its bridge and its row, all from its signature")
 {
-	CHECK_EQ(TestsRunReflectionTool((char*)"functions.h", (char*)"game"), 0u);
+	CHECK_EQ(TestsRunReflectionTool((char*)"functions.h", (char*)"game", 0, (char*)"-c " TESTS_REFLECTION_EXTRA), 0u);
 	string_t generated = TestsReadGeneratedFile(TESTS_REFLECTION_GENERATED);
 	CAPTURE(generated);
 
-	// Its parameters: a struct in their order, reflected as any other. The call and the component are not in it.
+	// Its parameters: a struct in their order, reflected as any other. Its pointers are not in it.
 	CHECK(TestsContains(generated.to_cstr(), (char*)"struct function_TestsHealthDamage_t\n{\n\ts32 amount;\n\tenum_tests_damage damage;\n};"));
 	CHECK(TestsContains(generated.to_cstr(), (char*)"{\"damage\", MetaType_enum_tests_damage, OFFSET_OF(function_TestsHealthDamage_t, damage), 0, 0}"));
 	CHECK(TestsContains(generated.to_cstr(), (char*)"&definition_of_function_TestsHealthDamage_t,"));
 	CHECK_FALSE(TestsContains(generated.to_cstr(), (char*)"function_TestsHealthIsAlive_t")); // it has none
 
 	// Its bridge, in the order of the signature.
-	CHECK(TestsContains(generated.to_cstr(), (char*)"\tTestsHealthDamage(call, (tests_health_t*)component, "
+	CHECK(TestsContains(generated.to_cstr(), (char*)"\tTestsHealthDamage(call->shared_data, given->actor, (tests_health_t*)given->component, "
 	                    "((function_TestsHealthDamage_t*)parameters)->amount, ((function_TestsHealthDamage_t*)parameters)->damage);\n\treturn true;"));
-	CHECK(TestsContains(generated.to_cstr(), (char*)"\treturn TestsHealthIsAlive(call, (tests_health_t*)component);"));
+	CHECK(TestsContains(generated.to_cstr(), (char*)"\treturn TestsHealthIsAlive((tests_health_t*)given->component);"));
+	CHECK(TestsContains(generated.to_cstr(), (char*)"\t*(s32*)result = TestsAdd(((function_TestsAdd_t*)parameters)->a, ((function_TestsAdd_t*)parameters)->b);"));
+	CHECK(TestsContains(generated.to_cstr(), (char*)"\tTestsNothing();"));
+	CHECK(TestsContains(generated.to_cstr(), (char*)"= TestsBattleTurn((tests_state_t*)call->context, (tests_battle_t*)given->mode_state);"));
+	CHECK(TestsContains(generated.to_cstr(), (char*)"\treturn TestsWait(call, (tests_state_t*)call->context, ((function_TestsWait_t*)parameters)->seconds);"));
 
 	// Its row: what it is, the comment above it in one line (a block or lines of //), its component.
 	CHECK(TestsContains(generated.to_cstr(), (char*)"{ BlueprintFunction_Action, \"TestsHealthDamage\", \"Takes health away, \\\"for real\\\".\", "
-	                    "GameType_Health, MetaType_function_TestsHealthDamage_t, MetaType_none, 0 }"));
+	                    "GameType_Health, 0, true, 0, MetaType_function_TestsHealthDamage_t, MetaType_none, {}, 0, 0 }"));
 	CHECK(TestsContains(generated.to_cstr(), (char*)"{ BlueprintFunction_Question, \"TestsHealthIsAlive\", \"Whether it is still alive.\", "
-	                    "GameType_Health, MetaType_none, MetaType_none, 0 }"));
-	CHECK(TestsContains(generated.to_cstr(), (char*)"{ BlueprintFunction_Wait, \"TestsWait\", \"\", 0, MetaType_function_TestsWait_t, MetaType_none, 0 }"));
+	                    "GameType_Health, 0, false, 0, MetaType_none, MetaType_none, {}, 0, 0 }"));
+	CHECK(TestsContains(generated.to_cstr(), (char*)"\"TestsBattleTurn\", \"\", 0, 0, false, GameModeType_Battle, MetaType_none, MetaType_s32, {}, 0, 0 }"));
+	CHECK(TestsContains(generated.to_cstr(), (char*)"{ BlueprintFunction_Wait, \"TestsWait\", \"\", 0, 0, false, 0, MetaType_function_TestsWait_t, MetaType_none, {}, 0, 0 }"));
+	// A Data Asset it gets read: it is in its struct, before its values, and the bridge passes the one that was read. The class of one it only names.
+	CHECK(TestsContains(generated.to_cstr(), (char*)"struct function_TestsCardsMix_t\n{\n\tsoft_asset_t first;\n\tsoft_asset_t second;\n\ts32 times;\n\tsoft_asset_t third;\n\tsoft_asset_t any;\n};"));
+	CHECK(TestsContains(generated.to_cstr(), (char*)"\tTestsCardsMix((tests_state_t*)call->context, (tests_card_t*)given->assets[0], (tests_card_t*)given->assets[1], "
+	                    "((function_TestsCardsMix_t*)parameters)->times, ((function_TestsCardsMix_t*)parameters)->third, ((function_TestsCardsMix_t*)parameters)->any);"));
+	CHECK(TestsContains(generated.to_cstr(), (char*)"MetaType_function_TestsCardsMix_t, MetaType_none, { GameType_Card, GameType_Card, 0, GameType_Card, 0 }, 2, 0 }"));
 	// What it returns is a value: its bridge leaves it where it is told, and its row says its type.
-	CHECK(TestsContains(generated.to_cstr(), (char*)"\t*(enum_tests_damage*)result = TestsHealthWeakness(call, (tests_health_t*)component);\n\treturn true;"));
-	CHECK(TestsContains(generated.to_cstr(), (char*)"{ BlueprintFunction_Value, \"TestsHealthWeakness\", \"\", GameType_Health, MetaType_none, MetaType_enum_tests_damage, 0 }"));
+	CHECK(TestsContains(generated.to_cstr(), (char*)"\t*(enum_tests_damage*)result = TestsHealthWeakness((tests_health_t*)given->component);\n\treturn true;"));
+	CHECK(TestsContains(generated.to_cstr(), (char*)"{ BlueprintFunction_Value, \"TestsHealthWeakness\", \"\", GameType_Health, 0, false, 0, MetaType_none, MetaType_enum_tests_damage, {}, 0, 0 }"));
 	// A game's code is in a table apart: the engine's copy of its rows does not point into the DLL.
 	CHECK(TestsContains(generated.to_cstr(), (char*)"k_game_function_code[] =\n{\n"));
 	CHECK(TestsContains(generated.to_cstr(), (char*)"\t{ \"TestsHealthDamage\", blueprint_bridge_TestsHealthDamage },\n"));
 	CHECK_FALSE(TestsContains(generated.to_cstr(), (char*)"TestsNotMarked"));
 
 	// An event: no bridge, and its body.
-	CHECK(TestsContains(generated.to_cstr(), (char*)"{ BlueprintFunction_Event, \"TestsOnStep\", \"\", 0, MetaType_function_TestsOnStep_t, MetaType_none, 0 }"));
-	CHECK(TestsContains(generated.to_cstr(), (char*)"TestsOnStep(blueprint_call_t *call, u32 step)\n{\n\tfunction_TestsOnStep_t parameters = {};\n"
-	                    "\tparameters.step = step;\n\treturn BlueprintManagerSendEvent(SUBSYSTEM(call->shared_data, BlueprintManager), call, (char*)\"TestsOnStep\", &parameters);"));
+	CHECK(TestsContains(generated.to_cstr(), (char*)"{ BlueprintFunction_Event, \"TestsOnStep\", \"\", 0, 0, false, 0, MetaType_function_TestsOnStep_t, MetaType_none, {}, 0, 0 }"));
+	CHECK(TestsContains(generated.to_cstr(), (char*)"TestsOnStep(engine_shared_data_t *shared_data, actor_t *actor, u32 step)\n{\n"
+	                    "\tactor_handle_t blueprint_actor = actor ? actor->handle : ACTOR_HANDLE_NONE;\n\tfunction_TestsOnStep_t parameters = {};\n\tparameters.step = step;\n"
+	                    "\treturn BlueprintManagerSendEvent(SUBSYSTEM(shared_data, BlueprintManager), blueprint_actor, SOFT_ASSET_NONE, (char*)\"TestsOnStep\", &parameters);"));
+
+	// One of a component, with its code: who has it, then the code, then the blueprints.
+	CHECK(TestsContains(generated.to_cstr(), (char*)"static void\nTestsOnHit_Implementation(engine_shared_data_t *shared_data, actor_t *actor, tests_health_t *component, s32 amount);"));
+	CHECK(TestsContains(generated.to_cstr(), (char*)"ActorFindComponent(actor, (u8)GameType_Health) : 0;\n\tif(!component)\n\t{\n\t\treturn 0;\n\t}\n"
+	                    "\tTestsOnHit_Implementation(shared_data, actor, component, amount);\n\tfunction_TestsOnHit_t parameters = {};"));
+	CHECK(TestsContains(generated.to_cstr(), (char*)"{ BlueprintFunction_Event, \"TestsOnHit\", \"\", GameType_Health, 0, false, 0, "));
+
+	// One of a Data Asset: only its own blueprint hears it.
+	CHECK(TestsContains(generated.to_cstr(), (char*)"\tif(!card || NameIsNone(card->blueprint.path))\n\t{\n\t\treturn 0;\n\t}\n"
+	                    "\treturn BlueprintManagerSendEvent(SUBSYSTEM(shared_data, BlueprintManager), blueprint_actor, card->blueprint, (char*)\"TestsOnPlayed\", 0);"));
 	CHECK_FALSE(TestsContains(generated.to_cstr(), (char*)"blueprint_bridge_TestsOnStep"));
 
 	// Without any, nothing of all this.
@@ -555,14 +576,23 @@ TEST_CASE("functions that cannot be: the tool says why and generates nothing")
 	};
 	tests_function_refused_t refused[] =
 	{
-		{ (char*)"function_no_call.h",       (char*)"the first parameter of a MY_FUNCTION is a blueprint_call_t"  },
-		{ (char*)"function_empty.h",         (char*)"the first parameter of a MY_FUNCTION is a blueprint_call_t"  },
+		{ (char*)"function_call.h",          (char*)"blueprint_call_t is only for a MY_FUNCTION(Wait)"           },
+		{ (char*)"function_two_components.h", (char*)"one and two are the same kind of pointer"                },
+		{ (char*)"function_assets_parameter.h", (char*)"Assets= says card, and it has no soft_asset_t called that"  },
+		{ (char*)"function_assets_class.h", (char*)"there is no Data Asset called Nobody"                  },
+		{ (char*)"function_assets_list.h",  (char*)"Assets= is a list of parameters and their Data Asset"         },
+		{ (char*)"function_two_states.h",    (char*)"are both MY_STRUCT(GameState)"                              },
+		{ (char*)"function_class.h",         (char*)"there is no component or Data Asset called Nobody"          },
+		{ (char*)"function_class_no_event.h", (char*)"only for a MY_FUNCTION(Event)"                           },
+		{ (char*)"function_event_no_actor.h", (char*)"are engine_shared_data_t *, actor_t *"                   },
+		{ (char*)"function_event_pointer.h", (char*)"plain cannot be a pointer"                                  },
+		{ (char*)"function_event_no_blueprint.h", (char*)"has no member \"soft_asset_t blueprint\""             },
 		{ (char*)"function_return.h",        (char*)"it returns tests_unknown_t, that is not reflected"            },
 		{ (char*)"function_return_pointer.h", (char*)"by value, not a pointer"                                 },
 		{ (char*)"function_wait_value.h",    (char*)"a MY_FUNCTION(Wait) returns b32"                             },
 		{ (char*)"function_wait_void.h",     (char*)"a MY_FUNCTION(Wait) returns b32"                             },
-		{ (char*)"function_pointer.h",       (char*)"out is a pointer"                                            },
-		{ (char*)"function_not_component.h", (char*)"tests_plain_t is not a component"                            },
+		{ (char*)"function_pointer.h",       (char*)"actor is a pointer after a value"                                   },
+		{ (char*)"function_not_component.h", (char*)"nobody can give it plain, a tests_plain_t"                            },
 		{ (char*)"function_unknown_type.h",  (char*)"the type of b_on, b32, is not reflected (a bool is)"         },
 		{ (char*)"function_array.h",         (char*)"is not a type and a name"                                    },
 		{ (char*)"function_repeated.h",      (char*)"two MY_FUNCTION called TestsBad"                             },
@@ -634,9 +664,11 @@ TEST_CASE("the engine's functions: called with only their row, their parameters 
 	CHECK_EQ(is_mirrored->component, (u32)ComponentType_Sprite);
 	CHECK_EQ(is_mirrored->parameters, (u32)MetaType_none);
 	sprite_component_t sprite = SpriteComponent();
-	CHECK_FALSE(is_mirrored->bridge(&call, &sprite, 0, 0));
+	blueprint_given_t given = {};
+	given.component = &sprite;
+	CHECK_FALSE(is_mirrored->bridge(&call, &given, 0, 0));
 	sprite.b_mirrored = true;
-	CHECK(is_mirrored->bridge(&call, &sprite, 0, 0));
+	CHECK(is_mirrored->bridge(&call, &given, 0, 0));
 
 	// A value: what it gives, where it is told.
 	blueprint_function_desc_t *multiply = TestsFindBlueprintFunction("Multiply");

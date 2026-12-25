@@ -26,6 +26,14 @@ global_f void
 BattleActionStart(battle_action_t *action, battle_board_t *board, battle_units_t *units, battle_order_t *order,
                   engine_shared_data_t *shared_data);
 
-/** Its frame. True while it is still running. */
+/** A unit takes damage outside of an order (a blueprint): as in a hit, it is told and shows it, and if it falls, it leaves. */
+global_f void
+BattleActionDamageUnit(battle_board_t *board, battle_units_t *units, u32 unit, s32 damage, engine_shared_data_t *shared_data);
+
+/** The actors of the fallen whose blueprint did something in its OnDied leave once it is over: each frame. b_all: now, all of them. */
+global_f void
+BattleActionRemoveLeaving(battle_units_t *units, engine_shared_data_t *shared_data, b32 b_all);
+
+/** Its frame. True while it is still running. If its unit fell before its hit, it ends there. */
 global_f b32
 BattleActionUpdate(battle_action_t *action, battle_board_t *board, battle_units_t *units, engine_shared_data_t *shared_data, f32 dt);

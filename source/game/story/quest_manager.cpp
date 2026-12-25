@@ -35,18 +35,11 @@ QuestManagerAdvance(quest_manager_t *quest_manager, u32 quest_idx, quest_asset_t
 	progress->b_finished = (progress->steps_done >= QuestStepCount(quest));
 	quest_manager->last_begun = quest_idx + 1;
 	LOG(LogGame, Log, "Quest %s: step %u done%s", NameText(progress->quest.path), progress->steps_done, progress->b_finished ? ", finished" : "");
-	if(NameIsNone(quest->blueprint.path))
-	{
-		return;
-	}
-	blueprint_call_t call = {};
-	call.shared_data = happened->shared_data;
-	call.actor = happened->actor;
-	call.blueprint = quest->blueprint;
-	u32 heard = OnQuestStep(&call, (s32)progress->steps_done);
+	actor_t *actor = ActorManagerFindActor(SUBSYSTEM(happened->shared_data, ActorManager), happened->actor); // 0: with nobody
+	u32 heard = OnQuestStep(happened->shared_data, actor, quest, (s32)progress->steps_done);
 	if(progress->b_finished)
 	{
-		heard += OnQuestFinished(&call);
+		heard += OnQuestFinished(happened->shared_data, actor, quest);
 	}
 	happened->b_heard = happened->b_heard || (heard > 0);
 }

@@ -106,6 +106,16 @@ EditorLevelTabIsDirty(editor_tab_t *tab)
 /////////////////////
 //// An actor type
 
+/** What was asked with the Open of a tab's asset properties. */
+internal_f void
+EditorTabAskOpen(editor_open_asset_t *open_asset)
+{
+	if(!NameIsNone(open_asset->path))
+	{
+		EditorTabsAskOpen(&g_editor_tabs, open_asset->path, open_asset->b_window, open_asset->actor);
+	}
+}
+
 struct editor_actor_tab_t
 {
 	editor_t editor;
@@ -186,6 +196,12 @@ EditorActorTabUpdate(editor_tab_t *tab, editor_tab_frame_t *tab_frame)
 			EditorNotify(editor, LogVerbosity_Error, "NOT saved: %s could not be written (see the log)", name);
 		}
 	}
+	if(frame.b_add_blueprint_request)
+	{
+		EditorAddBlueprint(editor, &frame, engine);
+	}
+	editor_open_asset_t open_asset = { frame.asset_opened, frame.b_open_in_window, frame.asset_opened_by };
+	EditorTabAskOpen(&open_asset);
 	EditorTabShowEntities(tab_frame, &frame, &state->world.camera);
 }
 
@@ -293,6 +309,7 @@ internal_f void
 EditorWidgetTabUpdate(editor_tab_t *tab, editor_tab_frame_t *frame)
 {
 	WidgetToolUpdate((widget_tool_t*)tab->state, tab->ui, frame->ui_input, frame->draw, frame->font, frame->mono_font, frame->dt);
+	EditorTabAskOpen(&((widget_tool_t*)tab->state)->open_asset);
 }
 
 internal_f b32
@@ -321,10 +338,49 @@ EditorBlueprintTabOpen(editor_tab_t *tab, engine_t *engine)
 	return BlueprintEditorOpen(blueprint_editor, tab->asset);
 }
 
+/** The actor this tab was opened from, of the level or of the world of another tab. 0 if there is none, or it is not there any more. */
+internal_f actor_t*
+EditorTabOpenedFrom(editor_tab_t *tab, engine_t *engine)
+{
+	u32 kind = ActorHandleKind(tab->opened_from);
+	if(kind == HandleKind_Actor)
+	{
+		return ActorManagerFindActor(SUBSYSTEM(&engine->shared_data, ActorManager), tab->opened_from);
+	}
+	for(u32 idx = 1;
+		idx < ArrayCount(g_editor_tabs.tabs);
+		++idx)
+	{
+		editor_tab_t *other = &g_editor_tabs.tabs[idx];
+		if(other->world && (other->handle_kind == kind))
+		{
+			return ActorManagerFindActor(other->world, tab->opened_from);
+		}
+	}
+	return 0;
+}
+
 internal_f void
 EditorBlueprintTabUpdate(editor_tab_t *tab, editor_tab_frame_t *frame)
 {
-	BlueprintEditorUpdate((blueprint_editor_t*)tab->state, tab->ui, frame->ui_input, frame->draw, frame->font, frame->mono_font, frame->dt);
+	blueprint_editor_t *blueprint_editor = (blueprint_editor_t*)tab->state;
+	blueprint_editor->actor = EditorTabOpenedFrom(tab, frame->engine);
+	BlueprintEditorUpdate(blueprint_editor, tab->ui, frame->ui_input, frame->draw, frame->font, frame->mono_font, frame->dt);
+	EditorTabAskOpen(&blueprint_editor->open_asset);
+
+	// An actor of the level that lacks something was clicked: picked there, and the level in front.
+	actor_t *asked = ActorManagerFindActor(SUBSYSTEM(&frame->engine->shared_data, ActorManager), blueprint_editor->ask_select);
+	if(asked && g_editor.b_playing)
+	{
+		EditorNoticeSay(&blueprint_editor->notice, LogVerbosity_Warning, "Stop the game to pick it");
+	}
+	else if(asked)
+	{
+		EditorSelect(&g_editor, asked);
+		g_editor_tabs.request.request = EditorTabRequest_Show;
+		g_editor_tabs.request.tab = EDITOR_TAB_LEVEL;
+		WindowBringToFront(&frame->engine->main_window);
+	}
 }
 
 internal_f b32
@@ -357,6 +413,7 @@ EditorDataAssetTabUpdate(editor_tab_t *tab, editor_tab_frame_t *frame)
 {
 	DataAssetInspectorUpdate((data_asset_inspector_t*)tab->state, tab->ui, frame->ui_input, frame->draw, frame->font, frame->mono_font,
 	                         frame->dt);
+	EditorTabAskOpen(&((data_asset_inspector_t*)tab->state)->open_asset);
 }
 
 internal_f b32
@@ -733,8 +790,9 @@ EditorTabsInit(editor_tabs_t *editor_tabs, arena_t *memory)
 }
 
 global_f void
-EditorTabsAskOpen(editor_tabs_t *editor_tabs, name_t asset, b32 b_window)
+EditorTabsAskOpen(editor_tabs_t *editor_tabs, name_t asset, b32 b_window, actor_handle_t actor)
 {
+	editor_tabs->ask_actor = actor;
 	editor_tabs->ask_open = asset;
 	editor_tabs->b_ask_window = b_window;
 }
@@ -851,6 +909,16 @@ EditorTabsClose(editor_tabs_t *editor_tabs, u32 tab_idx)
 	if(EditorTabKind(tab)->close && tab->state)
 	{
 		EditorTabKind(tab)->close(tab);
+	}
+	// Its actors go with it: another tab here will have handles like theirs.
+	for(u32 idx = 0;
+		idx < ArrayCount(editor_tabs->tabs);
+		++idx)
+	{
+		if(ActorHandleKind(editor_tabs->tabs[idx].opened_from) == tab->handle_kind)
+		{
+			editor_tabs->tabs[idx].opened_from = ACTOR_HANDLE_NONE;
+		}
 	}
 	arena_t memory = tab->memory;
 	*tab = {};
@@ -1292,6 +1360,7 @@ EditorTabsApplyOpen(editor_tabs_t *editor_tabs, engine_t *engine)
 	editor_tab_t *tab = EditorTabsFind(editor_tabs, path);
 	if(tab)
 	{
+		tab->opened_from = editor_tabs->ask_actor;
 		editor_tabs->windows[tab->window].active = (u32)(tab - editor_tabs->tabs);
 		if(tab->window != WINDOW_MAIN)
 		{
@@ -1307,7 +1376,12 @@ EditorTabsApplyOpen(editor_tabs_t *editor_tabs, engine_t *engine)
 		EditorNotify(&g_editor, LogVerbosity_Warning, "%s: %s", EditorFileName(NameText(path)), reason);
 		return;
 	}
-	if(editor_tabs->b_ask_window)
+	editor_tabs->tabs[editor_tabs->windows[WINDOW_MAIN].active].opened_from = editor_tabs->ask_actor;
+	if(!editor_tabs->b_ask_window)
+	{
+		WindowBringToFront(&engine->main_window); // it may have been asked from another one
+	}
+	else
 	{
 		s32 x = 0;
 		s32 y = 0;
@@ -1417,7 +1491,7 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 		editor_tabs->b_start_done = true;
 		if(CommandLineHas("asset"))
 		{
-			EditorTabsAskOpen(editor_tabs, NameFromText(SUBSYSTEM(&engine->shared_data, StringTable), CommandLineGet("asset")), false);
+			EditorTabsAskOpen(editor_tabs, NameFromText(SUBSYSTEM(&engine->shared_data, StringTable), CommandLineGet("asset")), false, ACTOR_HANDLE_NONE);
 		}
 	}
 

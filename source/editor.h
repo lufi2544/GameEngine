@@ -104,6 +104,7 @@ struct editor_frame_t
 	b32 b_ui_wants_mouse;  // the UI owns the pointer; no world picking or mouse camera control
 	b32 b_play_stop_clicked; // the Inspector's Play / Stop button, this frame (EditorUpdate toggles, as with P)
 	b32 b_save_type_clicked; // the Inspector's Save as type button, this frame
+	b32 b_add_blueprint_clicked; // ... and its Add blueprint
 	b32 b_isolate_clicked;   // the Inspector's Isolate / Back button, this frame (as with I)
 	b32 b_ui_wants_keyboard; // something of the UI is being typed into: no editor keys (P, Tab, Ctrl+S, camera)
 	string_table_t *string_table; // where typed strings (component properties) are interned; 0 = not editable
@@ -117,8 +118,9 @@ struct editor_frame_t
 	asset_registry_t *asset_registry; // the project's assets (the browser, editor_browser.h); 0 = no browser
 	name_t asset_clicked;  // the browser: this one was clicked (select it)
 	name_t asset_dragged;  // the browser: this actor type is being dragged (place one in the level)
-	name_t asset_opened;   // the browser: double click, or Open in its menu
-	b32 b_open_in_window;  // ... in a window of its own (Ctrl + double click)
+	name_t asset_opened;   // the browser: double click, or Open in its menu; the Inspector: Open next to an asset
+	b32 b_open_in_window;  // ... in a window of its own (with Ctrl)
+	actor_handle_t asset_opened_by; // ... the actor that uses it, none = asked from somewhere else
 	u32 new_asset_type;    // the browser's New: make one of this class in the open folder, AssetType_None = no
 	name_t path_copied;    // the browser's menu: this path to the clipboard
 	name_t path_shown;     // ... and this one shown in the system's file browser
@@ -147,6 +149,7 @@ struct editor_frame_t
 	b32 b_refresh_assets;  // the browser's Refresh: scan the assets again (the engine does it)
 	b32 b_import_assets;   // the browser's Import: an .asset for every file that has none (the engine does it)
 	b32 b_save_type_request; // save the selected actor as a new actor asset (the engine does it), then EditorSetType
+	b32 b_add_blueprint_request; // make a blueprint for the selected actor, give it to it and open it (EditorAddBlueprint)
 	b32 b_save_edited_type_request; // Ctrl+S while editing a type: write type_actor to type_path (the engine does it)
 	b32 b_run_game;        // Play: the game's update runs this frame (the editor did nothing else)
 	b32 b_build_game_request; // F10 or the Build game button: build game.dll (the engine does it, the reload follows)
@@ -342,6 +345,7 @@ struct editor_t
 	actor_handle_t isolated;   // the isolated view (I): only this actor, on the grid; none = the whole level
 	camera_t isolate_camera;   // the camera before isolating, back when leaving
 	name_t selected_asset;     // the browser's selection (its path: kept across a Refresh), none = nothing
+	name_t unreadable_blueprint; // of the selected actor, and it could not be read: not tried (and logged) each frame
 	editor_browser_t browser;  // the assets, at the bottom (Ctrl+B): there it is this or the Log
 	u32 mode;                  // enum_editor_mode (B)
 	b32 b_mode_busy;           // the mode is in the middle of something (a stroke): the frames are its own
@@ -431,6 +435,8 @@ EditorNoticeDraw(editor_notice_t *notice, ui_state_t *ui, f32 dt, ui_draw_list_t
 global_f void
 EditorNotify(editor_t *editor, u32 verbosity, char *format, ...);
 
+#define EDITOR_ASSET_FIELD_WIDTH 150.0f // the dropdown of an asset: its buttons fit after it in the Inspector
+
 /** Where the editable properties come from and what they can take: the component type (its asset properties,
  * ComponentAssetPropertyType) and the asset selected in the browser. */
 struct editor_property_context_t
@@ -440,8 +446,14 @@ struct editor_property_context_t
 	name_t selected_asset;            // none = none
 	asset_registry_t *asset_registry; // 0 = none
 	u32 soft_asset_type;              // the soft assets drawn can only be of this class (EditorSoftAssetClass); AssetType_None: of any
+	editor_open_asset_t *open_asset;  // where Open leaves the asset it was clicked for; 0 = the assets have no Open
 	b32 b_skip_arrays;                // whoever draws edits the arrays elsewhere (the Data Asset Inspector, on its left)
 };
+
+/** The "Open" next to an asset property: its asset is asked for in context->open_asset. Dimmed and inert if there is none, or its class is not
+ * edited in a tab. Nothing if the context has no open_asset. */
+global_f void
+EditorDrawOpenAssetButton(ui_state_t *ui, char *member_name, editor_property_context_t *context, name_t path);
 
 /** The reflected properties of a struct, editable in place (the inspector, Settings, the Data Asset Inspector): numbers, bools, names, enums
  * as dropdowns, soft assets as a dropdown of every asset, structs inside, arrays as lists (add by filling the empty one after the used
@@ -477,6 +489,15 @@ EditorDrawAssetItems(ui_state_t *ui, asset_registry_t *asset_registry, u32 asset
  * (the asset's file stays). */
 global_f void
 EditorSetType(editor_t *editor, name_t type);
+
+/** The selected actor runs this blueprint: its component, a new one if it has none. An edit like any other (the asset's file stays). */
+global_f void
+EditorSetBlueprint(editor_t *editor, name_t blueprint);
+
+/** A new blueprint in BlueprintsDir(), called like the selected actor (or its type; with a number if there is one already), with an OnBegin:
+ * the actor's from now on, and asked to be opened (frame->asset_opened). */
+global_f void
+EditorAddBlueprint(editor_t *editor, editor_frame_t *frame, engine_t *engine);
 
 /** Where the ray passes closest to the line origin + s * axis (axis unit length): returns s. False if the ray runs
  * parallel to the axis (an axis pointing at the camera cannot be dragged along). */

@@ -320,6 +320,7 @@ static const tests_battle_level_desc_t k_tests_battle_levels[] =
 {
 	{ "../data/levels/battle.level",      "Battle on 10 x 8 tiles: 2 heroes, 3 enemies"  },
 	{ "../data/levels/city_battle.level", "Battle on 13 x 13 tiles: 2 heroes, 4 enemies" },
+	{ "../data/levels/battle_blueprint_example.level", "Battle on 10 x 8 tiles: 2 heroes, 3 enemies" },
 };
 
 TEST_CASE("the battle levels: their mode begins with its board and units read from the level, and its unit assets are in the registry")

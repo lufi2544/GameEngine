@@ -1,0 +1,185 @@
+version 1
+asset Blueprint
+{
+	properties
+	{
+		{
+			name "talked"
+			type BlueprintProperty_YesNo
+			text ""
+		}
+	}
+	nodes
+	{
+		{
+			id 1
+			function "OnHit"
+			target ""
+			x 40
+			y 40
+			next
+			{
+				2
+			}
+		}
+		{
+			id 2
+			function "IsGreater"
+			target ""
+			x 300
+			y 40
+			next
+			{
+				8
+			}
+			values
+			{
+				{
+					name "a"
+					text "51"
+					from 0
+					output ""
+				}
+				{
+					name "b"
+					text ""
+					from 5
+					output "health_percent"
+				}
+			}
+		}
+		{
+			id 8
+			function "IsTrue"
+			target ""
+			x 560
+			y 40
+			next
+			{
+				0
+				9
+			}
+			values
+			{
+				{
+					name "b_value"
+					text ""
+					from 10
+					output ""
+				}
+			}
+		}
+		{
+			id 9
+			function "PropertySetYesNo"
+			target ""
+			x 820
+			y 40
+			next
+			{
+				3
+			}
+			values
+			{
+				{
+					name "property"
+					text "talked"
+					from 0
+					output ""
+				}
+				{
+					name "b_value"
+					text "true"
+					from 0
+					output ""
+				}
+			}
+		}
+		{
+			id 3
+			function "DialogSay"
+			target ""
+			x 1080
+			y 40
+			next
+			{
+				4
+			}
+			values
+			{
+				{
+					name "dialog"
+					text "../data/dialogs/example_thug.asset"
+					from 0
+					output ""
+				}
+			}
+		}
+		{
+			id 4
+			function "UnitStun"
+			target ""
+			x 1340
+			y 40
+			values
+			{
+				{
+					name "(actor)"
+					text ""
+					from 1
+					output "attacker"
+				}
+			}
+		}
+		{
+			id 5
+			function "UnitInfo"
+			target ""
+			x 40
+			y 200
+		}
+		{
+			id 10
+			function "PropertyGetYesNo"
+			target ""
+			x 300
+			y 240
+			values
+			{
+				{
+					name "property"
+					text "talked"
+					from 0
+					output ""
+				}
+			}
+		}
+		{
+			id 6
+			function "OnDied"
+			target ""
+			x 40
+			y 440
+			next
+			{
+				7
+			}
+		}
+		{
+			id 7
+			function "CreditsGive"
+			target ""
+			x 300
+			y 440
+			values
+			{
+				{
+					name "amount"
+					text "5"
+					from 0
+					output ""
+				}
+			}
+		}
+	}
+}

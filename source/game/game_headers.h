@@ -21,6 +21,7 @@
 #include "game/deck/card_widget.h"
 #include "game/deck/cards_screen.h"
 #include "game/battle/battle_mode.h"
+#include "game/battle/battle_blueprint.h"
 #include "game/game.h"
 #include "game/explore/explore_mode.h"
 #include "game/blueprint/game_blueprint_functions.h"

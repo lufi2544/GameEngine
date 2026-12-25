@@ -87,11 +87,11 @@ BattleHudUpdate(battle_hud_t *hud, engine_shared_data_t *shared_data, battle_uni
 	char text[64];
 	if(turns->phase == BattlePhase_PlayerTurn)
 	{
-		text_format(text, sizeof(text), (char*)"Turn %u: yours, %u plays", (turns->turn + 1) / 2, hand->plays_left);
+		text_format(text, sizeof(text), (char*)"Turn %u: yours, %u plays", BattleTurnsRound(turns), hand->plays_left);
 	}
 	else
 	{
-		text_format(text, sizeof(text), (char*)"Turn %u: the enemy's", (turns->turn + 1) / 2);
+		text_format(text, sizeof(text), (char*)"Turn %u: the enemy's", BattleTurnsRound(turns));
 	}
 	WidgetManagerSetText(widget_manager, hud->hud, BattleHudId_Turn, text);
 
@@ -148,7 +148,7 @@ BattleHudUpdate(battle_hud_t *hud, engine_shared_data_t *shared_data, battle_uni
 		WidgetManagerSetValue(widget_manager, hud->bars[idx], UnitBarId_Health, (f32)unit->health / (f32)unit->max_health);
 		color_t stunned = BATTLE_STUNNED_COLOR;
 		WidgetManagerSetColor(widget_manager, hud->bars[idx], UnitBarId_Health,
-		                      unit->b_stunned ? stunned : k_battle_teams[unit->team % UnitTeam_Num].bar);
+		                      (unit->b_stunned || unit->b_lost_turn) ? stunned : k_battle_teams[unit->team % UnitTeam_Num].bar);
 	}
 }
 

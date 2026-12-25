@@ -1081,7 +1081,11 @@ WidgetToolBuildProperties(widget_tool_t *tool, ui_state_t *ui, ui_rect_t rect, f
 		editor_property_context_t context = {};
 		context.string_table = tool->string_table;
 		context.asset_registry = tool->asset_registry;
+		context.open_asset = &tool->open_asset;
+		UIRowBegin(ui, "");
 		EditorDrawAssetDropdown(ui, (char*)"texture", AssetType_Texture, &context, &element->texture);
+		EditorDrawOpenAssetButton(ui, (char*)"texture", &context, element->texture);
+		UIRowEnd(ui);
 	}
 	if((element->type == WidgetElement_Label) || (element->type == WidgetElement_Button))
 	{
@@ -1168,6 +1172,7 @@ global_f void
 WidgetToolUpdate(widget_tool_t *tool, ui_state_t *ui, ui_input_t *input, ui_draw_list_t *draw, font_t *font, font_t *mono_font, f32 dt)
 {
 	TRACE(WidgetToolUpdate);
+	tool->open_asset = {};
 	if((input->window_width <= 0.0f) || (input->window_height <= 0.0f))
 	{
 		return; // minimized

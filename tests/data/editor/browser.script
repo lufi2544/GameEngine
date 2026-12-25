@@ -17,6 +17,9 @@ expect box "###asset_../data/animations/test_script_new.asset"
 expect no_box "###asset_../data/animations/test_kira.asset"
 click "###filter_6"             # the widgets
 expect no_box "###asset_../data/animations/test_script_new.asset"
+click "###filter_1"             # the actors, in place of the widgets: one at a time
+click "###filter_5"             # and the animations, in place of the actors
+expect box "###asset_../data/animations/test_script_new.asset"
 click "###browser_clear"
 click "Search"
 type test_script_new

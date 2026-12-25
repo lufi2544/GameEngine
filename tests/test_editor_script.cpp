@@ -129,10 +129,12 @@ TestsRunScript(const char *script)
 #define TESTS_SCRIPT_COPY   "../data/animations/test_script_copy.asset"
 #define TESTS_SCRIPT_BLUEPRINT "../data/blueprints/test_script_copy.asset"
 #define TESTS_SCRIPT_NEW    "../data/animations/test_script_new.asset"
+#define TESTS_SCRIPT_DOOR   "../data/blueprints/test_script_door.asset"
+#define TESTS_SCRIPT_DOOR_2 "../data/blueprints/test_script_door_2.asset"
 #define TESTS_SCRIPT_STATS  "../data/actors/test_script_stats.asset"
 
 /* The files the scripts write: deleted before (one that crashed left them) and after. */
-static const char *k_tests_script_files[] = { TESTS_SCRIPT_COPY, TESTS_SCRIPT_BLUEPRINT, TESTS_SCRIPT_NEW, TESTS_SCRIPT_STATS, TESTS_SCRIPT_GAME, TESTS_SCRIPT_GAME_B };
+static const char *k_tests_script_files[] = { TESTS_SCRIPT_COPY, TESTS_SCRIPT_BLUEPRINT, TESTS_SCRIPT_NEW, TESTS_SCRIPT_DOOR, TESTS_SCRIPT_DOOR_2, TESTS_SCRIPT_STATS, TESTS_SCRIPT_GAME, TESTS_SCRIPT_GAME_B };
 
 static void
 TestsDeleteScriptFiles()
@@ -150,11 +152,13 @@ TEST_CASE("--script: the scripts of tests/data/editor")
 	struct { const char *name; const char *options; } scripts[] =
 	{
 		{ "open_each",     TESTS_SCRIPT_SIZE },
+		{ "open_asset",    TESTS_SCRIPT_SIZE },
 		{ "tab_to_window", "--width 900 --height 560" }, // smaller than the new window: their tabs are not in the same place
 		{ "two_windows",   TESTS_SCRIPT_SIZE },
 		{ "unsaved",       TESTS_SCRIPT_SIZE },
 		{ "save",          TESTS_SCRIPT_SIZE },
 		{ "blueprint",     TESTS_SCRIPT_SIZE },
+		{ "add_blueprint", TESTS_SCRIPT_SIZE },
 		{ "browser",       TESTS_SCRIPT_SIZE },
 		{ "input",         TESTS_SCRIPT_SIZE },
 		{ "eight_tabs",    TESTS_SCRIPT_SIZE },

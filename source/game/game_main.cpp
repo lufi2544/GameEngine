@@ -34,7 +34,7 @@
 #include "debug_draw_types.h"   // what it paints on the world (DEBUG_COLOR, the lists of a game mode's frame)
 #include "widget_types.h"       // its widgets: handles, the names of their elements, their events
 #include "component_types.h"    // component types by number (ActorManagerActorAddComponent)
-#include "blueprint_types.h"    // its blueprint functions: MY_FUNCTION(), blueprint_call_t
+#include "blueprint_types.h"    // its blueprint functions: MY_FUNCTION()
 #include "engine_api.h"
 #include "game_api.h"
 #include "engine_api_game.h"    // the engine's functions by their own names, LOG and TRACE

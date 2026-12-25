@@ -152,8 +152,8 @@ struct tests_game_module_data_table_t
 		types_of_game.game_modes = modes;
 		types_of_game.game_mode_count = 2;
 		types_of_game.game_mode_default = 2;
-		functions[0] = { BlueprintFunction_Action, (char*)"BadHurt", (char*)"Hurts it.", GAME_TYPE_FIRST, 2, 0, 0 };
-		functions[1] = { BlueprintFunction_Question, (char*)"BadIsHurt", 0, 0, 0, 0, 0 };
+		functions[0] = { BlueprintFunction_Action, (char*)"BadHurt", (char*)"Hurts it.", GAME_TYPE_FIRST, 0, true, 1, 2, 0, {} };
+		functions[1] = { BlueprintFunction_Question, (char*)"BadIsHurt", 0, 0, 0, false, 0, 0, 0, {} };
 		types_of_game.functions = functions;
 		types_of_game.function_count = 2;
 	}
@@ -261,11 +261,23 @@ TEST_CASE_FIXTURE(tests_game_module_data_fixture_t, "types that are not valid ar
 		engine.functions[1].name = (char*)"WaitSeconds";
 		CHECK_FALSE(engine.Read());
 	}
-	SUBCASE("a blueprint function of a component that is not there, or whose parameters are not a struct")
+	SUBCASE("a blueprint function of a component or a game mode that is not there, or whose parameters are not a struct")
 	{
 		tests_game_module_data_table_t component;
 		component.functions[0].component = GAME_TYPE_FIRST + 5;
 		CHECK_FALSE(component.Read());
+		tests_game_module_data_table_t asset_type;
+		asset_type.functions[0].asset_type = GAME_TYPE_FIRST; // a component
+		CHECK_FALSE(asset_type.Read());
+		tests_game_module_data_table_t asset_class;
+		asset_class.functions[0].asset_types[1] = GAME_TYPE_FIRST; // the same
+		CHECK_FALSE(asset_class.Read());
+		tests_game_module_data_table_t loaded;
+		loaded.functions[0].loaded_count = 1; // of no class
+		CHECK_FALSE(loaded.Read());
+		tests_game_module_data_table_t game_mode;
+		game_mode.functions[0].game_mode = 3;
+		CHECK_FALSE(game_mode.Read());
 		tests_game_module_data_table_t parameters;
 		parameters.functions[0].parameters = 1; // s32
 		CHECK_FALSE(parameters.Read());
@@ -300,6 +312,8 @@ TEST_CASE_FIXTURE(tests_game_module_data_fixture_t, "its blueprint functions are
 	REQUIRE(hurt != nullptr);
 	CHECK(TestsText(hurt->help) == "Hurts it.");
 	CHECK_EQ(hurt->component, (u32)GAME_TYPE_FIRST);
+	CHECK(hurt->b_actor);
+	CHECK_EQ(hurt->game_mode, 1u);
 	REQUIRE(ReflectionFindType(hurt->parameters) != nullptr);
 	CHECK(TestsText(ReflectionFindType(hurt->parameters)->name) == "tests_bad_t");
 	REQUIRE(BlueprintFunctionFind((char*)"BadIsHurt") != nullptr);
@@ -343,6 +357,7 @@ TEST_CASE_FIXTURE(tests_game_module_data_fixture_t, "a game without game modes: 
 	tests_game_module_data_table_t none;
 	none.types_of_game.game_mode_count = 0;
 	none.types_of_game.game_mode_default = 0;
+	none.functions[0].game_mode = 0;
 	REQUIRE(none.Read());
 	GameModuleDataApplyPending(TestsModuleData(), TestsSharedData());
 	game_mode_manager_t *game_mode_manager = SUBSYSTEM(TestsSharedData(), GameModeManager);

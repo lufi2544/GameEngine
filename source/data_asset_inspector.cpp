@@ -485,6 +485,7 @@ DataAssetInspectorBuildFields(data_asset_inspector_t *tool, ui_state_t *ui, ui_r
 	editor_property_context_t context = {};
 	context.string_table = tool->string_table;
 	context.asset_registry = tool->asset_registry;
+	context.open_asset = &tool->open_asset;
 
 	// The asset's own fields: its arrays are the lists on the left.
 	UIColumnBegin(ui, "###asset_fields");
@@ -560,6 +561,7 @@ DataAssetInspectorUpdate(data_asset_inspector_t *tool, ui_state_t *ui, ui_input_
                     f32 dt)
 {
 	TRACE(DataAssetInspectorUpdate);
+	tool->open_asset = {};
 	if((input->window_width <= 0.0f) || (input->window_height <= 0.0f) || !tool->asset_type_desc)
 	{
 		return; // minimized, or a class it cannot edit

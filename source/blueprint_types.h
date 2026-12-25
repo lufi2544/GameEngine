@@ -6,15 +6,21 @@
  *     // The actor's sprites, drawn from left to right.
  *     MY_FUNCTION()
  *     global_f void
- *     SpriteSetMirrored(blueprint_call_t *call, sprite_component_t *sprite, bool b_mirrored);
+ *     SpriteSetMirrored(engine_shared_data_t *shared_data, actor_t *actor, sprite_component_t *sprite, bool b_mirrored);
  *
  * Its signature says everything (the reflection tool reads it):
  *   - its name is its box's, and its word in the files;
  *   - the comment above it is its help;
- *   - a pointer to a component, right after the call, makes it a function of that component: only for actors that have it;
+ *   - its pointers go first, only the ones it uses, and are not in its box: the BlueprintManager puts them. engine_shared_data_t; actor_t, the
+ *     one the box is about; a component, that actor's (it makes it a function of that component); in a game, the state of a game mode
+ *     (MY_STRUCT(GameMode=...)), if it is the one in use, and the game's (MY_STRUCT(GameState)). Without one of them, the blueprint ends there;
+ *   - an actor_handle_t, by value, is another actor, that comes by a wire (OnHit gives who did it): it may be gone, ActorManagerFindActor says;
  *   - the other parameters, by value and of reflected types, are what is filled in its box: a reflected struct that the tool writes
  *     (function_SpriteSetMirrored_t), read, written and edited like any other;
- *   - void is an action; b32 is a question, yes or no; MY_FUNCTION(Wait) and b32 is called every frame until it returns true;
+ *   - a pointer to a Data Asset (quest_asset_t *quest) goes first too, and it is in its box: whoever makes the blueprint picks which one, and the
+ *     function gets it read. If only its path is needed, a soft_asset_t; MY_FUNCTION(Assets=(dialog=Dialog)) says the only class it can be;
+ *   - void is an action; b32 is a question, yes or no; MY_FUNCTION(Wait) and b32 is called every frame until it returns true,
+ *     and it may ask for the blueprint_call_t too (since when it waits);
  *   - any other reflected type is a value: a box that nothing comes to, whose result goes by a wire into a parameter of that same type. It only
  *     looks, it changes nothing: it is called each time somebody needs it. A yes or no for a parameter is a bool.
  *
@@ -23,9 +29,14 @@
  * MY_FUNCTION(Event) is the other way round: something that happens, that the code says and a blueprint begins with. Only its prototype is
  * written, and calling it is all there is to do (how many blueprints heard it, if somebody wants to know):
  *
- *     MY_FUNCTION(Event)
+ *     MY_FUNCTION(Event, Class=Unit, Implementation)
  *     internal_f u32
- *     OnQuestStep(blueprint_call_t *call, s32 step);
+ *     OnHit(engine_shared_data_t *shared_data, actor_t *actor, s32 damage);
+ *
+ *   - Class=Unit: a component. An actor that has none does not hear it, and nothing is done. Or a Data Asset (Class=Quest), whose pointer goes
+ *     after the actor: its member blueprint hears it, and the actor may be 0. Without it, it is of any actor;
+ *   - Implementation: the code goes first. Somebody writes OnHit_Implementation, with the same parameters and, after the pointers, the component;
+ *     it is called there and then, and the blueprints begin after it, with the next BlueprintManagerUpdate. Without its body, it does not link.
  *
  * What its box has filled in is a filter: "OnQuestStep step 2" begins only with that step. What it says can be wired too, into the boxes that
  * come after it. */
@@ -45,20 +56,29 @@ enum enum_blueprint_function_kind
 	BlueprintFunction_Num
 };
 
-/* What every function gets, whatever its parameters. Valid only during the call. */
+/* A call: what every function has, whatever its parameters. Only a Wait sees it. Valid only during the call. */
 struct blueprint_call_t
 {
 	engine_shared_data_t *shared_data;
 	void *context;          // what whoever registered the function gave (BlueprintManagerRegister): the game's state; 0 for the engine's
 	actor_handle_t actor;   // the one it is about; none = nobody
-	soft_asset_t blueprint; // only to say an event: the blueprint that hears it; none = the ones of its actor
 	f32 seconds;            // since its box was entered
 	b32 b_first;            // it was entered now: a Wait begins what it waits for
 };
 
-/** Calls the function: component = its component of the actor (0 if it is of none), parameters = its struct (0 if it has none),
+/* What a function asks for by its pointers and is not the same for all: found before it is called, by what its row says. 0 = it does not ask. */
+struct blueprint_given_t
+{
+	actor_t *actor;
+	void *component;  // the actor's, of the type of its row
+	void *mode_state; // of the game mode of its row
+	void *memory;     // blueprint_memory_t (blueprint.h): what the blueprint keeps for whoever runs it. Only the functions of its properties
+	void *assets[BLUEPRINT_PARAMETERS_MAX]; // read: the ones its first loaded_count parameters say
+};
+
+/** Calls the function: given = its pointers, parameters = its struct (0 if it has none),
  * result = where a value goes (of the type of its row; 0 for the rest). What a question or a Wait returns; true for the rest. */
-typedef b32 blueprint_bridge_t(blueprint_call_t *call, void *component, void *parameters, void *result);
+typedef b32 blueprint_bridge_t(blueprint_call_t *call, blueprint_given_t *given, void *parameters, void *result);
 
 /* A function, as the reflection tool writes it (k_blueprint_functions_reflected). */
 struct blueprint_function_desc_t
@@ -66,9 +86,14 @@ struct blueprint_function_desc_t
 	u32 kind;       // enum_blueprint_function_kind
 	char *name;
 	char *help;     // "" = it has no comment
-	u32 component;  // the type it is of (enum_component_type), 0 = none
+	u32 component;  // the type it is of (enum_component_type), 0 = none. An event: only an actor that has it hears it
+	u32 asset_type; // an event of a Data Asset: its class, whose blueprint hears it (never an actor's). 0 = it is not one
+	b32 b_actor;    // it asks for its actor
+	u32 game_mode;  // it asks for the state of this one (the game's number), 0 = none
 	u32 parameters; // the meta_type of their struct, MetaType_none = it has none
 	u32 result;     // the meta_type of what a value gives; MetaType_none = it is not one
+	u32 asset_types[BLUEPRINT_PARAMETERS_MAX]; // of each parameter that is an asset, in their order: the class it can only be; 0 = any
+	u32 loaded_count; // its first parameters, that the function gets read (blueprint_given_t::assets): they have to be there
 	blueprint_bridge_t *bridge; // 0: an event, or a function added by a module, whose code is registered apart (BlueprintManagerRegister)
 };
 
