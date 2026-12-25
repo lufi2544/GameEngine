@@ -15,6 +15,7 @@
 #define EDITOR_BROWSER_HEIGHT_MAX_SHARE 0.7f   // of the window
 #define EDITOR_BROWSER_TREE_WIDTH       180.0f
 #define EDITOR_BROWSER_SEARCH_WIDTH     170.0f
+#define EDITOR_BROWSER_BLUEPRINTS_MAX   64      // whose they are, the last ones seen
 #define EDITOR_BROWSER_CARD_WIDTH       112.0f
 #define EDITOR_BROWSER_CARD_HEIGHT      116.0f
 #define EDITOR_BROWSER_FOLDER_HEIGHT    26.0f  // a folder among the cards: only its name
@@ -34,6 +35,15 @@ struct editor_browser_thumbnail_t
 	u64 seen_frame; // the last UI frame its card was on screen
 };
 
+/* Whose a blueprint is, by the events in its file: read when its card is seen, and again if the file changes. */
+struct editor_browser_blueprint_t
+{
+	name_t path;    // none = free
+	u64 write_time; // of its file when it was read
+	u32 asset_type; // the Data Asset it is of (a quest), AssetType_None = an actor's
+	u64 seen_frame; // the last UI frame it was on screen
+};
+
 struct editor_browser_t
 {
 	b32 b_open;
@@ -46,6 +56,7 @@ struct editor_browser_t
 	name_t menu_path;                          // what the menu of the right click is of
 	char new_name[EDITOR_BROWSER_NAME_MAX];
 	editor_browser_thumbnail_t thumbnails[EDITOR_BROWSER_THUMBNAILS_MAX];
+	editor_browser_blueprint_t blueprints[EDITOR_BROWSER_BLUEPRINTS_MAX];
 };
 
 /* One thing in the browser: an asset or a folder. */

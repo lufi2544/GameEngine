@@ -185,6 +185,10 @@ EditorTabsClose(editor_tabs_t *editor_tabs, u32 tab);
 global_f b32
 EditorTabsAnyDirty(editor_tabs_t *editor_tabs);
 
+/** The names of the assets that are open and not saved, in text ("a.asset, b.asset"), without the level: it is played as it is. How many. */
+global_f u32
+EditorTabsWriteUnsaved(editor_tabs_t *editor_tabs, char *text, u32 text_size);
+
 /** The tabs of a window from left to right (their places in tabs), in the arena. */
 global_f u32*
 EditorTabsOfWindow(arena_t *arena, editor_tabs_t *editor_tabs, u32 window, u32 *out_count);

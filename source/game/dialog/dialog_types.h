@@ -7,11 +7,11 @@
 MY_STRUCT()
 struct dialog_speaker_t
 {
-	MY_PROPERTY()
+	MY_PROPERTY(Required)
 	name_t name;
 
 	MY_PROPERTY()
-	color_t color;
+	color_t color; // all zero, as it is made: white (DialogSpeakerColor)
 };
 
 /* One line: who says it (a speaker's name) and what. */
@@ -21,7 +21,7 @@ struct dialog_line_t
 	MY_PROPERTY()
 	name_t speaker;
 
-	MY_PROPERTY()
+	MY_PROPERTY(Required)
 	name_t text;
 };
 
@@ -34,7 +34,7 @@ struct dialog_asset_t
 	MY_PROPERTY(ConfigSize)
 	dialog_speaker_t speakers[DIALOG_SPEAKERS_MAX]; // data/game_sizes.config; an empty one (no name) is none
 
-	MY_PROPERTY(ConfigSize)
+	MY_PROPERTY(ConfigSize, Required)
 	dialog_line_t lines[DIALOG_LINES_MAX];          // the same; the lines are up to the last one with text
 };
 
@@ -65,4 +65,20 @@ DialogFindSpeaker(dialog_asset_t *dialog, name_t name)
 		}
 	}
 	return 0;
+}
+
+/** What the name of who speaks is drawn with: never transparent. White for nobody of its speakers, and for one whose colour nobody has set. */
+inline color_t
+DialogSpeakerColor(dialog_speaker_t *speaker)
+{
+	color_t color = speaker ? speaker->color : color_t{};
+	if((color.r == 0.0f) && (color.g == 0.0f) && (color.b == 0.0f) && (color.a == 0.0f))
+	{
+		color = { 1.0f, 1.0f, 1.0f, 1.0f };
+	}
+	if(color.a == 0.0f)
+	{
+		color.a = 1.0f;
+	}
+	return color;
 }

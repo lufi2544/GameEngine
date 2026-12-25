@@ -437,6 +437,56 @@ EditorBrowserThumbnail(editor_browser_t *browser, engine_shared_data_t *shared_d
 	return place->texture ? place : 0;
 }
 
+/** The class of the Data Asset that a blueprint is of (a quest), 0 = an actor's, or not a blueprint. Aside from the asset manager: what is only looked at
+ * in the browser does not take its place there. */
+internal_f asset_type_desc_t*
+EditorBrowserBlueprintOwner(editor_browser_t *browser, engine_shared_data_t *shared_data, asset_t *asset, u64 ui_frame)
+{
+	if(!asset || (asset->type != AssetType_Blueprint) || !shared_data)
+	{
+		return 0;
+	}
+
+	// The one it has, or the best place for it: free, or the one that has been out of sight the longest.
+	editor_browser_blueprint_t *place = 0;
+	for(u32 idx = 0;
+		idx < EDITOR_BROWSER_BLUEPRINTS_MAX;
+		++idx)
+	{
+		editor_browser_blueprint_t *blueprint = &browser->blueprints[idx];
+		if(NameEquals(blueprint->path, asset->path))
+		{
+			place = blueprint;
+			break;
+		}
+		if(!place || (!NameIsNone(place->path) && (NameIsNone(blueprint->path) || (blueprint->seen_frame < place->seen_frame))))
+		{
+			place = blueprint;
+		}
+	}
+	place->seen_frame = ui_frame;
+
+	// Its file, only if it is another one or it was written since.
+	u64 write_time = 0;
+	PlatformFileWriteTime(NameText(asset->path), &write_time);
+	if(!NameEquals(place->path, asset->path) || (place->write_time != write_time))
+	{
+		place->path = asset->path;
+		place->write_time = write_time;
+		place->asset_type = AssetType_None;
+		SCRATCH_ARENA(&g_memory.transient);
+		blueprint_asset_t *blueprint = push_struct_zeroed(temp_arena, blueprint_asset_t);
+		char error[SERIALIZER_ERROR_MAX];
+		if(AssetFileLoadReflected(shared_data, NameText(asset->path), AssetType_Blueprint, blueprint, error))
+		{
+			blueprint_needs_t needs;
+			BlueprintNeeds(blueprint, &needs);
+			place->asset_type = needs.asset_type;
+		}
+	}
+	return place->asset_type ? AssetTypeDesc(place->asset_type) : 0;
+}
+
 /** Lets go of them all (the browser is closed). */
 internal_f void
 EditorBrowserReleaseThumbnails(editor_browser_t *browser, engine_shared_data_t *shared_data)
@@ -508,7 +558,18 @@ EditorBrowserBuildCard(editor_browser_t *browser, editor_frame_t *frame, ui_stat
 	{
 		back->background_color = EditorAssetTypeDarkColor(asset_type);
 		char *type_name = EditorAssetTypeName(asset_type);
-		ui_box_t *label = EditorBrowserTextAt(ui, area, type_name, cstr_size(type_name), EditorAssetTypeColor(asset_type));
+		ui_rect_t type_area = area;
+		asset_type_desc_t *owner = EditorBrowserBlueprintOwner(browser, frame->shared_data, item->asset, ui->frame_index);
+		if(owner)
+		{
+			// Whose it is, under its class.
+			f32 middle = F32Round((area.y0 + area.y1) * 0.5f);
+			f32 type_line = FontLineHeight(UI_STACK_TOP(ui, font));
+			type_area = { area.x0, middle - type_line, area.x1, middle };
+			ui_box_t *owner_label = EditorBrowserTextAt(ui, { area.x0, middle, area.x1, middle + type_line }, owner->file_name, cstr_size(owner->file_name), ui->theme.text);
+			owner_label->flags |= UIBoxFlag_TextCenterX;
+		}
+		ui_box_t *label = EditorBrowserTextAt(ui, type_area, type_name, cstr_size(type_name), EditorAssetTypeColor(asset_type));
 		label->flags |= UIBoxFlag_TextCenterX;
 	}
 	ui_box_t *strip = UIBuildBoxAt(ui, UIBoxFlag_DrawBackground, "", { 1.0f, area.y1, width - 1.0f, area.y1 + 3.0f });
@@ -542,15 +603,17 @@ EditorBrowserBuildFolder(ui_state_t *ui, char *name)
 
 /** The same as a row: its colour, its name, its class and the folder it is in. */
 internal_f void
-EditorBrowserBuildRow(ui_state_t *ui, editor_browser_item_t *item, char *name, f32 width)
+EditorBrowserBuildRow(editor_browser_t *browser, editor_frame_t *frame, ui_state_t *ui, editor_browser_item_t *item, char *name, f32 width)
 {
 	u32 asset_type = item->asset ? item->asset->type : AssetType_None;
 	f32 height = EDITOR_BROWSER_ROW_HEIGHT;
 	ui_box_t *color = UIBuildBoxAt(ui, UIBoxFlag_DrawBackground, "", { 4.0f, 5.0f, 16.0f, height - 5.0f });
 	color->background_color = EditorAssetTypeColor(asset_type);
-	char *type_name = EditorAssetTypeName(asset_type);
+	asset_type_desc_t *owner = EditorBrowserBlueprintOwner(browser, frame->shared_data, item->asset, ui->frame_index);
+	char type_name[64];
+	text_format(type_name, sizeof(type_name), (char*)(owner ? "%s: %s" : "%s%s"), EditorAssetTypeName(asset_type), owner ? owner->file_name : (char*)"");
 	f32 type_x = F32Floor(width * 0.45f);
-	f32 folder_x = type_x + 110.0f;
+	f32 folder_x = type_x + 130.0f;
 	EditorBrowserTextAt(ui, { 20.0f, 0.0f, type_x, height }, name, EditorBrowserShownLength(name), ui->theme.text);
 	EditorBrowserTextAt(ui, { type_x, 0.0f, folder_x, height }, type_name, cstr_size(type_name), ui->theme.text_weak);
 	if(folder_x < width)
@@ -657,7 +720,7 @@ EditorBrowserBuildItems(editor_t *editor, editor_frame_t *frame, ui_state_t *ui,
 		UIPushParent(ui, card);
 		if(browser->b_list)
 		{
-			EditorBrowserBuildRow(ui, item, name, item_width);
+			EditorBrowserBuildRow(browser, frame, ui, item, name, item_width);
 		}
 		else if(b_folder)
 		{

@@ -512,6 +512,10 @@ TEST_CASE("MY_FUNCTION(): the struct of its parameters, its bridge and its row, 
 	CHECK(TestsContains(generated.to_cstr(), (char*)"&definition_of_function_TestsHealthDamage_t,"));
 	CHECK_FALSE(TestsContains(generated.to_cstr(), (char*)"function_TestsHealthIsAlive_t")); // it has none
 
+	// The one that cannot be zero, marked in its member.
+	CHECK(TestsContains(generated.to_cstr(), (char*)"{\"a\", MetaType_s32, OFFSET_OF(function_TestsAdd_t, a), 0, 0}"));
+	CHECK(TestsContains(generated.to_cstr(), (char*)"{\"b\", MetaType_s32, OFFSET_OF(function_TestsAdd_t, b), MemberFlag_IsRequired, 0}"));
+
 	// Its bridge, in the order of the signature.
 	CHECK(TestsContains(generated.to_cstr(), (char*)"\tTestsHealthDamage(call->shared_data, given->actor, (tests_health_t*)given->component, "
 	                    "((function_TestsHealthDamage_t*)parameters)->amount, ((function_TestsHealthDamage_t*)parameters)->damage);\n\treturn true;"));
@@ -582,6 +586,9 @@ TEST_CASE("functions that cannot be: the tool says why and generates nothing")
 		{ (char*)"function_two_components.h", (char*)"one and two are the same kind of pointer"                },
 		{ (char*)"function_assets_parameter.h", (char*)"Assets= says card, and it has no soft_asset_t called that"  },
 		{ (char*)"function_assets_class.h", (char*)"there is no Data Asset called Nobody"                  },
+		{ (char*)"function_required_parameter.h", (char*)"Required= says card, and it has no parameter by value called that" },
+		{ (char*)"function_required_list.h",  (char*)"Required= is a list of parameters"                      },
+		{ (char*)"function_required_event.h", (char*)"Required= says amount, and an event asks for nothing"   },
 		{ (char*)"function_assets_list.h",  (char*)"Assets= is a list of parameters and their Data Asset"         },
 		{ (char*)"function_two_states.h",    (char*)"are both MY_STRUCT(GameState)"                              },
 		{ (char*)"function_class.h",         (char*)"there is no component or Data Asset called Nobody"          },

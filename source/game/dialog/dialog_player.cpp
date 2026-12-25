@@ -32,8 +32,7 @@ DialogShow(engine_shared_data_t *shared_data, dialog_player_t *dialog_player, di
 	dialog_line_t *line = &ARRAY_AT(dialog->lines, dialog_player->line);
 	dialog_speaker_t *speaker = DialogFindSpeaker(dialog, line->speaker);
 	WidgetManagerSetText(widget_manager, dialog_player->widget, DialogWidgetId_Speaker, NameText(line->speaker));
-	color_t white = { 1.0f, 1.0f, 1.0f, 1.0f };
-	WidgetManagerSetColor(widget_manager, dialog_player->widget, DialogWidgetId_Speaker, speaker ? speaker->color : white);
+	WidgetManagerSetColor(widget_manager, dialog_player->widget, DialogWidgetId_Speaker, DialogSpeakerColor(speaker));
 
 	// The whole line, so that its lines on screen are always cut at the same words; and how much of it has been said.
 	WidgetManagerSetText(widget_manager, dialog_player->widget, DialogWidgetId_Text, NameText(line->text));

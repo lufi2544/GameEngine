@@ -50,7 +50,7 @@ SpriteIsMirrored(sprite_component_t *sprite);
 
 struct blueprint_memory_t;
 
-/* What this property is worth now. */
+/* What this property is worth now: how many times, if it counts them. To do something the second or third time, again: If a is equal to b. */
 MY_FUNCTION()
 global_f s32
 PropertyGetNumber(blueprint_memory_t *memory, name_t property);
@@ -60,8 +60,8 @@ MY_FUNCTION()
 global_f void
 PropertySetNumber(blueprint_memory_t *memory, name_t property, s32 value);
 
-/* This property is worth so much more, or less with a minus. */
-MY_FUNCTION()
+/* This property is worth so much more, or less with a minus: to count how many times, 1 each time. */
+MY_FUNCTION(Required=(amount))
 global_f void
 PropertyAddNumber(blueprint_memory_t *memory, name_t property, s32 amount);
 
@@ -143,17 +143,17 @@ MY_FUNCTION(Title="If it is yes")
 global_f b32
 IsTrue(bool b_value);
 
-/* Whether a is more than b. */
+/* Whether a is more than b: compare two numbers. */
 MY_FUNCTION(Title="If a is greater than b")
 global_f b32
 IsGreater(s32 a, s32 b);
 
-/* Whether a is less than b. */
+/* Whether a is less than b: compare two numbers. */
 MY_FUNCTION(Title="If a is less than b")
 global_f b32
 IsLess(s32 a, s32 b);
 
-/* Whether a and b are the same number. */
+/* Whether a and b are the same number: compare them, the second or third time. */
 MY_FUNCTION(Title="If a is equal to b")
 global_f b32
 IsEqual(s32 a, s32 b);

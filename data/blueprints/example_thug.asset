@@ -24,7 +24,7 @@ asset Blueprint
 		}
 		{
 			id 2
-			function "IsGreater"
+			function "IsLess"
 			target ""
 			x 340
 			y 40
@@ -36,15 +36,15 @@ asset Blueprint
 			{
 				{
 					name "a"
-					text "51"
-					from 0
-					output ""
-				}
-				{
-					name "b"
 					text ""
 					from 5
 					output "health_percent"
+				}
+				{
+					name "b"
+					text "51"
+					from 0
+					output ""
 				}
 			}
 		}
@@ -180,6 +180,16 @@ asset Blueprint
 					output ""
 				}
 			}
+		}
+	}
+	comments
+	{
+		{
+			text "Under half his life he talks, and stuns who hit him: only the first time"
+			x 320
+			y -10
+			width 1500
+			height 340
 		}
 	}
 }

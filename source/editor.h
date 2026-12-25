@@ -373,6 +373,7 @@ struct editor_t
 	u32 pending_click_frame;   // a left click waiting for the answer of its own frame's pick, 0 = none
 
 	// The Settings panel (the configuration, config.h): in the Inspector's place while it is open.
+	b32 b_settings_before_play; // ... as they were when Play began: Stop leaves them so
 	b32 b_settings_open;
 	u32 settings_category;     // enum_config_category: the tab shown; EDITOR_SETTINGS_COOK = the cook's
 	b32 b_settings_dirty[EDITOR_SETTINGS_TABS]; // each tab: edited and not saved (what is edited is the file copy)

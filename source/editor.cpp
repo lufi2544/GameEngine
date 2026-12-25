@@ -160,11 +160,6 @@ EditorNoticeLineDraw(char *text, u32 verbosity, f32 *seconds_left, ui_state_t *u
 	{
 		return bottom;
 	}
-	f32 fade = *seconds_left / EDITOR_NOTICE_FADE_SECONDS;
-	fade = (fade < 1.0f) ? fade : 1.0f;
-	// A slow frame (saving, loading) does not take the notice's time with it.
-	*seconds_left -= (dt < 0.1f) ? dt : 0.1f;
-
 	u32 length = cstr_size(text);
 	f32 padding = 10.0f;
 	f32 width = FontTextWidth(font, text, length) + 2.0f * padding;
@@ -177,6 +172,17 @@ EditorNoticeLineDraw(char *text, u32 verbosity, f32 *seconds_left, ui_state_t *u
 	f32 x = F32Floor((left + right - width) * 0.5f);
 	x = (x > 0.0f) ? x : 0.0f; // wider than the window: the end is what is cut
 	f32 y = F32Floor(bottom - height);
+
+	// Never over a menu that is open: it waits until it is closed.
+	ui_rect_t popup = ui->popup_rect;
+	if((ui->popup_key != 0) && (x < popup.x1) && (x + width > popup.x0) && (y < popup.y1) && (y + height > popup.y0))
+	{
+		return bottom;
+	}
+	f32 fade = *seconds_left / EDITOR_NOTICE_FADE_SECONDS;
+	fade = (fade < 1.0f) ? fade : 1.0f;
+	// A slow frame (saving, loading) does not take the notice's time with it.
+	*seconds_left -= (dt < 0.1f) ? dt : 0.1f;
 
 	ui_theme_t *theme = &ui->theme;
 	ui_rect_t window = { 0.0f, 0.0f, ui->input.window_width, ui->input.window_height };
@@ -763,6 +769,80 @@ EditorIsolate(editor_t *editor, editor_frame_t *frame, b32 b_on)
 	}
 }
 
+/** Play has begun: says which actor has a blueprint that is wrong or needs a component it has not, and how many more. The game is played all
+ * the same: the rest of what the blueprint does is done. */
+internal_f void
+EditorWarnBlueprints(editor_t *editor, editor_frame_t *frame)
+{
+	asset_manager_t *asset_manager = editor->shared_data ? SUBSYSTEM(editor->shared_data, AssetManager) : 0;
+	if(!asset_manager || !frame->asset_registry || !frame->string_table)
+	{
+		return;
+	}
+	SCRATCH_ARENA(&g_memory.transient);
+	u32 alive_count = 0;
+	actor_handle_t *alive = ActorManagerAliveActors(temp_arena, frame->actor_manager, &alive_count);
+	char first[EDITOR_NOTICE_MAX] = {};
+	u32 wrong_count = 0;
+	for(u32 idx = 0;
+		idx < alive_count;
+		++idx)
+	{
+		// Its blueprint, if it has one that can be read.
+		actor_t *actor = ActorManagerFindActor(frame->actor_manager, alive[idx]);
+		blueprint_component_t *component = actor ? (blueprint_component_t*)ActorFindComponent(actor, ComponentType_Blueprint) : 0;
+		name_t path = component ? component->blueprint : NAME_NONE;
+		asset_t *asset = NameIsNone(path) ? 0 : AssetRegistryFind(frame->asset_registry, path);
+		soft_asset_t soft = { path };
+		blueprint_asset_t *blueprint = (asset && (asset->type == AssetType_Blueprint)) ?
+		                               (blueprint_asset_t*)AssetManagerGet(asset_manager, soft, AssetType_Blueprint) : 0;
+		if(!blueprint)
+		{
+			continue;
+		}
+
+		// What is wrong in it, or what this actor has not.
+		u32 box = 0;
+		char problem[SERIALIZER_ERROR_MAX];
+		b32 b_wrong = BlueprintFindProblem(blueprint, frame->string_table, &box, problem);
+		if(!b_wrong)
+		{
+			blueprint_needs_t needs;
+			BlueprintNeeds(blueprint, &needs);
+			char missing[SERIALIZER_ERROR_MAX / 2];
+			b_wrong = (BlueprintNeedsWriteMissing(&needs, actor, missing, sizeof(missing)) > 0);
+			text_format(problem, sizeof(problem), "it needs %s", missing);
+		}
+		if(!b_wrong)
+		{
+			continue;
+		}
+		if(wrong_count == 0)
+		{
+			char actor_name[EDITOR_NOTICE_MAX];
+			if(NameIsNone(actor->name))
+			{
+				text_format(actor_name, sizeof(actor_name), "Actor %u", actor->id);
+			}
+			else
+			{
+				text_format(actor_name, sizeof(actor_name), "%s", NameText(actor->name));
+			}
+			text_format(first, sizeof(first), "%s, its blueprint: %s", actor_name, problem);
+		}
+		++wrong_count;
+	}
+	if(wrong_count > 0)
+	{
+		char more[48] = {};
+		if(wrong_count > 1)
+		{
+			text_format(more, sizeof(more), " (and %u more)", wrong_count - 1);
+		}
+		EditorNotify(editor, LogVerbosity_Warning, "%s%s", first, more);
+	}
+}
+
 /** P: Play saves the level as it is and hands the frames to the game; Stop puts it back: each actor as it
  * was (LevelActorApply) and the camera. If the game went to another level, or created or destroyed actors, the engine makes
  * them all again from the copy (b_restore_level_request).
@@ -784,16 +864,19 @@ EditorTogglePlay(editor_t *editor, editor_frame_t *frame, b32 b_cooked)
 		editor->play_level = frame->level ? *frame->level : live_level_t{};
 		editor->b_level_changed_in_play = false;
 		editor->b_playing = true;
+		editor->b_settings_before_play = editor->b_settings_open;
 		editor->select.drag_axis = GizmoAxis_None;
 		editor->pending_click_frame = 0;
 		editor->select.hot_axis = GizmoAxis_None;
 		editor->b_playing_cooked = b_cooked;
 		frame->b_restore_level_request = b_cooked;
 		LOG(LogEditor, Log, "%s", b_cooked ? (char*)"Play cooked" : (char*)"Play");
+		EditorWarnBlueprints(editor, frame);
 		return;
 	}
 
 	editor->b_playing = false;
+	editor->b_settings_open = editor->b_settings_before_play;
 	// The game stops first, while the actors are still its own: its components' End does not see the editor's.
 	game_module_t *game_module = SUBSYSTEM(frame->shared_data, GameModule);
 	if(game_module)
@@ -2646,6 +2729,25 @@ EditorBuildBlueprintNeeds(editor_t *editor, editor_frame_t *frame, ui_state_t *u
 		return;
 	}
 
+	// A box that is wrong: what it does stops there.
+	u32 wrong_box = 0;
+	char problem[SERIALIZER_ERROR_MAX];
+	if(BlueprintFindProblem(blueprint, SUBSYSTEM(editor->shared_data, StringTable), &wrong_box, problem))
+	{
+		char wrong[64];
+		UIRowBegin(ui, "");
+		text_format(wrong, sizeof(wrong), "Box %u of it is wrong", wrong_box);
+		UILabel(ui, wrong).box->text_color = EDITOR_TOOL_RED;
+		UISpacer(ui, 8.0f);
+		if(EditorToolButton(ui, "See it###blueprint_problem", true))
+		{
+			frame->asset_opened = path;
+			frame->b_open_in_window = ui->input.b_ctrl;
+			frame->asset_opened_by = editor->selected;
+		}
+		UIRowEnd(ui);
+	}
+
 	blueprint_needs_t needs;
 	BlueprintNeeds(blueprint, &needs);
 	actor_t *actor = EditorSelectedActor(editor);
@@ -3670,6 +3772,10 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 		if(frame->b_new_clicked && !b_editing_type)
 		{
 			EditorNewActor(editor, frame, ComponentType_None);
+			if(EditorSelectedActor(editor))
+			{
+				EditorNotify(editor, LogVerbosity_Log, "A new actor is empty. To place one that is made, drag it from the browser (Ctrl+B)");
+			}
 		}
 		if(frame->b_new_player_start_clicked && !b_editing_type)
 		{
@@ -3983,6 +4089,15 @@ EditorRunLevel(engine_t *engine, editor_tabs_t *editor_tabs, editor_tab_frame_t 
 	frame.b_build_game_clicked = frame.b_build_game_clicked || editor_tabs->b_build_clicked;
 	b32 b_was_playing = editor->b_playing;
 	EditorUpdate(editor, &frame);
+	if(editor->b_playing && !b_was_playing)
+	{
+		// The game reads the files: what is not saved in the other tabs is not in it.
+		char unsaved[EDITOR_NOTICE_MAX];
+		if(EditorTabsWriteUnsaved(editor_tabs, unsaved, sizeof(unsaved)) > 0)
+		{
+			EditorNotify(editor, LogVerbosity_Warning, "Not saved, so the game has it as it was: %s", unsaved);
+		}
+	}
 
 	if(frame.b_run_game)
 	{

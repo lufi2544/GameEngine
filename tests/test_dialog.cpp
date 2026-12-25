@@ -400,7 +400,80 @@ TEST_CASE_FIXTURE(tests_dialog_t, "a DialogSay with no dialog says it before it 
 	node.function = NameFromText(TestsLevelStrings(), (char*)"DialogSay");
 	char problem[SERIALIZER_ERROR_MAX] = {};
 	CHECK(BlueprintNodeLacksValue(&node, BlueprintFunctionFind((char*)"DialogSay"), problem));
-	CHECK(TestsText(problem) == "DialogSay needs its dialog: pick a Dialog");
+	CHECK(TestsText(problem) == "\"Say a dialog\" needs its dialog: pick a Dialog");
 }
+
+TEST_CASE("who speaks is never invisible: with no colour set it is white, and one without its alpha is whole")
+{
+	dialog_speaker_t speaker = {};
+	CHECK_EQ(DialogSpeakerColor(&speaker).r, 1.0f);
+	CHECK_EQ(DialogSpeakerColor(&speaker).a, 1.0f);
+	speaker.color.g = 0.5f;
+	CHECK_EQ(DialogSpeakerColor(&speaker).r, 0.0f);
+	CHECK_EQ(DialogSpeakerColor(&speaker).g, 0.5f);
+	CHECK_EQ(DialogSpeakerColor(&speaker).a, 1.0f);
+	speaker.color.a = 0.25f;
+	CHECK_EQ(DialogSpeakerColor(&speaker).a, 0.25f); // what somebody set is as it is
+	CHECK_EQ(DialogSpeakerColor(0).b, 1.0f);
+}
+
+#if WITH_EDITOR
+TEST_CASE_FIXTURE(tests_dialog_t, "what is wrong in a dialog, by what its struct says: no lines, one without text, somebody who is not one of its speakers")
+{
+	u32 meta_type = AssetTypeDesc(GameType_Dialog)->meta_type;
+	string_table_t *string_table = TestsLevelStrings();
+	dialog_asset_t dialog = {};
+	data_asset_problem_t problem;
+	CHECK(DataAssetFindProblem(meta_type, &dialog, &problem));
+	CHECK(TestsText(problem.text) == "Its list of lines is empty");
+	CHECK(problem.list == nullptr);
+
+	dialog.speakers[0].name = NameFromText(string_table, (char*)"Kira");
+	dialog.lines[0].speaker = dialog.speakers[0].name;
+	CHECK(DataAssetFindProblem(meta_type, &dialog, &problem));
+	CHECK(TestsText(problem.text) == "lines 1 needs its text");
+
+	dialog.lines[0].text = NameFromText(string_table, (char*)"Hi.");
+	CHECK_FALSE(DataAssetFindProblem(meta_type, &dialog, &problem));
+	CHECK(TestsText(problem.text) == "");
+
+	// One of nobody is said all the same: it is not a mistake. One of somebody who is not there, is.
+	dialog.lines[1].text = dialog.lines[0].text;
+	CHECK_FALSE(DataAssetFindProblem(meta_type, &dialog, &problem));
+	dialog.lines[1].speaker = NameFromText(string_table, (char*)"Jax");
+	CHECK(DataAssetFindProblem(meta_type, &dialog, &problem));
+	CHECK(TestsText(problem.text) == "lines 2: Jax is not in speakers");
+	CHECK(TestsText(problem.list->name) == "lines");
+	CHECK_EQ(problem.element, 1u);
+}
+
+TEST_CASE_FIXTURE(tests_dialog_t, "the dialogs and quests of the project have nothing wrong")
+{
+	asset_registry_t *asset_registry = TestsDialogRegistry();
+	REQUIRE(AssetRegistryScan(asset_registry, (char*)"../data", TestsSharedData()));
+	u32 checked = 0;
+	for(u32 idx = 0;
+		idx < asset_registry->count;
+		++idx)
+	{
+		asset_t *asset = &asset_registry->assets[idx];
+		if((asset->type != GameType_Dialog) && (asset->type != GameType_Quest))
+		{
+			continue;
+		}
+		SCRATCH_ARENA(&g_memory.transient);
+		asset_type_desc_t *desc = AssetTypeDesc(asset->type);
+		void *data = push_size_zeroed(temp_arena, ReflectionFindType(desc->meta_type)->size);
+		char error[SERIALIZER_ERROR_MAX];
+		u32 warning_count = 0;
+		REQUIRE(AssetFileLoadReflected(&g_engine->shared_data, NameText(asset->path), asset->type, data, error, &warning_count));
+		data_asset_problem_t problem;
+		DataAssetFindProblem(desc->meta_type, data, &problem);
+		CHECK_MESSAGE(TestsText(problem.text) == "", NameText(asset->path) << ": " << problem.text);
+		++checked;
+	}
+	CHECK(checked > 50); // they were looked at
+}
+#endif
 
 TEST_SUITE_END();

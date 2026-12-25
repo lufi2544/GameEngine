@@ -870,6 +870,28 @@ EditorTabsAnyDirty(editor_tabs_t *editor_tabs)
 	return false;
 }
 
+global_f u32
+EditorTabsWriteUnsaved(editor_tabs_t *editor_tabs, char *text, u32 text_size)
+{
+	text[0] = 0;
+	u32 count = 0;
+	for(u32 idx = EDITOR_TAB_LEVEL + 1;
+		idx < ArrayCount(editor_tabs->tabs);
+		++idx)
+	{
+		editor_tab_t *tab = &editor_tabs->tabs[idx];
+		editor_tab_is_dirty_t *is_dirty = EditorTabKind(tab)->is_dirty;
+		if(!is_dirty || !is_dirty(tab))
+		{
+			continue;
+		}
+		u32 length = cstr_size(text);
+		text_format(text + length, text_size - length, "%s%s", (char*)((count > 0) ? ", " : ""), EditorFileName(NameText(tab->asset)));
+		++count;
+	}
+	return count;
+}
+
 global_f u32*
 EditorTabsOfWindow(arena_t *arena, editor_tabs_t *editor_tabs, u32 window, u32 *out_count)
 {

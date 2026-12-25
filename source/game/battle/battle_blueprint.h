@@ -52,12 +52,12 @@ internal_f unit_info_t
 UnitInfo(battle_state_t *battle, actor_t *actor, unit_component_t *unit);
 
 /* Gives health back to a unit: life, a cure, up to its most. */
-MY_FUNCTION(Title="Heal the unit")
+MY_FUNCTION(Title="Heal the unit", Required=(amount))
 internal_f void
 UnitHeal(battle_state_t *battle, actor_t *actor, unit_component_t *unit, s32 amount);
 
 /* Takes health from a unit: damage, an attack. It can fall: be killed. */
-MY_FUNCTION(Title="Hurt the unit")
+MY_FUNCTION(Title="Hurt the unit", Required=(amount))
 internal_f void
 UnitDamage(engine_shared_data_t *shared_data, battle_state_t *battle, actor_t *actor, unit_component_t *unit, s32 amount);
 

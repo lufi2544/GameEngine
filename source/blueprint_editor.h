@@ -29,7 +29,7 @@
 #define BLUEPRINT_EDITOR_MARGIN      8.0f
 #define BLUEPRINT_EDITOR_TOP         72.0f  // under the panel of the file
 #define BLUEPRINT_EDITOR_RIGHT_WIDTH 360.0f // the box picked
-#define BLUEPRINT_EDITOR_MENU_WIDTH  300.0f
+#define BLUEPRINT_EDITOR_MENU_WIDTH  380.0f
 #define BLUEPRINT_EDITOR_PROPERTY_ROW 26.0f // a line of the panel of the properties, under the one of the box
 #define BLUEPRINT_EDITOR_LACKING_MAX 4      // actors that are named of the ones that lack a component
 #define BLUEPRINT_EDITOR_NODE_WIDTH  260.0f
@@ -40,6 +40,7 @@
 
 #define BLUEPRINT_EDITOR_SEE_LEFT    24.0f   // where the corner of everything goes when it is all seen
 #define BLUEPRINT_EDITOR_SEE_TOP     48.0f   // ... under the help
+#define BLUEPRINT_EDITOR_SEE_STEP    0.8f    // of the window, for a click on what is out of sight
 #define BLUEPRINT_EDITOR_RUNNING_MAX 5       // lines of the panel of what is going on
 #define BLUEPRINT_EDITOR_COMMENT_MIN 80.0f   // the smallest side of a comment
 #define BLUEPRINT_EDITOR_COMMENT_AROUND 20.0f // from a comment to the boxes it is made round
@@ -151,9 +152,9 @@ BlueprintEditorUndo(blueprint_editor_t *blueprint_editor);
 global_f void
 BlueprintEditorRedo(blueprint_editor_t *blueprint_editor);
 
-/** A new property, a number called "value" (or "value_2"...), picked. 0, with a notice, if there is no room for more. */
+/** A new property, a number with this name (or "name_2"..., if there is one), picked. 0, with a notice, if there is no room for more. */
 global_f blueprint_property_t*
-BlueprintEditorAddProperty(blueprint_editor_t *blueprint_editor);
+BlueprintEditorAddProperty(blueprint_editor_t *blueprint_editor, char *called);
 
 /** Another name, in its boxes too. False, with a notice, if it is empty or another one has it. */
 global_f b32
@@ -198,8 +199,9 @@ BlueprintEditorAddComment(blueprint_editor_t *blueprint_editor, f32 x, f32 y);
 global_f void
 BlueprintEditorDeleteComment(blueprint_editor_t *blueprint_editor, u32 idx);
 
-/** Every box and comment in sight, from as near as it can be. */
-global_f void
+/** Every box and comment in sight, from as near as it can be, but never from so far that it cannot be read: false = it does not fit, and what is seen
+ * is where it begins. */
+global_f b32
 BlueprintEditorSeeAll(blueprint_editor_t *blueprint_editor);
 
 /** This box, picked and in the middle of what is seen. */
