@@ -1,6 +1,6 @@
 /* date = December 24th 2026 */
 
-/* game_blueprint_functions.h. */
+/* game_function_library.h. */
 
 internal_f b32
 DialogSay(blueprint_call_t *call, game_state_t *state, soft_asset_t dialog)

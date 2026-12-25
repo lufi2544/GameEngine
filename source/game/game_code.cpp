@@ -14,4 +14,4 @@
 #include "game/deck/cards_screen.cpp"
 #include "game/battle/battle_mode.cpp"
 #include "game/explore/explore_mode.cpp"
-#include "game/blueprint/game_blueprint_functions.cpp"
+#include "game/blueprint/game_function_library.cpp"

@@ -1,6 +1,6 @@
 /* date = December 25th 2026 */
 
-/* battle_blueprint.h. (OnHit_Implementation: battle_actions.cpp, with what a hit shows.) */
+/* battle_function_library.h. (OnHit_Implementation: battle_actions.cpp, with what a hit shows.) */
 
 /* The unit of an actor, 0 (logged) if it does not fight: it has a Unit, but it is off the board. */
 internal_f battle_unit_t*

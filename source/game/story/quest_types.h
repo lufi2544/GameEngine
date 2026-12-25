@@ -3,7 +3,7 @@
 
 /* A quest: steps, each one waits for something that happens in the game, so many times (asset Quest, data/quests/). Made with the Data Asset
  * Inspector, without code: who it is about is the name of an actor (all with that name count) or, for Entered, of a level. What happens at each
- * step is said by its blueprint, which hears OnQuestStep and OnQuestFinished (blueprint/game_blueprint_functions.h). */
+ * step is said by its blueprint, which hears OnQuestStep and OnQuestFinished (blueprint/game_function_library.h). */
 
 /* What can happen: said to everybody by whoever does it (QuestManagerHappened). */
 MY_ENUM()

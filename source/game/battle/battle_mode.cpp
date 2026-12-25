@@ -12,7 +12,7 @@
 #include "game/battle/battle_hud.cpp"
 #include "game/battle/battle_hand_widgets.cpp"
 #include "game/battle/battle_result.cpp"
-#include "game/battle/battle_blueprint.cpp"
+#include "game/battle/battle_function_library.cpp"
 
 /* The turn that begins, to every unit of the side whose turn it is. */
 internal_f void

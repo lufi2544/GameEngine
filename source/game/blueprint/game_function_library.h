@@ -3,7 +3,7 @@
 
 /* What the game lends its blueprints (blueprint_types.h): each one is a box, with its parameters. The engine knows them by their rows
  * (GameModuleData) and calls them while the game plays (BlueprintManagerRegister, GameInit), with the game's state as context.
- * What a fight lends them: battle/battle_blueprint.h. */
+ * What a fight lends them: battle/battle_function_library.h. */
 
 /* The player uses the actor: the interact action next to an Interactable. who: the player's actor. */
 MY_FUNCTION(Event, Class=Interactable, Title="When the player uses it")

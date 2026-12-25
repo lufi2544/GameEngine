@@ -124,7 +124,7 @@ BattleActionWalk(battle_action_t *action, battle_board_t *board, battle_units_t 
 	return true;
 }
 
-/* Its code, before its blueprint (battle_blueprint.h): it shows that it hurts, and back to idle by itself. */
+/* Its code, before its blueprint (battle_function_library.h): it shows that it hurts, and back to idle by itself. */
 internal_f void
 OnHit_Implementation(engine_shared_data_t *shared_data, actor_t *actor, unit_component_t *unit, s32 damage, actor_handle_t attacker)
 {
