@@ -4639,7 +4639,7 @@ BlueprintEditorBuildPicked(blueprint_editor_t *blueprint_editor, ui_state_t *ui,
 			}
 
 			// An asset, only of the class its function says.
-			context.soft_asset_type = function->asset_types[idx];
+			context.soft_asset_type = function->asset_types[idx] ? function->asset_types[idx] : EditorSoftAssetClass(function->parameters, (char*)member->name);
 			char label[BLUEPRINT_EDITOR_TEXT_MAX * 2];
 			text_format(label, sizeof(label), "%s###%s", name, member->name);
 			if(EditorDrawEditableValue(ui, label, member->name, member->meta_type, (u8*)parameters + member->offset, &context))

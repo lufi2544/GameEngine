@@ -29,6 +29,12 @@ MY_FUNCTION(Title="Go to another level")
 global_f void
 LevelChange(engine_shared_data_t *shared_data, name_t level);
 
+/* Another game mode from the next frame, in this level: explore, a fight. The one in use ends, and what its blueprint was doing with it. The same one: it
+ * begins again. */
+MY_FUNCTION(Title="Change the game mode")
+global_f void
+GameModeChange(engine_shared_data_t *shared_data, soft_asset_t mode);
+
 /* The actor goes from the level: it is removed, destroyed, deleted, hidden for good. Its own blueprint ends here: nothing after this box is done. */
 MY_FUNCTION(Title="Make it disappear")
 global_f void

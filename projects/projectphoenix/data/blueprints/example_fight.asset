@@ -1,0 +1,244 @@
+version 1
+asset Blueprint
+{
+	nodes
+	{
+		{
+			id 1
+			function "OnBattleStart"
+			target ""
+			x 40
+			y 40
+			next
+			{
+				2
+			}
+		}
+		{
+			id 2
+			function "DialogSay"
+			target ""
+			x 380
+			y 40
+			values
+			{
+				{
+					name "dialog"
+					text "../data/dialogs/example_fight_start.asset"
+					from 0
+					through 0
+					output ""
+				}
+			}
+		}
+		{
+			id 3
+			function "OnBattlePlayerTurn"
+			target ""
+			x 40
+			y 240
+			next
+			{
+				4
+			}
+			values
+			{
+				{
+					name "turn"
+					text "2"
+					from 0
+					through 0
+					output ""
+				}
+			}
+		}
+		{
+			id 4
+			function "DialogSay"
+			target ""
+			x 380
+			y 240
+			next
+			{
+				5
+			}
+			values
+			{
+				{
+					name "dialog"
+					text "../data/dialogs/example_fight_turn.asset"
+					from 0
+					through 0
+					output ""
+				}
+			}
+		}
+		{
+			id 5
+			function "ForEach"
+			target ""
+			x 720
+			y 240
+			next
+			{
+				7
+			}
+			values
+			{
+				{
+					name "list"
+					text ""
+					from 6
+					through 0
+					output "units"
+				}
+			}
+		}
+		{
+			id 6
+			function "UnitsAll"
+			target ""
+			x 380
+			y 400
+		}
+		{
+			id 7
+			function "UnitHeal"
+			target ""
+			x 1060
+			y 240
+			values
+			{
+				{
+					name "amount"
+					text "2"
+					from 0
+					through 0
+					output ""
+				}
+				{
+					name "(actor)"
+					text ""
+					from 5
+					through 0
+					output "element"
+				}
+			}
+		}
+		{
+			id 8
+			function "OnBattleWon"
+			target ""
+			x 40
+			y 600
+			next
+			{
+				9
+			}
+		}
+		{
+			id 9
+			function "DialogSay"
+			target ""
+			x 380
+			y 600
+			next
+			{
+				10
+			}
+			values
+			{
+				{
+					name "dialog"
+					text "../data/dialogs/example_fight_won.asset"
+					from 0
+					through 0
+					output ""
+				}
+			}
+		}
+		{
+			id 10
+			function "CreditsGive"
+			target ""
+			x 720
+			y 600
+			values
+			{
+				{
+					name "amount"
+					text "20"
+					from 0
+					through 0
+					output ""
+				}
+			}
+		}
+		{
+			id 11
+			function "OnBattleLost"
+			target ""
+			x 40
+			y 800
+			next
+			{
+				12
+			}
+		}
+		{
+			id 12
+			function "DialogSay"
+			target ""
+			x 380
+			y 800
+			next
+			{
+				13
+			}
+			values
+			{
+				{
+					name "dialog"
+					text "../data/dialogs/example_fight_lost.asset"
+					from 0
+					through 0
+					output ""
+				}
+			}
+		}
+		{
+			id 13
+			function "LevelChange"
+			target ""
+			x 720
+			y 800
+			values
+			{
+				{
+					name "level"
+					text "battle_blueprint_example"
+					from 0
+					through 0
+					output ""
+				}
+			}
+		}
+	}
+	comments
+	{
+		{
+			text "The second turn: each hero gets some health back"
+			x 20
+			y 190
+			width 1330
+			height 340
+		}
+		{
+			text "Won: he pays. Lost: the same fight again"
+			x 20
+			y 550
+			width 1000
+			height 370
+		}
+	}
+}

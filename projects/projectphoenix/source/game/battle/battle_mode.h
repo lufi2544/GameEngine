@@ -13,7 +13,7 @@
  *   battle_ai           the enemies' turn
  *   battle_hud          its widgets: turn, unit, End turn, result, health bars
  *   battle_hand_widgets the hand on the screen: a widget per card
- *   battle_function_library  what a fight lends the blueprints of its units: boxes and events
+ *   battle_function_library  what a fight lends the blueprints, its units' and its mode's: boxes and events
  *   battle_result       won or lost, in a level with a BattleReward: what was won, and on to the next level
  * The cards are the player's (progress_t::deck), or the heroes' of the level if they bring any (a battle opened alone). */
 
@@ -33,7 +33,8 @@
 MY_STRUCT(GameMode=Battle, Callbacks=(Begin, Update, End))
 struct battle_state_t
 {
-	b32 b_ready; // the level has a board: there is a battle
+	b32 b_ready;    // the level has a board: there is a battle
+	b32 b_end_said; // the blueprint of the mode was told that it is over
 	battle_board_t board;
 	battle_units_t units;
 	battle_turns_t turns;

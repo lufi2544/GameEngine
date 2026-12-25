@@ -40,3 +40,23 @@ Terminal: Again? I have nothing left to sell. You just like talking to me.
 == example_thug
 
 Brick: That one hurt. My turn: sit down.
+
+
+== example_fight_start
+
+Brick: My street. My rules. You go first.
+
+
+== example_fight_turn
+
+Brick: Still standing? Catch your breath. It will not help.
+
+
+== example_fight_won
+
+Brick: Enough! Take it and go. We were closing anyway.
+
+
+== example_fight_lost
+
+Brick: Sleep it off. We will be here.

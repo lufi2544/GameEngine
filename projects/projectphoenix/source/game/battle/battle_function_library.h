@@ -7,6 +7,34 @@
  * change goes the same way as what a card does. */
 
 /////////////////////////////
+/// WHAT HAPPENS TO THE BATTLE. In the blueprint of a GameMode whose rules are Battle
+
+/* The fight begins: the units are on the board. Its first turn comes right after it. */
+MY_FUNCTION(Event, GameMode=Battle, Title="When the battle starts")
+internal_f u32
+OnBattleStart(engine_shared_data_t *shared_data, battle_state_t *battle);
+
+/* The player's turn begins, the heroes': which one, from 1. */
+MY_FUNCTION(Event, GameMode=Battle, Title="When the player's turn starts")
+internal_f u32
+OnBattlePlayerTurn(engine_shared_data_t *shared_data, battle_state_t *battle, s32 turn);
+
+/* The enemies' turn begins: which one, from 1. */
+MY_FUNCTION(Event, GameMode=Battle, Title="When the enemies' turn starts")
+internal_f u32
+OnBattleEnemyTurn(engine_shared_data_t *shared_data, battle_state_t *battle, s32 turn);
+
+/* The battle is won, victory: no enemy is left. If the level gives a reward, its screen comes after what is said here. */
+MY_FUNCTION(Event, GameMode=Battle, Title="When the battle is won")
+internal_f u32
+OnBattleWon(engine_shared_data_t *shared_data, battle_state_t *battle);
+
+/* The battle is lost, defeat: no hero is left. */
+MY_FUNCTION(Event, GameMode=Battle, Title="When the battle is lost")
+internal_f u32
+OnBattleLost(engine_shared_data_t *shared_data, battle_state_t *battle);
+
+/////////////////////////////
 /// WHAT HAPPENS TO A UNIT
 
 /* The turn of its side begins: which one, from 1. The first one too. */

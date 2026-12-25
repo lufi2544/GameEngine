@@ -483,6 +483,139 @@ TEST_CASE_FIXTURE(tests_battle_blueprint_t, "the turns are told to the side whos
 	EndBattle();
 }
 
+/* The same fight, by its GameMode asset: the blueprint of the mode hears it. */
+struct tests_battle_mode_blueprint_t : tests_battle_blueprint_t
+{
+	tests_battle_mode_blueprint_t()
+	{
+		game_mode_manager.shared_data = &g_engine->shared_data;
+		game_mode_manager.registered.active_asset.path = NameFromText(TestsLevelStrings(), (char*)"../data/game_modes/battle_example.asset");
+	}
+
+	b32 Says(const char *dialog)
+	{
+		return DialogIsActive(&state.dialog_player) && TestsContains(NameText(state.dialog_player.dialog.path), (char*)dialog);
+	}
+
+	/** Goes on until nobody talks. */
+	void Listen()
+	{
+		for(u32 press = 0;
+			(press < 40) && DialogIsActive(&state.dialog_player);
+			++press)
+		{
+			state.controls.b_advance = true;
+			Tick();
+		}
+		CHECK_FALSE(DialogIsActive(&state.dialog_player));
+	}
+
+	/** Every unit of a side falls. */
+	void Fell(u32 team)
+	{
+		for(u32 idx = 0;
+			idx < battle.units.count;
+			++idx)
+		{
+			if(battle.units.units[idx].b_alive && (battle.units.units[idx].team == team))
+			{
+				BattleUnitsDamage(&battle.units, &battle.board, idx, 1000);
+			}
+		}
+	}
+};
+
+TEST_CASE_FIXTURE(tests_battle_mode_blueprint_t, "the example of a mode's blueprint: it talks when the fight starts, heals the heroes on the player's second turn, and won, it pays before the reward's screen")
+{
+	BeginBattle();
+	battle_unit_t *units = battle.units.units;
+	u32 hero = First(UnitTeam_Player);
+	u32 enemy = First(UnitTeam_Enemy);
+	Tick();
+	CHECK(Says("example_fight_start"));
+	Listen();
+	Tick(5);
+	CHECK_FALSE(DialogIsActive(&state.dialog_player)); // the first turn is not the second
+
+	// The enemies' turn does nothing, and is not the player's: nobody talks until the second one is the player's.
+	for(u32 idx = 0;
+		idx < battle.units.count;
+		++idx)
+	{
+		units[idx].attack_damage = 0;
+		units[idx].b_stunned = (units[idx].team == UnitTeam_Enemy);
+	}
+	units[hero].health = 1;
+	units[enemy].health = 1;
+	state.controls.b_end_turn = true;
+	Tick();
+	CHECK_EQ(battle.turns.phase, (u32)BattlePhase_EnemyTurn);
+	CHECK_FALSE(DialogIsActive(&state.dialog_player));
+	for(u32 frame_idx = 0;
+		(frame_idx < 200) && !DialogIsActive(&state.dialog_player);
+		++frame_idx)
+	{
+		Tick();
+	}
+	CHECK_EQ(battle.turns.phase, (u32)BattlePhase_PlayerTurn);
+	CHECK(Says("example_fight_turn"));
+	CHECK_EQ(units[hero].health, 1); // after it is said
+	Listen();
+	Tick(2);
+	CHECK_EQ(units[hero].health, 3);
+	CHECK_EQ(units[enemy].health, 1);
+
+	// Won, in a level with a reward: what the blueprint says goes first, and its screen comes when that is over.
+	battle.result.b_reward = true;
+	u32 credits = state.progress.credits;
+	Fell(UnitTeam_Enemy);
+	Tick();
+	CHECK_EQ(battle.turns.phase, (u32)BattlePhase_Victory);
+	CHECK(Says("example_fight_won"));
+	Tick(5);
+	CHECK_EQ(battle.result.widget.value, 0u);
+	CHECK_EQ(state.progress.credits, credits);
+	Listen();
+	Tick(2);
+	CHECK(battle.result.widget.value != 0u);
+	CHECK_EQ(state.progress.credits, credits + 20);
+
+	// Only once.
+	Tick(10);
+	CHECK_FALSE(DialogIsActive(&state.dialog_player));
+	CHECK_EQ(state.progress.credits, credits + 20);
+	EndBattle();
+}
+
+TEST_CASE_FIXTURE(tests_battle_mode_blueprint_t, "the example of a mode's blueprint: lost, it says so and asks for the level again; what the last one to fall says is heard before")
+{
+	BeginBattle();
+	Tick();
+	Listen();
+
+	// The last hero falls while somebody talks: the end waits for it.
+	soft_asset_t last_words = { NameFromText(TestsLevelStrings(), (char*)"../data/dialogs/example_thug.asset") };
+	REQUIRE(DialogStart(&g_engine->shared_data, &state.dialog_player, last_words));
+	Fell(UnitTeam_Player);
+	Tick(5);
+	CHECK_EQ(battle.turns.phase, (u32)BattlePhase_Defeat);
+	CHECK(Says("example_thug"));
+	for(u32 press = 0;
+		(press < 40) && Says("example_thug");
+		++press)
+	{
+		state.controls.b_advance = true;
+		Tick();
+	}
+	Tick();
+	CHECK(Says("example_fight_lost"));
+	CHECK(Requested() == "");
+	Listen();
+	Tick(2);
+	CHECK(TestsContains(Requested().to_cstr(), "battle_blueprint_example.level"));
+	EndBattle();
+}
+
 TEST_CASE_FIXTURE(tests_battle_blueprint_t, "how a unit is, healing and stunning it from a blueprint; somebody who does not fight changes nothing")
 {
 	BeginBattle();

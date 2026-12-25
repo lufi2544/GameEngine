@@ -1,0 +1,6 @@
+version 1
+asset GameMode
+{
+	mode "Battle"
+	blueprint "../data/blueprints/example_fight.asset"
+}

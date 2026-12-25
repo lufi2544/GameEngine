@@ -1261,7 +1261,7 @@ EditorDrawAssetDropdown(ui_state_t *ui, char *member_name, u32 asset_type, edito
 	return EditorDrawAssetPicker(ui, member_name, asset_type, 0, context, slot);
 }
 
-/* The soft assets of the engine's Data Assets that can only be of one class: the asset does not say it, whoever loads it does. */
+/* The soft assets of the engine's Data Assets, and of its boxes, that can only be of one class: the asset does not say it, whoever loads it does. */
 struct editor_soft_asset_class_t
 {
 	u32 meta_type; // the struct
@@ -1274,6 +1274,7 @@ static const editor_soft_asset_class_t k_editor_soft_asset_classes[] =
 	{ MetaType_action_set_asset_t, "actions", AssetType_InputAction },
 	{ MetaType_game_mode_asset_t, "blueprint", AssetType_Blueprint },
 	{ MetaType_cook_executable_t, "icon", AssetType_Texture },
+	{ MetaType_function_GameModeChange_t, "mode", AssetType_GameMode },
 };
 
 global_f u32

@@ -13,6 +13,12 @@ LevelChange(engine_shared_data_t *shared_data, name_t level)
 }
 
 global_f void
+GameModeChange(engine_shared_data_t *shared_data, soft_asset_t mode)
+{
+	GameModeManagerRequestAsset(SUBSYSTEM(shared_data, GameModeManager), mode); // it says why not
+}
+
+global_f void
 ActorDestroy(engine_shared_data_t *shared_data, actor_t *actor)
 {
 	ActorManagerDestroyActor(SUBSYSTEM(shared_data, ActorManager), actor->handle);

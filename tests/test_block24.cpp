@@ -851,7 +851,10 @@ TEST_CASE_FIXTURE(tests_battle_mode_t, "won, in a level with a reward: its scree
 	{
 		BattleUnitsDamage(&battle.units, &battle.board, 0, 100);
 		BattleTurnsCheckEnd(&battle.turns, &battle.units);
-		Update();
+		Update(); // its blueprint is told
+		CHECK_EQ(battle.result.widget.value, 0u);
+		Update(); // and then its screen
+		CHECK(battle.result.widget.value != 0u);
 		state.controls.b_end_turn = true;
 		Update();
 		CHECK(battle.result.b_done);

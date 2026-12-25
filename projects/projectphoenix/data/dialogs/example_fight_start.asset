@@ -1,0 +1,20 @@
+version 1
+asset Dialog
+{
+	source "../data/dialogs/example_blueprints.txt"
+	widget ""
+	speakers
+	{
+		{
+			name "Brick"
+			color { r 1 g 0.34901962 b 0.3019608 a 1 }
+		}
+	}
+	lines
+	{
+		{
+			speaker "Brick"
+			text "My street. My rules. You go first."
+		}
+	}
+}

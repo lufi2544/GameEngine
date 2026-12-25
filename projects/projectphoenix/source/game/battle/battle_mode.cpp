@@ -30,7 +30,7 @@ BattleRequest(engine_shared_data_t *shared_data)
 	}
 }
 
-/* The turn that begins, to every unit of the side whose turn it is. */
+/* The turn that begins: to the blueprint of the mode, and to every unit of the side whose turn it is. */
 internal_f void
 BattleModeSayTurn(battle_state_t *battle, engine_shared_data_t *shared_data)
 {
@@ -39,6 +39,15 @@ BattleModeSayTurn(battle_state_t *battle, engine_shared_data_t *shared_data)
 		return;
 	}
 	u32 team = (battle->turns.phase == BattlePhase_PlayerTurn) ? UnitTeam_Player : UnitTeam_Enemy;
+	s32 turn = (s32)BattleTurnsRound(&battle->turns);
+	if(team == UnitTeam_Player)
+	{
+		OnBattlePlayerTurn(shared_data, battle, turn);
+	}
+	else
+	{
+		OnBattleEnemyTurn(shared_data, battle, turn);
+	}
 	for(u32 idx = 0;
 		idx < battle->units.count;
 		++idx)
@@ -46,7 +55,7 @@ BattleModeSayTurn(battle_state_t *battle, engine_shared_data_t *shared_data)
 		battle_unit_t *unit = &battle->units.units[idx];
 		if(unit->b_alive && (unit->team == team))
 		{
-			OnTurnStart(shared_data, ActorManagerFindActor(SUBSYSTEM(shared_data, ActorManager), unit->actor), (s32)BattleTurnsRound(&battle->turns));
+			OnTurnStart(shared_data, ActorManagerFindActor(SUBSYSTEM(shared_data, ActorManager), unit->actor), turn);
 		}
 	}
 }
@@ -84,6 +93,7 @@ BattleModeOnBegin(game_mode_frame_t *frame, battle_state_t *battle)
 	BattleSelectionClear(&battle->selection);
 	BattleHudBegin(&battle->hud, frame->shared_data, &battle->units);
 	BattleHandWidgetsBegin(&battle->hand_widgets, frame->shared_data);
+	OnBattleStart(frame->shared_data, battle);
 	BattleModeSayTurn(battle, frame->shared_data);
 	LOG(LogGame, Log, "The battle begins");
 }
@@ -181,6 +191,25 @@ BattleModeSayDefeated(game_state_t *state, battle_state_t *battle, engine_shared
 	}
 }
 
+/* It is over: the blueprint of the mode is told, once. Not while somebody talks: what the last one to fall says is heard first. */
+internal_f void
+BattleModeSayEnd(battle_state_t *battle, engine_shared_data_t *shared_data, b32 b_talking)
+{
+	if(battle->b_end_said || b_talking || !BattleTurnsIsOver(&battle->turns))
+	{
+		return;
+	}
+	battle->b_end_said = true;
+	if(battle->turns.phase == BattlePhase_Victory)
+	{
+		OnBattleWon(shared_data, battle);
+	}
+	else
+	{
+		OnBattleLost(shared_data, battle);
+	}
+}
+
 /* What the battle does in a frame (its controls are let go of after it, BattleModeUpdate). */
 internal_f void
 BattleModeFrame(game_state_t *state, game_mode_frame_t *frame, battle_state_t *battle)
@@ -236,7 +265,10 @@ BattleModeFrame(game_state_t *state, game_mode_frame_t *frame, battle_state_t *b
 		BattleSelectionPick(&battle->selection, &battle->board, &battle->units, battle->selection.unit);
 	}
 
-	if(BattleTurnsIsOver(&battle->turns) && !b_talking)
+	// Its end: told first. The blueprint begins after this update, so the screen waits for the next one: what it says goes before.
+	b32 b_end_was_said = battle->b_end_said;
+	BattleModeSayEnd(battle, frame->shared_data, b_talking);
+	if(b_end_was_said && !b_talking)
 	{
 		BattleResultUpdate(&battle->result, frame->shared_data, &state->progress, battle->turns.phase == BattlePhase_Victory,
 		                   state->controls.b_end_turn);

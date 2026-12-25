@@ -379,6 +379,25 @@ TEST_CASE_FIXTURE(tests_mode_blueprint_t, "when the mode ends, what its blueprin
 	CHECK(IsThere(never));
 }
 
+TEST_CASE_FIXTURE(tests_mode_blueprint_t, "a box changes the game mode, the next frame; one that is not there changes nothing, and in the editor only a GameMode can be picked")
+{
+	Blueprint("nodes { { id 1 function \"OnModeBegin\" next { 2 } }"
+	          "{ id 2 function \"GameModeChange\" values { { name \"mode\" text \"" TESTS_GAME_MODE_BOSS "\" } } } }");
+	LevelSays(TESTS_GAME_MODE_FIGHT);
+	GameModuleLevelLoaded(&game_module);
+	Frame();
+	CHECK(TestsText(NameText(GameModeManagerActiveAsset(&game_mode_manager).path)) == TESTS_GAME_MODE_FIGHT);
+	Frame();
+	CHECK(TestsText(NameText(GameModeManagerActiveAsset(&game_mode_manager).path)) == TESTS_GAME_MODE_BOSS);
+
+	soft_asset_t nobody = { NameFromText(TestsLevelStrings(), (char*)"../data/game_modes/nobody.asset") };
+	GameModeChange(&g_engine->shared_data, nobody);
+	Frame();
+	CHECK(TestsText(NameText(GameModeManagerActiveAsset(&game_mode_manager).path)) == TESTS_GAME_MODE_BOSS);
+
+	CHECK_EQ(EditorSoftAssetClass(MetaType_function_GameModeChange_t, (char*)"mode"), (u32)AssetType_GameMode);
+}
+
 TEST_CASE_FIXTURE(tests_mode_blueprint_t, "an event that a mode never says is found: an actor's, another mode's")
 {
 	blueprint_asset_t *blueprint = push_struct_zeroed(&g_memory.transient, blueprint_asset_t);
