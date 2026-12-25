@@ -1,7 +1,7 @@
 camera
 {
-	target { x -1 y 0 z -1 }
-	view_height 15
+	target { x -5.783729 y 0 z -0.04325068 }
+	view_height 9.090756
 }
 lighting
 {
@@ -1303,7 +1303,7 @@ actor
 	type "../data/actors/npc_rook.asset"
 	transform
 	{
-		position { x -3.6 y 0 z 2.6 }
+		position { x -2.91947 y 0 z 2.6 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 1 y 1 z 1 }
 	}
