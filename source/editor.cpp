@@ -76,17 +76,33 @@ struct editor_notice_desc_t
 
 static const editor_notice_desc_t k_editor_notices[] =
 {
-	{ LogVerbosity_Error,   7.0f, UI_COLOR(255, 95, 95, 255)   },
-	{ LogVerbosity_Warning, 5.0f, UI_COLOR(255, 210, 90, 255)  },
-	{ LogVerbosity_Log,     2.0f, UI_COLOR(110, 200, 120, 255) },
-	{ LogVerbosity_Verbose, 2.0f, UI_COLOR(150, 150, 160, 255) },
+	{ LogVerbosity_Error,   7.0f, UI_COLOR_ERROR   },
+	{ LogVerbosity_Warning, 5.0f, UI_COLOR_WARNING  },
+	{ LogVerbosity_Log,     2.0f, UI_COLOR_GOOD },
+	{ LogVerbosity_Verbose, 2.0f, UI_COLOR_WEAK },
 };
 static_assert((ArrayCount(k_editor_notices)) == LogVerbosity_Num, "One entry per verbosity, in enum order");
 
 global_f void
 EditorNoticeSet(editor_notice_t *notice, u32 verbosity, char *format, va_list args)
 {
-	text_format_args(notice->text, sizeof(notice->text), format, args);
+	// The one there is goes up, unless this one says the same, or it is an "again does it": that is over when another one takes its place.
+	char text[EDITOR_NOTICE_MAX];
+	text_format_args(text, sizeof(text), format, args);
+	b32 b_asks_again = notice->b_quit_warning || notice->b_discard_warning;
+	if((notice->seconds_left > 0.0f) && !b_asks_again && !cstr_compare(text, notice->text))
+	{
+		for(u32 idx = EDITOR_NOTICES_BEFORE - 1;
+			idx > 0;
+			--idx)
+		{
+			notice->before[idx] = notice->before[idx - 1];
+		}
+		text_format(notice->before[0].text, sizeof(notice->before[0].text), "%s", notice->text);
+		notice->before[0].verbosity = notice->verbosity;
+		notice->before[0].seconds_left = notice->seconds_left;
+	}
+	text_format(notice->text, sizeof(notice->text), "%s", text);
 	notice->verbosity = verbosity;
 	notice->b_quit_warning = false;
 	notice->b_discard_warning = false;
@@ -135,23 +151,23 @@ EditorFadeColor(ui_color_t color, f32 fade)
 	return (color & 0x00FFFFFF) | (alpha << 24);
 }
 
-global_f void
-EditorNoticeDraw(editor_notice_t *notice, ui_state_t *ui, f32 dt, ui_draw_list_t *draw, font_t *font, f32 left, f32 right,
-                 f32 bottom)
+/** One notice with its bottom edge there. Returns where the one over it ends. */
+internal_f f32
+EditorNoticeLineDraw(char *text, u32 verbosity, f32 *seconds_left, ui_state_t *ui, f32 dt, ui_draw_list_t *draw, font_t *font, f32 left, f32 right,
+                     f32 bottom)
 {
-	if(notice->seconds_left <= 0.0f)
+	if(*seconds_left <= 0.0f)
 	{
-		return;
+		return bottom;
 	}
-
-	f32 fade = notice->seconds_left / EDITOR_NOTICE_FADE_SECONDS;
+	f32 fade = *seconds_left / EDITOR_NOTICE_FADE_SECONDS;
 	fade = (fade < 1.0f) ? fade : 1.0f;
 	// A slow frame (saving, loading) does not take the notice's time with it.
-	notice->seconds_left -= (dt < 0.1f) ? dt : 0.1f;
+	*seconds_left -= (dt < 0.1f) ? dt : 0.1f;
 
-	u32 length = cstr_size(notice->text);
+	u32 length = cstr_size(text);
 	f32 padding = 10.0f;
-	f32 width = FontTextWidth(font, notice->text, length) + 2.0f * padding;
+	f32 width = FontTextWidth(font, text, length) + 2.0f * padding;
 	f32 height = FontLineHeight(font) + padding;
 	if(right - left < width)
 	{
@@ -167,9 +183,25 @@ EditorNoticeDraw(editor_notice_t *notice, ui_state_t *ui, f32 dt, ui_draw_list_t
 	ui_rect_t border = { x, y, x + width, y + height };
 	ui_rect_t inside = { border.x0 + 1.0f, border.y0 + 1.0f, border.x1 - 1.0f, border.y1 - 1.0f };
 	UIDrawSetClip(draw, window);
-	UIDrawRect(draw, border, EditorFadeColor(k_editor_notices[notice->verbosity].color, fade));
+	UIDrawRect(draw, border, EditorFadeColor(k_editor_notices[verbosity].color, fade));
 	UIDrawRect(draw, inside, EditorFadeColor(theme->title_background | 0xFF000000, fade));
-	FontEmit(draw, font, x + padding, y + padding * 0.5f, notice->text, length, EditorFadeColor(theme->text, fade));
+	FontEmit(draw, font, x + padding, y + padding * 0.5f, text, length, EditorFadeColor(theme->text, fade));
+	return y - theme->row_gap;
+}
+
+global_f void
+EditorNoticeDraw(editor_notice_t *notice, ui_state_t *ui, f32 dt, ui_draw_list_t *draw, font_t *font, f32 left, f32 right,
+                 f32 bottom)
+{
+	// The last one at the bottom, and over it the ones it found there, while they last.
+	bottom = EditorNoticeLineDraw(notice->text, notice->verbosity, &notice->seconds_left, ui, dt, draw, font, left, right, bottom);
+	for(u32 idx = 0;
+		idx < EDITOR_NOTICES_BEFORE;
+		++idx)
+	{
+		editor_notice_line_t *line = &notice->before[idx];
+		bottom = EditorNoticeLineDraw(line->text, line->verbosity, &line->seconds_left, ui, dt, draw, font, left, right, bottom);
+	}
 }
 
 /////////////////////
@@ -827,7 +859,7 @@ internal_f void
 EditorDrawReadOnlyRow(ui_state_t *ui, char *name, char *value)
 {
 	UIRowBegin(ui, "");
-	EditorDrawText(ui, name, cstr_size(name));
+	UIFieldLabel(ui, name);
 	u32 length = cstr_size(value);
 	ui_box_t *value_box = UIBuildBox(ui, UIBoxFlag_DrawText, "");
 	UIBoxSetText(ui, value_box, value, length);
@@ -1458,12 +1490,12 @@ EditorDragInteger(ui_state_t *ui, char *name, editor_integer_type_desc_t *type, 
  * today is a file) and, if the property is an asset, a "<" button that assigns the selected asset; nested structs
  * recursively; a soft asset as a dropdown of every asset. Returns true if something changed this frame. */
 global_f b32
-EditorDrawEditableProperties(ui_state_t *ui, u32 meta_type, void *data, font_t *mono_font, editor_property_context_t *context);
+EditorDrawEditableProperties(ui_state_t *ui, u32 meta_type, void *data, editor_property_context_t *context);
 
 /** One value of a reflected type, editable in place: a member, or an element of an array. label: what it is called on screen (and its key);
  * property_name: the member it is (an element: its array's), for the asset properties of a component. True if it changed. */
 global_f b32
-EditorDrawEditableValue(ui_state_t *ui, char *label, char *property_name, u32 meta_type, void *value, font_t *mono_font,
+EditorDrawEditableValue(ui_state_t *ui, char *label, char *property_name, u32 meta_type, void *value,
                         editor_property_context_t *context)
 {
 	string_table_t *string_table = context->string_table;
@@ -1538,9 +1570,7 @@ EditorDrawEditableValue(ui_state_t *ui, char *label, char *property_name, u32 me
 	else if(meta_type == MetaType_f32)
 	{
 		f32 before = *(f32*)value;
-		UIPushFont(ui, mono_font);
 		UIDragNumber(ui, label, (f32*)value, EDITOR_UI_VALUE_PER_PIXEL, EDITOR_SNAP);
-		UIPopFont(ui);
 		if(before != *(f32*)value)
 		{
 			b_changed = true;
@@ -1548,12 +1578,10 @@ EditorDrawEditableValue(ui_state_t *ui, char *label, char *property_name, u32 me
 	}
 	else if(EditorFindIntegerType(meta_type))
 	{
-		UIPushFont(ui, mono_font);
 		if(EditorDragInteger(ui, label, EditorFindIntegerType(meta_type), value))
 		{
 			b_changed = true;
 		}
-		UIPopFont(ui);
 	}
 	else
 	{
@@ -1577,20 +1605,23 @@ EditorDrawEditableValue(ui_state_t *ui, char *label, char *property_name, u32 me
 		else if(member_type && (member_type->flags & TypeFlag_IsStruct))
 		{
 			UIColumnBegin(ui, label);
-			EditorDrawText(ui, label, UIDisplayLength(label));
 			if(meta_type == MetaType_light_color_t)
 			{
 				// Seen, not only its numbers; a click opens the picker.
 				static_assert(sizeof(light_color_t) == 3 * sizeof(f32), "r, g, b: what UIColorButton takes");
 				UIRowBegin(ui, "");
-				UISpacer(ui, 4.0f); // in line with the labels
+				UIFieldLabel(ui, label);
 				if(UIColorButton(ui, "###color_picker", (f32*)value))
 				{
 					b_changed = true;
 				}
 				UIRowEnd(ui);
 			}
-			if(EditorDrawEditableProperties(ui, meta_type, value, mono_font, context))
+			else
+			{
+				EditorDrawText(ui, label, UIDisplayLength(label));
+			}
+			if(EditorDrawEditableProperties(ui, meta_type, value, context))
 			{
 				b_changed = true;
 			}
@@ -1611,7 +1642,7 @@ EditorDrawEditableValue(ui_state_t *ui, char *label, char *property_name, u32 me
  * (it counts once something is set in it: zero is empty). Delete moves the ones after it up and leaves the last one empty. True if it
  * changed. */
 internal_f b32
-EditorDrawEditableArray(ui_state_t *ui, member_definition *member, void *struct_data, font_t *mono_font, editor_property_context_t *context)
+EditorDrawEditableArray(ui_state_t *ui, member_definition *member, void *struct_data, editor_property_context_t *context)
 {
 	type_definition *element_type = ReflectionFindType(member->meta_type);
 	if(!element_type)
@@ -1647,7 +1678,7 @@ EditorDrawEditableArray(ui_state_t *ui, member_definition *member, void *struct_
 		char label[128];
 		text_format(label, sizeof(label), (idx < used) ? (char*)"%u###%s_%u" : (char*)"%u (new)###%s_%u", idx + 1, member->name, idx);
 		UIRowBegin(ui, key);
-		if(EditorDrawEditableValue(ui, label, member->name, member->meta_type, element, mono_font, context))
+		if(EditorDrawEditableValue(ui, label, member->name, member->meta_type, element, context))
 		{
 			b_changed = true;
 		}
@@ -1692,7 +1723,7 @@ EditorDrawEditableArray(ui_state_t *ui, member_definition *member, void *struct_
 }
 
 global_f b32
-EditorDrawEditableProperties(ui_state_t *ui, u32 meta_type, void *data, font_t *mono_font,
+EditorDrawEditableProperties(ui_state_t *ui, u32 meta_type, void *data,
                              editor_property_context_t *context)
 {
 	type_definition *type = ReflectionFindType(meta_type);
@@ -1716,7 +1747,7 @@ EditorDrawEditableProperties(ui_state_t *ui, u32 meta_type, void *data, font_t *
 		// An array, as a list (unless whoever draws edits them elsewhere: the Data Asset Inspector, on its left). Pointers are not edited.
 		if(member->flags & MemberFlag_IsArray)
 		{
-			if(!context->b_skip_arrays && EditorDrawEditableArray(ui, member, data, mono_font, context))
+			if(!context->b_skip_arrays && EditorDrawEditableArray(ui, member, data, context))
 			{
 				b_changed = true;
 			}
@@ -1730,7 +1761,7 @@ EditorDrawEditableProperties(ui_state_t *ui, u32 meta_type, void *data, font_t *
 		char shown[64];
 		char label[160];
 		text_format(label, sizeof(label), "%s###%s", EditorToolShownName((char*)member->name, shown, sizeof(shown)), member->name);
-		if(EditorDrawEditableValue(ui, label, member->name, member->meta_type, value, mono_font, context))
+		if(EditorDrawEditableValue(ui, label, member->name, member->meta_type, value, context))
 		{
 			b_changed = true;
 		}
@@ -1745,14 +1776,16 @@ enum enum_editor_vector_kind
 	EditorVector_Scale,    // never below EDITOR_SCALE_MIN
 };
 
-/** One vec3 of the transform: a column with x, y, z (keys "<name>" / "x"...). Returns true if it changed. */
+/** One vec3 of the transform: x, y and z in a row (keys "<name>" / "x"...). Returns true if it changed. */
 internal_f b32
-EditorDrawTransformVector(ui_state_t *ui, char *name, vec3_t *vector, u32 kind, font_t *mono_font)
+EditorDrawTransformVector(ui_state_t *ui, char *name, vec3_t *vector, u32 kind)
 {
 	b32 b_changed = false;
-	UIColumnBegin(ui, name);
-	EditorDrawText(ui, name, cstr_size(name));
-	UIPushFont(ui, mono_font);
+	UIRowBegin(ui, name);
+	UIPushLabelWidth(ui, EDITOR_UI_VECTOR_LABEL_WIDTH);
+	UIFieldLabel(ui, name);
+	UIPopLabelWidth(ui);
+	UIPushLabelWidth(ui, 0.0f);
 
 	char *axis_names[3] = { "x", "y", "z" };
 	f32 *values[3] = { &vector->x, &vector->y, &vector->z };
@@ -1766,7 +1799,7 @@ EditorDrawTransformVector(ui_state_t *ui, char *name, vec3_t *vector, u32 kind, 
 			// changes the saved radians (degrees -> radians is not an exact round trip).
 			f32 degrees = *values[idx] * EDITOR_DEGREES_PER_RADIAN;
 			f32 before = degrees;
-			UIDragNumber(ui, axis_names[idx], &degrees, EDITOR_DEGREES_PER_PIXEL, EDITOR_ROTATION_SNAP);
+			UIDragNumber(ui, axis_names[idx], &degrees, EDITOR_DEGREES_PER_PIXEL, EDITOR_ROTATION_SNAP, EDITOR_UI_VECTOR_WIDTH);
 			if(degrees != before)
 			{
 				*values[idx] = degrees / EDITOR_DEGREES_PER_RADIAN;
@@ -1776,7 +1809,7 @@ EditorDrawTransformVector(ui_state_t *ui, char *name, vec3_t *vector, u32 kind, 
 		else
 		{
 			f32 before = *values[idx];
-			UIDragNumber(ui, axis_names[idx], values[idx], EDITOR_UI_VALUE_PER_PIXEL, EDITOR_SNAP);
+			UIDragNumber(ui, axis_names[idx], values[idx], EDITOR_UI_VALUE_PER_PIXEL, EDITOR_SNAP, EDITOR_UI_VECTOR_WIDTH);
 			if((kind == EditorVector_Scale) && (*values[idx] < EDITOR_SCALE_MIN))
 			{
 				*values[idx] = EDITOR_SCALE_MIN;
@@ -1788,19 +1821,19 @@ EditorDrawTransformVector(ui_state_t *ui, char *name, vec3_t *vector, u32 kind, 
 		}
 	}
 
-	UIPopFont(ui);
-	UIColumnEnd(ui);
+	UIPopLabelWidth(ui);
+	UIRowEnd(ui);
 	return b_changed;
 }
 
 /** The transform: position (world units), rotation (degrees), scale (with a minimum). Returns true if it changed. */
 internal_f b32
-EditorDrawTransform(ui_state_t *ui, transform_t *transform, font_t *mono_font)
+EditorDrawTransform(ui_state_t *ui, transform_t *transform)
 {
 	b32 b_changed = false;
-	b_changed |= EditorDrawTransformVector(ui, "position", &transform->position, EditorVector_Position, mono_font);
-	b_changed |= EditorDrawTransformVector(ui, "rotation", &transform->rotation, EditorVector_Rotation, mono_font);
-	b_changed |= EditorDrawTransformVector(ui, "scale", &transform->scale, EditorVector_Scale, mono_font);
+	b_changed |= EditorDrawTransformVector(ui, "position", &transform->position, EditorVector_Position);
+	b_changed |= EditorDrawTransformVector(ui, "rotation", &transform->rotation, EditorVector_Rotation);
+	b_changed |= EditorDrawTransformVector(ui, "scale", &transform->scale, EditorVector_Scale);
 	return b_changed;
 }
 
@@ -1959,7 +1992,7 @@ EditorForgetLevel(editor_t *editor)
 /* The Settings panel (config.h): a tab per category, its file copy edited with its reflection (in its range), what waits for a
  * restart, and Save (the file, and its Live fields at once). */
 internal_f void
-EditorBuildSettings(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, font_t *mono_font)
+EditorBuildSettings(editor_t *editor, editor_frame_t *frame, ui_state_t *ui)
 {
 	config_t *config = SUBSYSTEM(frame->shared_data, Config);
 	if(!config)
@@ -1988,7 +2021,7 @@ EditorBuildSettings(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, fon
 	UIRowEnd(ui);
 	if(editor->settings_category == EDITOR_SETTINGS_COOK)
 	{
-		EditorBuildCook(editor, frame, ui, mono_font);
+		EditorBuildCook(editor, frame, ui);
 		return;
 	}
 
@@ -2033,13 +2066,15 @@ EditorBuildSettings(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, fon
 	char column[32];
 	text_format(column, sizeof(column), (char*)"###settings_%u", editor->settings_category);
 	UIColumnBegin(ui, column);
+	UIPushLabelWidth(ui, EDITOR_UI_LABEL_WIDTH_WIDE);
 	editor_property_context_t context = {};
 	context.string_table = &config->string_table; // its texts are the config's
-	if(EditorDrawEditableProperties(ui, it->meta_type, it->file, mono_font, &context))
+	if(EditorDrawEditableProperties(ui, it->meta_type, it->file, &context))
 	{
 		ConfigClamp(config, editor->settings_category, it->file);
 		editor->b_settings_dirty[editor->settings_category] = true;
 	}
+	UIPopLabelWidth(ui);
 	UIColumnEnd(ui);
 	if(save.b_clicked && b_can_save)
 	{
@@ -2065,10 +2100,10 @@ struct editor_log_verbosity_desc_t
 
 static const editor_log_verbosity_desc_t k_editor_log_verbosities[] =
 {
-	{ LogVerbosity_Error,   "Errors",            UI_COLOR(255, 95, 95, 255)   },
-	{ LogVerbosity_Warning, "Errors, warnings",  UI_COLOR(255, 210, 90, 255)  },
+	{ LogVerbosity_Error,   "Errors",            UI_COLOR_ERROR   },
+	{ LogVerbosity_Warning, "Errors, warnings",  UI_COLOR_WARNING  },
 	{ LogVerbosity_Log,     "All but verbose",   0                            },
-	{ LogVerbosity_Verbose, "All",               UI_COLOR(150, 150, 160, 255) },
+	{ LogVerbosity_Verbose, "All",               UI_COLOR_WEAK },
 };
 static_assert((ArrayCount(k_editor_log_verbosities)) == LogVerbosity_Num, "Every verbosity has its colour");
 
@@ -2401,7 +2436,7 @@ EditorBuildGameModeDropdown(editor_t *editor, editor_frame_t *frame, ui_state_t 
 
 /** With nothing selected the Inspector shows the level: its file, New level, and a name to save it as another one. */
 internal_f void
-EditorBuildLevelInspector(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, font_t *mono_font)
+EditorBuildLevelInspector(editor_t *editor, editor_frame_t *frame, ui_state_t *ui)
 {
 	char *path = frame->level ? frame->level->path : 0;
 	EditorDrawReadOnlyRow(ui, "Level", path ? EditorFileName(path) : (char*)"new, without a file");
@@ -2438,7 +2473,7 @@ EditorBuildLevelInspector(editor_t *editor, editor_frame_t *frame, ui_state_t *u
 	lighting_t before = *frame->lighting;
 	editor_property_context_t context = {};
 	UIColumnBegin(ui, "level_lighting");
-	if(EditorDrawEditableProperties(ui, MetaType_lighting_t, frame->lighting, mono_font, &context))
+	if(EditorDrawEditableProperties(ui, MetaType_lighting_t, frame->lighting, &context))
 	{
 		LightingClamp(frame->lighting);
 		if(!editor->b_lighting_changed)
@@ -2644,10 +2679,10 @@ EditorBuildBlueprintNeeds(editor_t *editor, editor_frame_t *frame, ui_state_t *u
 }
 
 global_f void
-EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, font_t *font, font_t *mono_font)
+EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, font_t *font)
 {
 	TRACE(EditorBuildUI);
-	if(!editor->b_ui_ready || !draw || !font || !mono_font || (frame->window_width == 0) ||
+	if(!editor->b_ui_ready || !draw || !font || (frame->window_width == 0) ||
 		(frame->window_height == 0))
 	{
 		return;
@@ -2679,6 +2714,7 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 	// While it plays the screen is the game's: its buttons are up in the tabs (EditorTabsBuildPlay), and here only the Settings, if they are open.
 	b32 b_panel = !editor->b_playing || editor->b_settings_open;
 	ui_box_t *panel = b_panel ? UIPanelBegin(ui, editor->b_playing ? (char*)"Settings###Inspector" : (char*)"Inspector", panel_rect)->parent : 0;
+	UIPushLabelWidth(ui, EDITOR_UI_LABEL_WIDTH);
 	if(NameIsNone(editor->type_path) && !editor->b_playing) // an actor type is not played
 	{
 		EditorBuildGameButtons(editor, frame, ui);
@@ -2687,7 +2723,7 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 	if(editor->b_settings_open)
 	{
 		UISeparator(ui);
-		EditorBuildSettings(editor, frame, ui, mono_font);
+		EditorBuildSettings(editor, frame, ui);
 	}
 	else if(!editor->b_playing)
 	{
@@ -2695,7 +2731,7 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 		if(NameIsNone(editor->type_path))
 		{
 			EditorBuildModeUI(editor, frame, ui);
-			EditorBuildBrushUI(editor, frame, ui, mono_font);
+			EditorBuildBrushUI(editor, frame, ui);
 		}
 		if(EditorSelectedActor(editor))
 		{
@@ -2790,10 +2826,10 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 			{
 				char gizmo_text[48];
 				text_format(gizmo_text, sizeof(gizmo_text), "Gizmo: %s (Space)", EditorGizmoModeName(editor->select.gizmo_mode));
-				EditorDrawReadOnlyRow(ui, "", gizmo_text);
+				UILabel(ui, gizmo_text).box->text_color = ui->theme.text_weak;
 			}
 			transform_t edited_transform = EditorSelectedActor(editor)->transform;
-			if(!editor->b_transform_folded && EditorDrawTransform(ui, &edited_transform, mono_font))
+			if(!editor->b_transform_folded && EditorDrawTransform(ui, &edited_transform))
 			{
 				ActorManagerActorSetTransform(editor->actor_manager, editor->selected, &edited_transform);
 				editor->b_changed = true;
@@ -2835,7 +2871,7 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 					editor_open_asset_t open_asset = {};
 					context.open_asset = &open_asset;
 					context.shared_data = frame->shared_data;
-					if(EditorDrawEditableProperties(ui, component_type->meta_type, component->component, mono_font,
+					if(EditorDrawEditableProperties(ui, component_type->meta_type, component->component,
 					                                &context))
 					{
 						component_type->on_changed(editor->shared_data, EditorSelectedActor(editor), component->component);
@@ -2890,10 +2926,11 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 		{
 			UILabel(ui, "Select an actor to inspect it.");
 			UISeparator(ui);
-			EditorBuildLevelInspector(editor, frame, ui, mono_font);
+			EditorBuildLevelInspector(editor, frame, ui);
 		}
 	}
 
+	UIPopLabelWidth(ui);
 	if(b_panel)
 	{
 		UIPanelEnd(ui);

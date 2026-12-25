@@ -2,7 +2,7 @@
 
 #if WITH_EDITOR
 
-#define WIDGET_TOOL_PICKED    UI_COLOR(255, 140, 0, 255)  // the one picked: the colour of the editor's selection
+#define WIDGET_TOOL_PICKED    UI_COLOR_ACCENT  // the one picked: the colour of the editor's selection
 #define WIDGET_TOOL_AREA      UI_COLOR(120, 120, 140, 255)
 #define WIDGET_TOOL_AREA_BACK UI_COLOR(34, 34, 42, 255)
 
@@ -690,7 +690,7 @@ WidgetToolBuildCanvas(widget_tool_t *tool, ui_state_t *ui, ui_input_t *input, fo
 	tool->area_rect = { x0, y0, x0 + width * tool->scale, y0 + height * tool->scale };
 
 	ui_box_t *back = UIBuildBoxAt(ui, UIBoxFlag_DrawBackground | UIBoxFlag_Clip, (char*)"###canvas_back", canvas);
-	back->background_color = UI_COLOR(22, 22, 27, 255);
+	back->background_color = ui->theme.field_background;
 	UIPushParent(ui, back);
 	ui_rect_t area = tool->area_rect;
 	ui_box_t *area_back = UIBuildBoxAt(ui, UIBoxFlag_DrawBackground | UIBoxFlag_NoMouse, (char*)"",
@@ -798,7 +798,6 @@ WidgetToolBuildFilePanel(widget_tool_t *tool, ui_state_t *ui, f32 width)
 	panel.title = "Widget";
 	panel.margin = WIDGET_TOOL_MARGIN;
 	panel.width = width;
-	panel.button_spacing = 0.0f;
 	panel.file = tool->file;
 	panel.b_dirty = WidgetToolIsDirty(tool);
 	panel.history = &tool->history;
@@ -909,23 +908,20 @@ WidgetToolBuildTree(widget_tool_t *tool, ui_state_t *ui, ui_rect_t rect)
 
 /* A colour: a swatch that opens the picker, and its opacity. True if it changed. */
 internal_f b32
-WidgetToolColor(ui_state_t *ui, char *name, char *key, color_t *color, font_t *mono_font)
+WidgetToolColor(ui_state_t *ui, char *name, char *key, color_t *color)
 {
 	b32 b_changed = false;
 	UIRowBegin(ui, "");
-	EditorDrawText(ui, name, cstr_size(name));
-	UISpacer(ui, 4.0f);
+	UIFieldLabel(ui, name);
 	if(UIColorButton(ui, key, &color->r)) // r, g, b in a row: what UIColorButton takes
 	{
 		b_changed = true;
 	}
 	UIRowEnd(ui);
 	f32 alpha = color->a;
-	UIPushFont(ui, mono_font);
 	char alpha_key[48];
 	text_format(alpha_key, sizeof(alpha_key), (char*)"opacity###%s_a", name);
 	UIDragNumber(ui, alpha_key, &alpha, 0.005f, 0.1f);
-	UIPopFont(ui);
 	alpha = (alpha < 0.0f) ? 0.0f : ((alpha > 1.0f) ? 1.0f : alpha);
 	if(alpha != color->a)
 	{
@@ -953,22 +949,22 @@ WidgetToolTextField(widget_tool_t *tool, ui_state_t *ui, char *label, name_t *sl
 
 /** The widget's size, and the values of the element picked. */
 internal_f void
-WidgetToolBuildProperties(widget_tool_t *tool, ui_state_t *ui, ui_rect_t rect, font_t *mono_font)
+WidgetToolBuildProperties(widget_tool_t *tool, ui_state_t *ui, ui_rect_t rect)
 {
 	UIPanelBegin(ui, "Properties", rect);
+	UIPushLabelWidth(ui, EDITOR_UI_LABEL_WIDTH);
 	if(NameIsNone(tool->file))
 	{
 		UILabel(ui, "No widget open");
+		UIPopLabelWidth(ui);
 		UIPanelEnd(ui);
 		return;
 	}
 	UILabel(ui, "Widget, in design pixels (the tool's preview)");
-	UIPushFont(ui, mono_font);
 	f32 width = tool->widget.width;
 	f32 height = tool->widget.height;
 	UIDragNumber(ui, "width###widget_width", &width, 1.0f, 8.0f);
 	UIDragNumber(ui, "height###widget_height", &height, 1.0f, 8.0f);
-	UIPopFont(ui);
 	// The limit is for what is typed or dragged: a widget just opened stays as its file says.
 	if(width != tool->widget.width)
 	{
@@ -985,6 +981,7 @@ WidgetToolBuildProperties(widget_tool_t *tool, ui_state_t *ui, ui_rect_t rect, f
 	if(!element)
 	{
 		UILabel(ui, "Pick an element (canvas or list)");
+		UIPopLabelWidth(ui);
 		UIPanelEnd(ui);
 		return;
 	}
@@ -1056,7 +1053,6 @@ WidgetToolBuildProperties(widget_tool_t *tool, ui_state_t *ui, ui_rect_t rect, f
 		}
 		UIDropdownEnd(ui);
 	}
-	UIPushFont(ui, mono_font);
 	UIDragNumber(ui, "min x###min_x", &element->anchors.min_x, 0.005f, 0.25f);
 	UIDragNumber(ui, "min y###min_y", &element->anchors.min_y, 0.005f, 0.25f);
 	UIDragNumber(ui, "max x###max_x", &element->anchors.max_x, 0.005f, 0.25f);
@@ -1065,15 +1061,12 @@ WidgetToolBuildProperties(widget_tool_t *tool, ui_state_t *ui, ui_rect_t rect, f
 	UIDragNumber(ui, "top###y0", &element->offsets.y0, 0.5f, WIDGET_TOOL_SNAP);
 	UIDragNumber(ui, "right###x1", &element->offsets.x1, 0.5f, WIDGET_TOOL_SNAP);
 	UIDragNumber(ui, "bottom###y1", &element->offsets.y1, 0.5f, WIDGET_TOOL_SNAP);
-	UIPopFont(ui);
 
-	WidgetToolColor(ui, (char*)"color", (char*)"###color", &element->color, mono_font);
+	WidgetToolColor(ui, (char*)"color", (char*)"###color", &element->color);
 	if(element->type == WidgetElement_ProgressBar)
 	{
-		WidgetToolColor(ui, (char*)"back", (char*)"###back_color", &element->back_color, mono_font);
-		UIPushFont(ui, mono_font);
+		WidgetToolColor(ui, (char*)"back", (char*)"###back_color", &element->back_color);
 		UIDragNumber(ui, "value###value", &element->value, 0.005f, 0.1f);
-		UIPopFont(ui);
 		element->value = (element->value < 0.0f) ? 0.0f : ((element->value > 1.0f) ? 1.0f : element->value);
 	}
 	if((element->type == WidgetElement_Image) || (element->type == WidgetElement_Button))
@@ -1091,9 +1084,7 @@ WidgetToolBuildProperties(widget_tool_t *tool, ui_state_t *ui, ui_rect_t rect, f
 	if((element->type == WidgetElement_Label) || (element->type == WidgetElement_Button))
 	{
 		WidgetToolTextField(tool, ui, (char*)"text###text", &element->text);
-		UIPushFont(ui, mono_font);
 		EditorDragInteger(ui, (char*)"text scale###text_scale", EditorFindIntegerType(MetaType_u32), &element->text_scale);
-		UIPopFont(ui);
 		element->text_scale = (element->text_scale > 0) ? element->text_scale : 1;
 	}
 	if(element->type == WidgetElement_Label)
@@ -1110,6 +1101,7 @@ WidgetToolBuildProperties(widget_tool_t *tool, ui_state_t *ui, ui_rect_t rect, f
 		element->b_visible = (b_visible != 0);
 	}
 	UIColumnEnd(ui);
+	UIPopLabelWidth(ui);
 	UIPanelEnd(ui);
 
 	if(new_parent <= WIDGET_ELEMENTS_MAX)
@@ -1199,7 +1191,7 @@ WidgetToolUpdate(widget_tool_t *tool, ui_state_t *ui, ui_input_t *input, ui_draw
 	WidgetToolBuildCanvas(tool, ui, input, mono_font);
 	WidgetToolBuildFilePanel(tool, ui, input->window_width);
 	WidgetToolBuildTree(tool, ui, tree);
-	WidgetToolBuildProperties(tool, ui, properties, mono_font);
+	WidgetToolBuildProperties(tool, ui, properties);
 	WidgetToolCheck(tool); // after everything that changes it
 
 	UIPopTextPadding(ui);

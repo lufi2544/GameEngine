@@ -378,7 +378,6 @@ DataAssetInspectorBuildFilePanel(data_asset_inspector_t *tool, ui_state_t *ui, f
 	panel.title = tool->asset_type_desc->name;
 	panel.margin = DATA_ASSET_INSPECTOR_MARGIN;
 	panel.width = width;
-	panel.button_spacing = 0.0f;
 	panel.file = tool->file;
 	panel.b_dirty = DataAssetInspectorIsDirty(tool);
 	panel.history = &tool->history;
@@ -488,12 +487,14 @@ DataAssetInspectorBuildLists(data_asset_inspector_t *tool, ui_state_t *ui, ui_re
 
 /** The asset's own fields, and the picked element's: drawn with the reflection, as the inspector draws a component. */
 internal_f void
-DataAssetInspectorBuildFields(data_asset_inspector_t *tool, ui_state_t *ui, ui_rect_t rect, font_t *mono_font)
+DataAssetInspectorBuildFields(data_asset_inspector_t *tool, ui_state_t *ui, ui_rect_t rect)
 {
 	UIPanelBegin(ui, "Fields###fields", rect);
+	UIPushLabelWidth(ui, EDITOR_UI_LABEL_WIDTH);
 	if(NameIsNone(tool->file))
 	{
 		UILabel(ui, "Pick one, or make a new one");
+		UIPopLabelWidth(ui);
 		UIPanelEnd(ui);
 		return;
 	}
@@ -512,7 +513,7 @@ DataAssetInspectorBuildFields(data_asset_inspector_t *tool, ui_state_t *ui, ui_r
 	UILabel(ui, tool->asset_type_desc->name);
 	editor_property_context_t asset_context = context;
 	asset_context.b_skip_arrays = true;
-	EditorDrawEditableProperties(ui, tool->asset_type_desc->meta_type, tool->working, mono_font, &asset_context);
+	EditorDrawEditableProperties(ui, tool->asset_type_desc->meta_type, tool->working, &asset_context);
 	UIColumnEnd(ui);
 
 	void *element = (tool->selected_list < tool->list_count) ?
@@ -531,14 +532,15 @@ DataAssetInspectorBuildFields(data_asset_inspector_t *tool, ui_state_t *ui, ui_r
 		type_definition *element_type = ReflectionFindType(member->meta_type);
 		if((element_type->flags & TypeFlag_IsStruct) && (member->meta_type != MetaType_soft_asset_t) && (member->meta_type != MetaType_name_t))
 		{
-			EditorDrawEditableProperties(ui, member->meta_type, element, mono_font, &context);
+			EditorDrawEditableProperties(ui, member->meta_type, element, &context);
 		}
 		else
 		{
-			EditorDrawEditableValue(ui, member->name, member->name, member->meta_type, element, mono_font, &context); // a value alone
+			EditorDrawEditableValue(ui, member->name, member->name, member->meta_type, element, &context); // a value alone
 		}
 		UIColumnEnd(ui);
 	}
+	UIPopLabelWidth(ui);
 	UIPanelEnd(ui);
 }
 
@@ -577,7 +579,7 @@ DataAssetInspectorUpdateKeys(data_asset_inspector_t *tool, ui_state_t *ui)
 }
 
 global_f void
-DataAssetInspectorUpdate(data_asset_inspector_t *tool, ui_state_t *ui, ui_input_t *input, ui_draw_list_t *draw, font_t *font, font_t *mono_font,
+DataAssetInspectorUpdate(data_asset_inspector_t *tool, ui_state_t *ui, ui_input_t *input, ui_draw_list_t *draw, font_t *font,
                     f32 dt)
 {
 	TRACE(DataAssetInspectorUpdate);
@@ -600,7 +602,7 @@ DataAssetInspectorUpdate(data_asset_inspector_t *tool, ui_state_t *ui, ui_input_
 	ui_rect_t fields = { left + margin, DATA_ASSET_INSPECTOR_TOP, input->window_width - margin, bottom };
 	DataAssetInspectorBuildFilePanel(tool, ui, input->window_width);
 	DataAssetInspectorBuildLists(tool, ui, lists);
-	DataAssetInspectorBuildFields(tool, ui, fields, mono_font);
+	DataAssetInspectorBuildFields(tool, ui, fields);
 
 	UIPopTextPadding(ui);
 	UIPopFont(ui);

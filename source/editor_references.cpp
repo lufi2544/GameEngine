@@ -307,7 +307,7 @@ EditorReferencesBuildSide(editor_references_t *editor_references, ui_state_t *ui
 	}
 	char title[64];
 	text_format(title, sizeof(title), "%s (%u)###references_%u", b_used_by ? (char*)"Used by" : (char*)"Uses", total, b_used_by);
-	UIPanelBegin(ui, title, { rect.x0, rect.y0, rect.x1, rect.y0 });
+	UIPanelBegin(ui, title, { rect.x0, rect.y0, rect.x1, rect.y0 })->side_padding = 0.0f; // its rows go from side to side
 	f32 width = rect.x1 - rect.x0;
 	f32 height = (rect.y1 - rect.y0) - UITextBoxHeight(ui) - 2.0f * UI_PANEL_MARGIN;
 	height = (height > 1.0f) ? height : 1.0f;

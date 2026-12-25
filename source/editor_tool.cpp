@@ -100,7 +100,7 @@ EditorToolBackground(ui_state_t *ui, ui_input_t *input)
 	ui_box_t *background = UIBuildBox(ui, UIBoxFlag_DrawBackground | UIBoxFlag_FloatingX | UIBoxFlag_FloatingY, "");
 	background->pref_size[UIAxis_X] = UIPixels(input->window_width, 1.0f);
 	background->pref_size[UIAxis_Y] = UIPixels(input->window_height, 1.0f);
-	background->background_color = UI_COLOR(17, 17, 21, 255);
+	background->background_color = ui->theme.background;
 }
 
 /** A stretch of an arrow, across or down. */
@@ -248,7 +248,6 @@ EditorFilePanelBuild(ui_state_t *ui, editor_file_panel_t *panel)
 		{
 			action = buttons[idx].action;
 		}
-		UISpacer(ui, panel->button_spacing);
 	}
 	UISpacer(ui, 16.0f);
 

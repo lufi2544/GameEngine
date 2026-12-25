@@ -185,7 +185,7 @@ EditorCookFolderAssets(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, 
 }
 
 internal_f void
-EditorBuildCook(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, font_t *mono_font)
+EditorBuildCook(editor_t *editor, editor_frame_t *frame, ui_state_t *ui)
 {
 	asset_registry_t *asset_registry = frame->asset_registry;
 	if(!asset_registry || editor->b_playing)

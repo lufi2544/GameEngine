@@ -108,7 +108,7 @@ DataAssetInspectorMove(data_asset_inspector_t *tool, u32 list, u32 element, b32 
 
 /** A frame: builds the whole UI and does what it asks. */
 global_f void
-DataAssetInspectorUpdate(data_asset_inspector_t *tool, ui_state_t *ui, ui_input_t *input, ui_draw_list_t *draw, font_t *font, font_t *mono_font,
+DataAssetInspectorUpdate(data_asset_inspector_t *tool, ui_state_t *ui, ui_input_t *input, ui_draw_list_t *draw, font_t *font,
                     f32 dt);
 
 #endif // WITH_EDITOR

@@ -149,6 +149,18 @@ UIPopTextScale(ui_state_t *ui)
 }
 
 global_f void
+UIPushLabelWidth(ui_state_t *ui, f32 width)
+{
+	UI_STACK_PUSH(ui, label_width, width);
+}
+
+global_f void
+UIPopLabelWidth(ui_state_t *ui)
+{
+	UI_STACK_POP(ui, label_width);
+}
+
+global_f void
 UIPushBorderColor(ui_state_t *ui, ui_color_t color)
 {
 	UI_STACK_PUSH(ui, border_color, color);
@@ -340,9 +352,13 @@ UIInit(ui_state_t *ui, arena_t *arena)
 	ui->theme.button_background = UI_COLOR(52, 54, 66, 255);
 	ui->theme.field_background  = UI_COLOR(22, 22, 28, 255);
 	ui->theme.text              = UI_DEFAULT_TEXT_COLOR;
-	ui->theme.text_weak         = UI_COLOR(150, 150, 160, 255);
+	ui->theme.text_weak         = UI_COLOR_WEAK;
 	ui->theme.border            = UI_DEFAULT_BORDER_COLOR;
-	ui->theme.accent            = UI_COLOR(255, 140, 0, 255); // the orange of the selection outline
+	ui->theme.accent            = UI_COLOR_ACCENT;
+	ui->theme.background        = UI_COLOR_BACKGROUND;
+	ui->theme.panel_padding     = 8.0f;
+	ui->theme.row_gap           = 4.0f;
+	ui->theme.line_gap          = 2.0f;
 
 	// Every box starts free, linked by hash_next.
 	for(u32 idx = UI_MAX_BOXES;
@@ -471,6 +487,7 @@ UIBeginFrame(ui_state_t *ui, ui_input_t *input, ui_draw_list_t *draw)
 	UI_STACK_RESET(ui, text_color, UI_DEFAULT_TEXT_COLOR);
 	UI_STACK_RESET(ui, border_color, UI_DEFAULT_BORDER_COLOR);
 	UI_STACK_RESET(ui, text_scale, 1.0f);
+	UI_STACK_RESET(ui, label_width, 0.0f);
 
 	// The root: the whole window. Built with an empty parent stack, then it is the bottom of it.
 	ui->stacks.parent_count = 0;
@@ -780,6 +797,9 @@ UIBuildBox(ui_state_t *ui, u32 flags, char *string)
 	box->background_color = UI_STACK_TOP(ui, background_color);
 	box->text_color = UI_STACK_TOP(ui, text_color);
 	box->border_color = UI_STACK_TOP(ui, border_color);
+	box->child_gap = 0.0f;
+	box->side_padding = 0.0f;
+	box->b_spacer = false;
 	box->max_height = 0.0f;
 	box->custom_draw = 0;
 	box->text_scale = UI_STACK_TOP(ui, text_scale);
@@ -941,12 +961,48 @@ UILayoutIndependent(ui_box_t *box, u32 axis)
 	}
 }
 
+internal_f b32
+UIBoxIsFloating(ui_box_t *box, u32 axis)
+{
+	u32 flag = (axis == UIAxis_X) ? UIBoxFlag_FloatingX : UIBoxFlag_FloatingY;
+	return (box->flags & flag) != 0;
+}
+
+/** What a box has for its children: all of it but the padding at its sides. */
+internal_f f32
+UIBoxInnerSize(ui_box_t *box, u32 axis)
+{
+	f32 inner = box->size[axis] - ((axis == UIAxis_X) ? (2.0f * box->side_padding) : 0.0f);
+	return (inner > 0.0f) ? inner : 0.0f;
+}
+
+/** The room between this child and the next one that is not floating. */
+internal_f f32
+UIBoxGapAfter(ui_box_t *box, ui_box_t *child)
+{
+	if((box->child_gap <= 0.0f) || child->b_spacer)
+	{
+		return 0.0f;
+	}
+	for(ui_box_t *next = child->next;
+		next;
+		next = next->next)
+	{
+		if(!UIBoxIsFloating(next, box->child_layout_axis))
+		{
+			return next->b_spacer ? 0.0f : box->child_gap;
+		}
+	}
+	return 0.0f;
+}
+
 internal_f void
 UILayoutUpwards(ui_box_t *box, u32 axis)
 {
 	if((box->pref_size[axis].kind == UISize_ParentPct) && box->parent)
 	{
-		box->size[axis] = box->parent->size[axis] * box->pref_size[axis].value;
+		f32 room = UIBoxIsFloating(box, axis) ? box->parent->size[axis] : UIBoxInnerSize(box->parent, axis);
+		box->size[axis] = room * box->pref_size[axis].value;
 	}
 
 	for(ui_box_t *child = box->first;
@@ -955,13 +1011,6 @@ UILayoutUpwards(ui_box_t *box, u32 axis)
 	{
 		UILayoutUpwards(child, axis);
 	}
-}
-
-internal_f b32
-UIBoxIsFloating(ui_box_t *box, u32 axis)
-{
-	u32 flag = (axis == UIAxis_X) ? UIBoxFlag_FloatingX : UIBoxFlag_FloatingY;
-	return (box->flags & flag) != 0;
 }
 
 internal_f void
@@ -988,14 +1037,14 @@ UILayoutDownwards(ui_box_t *box, u32 axis)
 			}
 			if(axis == box->child_layout_axis)
 			{
-				total += child->size[axis];
+				total += child->size[axis] + UIBoxGapAfter(box, child);
 			}
 			else if(child->size[axis] > total)
 			{
 				total = child->size[axis];
 			}
 		}
-		box->size[axis] = total;
+		box->size[axis] = total + ((axis == UIAxis_X) ? (2.0f * box->side_padding) : 0.0f);
 		if((axis == UIAxis_Y) && (box->max_height > 0.0f) && (total > box->max_height))
 		{
 			box->size[axis] = box->max_height;
@@ -1018,7 +1067,7 @@ UILayoutSolveViolations(ui_box_t *box, u32 axis)
 {
 	// What scrolls lets its children be as tall as they want.
 	b32 b_scrolls = (axis == UIAxis_Y) && (box->flags & UIBoxFlag_ScrollY);
-	f32 available = b_scrolls ? 1e30f : box->size[axis];
+	f32 available = b_scrolls ? 1e30f : UIBoxInnerSize(box, axis);
 	if(axis == box->child_layout_axis)
 	{
 		// Along the layout axis: the children together.
@@ -1030,7 +1079,7 @@ UILayoutSolveViolations(ui_box_t *box, u32 axis)
 		{
 			if(!UIBoxIsFloating(child, axis))
 			{
-				total += child->size[axis];
+				total += child->size[axis] + UIBoxGapAfter(box, child);
 				total_allowed += child->size[axis] * (1.0f - child->pref_size[axis].strictness);
 			}
 		}
@@ -1092,7 +1141,7 @@ UILayoutPosition(ui_box_t *box, u32 axis)
 			}
 			if(axis == box->child_layout_axis)
 			{
-				content += child->size[axis];
+				content += child->size[axis] + UIBoxGapAfter(box, child);
 			}
 			else if(child->size[axis] > content)
 			{
@@ -1112,6 +1161,7 @@ UILayoutPosition(ui_box_t *box, u32 axis)
 		offset = -box->scroll_y;
 	}
 
+	offset += (axis == UIAxis_X) ? box->side_padding : 0.0f;
 	f32 cursor = offset;
 	for(ui_box_t *child = box->first;
 		child;
@@ -1124,7 +1174,7 @@ UILayoutPosition(ui_box_t *box, u32 axis)
 		else if(axis == box->child_layout_axis)
 		{
 			child->rel_position[axis] = cursor;
-			cursor += child->size[axis];
+			cursor += child->size[axis] + UIBoxGapAfter(box, child);
 		}
 		else
 		{

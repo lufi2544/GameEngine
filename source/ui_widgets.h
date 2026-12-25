@@ -46,8 +46,12 @@ UIImageButton(ui_state_t *ui, char *string, u32 texture, ui_rect_t uv, f32 width
 global_f ui_box_t*
 UIProgressBar(ui_state_t *ui, char *string, f32 fraction, f32 width, f32 height, ui_color_t fill_color, ui_color_t back_color);
 
-/** A box laying its children out left to right (Row) or top to bottom (Column), as big as they are. Becomes the
- * parent until the End. string "" = no key. */
+/** The label of a field: its text, as wide as the column of labels (UIPushLabelWidth) or more. */
+global_f ui_box_t*
+UIFieldLabel(ui_state_t *ui, char *string);
+
+/** A box laying its children out left to right (Row) or top to bottom (Column), as big as they are, with the theme's gap between them (none
+ * next to a UISpacer: it says how much). Becomes the parent until the End. string "" = no key. */
 global_f ui_box_t*
 UIRowBegin(ui_state_t *ui, char *string);
 
@@ -69,7 +73,7 @@ global_f void
 UISeparator(ui_state_t *ui);
 
 /** A floating panel at rect (pixels) with a title bar, background, border, its contents clipped to it. As tall as its
- * contents; with rect.y1 > rect.y0, at most that tall, and the contents scroll (wheel) when they do not fit. Becomes the parent (a column) until UIPanelEnd. The title is also its key. */
+ * contents (the theme's padding at their sides: side_padding of the box it returns); with rect.y1 > rect.y0, at most that tall, and the contents scroll (wheel) when they do not fit. Becomes the parent (a column) until UIPanelEnd. The title is also its key. */
 global_f ui_box_t*
 UIPanelBegin(ui_state_t *ui, char *title, ui_rect_t rect);
 
@@ -87,7 +91,7 @@ UICheckbox(ui_state_t *ui, char *string, b32 *value);
  * leaves it as it was. The returned signal is the value box's: b_dragging while it changes, b_released when the drag
  * ends, b_committed when a typed value was accepted. */
 global_f ui_signal_t
-UIDragNumber(ui_state_t *ui, char *string, f32 *value, f32 per_pixel, f32 snap);
+UIDragNumber(ui_state_t *ui, char *string, f32 *value, f32 per_pixel, f32 snap, f32 width = UI_DRAG_NUMBER_WIDTH);
 
 /** "label [text]": shows text (length characters, not 0 terminated). A click types into it (all of it selected
  * first, printable ASCII, backspace); Enter or a click elsewhere gives b_committed and the typed text is UIEditText

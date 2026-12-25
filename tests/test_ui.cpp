@@ -888,7 +888,7 @@ TEST_SUITE("ui")
 		};
 		build();
 		ui_rect_t field = signal.box->rect;
-		CHECK(field.x0 == doctest::Approx(16)); // after the label "x" (8 + 2 * 4)
+		CHECK(field.x0 == doctest::Approx(16 + t.ui.theme.row_gap)); // after the label "x" (8 + 2 * 4) and the gap
 		CHECK(field.x1 - field.x0 == doctest::Approx(UI_DRAG_NUMBER_WIDTH));
 
 		t.MoveMouse(field.x0 + 10, field.y0 + 5);
@@ -1285,7 +1285,8 @@ TEST_SUITE("ui")
 		CHECK_UI_RECT(bar->rect, 100, 50, 300, 64);                   // title: whole width, one text line
 		f32 contents_height = UI_PANEL_MARGIN + 14 + UI_PANEL_MARGIN; // margin, button, margin
 		CHECK_UI_RECT(panel->rect, 100, 50, 300, 64 + contents_height);
-		CHECK_UI_RECT(button->rect, 100, 64 + UI_PANEL_MARGIN, 100 + 2 * 8 + 8, 64 + UI_PANEL_MARGIN + 14);
+		f32 left = 100 + t.ui.theme.panel_padding;
+		CHECK_UI_RECT(button->rect, left, 64 + UI_PANEL_MARGIN, left + 2 * 8 + 8, 64 + UI_PANEL_MARGIN + 14);
 
 		t.MoveMouse(250, 60); // the title bar, not a button
 		build();
@@ -1317,6 +1318,49 @@ TEST_SUITE("ui")
 		ui_box_t *separator = row->next;
 		CHECK_UI_RECT(separator->first->rect, 0, 17, 50, 18); // the line: as wide as the column, in the middle
 	}
+	TEST_CASE("room between things: a gap between two, none next to a spacer or a floating one; what is a share of a panel leaves its padding")
+	{
+		tests_ui_t t;
+		t.Begin();
+		UIRowBegin(&t.ui, "row")->child_gap = 5.0f;
+			ui_box_t *a = TestsUIFixedBox(&t.ui, 0, "a", 10, 10);
+			ui_box_t *b = TestsUIFixedBox(&t.ui, 0, "b", 10, 10);
+			TestsUIFixedBox(&t.ui, UIBoxFlag_FloatingX, "over", 10, 10);
+			ui_box_t *c = TestsUIFixedBox(&t.ui, 0, "c", 10, 10);
+			UISpacer(&t.ui, 20);
+			ui_box_t *d = TestsUIFixedBox(&t.ui, 0, "d", 10, 10);
+		UIRowEnd(&t.ui);
+		ui_box_t *contents = UIPanelBegin(&t.ui, "Panel", ui_rect_t{ 100, 50, 300, 50 });
+			ui_box_t *whole = UIBuildBox(&t.ui, 0, "whole");
+			whole->pref_size[UIAxis_X] = UIParentPct(1.0f, 0.0f);
+		UIPanelEnd(&t.ui);
+		t.End();
+		CHECK_EQ(a->rect.x0, 0.0f);
+		CHECK_EQ(b->rect.x0, 15.0f);
+		CHECK_EQ(c->rect.x0, 30.0f);
+		CHECK_EQ(d->rect.x0, 60.0f);
+		CHECK_EQ(d->parent->rect.x1, 70.0f); // as wide as all that
+		CHECK_EQ(whole->rect.x0, 100.0f + contents->side_padding);
+		CHECK_EQ(whole->rect.x1, 300.0f - contents->side_padding);
+	}
+	TEST_CASE("fields in a column: all begin in the same place, a checkbox too; a longer name takes what it needs")
+	{
+		tests_ui_t t;
+		f32 number = 1.0f;
+		b32 b_on = false;
+		t.Begin();
+		UIPushLabelWidth(&t.ui, 60.0f);
+		ui_box_t *one = UIDragNumber(&t.ui, "x###one", &number, 1.0f, 0.0f).box;
+		ui_box_t *two = UITextField(&t.ui, "name###two", (char*)"", 0).box;
+		ui_box_t *check = UICheckbox(&t.ui, "on###check", &b_on).box;
+		ui_box_t *wide = UIDragNumber(&t.ui, "a longer name###wide", &number, 1.0f, 0.0f).box;
+		UIPopLabelWidth(&t.ui);
+		t.End();
+		CHECK_EQ(one->rect.x0 - one->parent->rect.x0, 60.0f + t.ui.theme.row_gap);
+		CHECK_EQ(two->rect.x0 - two->parent->rect.x0, 60.0f + t.ui.theme.row_gap);
+		CHECK_EQ(check->last->rect.x0 - check->rect.x0, 60.0f + t.ui.theme.row_gap); // its square
+		CHECK(wide->rect.x0 - wide->parent->rect.x0 > 60.0f + t.ui.theme.row_gap);
+	}
 	TEST_CASE("scroll: a panel with a maximum height stops there and the wheel scrolls its contents, kept in range")
 	{
 		tests_ui_t t;
@@ -1337,7 +1381,7 @@ TEST_SUITE("ui")
 		build();
 		ui_box_t *panel = contents->parent;
 		CHECK(panel->rect.y1 - panel->rect.y0 == doctest::Approx(200.0f)); // not 600 and more: the maximum
-		CHECK(contents->content_height == doctest::Approx(2 * UI_PANEL_MARGIN + 600.0f));
+		CHECK(contents->content_height == doctest::Approx(2 * UI_PANEL_MARGIN + 600.0f + 29.0f * t.ui.theme.line_gap));
 		CHECK_EQ(contents->scroll_y, 0.0f);
 		f32 first_top = rows[0]->rect.y0;
 		CHECK(first_top == doctest::Approx(contents->rect.y0 + UI_PANEL_MARGIN));

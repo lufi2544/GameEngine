@@ -168,7 +168,9 @@ UILayoutBoxBegin(ui_state_t *ui, char *string, u32 axis)
 global_f ui_box_t*
 UIRowBegin(ui_state_t *ui, char *string)
 {
-	return UILayoutBoxBegin(ui, string, UIAxis_X);
+	ui_box_t *box = UILayoutBoxBegin(ui, string, UIAxis_X);
+	box->child_gap = ui->theme.row_gap;
+	return box;
 }
 
 global_f void
@@ -180,7 +182,9 @@ UIRowEnd(ui_state_t *ui)
 global_f ui_box_t*
 UIColumnBegin(ui_state_t *ui, char *string)
 {
-	return UILayoutBoxBegin(ui, string, UIAxis_Y);
+	ui_box_t *box = UILayoutBoxBegin(ui, string, UIAxis_Y);
+	box->child_gap = ui->theme.line_gap;
+	return box;
 }
 
 global_f void
@@ -196,6 +200,7 @@ UISpacer(ui_state_t *ui, f32 pixels)
 	ui_box_t *box = UIBuildBox(ui, 0, "");
 	box->pref_size[axis] = UIPixels(pixels, 1.0f);
 	box->pref_size[1 - axis] = UIPixels(0.0f, 1.0f);
+	box->b_spacer = true;
 }
 
 global_f void
@@ -209,6 +214,7 @@ UISeparator(ui_state_t *ui)
 	ui_box_t *box = UIBuildBox(ui, 0, "");
 	box->pref_size[along] = UIPixels(room, 1.0f);
 	box->pref_size[across] = UIParentPct(1.0f, 0.0f);
+	box->b_spacer = true;
 	UIPushParent(ui, box);
 	ui_box_t *line = UIBuildBox(ui, UIBoxFlag_DrawBackground | UIBoxFlag_FloatingX | UIBoxFlag_FloatingY, "");
 	line->pref_size[along] = UIPixels(1.0f, 1.0f);
@@ -237,6 +243,8 @@ UIPanelBegin(ui_state_t *ui, char *title, ui_rect_t rect)
 	ui_box_t *bar = UIBuildBox(ui, UIBoxFlag_DrawBackground | UIBoxFlag_DrawText, "");
 	UIBoxSetText(ui, bar, title, UIDisplayLength(title));
 	bar->pref_size[UIAxis_X] = UIParentPct(1.0f, 0.0f);
+	bar->pref_size[UIAxis_Y] = UIPixels(UITextBoxHeight(ui), 1.0f);
+	bar->text_padding += ui->theme.panel_padding; // over the texts under it
 	bar->background_color = ui->theme.title_background;
 	bar->text_color = ui->theme.text;
 
@@ -245,6 +253,8 @@ UIPanelBegin(ui_state_t *ui, char *title, ui_rect_t rect)
 	contents->pref_size[UIAxis_X] = UIParentPct(1.0f, 0.0f);
 	contents->pref_size[UIAxis_Y] = UIChildrenSum(1.0f);
 	contents->child_layout_axis = UIAxis_Y;
+	contents->side_padding = ui->theme.panel_padding;
+	contents->child_gap = ui->theme.line_gap;
 	if(rect.y1 > rect.y0)
 	{
 		f32 room = (rect.y1 - rect.y0) - UITextBoxHeight(ui); // minus the title bar
@@ -279,8 +289,14 @@ UICheckbox(ui_state_t *ui, char *string, b32 *value)
 
 	f32 size = UITextBoxHeight(ui);
 	f32 inset = 4.0f;
+	b32 b_column = (UI_STACK_TOP(ui, label_width) > 0.0f); // among fields: its text in their column of labels, the square where they begin
+	row->child_gap = ui->theme.row_gap;
 	UIPushParent(ui, row);
 	{
+		if(b_column)
+		{
+			UIFieldLabel(ui, string);
+		}
 		// The square: as tall as the text box, with a gap so it does not touch the text.
 		ui_box_t *cell = UIBuildBox(ui, 0, "");
 		cell->pref_size[UIAxis_X] = UIPixels(size, 1.0f);
@@ -307,9 +323,12 @@ UICheckbox(ui_state_t *ui, char *string, b32 *value)
 		}
 		UIPopParent(ui);
 
-		ui_box_t *label = UIBuildBox(ui, UIBoxFlag_DrawText, "");
-		UIBoxSetText(ui, label, string, UIDisplayLength(string));
-		label->text_color = ui->theme.text;
+		if(!b_column)
+		{
+			ui_box_t *label = UIBuildBox(ui, UIBoxFlag_DrawText, "");
+			UIBoxSetText(ui, label, string, UIDisplayLength(string));
+			label->text_color = ui->theme.text;
+		}
 	}
 	UIPopParent(ui);
 	return signal;
@@ -428,14 +447,31 @@ UIEditText(ui_state_t *ui, u32 *length)
 	return ui->edit_text;
 }
 
+global_f ui_box_t*
+UIFieldLabel(ui_state_t *ui, char *string)
+{
+	ui_box_t *label = UIBuildBox(ui, UIBoxFlag_DrawText, "");
+	UIBoxSetText(ui, label, string, UIDisplayLength(string));
+	label->text_color = ui->theme.text_weak;
+
+	// In a column with the others, unless it does not fit there.
+	f32 column = UI_STACK_TOP(ui, label_width);
+	f32 text_width = label->font ? (FontTextWidth(label->font, label->text, label->text_length) + 2.0f * label->text_padding) : 0.0f;
+	if(column > text_width)
+	{
+		label->pref_size[UIAxis_X] = UIPixels(column, 1.0f);
+	}
+	return label;
+}
+
 internal_f ui_box_t*
 UIFieldRowBegin(ui_state_t *ui, char *string, f32 width)
 {
 	UIRowBegin(ui, "");
-
-	ui_box_t *label = UIBuildBox(ui, UIBoxFlag_DrawText, "");
-	UIBoxSetText(ui, label, string, UIDisplayLength(string));
-	label->text_color = ui->theme.text_weak;
+	if((UIDisplayLength(string) > 0) || (UI_STACK_TOP(ui, label_width) > 0.0f)) // without a name nor a column, the field is alone
+	{
+		UIFieldLabel(ui, string);
+	}
 
 	u32 flags = UIBoxFlag_Clickable | UIBoxFlag_DrawBackground | UIBoxFlag_DrawBorder | UIBoxFlag_DrawText |
 	            UIBoxFlag_DrawHotEffects | UIBoxFlag_Clip;
@@ -448,9 +484,9 @@ UIFieldRowBegin(ui_state_t *ui, char *string, f32 width)
 }
 
 global_f ui_signal_t
-UIDragNumber(ui_state_t *ui, char *string, f32 *value, f32 per_pixel, f32 snap)
+UIDragNumber(ui_state_t *ui, char *string, f32 *value, f32 per_pixel, f32 snap, f32 width)
 {
-	ui_box_t *field = UIFieldRowBegin(ui, string, UI_DRAG_NUMBER_WIDTH);
+	ui_box_t *field = UIFieldRowBegin(ui, string, width);
 	ui_signal_t signal = UISignalFromBox(ui, field);
 
 	char text[32];

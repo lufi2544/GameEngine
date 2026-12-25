@@ -65,7 +65,7 @@ struct tests_data_asset_inspector_t
 	void Frame()
 	{
 		UIDrawClear(&g_tests_ui_draw);
-		DataAssetInspectorUpdate(tool, &window.ui, &window.input, &g_tests_ui_draw, &window.font, &window.font, 0.016f);
+		DataAssetInspectorUpdate(tool, &window.ui, &window.input, &g_tests_ui_draw, &window.font, 0.016f);
 		CHECK_FALSE(g_tests_ui_draw.b_full);
 		window.input.b_left_pressed = false;
 		window.input.b_left_released = false;
@@ -224,7 +224,7 @@ TEST_CASE_FIXTURE(tests_data_asset_inspector_t, "a list of assets: what is typed
 	{
 		window.Begin();
 		UIPanelBegin(&window.ui, "p###p", { 0.0f, 0.0f, 500.0f, 500.0f });
-		EditorDrawEditableValue(&window.ui, (char*)"asset", (char*)"asset", MetaType_soft_asset_t, &slot, &window.font, &context);
+		EditorDrawEditableValue(&window.ui, (char*)"asset", (char*)"asset", MetaType_soft_asset_t, &slot, &context);
 		UIPanelEnd(&window.ui);
 		window.End();
 	};

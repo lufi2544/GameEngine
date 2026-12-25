@@ -52,7 +52,7 @@ EditorBrushIsOn(editor_t *editor);
 
 /** In Brush mode, its section of the Inspector. */
 global_f void
-EditorBuildBrushUI(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, font_t *mono_font);
+EditorBuildBrushUI(editor_t *editor, editor_frame_t *frame, ui_state_t *ui);
 
 /** Brush mode (k_editor_modes): Ctrl + wheel = radius; a click on the selected actor starts a stroke (the frame is the
  * mode's), anywhere else it selects like in Select; then each frame of the stroke, while editor->b_mode_busy. */

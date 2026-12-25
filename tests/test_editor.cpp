@@ -28,7 +28,7 @@ struct tests_editor_ui_t
 	void Build(editor_t *editor, editor_frame_t *frame)
 	{
 		UIDrawClear(draw);
-		EditorBuildUI(editor, frame, draw, &resources.font, &resources.font);
+		EditorBuildUI(editor, frame, draw, &resources.font);
 	}
 };
 
@@ -3617,6 +3617,22 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "quitting without saving: the second E
 	CHECK(TestsContains(editor.notice.text, "Esc again quits"));
 }
 
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "notices: a new one leaves the others over it; the same one again does not, nor one that asked to press again")
+{
+	EditorNotify(&editor, LogVerbosity_Log, "one");
+	EditorNotify(&editor, LogVerbosity_Error, "two");
+	EditorNotify(&editor, LogVerbosity_Error, "two");
+	CHECK(TestsText(editor.notice.text) == "two");
+	CHECK(TestsText(editor.notice.before[0].text) == "one");
+	CHECK_EQ(editor.notice.before[0].verbosity, (u32)LogVerbosity_Log);
+	CHECK(editor.notice.before[1].seconds_left <= 0.0f);
+
+	REQUIRE(EditorUpdateQuitWarning(&editor, true));
+	CHECK(TestsText(editor.notice.before[0].text) == "two");
+	EditorNotify(&editor, LogVerbosity_Log, "three");
+	CHECK(TestsText(editor.notice.before[0].text) == "two"); // not "Esc again quits": it does not any more
+}
+
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "Log panel: select lines and copy them")
 {
 	tests_editor_ui_t ui(&editor);
@@ -4120,7 +4136,7 @@ struct tests_editable_arrays_t
 		editor_property_context_t context = {};
 		context.string_table = TestsLevelStrings();
 		context.b_skip_arrays = b_skip_arrays;
-		if(EditorDrawEditableProperties(&window.ui, arrays_type, &data, &window.font, &context))
+		if(EditorDrawEditableProperties(&window.ui, arrays_type, &data, &context))
 		{
 			b_changed = true;
 		}

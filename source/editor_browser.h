@@ -17,6 +17,7 @@
 #define EDITOR_BROWSER_SEARCH_WIDTH     170.0f
 #define EDITOR_BROWSER_CARD_WIDTH       112.0f
 #define EDITOR_BROWSER_CARD_HEIGHT      116.0f
+#define EDITOR_BROWSER_FOLDER_HEIGHT    26.0f  // a folder among the cards: only its name
 #define EDITOR_BROWSER_PICTURE_HEIGHT   72.0f  // of the card
 #define EDITOR_BROWSER_GAP              8.0f   // between cards
 #define EDITOR_BROWSER_ROW_HEIGHT       22.0f  // as a list

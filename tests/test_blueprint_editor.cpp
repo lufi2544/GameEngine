@@ -53,7 +53,7 @@ struct tests_blueprint_editor_t
 	void Frame()
 	{
 		UIDrawClear(&g_tests_ui_draw);
-		BlueprintEditorUpdate(blueprint_editor, &window.ui, &window.input, &g_tests_ui_draw, &window.font, &window.font, 0.0f);
+		BlueprintEditorUpdate(blueprint_editor, &window.ui, &window.input, &g_tests_ui_draw, &window.font, 0.0f);
 		CHECK_FALSE(g_tests_ui_draw.b_full);
 		window.input.b_left_pressed = false;
 		window.input.b_left_released = false;

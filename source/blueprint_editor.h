@@ -250,7 +250,6 @@ BlueprintEditorNodeLight(blueprint_editor_t *blueprint_editor, u32 id, u32 outpu
 
 /** A frame: builds the whole UI and does what it asks. */
 global_f void
-BlueprintEditorUpdate(blueprint_editor_t *blueprint_editor, ui_state_t *ui, ui_input_t *input, ui_draw_list_t *draw, font_t *font,
-                      font_t *mono_font, f32 dt);
+BlueprintEditorUpdate(blueprint_editor_t *blueprint_editor, ui_state_t *ui, ui_input_t *input, ui_draw_list_t *draw, font_t *font, f32 dt);
 
 #endif // WITH_EDITOR

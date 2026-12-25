@@ -529,6 +529,17 @@ EditorBrowserBuildCard(editor_browser_t *browser, editor_frame_t *frame, ui_stat
 	EditorBrowserTextAt(ui, { 0.0f, y + line, width, y + 2.0f * line }, name + first, length - first, ui->theme.text);
 }
 
+/** A folder among the cards: small, its colour and its name. What is looked for are the assets. */
+internal_f void
+EditorBrowserBuildFolder(ui_state_t *ui, char *name)
+{
+	f32 height = EDITOR_BROWSER_FOLDER_HEIGHT;
+	ui_box_t *color = UIBuildBoxAt(ui, UIBoxFlag_DrawBackground, "", { 6.0f, 8.0f, 18.0f, height - 8.0f });
+	color->background_color = EditorAssetTypeColor(AssetType_None);
+	ui_box_t *text = EditorBrowserTextAt(ui, { 20.0f, 0.0f, EDITOR_BROWSER_CARD_WIDTH, height }, name, 0, ui->theme.text);
+	EditorToolSetTextCut(ui, text, name, EDITOR_BROWSER_CARD_WIDTH - 20.0f - 2.0f * text->text_padding);
+}
+
 /** The same as a row: its colour, its name, its class and the folder it is in. */
 internal_f void
 EditorBrowserBuildRow(ui_state_t *ui, editor_browser_item_t *item, char *name, f32 width)
@@ -565,25 +576,39 @@ EditorBrowserBuildItems(editor_t *editor, editor_frame_t *frame, ui_state_t *ui,
 	f32 step_x = browser->b_list ? width : (EDITOR_BROWSER_CARD_WIDTH + EDITOR_BROWSER_GAP);
 	f32 step_y = browser->b_list ? EDITOR_BROWSER_ROW_HEIGHT : (EDITOR_BROWSER_CARD_HEIGHT + EDITOR_BROWSER_GAP);
 	f32 item_width = browser->b_list ? (width - UI_SCROLLBAR_WIDTH - 2.0f) : EDITOR_BROWSER_CARD_WIDTH;
-	f32 item_height = browser->b_list ? EDITOR_BROWSER_ROW_HEIGHT : EDITOR_BROWSER_CARD_HEIGHT;
 	u32 columns = browser->b_list ? 1 : (u32)((width - UI_SCROLLBAR_WIDTH) / step_x);
 	columns = (columns > 0) ? columns : 1;
-	u32 rows = (count + columns - 1) / columns;
+
+	// Among the cards, the folders go first and are not as tall: rows of their own.
+	u32 folders = 0;
+	while(!browser->b_list && (folders < count) && !items[folders].asset)
+	{
+		++folders;
+	}
+	f32 folder_step = EDITOR_BROWSER_FOLDER_HEIGHT + EDITOR_BROWSER_GAP;
+	f32 folders_height = (f32)((folders + columns - 1) / columns) * folder_step;
+	u32 rows = (count - folders + columns - 1) / columns;
 
 	// The room they all take: what the box scrolls. They float over it, where they go.
-	f32 content = (f32)rows * step_y;
+	f32 content = folders_height + (f32)rows * step_y;
 	UISpacer(ui, content);
 	f32 most = (content > height) ? (content - height) : 0.0f;
 	f32 scroll = (area->scroll_y < most) ? area->scroll_y : most;
-	u32 first_row = (u32)(scroll / step_y);
 
 	b32 b_loaded = false;
-	for(u32 idx = first_row * columns;
+	for(u32 idx = 0;
 		idx < count;
 		++idx)
 	{
-		f32 x = (f32)(idx % columns) * step_x;
-		f32 y = (f32)(idx / columns) * step_y - scroll;
+		b32 b_folder = (idx < folders);
+		u32 place = b_folder ? idx : (idx - folders);
+		f32 x = (f32)(place % columns) * step_x;
+		f32 y = (b_folder ? ((f32)(place / columns) * folder_step) : (folders_height + (f32)(place / columns) * step_y)) - scroll;
+		f32 item_height = b_folder ? EDITOR_BROWSER_FOLDER_HEIGHT : (browser->b_list ? EDITOR_BROWSER_ROW_HEIGHT : EDITOR_BROWSER_CARD_HEIGHT);
+		if(y + item_height <= 0.0f)
+		{
+			continue;
+		}
 		if(y >= height)
 		{
 			break;
@@ -633,6 +658,10 @@ EditorBrowserBuildItems(editor_t *editor, editor_frame_t *frame, ui_state_t *ui,
 		if(browser->b_list)
 		{
 			EditorBrowserBuildRow(ui, item, name, item_width);
+		}
+		else if(b_folder)
+		{
+			EditorBrowserBuildFolder(ui, name);
 		}
 		else
 		{
@@ -1020,7 +1049,7 @@ EditorBuildBrowser(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, ui_r
 	editor_browser_item_t *items = EditorBrowserFind(temp_arena, browser, asset_registry, folders, folder_count, &count);
 	f32 body_height = (rect.y1 - rect.y0) - (5.0f + UITextBoxHeight(ui) + 8.0f + (f32)filter_rows * (UITextBoxHeight(ui) + 4.0f));
 	body_height = (body_height > 1.0f) ? body_height : 1.0f;
-	UIRowBegin(ui, "");
+	UIRowBegin(ui, "")->child_gap = 0.0f;
 	EditorBrowserBuildTree(browser, ui, folders, folder_count, body_height);
 	UISeparator(ui);
 	f32 items_width = (rect.x1 - rect.x0) - EDITOR_BROWSER_TREE_WIDTH - 8.0f;

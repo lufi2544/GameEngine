@@ -20,6 +20,7 @@
 
 // Places in the window, in pixels.
 #define ANIMATION_TOOL_MARGIN       8.0f
+#define ANIMATION_TOOL_LABEL_WIDTH  104.0f // the column of labels, "First drawing"
 #define ANIMATION_TOOL_TOP          72.0f  // under the panel of the file
 #define ANIMATION_TOOL_RIGHT_WIDTH  330.0f // the state's values and the preview
 #define ANIMATION_TOOL_PREVIEW      380.0f // height of the preview panel

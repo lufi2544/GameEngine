@@ -138,7 +138,7 @@ EditorToolSetTextCut(ui_state_t *ui, ui_box_t *box, char *text, f32 width);
 global_f void
 EditorToolDrawRoute(ui_draw_list_t *draw, editor_tool_point_t *points, u32 point_count, ui_color_t color, u32 head = 8);
 
-#define EDITOR_TOOL_RED UI_COLOR(235, 80, 70, 255) // what is wrong
+#define EDITOR_TOOL_RED UI_COLOR_ERROR // what is wrong
 
 enum enum_editor_file_action
 {
@@ -157,7 +157,6 @@ struct editor_file_panel_t
 	char *title;
 	f32 margin;
 	f32 width;           // of the window
-	f32 button_spacing;  // after each button
 	name_t file;         // the one open
 	b32 b_dirty;
 	editor_copies_t *history;

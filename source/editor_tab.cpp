@@ -65,7 +65,7 @@ EditorTabBuildEditorUI(editor_tab_frame_t *tab_frame, editor_t *editor, editor_f
 {
 	// Its panels take what is under the tabs; what is in the world, the whole window.
 	frame->window_height = (u32)tab_frame->ui_input->window_height;
-	EditorBuildUI(editor, frame, tab_frame->draw, tab_frame->font, tab_frame->mono_font);
+	EditorBuildUI(editor, frame, tab_frame->draw, tab_frame->font);
 	frame->window_height = tab_frame->window_height;
 }
 
@@ -368,7 +368,7 @@ EditorBlueprintTabUpdate(editor_tab_t *tab, editor_tab_frame_t *frame)
 	blueprint_editor->b_playing = g_editor.b_playing;
 	blueprint_editor->zoom_fonts[BlueprintEditorZoom_75] = &g_editor_ui.fonts[EditorFont_UI75];
 	blueprint_editor->zoom_fonts[BlueprintEditorZoom_50] = &g_editor_ui.fonts[EditorFont_UI50];
-	BlueprintEditorUpdate(blueprint_editor, tab->ui, frame->ui_input, frame->draw, frame->font, frame->mono_font, frame->dt);
+	BlueprintEditorUpdate(blueprint_editor, tab->ui, frame->ui_input, frame->draw, frame->font, frame->dt);
 	EditorTabAskOpen(&blueprint_editor->open_asset);
 
 	// An actor of the level that lacks something was clicked: picked there, and the level in front.
@@ -414,7 +414,7 @@ EditorDataAssetTabOpen(editor_tab_t *tab, engine_t *engine)
 internal_f void
 EditorDataAssetTabUpdate(editor_tab_t *tab, editor_tab_frame_t *frame)
 {
-	DataAssetInspectorUpdate((data_asset_inspector_t*)tab->state, tab->ui, frame->ui_input, frame->draw, frame->font, frame->mono_font,
+	DataAssetInspectorUpdate((data_asset_inspector_t*)tab->state, tab->ui, frame->ui_input, frame->draw, frame->font,
 	                         frame->dt);
 	EditorTabAskOpen(&((data_asset_inspector_t*)tab->state)->open_asset);
 }
@@ -1071,7 +1071,7 @@ EditorTabsBuildTab(editor_tabs_t *editor_tabs, u32 tab_idx, u32 window, ui_state
 	text_format(key, sizeof(key), "###tab_%u", tab_idx);
 	u32 flags = UIBoxFlag_Clickable | UIBoxFlag_DrawBackground | UIBoxFlag_DrawHotEffects | UIBoxFlag_Clip;
 	ui_box_t *box = UIBuildBoxAt(ui, flags, key, rect);
-	box->background_color = b_active ? UI_COLOR(52, 54, 66, 255) : UI_COLOR(30, 30, 36, 255);
+	box->background_color = b_active ? ui->theme.button_background : ui->theme.panel_background;
 	ui_signal_t signal = UISignalFromBox(ui, box);
 
 	f32 width = rect.x1 - rect.x0;
@@ -1207,7 +1207,7 @@ EditorTabsBuild(editor_tabs_t *editor_tabs, u32 window, ui_input_t *input, ui_dr
 	UIPushFont(ui, font);
 	UIPushTextPadding(ui, 4.0f);
 	ui_box_t *back = UIBuildBoxAt(ui, UIBoxFlag_DrawBackground, "###tabs", { 0.0f, 0.0f, input->window_width, EDITOR_TABS_HEIGHT });
-	back->background_color = UI_COLOR(17, 17, 21, 255);
+	back->background_color = ui->theme.background;
 
 	// Each one as wide as its name; when they do not fit, all narrower.
 	u32 count = 0;

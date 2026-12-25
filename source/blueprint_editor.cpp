@@ -1306,7 +1306,7 @@ BlueprintEditorDrawWires(ui_draw_list_t *draw, ui_box_t *box)
 			BlueprintEditorOutputPoint(blueprint_editor, node, output, &x, &y);
 
 			// The one being pulled, to the mouse.
-			ui_color_t orange = UI_COLOR(255, 140, 0, 255);
+			ui_color_t orange = UI_COLOR_ACCENT;
 			if((blueprint_editor->wire_from == node->id) && !blueprint_editor->b_wire_value && (blueprint_editor->wire_output == output))
 			{
 				EditorToolDrawArrow(draw, x, y, end_x, end_y, from.y1 + 10.0f, orange);
@@ -2986,7 +2986,7 @@ BlueprintEditorBuildPropertyPicker(blueprint_editor_t *blueprint_editor, ui_stat
 
 /** The property picked: its name, its type and how it begins. */
 internal_f void
-BlueprintEditorBuildProperty(blueprint_editor_t *blueprint_editor, ui_state_t *ui, font_t *mono_font, u32 idx)
+BlueprintEditorBuildProperty(blueprint_editor_t *blueprint_editor, ui_state_t *ui, u32 idx)
 {
 	blueprint_property_t *property = &blueprint_editor->working->properties[idx];
 	blueprint_property_type_desc_t *type = BlueprintPropertyType(property->type);
@@ -3037,7 +3037,7 @@ BlueprintEditorBuildProperty(blueprint_editor_t *blueprint_editor, ui_state_t *u
 	{
 		editor_property_context_t context = {};
 		context.string_table = blueprint_editor->string_table;
-		if(EditorDrawEditableValue(ui, (char*)"begins as###property_start", (char*)"text", type->meta_type, &value, mono_font, &context))
+		if(EditorDrawEditableValue(ui, (char*)"begins as###property_start", (char*)"text", type->meta_type, &value, &context))
 		{
 			member_definition member = { "text", type->meta_type, 0, 0, 0 };
 			BlueprintWriteValueText(&member, &value, text, sizeof(text));
@@ -3214,14 +3214,16 @@ BlueprintEditorBuildRunning(blueprint_editor_t *blueprint_editor, ui_state_t *ui
 
 /** The box picked: what it does and what it is given. With the menu open, the function under the mouse. */
 internal_f void
-BlueprintEditorBuildPicked(blueprint_editor_t *blueprint_editor, ui_state_t *ui, font_t *font, font_t *mono_font, ui_rect_t rect)
+BlueprintEditorBuildPicked(blueprint_editor_t *blueprint_editor, ui_state_t *ui, font_t *font, ui_rect_t rect)
 {
 	UIPanelBegin(ui, "Box###box", rect);
+	UIPushLabelWidth(ui, EDITOR_UI_LABEL_WIDTH);
 	f32 text_width = rect.x1 - rect.x0 - 24.0f;
 	BlueprintEditorBuildNeeds(blueprint_editor, ui, font, text_width);
 	if(blueprint_editor->menu_function)
 	{
 		BlueprintEditorBuildFunction(ui, font, blueprint_editor->menu_function, blueprint_editor->menu_property, text_width);
+		UIPopLabelWidth(ui);
 		UIPanelEnd(ui);
 		return;
 	}
@@ -3232,13 +3234,15 @@ BlueprintEditorBuildPicked(blueprint_editor_t *blueprint_editor, ui_state_t *ui,
 	}
 	if(!node && (blueprint_editor->property_selected != 0))
 	{
-		BlueprintEditorBuildProperty(blueprint_editor, ui, mono_font, blueprint_editor->property_selected - 1);
+		BlueprintEditorBuildProperty(blueprint_editor, ui, blueprint_editor->property_selected - 1);
+		UIPopLabelWidth(ui);
 		UIPanelEnd(ui);
 		return;
 	}
 	if(!node && (blueprint_editor->comment_selected != 0))
 	{
 		BlueprintEditorBuildComment(blueprint_editor, ui, font, text_width, blueprint_editor->comment_selected - 1);
+		UIPopLabelWidth(ui);
 		UIPanelEnd(ui);
 		return;
 	}
@@ -3248,12 +3252,14 @@ BlueprintEditorBuildPicked(blueprint_editor_t *blueprint_editor, ui_state_t *ui,
 		text_format(text, sizeof(text), "%u boxes picked", blueprint_editor->picked_count);
 		UILabel(ui, text);
 		BlueprintEditorBuildText(ui, font, (char*)"Drag one: they all move. The right button: copy, delete or put a comment round them.", text_width, ui->theme.text_weak);
+		UIPopLabelWidth(ui);
 		UIPanelEnd(ui);
 		return;
 	}
 	if(!node)
 	{
 		UILabel(ui, "Nothing picked");
+		UIPopLabelWidth(ui);
 		UIPanelEnd(ui);
 		return;
 	}
@@ -3326,7 +3332,7 @@ BlueprintEditorBuildPicked(blueprint_editor_t *blueprint_editor, ui_state_t *ui,
 			context.soft_asset_type = function->asset_types[idx];
 			char label[BLUEPRINT_EDITOR_TEXT_MAX * 2];
 			text_format(label, sizeof(label), "%s###%s", name, member->name);
-			if(EditorDrawEditableValue(ui, label, member->name, member->meta_type, (u8*)parameters + member->offset, mono_font, &context))
+			if(EditorDrawEditableValue(ui, label, member->name, member->meta_type, (u8*)parameters + member->offset, &context))
 			{
 				b_changed = true;
 			}
@@ -3337,6 +3343,7 @@ BlueprintEditorBuildPicked(blueprint_editor_t *blueprint_editor, ui_state_t *ui,
 		}
 	}
 	UIColumnEnd(ui);
+	UIPopLabelWidth(ui);
 	UIPanelEnd(ui);
 }
 
@@ -3435,8 +3442,7 @@ BlueprintEditorUpdateKeys(blueprint_editor_t *blueprint_editor, ui_state_t *ui)
 }
 
 global_f void
-BlueprintEditorUpdate(blueprint_editor_t *blueprint_editor, ui_state_t *ui, ui_input_t *input, ui_draw_list_t *draw, font_t *font,
-                      font_t *mono_font, f32 dt)
+BlueprintEditorUpdate(blueprint_editor_t *blueprint_editor, ui_state_t *ui, ui_input_t *input, ui_draw_list_t *draw, font_t *font, f32 dt)
 {
 	TRACE(BlueprintEditorUpdate);
 	blueprint_editor->open_asset = {};
@@ -3486,7 +3492,7 @@ BlueprintEditorUpdate(blueprint_editor_t *blueprint_editor, ui_state_t *ui, ui_i
 	BlueprintEditorBuildFilePanel(blueprint_editor, ui, input->window_width);
 	BlueprintEditorBuildGraph(blueprint_editor, ui, font);
 	BlueprintEditorBuildMenu(blueprint_editor, ui);
-	BlueprintEditorBuildPicked(blueprint_editor, ui, font, mono_font, picked);
+	BlueprintEditorBuildPicked(blueprint_editor, ui, font, picked);
 	if(blueprint_editor->b_playing)
 	{
 		BlueprintEditorBuildRunning(blueprint_editor, ui, running);

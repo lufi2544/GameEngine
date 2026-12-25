@@ -67,9 +67,13 @@ global_f EDITOR_APPLY_SCRIPT(EditorApplyScript);
 #define EDITOR_PLAYER_START_ARROW     0.8f  // world units: the arrow on the ground, where the one born looks
 #define EDITOR_PLAYER_START_PIXELS    3.0f  // thickness of its lines
 #define EDITOR_UI_TOOLS_WIDTH         140.0f // the Tools list
-#define EDITOR_UI_PANEL_WIDTH         336.0f
+#define EDITOR_UI_PANEL_WIDTH         344.0f
 #define EDITOR_UI_LIST_WIDTH          240.0f // the Actors panel, on the left
 #define EDITOR_UI_MARGIN              8.0f
+#define EDITOR_UI_LABEL_WIDTH         102.0f // the column of labels: every field begins after it
+#define EDITOR_UI_LABEL_WIDTH_WIDE    148.0f // the same, for longer names: the Settings
+#define EDITOR_UI_VECTOR_LABEL_WIDTH  68.0f  // "position", with x, y and z after it in the same line
+#define EDITOR_UI_VECTOR_WIDTH        56.0f  // each one of them
 #define EDITOR_UI_VALUE_PER_PIXEL     0.01f
 #define EDITOR_UI_INTEGER_PER_PIXEL   0.1f  // an integer property: 10 pixels of drag per unit
 #define EDITOR_LEVEL_NAME_MAX         64
@@ -288,6 +292,15 @@ enum enum_editor_place
 #define EDITOR_NOTICE_FADE_SECONDS 0.4f
 #define EDITOR_ANIMATIONS_SECONDS  0.25f // between looks at the files of the animations in use
 
+#define EDITOR_NOTICES_BEFORE 2 // over the last one
+
+struct editor_notice_line_t
+{
+	char text[EDITOR_NOTICE_MAX];
+	u32 verbosity;
+	f32 seconds_left;
+};
+
 struct editor_notice_t
 {
 	char text[EDITOR_NOTICE_MAX];
@@ -295,6 +308,7 @@ struct editor_notice_t
 	f32 seconds_left;          // 0 = nothing to show
 	b32 b_discard_warning;     // it is the "again loses the changes" one (Open, New level)
 	b32 b_quit_warning;        // it is the "Esc again quits" one (EditorUpdateQuitWarning)
+	editor_notice_line_t before[EDITOR_NOTICES_BEFORE]; // the ones it took the place of, the newest first
 };
 
 // The tabs of Settings: the categories of the configuration, and the cook.
@@ -441,7 +455,7 @@ global_f void
 EditorNotify(editor_t *editor, u32 verbosity, char *format, ...);
 
 #define EDITOR_ASSET_LIST_WIDTH  360.0f // its list, wider: the names are read whole
-#define EDITOR_ASSET_FIELD_WIDTH 150.0f // the dropdown of an asset: its buttons fit after it in the Inspector
+#define EDITOR_ASSET_FIELD_WIDTH 144.0f // the dropdown of an asset: its buttons fit after it in the Inspector
 
 /** Where the editable properties come from and what they can take: the component type (its asset properties,
  * ComponentAssetPropertyType) and the asset selected in the browser. */
@@ -473,12 +487,12 @@ EditorDrawOpenAssetButton(ui_state_t *ui, char *member_name, editor_property_con
  * as dropdowns, soft assets as a dropdown of every asset, structs inside, arrays as lists (add by filling the empty one after the used
  * ones; Up, Down, Delete). True if something changed. */
 global_f b32
-EditorDrawEditableProperties(ui_state_t *ui, u32 meta_type, void *data, font_t *mono_font, editor_property_context_t *context);
+EditorDrawEditableProperties(ui_state_t *ui, u32 meta_type, void *data, editor_property_context_t *context);
 
 /** One value of a reflected type, editable in place: a member, or an element of an array. label: what it is called on screen (and its key);
  * property_name: the member it is (an element: its array's), for the asset properties of a component. True if it changed. */
 global_f b32
-EditorDrawEditableValue(ui_state_t *ui, char *label, char *property_name, u32 meta_type, void *value, font_t *mono_font,
+EditorDrawEditableValue(ui_state_t *ui, char *label, char *property_name, u32 meta_type, void *value,
                         editor_property_context_t *context);
 
 /** The only class of asset that a soft asset of this struct can be, AssetType_None if it can be of any. */
@@ -525,7 +539,7 @@ EditorUIInput(u32 window_width, u32 window_height);
 /** Builds this frame's editor UI and writes what it decided into the frame (b_ui_wants_mouse, b_play_stop_clicked).
  * Before EditorUpdate, which applies it. */
 global_f void
-EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, font_t *font, font_t *mono_font);
+EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, font_t *font);
 
 
 #else
