@@ -313,6 +313,7 @@ BlueprintNodeWireValue(blueprint_node_t *node, name_t name, u32 from, name_t out
 	}
 	value->from = from;
 	value->output = (from != 0) ? output : NAME_NONE;
+	value->through = 0; // another wire: straight
 
 	// Neither a wire nor a text: it is not there, and the rest are one after the other.
 	if((from == 0) && NameIsNone(value->text))

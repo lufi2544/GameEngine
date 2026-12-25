@@ -214,6 +214,7 @@ TEST_CASE("goldens of the editor: the browser's cards, an editor of each kind an
 		{ "editor_dialog",    0, 0, 0, 0 },
 		{ "editor_blueprint", 0, 0, 0, 0 },
 		{ "editor_blueprint_values", 0, 0, 0, 0 },
+		{ "editor_blueprint_reroutes", 0, 0, 0, 0 },
 		{ "editor_input_action", 0, 0, 0, 0 },
 		{ "editor_references", 0, 0, 0, 0 },
 		{ "editor_window",    0, 0, 0, 0 },

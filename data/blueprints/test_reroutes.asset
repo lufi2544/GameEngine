@@ -1,0 +1,136 @@
+version 1
+asset Blueprint
+{
+	nodes
+	{
+		{
+			id 1
+			function "OnBegin"
+			target ""
+			x 40
+			y 60
+			next
+			{
+				3
+			}
+			next_through
+			{
+				1
+			}
+		}
+		{
+			id 3
+			function "IsGreater"
+			target ""
+			x 600
+			y 60
+			next
+			{
+				4
+			}
+			values
+			{
+				{
+					name "a"
+					text ""
+					from 6
+					through 3
+					output ""
+				}
+				{
+					name "b"
+					text "3"
+					from 0
+					through 0
+					output ""
+				}
+			}
+		}
+		{
+			id 4
+			function "SpriteSetMirrored"
+			target ""
+			x 600
+			y 260
+			next
+			{
+				5
+			}
+			values
+			{
+				{
+					name "b_mirrored"
+					text "true"
+					from 0
+					through 0
+					output ""
+				}
+			}
+		}
+		{
+			id 5
+			function "WaitSeconds"
+			target ""
+			x 600
+			y 440
+			values
+			{
+				{
+					name "seconds"
+					text ""
+					from 7
+					through 0
+					output ""
+				}
+			}
+		}
+		{
+			id 6
+			function "Add"
+			target ""
+			x 40
+			y 300
+			values
+			{
+				{
+					name "a"
+					text "2"
+					from 0
+					through 0
+					output ""
+				}
+				{
+					name "b"
+					text "4"
+					from 0
+					through 0
+					output ""
+				}
+			}
+		}
+		{
+			id 7
+			function "ToFloat"
+			target ""
+			x 600
+			y 520
+			values
+			{
+				{
+					name "value"
+					text ""
+					from 6
+					through 4
+					output ""
+				}
+			}
+		}
+	}
+	reroutes
+	{
+		{ id 1 x 420 y 110 through 0 }
+		{ id 2 x 380 y 311 through 0 }
+		{ id 3 x 460 y 137 through 2 }
+		{ id 4 x 460 y 553 through 2 }
+	}
+}

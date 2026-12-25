@@ -1317,6 +1317,304 @@ TEST_CASE_FIXTURE(tests_blueprint_editor_t, "as many boxes as fit, one next to t
 	CHECK_EQ(Node(BLUEPRINT_NODES_MAX)->id, (u32)BLUEPRINT_NODES_MAX);
 }
 
+/////////////////////
+//// Bridges (blueprint_reroute_t)
+
+/* Two events that go to the same places, and a value that one gives. All in lines that are known: titles 11 under the top of their box. */
+#define TESTS_BLUEPRINT_REROUTES \
+	"{ id 1 function \"OnBegin\" x 0 y 100 next { 2 } }" \
+	"{ id 2 function \"WaitSeconds\" x 500 y 100 values { { name \"seconds\" from 3 } } }" \
+	"{ id 3 function \"ToFloat\" x 0 y 300 }"
+
+struct tests_blueprint_reroutes_t : tests_blueprint_editor_t
+{
+	blueprint_reroute_t *Reroute(u32 idx)
+	{
+		return &blueprint_editor->working->reroutes[idx];
+	}
+
+	u32 RerouteCount()
+	{
+		u32 count = 0;
+		while((count < BLUEPRINT_REROUTES_MAX) && (Reroute(count)->id != 0))
+		{
+			++count;
+		}
+		return count;
+	}
+
+	// A place of the graph, in the window.
+	editor_tool_point_t At(f32 x, f32 y)
+	{
+		f32 scale = 1.0f; // these tests see it from near
+		return { blueprint_editor->graph_rect.x0 + blueprint_editor->graph_x + x * scale, blueprint_editor->graph_rect.y0 + blueprint_editor->graph_y + y * scale };
+	}
+
+	void DoubleClick(f32 x, f32 y)
+	{
+		editor_tool_point_t at = At(x, y);
+		Click(at.x, at.y);
+		Click(at.x, at.y);
+	}
+
+	// The corners of a wire, in the graph.
+	u32 Points(u32 id, u32 slot, editor_tool_point_t *points)
+	{
+		SCRATCH_ARENA(&g_memory.transient);
+		u32 count = 0;
+		ui_rect_t *rects = BlueprintEditorNodeRects(temp_arena, blueprint_editor, &count);
+		blueprint_editor_wire_t wire;
+		REQUIRE(BlueprintEditorFindWire(blueprint_editor->working, Node(id), slot, &wire));
+		return BlueprintEditorWirePoints(blueprint_editor, rects, count, &wire, points);
+	}
+};
+
+#define TESTS_BLUEPRINT_TURN BLUEPRINT_NODE_VALUES_MAX // the slot of the first way out
+
+TEST_CASE_FIXTURE(tests_blueprint_reroutes_t, "a double click on a wire makes a bridge in it; dragged, the wire goes through there; each is one undo")
+{
+	Open(TESTS_BLUEPRINT_REROUTES);
+	DoubleClick(300.0f, 111.0f);
+	REQUIRE_EQ(RerouteCount(), 1u);
+	CHECK_EQ(Reroute(0)->x, 300.0f);
+	CHECK_EQ(Reroute(0)->y, 111.0f);
+	CHECK_EQ(blueprint_editor->reroute_selected, Reroute(0)->id);
+	CHECK_EQ(Node(1)->next[0], 2u); // the wire is the same
+	CHECK_EQ(Node(1)->next_through[0], Reroute(0)->id);
+	Frame();
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"Bridge", false) != nullptr);
+
+	editor_tool_point_t from = At(300.0f, 111.0f);
+	Drag(from.x, from.y, from.x + 40.0f, from.y + 90.0f);
+	CHECK_EQ(Reroute(0)->x, 340.0f);
+	CHECK_EQ(Reroute(0)->y, 201.0f);
+	editor_tool_point_t points[BLUEPRINT_EDITOR_WIRE_POINTS_MAX];
+	u32 count = Points(1, TESTS_BLUEPRINT_TURN, points);
+	REQUIRE_EQ(count, 7u);
+	CHECK_EQ(points[3].x, 340.0f);
+	CHECK_EQ(points[3].y, 201.0f);
+	CHECK_EQ(points[1].x, points[0].x + 12.0f); // down next to the box, and up next to the other one
+	CHECK_EQ(points[5].x, points[6].x - 8.0f);
+	for(u32 idx = 0;
+		idx + 1 < count;
+		++idx)
+	{
+		CHECK(((points[idx].x == points[idx + 1].x) || (points[idx].y == points[idx + 1].y)));
+	}
+
+	Key(InputKey_Z, true);
+	CHECK_EQ(Reroute(0)->y, 111.0f);
+	Key(InputKey_Z, true);
+	CHECK_EQ(RerouteCount(), 0u);
+	CHECK_EQ(blueprint_editor->reroute_selected, 0u);
+	CHECK_FALSE(BlueprintEditorIsDirty(blueprint_editor));
+	Key(InputKey_Y, true);
+	CHECK_EQ(RerouteCount(), 1u);
+
+	// Where there is no wire, nothing.
+	DoubleClick(300.0f, 500.0f);
+	CHECK_EQ(RerouteCount(), 1u);
+}
+
+TEST_CASE_FIXTURE(tests_blueprint_reroutes_t, "several in a wire, in the order it goes; one taken off joins what was before it with what came after")
+{
+	Open(TESTS_BLUEPRINT_REROUTES);
+	DoubleClick(300.0f, 111.0f);
+	DoubleClick(450.0f, 111.0f); // after it
+	DoubleClick(280.0f, 111.0f); // and before both
+	REQUIRE_EQ(RerouteCount(), 3u);
+	blueprint_reroute_t *reroutes[BLUEPRINT_REROUTES_MAX];
+	REQUIRE_EQ(BlueprintEditorWireReroutes(blueprint_editor->working, Node(1)->next_through[0], reroutes), 3u);
+	CHECK_EQ(reroutes[0]->x, 280.0f);
+	CHECK_EQ(reroutes[1]->x, 300.0f);
+	CHECK_EQ(reroutes[2]->x, 450.0f);
+
+	// The one in the middle with the right button, the last one with the key.
+	editor_tool_point_t middle = At(300.0f, 111.0f);
+	RightClick(middle.x, middle.y);
+	REQUIRE_EQ(BlueprintEditorWireReroutes(blueprint_editor->working, Node(1)->next_through[0], reroutes), 2u);
+	CHECK_EQ(reroutes[0]->x, 280.0f);
+	CHECK_EQ(reroutes[1]->x, 450.0f);
+	editor_tool_point_t last = At(450.0f, 111.0f);
+	Click(last.x, last.y);
+	Key(InputKey_Backspace);
+	REQUIRE_EQ(BlueprintEditorWireReroutes(blueprint_editor->working, Node(1)->next_through[0], reroutes), 1u);
+	CHECK_EQ(reroutes[0]->x, 280.0f);
+	CHECK_EQ(Node(1)->next[0], 2u);
+	CHECK(Has(1));
+	CHECK(Has(2));
+}
+
+TEST_CASE_FIXTURE(tests_blueprint_reroutes_t, "of a value too; taken to another parameter it keeps them, and a wire that goes takes them")
+{
+	Open(TESTS_BLUEPRINT_REROUTES "{ id 4 function \"WaitSeconds\" x 500 y 400 }");
+	f32 x = 0.0f;
+	f32 y = 0.0f;
+	BlueprintEditorValuePoint(blueprint_editor, Node(3), NAME_NONE, &x, &y, true);
+	Click(x + 20.0f, y);
+	Click(x + 20.0f, y);
+	REQUIRE_EQ(RerouteCount(), 1u);
+	CHECK_EQ(BlueprintFindValue(Node(2), (char*)"seconds")->through, Reroute(0)->id);
+	CHECK_EQ(From(2, "seconds"), 3u);
+
+	// To the one of another box.
+	f32 x1 = 0.0f;
+	f32 y1 = 0.0f;
+	BlueprintEditorValuePoint(blueprint_editor, Node(2), Name("seconds"), &x, &y);
+	BlueprintEditorValuePoint(blueprint_editor, Node(4), Name("seconds"), &x1, &y1);
+	Drag(x + 8.0f, y, x1 + 8.0f, y1);
+	CHECK_EQ(From(2, "seconds"), 0u);
+	REQUIRE_MESSAGE(From(4, "seconds") == 3u, blueprint_editor->notice.text << " " << blueprint_editor->wire_from << " " << y1);
+	REQUIRE_EQ(RerouteCount(), 1u);
+	CHECK_EQ(BlueprintFindValue(Node(4), (char*)"seconds")->through, Reroute(0)->id);
+
+	// Its box goes: the wire, and its bridge with it, in one change.
+	BlueprintEditorDeleteNode(blueprint_editor, 4);
+	Frame();
+	CHECK_EQ(RerouteCount(), 0u);
+	Key(InputKey_Z, true);
+	CHECK_EQ(RerouteCount(), 1u);
+	CHECK(Has(4));
+
+	// A turn that goes to another box: straight.
+	DoubleClick(300.0f, 111.0f);
+	CHECK_EQ(RerouteCount(), 2u);
+	CHECK(BlueprintEditorConnect(blueprint_editor, 1, 0, 2)); // the same one: as it was
+	CHECK_NE(Node(1)->next_through[0], 0u);
+	CHECK(BlueprintEditorConnect(blueprint_editor, 1, 0, 4));
+	Frame();
+	CHECK_EQ(Node(1)->next_through[0], 0u);
+	CHECK_EQ(RerouteCount(), 1u);
+}
+
+TEST_CASE_FIXTURE(tests_blueprint_reroutes_t, "a file whose bridges make no sense: the wires are drawn straight, nothing is wrong, and it is not changed by itself")
+{
+	TestsWriteTextFile((char*)TESTS_BLUEPRINT_EDITOR_FILE, (char*)"version 1\nasset Blueprint { nodes {"
+	                   "{ id 1 function \"OnBegin\" x 0 y 100 next { 2 } next_through { 7 } }"
+	                   "{ id 2 function \"WaitSeconds\" x 500 y 100 values { { name \"seconds\" text \"1\" from 3 through 1 } } }"
+	                   "{ id 3 function \"ToFloat\" x 0 y 300 } }"
+	                   "reroutes { { id 1 x 10 y 10 through 2 } { id 2 x 20 y 20 through 1 } } }");
+	REQUIRE(BlueprintEditorOpen(blueprint_editor, Name(TESTS_BLUEPRINT_EDITOR_FILE)));
+	Frame();
+	Frame();
+	CHECK_FALSE(BlueprintEditorIsDirty(blueprint_editor));
+	CHECK_MESSAGE(blueprint_editor->problem[0] == 0, blueprint_editor->problem);
+	blueprint_reroute_t *reroutes[BLUEPRINT_REROUTES_MAX];
+	CHECK_EQ(BlueprintEditorWireReroutes(blueprint_editor->working, 7, reroutes), 0u);
+	CHECK_EQ(BlueprintEditorWireReroutes(blueprint_editor->working, 1, reroutes), 0u);
+	editor_tool_point_t points[BLUEPRINT_EDITOR_WIRE_POINTS_MAX];
+	CHECK(Points(1, TESTS_BLUEPRINT_TURN, points) <= BLUEPRINT_EDITOR_ROUTE_MAX);
+
+	// With the first change, they go.
+	Node(1)->x = 5.0f;
+	Frame();
+	CHECK_EQ(RerouteCount(), 0u);
+	CHECK_EQ(Node(1)->next_through[0], 0u);
+	CHECK_EQ(BlueprintFindValue(Node(2), (char*)"seconds")->through, 0u);
+	CHECK_EQ(From(2, "seconds"), 3u);
+}
+
+TEST_CASE_FIXTURE(tests_blueprint_reroutes_t, "saved and read back they are the same; pasted boxes come without them")
+{
+	Open(TESTS_BLUEPRINT_REROUTES);
+	DoubleClick(300.0f, 111.0f);
+	DoubleClick(450.0f, 111.0f);
+	REQUIRE(BlueprintEditorSave(blueprint_editor));
+	static blueprint_asset_t saved;
+	saved = *blueprint_editor->working;
+	REQUIRE(BlueprintEditorOpen(blueprint_editor, blueprint_editor->file));
+	CHECK(bytes_compare(&saved, blueprint_editor->working, sizeof(saved)));
+	Frame();
+
+	Key(InputKey_A, true);
+	BlueprintEditorCopy(blueprint_editor);
+	REQUIRE(BlueprintEditorPaste(blueprint_editor, 0.0f, 600.0f));
+	Frame();
+	CHECK_EQ(RerouteCount(), 2u);
+	CHECK_EQ(Node(4)->next[0], 5u);
+	CHECK_EQ(Node(4)->next_through[0], 0u);
+}
+
+TEST_CASE_FIXTURE(tests_blueprint_reroutes_t, "with a box or a bridge picked, its wires keep their colour and the others lose it")
+{
+	Open(TESTS_BLUEPRINT_REROUTES "{ id 4 function \"OnBegin\" x 0 y 400 next { 5 } } { id 5 function \"WaitSeconds\" x 500 y 400 }");
+	DoubleClick(300.0f, 411.0f);
+	blueprint_editor_wire_t first;
+	blueprint_editor_wire_t second;
+	REQUIRE(BlueprintEditorFindWire(blueprint_editor->working, Node(1), TESTS_BLUEPRINT_TURN, &first));
+	REQUIRE(BlueprintEditorFindWire(blueprint_editor->working, Node(4), TESTS_BLUEPRINT_TURN, &second));
+	CHECK(BlueprintEditorWireIsPicked(blueprint_editor, &second)); // its bridge is
+	CHECK_FALSE(BlueprintEditorWireIsPicked(blueprint_editor, &first));
+	ClickNode(2);
+	CHECK_EQ(blueprint_editor->reroute_selected, 0u);
+	CHECK(BlueprintEditorWireIsPicked(blueprint_editor, &first)); // where it goes to
+	CHECK_FALSE(BlueprintEditorWireIsPicked(blueprint_editor, &second));
+	ui_color_t background = window.ui.theme.field_background;
+	CHECK_NE(BlueprintEditorWireColor(blueprint_editor, &second, true, background), BlueprintEditorWireColor(blueprint_editor, &second, false, background));
+	editor_tool_point_t nothing = At(300.0f, 550.0f);
+	Click(nothing.x, nothing.y);
+	CHECK_FALSE(BlueprintEditorHasPicked(blueprint_editor));
+}
+
+TEST_CASE_FIXTURE(tests_blueprint_reroutes_t, "as many bridges as there can be, all in one wire, and one more is refused")
+{
+	Open(TESTS_BLUEPRINT_REROUTES);
+	for(u32 idx = 0;
+		idx < BLUEPRINT_REROUTES_MAX;
+		++idx)
+	{
+		editor_tool_point_t at = At(490.0f, 111.0f); // before its head: always the last stretch
+		blueprint_reroute_t *reroute = BlueprintEditorAddReroute(blueprint_editor, at.x, at.y);
+		REQUIRE(reroute);
+		reroute->x = 270.0f + (f32)idx * 3.0f;
+	}
+	Frame();
+	Frame();
+	CHECK_FALSE(window.ui.b_out_of_boxes);
+	blueprint_reroute_t *reroutes[BLUEPRINT_REROUTES_MAX];
+	CHECK_EQ(BlueprintEditorWireReroutes(blueprint_editor->working, Node(1)->next_through[0], reroutes), (u32)BLUEPRINT_REROUTES_MAX);
+	editor_tool_point_t points[BLUEPRINT_EDITOR_WIRE_POINTS_MAX];
+	CHECK_EQ(Points(1, TESTS_BLUEPRINT_TURN, points), (u32)BLUEPRINT_EDITOR_WIRE_POINTS_MAX);
+
+	editor_tool_point_t at = At(490.0f, 111.0f);
+	CHECK(BlueprintEditorAddReroute(blueprint_editor, at.x, at.y) == nullptr);
+	CHECK(blueprint_editor->notice.seconds_left > 0.0f);
+
+	// The most there can be to draw: every box, each one wired to the next, too.
+	for(u32 idx = 3;
+		idx < BLUEPRINT_NODES_MAX;
+		++idx)
+	{
+		blueprint_node_t *node = BlueprintEditorAddNode(blueprint_editor, (char*)"SpriteIsMirrored", (f32)(idx % 12) * 300.0f, 700.0f + (f32)(idx / 12) * 120.0f);
+		REQUIRE(node);
+		node->next[0] = (idx > 3) ? (node->id - 1) : 2;
+		node->next[1] = 2;
+	}
+	Frame();
+	TestsInitPlatform(); // the clock
+	f64 best = 1000.0;
+	f64 best_with = 1000.0;
+	for(u32 idx = 0;
+		idx < 16;
+		++idx)
+	{
+		// The last ones without the bridges: what they cost is the difference.
+		if(idx == 8)
+		{
+			best_with = best;
+			best = 1000.0;
+			Node(1)->next_through[0] = 0;
+			Frame();
+			REQUIRE_EQ(RerouteCount(), 0u);
+		}
+		f64 start = PlatformNow();
+		Frame();
+		f64 took = PlatformNow() - start;
+		best = (took < best) ? took : best;
+	}
+	MESSAGE("a frame with every box there can be: " << (u32)(best * 1000.0) << " us, and with every bridge " << (u32)(best_with * 1000.0) << " us");
+}
+
 TEST_SUITE_END();
 
 #endif // WITH_EDITOR

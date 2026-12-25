@@ -30,6 +30,7 @@ asset Blueprint
 					name "seconds"
 					text "1.5"
 					from 5
+					through 0
 					output ""
 				}
 			}
@@ -50,12 +51,14 @@ asset Blueprint
 					name "a"
 					text ""
 					from 6
+					through 0
 					output ""
 				}
 				{
 					name "b"
 					text "3"
 					from 0
+					through 0
 					output ""
 				}
 			}
@@ -72,6 +75,7 @@ asset Blueprint
 					name "b_mirrored"
 					text "true"
 					from 0
+					through 0
 					output ""
 				}
 			}
@@ -88,6 +92,7 @@ asset Blueprint
 					name "value"
 					text ""
 					from 6
+					through 0
 					output ""
 				}
 			}
@@ -104,12 +109,14 @@ asset Blueprint
 					name "a"
 					text "2"
 					from 0
+					through 0
 					output ""
 				}
 				{
 					name "b"
 					text "4"
 					from 0
+					through 0
 					output ""
 				}
 			}

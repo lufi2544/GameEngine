@@ -17,6 +17,8 @@
  * It knows no function: what it shows comes from their table (BlueprintFunctionAt), the engine's and the game's alike. While the game plays,
  * the boxes that are being done light up, from what the blueprint manager writes down.
  *
+ * A wire goes round the boxes by itself, or where one wants it to: a double click on it makes a bridge (blueprint_reroute_t), that is dragged.
+ *
  * Undo keeps whole copies of the blueprint, like the animation tool. */
 
 #if WITH_EDITOR
@@ -42,6 +44,9 @@
 #define BLUEPRINT_EDITOR_SEE_TOP     48.0f   // ... under the help
 #define BLUEPRINT_EDITOR_SEE_STEP    0.8f    // of the window, for a click on what is out of sight
 #define BLUEPRINT_EDITOR_RUNNING_MAX 5       // lines of the panel of what is going on
+#define BLUEPRINT_EDITOR_REROUTE     12.0f   // the side of a bridge
+#define BLUEPRINT_EDITOR_WIRE_NEAR   6.0f    // of the window: closer to a wire than this, the mouse is on it
+#define BLUEPRINT_EDITOR_WIRE_DIM    0.7f    // with something picked, how much of the colour of the other wires goes
 #define BLUEPRINT_EDITOR_COMMENT_MIN 80.0f   // the smallest side of a comment
 #define BLUEPRINT_EDITOR_COMMENT_AROUND 20.0f // from a comment to the boxes it is made round
 
@@ -78,6 +83,7 @@ struct blueprint_editor_t
 	blueprint_editor_picked_t picked[BLUEPRINT_NODES_MAX]; // several: two or more, or none
 	u32 picked_count;
 	u32 comment_selected;       // the comment that is: its index + 1, 0 = none
+	u32 reroute_selected;       // the id of the bridge that is, 0 = none
 	b32 b_comment_new;          // it was just made: its text is asked for
 	u32 property_selected;      // with no box picked, the property that is: its index + 1, 0 = none
 	editor_copies_t history;
@@ -103,6 +109,7 @@ struct blueprint_editor_t
 	b32 b_wire_value;           // it brings a value, not a turn: what the box gives called wire_value (blueprint_value_t::output)
 	name_t wire_value;
 	b32 b_wire_taken;           // it was taken off a parameter: on nothing, it is only cut
+	u32 wire_through;           // ... with the bridges it had: they are for where it is left
 	b32 b_wire_menu;            // it was let go of on nothing: it waits at (menu_x, menu_y) while the menu is open
 
 	// The menu of the right button.
@@ -225,7 +232,41 @@ BlueprintEditorConnectValue(blueprint_editor_t *blueprint_editor, u32 from, name
 global_f ui_rect_t
 BlueprintEditorNodeRect(blueprint_editor_t *blueprint_editor, blueprint_node_t *node);
 
-#define BLUEPRINT_EDITOR_ROUTE_MAX 6 // corners of a wire
+/** A bridge in the wire that is at (x, y) of the window, picked: from then on it goes through there. 0 if there is no wire, or (with a notice) no
+ * room for more. */
+global_f blueprint_reroute_t*
+BlueprintEditorAddReroute(blueprint_editor_t *blueprint_editor, f32 x, f32 y);
+
+/** The bridge goes, and its wires go straight from the one before it to what came after it. */
+global_f void
+BlueprintEditorDeleteReroute(blueprint_editor_t *blueprint_editor, u32 id);
+
+/** A wire of a box: slot = its parameters, in their order, and then its ways out. */
+struct blueprint_editor_wire_t
+{
+	blueprint_node_t *from;
+	blueprint_node_t *to;
+	blueprint_value_t *value; // what it brings; 0 = a turn, that goes out by `output`
+	u32 output;
+	u32 *through;             // its last bridge, where the wire says it
+};
+#define BLUEPRINT_EDITOR_WIRE_SLOTS (BLUEPRINT_NODE_VALUES_MAX + 2)
+
+/** False if there is no wire in that slot, or the box it comes from or goes to is not there. */
+global_f b32
+BlueprintEditorFindWire(blueprint_asset_t *blueprint, blueprint_node_t *node, u32 slot, blueprint_editor_wire_t *wire);
+
+/** The bridges of a wire (BLUEPRINT_REROUTES_MAX at most), from the box it comes out of. 0 = it has none, or they make no sense. */
+global_f u32
+BlueprintEditorWireReroutes(blueprint_asset_t *blueprint, u32 through, blueprint_reroute_t **reroutes);
+
+#define BLUEPRINT_EDITOR_ROUTE_MAX 6 // corners of a wire that has no bridges
+#define BLUEPRINT_EDITOR_WIRE_POINTS_MAX ((BLUEPRINT_REROUTES_MAX + 1) * 3 + 1) // of any: three for each stretch
+
+/** The corners of a wire in the graph, whatever it has: with bridges it goes from one to the next, three corners each, over what is there. rects:
+ * BlueprintEditorNodeRects. How many. */
+global_f u32
+BlueprintEditorWirePoints(blueprint_editor_t *blueprint_editor, ui_rect_t *rects, u32 rect_count, blueprint_editor_wire_t *wire, editor_tool_point_t *points);
 
 /** Where every box is in the graph (the pixels of zoom 100, from its (0, 0)), in their order: once for all the wires, as each one has to be asked to the reflection. */
 global_f ui_rect_t*

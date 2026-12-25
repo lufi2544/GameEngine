@@ -64,6 +64,7 @@
 #define BLUEPRINT_NEEDS_MAX      16   // components that one needs
 
 #define BLUEPRINT_COMMENTS_MAX   16
+#define BLUEPRINT_REROUTES_MAX   64
 #define BLUEPRINT_PROPERTIES_MAX 16   // of one blueprint
 #define BLUEPRINT_MEMORIES_MAX   128  // actors (and blueprints of assets) with properties in use at once
 #define BLUEPRINT_PROPERTY       "property" // the parameter that says which one, in the functions of the properties
@@ -117,6 +118,9 @@ struct blueprint_value_t
 	u32 from;    // the box that gives it: the text does not count. 0 = nobody, the text does
 
 	MY_PROPERTY()
+	u32 through; // the last reroute that its wire goes through, 0 = none. Next to from: there it takes no room
+
+	MY_PROPERTY()
 	name_t output; // which of what it gives: a parameter of an event, a member of a struct ("health"), or both ("hit.damage"). None = the whole
 };
 
@@ -142,6 +146,9 @@ struct blueprint_node_t
 	u32 next[2];     // ids, 0 = nothing. Of a question: [0] yes, [1] no; of the rest, only [0]
 
 	MY_PROPERTY()
+	u32 next_through[2]; // the last reroute that each of those wires goes through, 0 = none
+
+	MY_PROPERTY()
 	blueprint_value_t values[BLUEPRINT_NODE_VALUES_MAX];
 };
 
@@ -165,6 +172,25 @@ struct blueprint_comment_t
 	f32 height;
 };
 
+/* A place that a wire goes through in the editor, to put a big blueprint in order. It is only drawn: the wires still say the box they go to, and
+ * nothing that runs a blueprint looks at these. Each wire says its last one, and each one the one before it, back to the box the wire comes out of:
+ * the wires of one way out can share the first ones. One that is not there, or that goes round: the wire is drawn as if it had none. */
+MY_STRUCT()
+struct blueprint_reroute_t
+{
+	MY_PROPERTY()
+	u32 id;      // from 1, not the ones of the boxes; 0 = empty
+
+	MY_PROPERTY()
+	f32 x;       // its middle, where the boxes are
+
+	MY_PROPERTY()
+	f32 y;
+
+	MY_PROPERTY()
+	u32 through; // the one before it, 0 = the box
+};
+
 MY_STRUCT()
 struct blueprint_asset_t
 {
@@ -176,6 +202,9 @@ struct blueprint_asset_t
 
 	MY_PROPERTY()
 	blueprint_comment_t comments[BLUEPRINT_COMMENTS_MAX]; // one after the other
+
+	MY_PROPERTY()
+	blueprint_reroute_t reroutes[BLUEPRINT_REROUTES_MAX]; // one after the other
 };
 
 static_assert(BLUEPRINT_NODE_VALUES_MAX == BLUEPRINT_PARAMETERS_MAX + 1, "A box keeps its parameters and whom it is about");

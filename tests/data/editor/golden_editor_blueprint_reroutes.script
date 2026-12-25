@@ -1,0 +1,5 @@
+open ../data/blueprints/test_reroutes.asset
+expect front ../data/blueprints/test_reroutes.asset
+click "###reroute_2"
+wait 30
+screenshot engine_tests_render.tmp

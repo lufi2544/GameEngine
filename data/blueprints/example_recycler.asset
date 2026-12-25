@@ -31,6 +31,7 @@ asset Blueprint
 					name "flag"
 					text "recycled"
 					from 0
+					through 0
 					output ""
 				}
 			}
@@ -47,6 +48,7 @@ asset Blueprint
 					name "dialog"
 					text "../data/dialogs/example_recycler_after.asset"
 					from 0
+					through 0
 					output ""
 				}
 			}
@@ -67,6 +69,7 @@ asset Blueprint
 					name "dialog"
 					text "../data/dialogs/example_recycler_pay.asset"
 					from 0
+					through 0
 					output ""
 				}
 			}
@@ -87,6 +90,7 @@ asset Blueprint
 					name "amount"
 					text ""
 					from 8
+					through 0
 					output ""
 				}
 			}
@@ -103,6 +107,7 @@ asset Blueprint
 					name "flag"
 					text "recycled"
 					from 0
+					through 0
 					output ""
 				}
 			}
@@ -126,12 +131,14 @@ asset Blueprint
 					name "a"
 					text ""
 					from 7
+					through 0
 					output ""
 				}
 				{
 					name "b"
 					text "2"
 					from 0
+					through 0
 					output ""
 				}
 			}

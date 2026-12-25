@@ -430,6 +430,35 @@ TEST_CASE_FIXTURE(tests_blueprint_fixture_t, "what it needs: the components of i
 /////////////
 /// Values that come by a wire
 
+TEST_CASE_FIXTURE(tests_blueprint_fixture_t, "the bridges of the wires are only drawn: with them, also wrong ones, it goes the same way")
+{
+	AttachSprite(false);
+	const char *nodes[] =
+	{
+		"{ id 1 function \"OnBegin\" next { 2 } } { id 2 function \"SpriteIsMirrored\" next { 0 3 } } { id 3 function \"SpriteSetMirrored\" }",
+		"{ id 1 function \"OnBegin\" next { 2 } next_through { 1 } } { id 2 function \"SpriteIsMirrored\" next { 0 3 } next_through { 9 2 } } { id 3 function \"SpriteSetMirrored\" }"
+		" } reroutes { { id 1 x 50 y 50 } { id 2 x 90 y 50 through 2 }",
+	};
+	string_t ways[ArrayCount(nodes)];
+	for(u32 idx = 0;
+		idx < ArrayCount(nodes);
+		++idx)
+	{
+		BlueprintManagerInit(&blueprint_manager, 0, &g_engine->shared_data);
+		AssetManagerClearReflected(assets.asset_manager);
+		Write(nodes[idx]);
+		if(idx == 0)
+		{
+			Attach(actor);
+		}
+		Update(0.1f);
+		Update(0.1f);
+		ways[idx] = Way();
+	}
+	CHECK(TestsContains(ways[0].to_cstr(), (char*)"SpriteSetMirrored"));
+	CHECK(ways[0] == ways[1]);
+}
+
 TEST_CASE_FIXTURE(tests_blueprint_fixture_t, "a value by a wire: calculated from the ones it needs, instead of the text")
 {
 	Begin("{ id 1 function \"OnBegin\" next { 2 } }"

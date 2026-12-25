@@ -19,6 +19,7 @@ asset Blueprint
 					name "step"
 					text "1"
 					from 0
+					through 0
 					output ""
 				}
 			}
@@ -35,6 +36,7 @@ asset Blueprint
 					name "dialog"
 					text "../data/dialogs/block24/quest_chip_ask.asset"
 					from 0
+					through 0
 					output ""
 				}
 			}
@@ -55,6 +57,7 @@ asset Blueprint
 					name "step"
 					text "2"
 					from 0
+					through 0
 					output ""
 				}
 			}
@@ -71,6 +74,7 @@ asset Blueprint
 					name "dialog"
 					text "../data/dialogs/block24/quest_chip_found.asset"
 					from 0
+					through 0
 					output ""
 				}
 			}
@@ -102,6 +106,7 @@ asset Blueprint
 					name "dialog"
 					text "../data/dialogs/block24/quest_chip_thanks.asset"
 					from 0
+					through 0
 					output ""
 				}
 			}
@@ -118,6 +123,7 @@ asset Blueprint
 					name "amount"
 					text "50"
 					from 0
+					through 0
 					output ""
 				}
 			}
