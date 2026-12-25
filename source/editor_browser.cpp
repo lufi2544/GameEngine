@@ -417,7 +417,7 @@ EditorBrowserThumbnail(editor_browser_t *browser, engine_shared_data_t *shared_d
 	}
 	asset_manager_t *asset_manager = shared_data ? SUBSYSTEM(shared_data, AssetManager) : 0;
 	b32 b_on_screen = !NameIsNone(place->path) && (place->seen_frame + 1 >= ui_frame);
-	if(*b_loaded || !asset_manager || !RendererCanSendCommands() || b_on_screen || NameIsNone(asset->desc.texture.source))
+	if(*b_loaded || !asset_manager || b_on_screen || NameIsNone(asset->desc.texture.source))
 	{
 		return 0;
 	}
@@ -889,23 +889,6 @@ EditorBrowserBuildPath(editor_browser_t *browser, string_table_t *string_table, 
 	}
 }
 
-/** Room for a button with this text in the row of filters, x pixels long so far: in another row if it does not fit in this one. */
-internal_f void
-EditorBrowserFilterRoom(ui_state_t *ui, char *text, f32 width, f32 *x, u32 *row_count)
-{
-	f32 needed = FontTextWidth(UI_STACK_TOP(ui, font), text, UIDisplayLength(text)) + 2.0f * UI_STACK_TOP(ui, text_padding) + 4.0f;
-	if((*x > 4.0f) && (*x + needed > width))
-	{
-		UIRowEnd(ui);
-		UISpacer(ui, 4.0f);
-		UIRowBegin(ui, "");
-		UISpacer(ui, 4.0f);
-		*x = 4.0f;
-		++*row_count;
-	}
-	*x += needed;
-}
-
 /** A button per class the project has assets of, with how many: pressed, only those are shown; with Ctrl, those too. In as many rows
  * as they need in this width: returns how many. */
 internal_f u32
@@ -934,7 +917,7 @@ EditorBrowserBuildFilters(editor_browser_t *browser, asset_registry_t *asset_reg
 		}
 		char text[96];
 		text_format(text, sizeof(text), "%s %u###filter_%u", EditorAssetTypeName(desc->asset_type), count, desc->asset_type);
-		EditorBrowserFilterRoom(ui, text, width, &x, &row_count);
+		EditorToolButtonRoom(ui, text, width, &x, &row_count);
 		ui_signal_t signal = UIButton(ui, text);
 		signal.box->background_color = *b_on ? EditorAssetTypeDarkColor(desc->asset_type) : ui->theme.button_background;
 		signal.box->border_color = *b_on ? EditorAssetTypeColor(desc->asset_type) : ui->theme.border;
@@ -948,7 +931,7 @@ EditorBrowserBuildFilters(editor_browser_t *browser, asset_registry_t *asset_reg
 	if(EditorBrowserIsFiltering(browser))
 	{
 		char *text = (char*)"Clear filters###browser_clear";
-		EditorBrowserFilterRoom(ui, text, width, &x, &row_count);
+		EditorToolButtonRoom(ui, text, width, &x, &row_count);
 		if(UIButton(ui, text).b_clicked)
 		{
 			EditorBrowserClearFilters(browser);

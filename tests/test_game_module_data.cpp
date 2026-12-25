@@ -445,6 +445,68 @@ TEST_CASE_FIXTURE(tests_game_module_data_fixture_t, "new code with other types: 
 	CHECK_EQ(restored->warning_count, 1u);   // speed is gone
 }
 
+TEST_CASE_FIXTURE(tests_game_module_data_fixture_t, "new code without a component the level has: what could be read stays, and it cannot be saved over its file")
+{
+	Load(TESTS_LIBRARY("test_game_components"));
+	level_desc_t *level = TestsLevel(0);
+	static level_t screen_level;
+	screen_level = {};
+	static level_desc_t *restored = TestsNewLevel();
+	screen_level.change.level = restored;
+	tests_subsystem_scope_t level_scope(Subsystem_Level, &screen_level);
+	live_level_t live = {};
+	live.path = (char*)"boss.level";
+	live.state = LiveLevel_Loaded;
+
+	SUBCASE("the component is gone")
+	{
+		REQUIRE(TestsReadLevel("actor { name \"first\" }\nactor { name \"boss\" component Stats { lives 7 } }\nactor { name \"last\" }", level));
+		Build(TESTS_LIBRARY("test_game_a"));
+		REQUIRE(GameModuleHotReload(&game_module));
+		REQUIRE(GameModuleDataHasPending(&game_module.module_data));
+		CHECK_FALSE(EngineReadLevelWithNewGameModuleData(g_tests_engine, level, &live));
+		CHECK_LT(restored->actor_count, 3u);
+	}
+	SUBCASE("it does not fit written: its old bytes are not read with the new types")
+	{
+		REQUIRE(TestsReadLevel("actor { name \"boss\" component Stats { lives 7 } }", level));
+		static char long_name[1500];
+		bytes_set(long_name, 'x', sizeof(long_name) - 1);
+		name_t name = NameFromText(TestsLevelStrings(), long_name);
+		REQUIRE(!NameIsNone(name));
+		level->actor_count = level->actor_capacity;
+		for(u32 idx = 1;
+			idx < level->actor_capacity;
+			++idx)
+		{
+			level->actors[idx] = level->actors[0];
+		}
+		for(u32 idx = 0;
+			idx < level->actor_capacity;
+			++idx)
+		{
+			level->actors[idx].name = name;
+			level->actors[idx].type = name;
+		}
+		Build(TESTS_LIBRARY("test_game_components_b"));
+		REQUIRE(GameModuleHotReload(&game_module));
+		serializer_writer_t writer = SerializerWriterBegin(TestsLevelArena(), LEVEL_FILE_MAX_SIZE);
+		LevelFileWrite(&writer, level);
+		CHECK(writer.b_error); // so big it is
+		CHECK_FALSE(EngineReadLevelWithNewGameModuleData(g_tests_engine, level, &live));
+		CHECK_EQ(restored->actor_count, 0u);
+	}
+	CHECK(screen_level.change.b_active);
+	CHECK_EQ(screen_level.change.live.state, (u32)LiveLevel_Failed);
+	CHECK_FALSE(GameModuleDataHasPending(&game_module.module_data));
+
+	// What LiveLevelSave says of one like that.
+	char *reason = 0;
+	static actor_manager_t *no_actors = 0;
+	CHECK_FALSE(LiveLevelSave(&screen_level.change.live, TestsLevelArena(), no_actors, 0, 0, NAME_NONE, &reason));
+	CHECK(reason != nullptr);
+}
+
 TEST_CASE("its arrays: copied with how many fit; an array of no elements or of pointers is refused")
 {
 	// Valid: in use, each array with its flag, its count and the element's type by the engine's number.

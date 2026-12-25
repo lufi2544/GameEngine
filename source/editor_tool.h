@@ -127,6 +127,10 @@ typedef ui_point_t editor_tool_point_t;
 global_f char*
 EditorToolShownName(char *name, char *text, u32 text_size);
 
+/** Room for a button with this text in a row of them, x pixels long so far: in another row if it does not fit in this one. */
+global_f void
+EditorToolButtonRoom(ui_state_t *ui, char *text, f32 width, f32 *x, u32 *row_count);
+
 /** The box's text: with "..." at its end if it does not fit in width. */
 global_f void
 EditorToolSetTextCut(ui_state_t *ui, ui_box_t *box, char *text, f32 width);

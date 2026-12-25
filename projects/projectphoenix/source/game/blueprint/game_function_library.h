@@ -6,7 +6,7 @@
  * What a fight lends them: battle/battle_function_library.h. */
 
 /* The player uses the actor: the interact action next to an Interactable. who: the player's actor. */
-MY_FUNCTION(Event, Component=Interactable, Title="When the player uses it")
+MY_FUNCTION(Event, Component=Interactable, Category=Actor, Title="When the player uses it")
 internal_f u32
 OnInteract(engine_shared_data_t *shared_data, actor_t *actor, actor_handle_t who);
 
@@ -24,7 +24,7 @@ OnQuestFinished(engine_shared_data_t *shared_data, actor_t *actor, quest_asset_t
 /// TALKING
 
 /* Says this dialog, and waits until it is over: somebody talks, speaks, and the text is on the screen: a conversation. */
-MY_FUNCTION(Latent, Assets=(dialog=Dialog), Title="Say a dialog")
+MY_FUNCTION(Latent, Assets=(dialog=Dialog), Category=Story, Title="Say a dialog")
 internal_f b32
 DialogSay(blueprint_call_t *call, game_state_t *state, soft_asset_t dialog);
 
@@ -32,37 +32,37 @@ DialogSay(blueprint_call_t *call, game_state_t *state, soft_asset_t dialog);
 /// THE STORY
 
 /* Whether this has happened: get or check something of the story. */
-MY_FUNCTION(Title="If it has happened in the story")
+MY_FUNCTION(Category=Story, Title="If it has happened in the story")
 internal_f b32
 StoryHasHappened(game_state_t *state, enum_story story);
 
 /* This has happened, from now on. */
-MY_FUNCTION(Title="Make it happen in the story")
+MY_FUNCTION(Category=Story, Title="Make it happen in the story")
 internal_f void
 StorySetHappened(game_state_t *state, enum_story story);
 
 /* Whether this mark was set (Set a mark): any name, "found_key". A flag, something to remember: get or check it. */
-MY_FUNCTION(Title="If a mark is set")
+MY_FUNCTION(Category=Story, Title="If a mark is set")
 internal_f b32
 FlagHas(game_state_t *state, name_t flag);
 
 /* Sets a mark, for the rest of the game: any name, "found_key". A flag, something to remember. */
-MY_FUNCTION(Title="Set a mark")
+MY_FUNCTION(Category=Story, Title="Set a mark")
 internal_f void
 FlagSet(game_state_t *state, name_t flag);
 
 /* Whether the player is in this step of a quest: which one, from 1. */
-MY_FUNCTION(Assets=(quest=Quest), Title="If the quest is at a step")
+MY_FUNCTION(Assets=(quest=Quest), Category=Quest, Title="If the quest is at a step")
 internal_f b32
 QuestIsAt(game_state_t *state, soft_asset_t quest, s32 step);
 
 /* Whether a quest is finished. */
-MY_FUNCTION(Assets=(quest=Quest), Title="If the quest is over")
+MY_FUNCTION(Assets=(quest=Quest), Category=Quest, Title="If the quest is over")
 internal_f b32
 QuestIsFinished(game_state_t *state, soft_asset_t quest);
 
 /* The step of a quest the player is in, from 1. 0 if it is finished. Get the mission's progress. */
-MY_FUNCTION(Assets=(quest=Quest), Title="The step of the quest")
+MY_FUNCTION(Assets=(quest=Quest), Category=Quest, Title="The step of the quest")
 internal_f s32
 QuestStep(game_state_t *state, soft_asset_t quest);
 
@@ -70,27 +70,27 @@ QuestStep(game_state_t *state, soft_asset_t quest);
 /// WHAT THE PLAYER HAS
 
 /* Whether the player has this many credits, or more: enough money. */
-MY_FUNCTION(Title="If the player has credits", Required=(amount))
+MY_FUNCTION(Category=Player, Title="If the player has credits", Required=(amount))
 internal_f b32
 CreditsHas(game_state_t *state, s32 amount);
 
 /* Gives credits to the player: add money, a reward. */
-MY_FUNCTION(Title="Give credits to the player", Required=(amount))
+MY_FUNCTION(Category=Player, Title="Give credits to the player", Required=(amount))
 internal_f void
 CreditsGive(game_state_t *state, s32 amount);
 
 /* Takes credits from the player: remove money, charge, pay a price, a cost. All there are, if there are fewer. */
-MY_FUNCTION(Title="Take credits from the player", Required=(amount))
+MY_FUNCTION(Category=Player, Title="Take credits from the player", Required=(amount))
 internal_f void
 CreditsTake(game_state_t *state, s32 amount);
 
 /* How many credits the player has: get the money. */
-MY_FUNCTION(Title="The player's credits")
+MY_FUNCTION(Category=Player, Title="The player's credits")
 internal_f s32
 CreditsCount(game_state_t *state);
 
 /* How many cards the player has, in the deck or not: get the count. */
-MY_FUNCTION(Title="How many cards the player has")
+MY_FUNCTION(Category=Player, Title="How many cards the player has")
 internal_f s32
 DeckCount(game_state_t *state);
 
@@ -103,17 +103,17 @@ struct card_list_t
 };
 
 /* Every card the player has, in the deck or not: all of them, to go through them. */
-MY_FUNCTION(Title="The player's cards")
+MY_FUNCTION(Category=Player, Title="The player's cards")
 internal_f card_list_t
 DeckCards(game_state_t *state);
 
 /* Whether a card is this one: compare two cards. */
-MY_FUNCTION(Title="If it is this card")
+MY_FUNCTION(Category=Player, Title="If it is this card")
 internal_f b32
 CardIs(enum_card card, enum_card is);
 
 /* Gives a card to the player. With the deck full, it waits until there is room. */
-MY_FUNCTION(Title="Give a card to the player")
+MY_FUNCTION(Category=Player, Title="Give a card to the player")
 internal_f void
 CardGive(game_state_t *state, enum_card card);
 
@@ -121,12 +121,12 @@ CardGive(game_state_t *state, enum_card card);
 /// WHAT COMES NEXT
 
 /* The battle of this level begins: a fight. */
-MY_FUNCTION(Title="Start the battle")
+MY_FUNCTION(Category=Battle, Title="Start the battle")
 internal_f void
 BattleStart(engine_shared_data_t *shared_data);
 
 /* Opens the card shop: buy and sell. */
-MY_FUNCTION(Title="Open the shop")
+MY_FUNCTION(Category=Player, Title="Open the shop")
 internal_f void
 ShopOpen(game_state_t *state);
 

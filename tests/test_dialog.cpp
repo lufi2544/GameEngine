@@ -399,6 +399,7 @@ TEST_CASE_FIXTURE(tests_dialog_t, "a DialogSay with no dialog says it before it 
 	node.id = 1;
 	node.function = NameFromText(TestsLevelStrings(), (char*)"DialogSay");
 	char problem[SERIALIZER_ERROR_MAX] = {};
+	REQUIRE(BlueprintFunctionFind((char*)"DialogSay") != nullptr);
 	CHECK(BlueprintNodeLacksValue(&node, BlueprintFunctionFind((char*)"DialogSay"), problem));
 	CHECK(TestsText(problem) == "\"Say a dialog\" needs its dialog: pick a Dialog");
 }

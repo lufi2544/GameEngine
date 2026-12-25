@@ -23,7 +23,7 @@ MY_FUNCTION(Title="Do \"nothing\" (at all), or more")
 internal_f void
 TestsNothing();
 
-MY_FUNCTION()
+MY_FUNCTION(Category=Player)
 internal_f s32
 TestsBattleTurn(tests_state_t *state, tests_battle_t *battle);
 

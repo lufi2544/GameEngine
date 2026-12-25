@@ -7,7 +7,7 @@
  *   - Render: what the render thread works, without waiting for the engine nor for the screen (RendererFrameWaitMs);
  *   - GPU:    what the GPU takes for a whole frame (RendererGPUFrameMs), measured only while the overlay is open.
  * Render and GPU come later than the engine's: each sample takes the newest one there is. It is part of engine_t, not a tool:
- * it measures this process. Plan: ../plans/perf_overlay.md. */
+ * it measures this process. */
 
 #define PERF_OVERLAY_SAMPLES        240     // two seconds at 120 FPS
 #define PERF_OVERLAY_WIDTH          400.0f  // the panel, in pixels, at the top in the middle of the window

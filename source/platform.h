@@ -155,9 +155,10 @@ struct platform_append_file_t
 	void *handle; // 0 = not open
 };
 
-/** A new empty file, over the one there was. False (without a log: this is what the log uses) if it cannot. */
+/** A new empty file, over the one there was; with previous, that one is kept there first. False (without a log: this is what the log uses) if it
+ * cannot: another one running has it open, and then nothing is touched. */
 global_f b32
-PlatformAppendFileOpen(char *path, platform_append_file_t *out);
+PlatformAppendFileOpen(char *path, platform_append_file_t *out, char *previous = 0);
 
 /** False if not all of it was written (disk full), or it is not open. */
 global_f b32

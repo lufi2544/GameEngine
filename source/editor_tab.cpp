@@ -1778,8 +1778,7 @@ EditorTabsApplyRequests(editor_tabs_t *editor_tabs, engine_t *engine)
 	{
 		EditorTabsApplyReferences(editor_tabs, engine);
 	}
-	// It sends meshes and textures: in a frame that cannot (the first ones), it waits for the next.
-	if(!NameIsNone(editor_tabs->ask_open) && RendererCanSendCommands())
+	if(!NameIsNone(editor_tabs->ask_open))
 	{
 		EditorTabsApplyOpen(editor_tabs, engine);
 	}
@@ -1852,7 +1851,7 @@ global_f EDITOR_RUN_FRAME(EditorRunFrame)
 	}
 
 	// --asset: this one opens with the editor.
-	if(!editor_tabs->b_start_done && (EngineFrameNumber(engine) >= EDITOR_TAB_START_FRAME))
+	if(!editor_tabs->b_start_done)
 	{
 		editor_tabs->b_start_done = true;
 		if(CommandLineHas("asset"))

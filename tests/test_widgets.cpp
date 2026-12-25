@@ -366,6 +366,36 @@ TEST_CASE_FIXTURE(tests_widgets_t, "an asset saved while it is in use is read ag
 	PlatformDeleteFile((char*)"engine_tests_widget_hud.tmp");
 }
 
+TEST_CASE_FIXTURE(tests_widgets_t, "a child stays in its parent's element when that asset is read again with another one before it; without it, it is not shown")
+{
+	const char *slot = "element { name \"slot\" type WidgetElement_Panel offsets { x0 0 y0 0 x1 100 y1 50 } } }";
+	const char *moved = "version 1 asset Widget { element { name \"other\" type WidgetElement_Panel offsets { x0 0 y0 0 x1 300 y1 300 } } "
+	                    "element { name \"slot\" type WidgetElement_Panel offsets { x0 200 y0 0 x1 300 y1 50 } } }";
+	static widget_element_name_desc_t k_names[] = { { 0, (char*)"slot" } };
+	TestsWriteTextFile((char*)"engine_tests_widget_hud.tmp", TestsFormat("version 1 asset Widget { %s", slot).to_cstr());
+	widget_handle_t hud = WidgetManagerSpawn(widget_manager, 0, (char*)"engine_tests_widget_hud.tmp", WIDGET_HANDLE_NONE, 0, k_names, 1);
+	widget_handle_t badge = WidgetManagerSpawn(widget_manager, 0, (char*)TESTS_WIDGET_BADGE, hud, 0, 0, 0);
+	REQUIRE(WidgetManagerIsAlive(widget_manager, badge));
+	Frame();
+	REQUIRE(Box(badge, 0));
+	f32 before = Box(badge, 0)->rect.x0;
+
+	PlatformSleep(20); // a newer date than the file's
+	TestsWriteTextFile((char*)"engine_tests_widget_hud.tmp", (char*)moved);
+	Frame(0, WIDGET_RELOAD_SECONDS);
+	Frame();
+	REQUIRE(Box(badge, 0));
+	CHECK_EQ(Box(badge, 0)->rect.x0, before + 400.0f); // 200 to the right, times the UI's scale
+
+	PlatformSleep(20);
+	TestsWriteTextFile((char*)"engine_tests_widget_hud.tmp", (char*)"version 1 asset Widget { element { name \"other\" type WidgetElement_Panel } }");
+	Frame(0, WIDGET_RELOAD_SECONDS);
+	Frame();
+	CHECK(Box(badge, 0) == nullptr);
+	WidgetManagerDestroy(widget_manager, hud);
+	PlatformDeleteFile((char*)"engine_tests_widget_hud.tmp");
+}
+
 TEST_CASE_FIXTURE(tests_widgets_t, "an image takes its texture from the asset registry while somebody uses its asset")
 {
 	tests_assets_scope_t assets;

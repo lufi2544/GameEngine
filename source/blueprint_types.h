@@ -120,6 +120,7 @@ struct blueprint_function_desc_t
 	u32 loaded_count; // its first parameters, that the function gets read (blueprint_given_t::assets): they have to be there
 	blueprint_bridge_t *bridge; // 0: an event, or a function added by a module, whose code is registered apart (BlueprintManagerRegister)
 	char *title;    // how people read it, "If the player has credits" (MY_FUNCTION(Title=...)); 0 = its name in words
+	char *category; // the group it is found in, "Player" (MY_FUNCTION(Category=...)); 0 = its class (BlueprintFunctionCategory)
 };
 
 /* The code of a module's function, by its name: what it registers while it runs (its rows are only data, copied when it is loaded). */

@@ -1,7 +1,7 @@
 /* date = December 20th 2026 */
 #pragma once
 
-/* The Battle game mode: the fight by turns on a board of tiles, with cards (plans/battle_cards.md). Everything of a fight lives in
+/* The Battle game mode: the fight by turns on a board of tiles, with cards. Everything of a fight lives in
  * its state, split by what each part does; battle_mode.cpp only connects them:
  *   battle_board        tiles, what blocks them, who stands where, how far a unit walks
  *   battle_units        the units: tile, health left, what they did this turn (read from the level: Unit, Health, BattleGrid, Obstacle)

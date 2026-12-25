@@ -101,6 +101,12 @@ TEST_CASE_FIXTURE(tests_assets_fixture_t, "a scan finds the assets in every fold
 	CHECK(TestsText(asset_registry->assets[4].name) == "old.level");
 	CHECK_FALSE(asset_registry->b_full);
 	CHECK_EQ(g_memory.transient.used, transient_used); // the listings only live during the scan
+
+	// A root that ends in '/', as the project's: the names of its own files are whole too.
+	REQUIRE(AssetRegistryScan(asset_registry, (char*)TESTS_ASSETS_ROOT "/", TestsSharedData()));
+	REQUIRE_EQ(asset_registry->count, 5u);
+	CHECK(TestsText(asset_registry->assets[0].name) == "crate.asset");
+	CHECK(TestsText(asset_registry->assets[4].name) == "old.level");
 }
 
 TEST_CASE_FIXTURE(tests_assets_fixture_t, "an asset by its class and its name, without folders nor extension")

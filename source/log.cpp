@@ -153,10 +153,9 @@ LogOpenFile(char *path)
 		PlatformCreateDirectory(folder);
 	}
 	text_format(previous, sizeof(previous), "%.*s_prev%s", (s32)name_length, path, path + name_length);
-	PlatformRenameFile(path, previous); // there may not be one
 
 	platform_append_file_t file;
-	if(!PlatformAppendFileOpen(path, &file))
+	if(!PlatformAppendFileOpen(path, &file, previous))
 	{
 		LOG(LogEngine, Warning, "The log has no file: %s cannot be opened (another one running?)", path);
 		return false;

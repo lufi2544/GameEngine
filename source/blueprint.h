@@ -286,6 +286,10 @@ BlueprintPropertyTypeOfFunction(blueprint_function_desc_t *function);
 global_f char*
 BlueprintFunctionWriteName(blueprint_function_desc_t *function, name_t property, char *text, u32 text_size);
 
+/** The group it is found in, in the editor's menu: the one it says (Category=); else its class (BlueprintFunctionOwnerName); else "General". */
+global_f char*
+BlueprintFunctionCategory(engine_shared_data_t *shared_data, blueprint_function_desc_t *function);
+
 /** The property with this name, 0 if there is none. */
 global_f blueprint_property_t*
 BlueprintFindProperty(blueprint_asset_t *blueprint, name_t name);

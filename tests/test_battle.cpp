@@ -508,6 +508,37 @@ TEST_CASE_FIXTURE(tests_battle_t, "a card picked: a click on a tile it can aim a
 	CHECK_EQ(order.type, (u32)BattleOrder_None);
 }
 
+TEST_CASE_FIXTURE(tests_battle_t, "a card played by another hero: the next click walks from where that one is, not from where the first one could")
+{
+	u32 hero = Hero(1, 1, Card_Snipe);
+	u32 other = Hero(6, 4, Card_None);
+	Add(UnitTeam_Enemy, 6, 1);
+	u32 cards[] = { Card_Snipe };
+	BattleHandBegin(&hand, cards, ArrayCount(cards), 7, 3);
+	BattleHandBeginTurn(&hand);
+	battle_selection_t selection;
+	BattleSelectionClear(&selection);
+	BattleSelectionPick(&selection, &board, &units, hero);
+	BattleSelectionPickCard(&selection, &units, &hand, 0);
+	BattleSelectionClick(&selection, &board, &units, &hand, battle_tile_t{ 6, 4 });
+	REQUIRE_EQ(selection.unit, other);
+	battle_order_t order = BattleSelectionClick(&selection, &board, &units, &hand, battle_tile_t{ 6, 1 });
+	REQUIRE_EQ(order.type, (u32)BattleOrder_Card);
+
+	SUBCASE("near the first one: too far for it")
+	{
+		order = BattleSelectionClick(&selection, &board, &units, &hand, battle_tile_t{ 1, 2 });
+		CHECK_EQ(order.type, (u32)BattleOrder_None);
+	}
+	SUBCASE("near it: it walks")
+	{
+		order = BattleSelectionClick(&selection, &board, &units, &hand, battle_tile_t{ 6, 3 });
+		REQUIRE_EQ(order.type, (u32)BattleOrder_Move);
+		CHECK_EQ(order.unit, other);
+		CHECK_EQ(order.path_count, 1u);
+	}
+}
+
 TEST_CASE_FIXTURE(tests_battle_t, "an enemy hits the weakest hero in its range; else it walks to the tile nearest a hero")
 {
 	u32 enemy = Add(UnitTeam_Enemy, 4, 2, 10, 3, 1, 3);

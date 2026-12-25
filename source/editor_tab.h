@@ -24,7 +24,6 @@
 #define EDITOR_TAB_MENU_WIDTH      200.0f
 #define EDITOR_TAB_WORLD_ACTORS    2  // the world of an actor type or a mesh: the one that is seen, and room for it to be made again
 #define EDITOR_TAB_ACTOR_VIEW_HEIGHT 5.0f // world units seen from top to bottom, for an actor type without a mesh
-#define EDITOR_TAB_START_FRAME     5  // the one of --asset: the first frames have no command buffers left (the start takes them)
 #define EDITOR_TAB_CLOSE_FRAMES    4  // its memory waits this long: the render thread may still be drawing from it
 #define EDITOR_TAB_WINDOW_WIDTH    1280 // of a new window
 #define EDITOR_TAB_WINDOW_HEIGHT   760

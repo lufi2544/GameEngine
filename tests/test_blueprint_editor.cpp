@@ -435,6 +435,66 @@ TEST_CASE_FIXTURE(tests_blueprint_editor_t, "the menu: Enter picks the first one
 	CHECK_FALSE(TestsEditorFindUIBox(&window.ui, (char*)"  Wait some seconds", true)); // closed
 }
 
+TEST_CASE_FIXTURE(tests_blueprint_editor_t, "the menu by groups: a button for each, only its functions with it, the search inside it, and again all of them")
+{
+	Open();
+	RightClick(400.0f, 600.0f);
+	Frame();
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"Flow", true));
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"Add a comment", false));
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"Events", false));
+
+	ClickText("Flow");
+	Frame();
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"  Wait some seconds", true));
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"  Repeat some times", true));
+	CHECK_FALSE(TestsEditorFindUIBox(&window.ui, (char*)"  a + b", true));
+	CHECK_FALSE(TestsEditorFindUIBox(&window.ui, (char*)"Events", false));
+	CHECK_FALSE(TestsEditorFindUIBox(&window.ui, (char*)"Add a comment", false));
+
+	// What is typed goes to the search all the same.
+	window.Type((char*)"pause");
+	Frame();
+	Frame();
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"  Wait some seconds", true));
+	CHECK_FALSE(TestsEditorFindUIBox(&window.ui, (char*)"  Repeat some times", true));
+
+	// Another one, and what it has not is not there.
+	ClickText("Values");
+	Frame();
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"Nothing found", false));
+	ClickText("Values");
+	Frame();
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"  Wait some seconds", true));
+
+	// Opened again, all of them.
+	ClickText("Flow");
+	Click(1000.0f, 850.0f);
+	RightClick(400.0f, 600.0f);
+	Frame();
+	CHECK(NameIsNone(blueprint_editor->menu_category));
+}
+
+TEST_CASE("the group of a function: the one it says, else its class, else \"General\"; none of the project's is \"General\"")
+{
+	engine_shared_data_t *shared_data = TestsSharedData();
+	blueprint_function_desc_t function = {};
+	CHECK(TestsText(BlueprintFunctionCategory(shared_data, &function)) == "General");
+	function.component = ComponentType_Sprite;
+	CHECK(TestsText(BlueprintFunctionCategory(shared_data, &function)) == "Sprite");
+	function.category = (char*)"Player";
+	CHECK(TestsText(BlueprintFunctionCategory(shared_data, &function)) == "Player");
+
+	for(u32 idx = 0;
+		idx < BlueprintFunctionCount();
+		++idx)
+	{
+		blueprint_function_desc_t *listed = BlueprintFunctionAt(idx);
+		CAPTURE(listed->name);
+		CHECK((BlueprintPropertyTypeOfFunction(listed) || !(TestsText(BlueprintFunctionCategory(shared_data, listed)) == "General")));
+	}
+}
+
 TEST_CASE_FIXTURE(tests_blueprint_editor_t, "a wire goes round the boxes that are in its way, and straight if there are none")
 {
 	Open("{ id 1 function \"RandomRange\" x 0 y 0 } { id 2 function \"SpriteIsMirrored\" x 320 y 0 } { id 3 function \"IsGreater\" x 640 y 0 }"

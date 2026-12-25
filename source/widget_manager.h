@@ -54,7 +54,7 @@ struct widget_t
 	u32 asset;                    // its slot in assets
 	player_controller_t *owner;
 	u32 parent;                   // slot of the widget it is in, 0 = a root
-	u32 parent_element;           // the parent's element it lives in
+	u32 parent_id;                // the game's id of the parent's element it lives in: which element that is may change if its asset is read again
 	u32 first_child;              // slots, 0 = none: its children, in the order they were made
 	u32 next_sibling;
 	widget_element_name_desc_t *names; // the game's table (code of the DLL: its widgets go when the game stops)

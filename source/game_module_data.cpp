@@ -668,6 +668,7 @@ GameModuleDataReadFunctions(game_module_data_table_t *table, game_module_data_t 
 		function->name = GameModuleDataCopyText(table, desc->name);
 		function->help = GameModuleDataCopyText(table, desc->help ? desc->help : (char*)"");
 		function->title = desc->title ? GameModuleDataCopyText(table, desc->title) : 0;
+		function->category = desc->category ? GameModuleDataCopyText(table, desc->category) : 0;
 		function->component = desc->component;
 		b32 b_of_mode = (desc->kind == BlueprintFunction_Event) && (desc->game_mode != 0); // who hears it is a GameMode asset, a class of the engine
 		function->asset_type = b_of_mode ? (u32)AssetType_GameMode : desc->asset_type;
@@ -677,7 +678,7 @@ GameModuleDataReadFunctions(game_module_data_table_t *table, game_module_data_t 
 		function->result = b_value ? engine_type_of[desc->result] : (u32)MetaType_none;
 		bytes_copy(function->asset_types, desc->asset_types, sizeof(function->asset_types));
 		function->loaded_count = desc->loaded_count;
-		if(!function->name || !function->help || (desc->title && !function->title))
+		if(!function->name || !function->help || (desc->title && !function->title) || (desc->category && !function->category))
 		{
 			return GameModuleDataFail(table, path, "their names do not fit (GAME_MODULE_DATA_TEXT_SIZE)", desc->name);
 		}

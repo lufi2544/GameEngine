@@ -148,7 +148,8 @@ EngineRestoreLevel(engine_t *engine, level_desc_t *level, live_level_t *live);
 /** New game code with other types (game_module_data.h): `level` (bytes laid out as the old ones say) written as text with the old
  * ones, the new ones in use, and read again with them; then restored like EngineRestoreLevel. What the game's components had
  * goes by name: a member that is gone is a warning, a new one has its default value. False (logged) if it could not be written
- * or read: the new types are in use anyway, and the level is restored as it was read until then. */
+ * or read: the new types are in use anyway, and the level is restored as it was read until then (empty if it was not), with live's state Failed:
+ * it cannot be saved over its file, that is whole. */
 global_f b32
 EngineReadLevelWithNewGameModuleData(engine_t *engine, level_desc_t *level, live_level_t *live);
 

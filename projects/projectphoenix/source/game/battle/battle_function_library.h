@@ -38,17 +38,17 @@ OnBattleLost(engine_shared_data_t *shared_data, battle_state_t *battle);
 /// WHAT HAPPENS TO A UNIT
 
 /* The turn of its side begins: which one, from 1. The first one too. */
-MY_FUNCTION(Event, Component=Unit, Title="When its turn starts")
+MY_FUNCTION(Event, Component=Unit, Category=Battle, Title="When its turn starts")
 internal_f u32
 OnTurnStart(engine_shared_data_t *shared_data, actor_t *actor, s32 turn);
 
 /* Something took health from it in a battle, and it is still alive: how much, and who did it (nobody, if it was a blueprint). */
-MY_FUNCTION(Event, Component=Unit, Implementation, Title="When it gets hit")
+MY_FUNCTION(Event, Component=Unit, Implementation, Category=Battle, Title="When it gets hit")
 internal_f u32
 OnHit(engine_shared_data_t *shared_data, actor_t *actor, s32 damage, actor_handle_t attacker); // OnHit_Implementation (its animation): battle_actions.cpp
 
 /* It has no health left, it is killed: who did it (nobody, if it was a blueprint). It does not fight any more, and leaves when this is over. */
-MY_FUNCTION(Event, Component=Unit, Title="When it dies")
+MY_FUNCTION(Event, Component=Unit, Category=Battle, Title="When it dies")
 internal_f u32
 OnDied(engine_shared_data_t *shared_data, actor_t *actor, actor_handle_t killer);
 
@@ -76,7 +76,7 @@ struct unit_info_t
 };
 
 /* How a unit is in the fight: get its health, its life, whose side it is on, whether it is stunned. */
-MY_FUNCTION(Title="How the unit is")
+MY_FUNCTION(Category=Battle, Title="How the unit is")
 internal_f unit_info_t
 UnitInfo(battle_state_t *battle, actor_t *actor, unit_component_t *unit);
 
@@ -89,26 +89,26 @@ struct unit_list_t
 };
 
 /* The units of a side that are still alive: everyone, all the heroes or all the enemies, to go through them. */
-MY_FUNCTION(Title="The units of a side")
+MY_FUNCTION(Category=Battle, Title="The units of a side")
 internal_f unit_list_t
 UnitsAll(battle_state_t *battle, bool b_enemies);
 
 /* Gives health back to a unit: life, a cure, up to its most. */
-MY_FUNCTION(Title="Heal the unit", Required=(amount))
+MY_FUNCTION(Category=Battle, Title="Heal the unit", Required=(amount))
 internal_f void
 UnitHeal(battle_state_t *battle, actor_t *actor, unit_component_t *unit, s32 amount);
 
 /* Takes health from a unit: damage, an attack. It can fall: be killed. */
-MY_FUNCTION(Title="Hurt the unit", Required=(amount))
+MY_FUNCTION(Category=Battle, Title="Hurt the unit", Required=(amount))
 internal_f void
 UnitDamage(engine_shared_data_t *shared_data, battle_state_t *battle, actor_t *actor, unit_component_t *unit, s32 amount);
 
 /* A unit loses its next turn. */
-MY_FUNCTION(Title="Stun the unit")
+MY_FUNCTION(Category=Battle, Title="Stun the unit")
 internal_f void
 UnitStun(battle_state_t *battle, actor_t *actor, unit_component_t *unit);
 
 /* The turn of the fight, from 1: get which one it is, the player's and the enemies' are the same one. */
-MY_FUNCTION(Title="The turn of the battle")
+MY_FUNCTION(Category=Battle, Title="The turn of the battle")
 internal_f s32
 BattleTurn(battle_state_t *battle);

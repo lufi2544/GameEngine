@@ -186,6 +186,10 @@ TEST_CASE("the log file: what was before, every line with its time, and the last
 	// Another one running cannot take it.
 	platform_append_file_t other = {};
 	CHECK_FALSE(PlatformAppendFileOpen((char*)TESTS_LOG_FILE, &other));
+	// Nor put it aside: it keeps its name and what it has.
+	CHECK_FALSE(PlatformAppendFileOpen((char*)TESTS_LOG_FILE, &other, (char*)TESTS_LOG_PREV));
+	CHECK(PlatformFileExists((char*)TESTS_LOG_FILE));
+	CHECK_FALSE(PlatformFileExists((char*)TESTS_LOG_PREV));
 	LogCloseFile();
 
 	REQUIRE(LogOpenFile((char*)TESTS_LOG_FILE));

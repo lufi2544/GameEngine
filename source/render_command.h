@@ -20,7 +20,9 @@ struct render_command_t
 };
 
 // Loading a full level goes in one frame: a command per component (128 actors x 4), its meshes and its textures.
-#define RENDER_COMMAND_BUFFER_NUM 2
+// Three: at the start the render thread may still be on the first one (the init's) while the engine has given it the first frame's and writes the
+// second. From then on it is at most a frame behind (SyncWithRenderThread), and two would do.
+#define RENDER_COMMAND_BUFFER_NUM 3
 
 /*
  * Each command buffer goes through these states. Only the owner of a state moves it to the next one,
@@ -112,14 +114,6 @@ RenderMailBoxCommitCommand(reserver_t *reserver, render_command_t *command)
 	}
 	
 	command_buffer[(*command_current)++] = *command;	
-}
-
-/** If the engine has a buffer to write commands in this frame. When the render thread is late with all of them there is none, and what is
- * sent is lost: who can wait (a picture of the editor) asks first. */
-inline b32
-RendererCanSendCommands()
-{
-	return g_engine_reserver && (g_engine_reserver->id >= 0);
 }
 
 /** Engine thread, while it owns the mailbox: command runs in the render thread with a copy of args. False if it was lost (no

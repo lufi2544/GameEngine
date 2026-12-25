@@ -2604,6 +2604,7 @@ BlueprintEditorOpenMenu(blueprint_editor_t *blueprint_editor, ui_state_t *ui)
 	BlueprintEditorToGraph(blueprint_editor, &blueprint_editor->menu_x, &blueprint_editor->menu_y);
 	blueprint_editor->b_menu_opened = true;
 	blueprint_editor->b_menu_others = false;
+	blueprint_editor->menu_category = NAME_NONE;
 	blueprint_editor->search[0] = 0;
 	UIPopupOpen(ui, UIKeyFromString(0, "###blueprint_menu"));
 }
@@ -3604,9 +3605,9 @@ BlueprintEditorWireParameter(blueprint_editor_t *blueprint_editor, blueprint_fun
 	return (meta_type == MetaType_actor_handle_t) ? BlueprintFindParameter(function, (char*)BLUEPRINT_TARGET) : 0;
 }
 
-/** If the menu has this function: all of them or, with a wire waiting, the ones it can go to. */
+/** If the menu can have this function, whatever its group: all of them or, with a wire waiting, the ones it can go to. */
 internal_f b32
-BlueprintEditorMenuHas(blueprint_editor_t *blueprint_editor, blueprint_function_desc_t *function)
+BlueprintEditorMenuFits(blueprint_editor_t *blueprint_editor, blueprint_function_desc_t *function)
 {
 	if(!blueprint_editor->b_wire_menu)
 	{
@@ -3617,6 +3618,98 @@ BlueprintEditorMenuHas(blueprint_editor_t *blueprint_editor, blueprint_function_
 		return BlueprintEditorWireParameter(blueprint_editor, function) != 0;
 	}
 	return (function->kind != BlueprintFunction_Event) && (function->kind != BlueprintFunction_Value);
+}
+
+/** If the menu has this function: it can, and it is of the group picked. What is done with a property is of none: it goes apart. */
+internal_f b32
+BlueprintEditorMenuHas(blueprint_editor_t *blueprint_editor, blueprint_function_desc_t *function)
+{
+	if(!BlueprintEditorMenuFits(blueprint_editor, function))
+	{
+		return false;
+	}
+	return NameIsNone(blueprint_editor->menu_category) ||
+	       (!BlueprintPropertyTypeOfFunction(function) &&
+	        cstr_compare(BlueprintFunctionCategory(blueprint_editor->shared_data, function), NameText(blueprint_editor->menu_category)));
+}
+
+/** Which one goes first in the alphabet: under 0 = a, 0 = they are the same. */
+internal_f s32
+BlueprintEditorTextOrder(char *a, char *b)
+{
+	u32 idx = 0;
+	while(a[idx] && (a[idx] == b[idx]))
+	{
+		++idx;
+	}
+	return (s32)(u8)a[idx] - (s32)(u8)b[idx];
+}
+
+/** A button for each group of functions there is in the menu, by their names: pressed, only its functions; again, all of them. True if one was. */
+internal_f b32
+BlueprintEditorBuildMenuCategories(blueprint_editor_t *blueprint_editor, ui_state_t *ui)
+{
+	// The groups, each once, in the order of the alphabet.
+	char *categories[BLUEPRINT_EDITOR_CATEGORIES_MAX];
+	u32 count = 0;
+	for(u32 idx = 0;
+		idx < BlueprintFunctionCount();
+		++idx)
+	{
+		blueprint_function_desc_t *function = BlueprintFunctionAt(idx);
+		b32 b_never = (function->kind == BlueprintFunction_Event) && (function->asset_type != 0) && blueprint_editor->actor; // not an actor's
+		if(b_never || BlueprintPropertyTypeOfFunction(function) || !BlueprintEditorMenuFits(blueprint_editor, function))
+		{
+			continue;
+		}
+		char *category = BlueprintFunctionCategory(blueprint_editor->shared_data, function);
+		u32 at = 0;
+		while((at < count) && (BlueprintEditorTextOrder(categories[at], category) < 0))
+		{
+			++at;
+		}
+		if((count == ArrayCount(categories)) || ((at < count) && cstr_compare(categories[at], category)))
+		{
+			continue;
+		}
+		for(u32 move = count;
+			move > at;
+			--move)
+		{
+			categories[move] = categories[move - 1];
+		}
+		categories[at] = category;
+		++count;
+	}
+	if(count < 2)
+	{
+		return false; // nothing to choose
+	}
+
+	b32 b_clicked = false;
+	u32 row_count = 1;
+	f32 x = 4.0f;
+	UIRowBegin(ui, "");
+	UISpacer(ui, 4.0f);
+	for(u32 idx = 0;
+		idx < count;
+		++idx)
+	{
+		char text[BLUEPRINT_EDITOR_TEXT_MAX];
+		text_format(text, sizeof(text), "%s###category_%s", categories[idx], categories[idx]);
+		EditorToolButtonRoom(ui, text, BLUEPRINT_EDITOR_MENU_WIDTH - 24.0f, &x, &row_count);
+		b32 b_on = !NameIsNone(blueprint_editor->menu_category) && cstr_compare(NameText(blueprint_editor->menu_category), categories[idx]);
+		ui_signal_t signal = UIButton(ui, text);
+		signal.box->text_color = b_on ? ui->theme.accent : ui->theme.text;
+		if(signal.b_clicked)
+		{
+			blueprint_editor->menu_category = b_on ? NAME_NONE : NameFromText(blueprint_editor->string_table, categories[idx]);
+			b_clicked = true;
+		}
+		UISpacer(ui, 4.0f);
+	}
+	UIRowEnd(ui);
+	return b_clicked;
 }
 
 /** The function picked in the menu (of a property: which one): its box, and the wire that waits, into it. 0 = there is no room for it. */
@@ -3667,7 +3760,8 @@ BlueprintEditorBuildMenuFunction(blueprint_editor_t *blueprint_editor, ui_state_
 	char name[BLUEPRINT_EDITOR_TEXT_MAX];
 	EditorToolShownName(function->name, name, sizeof(name));
 	char text[SERIALIZER_ERROR_MAX * 3];
-	text_format(text, sizeof(text), "%s %s %s %s %s %s", shown, name, function->name, title, owner, function->help);
+	text_format(text, sizeof(text), "%s %s %s %s %s %s %s", shown, name, function->name, title, owner, function->help,
+	            BlueprintFunctionCategory(blueprint_editor->shared_data, function));
 	if(!EditorBrowserMatches(text, blueprint_editor->search))
 	{
 		return false;
@@ -3748,6 +3842,10 @@ BlueprintEditorBuildMenuFunctions(blueprint_editor_t *blueprint_editor, ui_state
 internal_f b32
 BlueprintEditorBuildMenuCount(blueprint_editor_t *blueprint_editor, ui_state_t *ui)
 {
+	if(!NameIsNone(blueprint_editor->menu_category))
+	{
+		return false;
+	}
 	for(u32 idx = 0;
 		idx < BLUEPRINT_PROPERTIES_MAX;
 		++idx)
@@ -3861,6 +3959,10 @@ BlueprintEditorBuildMenuComponents(blueprint_editor_t *blueprint_editor, ui_stat
 internal_f b32
 BlueprintEditorBuildMenuActions(blueprint_editor_t *blueprint_editor, ui_state_t *ui)
 {
+	if(!NameIsNone(blueprint_editor->menu_category))
+	{
+		return false;
+	}
 	b32 b_picked = false;
 	if(!blueprint_editor->b_wire_menu && (g_blueprint_clipboard.node_count > 0) && EditorBrowserMatches((char*)"Paste here", blueprint_editor->search) &&
 	   BlueprintEditorMenuItem(blueprint_editor, ui, (char*)"Paste here (Ctrl+V)###menu_paste"))
@@ -3923,6 +4025,10 @@ BlueprintEditorBuildMenu(blueprint_editor_t *blueprint_editor, ui_state_t *ui)
 	{
 		UISetFocus(ui, field, (char*)"", 0);
 	}
+	if(BlueprintEditorBuildMenuCategories(blueprint_editor, ui) && field)
+	{
+		UISetFocus(ui, field, blueprint_editor->search, cstr_size(blueprint_editor->search)); // what is typed still goes to the search
+	}
 	blueprint_editor->menu_count = 0;
 	blueprint_editor->b_menu_enter = ui->input.b_enter_pressed && (blueprint_editor->search[0] != 0);
 
@@ -3936,7 +4042,8 @@ BlueprintEditorBuildMenu(blueprint_editor_t *blueprint_editor, ui_state_t *ui)
 	b_picked = BlueprintEditorBuildMenuFunctions(blueprint_editor, ui, (char*)"Values", 0, true) || b_picked;
 
 	// The rest: with an actor, only if it is asked for or searched (they are good for a box about another one).
-	b32 b_others = !blueprint_editor->actor || blueprint_editor->b_menu_others || (blueprint_editor->search[0] != 0);
+	b32 b_others = !blueprint_editor->actor || blueprint_editor->b_menu_others || (blueprint_editor->search[0] != 0) ||
+	                !NameIsNone(blueprint_editor->menu_category);
 	if(!b_others)
 	{
 		UISeparator(ui);

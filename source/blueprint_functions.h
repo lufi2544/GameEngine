@@ -5,58 +5,58 @@
  * call to the system that does it. */
 
 /* The game begins, or the actor is born in it. Once for each actor. */
-MY_FUNCTION(Event, Title="When it begins")
+MY_FUNCTION(Event, Category=Actor, Title="When it begins")
 global_f u32
 OnBegin(engine_shared_data_t *shared_data, actor_t *actor);
 
 /* The game mode begins: the level starts being played, or the mode changed. In the blueprint of a GameMode. */
-MY_FUNCTION(Event, GameMode, Title="When the mode begins")
+MY_FUNCTION(Event, GameMode, Category=Level, Title="When the mode begins")
 global_f u32
 OnModeBegin(engine_shared_data_t *shared_data);
 
 /* The game mode ends: another level, another mode, or the game stops. In the blueprint of a GameMode. It cannot wait: a box that waits is the last one. */
-MY_FUNCTION(Event, GameMode, Title="When the mode ends")
+MY_FUNCTION(Event, GameMode, Category=Level, Title="When the mode ends")
 global_f u32
 OnModeEnd(engine_shared_data_t *shared_data);
 
 /* Waits this long, and then goes on: a pause. */
-MY_FUNCTION(Latent, Title="Wait some seconds")
+MY_FUNCTION(Latent, Category=Flow, Title="Wait some seconds")
 global_f b32
 WaitSeconds(blueprint_call_t *call, f32 seconds);
 
 /* Goes to another level, by its name ("city"): the map changes. */
-MY_FUNCTION(Title="Go to another level")
+MY_FUNCTION(Category=Level, Title="Go to another level")
 global_f void
 LevelChange(engine_shared_data_t *shared_data, name_t level);
 
 /* Another game mode from the next frame, in this level: explore, a fight. The one in use ends, and what its blueprint was doing with it. The same one: it
  * begins again. */
-MY_FUNCTION(Title="Change the game mode")
+MY_FUNCTION(Category=Level, Title="Change the game mode")
 global_f void
 GameModeChange(engine_shared_data_t *shared_data, soft_asset_t mode);
 
 /* The actor goes from the level: it is removed, destroyed, deleted, hidden for good. Its own blueprint ends here: nothing after this box is done. */
-MY_FUNCTION(Title="Make it disappear")
+MY_FUNCTION(Category=Actor, Title="Make it disappear")
 global_f void
 ActorDestroy(engine_shared_data_t *shared_data, actor_t *actor);
 
 /* The actor itself, for the boxes that ask for one; or another one, picked in Actor. */
-MY_FUNCTION(Title="This actor")
+MY_FUNCTION(Category=Actor, Title="This actor")
 global_f actor_handle_t
 Self(actor_t *actor);
 
 /* The actor's animation goes to the state with this name: set what it is doing, "walk", "idle". */
-MY_FUNCTION(Title="Play an animation")
+MY_FUNCTION(Category=Actor, Title="Play an animation")
 global_f void
 AnimationSetState(engine_shared_data_t *shared_data, actor_t *actor, animation_component_t *animation, name_t state);
 
 /* The actor's sprites are drawn mirrored, left to right (turned round, flipped), or as they are in their file. */
-MY_FUNCTION(Title="Mirror the sprite")
+MY_FUNCTION(Category=Actor, Title="Mirror the sprite")
 global_f void
 SpriteSetMirrored(engine_shared_data_t *shared_data, actor_t *actor, sprite_component_t *sprite, bool b_mirrored);
 
 /* Whether the actor's sprite is drawn mirrored. */
-MY_FUNCTION(Title="If the sprite is mirrored")
+MY_FUNCTION(Category=Actor, Title="If the sprite is mirrored")
 global_f b32
 SpriteIsMirrored(sprite_component_t *sprite);
 
@@ -192,17 +192,17 @@ struct actor_list_t
 };
 
 /* The actors of the level that have this component: everyone, all of them, to go through them. This one too, if it has it. */
-MY_FUNCTION(Title="The actors with a component")
+MY_FUNCTION(Category=Actor, Title="The actors with a component")
 global_f actor_list_t
 ActorsWith(engine_shared_data_t *shared_data, name_t component);
 
 /* How many there are in a list: its size, its length, the count of them. */
-MY_FUNCTION(Title="How many there are")
+MY_FUNCTION(Category=Values, Title="How many there are")
 global_f s32
 ListCount(blueprint_list_t list);
 
 /* Whether there is nothing in a list: none, no one left. */
-MY_FUNCTION(Title="If the list is empty")
+MY_FUNCTION(Category=Values, Title="If the list is empty")
 global_f b32
 ListIsEmpty(blueprint_list_t list);
 
@@ -210,61 +210,61 @@ ListIsEmpty(blueprint_list_t list);
 /// NUMBERS
 
 /* a and b together: a sum. */
-MY_FUNCTION(Title="a + b")
+MY_FUNCTION(Category=Values, Title="a + b")
 global_f s32
 Add(s32 a, s32 b);
 
 /* a without b: minus. */
-MY_FUNCTION(Title="a - b")
+MY_FUNCTION(Category=Values, Title="a - b")
 global_f s32
 Subtract(s32 a, s32 b);
 
 /* a times b: a product. */
-MY_FUNCTION(Title="a x b")
+MY_FUNCTION(Category=Values, Title="a x b")
 global_f s32
 Multiply(s32 a, s32 b);
 
 /* a and b together, with decimals. */
-MY_FUNCTION(Title="a + b, with decimals")
+MY_FUNCTION(Category=Values, Title="a + b, with decimals")
 global_f f32
 AddFloat(f32 a, f32 b);
 
 /* a times b, with decimals. */
-MY_FUNCTION(Title="a x b, with decimals")
+MY_FUNCTION(Category=Values, Title="a x b, with decimals")
 global_f f32
 MultiplyFloat(f32 a, f32 b);
 
 /* A whole number, for a parameter with decimals. */
-MY_FUNCTION(Title="To a decimal number")
+MY_FUNCTION(Category=Values, Title="To a decimal number")
 global_f f32
 ToFloat(s32 value);
 
 /* A number at random between these two, both included: dice, chance. Another one for each box it goes to. */
-MY_FUNCTION(Title="A random whole number")
+MY_FUNCTION(Category=Values, Title="A random whole number")
 global_f s32
 RandomRange(engine_shared_data_t *shared_data, s32 from, s32 to);
 
 /* A number at random between these two, with decimals. Another one for each box it goes to. */
-MY_FUNCTION(Title="A random number")
+MY_FUNCTION(Category=Values, Title="A random number")
 global_f f32
 RandomRangeFloat(engine_shared_data_t *shared_data, f32 from, f32 to);
 
 /* Whether this is yes: turns a yes or no into a question, with a way for each one. */
-MY_FUNCTION(Title="If it is yes")
+MY_FUNCTION(Category=Values, Title="If it is yes")
 global_f b32
 IsTrue(bool b_value);
 
 /* Whether a is more than b: compare two numbers. */
-MY_FUNCTION(Title="If a is greater than b")
+MY_FUNCTION(Category=Values, Title="If a is greater than b")
 global_f b32
 IsGreater(s32 a, s32 b);
 
 /* Whether a is less than b: compare two numbers. */
-MY_FUNCTION(Title="If a is less than b")
+MY_FUNCTION(Category=Values, Title="If a is less than b")
 global_f b32
 IsLess(s32 a, s32 b);
 
 /* Whether a and b are the same number: compare them, the second or third time. */
-MY_FUNCTION(Title="If a is equal to b")
+MY_FUNCTION(Category=Values, Title="If a is equal to b")
 global_f b32
 IsEqual(s32 a, s32 b);

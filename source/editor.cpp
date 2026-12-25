@@ -843,6 +843,20 @@ EditorWarnBlueprints(editor_t *editor, editor_frame_t *frame)
 	}
 }
 
+internal_f void
+EditorPlaceCancel(editor_t *editor, editor_frame_t *frame);
+
+/** The level as it is, into level: without the actor that is being placed, that is not in it yet (it is let go of). False (logged) if it does not fit. */
+internal_f b32
+EditorCaptureLevel(editor_t *editor, editor_frame_t *frame, level_desc_t *level)
+{
+	if(editor->place_state == EditorPlace_Dragging)
+	{
+		EditorPlaceCancel(editor, frame);
+	}
+	return LevelCapture(frame->actor_manager, frame->camera, frame->lighting, frame->game_mode ? *frame->game_mode : NAME_NONE, level);
+}
+
 /** P: Play saves the level as it is and hands the frames to the game; Stop puts it back: each actor as it
  * was (LevelActorApply) and the camera. If the game went to another level, or created or destroyed actors, the engine makes
  * them all again from the copy (b_restore_level_request).
@@ -855,7 +869,7 @@ EditorTogglePlay(editor_t *editor, editor_frame_t *frame, b32 b_cooked)
 	{
 		EditorIsolate(editor, frame, false); // the game sees the whole level
 		EditorHistoryFlush(editor); // an edit in progress is recorded before the game runs
-		if(!LevelCapture(frame->actor_manager, frame->camera, frame->lighting, frame->game_mode ? *frame->game_mode : NAME_NONE, editor->snapshot))
+		if(!EditorCaptureLevel(editor, frame, editor->snapshot))
 		{
 			LOG(LogEditor, Error, "Could not save the level for Play, still editing");
 			EditorNotify(editor, LogVerbosity_Error, "Cannot play: the level could not be kept to restore it (see the log)");
@@ -4435,7 +4449,7 @@ EditorRunLevel(engine_t *engine, editor_tabs_t *editor_tabs, editor_tab_frame_t 
 			level = LevelDescCreate(temp_arena, frame.actor_manager->max_actors);
 			if(level)
 			{
-				LevelCapture(frame.actor_manager, g_engine_camera, &screen_level->lighting, screen_level->game_mode, level);
+				EditorCaptureLevel(editor, &frame, level);
 			}
 			else
 			{
@@ -4456,7 +4470,7 @@ EditorRunLevel(engine_t *engine, editor_tabs_t *editor_tabs, editor_tab_frame_t 
 		}
 		else
 		{
-			EditorNotify(editor, LogVerbosity_Error, "The game's components changed and the level could NOT be read again (see the log)");
+			EditorNotify(editor, LogVerbosity_Error, "The game's components changed and the level could NOT be read again: its file is whole. Fix the game and open the level again (see the log)");
 		}
 	}
 	else if(frame.b_restore_level_request)

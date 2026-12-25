@@ -99,7 +99,13 @@ BattleSelectionClick(battle_selection_t *selection, battle_board_t *board, battl
 		order.damage = it->attack_damage + it->damage_bonus;
 		return order;
 	}
-	if(!it->b_moved && !it->b_attacked && BattleReachHas(board, &selection->reach, tile))
+	b32 b_may_walk = !it->b_moved && !it->b_attacked;
+	if(b_may_walk)
+	{
+		// From where it is now: a card may have changed who is picked, or moved somebody, since it was looked at.
+		BattleBoardReach(board, it->tile, it->move_range, &selection->reach);
+	}
+	if(b_may_walk && BattleReachHas(board, &selection->reach, tile))
 	{
 		order.type = BattleOrder_Move;
 		order.unit = picked;

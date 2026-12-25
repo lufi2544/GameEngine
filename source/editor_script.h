@@ -20,7 +20,6 @@
 #define EDITOR_SCRIPT_ARGUMENTS_MAX 4
 #define EDITOR_SCRIPT_TEXT_MAX      Kilobyte(16)
 #define EDITOR_SCRIPT_REASON_MAX    256
-#define EDITOR_SCRIPT_START_FRAME   10  // the first frames have no command buffers left (the start takes them)
 #define EDITOR_SCRIPT_WAIT_FRAMES   120
 
 struct editor_script_command_t

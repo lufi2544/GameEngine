@@ -301,6 +301,10 @@ EngineRequestLevel(engine_t *engine, char *path, char **reason)
 	char *error = SUBSYSTEM(&engine->shared_data, Level)->change.error;
 	if(!level)
 	{
+		if(reason)
+		{
+			*reason = "there is no memory for another level";
+		}
 		return false; // it says why
 	}
 	if(!LevelFileLoad(temp_arena, path, SUBSYSTEM(&engine->shared_data, StringTable), level, error))
@@ -347,24 +351,23 @@ EngineReadLevelWithNewGameModuleData(engine_t *engine, level_desc_t *level, live
 	serializer_writer_t writer = SerializerWriterBegin(temp_arena, LEVEL_FILE_MAX_SIZE);
 	LevelFileWrite(&writer, level); // with the types in use: the old ones
 	GameModuleApplyPendingData(SUBSYSTEM(&engine->shared_data, GameModule));
-	if(writer.b_error)
-	{
-		LOG(LogLevel, Error, "The level could not be written to read it with the game's new types: it stays as it was");
-		EngineRestoreLevel(engine, level, live);
-		return false;
-	}
-    
-	level_desc_t *again = EngineLevelDesc(engine, temp_arena);
+	level_desc_t *again = !writer.b_error ? EngineLevelDesc(engine, temp_arena) : 0; // it says why
 	if(!again)
 	{
+		// Its bytes are the old types': with the new ones they would be read wrong. Nothing of it stays, and nothing is saved over its file.
+		LOG(LogLevel, Error, "The level could not be kept to read it with the game's new types: it is empty now");
+		level->actor_count = 0;
+		live->state = LiveLevel_Failed;
 		EngineRestoreLevel(engine, level, live);
-		return false; // it says why
+		return false;
 	}
 	serializer_reader_t reader = SerializerReaderBegin(SerializerWriterResult(&writer), SUBSYSTEM(&engine->shared_data, StringTable));
 	b32 b_read = LevelFileRead(&reader, again);
 	if(!b_read)
 	{
+		// The actors after the mistake are not there: saved over its file, they would be lost.
 		LOG(LogLevel, Error, "The level could not be read with the game's new types: %s", reader.error);
+		live->state = LiveLevel_Failed;
 	}
 	else if(again->warning_count > 0)
 	{

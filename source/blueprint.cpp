@@ -27,9 +27,9 @@ global blueprint_functions_added_t g_blueprint_functions_added;
 static const blueprint_function_desc_t k_blueprint_loop_functions[] =
 {
 	{ BlueprintFunction_Loop, (char*)"ForEach", (char*)"Goes through a list: a loop. What comes after \"Each one\" is done once for each, with its element. A wire into its \"Stop\" ends it before: break. Then, when it is done, what comes after that.",
-	  0, 0, false, 0, MetaType_blueprint_for_each_t, MetaType_none, {}, 0, 0, (char*)"For each one in a list" },
+	  0, 0, false, 0, MetaType_blueprint_for_each_t, MetaType_none, {}, 0, 0, (char*)"For each one in a list", (char*)"Flow" },
 	{ BlueprintFunction_Loop, (char*)"Repeat", (char*)"The same so many times: a loop, for a number. What comes after \"Each one\" is done that many times. A wire into its \"Stop\" ends it before: break. Then, when it is done, what comes after that.",
-	  0, 0, false, 0, MetaType_blueprint_repeat_t, MetaType_none, {}, 0, 0, (char*)"Repeat some times" },
+	  0, 0, false, 0, MetaType_blueprint_repeat_t, MetaType_none, {}, 0, 0, (char*)"Repeat some times", (char*)"Flow" },
 };
 
 global_f u32
@@ -1187,6 +1187,17 @@ BlueprintFunctionOwnerName(engine_shared_data_t *shared_data, blueprint_function
 	}
 	asset_type_desc_t *asset_type = function->asset_type ? AssetTypeDesc(function->asset_type) : 0;
 	return asset_type ? asset_type->file_name : (char*)"";
+}
+
+global_f char*
+BlueprintFunctionCategory(engine_shared_data_t *shared_data, blueprint_function_desc_t *function)
+{
+	if(function->category)
+	{
+		return function->category;
+	}
+	char *owner = BlueprintFunctionOwnerName(shared_data, function);
+	return owner[0] ? owner : (char*)"General";
 }
 
 global_f u32

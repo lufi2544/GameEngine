@@ -537,8 +537,12 @@ PlatformProcessClose(platform_process_t *process)
 }
 
 global_f b32
-PlatformAppendFileOpen(char *path, platform_append_file_t *out)
+PlatformAppendFileOpen(char *path, platform_append_file_t *out, char *previous)
 {
+	if(previous)
+	{
+		PlatformRenameFile(path, previous); // there may not be one; Windows refuses it if somebody has it open
+	}
 	// Only FILE_APPEND_DATA (no FILE_WRITE_DATA): Windows itself puts every write at the end, also with two threads.
 	HANDLE file = CreateFileA(path, FILE_APPEND_DATA | SYNCHRONIZE, FILE_SHARE_READ, 0, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
 	out->handle = (file == INVALID_HANDLE_VALUE) ? 0 : file;

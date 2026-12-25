@@ -102,6 +102,24 @@ TEST_CASE_FIXTURE(tests_mailbox_fixture_t, "only RENDER_COMMAND_BUFFER_NUM buffe
 	CHECK_EQ(RenderMailBoxRequestArgsMemory(&extra, 4), nullptr);
 }
 
+TEST_CASE_FIXTURE(tests_mailbox_fixture_t, "the start: the init's commands and two frames' are kept while the render thread has not begun")
+{
+	g_tests_executed_num = 0;
+	for(u32 value = 0;
+		value < 3;
+		++value)
+	{
+		reserver_t reserver = { -1 };
+		REQUIRE(RenderMailBoxAsignReserver(&reserver));
+		TestsCommit(&reserver, value);
+		RenderMailBoxReturnReserver(&reserver);
+	}
+	RenderMailBoxProcessCommands();
+	REQUIRE_EQ(g_tests_executed_num, 3u);
+	CHECK_EQ(g_tests_executed[0], 0u);
+	CHECK_EQ(g_tests_executed[2], 2u);
+}
+
 TEST_CASE_FIXTURE(tests_mailbox_fixture_t, "buffers are processed in the order they were filled, not by index")
 {
 	g_tests_executed_num = 0;

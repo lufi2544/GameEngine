@@ -285,7 +285,17 @@ AssetsScanFolder(asset_registry_t *asset_registry, char *folder, u32 depth, engi
 		asset->desc = desc;
 		asset->path = NameFromText(SUBSYSTEM(shared_data, StringTable), path);
 		char *text = NameText(asset->path);
-		asset->name = text + cstr_size(folder) + 1;
+		// Its name, after the last '/': the folder may end in one or not.
+		asset->name = text;
+		for(char *at = text;
+			*at;
+			++at)
+		{
+			if(*at == '/')
+			{
+				asset->name = at + 1;
+			}
+		}
 	}
 
 	return b_ok;

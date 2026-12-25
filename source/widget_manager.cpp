@@ -219,7 +219,6 @@ WidgetManagerSpawn(widget_manager_t *widget_manager, player_controller_t *owner,
 		return WIDGET_HANDLE_NONE;
 	}
 	u32 parent_slot = 0;
-	u32 parent_element = 0;
 	if(parent.value != 0)
 	{
 		parent_slot = WidgetManagerSlot(widget_manager, parent);
@@ -229,7 +228,6 @@ WidgetManagerSpawn(widget_manager_t *widget_manager, player_controller_t *owner,
 			LOG(LogWidget, Error, "WidgetManagerSpawn: %s has no parent there (gone, or an element it did not name)", asset);
 			return WIDGET_HANDLE_NONE;
 		}
-		parent_element = parent_widget->values[parent_id].element;
 	}
 	else if(widget_manager->root_count >= widget_manager->max_widgets)
 	{
@@ -277,7 +275,7 @@ WidgetManagerSpawn(widget_manager_t *widget_manager, player_controller_t *owner,
 	{
 		// At the end of its parent's children: the later ones on top.
 		widget->parent = parent_slot;
-		widget->parent_element = parent_element;
+		widget->parent_id = parent_id;
 		u32 *link = &widget_manager->widgets[parent_slot].first_child;
 		while(*link)
 		{
@@ -832,7 +830,7 @@ WidgetTick(widget_manager_t *widget_manager, u32 slot, widget_frame_t *frame, ui
 		child;
 		child = widget_manager->widgets[child].next_sibling)
 	{
-		u32 element = widget_manager->widgets[child].parent_element;
+		u32 element = widget->values[widget_manager->widgets[child].parent_id].element; // WIDGET_ELEMENTS_MAX: the asset has it no more
 		b32 b_child_build = b_build && (element < asset_slot->asset.element_count) && shown[element];
 		ui_rect_t child_area = (element < asset_slot->asset.element_count) ? rects[element] : area;
 		WidgetTick(widget_manager, child, frame, child_area, b_child_build);

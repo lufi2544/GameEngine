@@ -975,9 +975,9 @@ EditorScriptStart(engine_t *engine)
 global_f EDITOR_APPLY_SCRIPT(EditorApplyScript)
 {
 	editor_script_t *script = &g_editor_script;
-	if(!script->b_running || (EngineFrameNumber(engine) < EDITOR_SCRIPT_START_FRAME))
+	if(!script->b_running || !g_editor_tabs.b_start_done || !NameIsNone(g_editor_tabs.ask_open))
 	{
-		return;
+		return; // what the command line opens (--asset) goes first, and what a command opened is there for the next one
 	}
 
 	// The mouse and the keyboard are the script's: as it left them, with nothing pressed in this frame yet.

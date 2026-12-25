@@ -32,6 +32,7 @@
 #define BLUEPRINT_EDITOR_TOP         72.0f  // under the panel of the file
 #define BLUEPRINT_EDITOR_RIGHT_WIDTH 360.0f // the box picked
 #define BLUEPRINT_EDITOR_MENU_WIDTH  380.0f
+#define BLUEPRINT_EDITOR_CATEGORIES_MAX 32
 #define BLUEPRINT_EDITOR_PROPERTY_ROW 26.0f // a line of the panel of the properties, under the one of the box
 #define BLUEPRINT_EDITOR_LACKING_MAX 4      // actors that are named of the ones that lack a component
 #define BLUEPRINT_EDITOR_NODE_WIDTH  260.0f
@@ -143,6 +144,7 @@ struct blueprint_editor_t
 	u32 menu_node;              // the box it is of; 0 = of nothing: the functions there are
 	f32 menu_x;                 // where the new box goes
 	f32 menu_y;
+	name_t menu_category;       // only the functions of this group (BlueprintFunctionCategory), none = of all of them
 	b32 b_menu_others;          // with the functions of the components that the actor has not
 	b32 b_menu_opened;          // this frame: what is typed goes to its search
 	b32 b_menu_enter;           // this frame: Enter picks the first one of what was searched

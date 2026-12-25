@@ -592,9 +592,23 @@ PlatformProcessClose(platform_process_t *process)
 //// APPEND FILES (the log)
 
 global_f b32
-PlatformAppendFileOpen(char *path, platform_append_file_t *out)
+PlatformAppendFileOpen(char *path, platform_append_file_t *out, char *previous)
 {
 	out->handle = 0;
+	// The one there was is kept, but not from somebody who has it: here a file that is open can be renamed, and its lock says it.
+	if(previous)
+	{
+		int before = open(path, O_WRONLY);
+		if(before >= 0)
+		{
+			b32 b_free = (flock(before, LOCK_EX | LOCK_NB) == 0) && PlatformRenameFile(path, previous);
+			close(before);
+			if(!b_free)
+			{
+				return false;
+			}
+		}
+	}
 	// O_APPEND: the OS itself puts every write at the end, also with two threads.
 	int file = open(path, O_WRONLY | O_CREAT | O_APPEND, 0644);
 	if(file < 0)

@@ -1826,6 +1826,21 @@ TEST_CASE_FIXTURE(tests_editor_place_fixture_t, "an actor type dragged to the le
 	CHECK(TestsText(NameText(TestsAliveActor(&actor_manager, 3)->type)) == path);
 }
 
+TEST_CASE_FIXTURE(tests_editor_place_fixture_t, "placing: the level is kept without the actor that is still in the hand (Play, or the game's new types)")
+{
+	Grab();
+	MoveToFloor(1.0f, 1.0f);
+	REQUIRE_EQ(ActorManagerLiveCount(&actor_manager), 4u);
+	level_desc_t *level = TestsLevel(0);
+	REQUIRE(EditorCaptureLevel(&editor, &frame, level));
+	CHECK_EQ(level->actor_count, 3u);
+	CHECK_EQ(ActorManagerLiveCount(&actor_manager), 3u);
+	MoveToFloor(2.0f, 1.0f); // the button is still down: it does not start again
+	CHECK_EQ(ActorManagerLiveCount(&actor_manager), 3u);
+	Release();
+	CHECK_EQ(editor.place_state, (u32)EditorPlace_None);
+}
+
 TEST_CASE_FIXTURE(tests_editor_place_fixture_t, "placing: Esc or dropping on a panel leaves everything as it was")
 {
 	Grab();

@@ -44,6 +44,7 @@ TestsGiveVec3Bridge(blueprint_call_t *call, blueprint_given_t *given, void *para
 
 struct tests_struct_functions_t
 {
+	blueprint_functions_added_t before;
 	blueprint_function_desc_t rows[4];
 	blueprint_function_code_t code[3];
 
@@ -77,13 +78,14 @@ struct tests_struct_functions_t
 		code[0] = { (char*)"TestsGiveVec3", TestsGiveVec3Bridge };
 		code[1] = { (char*)"TestsTakeVec3", [](blueprint_call_t *call, blueprint_given_t *given, void *parameters, void *result) -> b32 { return true; } };
 		g_tests_struct_calls = 0;
+		before = g_blueprint_functions_added;
 		BlueprintFunctionsAdd(rows, ArrayCount(rows));
 		BlueprintManagerRegister(blueprint_manager, code, ArrayCount(code), 0);
 	}
 
 	~tests_struct_functions_t()
 	{
-		BlueprintFunctionsRemoveAdded();
+		g_blueprint_functions_added = before; // the game's: other suites use them
 	}
 };
 

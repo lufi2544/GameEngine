@@ -625,7 +625,7 @@ TEST_CASE("MY_FUNCTION(): the struct of its parameters, its bridge and its row, 
 	                    "GameType_Health, 0, true, 0, MetaType_function_TestsHealthDamage_t, MetaType_none, {}, 0, 0 }"));
 	CHECK(TestsContains(generated.to_cstr(), (char*)"{ BlueprintFunction_Question, \"TestsHealthIsAlive\", \"Whether it is still alive.\", "
 	                    "GameType_Health, 0, false, 0, MetaType_none, MetaType_none, {}, 0, 0 }"));
-	CHECK(TestsContains(generated.to_cstr(), (char*)"\"TestsBattleTurn\", \"\", 0, 0, false, GameModeType_Battle, MetaType_none, MetaType_s32, {}, 0, 0 }"));
+	CHECK(TestsContains(generated.to_cstr(), (char*)"\"TestsBattleTurn\", \"\", 0, 0, false, GameModeType_Battle, MetaType_none, MetaType_s32, {}, 0, 0, 0, \"Player\" }"));
 	CHECK(TestsContains(generated.to_cstr(), (char*)"{ BlueprintFunction_Latent, \"TestsWait\", \"\", 0, 0, false, 0, MetaType_function_TestsWait_t, MetaType_none, {}, 0, 0 }"));
 	// A Data Asset it gets read: it is in its struct, before its values, and the bridge passes the one that was read. The class of one it only names.
 	CHECK(TestsContains(generated.to_cstr(), (char*)"struct function_TestsCardsMix_t\n{\n\tsoft_asset_t first;\n\tsoft_asset_t second;\n\ts32 times;\n\tsoft_asset_t third;\n\tsoft_asset_t any;\n};"));
@@ -714,6 +714,7 @@ TEST_CASE("functions that cannot be: the tool says why and generates nothing")
 		{ (char*)"function_array.h",         (char*)"is not a type and a name"                                    },
 		{ (char*)"function_repeated.h",      (char*)"two MY_FUNCTION called TestsBad"                             },
 		{ (char*)"function_title.h",         (char*)"needs a text after the '='"                                },
+		{ (char*)"function_category.h",      (char*)"needs a name after the '=': Category=Credits"            },
 		{ (char*)"function_unknown_param.h", (char*)"unknown MY_FUNCTION parameter \"Fast\""                      },
 		{ (char*)"function_event_body.h",     (char*)"a MY_FUNCTION(Event) has no body"                          },
 		{ (char*)"function_event_question.h", (char*)"a MY_FUNCTION(Event) returns u32"                         },

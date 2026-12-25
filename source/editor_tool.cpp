@@ -144,6 +144,22 @@ EditorToolShownName(char *name, char *text, u32 text_size)
 }
 
 global_f void
+EditorToolButtonRoom(ui_state_t *ui, char *text, f32 width, f32 *x, u32 *row_count)
+{
+	f32 needed = FontTextWidth(UI_STACK_TOP(ui, font), text, UIDisplayLength(text)) + 2.0f * UI_STACK_TOP(ui, text_padding) + 4.0f;
+	if((*x > 4.0f) && (*x + needed > width))
+	{
+		UIRowEnd(ui);
+		UISpacer(ui, 4.0f);
+		UIRowBegin(ui, "");
+		UISpacer(ui, 4.0f);
+		*x = 4.0f;
+		++*row_count;
+	}
+	*x += needed;
+}
+
+global_f void
 EditorToolSetTextCut(ui_state_t *ui, ui_box_t *box, char *text, f32 width)
 {
 	u32 length = cstr_size(text);
@@ -423,9 +439,7 @@ EditorAsToolInit(engine_t *engine, editor_tool_window_t *window, editor_tool_des
 	CameraIsometricInit(g_engine_camera, { 0.0f, 0.0f, 0.0f });
 	engine->exit_code = EngineExitCode_Ok;
 
-	// The atlas goes to the renderer with a command, in the buffer of the first frame (EditorAsToolLoop keeps it): two
-	// buffers at the start (this one and the first frame's) left the second frame without one while the render thread
-	// was still on them (seen on macOS, where its first frame takes longer).
+	// The atlas goes to the renderer with a command.
 	RenderMailBoxAsignReserver(g_engine_reserver);
 	b32 b_ui = EngineUIInit(&engine->ui) && EditorInitUI(&engine->ui, &window->resources, &window->ui);
 	EngineUIUpload(&engine->ui);
@@ -436,6 +450,7 @@ EditorAsToolInit(engine_t *engine, editor_tool_window_t *window, editor_tool_des
 	}
 
 	tool->init(engine, &window->memory);
+	RenderMailBoxReturnReserver(g_engine_reserver);
 	return true;
 }
 
@@ -443,10 +458,7 @@ EditorAsToolInit(engine_t *engine, editor_tool_window_t *window, editor_tool_des
 internal_f void
 EditorAsToolLoop(engine_t *engine, editor_tool_window_t *window, editor_tool_desc_t *tool, f32 dt)
 {
-	if(g_engine_reserver->id < 0) // the first frame already has the one of the init
-	{
-		RenderMailBoxAsignReserver(g_engine_reserver);
-	}
+	RenderMailBoxAsignReserver(g_engine_reserver);
 	EngineOpenFrame(engine);
 
 	u32 width = 0;
@@ -486,6 +498,10 @@ EditorAsToolRun(engine_t *engine, char *name)
 	{
 		LOG(LogCommandLine, Error, "%s: there is no such tool (--tool)", name);
 		return EngineExitCode_BadCommandLine;
+	}
+	if(CommandLineHas("trace"))
+	{
+		LOG(LogTrace, Warning, "--trace does nothing with --tool: a tool records no telemetry");
 	}
 	if(!EditorAsToolInit(engine, &g_editor_tool_window, tool))
 	{
