@@ -604,10 +604,10 @@ PlatformSetClipboardText(char *text, u32 length)
 	return b_ok;
 }
 
-global_f b32
-PlatformShowInFolder(char *path)
+/** The Explorer with this file (that exists): options go before its path, that it wants whole and with its own '\\'. */
+internal_f b32
+PlatformRunExplorer(char *options, char *path)
 {
-	// Explorer wants the whole path, with its own '\\'.
 	char whole[PLATFORM_MAX_PATH];
 	char command[PLATFORM_MAX_PATH + 32];
 	if(!PlatformFileExists(path) || !PathsAbsolute(whole, sizeof(whole), path))
@@ -620,7 +620,7 @@ PlatformShowInFolder(char *path)
 	{
 		*at = (*at == '/') ? '\\' : *at;
 	}
-	text_format(command, sizeof(command), "explorer.exe /select,\"%s\"", whole);
+	text_format(command, sizeof(command), "explorer.exe %s\"%s\"", options, whole);
 	STARTUPINFOA startup = {};
 	startup.cb = sizeof(startup);
 	PROCESS_INFORMATION process = {};
@@ -631,6 +631,18 @@ PlatformShowInFolder(char *path)
 	CloseHandle(process.hThread);
 	CloseHandle(process.hProcess);
 	return true;
+}
+
+global_f b32
+PlatformShowInFolder(char *path)
+{
+	return PlatformRunExplorer((char*)"/select,", path);
+}
+
+global_f b32
+PlatformOpenFile(char *path)
+{
+	return PlatformRunExplorer((char*)"", path); // a file alone: with its program
 }
 
 global_f b32

@@ -70,17 +70,17 @@ QuestStep(game_state_t *state, soft_asset_t quest);
 /// WHAT THE PLAYER HAS
 
 /* Whether the player has this many credits, or more: enough money. */
-MY_FUNCTION(Title="If the player has credits")
+MY_FUNCTION(Title="If the player has credits", Required=(amount))
 internal_f b32
 CreditsHas(game_state_t *state, s32 amount);
 
 /* Gives credits to the player: add money, a reward. */
-MY_FUNCTION(Title="Give credits to the player")
+MY_FUNCTION(Title="Give credits to the player", Required=(amount))
 internal_f void
 CreditsGive(game_state_t *state, s32 amount);
 
-/* Takes credits from the player: remove money, pay a price. All there are, if there are fewer. */
-MY_FUNCTION(Title="Take credits from the player")
+/* Takes credits from the player: remove money, charge, pay a price, a cost. All there are, if there are fewer. */
+MY_FUNCTION(Title="Take credits from the player", Required=(amount))
 internal_f void
 CreditsTake(game_state_t *state, s32 amount);
 

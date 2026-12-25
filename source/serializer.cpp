@@ -373,6 +373,21 @@ SerializerWriteNamed(serializer_writer_t *writer, char *name, u32 meta_type, voi
 	SerializerAppendText(writer, "}\n");
 }
 
+global_f b32
+SerializerBytesAreZero(void *data, u32 size)
+{
+	for(u32 idx = 0;
+		idx < size;
+		++idx)
+	{
+		if(((u8*)data)[idx] != 0)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
 global_f u32
 SerializerArrayUsed(member_definition *member, void *struct_data)
 {
@@ -388,15 +403,9 @@ SerializerArrayUsed(member_definition *member, void *struct_data)
 		used > 0;
 		--used)
 	{
-		u8 *element = elements + (u64)(used - 1) * element_type->size;
-		for(u32 byte = 0;
-			byte < element_type->size;
-			++byte)
+		if(!SerializerBytesAreZero(elements + (u64)(used - 1) * element_type->size, element_type->size))
 		{
-			if(element[byte] != 0)
-			{
-				return used;
-			}
+			return used;
 		}
 	}
 	return 0;

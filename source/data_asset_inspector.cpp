@@ -48,6 +48,123 @@ DataAssetInspectorClear(data_asset_inspector_t *tool)
 }
 
 /////////////////////
+//// What is wrong in it
+
+/** Of a struct (the asset's own, or an element of one of its arrays): something Required that is zero, or a name that is not in its list.
+ * who: how it is called in problem. */
+internal_f b32
+DataAssetStructProblem(u32 meta_type, u8 *data, char *who, editor_property_context_t *context, char *problem)
+{
+	type_definition *type = ReflectionFindType(meta_type);
+	for(u32 idx = 0;
+		type && (idx < type->member_count);
+		++idx)
+	{
+		member_definition *member = (member_definition*)&type->members[idx];
+		type_definition *member_type = ReflectionFindType(member->meta_type);
+		if((member->flags & (MemberFlag_IsArray | MemberFlag_IsPointer)) || !member_type)
+		{
+			continue;
+		}
+
+		// Nothing in it.
+		if((member->flags & MemberFlag_IsRequired) && SerializerBytesAreZero(data + member->offset, member_type->size))
+		{
+			text_format(problem, SERIALIZER_ERROR_MAX, "%s needs its %s", who, member->name);
+			return true;
+		}
+
+		// One of the names of a list: it has to be there.
+		member_definition *names = (member->meta_type == MetaType_name_t) ? EditorFindNames(context, member->name) : 0;
+		name_t name = names ? *(name_t*)(data + member->offset) : NAME_NONE;
+		if(NameIsNone(name))
+		{
+			continue;
+		}
+		u32 element_size = ReflectionFindType(names->meta_type)->size;
+		b32 b_found = false;
+		for(u32 element = 0;
+			!b_found && (element < names->array_count);
+			++element)
+		{
+			// Its name is its first member (EditorFindNames).
+			b_found = NameEquals(*(name_t*)((u8*)context->names_data + names->offset + (u64)element * element_size), name);
+		}
+		if(!b_found)
+		{
+			text_format(problem, SERIALIZER_ERROR_MAX, "%s: %s is not in %s", who, NameText(name), names->name);
+			return true;
+		}
+	}
+	return false;
+}
+
+global_f b32
+DataAssetFindProblem(u32 meta_type, void *data, data_asset_problem_t *problem)
+{
+	*problem = {};
+	editor_property_context_t context = {};
+	context.names_type = meta_type;
+	context.names_data = data;
+
+	// Its own fields.
+	if(DataAssetStructProblem(meta_type, (u8*)data, (char*)"It", &context, problem->text))
+	{
+		return true;
+	}
+
+	// Its lists, and what is in them.
+	type_definition *type = ReflectionFindType(meta_type);
+	for(u32 idx = 0;
+		type && (idx < type->member_count);
+		++idx)
+	{
+		member_definition *member = (member_definition*)&type->members[idx];
+		type_definition *element_type = (member->flags & MemberFlag_IsArray) ? ReflectionFindType(member->meta_type) : 0;
+		if(!element_type)
+		{
+			continue;
+		}
+		u32 count = SerializerArrayUsed(member, data);
+		if((count == 0) && (member->flags & MemberFlag_IsRequired))
+		{
+			text_format(problem->text, sizeof(problem->text), "Its list of %s is empty", member->name);
+			return true;
+		}
+		for(u32 element = 0;
+			(element < count) && (element_type->flags & TypeFlag_IsStruct);
+			++element)
+		{
+			char who[DATA_ASSET_INSPECTOR_NAME_MAX + 16];
+			text_format(who, sizeof(who), "%s %u", member->name, element + 1);
+			if(DataAssetStructProblem(member->meta_type, (u8*)data + member->offset + (u64)element * element_type->size, who, &context, problem->text))
+			{
+				problem->list = member;
+				problem->element = element;
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+/** The element that is wrong, picked. */
+internal_f void
+DataAssetInspectorShowProblem(data_asset_inspector_t *tool)
+{
+	for(u32 list = 0;
+		tool->problem.list && (list < tool->list_count);
+		++list)
+	{
+		if(tool->lists[list].member == tool->problem.list)
+		{
+			tool->selected_list = list;
+			tool->selected_element = tool->problem.element;
+		}
+	}
+}
+
+/////////////////////
 //// Undo
 
 /** The asset as it is now, if it changed. */
@@ -186,6 +303,12 @@ DataAssetInspectorOpen(data_asset_inspector_t *tool, name_t file)
 	tool->b_unknown_keys = (warning_count > 0);
 	tool->selected_list = tool->list_count;
 	EditorCopiesStart(&tool->history, tool->working);
+
+	// Made from a text that is there: it is changed in it.
+	name_t *source = AssetFileTextSource(tool->asset_type_desc->asset_type, tool->working);
+	tool->text_source = (source && !NameIsNone(*source) && PlatformFileExists(NameText(*source))) ? *source : NAME_NONE;
+	tool->write_time = 0;
+	PlatformFileWriteTime(NameText(file), &tool->write_time);
 	if(tool->b_unknown_keys)
 	{
 		EditorNoticeSay(&tool->notice, LogVerbosity_Warning, "%s has unknown keys (see the log): it cannot be saved over", name);
@@ -196,9 +319,16 @@ DataAssetInspectorOpen(data_asset_inspector_t *tool, name_t file)
 global_f b32
 DataAssetInspectorSave(data_asset_inspector_t *tool)
 {
-	if(NameIsNone(tool->file))
+	if(NameIsNone(tool->file) || !NameIsNone(tool->text_source))
 	{
 		return false;
+	}
+
+	// Its text is gone and it is changed here: from now on it is made by hand, and no text writes over it.
+	name_t *source = AssetFileTextSource(tool->asset_type_desc->asset_type, tool->working);
+	if(source)
+	{
+		*source = NAME_NONE;
 	}
 	DataAssetInspectorRecord(tool);
 	if(tool->b_unknown_keys)
@@ -215,6 +345,11 @@ DataAssetInspectorSave(data_asset_inspector_t *tool)
 	}
 	tool->history.saved = (s32)tool->history.position;
 	LOG(LogEditor, Log, "Saved %s", NameText(tool->file));
+	if(DataAssetFindProblem(tool->asset_type_desc->meta_type, tool->working, &tool->problem))
+	{
+		EditorNoticeSay(&tool->notice, LogVerbosity_Warning, "Saved %s, with something wrong. %s", name, tool->problem.text);
+		return true;
+	}
 	EditorNoticeSay(&tool->notice, LogVerbosity_Log, "Saved %s", name);
 	return true;
 }
@@ -381,7 +516,10 @@ DataAssetInspectorBuildFilePanel(data_asset_inspector_t *tool, ui_state_t *ui, f
 	panel.file = tool->file;
 	panel.b_dirty = DataAssetInspectorIsDirty(tool);
 	panel.history = &tool->history;
-	panel.error = "";
+	panel.error = tool->problem.text;
+	panel.error_color = EDITOR_TOOL_RED;
+	panel.b_error_button = (tool->problem.list != 0); // to what is wrong
+	panel.text_name = NameIsNone(tool->text_source) ? 0 : EditorFileName(NameText(tool->text_source));
 
 	switch(EditorFilePanelBuild(ui, &panel))
 	{
@@ -397,6 +535,17 @@ DataAssetInspectorBuildFilePanel(data_asset_inspector_t *tool, ui_state_t *ui, f
 		{
 			DataAssetInspectorRedo(tool);
 		} break;
+		case EditorFileAction_Error:
+		{
+			DataAssetInspectorShowProblem(tool);
+		} break;
+		case EditorFileAction_OpenText:
+		{
+			if(!PlatformOpenFile(NameText(tool->text_source)))
+			{
+				EditorNoticeSay(&tool->notice, LogVerbosity_Error, "%s could not be opened", NameText(tool->text_source));
+			}
+		} break;
 	}
 }
 
@@ -405,8 +554,8 @@ internal_f void
 DataAssetInspectorBuildLists(data_asset_inspector_t *tool, ui_state_t *ui, ui_rect_t rect)
 {
 	UIPanelBegin(ui, "Lists###lists", rect);
-	b32 b_open = !NameIsNone(tool->file);
-	b32 b_picked = (tool->selected_list < tool->list_count);
+	b32 b_open = !NameIsNone(tool->file) && NameIsNone(tool->text_source); // what is from a text is only seen
+	b32 b_picked = b_open && (tool->selected_list < tool->list_count);
 	UIRowBegin(ui, "");
 	b32 b_duplicate = EditorToolButton(ui, "Duplicate", b_picked);
 	b32 b_delete = EditorToolButton(ui, "Delete", b_picked);
@@ -452,7 +601,8 @@ DataAssetInspectorBuildLists(data_asset_inspector_t *tool, ui_state_t *ui, ui_re
 			text_format(row, sizeof(row), (char*)"   %s", label);
 			EditorToolSetTextCut(ui, box, row, rect.x1 - rect.x0 - 24.0f);
 			b32 b_selected = (list == tool->selected_list) && (element == tool->selected_element);
-			box->text_color = b_selected ? ui->theme.accent : ui->theme.text;
+			b32 b_wrong = (member == tool->problem.list) && (element == tool->problem.element);
+			box->text_color = b_wrong ? EDITOR_TOOL_RED : b_selected ? ui->theme.accent : ui->theme.text;
 			if(UISignalFromBox(ui, box).b_clicked)
 			{
 				tool->selected_list = list;
@@ -513,7 +663,16 @@ DataAssetInspectorBuildFields(data_asset_inspector_t *tool, ui_state_t *ui, ui_r
 	UILabel(ui, tool->asset_type_desc->name);
 	editor_property_context_t asset_context = context;
 	asset_context.b_skip_arrays = true;
-	EditorDrawEditableProperties(ui, tool->asset_type_desc->meta_type, tool->working, &asset_context);
+	asset_context.b_skip_source = true;
+	b32 b_from_text = !NameIsNone(tool->text_source);
+	if(b_from_text)
+	{
+		UILabel(ui, "It is made from a text: pick a line on the left to read it whole");
+	}
+	else
+	{
+		EditorDrawEditableProperties(ui, tool->asset_type_desc->meta_type, tool->working, &asset_context);
+	}
 	UIColumnEnd(ui);
 
 	void *element = (tool->selected_list < tool->list_count) ?
@@ -530,7 +689,11 @@ DataAssetInspectorBuildFields(data_asset_inspector_t *tool, ui_state_t *ui, ui_r
 		UILabel(ui, title);
 		context.soft_asset_type = EditorSoftAssetClass(tool->asset_type_desc->meta_type, member->name);
 		type_definition *element_type = ReflectionFindType(member->meta_type);
-		if((element_type->flags & TypeFlag_IsStruct) && (member->meta_type != MetaType_soft_asset_t) && (member->meta_type != MetaType_name_t))
+		if(b_from_text)
+		{
+			EditorDrawReadOnlyProperties(ui, member->meta_type, element);
+		}
+		else if((element_type->flags & TypeFlag_IsStruct) && (member->meta_type != MetaType_soft_asset_t) && (member->meta_type != MetaType_name_t))
 		{
 			EditorDrawEditableProperties(ui, member->meta_type, element, &context);
 		}
@@ -547,9 +710,9 @@ DataAssetInspectorBuildFields(data_asset_inspector_t *tool, ui_state_t *ui, ui_r
 internal_f void
 DataAssetInspectorUpdateKeys(data_asset_inspector_t *tool, ui_state_t *ui)
 {
-	if(UIWantsKeyboard(ui) || (ui->active_key != 0))
+	if(UIWantsKeyboard(ui) || (ui->active_key != 0) || !NameIsNone(tool->text_source))
 	{
-		return; // typing, or in the middle of a drag
+		return; // typing, or in the middle of a drag; or it is changed in its text
 	}
 	if(IsKeyPressed(InputKey_Ctrl))
 	{
@@ -578,6 +741,31 @@ DataAssetInspectorUpdateKeys(data_asset_inspector_t *tool, ui_state_t *ui)
 	}
 }
 
+/** What is made from a text, read again when its file is another one: it was imported again. The line that was picked still is. */
+internal_f void
+DataAssetInspectorReadAgain(data_asset_inspector_t *tool, f32 dt)
+{
+	tool->write_time_wait -= dt;
+	if(NameIsNone(tool->text_source) || (tool->write_time_wait > 0.0f))
+	{
+		return;
+	}
+	tool->write_time_wait = EDITOR_TEXT_IMPORT_SECONDS;
+	u64 write_time = 0;
+	b32 b_text = PlatformFileExists(NameText(tool->text_source)); // without it, it is changed here
+	if(b_text && (!PlatformFileWriteTime(NameText(tool->file), &write_time) || (write_time == tool->write_time)))
+	{
+		return;
+	}
+	u32 list = tool->selected_list;
+	u32 element = tool->selected_element;
+	if(DataAssetInspectorOpen(tool, tool->file) && (list < tool->list_count) && (element < DataAssetInspectorCount(tool, list)))
+	{
+		tool->selected_list = list;
+		tool->selected_element = element;
+	}
+}
+
 global_f void
 DataAssetInspectorUpdate(data_asset_inspector_t *tool, ui_state_t *ui, ui_input_t *input, ui_draw_list_t *draw, font_t *font,
                     f32 dt)
@@ -596,10 +784,16 @@ DataAssetInspectorUpdate(data_asset_inspector_t *tool, ui_state_t *ui, ui_input_
 
 	f32 margin = DATA_ASSET_INSPECTOR_MARGIN;
 	f32 bottom = input->window_height - margin;
+	DataAssetInspectorReadAgain(tool, dt);
 	DataAssetInspectorUpdateKeys(tool, ui);
 	f32 left = margin + DATA_ASSET_INSPECTOR_LISTS_WIDTH;
 	ui_rect_t lists = { margin, DATA_ASSET_INSPECTOR_TOP, left, bottom };
 	ui_rect_t fields = { left + margin, DATA_ASSET_INSPECTOR_TOP, input->window_width - margin, bottom };
+	tool->problem = {};
+	if(!NameIsNone(tool->file))
+	{
+		DataAssetFindProblem(tool->asset_type_desc->meta_type, tool->working, &tool->problem);
+	}
 	DataAssetInspectorBuildFilePanel(tool, ui, input->window_width);
 	DataAssetInspectorBuildLists(tool, ui, lists);
 	DataAssetInspectorBuildFields(tool, ui, fields);

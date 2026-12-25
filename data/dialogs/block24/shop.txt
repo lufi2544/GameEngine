@@ -1,0 +1,23 @@
+# The shop of Sable (second_hand.level).
+# How to write one: source/game/examples/dialogs.txt
+
+Sable = #FFCC66
+Kira = #FF73BF
+
+
+== shop_sable
+
+Sable: Second Hand. First hands are extra.
+Sable: Every card here was somebody. I clean them, I name them.
+Sable: Buy, sell. I pay half: grief has overheads.
+
+
+== shop_sable_after
+
+Sable: Put that on the counter. Slowly. Where did you get it?
+Kira: Moth. Can you tell who made it?
+Sable: No seams, no noise. Only The Archive presses them like that.
+Sable: And it is a whole person, not a trick. Nobody sells those.
+Sable: Kira... this was recorded eleven days ago. Post mortem.
+Kira: Whose?
+Sable: You should buy something strong before you ask up there.

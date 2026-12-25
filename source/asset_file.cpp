@@ -378,6 +378,54 @@ AssetFileLoadReflected(engine_shared_data_t *shared_data, char *path, u32 asset_
 }
 
 global_f b32
+AssetFileMemberIsSource(member_definition *member)
+{
+	return (member->meta_type == MetaType_name_t) && !(member->flags & (MemberFlag_IsArray | MemberFlag_IsPointer)) &&
+		cstr_compare((char*)member->name, (char*)"source");
+}
+
+global_f name_t*
+AssetFileTextSource(u32 asset_type, void *data)
+{
+	asset_type_desc_t *asset_type_desc = AssetTypeDesc(asset_type);
+	type_definition *type = (asset_type_desc && asset_type_desc->text_extension) ? ReflectionFindType(asset_type_desc->meta_type) : 0;
+	for(u32 idx = 0;
+		type && (idx < type->member_count);
+		++idx)
+	{
+		member_definition *member = (member_definition*)&type->members[idx];
+		if(AssetFileMemberIsSource(member))
+		{
+			return (name_t*)((u8*)data + member->offset);
+		}
+	}
+	return 0;
+}
+
+/** The struct of a reflected class, whole; but one that is made by hand does not say that it comes from no text. */
+internal_f void
+AssetFileWriteReflected(serializer_writer_t *writer, asset_type_desc_t *asset_type_desc, void *data)
+{
+	name_t *source = AssetFileTextSource(asset_type_desc->asset_type, data);
+	if(!source || !NameIsNone(*source))
+	{
+		SerializerWriteMembers(writer, asset_type_desc->meta_type, data);
+		return;
+	}
+	type_definition *type = ReflectionFindType(asset_type_desc->meta_type);
+	for(u32 idx = 0;
+		idx < type->member_count;
+		++idx)
+	{
+		member_definition *member = SerializerMember(type, idx);
+		if(!AssetFileMemberIsSource(member))
+		{
+			SerializerWriteMember(writer, member, data);
+		}
+	}
+}
+
+global_f b32
 AssetFileSaveReflected(char *path, u32 asset_type, void *data)
 {
 	asset_type_desc_t *asset_type_desc = AssetTypeDesc(asset_type);
@@ -388,7 +436,7 @@ AssetFileSaveReflected(char *path, u32 asset_type, void *data)
 	}
 	SCRATCH_ARENA(&g_memory.transient);
 	serializer_writer_t writer = AssetFileSaveBegin(temp_arena, asset_type, REFLECTED_ASSET_FILE_MAX_SIZE);
-	SerializerWriteMembers(&writer, asset_type_desc->meta_type, data);
+	AssetFileWriteReflected(&writer, asset_type_desc, data);
 	return AssetFileSaveEnd(&writer, path);
 }
 
@@ -407,7 +455,7 @@ AssetFileWriteText(arena_t *arena, u32 asset_type, void *data, buffer_t *text)
 	}
 	else
 	{
-		SerializerWriteMembers(&writer, asset_type_desc->meta_type, data);
+		AssetFileWriteReflected(&writer, asset_type_desc, data);
 	}
 	SerializerWriteBlockEnd(&writer);
 	*text = SerializerWriterResult(&writer);

@@ -57,6 +57,7 @@
 #define BLUEPRINT_VISITS_MAX     64   // the last boxes that were done
 #define BLUEPRINT_VALUES_PER_BOX 64   // called to fill one box: more is a wire that goes round
 #define BLUEPRINT_VALUE_TEXT_MAX 256
+#define BLUEPRINT_NAME_MAX       128  // how a box is called where people read it
 #define BLUEPRINT_ADDED_FUNCTIONS_MAX 128 // what a module may declare
 #define BLUEPRINT_TARGET         "(actor)" // the value of a box that is whom it is about: no parameter can be called that
 #define BLUEPRINT_NODE_VALUES_MAX 9 // of a box: its parameters (BLUEPRINT_PARAMETERS_MAX) and whom it is about
@@ -232,6 +233,10 @@ BlueprintPropertyType(u32 type);
 global_f blueprint_property_type_desc_t*
 BlueprintPropertyTypeOfFunction(blueprint_function_desc_t *function);
 
+/** How a function is called where people read it: its title (its name, if it has none); of a property, what it does with which one ("Set times"). */
+global_f char*
+BlueprintFunctionWriteName(blueprint_function_desc_t *function, name_t property, char *text, u32 text_size);
+
 /** The property with this name, 0 if there is none. */
 global_f blueprint_property_t*
 BlueprintFindProperty(blueprint_asset_t *blueprint, name_t name);
@@ -288,6 +293,10 @@ BlueprintNodeWriteValues(string_table_t *string_table, blueprint_node_t *node, b
  * is not here: BlueprintNeeds. */
 global_f b32
 BlueprintNodeProblem(blueprint_asset_t *blueprint, blueprint_node_t *node, string_table_t *string_table, char *problem);
+
+/** The first box that is wrong (BlueprintNodeProblem): which one, in node, and "Box 3: ..." in problem (SERIALIZER_ERROR_MAX chars). False if none is. */
+global_f b32
+BlueprintFindProblem(blueprint_asset_t *blueprint, string_table_t *string_table, u32 *node, char *problem);
 
 /* What a blueprint needs of whoever has it: the components of its boxes that are about itself. Not written anywhere: it is what its boxes say. */
 struct blueprint_needs_t

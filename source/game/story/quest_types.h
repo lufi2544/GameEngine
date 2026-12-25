@@ -21,7 +21,7 @@ enum enum_happened : u32
 MY_STRUCT()
 struct quest_step_t
 {
-	MY_PROPERTY()
+	MY_PROPERTY(Required)
 	name_t text;        // what the player reads: what to do
 
 	MY_PROPERTY()
@@ -37,7 +37,7 @@ struct quest_step_t
 MY_STRUCT(DataAsset=Quest)
 struct quest_asset_t
 {
-	MY_PROPERTY()
+	MY_PROPERTY(Required)
 	name_t title;
 
 	MY_PROPERTY()
@@ -46,7 +46,7 @@ struct quest_asset_t
 	MY_PROPERTY()
 	soft_asset_t blueprint; // a Blueprint: what happens at each step; none: nothing
 
-	MY_PROPERTY(ConfigSize)
+	MY_PROPERTY(ConfigSize, Required)
 	quest_step_t steps[QUEST_STEPS_MAX]; // data/game_sizes.config; up to the last one that waits for something
 };
 

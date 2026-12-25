@@ -117,6 +117,35 @@ TEST_CASE_FIXTURE(tests_browser_t, "the button of a class: only that one; the sa
 	CHECK(Find() == "../data/actors/kira.asset ");
 }
 
+TEST_CASE_FIXTURE(tests_browser_t, "whose a blueprint is: of a Data Asset, by the events of its file, read again when it is written")
+{
+	tests_asset_event_t asset_event;
+	char *path = (char*)"engine_tests_owner.tmp";
+	asset_t asset = {};
+	asset.type = AssetType_Blueprint;
+	asset.path = NameFromText(TestsLevelStrings(), path);
+	engine_shared_data_t *shared_data = TestsSharedData();
+
+	TestsWriteTextFile(path, "version 1\nasset Blueprint { nodes { { id 1 function \"OnBegin\" } } }");
+	CHECK_FALSE(EditorBrowserBlueprintOwner(&browser, shared_data, &asset, 1));
+
+	// Written since: another time than the one it was read with.
+	TestsWriteTextFile(path, "version 1\nasset Blueprint { nodes { { id 1 function \"TestsOnAsset\" } } }");
+	browser.blueprints[0].write_time = 0;
+	asset_type_desc_t *owner = EditorBrowserBlueprintOwner(&browser, shared_data, &asset, 2);
+	REQUIRE(owner);
+	CHECK(TestsText(owner->file_name) == "InputAction");
+	CHECK(NameIsNone(browser.blueprints[1].path)); // the same place
+
+	// One that cannot be read is nobody's; and what is not a blueprint is not even read.
+	TestsWriteTextFile(path, "broken");
+	browser.blueprints[0].write_time = 0;
+	CHECK_FALSE(EditorBrowserBlueprintOwner(&browser, shared_data, &asset, 3));
+	asset.type = AssetType_Mesh;
+	CHECK_FALSE(EditorBrowserBlueprintOwner(&browser, shared_data, &asset, 4));
+	PlatformDeleteFile(path);
+}
+
 TEST_CASE("new assets: each class is made valid, in that folder, and never over another")
 {
 	TestsInitEngineMemory();

@@ -119,6 +119,14 @@ WidgetAssetSave(char *path, widget_asset_t *widget);
 global_f b32
 AssetFileLoadReflected(engine_shared_data_t *shared_data, char *path, u32 asset_type, void *data, char *error, u32 *warning_count = 0);
 
+/** The member of a Data Asset that says the text it was made from (asset_type_desc_t::text_extension): name_t source. */
+global_f b32
+AssetFileMemberIsSource(member_definition *member);
+
+/** Where a Data Asset (its struct) says the text it was made from; 0 if its class is made from none. */
+global_f name_t*
+AssetFileTextSource(u32 asset_type, void *data);
+
 /** Its struct, its arrays as blocks of elements (serializer.h). */
 global_f b32
 AssetFileSaveReflected(char *path, u32 asset_type, void *data);

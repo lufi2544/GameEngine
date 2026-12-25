@@ -1,12 +1,13 @@
 version 1
 asset Dialog
 {
-	widget "../data/widgets/dialog_widget.asset"
+	source "../data/dialogs/block24/market.txt"
+	widget ""
 	speakers
 	{
 		{
 			name "Pixel"
-			color { r 1 g 0.5 b 0.8 a 1 }
+			color { r 1 g 0.5019608 b 0.8 a 1 }
 		}
 	}
 	lines

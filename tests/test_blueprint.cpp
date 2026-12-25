@@ -79,6 +79,29 @@ struct tests_struct_functions_t
 	}
 };
 
+/* An event of a Data Asset ("TestsOnAsset", of InputAction), without the game: with its own row, whatever ran before. The rows there were are back after it. */
+struct tests_asset_event_t
+{
+	blueprint_function_desc_t row;
+	blueprint_functions_added_t before;
+
+	tests_asset_event_t()
+	{
+		row = {};
+		row.kind = BlueprintFunction_Event;
+		row.name = (char*)"TestsOnAsset";
+		row.help = (char*)"";
+		row.asset_type = AssetType_InputAction;
+		before = g_blueprint_functions_added;
+		BlueprintFunctionsAdd(&row, 1);
+	}
+
+	~tests_asset_event_t()
+	{
+		g_blueprint_functions_added = before;
+	}
+};
+
 /* One actor with a blueprint, a sprite, and its manager. */
 struct tests_blueprint_fixture_t
 {
@@ -862,8 +885,8 @@ TEST_CASE("a text or an asset nobody wrote is a problem, and says which one; a n
 {
 	struct { const char *function; const char *name; const char *text; u32 from; const char *says; } boxes[] =
 	{
-		{ "LevelChange", "",      "",          0, "LevelChange needs its level: write it" },
-		{ "LevelChange", "level", "",          0, "LevelChange needs its level: write it" },
+		{ "LevelChange", "",      "",          0, "\"Go to another level\" needs its level: write it" },
+		{ "LevelChange", "level", "",          0, "\"Go to another level\" needs its level: write it" },
 		{ "LevelChange", "level", "the_drain", 0, "" },
 		{ "LevelChange", "level", "",          3, "" }, // what comes by a wire is looked at with the wires
 		{ "WaitSeconds", "",      "",          0, "" },
@@ -891,6 +914,35 @@ TEST_CASE("a text or an asset nobody wrote is a problem, and says which one; a n
 	}
 }
 
+
+TEST_CASE("a number that cannot be zero (Required) is asked for, unless a wire brings it")
+{
+	struct { const char *amount; u32 from; b32 b_wrong; } boxes[] =
+	{
+		{ "",     0, true  },
+		{ "0",    0, true  },
+		{ "0.00", 0, true  },
+		{ "",     3, false },
+		{ "-1",   0, false },
+		{ "10",   0, false },
+	};
+	for(u32 idx = 0;
+		idx < ArrayCount(boxes);
+		++idx)
+	{
+		INFO(idx);
+		blueprint_node_t node = {};
+		node.id = 1;
+		node.values[0].name = NameFromText(TestsLevelStrings(), (char*)"property");
+		node.values[0].text = NameFromText(TestsLevelStrings(), (char*)"times");
+		node.values[1].name = NameFromText(TestsLevelStrings(), (char*)"amount");
+		node.values[1].text = boxes[idx].amount[0] ? NameFromText(TestsLevelStrings(), (char*)boxes[idx].amount) : NAME_NONE;
+		node.values[1].from = boxes[idx].from;
+		char problem[SERIALIZER_ERROR_MAX] = {};
+		CHECK_EQ(BlueprintNodeLacksValue(&node, BlueprintFunctionFind((char*)"PropertyAddNumber"), problem) != 0, boxes[idx].b_wrong != 0);
+		CHECK(TestsText(problem) == (boxes[idx].b_wrong ? "\"Add to times\" needs its amount: a number that is not 0" : ""));
+	}
+}
 
 TEST_CASE("comparing two numbers: greater, less and equal, and the same one is neither of the first two")
 {

@@ -251,7 +251,19 @@ EditorFilePanelBuild(ui_state_t *ui, editor_file_panel_t *panel)
 	}
 	UISpacer(ui, 16.0f);
 
-	// How it is.
+	// How it is: changed in its text...
+	if(panel->text_name)
+	{
+		char said[PLATFORM_MAX_PATH];
+		text_format(said, sizeof(said), "From %s: change it there", panel->text_name);
+		UILabel(ui, said);
+		if(EditorToolButton(ui, (char*)"Open the text", true))
+		{
+			action = EditorFileAction_OpenText;
+		}
+	}
+
+	// ... or here.
 	if(panel->error[0])
 	{
 		u32 flags = UIBoxFlag_DrawText | (panel->b_error_button ? (UIBoxFlag_Clickable | UIBoxFlag_DrawBackground | UIBoxFlag_DrawHotEffects) : 0);

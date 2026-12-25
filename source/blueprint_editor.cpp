@@ -325,7 +325,7 @@ BlueprintEditorSeeCorner(blueprint_editor_t *blueprint_editor)
 	blueprint_editor->graph_y = F32Round(BLUEPRINT_EDITOR_SEE_TOP - bounds.y0 * scale);
 }
 
-global_f void
+global_f b32
 BlueprintEditorSeeAll(blueprint_editor_t *blueprint_editor)
 {
 	ui_rect_t bounds = {};
@@ -333,15 +333,36 @@ BlueprintEditorSeeAll(blueprint_editor_t *blueprint_editor)
 	f32 width = blueprint_editor->graph_rect.x1 - blueprint_editor->graph_rect.x0 - BLUEPRINT_EDITOR_SEE_LEFT * 2.0f;
 	f32 height = blueprint_editor->graph_rect.y1 - blueprint_editor->graph_rect.y0 - BLUEPRINT_EDITOR_SEE_TOP - BLUEPRINT_EDITOR_SEE_LEFT;
 
-	// The first one in which it fits; the last one, if it fits in none.
-	blueprint_editor->zoom = 0;
-	while((blueprint_editor->zoom + 1 < BlueprintEditorZoom_Num) &&
-	      (((bounds.x1 - bounds.x0) * BlueprintEditorScale(blueprint_editor) > width) ||
-	       ((bounds.y1 - bounds.y0) * BlueprintEditorScale(blueprint_editor) > height)))
+	// The first one in which it fits, of the ones with words. If it fits in none, the last of them, from where it begins.
+	b32 b_fits = false;
+	for(u32 zoom = 0;
+		(zoom < BlueprintEditorZoom_Num) && k_blueprint_editor_zooms[zoom].b_text && !b_fits;
+		++zoom)
 	{
-		++blueprint_editor->zoom;
+		blueprint_editor->zoom = zoom;
+		f32 scale = BlueprintEditorScale(blueprint_editor);
+		b_fits = ((bounds.x1 - bounds.x0) * scale <= width) && ((bounds.y1 - bounds.y0) * scale <= height);
 	}
 	BlueprintEditorSeeCorner(blueprint_editor);
+	return b_fits;
+}
+
+/** What is out of sight on this side (the order of BlueprintEditorBuildOutside): all of it if it can be read, or most of a window that way. */
+internal_f void
+BlueprintEditorSeeSide(blueprint_editor_t *blueprint_editor, u32 side)
+{
+	u32 zoom = blueprint_editor->zoom;
+	f32 graph_x = blueprint_editor->graph_x;
+	f32 graph_y = blueprint_editor->graph_y;
+	if(BlueprintEditorSeeAll(blueprint_editor))
+	{
+		return;
+	}
+	blueprint_editor->zoom = zoom;
+	f32 step_x = F32Round((blueprint_editor->graph_rect.x1 - blueprint_editor->graph_rect.x0) * BLUEPRINT_EDITOR_SEE_STEP);
+	f32 step_y = F32Round((blueprint_editor->graph_rect.y1 - blueprint_editor->graph_rect.y0) * BLUEPRINT_EDITOR_SEE_STEP);
+	blueprint_editor->graph_x = graph_x + ((side == 0) ? step_x : (side == 1) ? -step_x : 0.0f);
+	blueprint_editor->graph_y = graph_y + ((side == 2) ? step_y : (side == 3) ? -step_y : 0.0f);
 }
 
 /** One zoom nearer or further, for each whole notch of the wheel: what is under the mouse stays there. */
@@ -429,21 +450,7 @@ BlueprintEditorOpen(blueprint_editor_t *blueprint_editor, name_t file)
 internal_f void
 BlueprintEditorCheck(blueprint_editor_t *blueprint_editor)
 {
-	blueprint_editor->problem[0] = 0;
-	blueprint_editor->problem_node = 0;
-	u32 count = BlueprintEditorNodeCount(blueprint_editor);
-	for(u32 idx = 0;
-		(idx < count) && !blueprint_editor->problem[0];
-		++idx)
-	{
-		blueprint_node_t *node = &blueprint_editor->working->nodes[idx];
-		char problem[SERIALIZER_ERROR_MAX];
-		if(BlueprintNodeProblem(blueprint_editor->working, node, blueprint_editor->string_table, problem))
-		{
-			text_format(blueprint_editor->problem, sizeof(blueprint_editor->problem), "Box %u: %s", node->id, problem);
-			blueprint_editor->problem_node = node->id;
-		}
-	}
+	BlueprintFindProblem(blueprint_editor->working, blueprint_editor->string_table, &blueprint_editor->problem_node, blueprint_editor->problem);
 }
 
 global_f b32
@@ -715,7 +722,7 @@ BlueprintEditorPropertyCount(blueprint_editor_t *blueprint_editor)
 }
 
 global_f blueprint_property_t*
-BlueprintEditorAddProperty(blueprint_editor_t *blueprint_editor)
+BlueprintEditorAddProperty(blueprint_editor_t *blueprint_editor, char *called)
 {
 	u32 count = BlueprintEditorPropertyCount(blueprint_editor);
 	if(NameIsNone(blueprint_editor->file) || (count == BLUEPRINT_PROPERTIES_MAX))
@@ -725,13 +732,13 @@ BlueprintEditorAddProperty(blueprint_editor_t *blueprint_editor)
 	}
 
 	// A name nobody has.
-	name_t name = NameFromText(blueprint_editor->string_table, (char*)"value");
+	name_t name = NameFromText(blueprint_editor->string_table, called);
 	for(u32 number = 2;
 		BlueprintFindProperty(blueprint_editor->working, name);
 		++number)
 	{
 		char text[BLUEPRINT_EDITOR_TEXT_MAX];
-		text_format(text, sizeof(text), "value_%u", number);
+		text_format(text, sizeof(text), "%s_%u", called, number);
 		name = NameFromText(blueprint_editor->string_table, text);
 	}
 	blueprint_property_t *property = &blueprint_editor->working->properties[count];
@@ -850,19 +857,11 @@ BlueprintEditorDeleteProperty(blueprint_editor_t *blueprint_editor, u32 idx)
 internal_f char*
 BlueprintEditorFunctionName(blueprint_function_desc_t *function, name_t property, char *text, u32 text_size)
 {
-	blueprint_property_type_desc_t *type = BlueprintPropertyTypeOfFunction(function);
-	if(!type && function->title)
-	{
-		text_format(text, text_size, "%s", function->title);
-		return text;
-	}
-	if(!type)
+	if(!function->title && !BlueprintPropertyTypeOfFunction(function))
 	{
 		return EditorToolShownName(function->name, text, text_size);
 	}
-	char *what = cstr_compare(function->name, type->get) ? (char*)"Get" : cstr_compare(function->name, type->set) ? (char*)"Set" : (char*)"Add to";
-	text_format(text, text_size, "%s %s", what, NameIsNone(property) ? (char*)"(nothing)" : NameText(property));
-	return text;
+	return BlueprintFunctionWriteName(function, property, text, text_size);
 }
 
 /** The title of a box. Into text. */
@@ -2264,7 +2263,7 @@ BlueprintEditorBuildComments(blueprint_editor_t *blueprint_editor, ui_state_t *u
 	}
 }
 
-/** On each edge of the graph, how many boxes are out of sight that way: a click shows everything. */
+/** On each edge of the graph, how many boxes are out of sight that way: a click shows them. */
 internal_f void
 BlueprintEditorBuildOutside(blueprint_editor_t *blueprint_editor, ui_state_t *ui)
 {
@@ -2314,7 +2313,7 @@ BlueprintEditorBuildOutside(blueprint_editor_t *blueprint_editor, ui_state_t *ui
 		button->border_color = ui->theme.border;
 		if(UISignalFromBox(ui, button).b_clicked)
 		{
-			BlueprintEditorSeeAll(blueprint_editor);
+			BlueprintEditorSeeSide(blueprint_editor, side);
 		}
 	}
 }
@@ -2431,8 +2430,8 @@ BlueprintEditorMenuHas(blueprint_editor_t *blueprint_editor, blueprint_function_
 	return (function->kind != BlueprintFunction_Event) && (function->kind != BlueprintFunction_Value);
 }
 
-/** The function picked in the menu (of a property: which one): its box, and the wire that waits, into it. */
-internal_f void
+/** The function picked in the menu (of a property: which one): its box, and the wire that waits, into it. 0 = there is no room for it. */
+internal_f blueprint_node_t*
 BlueprintEditorAddFromMenu(blueprint_editor_t *blueprint_editor, blueprint_function_desc_t *function, name_t property = NAME_NONE)
 {
 	blueprint_node_t *node = BlueprintEditorAddNode(blueprint_editor, function->name, blueprint_editor->menu_x, blueprint_editor->menu_y);
@@ -2452,6 +2451,7 @@ BlueprintEditorAddFromMenu(blueprint_editor_t *blueprint_editor, blueprint_funct
 		BlueprintEditorConnect(blueprint_editor, blueprint_editor->wire_from, blueprint_editor->wire_output, node->id);
 	}
 	BlueprintEditorReleaseWire(blueprint_editor);
+	return node;
 }
 
 /** One line of the menu. The first one of what is searched has the colour of the one picked: Enter picks it. True if it was picked. */
@@ -2556,11 +2556,52 @@ BlueprintEditorBuildMenuFunctions(blueprint_editor_t *blueprint_editor, ui_state
 	return b_picked;
 }
 
+/** To count, for who does not know yet that it takes a property: a new one called "times", and the box that adds 1 to it. Only while there is no
+ * number, and not for a wire that brings a value. True if it was picked. */
+internal_f b32
+BlueprintEditorBuildMenuCount(blueprint_editor_t *blueprint_editor, ui_state_t *ui)
+{
+	for(u32 idx = 0;
+		idx < BLUEPRINT_PROPERTIES_MAX;
+		++idx)
+	{
+		blueprint_property_t *property = &blueprint_editor->working->properties[idx];
+		if(!NameIsNone(property->name) && (property->type == BlueprintProperty_Number))
+		{
+			return false;
+		}
+	}
+	char *searched = (char*)"Count how many times, a new property: remember, a counter, visits, first second third time, again";
+	if((blueprint_editor->b_wire_menu && blueprint_editor->b_wire_value) || !EditorBrowserMatches(searched, blueprint_editor->search))
+	{
+		return false;
+	}
+	UILabel(ui, "Properties").box->text_color = ui->theme.text_weak;
+	if(!BlueprintEditorMenuItem(blueprint_editor, ui, (char*)"  Count how many times (a new property)###menu_count"))
+	{
+		return false;
+	}
+
+	// The box is picked after it: what is shown on the right is how much it adds.
+	blueprint_property_t *property = BlueprintEditorAddProperty(blueprint_editor, (char*)"times");
+	blueprint_function_desc_t *function = BlueprintFunctionFind(BlueprintPropertyType(BlueprintProperty_Number)->add);
+	if(property && function)
+	{
+		blueprint_node_t *node = BlueprintEditorAddFromMenu(blueprint_editor, function, property->name);
+		if(node)
+		{
+			node->values[1].name = NameFromText(blueprint_editor->string_table, (char*)"amount");
+			node->values[1].text = NameFromText(blueprint_editor->string_table, (char*)"1");
+		}
+	}
+	return true;
+}
+
 /** What can be done with each property of the blueprint. True if one was picked. */
 internal_f b32
 BlueprintEditorBuildMenuProperties(blueprint_editor_t *blueprint_editor, ui_state_t *ui)
 {
-	b32 b_picked = false;
+	b32 b_picked = BlueprintEditorBuildMenuCount(blueprint_editor, ui);
 	b32 b_title = false;
 	for(u32 idx = 0;
 		(idx < BLUEPRINT_PROPERTIES_MAX) && !NameIsNone(blueprint_editor->working->properties[idx].name);
@@ -2575,13 +2616,13 @@ BlueprintEditorBuildMenuProperties(blueprint_editor_t *blueprint_editor, ui_stat
 		{
 			blueprint_function_desc_t *function = functions[which] ? BlueprintFunctionFind(functions[which]) : 0;
 			char shown[BLUEPRINT_EDITOR_TEXT_MAX];
-			char text[SERIALIZER_ERROR_MAX];
+			char text[SERIALIZER_ERROR_MAX * 2];
 			if(!function || !BlueprintEditorMenuHas(blueprint_editor, function))
 			{
 				continue;
 			}
 			BlueprintEditorFunctionName(function, property->name, shown, sizeof(shown));
-			text_format(text, sizeof(text), "%s Properties", shown);
+			text_format(text, sizeof(text), "%s Properties %s", shown, function->help);
 			if(!EditorBrowserMatches(text, blueprint_editor->search))
 			{
 				continue;
@@ -3044,7 +3085,8 @@ BlueprintEditorBuildProperty(blueprint_editor_t *blueprint_editor, ui_state_t *u
 			property->text = NameFromText(blueprint_editor->string_table, text);
 		}
 	}
-	UILabel(ui, "Each actor has its own, and it begins the same for all").box->text_color = ui->theme.text_weak;
+	BlueprintEditorBuildText(ui, UI_STACK_TOP(ui, font), (char*)"Each actor has its own, and it begins the same for all",
+	                         BLUEPRINT_EDITOR_RIGHT_WIDTH - 40.0f, ui->theme.text_weak);
 	if(UIButton(ui, "Delete###property_delete").b_clicked)
 	{
 		BlueprintEditorDeleteProperty(blueprint_editor, idx);
@@ -3123,7 +3165,7 @@ BlueprintEditorBuildProperties(blueprint_editor_t *blueprint_editor, ui_state_t 
 	}
 	if(UIButton(ui, "+ Add property###property_add").b_clicked)
 	{
-		BlueprintEditorAddProperty(blueprint_editor);
+		BlueprintEditorAddProperty(blueprint_editor, (char*)"value");
 	}
 	UIPanelEnd(ui);
 }
@@ -3351,7 +3393,14 @@ internal_f void
 BlueprintEditorBuildFilePanel(blueprint_editor_t *blueprint_editor, ui_state_t *ui, f32 width)
 {
 	editor_file_panel_t panel = {};
-	panel.title = (char*)"Blueprint";
+
+	// Of a Data Asset (a quest): it says so, as it is no actor's.
+	blueprint_needs_t needs;
+	BlueprintNeeds(blueprint_editor->working, &needs);
+	asset_type_desc_t *owner = needs.asset_type ? AssetTypeDesc(needs.asset_type) : 0;
+	char title[BLUEPRINT_EDITOR_TEXT_MAX];
+	text_format(title, sizeof(title), "Blueprint%s%s###blueprint_file", (char*)(owner ? " of: " : ""), owner ? owner->file_name : (char*)"");
+	panel.title = title;
 	panel.margin = BLUEPRINT_EDITOR_MARGIN;
 	panel.width = width;
 	panel.file = blueprint_editor->file;

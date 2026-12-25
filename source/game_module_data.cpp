@@ -374,6 +374,32 @@ GameModuleDataAddAssetType(game_module_data_table_t *table, class_desc_t *desc, 
 		return GameModuleDataFail(table, path, "their names do not fit (GAME_MODULE_DATA_TEXT_SIZE)", desc->name);
 	}
 
+	// The texts it is made from: ".txt", a folder of data/, and a member that says which one.
+	if(!desc->text_extension && !desc->text_folder)
+	{
+		return true;
+	}
+	if(!desc->text_extension || !desc->text_folder || (desc->text_extension[0] != '.') || !desc->text_folder[0])
+	{
+		return GameModuleDataFail(table, path, "a Data Asset made from a text needs the extension of the texts and their folder", desc->name);
+	}
+	b32 b_source = false;
+	for(u32 idx = 0;
+		idx < type->member_count;
+		++idx)
+	{
+		b_source = b_source || AssetFileMemberIsSource((member_definition*)&type->members[idx]);
+	}
+	if(!b_source)
+	{
+		return GameModuleDataFail(table, path, "a Data Asset made from a text needs a member name_t source", desc->name);
+	}
+	asset_type_desc->text_extension = GameModuleDataCopyText(table, desc->text_extension);
+	asset_type_desc->text_folder = GameModuleDataCopyText(table, desc->text_folder);
+	if(!asset_type_desc->text_extension || !asset_type_desc->text_folder)
+	{
+		return GameModuleDataFail(table, path, "their names do not fit (GAME_MODULE_DATA_TEXT_SIZE)", desc->name);
+	}
 	return true;
 }
 

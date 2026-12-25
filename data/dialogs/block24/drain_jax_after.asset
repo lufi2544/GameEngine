@@ -1,12 +1,13 @@
 version 1
 asset Dialog
 {
-	widget "../data/widgets/dialog_widget.asset"
+	source "../data/dialogs/block24/drain.txt"
+	widget ""
 	speakers
 	{
 		{
 			name "Jax"
-			color { r 0.4 g 0.85 b 1 a 1 }
+			color { r 0.4 g 0.8509804 b 1 a 1 }
 		}
 	}
 	lines

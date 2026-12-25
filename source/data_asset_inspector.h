@@ -38,6 +38,19 @@ struct data_asset_inspector_list_t
 	u32 element_size;
 };
 
+/* What is wrong in an asset of a class (DataAssetFindProblem). */
+struct data_asset_problem_t
+{
+	member_definition *list; // the array it is in, 0 = in its own fields (or it is the whole list that is empty)
+	u32 element;
+	char text[SERIALIZER_ERROR_MAX]; // "lines 2 needs its text"; "" = nothing
+};
+
+/** The first thing that is wrong, by what the reflection of its struct says: something Required that is zero, a list that is Required with
+ * nothing in it, or a name that is of one of its lists (a line's speaker, of speakers) and is not there. False if nothing is. */
+global_f b32
+DataAssetFindProblem(u32 meta_type, void *data, data_asset_problem_t *problem);
+
 struct data_asset_inspector_t
 {
 	asset_registry_t *asset_registry;
@@ -51,11 +64,16 @@ struct data_asset_inspector_t
 	u8 *working;             // what is being edited
 	u8 *loading;             // where a file is read before it is copied in
 	name_t file;             // its asset, none = none open
+	name_t text_source;      // the text it was made from (editor_text_import.h), while it is there: it is changed in it, here it is only seen
+	u64 write_time;          // of its file then: read again when it is imported again
+	f32 write_time_wait;     // seconds until it is looked at again
 	b32 b_unknown_keys;      // the file has things that saving would lose: it is not saved over
 	u32 selected_list;       // the list of the element picked, list_count = none
 	u32 selected_element;
 
 	editor_copies_t history; // how it was after each change (DATA_ASSET_INSPECTOR_UNDO_MAX)
+
+	data_asset_problem_t problem; // of what is being edited, looked for every frame
 
 	editor_notice_t notice;
 	editor_open_asset_t open_asset; // asked for this frame: the tab opens it

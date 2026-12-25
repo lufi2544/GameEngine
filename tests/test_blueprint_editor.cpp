@@ -548,9 +548,25 @@ TEST_CASE_FIXTURE(tests_blueprint_editor_t, "zoom: the wheel goes nearer and fur
 	CHECK(F32Abs(made.x0 - (rect.x0 + 400.0f)) <= 1.0f);
 	CHECK(F32Abs(made.y0 - (rect.y0 + 300.0f)) <= 1.0f);
 
-	// All of it, from as near as it fits; and never past the ends.
+	// It does not fit: from where it begins, and never so far that it has no words. The button goes that way, until the last one is seen.
 	Key(InputKey_F);
-	CHECK_EQ(blueprint_editor->zoom, (u32)BlueprintEditorZoom_25);
+	CHECK_EQ(blueprint_editor->zoom, (u32)BlueprintEditorZoom_50);
+	CHECK(BlueprintEditorNodeRect(blueprint_editor, Node(1)).x0 >= blueprint_editor->graph_rect.x0);
+	CHECK(ShowsPart("1 more >"));
+	for(u32 click = 0;
+		(click < 4) && ShowsPart("1 more >");
+		++click)
+	{
+		ClickText("1 more >");
+		Frame();
+		CHECK_EQ(blueprint_editor->zoom, (u32)BlueprintEditorZoom_50);
+	}
+	CHECK_FALSE(ShowsPart("more >"));
+	CHECK(BlueprintEditorNodeRect(blueprint_editor, Node(3)).x0 < blueprint_editor->graph_rect.x1);
+
+	// It fits: all of it. The wheel never goes past the ends.
+	Node(3)->x = 1200.0f;
+	Key(InputKey_F);
 	CHECK_FALSE(ShowsPart("more"));
 	window.MoveMouse(600.0f, 500.0f);
 	window.input.wheel = -5.0f;
@@ -560,6 +576,64 @@ TEST_CASE_FIXTURE(tests_blueprint_editor_t, "zoom: the wheel goes nearer and fur
 	Frame();
 	CHECK_EQ(blueprint_editor->zoom, (u32)BlueprintEditorZoom_100);
 	window.input.wheel = 0.0f;
+}
+
+TEST_CASE_FIXTURE(tests_blueprint_editor_t, "to count without knowing of properties: the menu offers it until there is a number, and makes the property and its box")
+{
+	char *searches[] = { (char*)"third", (char*)"again", (char*)"how many times" };
+	for(u32 idx = 0;
+		idx < ArrayCount(searches);
+		++idx)
+	{
+		INFO(searches[idx]);
+		Open("{ id 1 function \"OnBegin\" }");
+		PullWire(1, 0, 600.0f, 400.0f);
+		Frame();
+		window.Type(searches[idx]);
+		Frame();
+		Frame();
+		CHECK_EQ(TestsCountItems("  Count how many times (a new property)"), 1u);
+		Click(30.0f, 500.0f);
+	}
+	Open("{ id 1 function \"OnBegin\" }");
+
+	PullWire(1, 0, 600.0f, 400.0f);
+	Frame();
+	ClickText("  Count how many times (a new property)");
+	CHECK(TestsText(NameText(blueprint_editor->working->properties[0].name)) == "times");
+	CHECK_EQ((u32)blueprint_editor->working->properties[0].type, (u32)BlueprintProperty_Number);
+	blueprint_node_t *node = Node(2);
+	REQUIRE(node);
+	CHECK_EQ(Node(1)->next[0], 2u);
+	CHECK(TestsText(NameText(node->function)) == "PropertyAddNumber");
+	CHECK(TestsText(NameText(node->values[0].text)) == "times");
+	CHECK(TestsText(NameText(node->values[1].text)) == "1");
+	Frame();
+	CHECK(TestsText(blueprint_editor->problem) == "");
+
+	// With a number, its own lines are the ones found.
+	PullWire(2, 0, 700.0f, 500.0f);
+	Frame();
+	window.Type((char*)"times");
+	Frame();
+	Frame();
+	CHECK_EQ(TestsCountItems("  Count how many times (a new property)"), 0u);
+	CHECK_EQ(TestsCountItems("  Set times"), 1u);
+	Click(30.0f, 500.0f);
+
+	// One undo takes both.
+	BlueprintEditorUndo(blueprint_editor);
+	CHECK(NameIsNone(blueprint_editor->working->properties[0].name));
+	CHECK_FALSE(Has(2));
+}
+
+TEST_CASE_FIXTURE(tests_blueprint_editor_t, "whose it is: the one of a Data Asset says it at the top, an actor's does not")
+{
+	tests_asset_event_t asset_event;
+	Open("{ id 1 function \"OnBegin\" }");
+	CHECK_FALSE(ShowsPart("Blueprint of:"));
+	Open("{ id 1 function \"TestsOnAsset\" }");
+	CHECK(ShowsPart("Blueprint of: InputAction"));
 }
 
 TEST_CASE_FIXTURE(tests_blueprint_editor_t, "several boxes: picked with Shift or Ctrl, moved, duplicated and deleted together, each one a single undo")
@@ -1198,10 +1272,10 @@ TEST_CASE_FIXTURE(tests_blueprint_editor_t, "a property: added, named, its boxes
 TEST_CASE_FIXTURE(tests_blueprint_editor_t, "a property is picked in its panel, and a box of one can use another of its type; what was edited is saved and read")
 {
 	Open("{ id 1 function \"OnBegin\" next { 2 } } { id 2 function \"PropertySetNumber\" x 300 values { { name \"property\" text \"value\" } } }");
-	BlueprintEditorAddProperty(blueprint_editor);
-	BlueprintEditorAddProperty(blueprint_editor);
+	BlueprintEditorAddProperty(blueprint_editor, (char*)"value");
+	BlueprintEditorAddProperty(blueprint_editor, (char*)"value");
 	BlueprintEditorSetPropertyType(blueprint_editor, 1, BlueprintProperty_Decimal);
-	BlueprintEditorAddProperty(blueprint_editor);
+	BlueprintEditorAddProperty(blueprint_editor, (char*)"value");
 	ClickNode(2);
 	Frame();
 	CHECK_EQ(blueprint_editor->property_selected, 0u);

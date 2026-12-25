@@ -1,0 +1,42 @@
+# What the blueprints of the examples say (data/blueprints/example_*).
+# How to write one: source/game/examples/dialogs.txt
+
+Recycler = #99E666
+Terminal = #66E6FF
+Brick = #FF594D
+
+
+== example_recycler_after
+
+Recycler: Once per person. I counted you already.
+
+
+== example_recycler_pay
+
+Recycler: Counting your cards. 2 credits for each one. You may keep them.
+
+
+== example_terminal_offer
+
+Terminal: MEMORY FOR SALE. 20 credits. No refunds.
+Terminal: Thank you. You will not remember this purchase.
+
+
+== example_terminal_poor
+
+Terminal: MEMORY FOR SALE. 20 credits. You have fewer.
+
+
+== example_terminal_after
+
+Terminal: You have been here before. You asked the same.
+
+
+== example_terminal_again
+
+Terminal: Again? I have nothing left to sell. You just like talking to me.
+
+
+== example_thug
+
+Brick: That one hurt. My turn: sit down.

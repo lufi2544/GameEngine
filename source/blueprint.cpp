@@ -155,6 +155,28 @@ BlueprintFindProperty(blueprint_asset_t *blueprint, name_t name)
 	return 0;
 }
 
+global_f char*
+BlueprintFunctionWriteName(blueprint_function_desc_t *function, name_t property, char *text, u32 text_size)
+{
+	blueprint_property_type_desc_t *type = BlueprintPropertyTypeOfFunction(function);
+	if(!type)
+	{
+		text_format(text, text_size, "%s", function->title ? function->title : function->name);
+		return text;
+	}
+	char *what = cstr_compare(function->name, type->get) ? (char*)"Get" : cstr_compare(function->name, type->set) ? (char*)"Set" : (char*)"Add to";
+	text_format(text, text_size, "%s %s", what, NameIsNone(property) ? (char*)"(nothing)" : NameText(property));
+	return text;
+}
+
+/** How a box is called where people read it: its title, or what it does with which property. */
+internal_f char*
+BlueprintNodeWriteName(blueprint_node_t *node, blueprint_function_desc_t *function, char *text, u32 text_size)
+{
+	blueprint_value_t *property = BlueprintFindValue(node, (char*)BLUEPRINT_PROPERTY);
+	return BlueprintFunctionWriteName(function, property ? property->text : NAME_NONE, text, text_size);
+}
+
 /* Whom a box is about, as one more parameter: only for its wire, it is not in the struct of the rest. */
 static const member_definition k_blueprint_target_member = { BLUEPRINT_TARGET, MetaType_actor_handle_t, 0, 0, 0 };
 
@@ -449,7 +471,9 @@ BlueprintNodeReadValues(string_table_t *string_table, blueprint_node_t *node, bl
 		member_definition *member = BlueprintFindParameter(function, NameText(value->name));
 		if(!member)
 		{
-			text_format(error, SERIALIZER_ERROR_MAX, "%s has no parameter %s", function->name, NameText(value->name));
+			char shown[BLUEPRINT_NAME_MAX];
+			text_format(error, SERIALIZER_ERROR_MAX, "\"%s\" has no parameter %s", BlueprintNodeWriteName(node, function, shown, sizeof(shown)),
+			            NameText(value->name));
 			b_ok = false;
 			continue;
 		}
@@ -589,7 +613,8 @@ BlueprintNodeWiresProblem(blueprint_asset_t *blueprint, blueprint_node_t *node, 
 		member_definition *member = BlueprintFindParameter(function, name);
 		if(!member)
 		{
-			text_format(problem, SERIALIZER_ERROR_MAX, "%s has no parameter %s", function->name, name);
+			char shown[BLUEPRINT_NAME_MAX];
+			text_format(problem, SERIALIZER_ERROR_MAX, "\"%s\" has no parameter %s", BlueprintNodeWriteName(node, function, shown, sizeof(shown)), name);
 			return true;
 		}
 		blueprint_node_t *source = BlueprintFindNode(blueprint, value->from);
@@ -621,24 +646,51 @@ BlueprintValueMustBeWritten(member_definition *member)
 	return (member->meta_type == MetaType_soft_asset_t) || (member->meta_type == MetaType_name_t);
 }
 
-/** A text or an asset of the box is neither written nor comes by a wire: which one, in problem. An event asks for nothing: what is written in
+/** Of a parameter that cannot be zero (MemberFlag_IsRequired): what is written is a zero, however it is written ("0", "0.00"). */
+internal_f b32
+BlueprintTextIsZero(name_t text)
+{
+	char *at = NameIsNone(text) ? (char*)"" : NameText(text);
+	while((*at == '0') || (*at == '.') || (*at == '-'))
+	{
+		++at;
+	}
+	return *at == 0;
+}
+
+/** A text, an asset or a number that cannot be zero of the box is neither written nor comes by a wire: which one, in problem. An event asks for nothing: what is written in
  * it only chooses what it hears. */
 internal_f b32
 BlueprintNodeLacksValue(blueprint_node_t *node, blueprint_function_desc_t *function, char *problem)
 {
 	type_definition *type = ReflectionFindType(function->parameters);
+	char shown[BLUEPRINT_NAME_MAX];
+	BlueprintNodeWriteName(node, function, shown, sizeof(shown));
 	for(u32 idx = 0;
 		type && (function->kind != BlueprintFunction_Event) && (idx < type->member_count);
 		++idx)
 	{
 		member_definition *member = (member_definition*)&type->members[idx];
 		blueprint_value_t *value = BlueprintFindValue(node, member->name);
-		if(!BlueprintValueMustBeWritten(member) || (value && ((value->from != 0) || !NameIsNone(value->text))))
+		if(value && (value->from != 0))
+		{
+			continue;
+		}
+		if(!BlueprintValueMustBeWritten(member))
+		{
+			if((member->flags & MemberFlag_IsRequired) && BlueprintTextIsZero(value ? value->text : NAME_NONE))
+			{
+				text_format(problem, SERIALIZER_ERROR_MAX, "\"%s\" needs its %s: a number that is not 0", shown, member->name);
+				return true;
+			}
+			continue;
+		}
+		if(value && !NameIsNone(value->text))
 		{
 			continue;
 		}
 		asset_type_desc_t *asset_type = function->asset_types[idx] ? AssetTypeDesc(function->asset_types[idx]) : 0;
-		text_format(problem, SERIALIZER_ERROR_MAX, "%s needs its %s: %s%s", function->name, member->name,
+		text_format(problem, SERIALIZER_ERROR_MAX, "\"%s\" needs its %s: %s%s", shown, member->name,
 		            (char*)((member->meta_type == MetaType_name_t) ? "write it" : asset_type ? "pick a " : "pick an asset"),
 		            asset_type ? asset_type->file_name : (char*)"");
 		return true;
@@ -659,6 +711,9 @@ BlueprintNodeProblem(blueprint_asset_t *blueprint, blueprint_node_t *node, strin
 		text_format(problem, SERIALIZER_ERROR_MAX, "There is no function %s", name[0] ? name : "in it");
 		return true;
 	}
+
+	char shown[BLUEPRINT_NAME_MAX];
+	BlueprintNodeWriteName(node, function, shown, sizeof(shown));
 
 	// Its values.
 	SCRATCH_ARENA(&g_memory.transient);
@@ -682,7 +737,7 @@ BlueprintNodeProblem(blueprint_asset_t *blueprint, blueprint_node_t *node, strin
 		blueprint_value_t *value = BlueprintFindValue(node, member->name);
 		if((member->meta_type == MetaType_actor_handle_t) && (!value || (value->from == 0)))
 		{
-			text_format(problem, SERIALIZER_ERROR_MAX, "%s needs its %s: pull a wire from a box that gives an actor (Self)", name, member->name);
+			text_format(problem, SERIALIZER_ERROR_MAX, "\"%s\" needs its %s: pull a wire from a box that gives an actor (This actor)", shown, member->name);
 			return true;
 		}
 	}
@@ -704,12 +759,12 @@ BlueprintNodeProblem(blueprint_asset_t *blueprint, blueprint_node_t *node, strin
 		}
 		if(function->kind == BlueprintFunction_Value)
 		{
-			text_format(problem, SERIALIZER_ERROR_MAX, "%s gives a value: nothing goes on after it", name);
+			text_format(problem, SERIALIZER_ERROR_MAX, "\"%s\" gives a value: nothing goes on after it", shown);
 			return true;
 		}
 		if((output > 0) && (function->kind != BlueprintFunction_Question))
 		{
-			text_format(problem, SERIALIZER_ERROR_MAX, "%s has only one way out, and two wires", name);
+			text_format(problem, SERIALIZER_ERROR_MAX, "\"%s\" has only one way out, and two wires", shown);
 			return true;
 		}
 		blueprint_node_t *next = BlueprintFindNode(blueprint, node->next[output]);
@@ -761,6 +816,26 @@ BlueprintNodeProblem(blueprint_asset_t *blueprint, blueprint_node_t *node, strin
 		text_format(problem, SERIALIZER_ERROR_MAX, "Nobody comes to it: no wire ends here");
 	}
 	return !b_reached;
+}
+
+global_f b32
+BlueprintFindProblem(blueprint_asset_t *blueprint, string_table_t *string_table, u32 *node, char *problem)
+{
+	for(u32 idx = 0;
+		idx < ArrayCount(blueprint->nodes);
+		++idx)
+	{
+		char node_problem[SERIALIZER_ERROR_MAX];
+		if((blueprint->nodes[idx].id != 0) && BlueprintNodeProblem(blueprint, &blueprint->nodes[idx], string_table, node_problem))
+		{
+			*node = blueprint->nodes[idx].id;
+			text_format(problem, SERIALIZER_ERROR_MAX, "Box %u: %s", *node, node_problem);
+			return true;
+		}
+	}
+	*node = 0;
+	problem[0] = 0;
+	return false;
 }
 
 global_f void

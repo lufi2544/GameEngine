@@ -15,7 +15,7 @@ MY_FUNCTION()
 internal_f enum_tests_damage
 TestsHealthWeakness(tests_health_t *health);
 
-MY_FUNCTION()
+MY_FUNCTION(Required=(b))
 internal_f s32
 TestsAdd(s32 a, s32 b);
 

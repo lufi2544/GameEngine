@@ -13,6 +13,7 @@
 #include "game/character_facing.h"
 #include "game/dialog/dialog_types.h"
 #include "game/dialog/dialog_player.h"
+#include "game/dialog/dialog_import.h"
 #include "game/deck/deck.h"
 #include "game/story/progress.h"
 #include "game/story/quest_types.h"

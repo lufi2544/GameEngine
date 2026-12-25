@@ -400,7 +400,224 @@ TEST_CASE_FIXTURE(tests_dialog_t, "a DialogSay with no dialog says it before it 
 	node.function = NameFromText(TestsLevelStrings(), (char*)"DialogSay");
 	char problem[SERIALIZER_ERROR_MAX] = {};
 	CHECK(BlueprintNodeLacksValue(&node, BlueprintFunctionFind((char*)"DialogSay"), problem));
-	CHECK(TestsText(problem) == "DialogSay needs its dialog: pick a Dialog");
+	CHECK(TestsText(problem) == "\"Say a dialog\" needs its dialog: pick a Dialog");
+}
+
+TEST_CASE("who speaks is never invisible: with no colour set it is white, and one without its alpha is whole")
+{
+	dialog_speaker_t speaker = {};
+	CHECK_EQ(DialogSpeakerColor(&speaker).r, 1.0f);
+	CHECK_EQ(DialogSpeakerColor(&speaker).a, 1.0f);
+	speaker.color.g = 0.5f;
+	CHECK_EQ(DialogSpeakerColor(&speaker).r, 0.0f);
+	CHECK_EQ(DialogSpeakerColor(&speaker).g, 0.5f);
+	CHECK_EQ(DialogSpeakerColor(&speaker).a, 1.0f);
+	speaker.color.a = 0.25f;
+	CHECK_EQ(DialogSpeakerColor(&speaker).a, 0.25f); // what somebody set is as it is
+	CHECK_EQ(DialogSpeakerColor(0).b, 1.0f);
+}
+
+#if WITH_EDITOR
+TEST_CASE_FIXTURE(tests_dialog_t, "what is wrong in a dialog, by what its struct says: no lines, one without text, somebody who is not one of its speakers")
+{
+	u32 meta_type = AssetTypeDesc(GameType_Dialog)->meta_type;
+	string_table_t *string_table = TestsLevelStrings();
+	dialog_asset_t dialog = {};
+	data_asset_problem_t problem;
+	CHECK(DataAssetFindProblem(meta_type, &dialog, &problem));
+	CHECK(TestsText(problem.text) == "Its list of lines is empty");
+	CHECK(problem.list == nullptr);
+
+	dialog.speakers[0].name = NameFromText(string_table, (char*)"Kira");
+	dialog.lines[0].speaker = dialog.speakers[0].name;
+	CHECK(DataAssetFindProblem(meta_type, &dialog, &problem));
+	CHECK(TestsText(problem.text) == "lines 1 needs its text");
+
+	dialog.lines[0].text = NameFromText(string_table, (char*)"Hi.");
+	CHECK_FALSE(DataAssetFindProblem(meta_type, &dialog, &problem));
+	CHECK(TestsText(problem.text) == "");
+
+	// One of nobody is said all the same: it is not a mistake. One of somebody who is not there, is.
+	dialog.lines[1].text = dialog.lines[0].text;
+	CHECK_FALSE(DataAssetFindProblem(meta_type, &dialog, &problem));
+	dialog.lines[1].speaker = NameFromText(string_table, (char*)"Jax");
+	CHECK(DataAssetFindProblem(meta_type, &dialog, &problem));
+	CHECK(TestsText(problem.text) == "lines 2: Jax is not in speakers");
+	CHECK(TestsText(problem.list->name) == "lines");
+	CHECK_EQ(problem.element, 1u);
+}
+
+TEST_CASE_FIXTURE(tests_dialog_t, "the dialogs and quests of the project have nothing wrong")
+{
+	asset_registry_t *asset_registry = TestsDialogRegistry();
+	REQUIRE(AssetRegistryScan(asset_registry, (char*)"../data", TestsSharedData()));
+	u32 checked = 0;
+	for(u32 idx = 0;
+		idx < asset_registry->count;
+		++idx)
+	{
+		asset_t *asset = &asset_registry->assets[idx];
+		if((asset->type != GameType_Dialog) && (asset->type != GameType_Quest))
+		{
+			continue;
+		}
+		SCRATCH_ARENA(&g_memory.transient);
+		asset_type_desc_t *desc = AssetTypeDesc(asset->type);
+		void *data = push_size_zeroed(temp_arena, ReflectionFindType(desc->meta_type)->size);
+		char error[SERIALIZER_ERROR_MAX];
+		u32 warning_count = 0;
+		REQUIRE(AssetFileLoadReflected(&g_engine->shared_data, NameText(asset->path), asset->type, data, error, &warning_count));
+		data_asset_problem_t problem;
+		DataAssetFindProblem(desc->meta_type, data, &problem);
+		CHECK_MESSAGE(TestsText(problem.text) == "", NameText(asset->path) << ": " << problem.text);
+		++checked;
+	}
+	CHECK(checked > 50); // they were looked at
+}
+#endif
+
+/* From a text (dialog_import.h): what it makes, and what is wrong with it. */
+struct tests_dialog_import_t
+{
+	scratch_t scratch; // what it gives lives as long as the test
+	dialog_import_t import;
+
+	b32 Read(const char *text)
+	{
+		return DialogImportRead(scratch.arena, TestsLevelStrings(), (char*)text, cstr_size(text), &import);
+	}
+
+	string_t Said(u32 dialog, u32 line)
+	{
+		return TestsFormat("%s: %s", NameText(import.dialogs[dialog].dialog.lines[line].speaker), NameText(import.dialogs[dialog].dialog.lines[line].text));
+	}
+};
+
+TEST_CASE_FIXTURE(tests_dialog_import_t, "the example of the dialogs in a text is right, and says what it says")
+{
+	buffer_t file = {};
+	REQUIRE(PlatformReadFile(scratch.arena, (char*)"../source/game/examples/dialogs.txt", &file));
+	REQUIRE_MESSAGE(DialogImportRead(scratch.arena, TestsLevelStrings(), (char*)file.data, (u32)file.size, &import), import.error_line << ": " << import.error);
+	REQUIRE_EQ(import.count, 2u);
+	CHECK_EQ(import.not_drawn_line, 0u);
+	CHECK(TestsText(NameText(import.dialogs[0].name)) == "example_bar_rook");
+	CHECK_EQ(DialogLineCount(&import.dialogs[0].dialog), 4u);
+	CHECK(Said(0, 0) == "Rook: You again.");
+	CHECK(Said(0, 2) == "Rook: Sure you do. And one day the rain of this block is going to fall up.");
+
+	// The second one has only who speaks in it, with its colour.
+	dialog_asset_t *after = &import.dialogs[1].dialog;
+	CHECK_EQ(DialogLineCount(after), 1u);
+	CHECK(TestsText(NameText(after->speakers[0].name)) == "Rook");
+	CHECK_EQ(after->speakers[0].color.r, 1.0f);
+	CHECK_EQ(after->speakers[0].color.g, 176.0f / 255.0f);
+	CHECK_EQ(after->speakers[0].color.a, 1.0f);
+	CHECK(NameIsNone(after->speakers[1].name));
+	CHECK(NameIsNone(after->widget.path));
+}
+
+TEST_CASE_FIXTURE(tests_dialog_import_t, "a text as Word and Windows leave it: quotes, dots, dashes, tabs and ends of line; accents are kept, and told")
+{
+	REQUIRE(Read("\xEF\xBB\xBFKira = #ff73bf\r\n\r\n== a ==\r\nKira: \xE2\x80\x9CHi\xE2\x80\x9D\xE2\x80\xA6 it\xE2\x80\x99s me \xE2\x80\x94 Kira \r\n\tagain: yes\r\n"
+	             "Kira: ni\xC3\xB1o"));
+	CHECK(TestsText(NameText(import.dialogs[0].name)) == "a");
+	CHECK(Said(0, 0) == "Kira: \"Hi\"... it's me - Kira again: yes");
+	CHECK(cstr_compare(NameText(import.dialogs[0].dialog.lines[1].text), (char*)"ni\xC3\xB1o"));
+	CHECK_EQ(import.not_drawn_line, 6u);
+}
+
+TEST_CASE_FIXTURE(tests_dialog_import_t, "who speaks can have accents: the same name every time")
+{
+	REQUIRE_MESSAGE(Read("Mu\xC3\xB1oz = #FF0000\n== a\nMu\xC3\xB1oz: x\nMu\xC3\xB1oz: y"), import.error);
+	dialog_asset_t *dialog = &import.dialogs[0].dialog;
+	CHECK(NameEquals(dialog->lines[0].speaker, dialog->lines[1].speaker));
+	CHECK(NameIsNone(dialog->speakers[1].name));
+}
+
+TEST_CASE_FIXTURE(tests_dialog_import_t, "a text with something wrong gives no dialog, and says which line and why")
+{
+	string_t long_line = TestsFormat("K = #FFFFFF\n== a\nK: x\nK: ");
+	for(u32 idx = 0;
+		idx < 26;
+		++idx)
+	{
+		long_line = TestsFormat("%s0123456789", long_line.to_cstr());
+	}
+	struct { const char *text; u32 line; const char *error; } wrong[] =
+	{
+		{ "",                                          0, "there is no dialog in it"         },
+		{ "K = #FFFFFF",                               0, "there is no dialog in it"         },
+		{ "# only a note",                             0, "there is no dialog in it"         },
+		{ "K = red\n== a\nK: x",                       1, "a colour is # and six digits"     },
+		{ "K = #FFFFFG\n== a\nK: x",                   1, "K = #FF73BF"                      },
+		{ "K = #FFFFFF\nK = #000000",                  2, "K has a colour already"           },
+		{ " = #FFFFFF",                                1, "a name goes before the ="         },
+		{ "K = #FFFFFF\nK: x",                         2, "this is in no dialog"             },
+		{ "K = #FFFFFF\n== the bar\nK: x",             2, "the name of a dialog goes after ==" },
+		{ "K = #FFFFFF\n==\nK: x",                     2, "the name of a dialog goes after ==" },
+		{ "K = #FFFFFF\n== ../a\nK: x",                2, "the name of a dialog goes after ==" },
+		{ "K = #FFFFFF\n== a\nK: x\n== a\nK: x",       4, "there is a a already, in line 2"  },
+		{ "K = #FFFFFF\n== a\n\n== b\nK: x",           2, "nobody says anything in a"        },
+		{ "K = #FFFFFF\n== a\nK: x\n== b",             4, "nobody says anything in b"        },
+		{ "K = #FFFFFF\n== a\nhello",                  3, "nobody says this"                 },
+		{ "K = #FFFFFF\n== a\n: hello",                3, "nobody says this"                 },
+		{ "K = #FFFFFF\n== a\nK:",                     3, "K says nothing"                   },
+		{ "K = #FFFFFF\n== a\nRok: x",                 3, "Rok is not at the top"            },
+		{ "K = #FFFFFF\n== a\nK: x\nJ = #FFFFFF",      4, "the colours go at the top"        },
+		{ long_line.to_cstr(),                         4, "it is too long, 255 letters"      },
+	};
+	for(u32 idx = 0;
+		idx < ArrayCount(wrong);
+		++idx)
+	{
+		INFO(idx);
+		CHECK_FALSE(Read(wrong[idx].text));
+		CHECK_EQ(import.count, 0u);
+		CHECK_EQ(import.error_line, wrong[idx].line);
+		CHECK_MESSAGE(TestsContains(import.error, (char*)wrong[idx].error), import.error);
+	}
+}
+
+TEST_CASE_FIXTURE(tests_dialog_import_t, "a text as big as it can be, and one more: lines of a dialog, who speaks in it, names in the file, and no room")
+{
+	// One dialog with every line there is place for, by turns; then one more.
+	string_t names = TestsFormat("== a\n");
+	string_t text = TestsFormat("A = #FFFFFF\n");
+	string_t lines = TestsFormat("");
+	for(u32 idx = 0;
+		idx < DIALOG_LINES_MAX;
+		++idx)
+	{
+		lines = TestsFormat("%sA: %u\n", lines.to_cstr(), idx);
+	}
+	REQUIRE(Read(TestsFormat("%s%s%s", text.to_cstr(), names.to_cstr(), lines.to_cstr()).to_cstr()));
+	CHECK_EQ(DialogLineCount(&import.dialogs[0].dialog), (u32)DIALOG_LINES_MAX);
+	CHECK_FALSE(Read(TestsFormat("%s%s%sA: more", text.to_cstr(), names.to_cstr(), lines.to_cstr()).to_cstr()));
+	CHECK(TestsContains(import.error, (char*)"a has more than"));
+
+	// More names than in one dialog can be in the file, not in the dialog.
+	string_t cast = TestsFormat("");
+	string_t speech = TestsFormat("");
+	for(u32 idx = 0;
+		idx <= DIALOG_SPEAKERS_MAX;
+		++idx)
+	{
+		cast = TestsFormat("%sN%u = #FFFFFF\n", cast.to_cstr(), idx);
+		speech = TestsFormat("%sN%u: x\n", speech.to_cstr(), idx);
+	}
+	CHECK(Read(TestsFormat("%s== a\nN8: x", cast.to_cstr()).to_cstr()));
+	CHECK_FALSE(Read(TestsFormat("%s== a\n%s", cast.to_cstr(), speech.to_cstr()).to_cstr()));
+	CHECK(TestsContains(import.error, (char*)"speak in a"));
+
+	// Without room for it, it says so: nothing is written past the end.
+	u8 memory[512];
+	arena_t small = {};
+	small.data = memory;
+	small.size = sizeof(memory);
+	char *some = (char*)"K = #FFFFFF\n== a\nK: x";
+	CHECK_FALSE(DialogImportRead(&small, TestsLevelStrings(), some, cstr_size(some), &import));
+	CHECK(TestsContains(import.error, (char*)"it is too big"));
+	CHECK_EQ(small.used, 0u);
 }
 
 TEST_SUITE_END();

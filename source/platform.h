@@ -180,6 +180,10 @@ PlatformSetClipboardText(char *text, u32 length);
 global_f b32
 PlatformShowInFolder(char *path);
 
+/** Opens this file with the program the system has for its kind (a .txt: Notepad, TextEdit). False if it does not exist. */
+global_f b32
+PlatformOpenFile(char *path);
+
 /** Creates one directory (not the whole chain). Returns true if it exists afterwards. */
 global_f b32
 PlatformCreateDirectory(const char *path);

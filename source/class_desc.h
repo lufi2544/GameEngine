@@ -28,4 +28,9 @@ struct class_desc_t
 	u32 id;         // its number: the game's from GAME_TYPE_FIRST (engine_limits.h), one enum for all its classes
 	char *name;     // its word in the files: component Health { }, asset Dialog { }
 	u32 meta_type;  // its struct in the reflection of who declares it (game_module_data_t::reflection), in its numbers
+
+	// A Data Asset that can be made from a text a person writes, MY_STRUCT(DataAsset=Dialog, Import=(txt, dialogs)): 0 = from none. Its
+	// struct has then a `name_t source`: the text each one comes from.
+	char *text_extension; // ".txt"
+	char *text_folder;    // in data/, "dialogs": where the texts are, and where what they make goes
 };

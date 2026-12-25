@@ -69,6 +69,10 @@ SerializerWriteNameValue(serializer_writer_t *writer, char *key, name_t value);
 global_f void
 SerializerCopyMembers(u32 meta_type, void *dest, void *src);
 
+/** Whether all of them are 0: what nobody has set (ZII). */
+global_f b32
+SerializerBytesAreZero(void *data, u32 size);
+
 /** A fixed array (MemberFlag_IsArray) of the struct: how many of its elements are used, up to the last one that is not all zero bytes (ZII:
  * zero is empty). 0 if none, or if the member is not an array. */
 global_f u32

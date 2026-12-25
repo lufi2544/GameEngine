@@ -2911,6 +2911,21 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "an actor without what its blueprint n
 	CHECK(TestsEditorFindUIBox(&editor.ui, (char*)"It needs Sprite", false) != nullptr);
 	RenderMailBoxReturnReserver(&reserver);
 
+	// Play says it too, of the first one.
+	PressKey(InputKey_P);
+	CHECK(TestsContains(editor.notice.text, "its blueprint: it needs Sprite"));
+	PressKey(InputKey_P);
+
+	// A box that is wrong: in the Inspector, with the way to it, and in Play.
+	AssetManagerClearReflected(assets_scope.asset_manager);
+	TestsWriteTextFile((char*)path, "version 1 asset Blueprint { nodes { { id 1 function \"OnBegin\" next { 5 } } } }");
+	Step();
+	CHECK(TestsEditorFindUIBox(&editor.ui, (char*)"Box 1 of it is wrong", false) != nullptr);
+	CHECK(TestsEditorFindUIBox(&editor.ui, (char*)"See it", true) != nullptr);
+	PressKey(InputKey_P);
+	CHECK(TestsContains(editor.notice.text, "its blueprint: Box 1: It goes on to a box that is not there"));
+	PressKey(InputKey_P);
+
 	// One that cannot be read says nothing, and is not tried each frame.
 	AssetManagerClearReflected(assets_scope.asset_manager);
 	TestsWriteTextFile((char*)path, "version 1 asset Blueprint { nodes ");

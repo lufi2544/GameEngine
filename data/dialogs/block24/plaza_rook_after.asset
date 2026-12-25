@@ -1,12 +1,13 @@
 version 1
 asset Dialog
 {
-	widget "../data/widgets/dialog_widget.asset"
+	source "../data/dialogs/block24/plaza.txt"
+	widget ""
 	speakers
 	{
 		{
 			name "Rook"
-			color { r 1 g 0.4 b 0.35 a 1 }
+			color { r 1 g 0.4 b 0.34901962 a 1 }
 		}
 	}
 	lines

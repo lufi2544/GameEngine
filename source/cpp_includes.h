@@ -69,6 +69,7 @@
 #include "cook.cpp"
 #include "asset_references.cpp"
 #include "editor.cpp"
+#include "editor_text_import.cpp"
 #include "telemetry.cpp"
 #include "animation_tool.cpp"
 #include "widget_tool.cpp"

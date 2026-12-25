@@ -12,7 +12,7 @@
  *
  * A game starts (GameInit) and stops (GameShutdown) as many times as the engine wants: Play and Stop in the editor, and
  * new code (a reload stops the game, it never goes on with the memory of the old code). Every start finds its memory
- * empty. While nobody plays, no game code runs: the level being edited is the editor's.
+ * empty. While nobody plays, no game code runs (but to read a text, GameImportText): the level being edited is the editor's.
  *
  * Rules for the game's code (source/game/):
  *   - never g_memory nor SCRATCH_ARENA (in the DLL they are an empty copy): its own arenas only;
@@ -32,7 +32,7 @@
 
 // Of both sides: what the DLL exports here, engine_api_t and the structs the game reads (actor_t, shared_data...). A DLL built
 // against another version is refused.
-#define GAME_API_VERSION 38 // 38: blueprint_function_desc_t::title; 37: blueprint_given_t::memory; 36: actor_handle_t is reflected; 35: the assets of a blueprint function (asset_types and loaded_count of its row, blueprint_given_t::assets); 34: the Data Asset of an event (blueprint_function_desc_t::asset_type); 33: what a blueprint function asks for by its pointers (blueprint_given_t, b_actor and game_mode of its row), an event is said to an actor and a blueprint; 32: the components' callbacks (engine_context.h), game modes with their state and the memory, api_fingerprint (from here on, a function more or less does not need another version); 31: blueprint functions that give a value (blueprint_function_desc_t::result); 30: blueprint functions, EventManagerCreateEvent and Broadcast, AssetRegistryAssetsOfType; 29: class_desc_t (was game_type_desc_t), enum_class_kind; 28: SpriteActorSetMirrored; 27: LevelRequestChange; 26: member_definition's array_count; 25: game_type_desc_t without defaults, GameTypeKind_DataAsset; 24: ActorManagerSpawnActor without a string table; 23: game_type_desc_t (one table of the game's types), AssetManagerGet; 22: member_definition's count_offset
+#define GAME_API_VERSION 39 // 39: GameImportText, text_extension and text_folder of class_desc_t; 38: blueprint_function_desc_t::title; 37: blueprint_given_t::memory; 36: actor_handle_t is reflected; 35: the assets of a blueprint function (asset_types and loaded_count of its row, blueprint_given_t::assets); 34: the Data Asset of an event (blueprint_function_desc_t::asset_type); 33: what a blueprint function asks for by its pointers (blueprint_given_t, b_actor and game_mode of its row), an event is said to an actor and a blueprint; 32: the components' callbacks (engine_context.h), game modes with their state and the memory, api_fingerprint (from here on, a function more or less does not need another version); 31: blueprint functions that give a value (blueprint_function_desc_t::result); 30: blueprint functions, EventManagerCreateEvent and Broadcast, AssetRegistryAssetsOfType; 29: class_desc_t (was game_type_desc_t), enum_class_kind; 28: SpriteActorSetMirrored; 27: LevelRequestChange; 26: member_definition's array_count; 25: game_type_desc_t without defaults, GameTypeKind_DataAsset; 24: ActorManagerSpawnActor without a string table; 23: game_type_desc_t (one table of the game's types), AssetManagerGet; 22: member_definition's count_offset
 
 struct game_memory_t
 {
@@ -57,6 +57,34 @@ struct game_module_data_t
 	u32 function_count;                   // GameInit (BlueprintManagerRegister)
 };
 
+/* A text a person writes that becomes Data Assets (class_desc_t::text_extension), read by the game's code: it knows what the text means, and
+ * nothing of files. The engine reads the file, writes the assets and says what is wrong (editor_text_import.h). */
+#define TEXT_IMPORT_MESSAGE_MAX 256
+
+struct text_import_asset_t
+{
+	name_t name; // of its file, without folder or extension
+	u32 line;    // of the text, from 1: where it is
+	void *data;  // its struct, whole; its source is the engine's to fill in
+};
+
+struct text_import_t
+{
+	// What comes in.
+	u32 asset_type; // the class it makes: GameType_Dialog
+	char *text;
+	u32 size;
+	arena_t *arena; // the engine's, for this call: what comes out goes in it
+
+	// What comes out: all of it, or none and why.
+	text_import_asset_t *assets;
+	u32 count;
+	u32 error_line; // from 1; 0 = of the whole text
+	char error[TEXT_IMPORT_MESSAGE_MAX];
+	u32 warning_line; // it is imported, but there is something to know
+	char warning[TEXT_IMPORT_MESSAGE_MAX];
+};
+
 /* What both sides must agree on, as each one was built: the DLL's has to be the same as the engine's. The sizes catch a
  * struct that changed without GAME_API_VERSION + 1 (not all: two members swapped have the same size). */
 struct game_api_info_t
@@ -74,6 +102,7 @@ struct game_api_info_t
 	u32 type_definition_size;   // ... and its types
 	u32 game_mode_type_size;    // its game modes
 	u32 function_size;          // its blueprint functions
+	u32 text_import_size;
 };
 
 global_f game_api_info_t
@@ -93,6 +122,7 @@ GameApiInfoOfThisBuild()
 	info.type_definition_size = sizeof(type_definition);
 	info.game_mode_type_size = sizeof(game_mode_type_desc_t);
 	info.function_size = sizeof(blueprint_function_desc_t);
+	info.text_import_size = sizeof(text_import_t);
 	return info;
 }
 
@@ -110,6 +140,9 @@ GameApiInfoOfThisBuild()
 // Optional: its configuration (config.h, category Game): which of its types, its defaults and its fields. Asked when the game starts,
 // before GameInit; read from data/game.config and reached with CONFIG(shared_data, Game).
 #define GAME_CONFIG(name) void name(game_config_desc_t *config)
+// Optional: a text to the assets it says. Asked by the editor, also when nobody plays: no state, the game may not have started. False if
+// something is wrong in the text (import->error).
+#define GAME_IMPORT_TEXT(name) b32 name(engine_shared_data_t *shared_data, engine_api_t *api, text_import_t *import)
 // Each one gets: its memory, the engine's shared_data (the subsystems: SUBSYSTEM(shared_data, ActorManager)) and the engine
 // functions (api; the DLL sets g_engine_api with it first thing: GAME_ENTRY(api), engine_api_game.h).
 // The game starts: the level is loaded, its actors are there and can be moved.
@@ -127,6 +160,7 @@ typedef GAME_API_INFO(game_api_info_function_t);
 typedef GAME_MODULE_DATA(game_module_data_function_t);
 typedef GAME_PERF_BUDGETS(game_perf_budgets_function_t);
 typedef GAME_CONFIG(game_config_function_t);
+typedef GAME_IMPORT_TEXT(game_import_text_function_t);
 typedef GAME_INIT(game_init_t);
 typedef GAME_UPDATE(game_update_t);
 typedef GAME_LEVEL_LOADED(game_level_loaded_t);

@@ -1,0 +1,35 @@
+# What a writer does wrong is said where it is: a dialog with nothing in it, a line without its text, what is not saved when it is played. And
+# the Settings opened while it plays go away with Stop.
+click "dialogs"
+click "+ New"
+click "###browser_new_name"
+type a_test_script
+key Enter
+click "Dialog"
+open ../data/dialogs/a_test_script.asset
+expect box "Its list of lines is empty"
+click "Add to speakers"
+click "###name"
+type "Zed"
+key Enter
+click "Add to lines"
+click "###speaker"
+click "Zed"
+expect box "lines 1 needs its text"
+key Ctrl+S
+expect notice "Saved a_test_script.asset, with something wrong. lines 1 needs its text"
+click "###text"
+type "Hello there."
+key Enter
+expect no_box "lines 1 needs its text"
+show level
+click "Play"
+expect notice "Not saved, so the game has it as it was: a_test_script.asset"
+click "Settings"
+expect box "###Inspector"
+click "Stop"
+expect box "Actors"
+expect no_box "###settings_tab_0"
+open ../data/dialogs/a_test_script.asset
+key Ctrl+S
+expect saved ../data/dialogs/a_test_script.asset

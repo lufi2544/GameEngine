@@ -49,6 +49,10 @@ struct asset_type_desc_t
 	// nobody holds is unloaded (AssetManagerUnloadUnused). 0 = nothing of this type is loaded.
 	asset_release_t *release;
 	asset_unload_unused_t *unload_unused;
+
+	// The texts it can be made from (class_desc_t, editor_text_import.h): their extension and their folder in data/; 0 = none.
+	char *text_extension;
+	char *text_folder;
 };
 
 #define ASSETS_MAX  512

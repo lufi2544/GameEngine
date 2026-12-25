@@ -1,7 +1,8 @@
 version 1
 asset Dialog
 {
-	widget "../data/widgets/dialog_widget.asset"
+	source "../data/dialogs/block24/shop.txt"
+	widget ""
 	speakers
 	{
 		{

@@ -1,0 +1,14 @@
+# The talk of Kira and Jax in dialog_test.level.
+# How to write one: source/game/examples/dialogs.txt
+
+Kira = #FF73BF
+Jax = #66D9FF
+
+
+== intro
+
+Jax: Kira. You're late.
+Kira: The rain slowed me down. What do you have?
+Jax: A job in the lower city. Good pay, bad people.
+Kira: Bad people pay the best.
+Jax: Then follow me. And keep your gun dry.

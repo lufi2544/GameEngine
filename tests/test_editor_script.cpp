@@ -135,10 +135,13 @@ TestsRunScript(const char *script)
 #define TESTS_SCRIPT_TALK   "../data/levels/test_script_talk.level"
 #define TESTS_SCRIPT_DIALOG "../data/dialogs/a_test_script.asset"
 #define TESTS_SCRIPT_NPC    "../data/blueprints/test_script_npc.asset"
+#define TESTS_SCRIPT_TEXT   "../data/dialogs/test_script_text.txt"
+#define TESTS_SCRIPT_HELLO  "../data/dialogs/test_script_hello.asset"
+#define TESTS_SCRIPT_BYE    "../data/dialogs/test_script_bye.asset"
 #define TESTS_SCRIPT_STATS  "../data/actors/test_script_stats.asset"
 
 /* The files the scripts write: deleted before (one that crashed left them) and after. */
-static const char *k_tests_script_files[] = { TESTS_SCRIPT_COPY, TESTS_SCRIPT_BLUEPRINT, TESTS_SCRIPT_NEW, TESTS_SCRIPT_DOOR, TESTS_SCRIPT_DOOR_2, TESTS_SCRIPT_TALK, TESTS_SCRIPT_DIALOG, TESTS_SCRIPT_NPC, TESTS_SCRIPT_STATS, TESTS_SCRIPT_GAME, TESTS_SCRIPT_GAME_B };
+static const char *k_tests_script_files[] = { TESTS_SCRIPT_COPY, TESTS_SCRIPT_BLUEPRINT, TESTS_SCRIPT_NEW, TESTS_SCRIPT_DOOR, TESTS_SCRIPT_DOOR_2, TESTS_SCRIPT_TALK, TESTS_SCRIPT_DIALOG, TESTS_SCRIPT_NPC, TESTS_SCRIPT_TEXT, TESTS_SCRIPT_HELLO, TESTS_SCRIPT_BYE, TESTS_SCRIPT_STATS, TESTS_SCRIPT_GAME, TESTS_SCRIPT_GAME_B };
 
 static void
 TestsDeleteScriptFiles()
@@ -165,6 +168,7 @@ TEST_CASE("--script: the scripts of tests/data/editor")
 		{ "add_blueprint", TESTS_SCRIPT_SIZE },
 		{ "browser",       TESTS_SCRIPT_SIZE },
 		{ "talk",          TESTS_SCRIPT_SIZE " --level " TESTS_SCRIPT_TALK },
+		{ "import_text",   TESTS_SCRIPT_SIZE },
 		{ "references",    TESTS_SCRIPT_SIZE },
 		{ "input",         TESTS_SCRIPT_SIZE },
 		{ "eight_tabs",    TESTS_SCRIPT_SIZE },
@@ -184,6 +188,7 @@ TEST_CASE("--script: the scripts of tests/data/editor")
 	TestsWriteTextFile(TESTS_SCRIPT_TALK, (char*)"version 1 camera { target { x 0 y 0 z 0 } view_height 12 } actor { name \"player_start\" "
 	                   "transform { position { x 0.5 y 0 z 0.5 } rotation { x 0 y 0 z 0 } scale { x 1 y 1 z 1 } } "
 	                   "component PlayerStart { actor_type \"../data/actors/kira.asset\" } }");
+	TestsWriteTextFile(TESTS_SCRIPT_TEXT, (char*)"Zed = #FF73BF\n== test_script_hello\nZed: Hello.\n== test_script_bye\nZed: Bye.\n");
 	TestsWriteTextFile(TESTS_SCRIPT_STATS, (char*)"version 1 asset Actor { component Stats { lives 4321 speed 1 team TestTeam_Red label \"a\" } }");
 	for(u32 idx = 0;
 		idx < ArrayCount(scripts);
