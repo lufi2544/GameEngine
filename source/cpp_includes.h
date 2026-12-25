@@ -67,6 +67,7 @@
 #include "blueprint_functions.cpp"
 #include "cook_settings.cpp"
 #include "cook.cpp"
+#include "asset_references.cpp"
 #include "editor.cpp"
 #include "telemetry.cpp"
 #include "animation_tool.cpp"
@@ -74,6 +75,7 @@
 #include "data_asset_inspector.cpp"
 #include "blueprint_editor.cpp"
 #include "editor_tool.cpp"
+#include "editor_references.cpp"
 #include "editor_tab.cpp"
 #include "editor_script.cpp"
 #include "engine_main.cpp" // how it starts, for every platform's main

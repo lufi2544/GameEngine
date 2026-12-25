@@ -36,6 +36,8 @@ struct widget_value_t
 	u32 element;                  // its element in the asset, WIDGET_ELEMENTS_MAX = the asset has none of that name
 	b32 b_text;
 	char text[WIDGET_TEXT_MAX];
+	b32 b_letters;
+	u32 letters;                  // of its text, shown (WidgetManagerSetTextLetters)
 	u32 texture;                  // taken by this widget (WidgetManagerSetImage), 0 = the asset's
 	b32 b_value;
 	f32 value;
@@ -111,6 +113,11 @@ MY_GAME_API()
 global_f b32
 WidgetManagerSetText(widget_manager_t *widget_manager, widget_handle_t widget, u32 id, char *text);
 
+/** Only the first letters of its text are shown, where they are in the whole one: a line that is being said. */
+MY_GAME_API()
+global_f b32
+WidgetManagerSetTextLetters(widget_manager_t *widget_manager, widget_handle_t widget, u32 id, u32 letters);
+
 /** Its image: an asset Texture (its path), taken by this widget; 0 = back to the asset's. */
 MY_GAME_API()
 global_f b32
@@ -152,10 +159,10 @@ global_f u32
 WidgetManagerEvent(widget_manager_t *widget_manager);
 
 /** Engine thread, after the game's logic, inside the game's UI frame: every widget ticks, the shown ones are built (each one its
- * children), events go out; the files of the assets in use are looked at every WIDGET_RELOAD_SECONDS. */
+ * children), events go out. top: the pixels of the view they leave free at the top (what is over it there), 0 = none; the files of the assets in use are looked at every WIDGET_RELOAD_SECONDS. */
 global_f void
 WidgetManagerProcess(widget_manager_t *widget_manager, ui_state_t *ui, camera_t *camera, actor_manager_t *actor_manager, u32 view_width,
-                     u32 view_height, f32 dt);
+                     u32 view_height, f32 top, f32 dt);
 
 /** Every widget goes (the game stops). */
 global_f void

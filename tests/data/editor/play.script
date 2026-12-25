@@ -1,0 +1,16 @@
+# While the level plays, nothing of the editor is over the game: Stop, Build game and Settings are up in the tabs, with any tab in front.
+expect box "Inspector"
+click "Play"
+expect box "Stop"
+expect box "Build game (F10)"
+expect no_box "Inspector"
+expect no_box "Actors"
+click "Settings"
+expect box "###Inspector"
+click "Settings"
+expect no_box "###Inspector"
+click "Stop"
+expect box "Inspector"
+expect box "Actors"
+expect no_box "Stop"
+expect saved level

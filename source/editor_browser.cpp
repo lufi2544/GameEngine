@@ -191,7 +191,7 @@ EditorBrowserLowerCase(char c)
 }
 
 /** True if every word of the search is somewhere in the name. */
-internal_f b32
+global_f b32
 EditorBrowserMatches(char *name, char *search)
 {
 	char *word = search;
@@ -319,6 +319,13 @@ EditorBrowserFind(arena_t *arena, editor_browser_t *browser, asset_registry_t *a
 
 /////////////////////
 //// New assets
+
+global_f b32
+EditorBrowserCanMakeAsset(u32 asset_type)
+{
+	return AssetTypeIsDataAsset(asset_type) || (asset_type == AssetType_Actor) || (asset_type == AssetType_Animation) ||
+	       (asset_type == AssetType_Widget) || (asset_type == AssetType_Level);
+}
 
 global_f name_t
 EditorBrowserNewAsset(engine_shared_data_t *shared_data, char *folder, char *name, u32 asset_type, char **reason)
@@ -882,11 +889,9 @@ EditorBrowserBuildNew(editor_browser_t *browser, editor_frame_t *frame, ui_state
 		// What is made from nothing: the rest comes from a file (Import) or from the brush.
 		asset_type_desc_t *desc = AssetTypeAt(idx);
 		u32 asset_type = desc->asset_type;
-		b32 b_can_make = AssetTypeIsDataAsset(asset_type) || (asset_type == AssetType_Actor) || (asset_type == AssetType_Animation) ||
-		                 (asset_type == AssetType_Widget) || (asset_type == AssetType_Level);
 		char item[96];
 		text_format(item, sizeof(item), "%s###new_%u", EditorAssetTypeName(asset_type), asset_type);
-		if(b_can_make && UIDropdownItem(ui, item, false))
+		if(EditorBrowserCanMakeAsset(asset_type) && UIDropdownItem(ui, item, false))
 		{
 			frame->new_asset_type = asset_type;
 		}
@@ -918,6 +923,10 @@ EditorBrowserBuildMenu(editor_browser_t *browser, editor_frame_t *frame, ui_stat
 	{
 		frame->asset_opened = browser->menu_path;
 		frame->b_open_in_window = true;
+	}
+	if(asset && UIDropdownItem(ui, "References###menu_references", false))
+	{
+		frame->references_asked = browser->menu_path;
 	}
 	if(UIDropdownItem(ui, "Copy its path###menu_copy", false))
 	{

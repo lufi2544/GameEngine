@@ -46,6 +46,11 @@ FontLineHeight(font_t *font);
 global_f f32
 FontTextWidth(font_t *font, char *text, u32 length);
 
+/** How many of its characters go in a line this wide, cut between words, with the spaces after the last one (the next line does not begin with
+ * them). At least a word: one that does not fit by itself is not cut here. 0 only for no text. */
+global_f u32
+FontFitWords(font_t *font, char *text, u32 length, f32 width);
+
 /** Adds the text to the list, the top left of its line at x, y (pixels; rounded to whole pixels so the glyph texels
  * land exactly on screen pixels, sharp). One quad per visible character. */
 global_f void

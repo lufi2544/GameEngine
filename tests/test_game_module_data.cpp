@@ -152,7 +152,7 @@ struct tests_game_module_data_table_t
 		types_of_game.game_modes = modes;
 		types_of_game.game_mode_count = 2;
 		types_of_game.game_mode_default = 2;
-		functions[0] = { BlueprintFunction_Action, (char*)"BadHurt", (char*)"Hurts it.", GAME_TYPE_FIRST, 0, true, 1, 2, 0, {} };
+		functions[0] = { BlueprintFunction_Action, (char*)"BadHurt", (char*)"Hurts it.", GAME_TYPE_FIRST, 0, true, 1, 2, 0, {}, 0, 0, (char*)"Hurt it" };
 		functions[1] = { BlueprintFunction_Question, (char*)"BadIsHurt", 0, 0, 0, false, 0, 0, 0, {} };
 		types_of_game.functions = functions;
 		types_of_game.function_count = 2;
@@ -311,6 +311,7 @@ TEST_CASE_FIXTURE(tests_game_module_data_fixture_t, "its blueprint functions are
 	blueprint_function_desc_t *hurt = BlueprintFunctionFind((char*)"BadHurt");
 	REQUIRE(hurt != nullptr);
 	CHECK(TestsText(hurt->help) == "Hurts it.");
+	CHECK(TestsText(hurt->title) == "Hurt it");
 	CHECK_EQ(hurt->component, (u32)GAME_TYPE_FIRST);
 	CHECK(hurt->b_actor);
 	CHECK_EQ(hurt->game_mode, 1u);
@@ -318,6 +319,7 @@ TEST_CASE_FIXTURE(tests_game_module_data_fixture_t, "its blueprint functions are
 	CHECK(TestsText(ReflectionFindType(hurt->parameters)->name) == "tests_bad_t");
 	REQUIRE(BlueprintFunctionFind((char*)"BadIsHurt") != nullptr);
 	CHECK(TestsText(BlueprintFunctionFind((char*)"BadIsHurt")->help) == "");
+	CHECK(BlueprintFunctionFind((char*)"BadIsHurt")->title == nullptr);
 	CHECK(BlueprintFunctionFind((char*)"WaitSeconds") != nullptr);
 
 	// What a value gives, by the engine's number: an s32 is 1 for this game.

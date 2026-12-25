@@ -122,6 +122,7 @@ struct editor_frame_t
 	b32 b_open_in_window;  // ... in a window of its own (with Ctrl)
 	actor_handle_t asset_opened_by; // ... the actor that uses it, none = asked from somewhere else
 	u32 new_asset_type;    // the browser's New: make one of this class in the open folder, AssetType_None = no
+	name_t references_asked; // the browser's menu: the references of this asset
 	name_t path_copied;    // the browser's menu: this path to the clipboard
 	name_t path_shown;     // ... and this one shown in the system's file browser
 	b32 b_browser_clicked; // the Content button, as Ctrl+B
@@ -174,6 +175,8 @@ enum enum_editor_font
 {
 	EditorFont_UI,
 	EditorFont_Mono,
+	EditorFont_UI75, // the UI's, for what is seen from further away (the zoom of the blueprints): a letter is not shrunk, it is made that size
+	EditorFont_UI50,
 
 	EditorFont_Num
 };
@@ -341,6 +344,8 @@ struct editor_t
 
 	char level_name[EDITOR_LEVEL_NAME_MAX]; // typed for Save as
 
+	char actor_search[64];     // the Actors panel: only the ones it finds
+	b32 b_transform_folded;    // the Inspector's Transform, closed
 	actor_handle_t selected;   // ACTOR_HANDLE_NONE = nothing (EditorSelectedActor)
 	actor_handle_t isolated;   // the isolated view (I): only this actor, on the grid; none = the whole level
 	camera_t isolate_camera;   // the camera before isolating, back when leaving
@@ -435,6 +440,7 @@ EditorNoticeDraw(editor_notice_t *notice, ui_state_t *ui, f32 dt, ui_draw_list_t
 global_f void
 EditorNotify(editor_t *editor, u32 verbosity, char *format, ...);
 
+#define EDITOR_ASSET_LIST_WIDTH  360.0f // its list, wider: the names are read whole
 #define EDITOR_ASSET_FIELD_WIDTH 150.0f // the dropdown of an asset: its buttons fit after it in the Inspector
 
 /** Where the editable properties come from and what they can take: the component type (its asset properties,
@@ -447,8 +453,16 @@ struct editor_property_context_t
 	asset_registry_t *asset_registry; // 0 = none
 	u32 soft_asset_type;              // the soft assets drawn can only be of this class (EditorSoftAssetClass); AssetType_None: of any
 	editor_open_asset_t *open_asset;  // where Open leaves the asset it was clicked for; 0 = the assets have no Open
+	engine_shared_data_t *shared_data; // a new asset can be made from the list of them; 0 = it cannot
+	f32 text_width;                   // the texts are a UITextArea this wide; 0 = a UITextField
+	u32 names_type;                   // the struct whose arrays give names to pick (EditorFindNames), and it; 0 = every name is typed
+	void *names_data;
 	b32 b_skip_arrays;                // whoever draws edits the arrays elsewhere (the Data Asset Inspector, on its left)
 };
+
+/** An asset as the editor calls it: its file's name, without ".asset". */
+global_f void
+EditorAssetShownName(char *path, char *out, u32 capacity);
 
 /** The "Open" next to an asset property: its asset is asked for in context->open_asset. Dimmed and inert if there is none, or its class is not
  * edited in a tab. Nothing if the context has no open_asset. */

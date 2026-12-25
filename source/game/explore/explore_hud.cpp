@@ -53,7 +53,7 @@ ExploreHudMakePrompt(explore_hud_t *hud, engine_shared_data_t *shared_data, expl
 	{
 		name = near->interactable->label;
 	}
-	text_format(text, sizeof(text), (char*)"[E] %s", !NameIsNone(name) ? NameText(name) : (near->interactable ? "Use" : "Talk"));
+	text_format(text, sizeof(text), (char*)"[E] %s", !NameIsNone(name) ? NameText(name) : (near->trigger ? "Talk" : "Use"));
 	hud->prompt = ExploreHudSpawn(shared_data, (char*)EXPLORE_PROMPT_ASSET, ExploreHudId_Text + 1);
 	WidgetManagerSetText(widget_manager, hud->prompt, ExploreHudId_Text, text);
 	WidgetManagerFollowActor(widget_manager, hud->prompt, near->actor, over);

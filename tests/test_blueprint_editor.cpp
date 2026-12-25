@@ -86,6 +86,23 @@ struct tests_blueprint_editor_t
 		Frame();
 	}
 
+	/** If some box says something with this in it: the ones that do not fit are cut. */
+	b32 ShowsPart(const char *part)
+	{
+		for(ui_box_t *box = window.ui.root;
+			box;
+			box = UIBoxAfter(box, window.ui.root))
+		{
+			char text[256];
+			text_format(text, sizeof(text), "%.*s", box->text ? (s32)box->text_length : 0, box->text ? box->text : (char*)"");
+			if(TestsContains(text, (char*)part))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
 	void ClickText(const char *text)
 	{
 		Frame();
@@ -242,13 +259,13 @@ TEST_CASE_FIXTURE(tests_blueprint_editor_t, "the right button on nothing: every 
 {
 	Open();
 	RightClick(400.0f, 600.0f);
-	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"  On Begin", true));
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"  When it begins", true));
 	window.Type((char*)"mirrored set");
 	Frame();
 	Frame();
-	CHECK_FALSE(TestsEditorFindUIBox(&window.ui, (char*)"  On Begin", true));
-	CHECK_FALSE(TestsEditorFindUIBox(&window.ui, (char*)"  Sprite Is Mirrored", true));
-	ClickText("  Sprite Set Mirrored");
+	CHECK_FALSE(TestsEditorFindUIBox(&window.ui, (char*)"  When it begins", true));
+	CHECK_FALSE(TestsEditorFindUIBox(&window.ui, (char*)"  If the sprite is mirrored", true));
+	ClickText("  Mirror the sprite");
 	blueprint_node_t *made = Node(4);
 	CHECK(TestsText(NameText(made->function)) == "SpriteSetMirrored");
 	CHECK_EQ(blueprint_editor->selected, 4u);
@@ -266,8 +283,9 @@ TEST_CASE_FIXTURE(tests_blueprint_editor_t, "opened from an actor: the functions
 	blueprint_editor->actor = ActorManagerFindActor(&actor_fixture.actor_manager, actor_fixture.actor.handle);
 	REQUIRE(blueprint_editor->actor);
 	RightClick(400.0f, 600.0f);
-	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"  Wait Seconds", true));
-	CHECK_FALSE(TestsEditorFindUIBox(&window.ui, (char*)"  Sprite Set Mirrored", true));
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"  Wait some seconds", true));
+	CHECK_FALSE(TestsEditorFindUIBox(&window.ui, (char*)"  Mirror the sprite", true));
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"  When it begins", true)); // the events, always
 
 	// The menu is open: it has a sprite from now on.
 	sprite_component_t sprite = SpriteComponent();
@@ -275,8 +293,8 @@ TEST_CASE_FIXTURE(tests_blueprint_editor_t, "opened from an actor: the functions
 	REQUIRE(ActorManagerActorAddComponent(&actor_fixture.actor_manager, actor_fixture.actor.handle, ComponentType_Sprite, &sprite));
 	RenderMailBoxReturnReserver(&actor_fixture.reserver);
 	Frame();
-	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"  Sprite Set Mirrored", true));
-	CHECK_FALSE(TestsEditorFindUIBox(&window.ui, (char*)"  Animation Set State", true));
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"  Mirror the sprite", true));
+	CHECK_FALSE(TestsEditorFindUIBox(&window.ui, (char*)"  Play an animation", true));
 	window.MoveMouse(420.0f, 700.0f);
 	window.input.wheel = -50.0f; // it is at the end of the list
 	Frame();
@@ -287,16 +305,16 @@ TEST_CASE_FIXTURE(tests_blueprint_editor_t, "opened from an actor: the functions
 	Frame();
 	window.input.wheel = 0.0f;
 	Frame();
-	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"  Animation Set State", true));
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"  Play an animation", true));
 
 	// Searched, it is there without asking.
 	Click(1000.0f, 850.0f); // out of the menu: it closes
 	RightClick(400.0f, 600.0f);
-	CHECK_FALSE(TestsEditorFindUIBox(&window.ui, (char*)"  Animation Set State", true));
+	CHECK_FALSE(TestsEditorFindUIBox(&window.ui, (char*)"  Play an animation", true));
 	window.Type((char*)"animation");
 	Frame();
 	Frame();
-	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"  Animation Set State", true));
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"  Play an animation", true));
 }
 
 TEST_CASE_FIXTURE(tests_blueprint_editor_t, "what it needs is said, with the actors of the level that have it and lack something: a click asks for one")
@@ -386,6 +404,360 @@ TEST_CASE_FIXTURE(tests_blueprint_editor_t, "what it is given is edited on the r
 	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"of Jax", false));
 }
 
+TEST_CASE_FIXTURE(tests_blueprint_editor_t, "the menu: Enter picks the first one of what was searched, and it says when there is nothing")
+{
+	Open();
+	RightClick(400.0f, 600.0f);
+	CHECK_FALSE(TestsEditorFindUIBox(&window.ui, (char*)"Nothing found", false));
+	window.Type((char*)"xyzzy");
+	Frame();
+	Frame();
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"Nothing found", false));
+	window.input.b_enter_pressed = true;
+	Frame();
+	window.input.b_enter_pressed = false;
+	Frame();
+	CHECK_FALSE(Has(4));
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"Nothing found", false)); // still open
+
+	// By a word of its help: the code calls it WaitSeconds.
+	Click(1000.0f, 850.0f);
+	RightClick(400.0f, 600.0f);
+	window.Type((char*)"pause");
+	Frame();
+	window.input.b_enter_pressed = true;
+	Frame();
+	window.input.b_enter_pressed = false;
+	Frame();
+	REQUIRE(Has(4));
+	CHECK(TestsText(NameText(Node(4)->function)) == "WaitSeconds");
+	CHECK_FALSE(Has(5));
+	CHECK_FALSE(TestsEditorFindUIBox(&window.ui, (char*)"  Wait some seconds", true)); // closed
+}
+
+TEST_CASE_FIXTURE(tests_blueprint_editor_t, "a wire goes round the boxes that are in its way, and straight if there are none")
+{
+	Open("{ id 1 function \"RandomRange\" x 0 y 0 } { id 2 function \"SpriteIsMirrored\" x 320 y 0 } { id 3 function \"IsGreater\" x 640 y 0 }"
+	     "{ id 4 function \"IsLess\" x 320 y 300 }");
+	editor_tool_point_t points[BLUEPRINT_EDITOR_ROUTE_MAX];
+	u32 targets[] = { 3, 4, 1 };
+	u32 expected[] = { BLUEPRINT_EDITOR_ROUTE_MAX, 4, BLUEPRINT_EDITOR_ROUTE_MAX }; // round the 2, straight, and back
+	for(u32 idx = 0;
+		idx < ArrayCount(targets);
+		++idx)
+	{
+		CAPTURE(targets[idx]);
+		blueprint_node_t *from = Node((targets[idx] == 1) ? 4 : 1);
+		blueprint_node_t *to = Node(targets[idx]);
+		SCRATCH_ARENA(&g_memory.transient);
+		u32 rect_count = 0;
+		ui_rect_t *rects = BlueprintEditorNodeRects(temp_arena, blueprint_editor, &rect_count);
+		blueprint_node_t *nodes = blueprint_editor->working->nodes;
+		ui_rect_t from_rect = rects[from - nodes];
+		ui_rect_t to_rect = rects[to - nodes];
+		u32 count = BlueprintEditorRouteWire(rects, rect_count, (u32)(from - nodes), (u32)(to - nodes), from_rect.x1, from_rect.y0 + 11.0f, to_rect.x0, to_rect.y0 + 77.0f, 0.0f, points);
+		CHECK_EQ(count, expected[idx]);
+
+		// From one to the other, each stretch in line, and none over a box.
+		CHECK_EQ(points[0].x, from_rect.x1);
+		CHECK_EQ(points[count - 1].y, to_rect.y0 + 77.0f);
+		for(u32 at = 0;
+			at + 1 < count;
+			++at)
+		{
+			CHECK(((points[at].x == points[at + 1].x) || (points[at].y == points[at + 1].y)));
+			for(u32 id = 1;
+				id <= 4;
+				++id)
+			{
+				ui_rect_t rect = rects[Node(id) - nodes];
+				f32 left = (points[at].x < points[at + 1].x) ? points[at].x : points[at + 1].x;
+				f32 right = (points[at].x < points[at + 1].x) ? points[at + 1].x : points[at].x;
+				f32 top = (points[at].y < points[at + 1].y) ? points[at].y : points[at + 1].y;
+				f32 bottom = (points[at].y < points[at + 1].y) ? points[at + 1].y : points[at].y;
+				CHECK_FALSE(((left < rect.x1) && (right > rect.x0) && (top < rect.y1) && (bottom > rect.y0)));
+			}
+		}
+	}
+}
+
+TEST_CASE_FIXTURE(tests_blueprint_editor_t, "what does not fit in a box ends in three dots")
+{
+	Open("{ id 1 function \"LevelChange\" values { { name \"level\" text \"a_level_with_a_name_that_is_much_longer_than_any_box\" } } }");
+	CHECK(ShowsPart("level: a_level_with"));
+	CHECK_FALSE(ShowsPart("longer_than_any_box"));
+	CHECK(ShowsPart("..."));
+}
+
+TEST_CASE("every function that a blueprint can use has a title for people, and no two the same")
+{
+	for(u32 idx = 0;
+		idx < BlueprintFunctionCount();
+		++idx)
+	{
+		blueprint_function_desc_t *function = BlueprintFunctionAt(idx);
+		if(BlueprintPropertyTypeOfFunction(function) || TestsContains(function->name, (char*)"Tests"))
+		{
+			continue; // the ones of a property say its name
+		}
+		CAPTURE(function->name);
+		REQUIRE(function->title);
+		for(u32 other = 0;
+			other < idx;
+			++other)
+		{
+			char *title = BlueprintFunctionAt(other)->title;
+			CHECK_FALSE((title && cstr_compare(title, function->title)));
+		}
+	}
+}
+
+TEST_CASE_FIXTURE(tests_blueprint_editor_t, "zoom: the wheel goes nearer and further round the mouse, boxes are moved by what the mouse moves, and F sees it all")
+{
+	Open("{ id 1 function \"OnBegin\" next { 2 } } { id 2 function \"WaitSeconds\" x 300 } { id 3 function \"WaitSeconds\" x 3000 y 200 }");
+	CHECK(ShowsPart("1 more >"));
+
+	// Further, in bits: what is under the mouse stays.
+	ui_rect_t before = BlueprintEditorNodeRect(blueprint_editor, Node(2));
+	window.MoveMouse(before.x0, before.y0);
+	window.input.wheel = -0.5f;
+	Frame();
+	CHECK_EQ(blueprint_editor->zoom, (u32)BlueprintEditorZoom_100);
+	Frame();
+	window.input.wheel = 0.0f;
+	CHECK_EQ(blueprint_editor->zoom, (u32)BlueprintEditorZoom_75);
+	ui_rect_t rect = BlueprintEditorNodeRect(blueprint_editor, Node(2));
+	CHECK(F32Abs(rect.x0 - before.x0) <= 1.0f);
+	CHECK(F32Abs(rect.y0 - before.y0) <= 1.0f);
+	CHECK_EQ(rect.x1 - rect.x0, BLUEPRINT_EDITOR_NODE_WIDTH * 0.75f);
+
+	// 75 pixels of the window are 100 of the graph.
+	Drag(rect.x0 + 30.0f, rect.y0 + 5.0f, rect.x0 + 105.0f, rect.y0 + 5.0f);
+	CHECK_EQ(Node(2)->x, 400.0f);
+	CHECK_EQ(Node(2)->y, 0.0f);
+
+	// A wire is pulled the same, and a new box goes where the menu was.
+	PullWire(2, 0, rect.x0 + 400.0f, rect.y0 + 300.0f);
+	Frame();
+	window.Type((char*)"pause");
+	Frame();
+	Frame();
+	ClickText("  Wait some seconds");
+	CHECK_EQ(Node(2)->next[0], 4u);
+	ui_rect_t made = BlueprintEditorNodeRect(blueprint_editor, Node(4));
+	CHECK(F32Abs(made.x0 - (rect.x0 + 400.0f)) <= 1.0f);
+	CHECK(F32Abs(made.y0 - (rect.y0 + 300.0f)) <= 1.0f);
+
+	// All of it, from as near as it fits; and never past the ends.
+	Key(InputKey_F);
+	CHECK_EQ(blueprint_editor->zoom, (u32)BlueprintEditorZoom_25);
+	CHECK_FALSE(ShowsPart("more"));
+	window.MoveMouse(600.0f, 500.0f);
+	window.input.wheel = -5.0f;
+	Frame();
+	CHECK_EQ(blueprint_editor->zoom, (u32)BlueprintEditorZoom_25);
+	window.input.wheel = 9.0f;
+	Frame();
+	CHECK_EQ(blueprint_editor->zoom, (u32)BlueprintEditorZoom_100);
+	window.input.wheel = 0.0f;
+}
+
+TEST_CASE_FIXTURE(tests_blueprint_editor_t, "several boxes: picked with Shift or Ctrl, moved, duplicated and deleted together, each one a single undo")
+{
+	Open();
+	ui_rect_t one = BlueprintEditorNodeRect(blueprint_editor, Node(1));
+	ui_rect_t two = BlueprintEditorNodeRect(blueprint_editor, Node(2));
+	SetKeyState(InputKey_Shift, true);
+	Drag(two.x1 - 5.0f, two.y1 + 60.0f, one.x0 + 5.0f, one.y0 - 10.0f); // from any corner
+	SetKeyState(InputKey_Shift, false);
+	CHECK_EQ(blueprint_editor->picked_count, 2u);
+	CHECK(BlueprintEditorIsPicked(blueprint_editor, 1));
+	CHECK(BlueprintEditorIsPicked(blueprint_editor, 2));
+	CHECK_FALSE(BlueprintEditorIsPicked(blueprint_editor, 3));
+	Frame();
+	CHECK(ShowsPart("2 boxes picked"));
+
+	Drag(two.x0 + 30.0f, two.y0 + 5.0f, two.x0 + 50.0f, two.y0 + 105.0f);
+	CHECK_EQ(Node(1)->x, 20.0f);
+	CHECK_EQ(Node(1)->y, 100.0f);
+	CHECK_EQ(Node(2)->x, 320.0f);
+	CHECK_EQ(Node(2)->y, 100.0f);
+	CHECK_EQ(Node(3)->x, 600.0f);
+	Key(InputKey_Z, true);
+	CHECK_EQ(Node(1)->x, 0.0f);
+	CHECK_EQ(Node(2)->x, 300.0f);
+	CHECK_EQ(blueprint_editor->picked_count, 2u);
+
+	// Duplicated: the wire between them too, the one that goes out of them not.
+	Key(InputKey_D, true);
+	CHECK_EQ(Node(4)->next[0], 5u);
+	CHECK_EQ(Node(5)->next[0], 0u);
+	CHECK_EQ(Node(5)->x, 324.0f);
+	CHECK(BlueprintEditorIsPicked(blueprint_editor, 4));
+	CHECK_FALSE(BlueprintEditorIsPicked(blueprint_editor, 1));
+	Key(InputKey_Backspace);
+	CHECK_FALSE(Has(4));
+	CHECK_FALSE(Has(5));
+	CHECK(Has(1));
+
+	// Ctrl puts one more, or takes it off; a click leaves only one.
+	ClickNode(1);
+	window.input.b_ctrl = true;
+	ClickNode(3);
+	CHECK_EQ(blueprint_editor->picked_count, 2u);
+	ClickNode(1);
+	window.input.b_ctrl = false;
+	CHECK_EQ(blueprint_editor->selected, 3u);
+	CHECK_EQ(blueprint_editor->picked_count, 0u);
+	Key(InputKey_A, true);
+	CHECK_EQ(blueprint_editor->picked_count, 3u);
+	ClickNode(2);
+	CHECK_EQ(blueprint_editor->selected, 2u);
+	CHECK_EQ(blueprint_editor->picked_count, 0u);
+}
+
+TEST_CASE_FIXTURE(tests_blueprint_editor_t, "copy and paste, in another blueprint: with their wires and the properties they use, and not at all if they do not fit")
+{
+	TestsWriteTextFile((char*)TESTS_BLUEPRINT_EDITOR_FILE, (char*)"version 1\nasset Blueprint { properties { { name \"times\" text \"4\" } { name \"other\" } } nodes {"
+	                   "{ id 1 function \"OnBegin\" next { 2 } }"
+	                   "{ id 2 function \"PropertyAddNumber\" x 300 next { 3 } values { { name \"property\" text \"times\" } { name \"amount\" text \"2\" from 7 } } }"
+	                   "{ id 3 function \"WaitSeconds\" x 600 y 50 values { { name \"seconds\" text \"5\" from 8 } } }"
+	                   "{ id 7 function \"Add\" x 300 y 300 } { id 8 function \"ToFloat\" x 600 y 300 } } }");
+	REQUIRE(BlueprintEditorOpen(blueprint_editor, NameFromText(TestsLevelStrings(), (char*)TESTS_BLUEPRINT_EDITOR_FILE)));
+	Frame();
+	window.input.b_ctrl = true;
+	ClickNode(2);
+	ClickNode(3);
+	ClickNode(7);
+	window.input.b_ctrl = false;
+	CHECK_EQ(blueprint_editor->picked_count, 3u);
+	Key(InputKey_C, true);
+	CHECK(TestsContains(blueprint_editor->notice.text, (char*)"Copied: 3 boxes"));
+
+	Open("{ id 5 function \"OnBegin\" }");
+	window.MoveMouse(500.0f, 400.0f);
+	Key(InputKey_V, true);
+	CHECK_EQ(blueprint_editor->picked_count, 3u);
+	CHECK_EQ(Node(6)->next[0], 7u);
+	CHECK_EQ(From(6, "amount"), 8u);   // came with them
+	CHECK_EQ(From(7, "seconds"), 0u);  // did not: its text counts again
+	CHECK(Value(7, "seconds") == "5");
+	CHECK_EQ(BlueprintEditorNodeRect(blueprint_editor, Node(6)).x0, 500.0f);
+	CHECK_EQ(BlueprintEditorNodeRect(blueprint_editor, Node(6)).y0, 400.0f);
+	CHECK_EQ(Node(7)->y - Node(6)->y, 50.0f);
+	CHECK(TestsText(NameText(blueprint_editor->working->properties[0].name)) == "times");
+	CHECK(TestsText(NameText(blueprint_editor->working->properties[0].text)) == "4");
+	CHECK(NameIsNone(blueprint_editor->working->properties[1].name)); // nobody used it
+
+	// Again, until they do not fit: nothing changes.
+	for(u32 idx = 0;
+		idx < BLUEPRINT_NODES_MAX / 3;
+		++idx)
+	{
+		BlueprintEditorPaste(blueprint_editor, 0.0f, 0.0f);
+	}
+	CHECK_FALSE(BlueprintEditorPaste(blueprint_editor, 0.0f, 0.0f));
+	CHECK(TestsContains(blueprint_editor->notice.text, (char*)"No room for 3 more boxes"));
+	CHECK(blueprint_editor->working->nodes[BLUEPRINT_NODES_MAX - 1].id == 0);
+	CHECK(NameIsNone(blueprint_editor->working->properties[1].name)); // the one there was is used
+}
+
+TEST_CASE_FIXTURE(tests_blueprint_editor_t, "comments: round what is picked, written, moved with the boxes in it, made bigger, saved and deleted")
+{
+	Open();
+	ClickNode(1);
+	ui_rect_t one = BlueprintEditorNodeRect(blueprint_editor, Node(1));
+	RightClick(one.x0 + 30.0f, one.y0 + 5.0f);
+	ClickText("Put a comment round");
+	blueprint_comment_t *comment = &blueprint_editor->working->comments[0];
+	CHECK(comment->x < Node(1)->x);
+	CHECK(comment->y < Node(1)->y);
+	CHECK(comment->x + comment->width > Node(1)->x + BLUEPRINT_EDITOR_NODE_WIDTH);
+	CHECK(comment->x + comment->width < Node(3)->x);
+	CHECK_EQ(blueprint_editor->comment_selected, 1u);
+
+	// Its text is asked for at once.
+	Frame();
+	window.Type((char*)"How it begins");
+	Frame();
+	window.input.b_enter_pressed = true;
+	Frame();
+	Frame();
+	CHECK(TestsText(NameText(comment->text)) == "How it begins");
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"How it begins", true));
+
+	// By its title: the box in it goes too, the others do not.
+	f32 x = comment->x;
+	f32 y = comment->y;
+	ui_rect_t graph = blueprint_editor->graph_rect;
+	f32 window_x = graph.x0 + blueprint_editor->graph_x + x;
+	f32 window_y = graph.y0 + blueprint_editor->graph_y + y;
+	Drag(window_x + 20.0f, window_y + 8.0f, window_x + 60.0f, window_y + 208.0f);
+	CHECK_EQ(comment->x, x + 40.0f);
+	CHECK_EQ(comment->y, y + 200.0f);
+	CHECK_EQ(Node(1)->x, 40.0f);
+	CHECK_EQ(Node(1)->y, 200.0f);
+	CHECK_EQ(Node(2)->y, 0.0f);
+
+	// By its corner; never smaller than it can be read.
+	f32 width = comment->width;
+	f32 corner_x = window_x + 40.0f + width - 6.0f;
+	f32 corner_y = window_y + 200.0f + comment->height - 6.0f;
+	Drag(corner_x, corner_y, corner_x + 50.0f, corner_y + 30.0f);
+	CHECK_EQ(comment->width, width + 50.0f);
+	Drag(corner_x + 50.0f, corner_y + 30.0f, corner_x - 900.0f, corner_y);
+	CHECK_EQ(comment->width, BLUEPRINT_EDITOR_COMMENT_MIN);
+	Key(InputKey_Z, true);
+	CHECK_EQ(comment->width, width + 50.0f);
+
+	// Saved and opened again: the boxes are the same with it or without it.
+	CHECK(BlueprintEditorSave(blueprint_editor));
+	REQUIRE(BlueprintEditorOpen(blueprint_editor, blueprint_editor->file));
+	CHECK(TestsText(NameText(comment->text)) == "How it begins");
+	CHECK_EQ(comment->width, width + 50.0f);
+	Frame();
+	ClickText("How it begins");
+	CHECK_EQ(blueprint_editor->comment_selected, 1u);
+	Key(InputKey_Backspace);
+	CHECK_EQ(comment->width, 0.0f);
+	CHECK(Has(1));
+}
+
+TEST_CASE_FIXTURE(tests_blueprint_editor_t, "in Play: what is waiting, whose and in which box, and a click goes there")
+{
+	tests_actor_fixture_t actor_fixture;
+	tests_subsystem_scope_t actor_scope(Subsystem_ActorManager, &actor_fixture.actor_manager);
+	Open("{ id 1 function \"OnBegin\" } { id 2 function \"WaitSeconds\" x 4000 y 100 }");
+	CHECK_FALSE(ShowsPart("No blueprint is waiting"));
+	blueprint_editor->b_playing = true;
+	Frame();
+	Frame();
+	CHECK(ShowsPart("No blueprint is waiting"));
+
+	ActorManagerFindActor(&actor_fixture.actor_manager, actor_fixture.actor.handle)->name = Name("brick");
+	for(u32 idx = 0;
+		idx < 7;
+		++idx)
+	{
+		blueprint_run_t *run = &blueprint_manager.runs[blueprint_manager.run_count++];
+		*run = {};
+		run->blueprint = blueprint_editor->file;
+		run->actor = actor_fixture.actor.handle;
+		run->node = 2;
+		run->seconds = 1.25f + (f32)idx;
+	}
+	Frame();
+	CHECK(ShowsPart("s  brick: Wait some seconds"));
+	CHECK(ShowsPart("and 3 more"));
+	ui_box_t *line = UIFindBoxByKey(&window.ui, (char*)"running_0");
+	REQUIRE(line);
+	Click(line->visible_rect.x0 + 3.0f, line->visible_rect.y0 + 3.0f);
+	CHECK_EQ(blueprint_editor->selected, 2u);
+	CHECK(BlueprintEditorNodeRect(blueprint_editor, Node(2)).x1 < blueprint_editor->graph_rect.x1);
+	blueprint_manager.run_count = 0;
+	blueprint_editor->b_playing = false;
+}
+
 TEST_CASE("the names of the code, as people read them")
 {
 	struct tests_shown_name_t
@@ -412,10 +784,10 @@ TEST_CASE("the names of the code, as people read them")
 		idx < ArrayCount(names);
 		++idx)
 	{
-		CHECK(TestsText(BlueprintEditorShownName((char*)names[idx].name, text, sizeof(text))) == names[idx].shown);
+		CHECK(TestsText(EditorToolShownName((char*)names[idx].name, text, sizeof(text))) == names[idx].shown);
 	}
 	char small[8];
-	CHECK(cstr_size(BlueprintEditorShownName((char*)"SpriteSetMirrored", small, sizeof(small))) < sizeof(small)); // cut, never past its end
+	CHECK(cstr_size(EditorToolShownName((char*)"SpriteSetMirrored", small, sizeof(small))) < sizeof(small)); // cut, never past its end
 }
 
 TEST_CASE_FIXTURE(tests_blueprint_editor_t, "a wire let go of on nothing: the menu has only what it fits in, and the one picked is made there with the wire")
@@ -423,11 +795,11 @@ TEST_CASE_FIXTURE(tests_blueprint_editor_t, "a wire let go of on nothing: the me
 	Open();
 	PullWire(3, 0, 700.0f, 500.0f);
 	Frame();
-	CHECK_FALSE(TestsEditorFindUIBox(&window.ui, (char*)"  On Begin", true)); // nothing goes on to an event
+	CHECK_FALSE(TestsEditorFindUIBox(&window.ui, (char*)"  When it begins", true)); // nothing goes on to an event
 	window.Type((char*)"add");
 	Frame();
 	Frame();
-	CHECK_FALSE(TestsEditorFindUIBox(&window.ui, (char*)"  Add", true)); // ... nor to a value
+	CHECK_FALSE(TestsEditorFindUIBox(&window.ui, (char*)"  a + b", true)); // ... nor to a value
 	Click(1000.0f, 850.0f); // closed without picking: nothing has changed
 	Frame();
 	CHECK_EQ(blueprint_editor->wire_from, 0u);
@@ -439,7 +811,7 @@ TEST_CASE_FIXTURE(tests_blueprint_editor_t, "a wire let go of on nothing: the me
 	window.Type((char*)"set mirrored");
 	Frame();
 	Frame();
-	ClickText("  Sprite Set Mirrored");
+	ClickText("  Mirror the sprite");
 	CHECK_EQ(Node(2)->next[0], 4u);
 	CHECK(TestsText(NameText(Node(4)->function)) == "SpriteSetMirrored");
 	CHECK_EQ(BlueprintEditorNodeRect(blueprint_editor, Node(4)).x0, 700.0f);
@@ -450,7 +822,7 @@ TEST_CASE_FIXTURE(tests_blueprint_editor_t, "a wire let go of on nothing: the me
 
 	// The menu of the right button has everything again.
 	RightClick(400.0f, 600.0f);
-	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"  On Begin", true));
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"  When it begins", true));
 }
 
 TEST_CASE_FIXTURE(tests_blueprint_editor_t, "what is wrong, clicked: its box is picked, in the middle")
@@ -557,7 +929,7 @@ TEST_CASE_FIXTURE(tests_blueprint_editor_t, "values: pulled from a result to a p
 	CHECK(Value(2, "seconds") == "1.5"); // for when it goes
 	CHECK_EQ(Node(2)->next[0], 0u);
 	Frame();
-	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"seconds: To Float", false));
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"seconds: To a decimal number", false));
 	Key(InputKey_Z, true); // the whole pull is one change
 	CHECK_EQ(From(2, "seconds"), 0u);
 	Key(InputKey_Y, true);
@@ -607,11 +979,11 @@ TEST_CASE_FIXTURE(tests_blueprint_editor_t, "values: pulled from a result to a p
 	BlueprintEditorValuePoint(blueprint_editor, Node(4), NAME_NONE, &x, &y);
 	Drag(x - 8.0f, y, 900.0f, 700.0f);
 	Frame();
-	CHECK_FALSE(TestsEditorFindUIBox(&window.ui, (char*)"  Wait Seconds", true)); // a number, not a whole one
+	CHECK_FALSE(TestsEditorFindUIBox(&window.ui, (char*)"  Wait some seconds", true)); // a number, not a whole one
 	window.Type((char*)"subtract");
 	Frame();
 	Frame();
-	ClickText("  Subtract");
+	ClickText("  a - b");
 	CHECK_EQ(From(6, "a"), 4u);
 	CHECK_EQ(From(6, "b"), 0u);
 
@@ -627,7 +999,7 @@ TEST_CASE_FIXTURE(tests_blueprint_editor_t, "one that comes by a wire is not wri
 	REQUIRE(BlueprintEditorConnectValue(blueprint_editor, 4, NAME_NONE, 5, Name("a")));
 	ClickNode(2);
 	CHECK_FALSE(UIFindBoxByKey(&window.ui, (char*)"seconds"));
-	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"seconds: from 3 To Float", false));
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"seconds: from 3 To a decimal number", false));
 	ClickText("Take its wire off");
 	CHECK_EQ(From(2, "seconds"), 0u);
 	Frame();
@@ -677,10 +1049,10 @@ TEST_CASE_FIXTURE(tests_blueprint_editor_t, "in Play: a value that came by a wir
 	blueprint_manager.visit_count = 1;
 	blueprint_manager.seconds = 10.1f;
 	Frame();
-	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"seconds: To Float = 2.25", false));
+	CHECK(ShowsPart("seconds = 2.25 (To a"));
 	blueprint_manager.seconds = 20.0f;
 	Frame();
-	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"seconds: To Float", false));
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"seconds: To a decimal number", false));
 }
 
 TEST_CASE_FIXTURE(tests_blueprint_editor_t, "a struct is broken into its members: a line and a square each, wired one by one or whole")
@@ -734,14 +1106,14 @@ TEST_CASE_FIXTURE(tests_blueprint_editor_t, "an actor by a wire: into the line t
 	PullValue(3, "", 2, BLUEPRINT_TARGET);
 	CHECK_EQ(From(2, BLUEPRINT_TARGET), 3u);
 	Frame();
-	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"of Self", false));
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"of This actor", false));
 	PullValue(3, "", 4, "seconds"); // not a number
 	CHECK_EQ(From(4, "seconds"), 0u);
 
 	ClickNode(4);
 	CHECK_FALSE(TestsEditorFindUIBox(&window.ui, (char*)"(itself)", true)); // about nobody
 	ClickNode(2);
-	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"Actor: from 3 Self", false));
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"Actor: from 3 This actor", false));
 	ClickText("Take its wire off");
 	CHECK_EQ(From(2, BLUEPRINT_TARGET), 0u);
 	Frame();
@@ -752,11 +1124,11 @@ TEST_CASE_FIXTURE(tests_blueprint_editor_t, "an actor by a wire: into the line t
 	BlueprintEditorValuePoint(blueprint_editor, Node(3), NAME_NONE, &x, &y, true);
 	Drag(x - 8.0f, y, 800.0f, 600.0f);
 	Frame();
-	CHECK_FALSE(TestsEditorFindUIBox(&window.ui, (char*)"  Wait Seconds", true)); // about nobody
+	CHECK_FALSE(TestsEditorFindUIBox(&window.ui, (char*)"  Wait some seconds", true)); // about nobody
 	window.Type((char*)"destroy");
 	Frame();
 	Frame();
-	ClickText("  Actor Destroy");
+	ClickText("  Make it disappear");
 	CHECK_EQ(From(5, BLUEPRINT_TARGET), 3u);
 }
 
@@ -764,6 +1136,8 @@ TEST_CASE_FIXTURE(tests_blueprint_editor_t, "a property: added, named, its boxes
 {
 	Open("{ id 1 function \"OnBegin\" next { 2 } } { id 2 function \"WaitSeconds\" x 300 }");
 	ClickText("+ Add property");
+	Frame();
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"a whole number", true)); // its type, as the list says it
 	Frame();
 	CHECK(NameEquals(blueprint_editor->working->properties[0].name, Name("value")));
 	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"value = 0", true));
@@ -788,7 +1162,7 @@ TEST_CASE_FIXTURE(tests_blueprint_editor_t, "a property: added, named, its boxes
 	CHECK(Value(3, "property") == "value");
 	Frame();
 	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"3  Add to value", false));
-	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"amount: -", false));
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"amount: 0", false));
 
 	// Its getter, into the only line there is under the title.
 	blueprint_node_t *get = BlueprintEditorAddNode(blueprint_editor, (char*)"PropertyGetNumber", 0.0f, 300.0f);

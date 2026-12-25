@@ -496,6 +496,8 @@ UIPopupOpen(ui_state_t *ui, u64 key)
 	ui->popup_key = key;
 	ui->popup_declared_frame = ui->frame_index; // it may be declared later this frame, or from the next one on
 	ui->popup_rect = {};
+	ui->popup_search[0] = 0;
+	ui->b_popup_new = true;
 	ui->popup_open_x = ui->input.mouse_x;
 	ui->popup_open_y = ui->input.mouse_y;
 }
@@ -534,7 +536,7 @@ UIPopupBegin(ui_state_t *ui, u64 key, ui_rect_t anchor)
 	box->pref_size[UIAxis_Y] = UIChildrenSum(1.0f);
 	box->max_height = UI_POPUP_MAX_HEIGHT;
 	box->child_layout_axis = UIAxis_Y;
-	box->background_color = ui->theme.panel_background;
+	box->background_color = ui->theme.panel_background | 0xFF000000; // what is behind is not read through it
 	box->border_color = ui->theme.border;
 	ui->popup_box = box;
 	UIPushParent(ui, box);
@@ -582,6 +584,7 @@ UISetFocus(ui_state_t *ui, ui_box_t *box, char *text, u32 length)
 	ui->focus_key = box->key;
 	bytes_copy(ui->edit_text, text, length);
 	ui->edit_length = length;
+	ui->edit_caret = length;
 	ui->b_edit_select_all = true;
 }
 

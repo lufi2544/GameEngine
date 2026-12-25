@@ -1,0 +1,52 @@
+# What a writer does first, whole: a new dialog with a line, a new character whose blueprint says it when it is used, and it is played. The
+# dialog has no widget and the Interactable no radius: as they are when they are made.
+click "dialogs"
+click "+ New"
+click "###browser_new_name"
+type a_test_script            # the first of the list: it scrolls
+key Enter
+click "Dialog"
+expect notice "New: a_test_script.asset"
+open ../data/dialogs/a_test_script.asset
+click "Add to speakers"
+click "###name"
+type "Zed"
+key Enter
+click "Add to lines"
+click "###speaker"
+click "Zed"             # picked, not written
+click "###text"
+type "Hello there."
+key Enter
+click "   1. Zed: Hello there."
+key Ctrl+S
+expect saved ../data/dialogs/a_test_script.asset
+show level
+click "New"
+click "###actor_name"
+type test_script_npc
+key Enter
+click "Add blueprint"
+expect front ../data/blueprints/test_script_npc.asset
+right_click "###graph"
+type "on interact"
+click "  When the player uses it (needs Interactable)"
+wait 5
+drag 707 418 520 540            # its square, to where there is nothing
+type "dialog say"
+click "  Say a dialog"
+wait 2
+click "(none)"
+type "a_test"
+key Enter
+wait 5
+key Ctrl+S
+expect saved ../data/blueprints/test_script_npc.asset
+show level
+click "Add Interactable"
+click "Play"
+wait 60
+key E
+wait 200
+expect game_text "Hello there."
+click "Stop"

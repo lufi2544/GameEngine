@@ -100,7 +100,7 @@ struct tests_dialog_t
 	{
 		DialogUpdate(&g_engine->shared_data, &dialog_player, b_advance, dt);
 		ui.Begin();
-		WidgetManagerProcess(TestsWidgetManager(), &ui.ui, &camera, 0, 1280, 720, dt);
+		WidgetManagerProcess(TestsWidgetManager(), &ui.ui, &camera, 0, 1280, 720, 0.0f, dt);
 		ui.End();
 	}
 
@@ -317,6 +317,90 @@ TEST_CASE_FIXTURE(tests_dialog_explore_t, "the nearest trigger in reach, never t
 	REQUIRE(found.trigger);
 	CHECK(NameEquals(found.trigger->dialog.path, Soft((char*)TESTS_DIALOG_EMPTY).path));
 	CHECK(ActorHandleIsNone(ExploreFindNear(&g_engine->shared_data, &g_memory.transient, vec3_t{ 10.0f, 0.0f, 10.0f }, player).actor));
+}
+
+TEST_CASE_FIXTURE(tests_dialog_t, "a dialog that says no widget is said in the usual one")
+{
+	TestsWriteTextFile(TESTS_DIALOG_EMPTY, "version 1 asset Dialog { lines { { speaker \"A\" text \"b\" } } }");
+	REQUIRE(DialogStart(&g_engine->shared_data, &dialog_player, Soft((char*)TESTS_DIALOG_EMPTY)));
+	Frame(false, 10.0f);
+	CHECK(Shown(TestsDialogBox_Text) == "b");
+}
+
+TEST_CASE_FIXTURE(tests_dialog_t, "the longest line there can be is seen whole, in several; its words do not move as they are said")
+{
+	// 255 letters: what can be typed in the editor (UI_EDIT_MAX).
+	string_t line = TestsFormat("");
+	for(u32 idx = 0;
+		idx < 51;
+		++idx)
+	{
+		line = TestsFormat("%s%s", line.to_cstr(), (idx < 50) ? "word " : "last.");
+	}
+	REQUIRE(line.size == 255);
+	TestsWriteTextFile(TESTS_DIALOG_EMPTY, TestsFormat("version 1 asset Dialog { lines { { speaker \"A\" text \"%s\" } } }", line.to_cstr()).to_cstr());
+	REQUIRE(DialogStart(&g_engine->shared_data, &dialog_player, Soft((char*)TESTS_DIALOG_EMPTY)));
+	Frame(false, 4.0f / DIALOG_LETTERS_PER_SECOND);
+	REQUIRE(Box(TestsDialogBox_Text));
+	ui_rect_t first = Box(TestsDialogBox_Text)->rect;
+	CHECK(Shown(TestsDialogBox_Text) == "word");
+
+	Frame(false, 100.0f);
+	CHECK(Box(TestsDialogBox_Text)->rect.y0 == first.y0);
+	string_t cut = Shown(TestsDialogBox_Text);
+	CHECK(cut.size < 80); // it goes on below
+	b32 b_last = false;
+	for(ui_box_t *box = ui.ui.root;
+		box;
+		box = UIBoxAfter(box, ui.ui.root))
+	{
+		b_last = b_last || ((box->text_length >= 5) && bytes_compare(box->text + box->text_length - 5, (char*)"last.", 5));
+	}
+	CHECK(b_last);
+}
+
+TEST_CASE_FIXTURE(tests_dialog_explore_t, "a radius nobody wrote is the usual one")
+{
+	dialog_trigger_component_t *trigger = GAME_ACTOR_FIND_COMPONENT(ActorManagerFindActor(&actors.actor_manager, jax), DialogTrigger);
+	REQUIRE(trigger != nullptr);
+	trigger->radius = 0.0f;
+	CHECK(ExploreFindNear(&g_engine->shared_data, &g_memory.transient, vec3_t{ 0.0f, 0.0f, 3.0f - INTERACT_RADIUS_DEFAULT + 0.1f }, player).actor.value == jax.value);
+	CHECK(ActorHandleIsNone(ExploreFindNear(&g_engine->shared_data, &g_memory.transient, vec3_t{ 0.0f, 0.0f, 3.0f - INTERACT_RADIUS_DEFAULT - 0.1f }, player).actor));
+}
+
+TEST_CASE_FIXTURE(tests_dialog_explore_t, "one actor with a DialogTrigger, an Interactable and a blueprint: the action reaches all of them")
+{
+	static blueprint_manager_t blueprint_manager;
+	tests_subsystem_scope_t blueprint_scope(Subsystem_BlueprintManager, &blueprint_manager);
+	BlueprintManagerInit(&blueprint_manager, 0, &g_engine->shared_data);
+	BlueprintManagerRegister(&blueprint_manager, (blueprint_function_code_t*)k_game_function_code, ArrayCount(k_game_function_code), &state);
+	TestsWriteTextFile(TESTS_DIALOG_OTHER, "version 1 asset Blueprint { nodes { { id 1 function \"OnInteract\" next { 2 } } "
+	                   "{ id 2 function \"CreditsGive\" values { { name \"amount\" text \"7\" } } } } }");
+	AssetRegistryInit(TestsDialogRegistry(), 0, 0);
+	REQUIRE(AssetRegistryScan(TestsDialogRegistry(), (char*)TESTS_DIALOG_ROOT, TestsSharedData()));
+	interactable_component_t interactable = {};
+	blueprint_component_t blueprint = { Soft((char*)TESTS_DIALOG_OTHER).path };
+	REQUIRE(ActorManagerActorAddComponent(&actors.actor_manager, jax, GameType_Interactable, &interactable));
+	REQUIRE(ActorManagerActorAddComponent(&actors.actor_manager, jax, ComponentType_Blueprint, &blueprint));
+
+	transform_t near = ActorManagerFindActor(&actors.actor_manager, player)->transform;
+	near.position.z = 1.5f;
+	REQUIRE(ActorManagerActorSetTransform(&actors.actor_manager, player, &near));
+	state.controls.b_interact = true;
+	Tick();
+	BlueprintManagerUpdate(&blueprint_manager, frame.dt);
+	CHECK(DialogIsActive(&state.dialog_player)); // what he usually says...
+	CHECK_EQ(state.progress.credits, 7u);        // ... and what his blueprint does
+}
+
+TEST_CASE_FIXTURE(tests_dialog_t, "a DialogSay with no dialog says it before it is played, and of which class it is")
+{
+	blueprint_node_t node = {};
+	node.id = 1;
+	node.function = NameFromText(TestsLevelStrings(), (char*)"DialogSay");
+	char problem[SERIALIZER_ERROR_MAX] = {};
+	CHECK(BlueprintNodeLacksValue(&node, BlueprintFunctionFind((char*)"DialogSay"), problem));
+	CHECK(TestsText(problem) == "DialogSay needs its dialog: pick a Dialog");
 }
 
 TEST_SUITE_END();

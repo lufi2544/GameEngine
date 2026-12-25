@@ -5,42 +5,42 @@
  * call to the system that does it. */
 
 /* The game begins, or the actor is born in it. Once for each actor. */
-MY_FUNCTION(Event)
+MY_FUNCTION(Event, Title="When it begins")
 global_f u32
 OnBegin(engine_shared_data_t *shared_data, actor_t *actor);
 
-/* Waits this long. */
-MY_FUNCTION(Wait)
+/* Waits this long, and then goes on: a pause. */
+MY_FUNCTION(Wait, Title="Wait some seconds")
 global_f b32
 WaitSeconds(blueprint_call_t *call, f32 seconds);
 
-/* Goes to another level, by its name ("city"). */
-MY_FUNCTION()
+/* Goes to another level, by its name ("city"): the map changes. */
+MY_FUNCTION(Title="Go to another level")
 global_f void
 LevelChange(engine_shared_data_t *shared_data, name_t level);
 
-/* The actor goes from the level. Its own blueprint ends here: nothing after this box is done. */
-MY_FUNCTION()
+/* The actor goes from the level: it is removed, destroyed, deleted, hidden for good. Its own blueprint ends here: nothing after this box is done. */
+MY_FUNCTION(Title="Make it disappear")
 global_f void
 ActorDestroy(engine_shared_data_t *shared_data, actor_t *actor);
 
 /* The actor itself, for the boxes that ask for one; or another one, picked in Actor. */
-MY_FUNCTION()
+MY_FUNCTION(Title="This actor")
 global_f actor_handle_t
 Self(actor_t *actor);
 
-/* The actor's animation goes to the state with this name. */
-MY_FUNCTION()
+/* The actor's animation goes to the state with this name: set what it is doing, "walk", "idle". */
+MY_FUNCTION(Title="Play an animation")
 global_f void
 AnimationSetState(engine_shared_data_t *shared_data, actor_t *actor, animation_component_t *animation, name_t state);
 
-/* The actor's sprites are drawn mirrored, left to right, or as they are in their file. */
-MY_FUNCTION()
+/* The actor's sprites are drawn mirrored, left to right (turned round, flipped), or as they are in their file. */
+MY_FUNCTION(Title="Mirror the sprite")
 global_f void
 SpriteSetMirrored(engine_shared_data_t *shared_data, actor_t *actor, sprite_component_t *sprite, bool b_mirrored);
 
 /* Whether the actor's sprite is drawn mirrored. */
-MY_FUNCTION()
+MY_FUNCTION(Title="If the sprite is mirrored")
 global_f b32
 SpriteIsMirrored(sprite_component_t *sprite);
 
@@ -98,57 +98,62 @@ PropertySetActor(blueprint_memory_t *memory, name_t property, actor_handle_t val
 /////////////////////////////
 /// NUMBERS
 
-/* a and b together. */
-MY_FUNCTION()
+/* a and b together: a sum. */
+MY_FUNCTION(Title="a + b")
 global_f s32
 Add(s32 a, s32 b);
 
-/* a without b. */
-MY_FUNCTION()
+/* a without b: minus. */
+MY_FUNCTION(Title="a - b")
 global_f s32
 Subtract(s32 a, s32 b);
 
-/* a times b. */
-MY_FUNCTION()
+/* a times b: a product. */
+MY_FUNCTION(Title="a x b")
 global_f s32
 Multiply(s32 a, s32 b);
 
 /* a and b together, with decimals. */
-MY_FUNCTION()
+MY_FUNCTION(Title="a + b, with decimals")
 global_f f32
 AddFloat(f32 a, f32 b);
 
 /* a times b, with decimals. */
-MY_FUNCTION()
+MY_FUNCTION(Title="a x b, with decimals")
 global_f f32
 MultiplyFloat(f32 a, f32 b);
 
 /* A whole number, for a parameter with decimals. */
-MY_FUNCTION()
+MY_FUNCTION(Title="To a decimal number")
 global_f f32
 ToFloat(s32 value);
 
-/* A number at random between these two, both included. Another one for each box it goes to. */
-MY_FUNCTION()
+/* A number at random between these two, both included: dice, chance. Another one for each box it goes to. */
+MY_FUNCTION(Title="A random whole number")
 global_f s32
 RandomRange(engine_shared_data_t *shared_data, s32 from, s32 to);
 
 /* A number at random between these two, with decimals. Another one for each box it goes to. */
-MY_FUNCTION()
+MY_FUNCTION(Title="A random number")
 global_f f32
 RandomRangeFloat(engine_shared_data_t *shared_data, f32 from, f32 to);
 
-/* Whether this is yes. */
-MY_FUNCTION()
+/* Whether this is yes: turns a yes or no into a question, with a way for each one. */
+MY_FUNCTION(Title="If it is yes")
 global_f b32
 IsTrue(bool b_value);
 
 /* Whether a is more than b. */
-MY_FUNCTION()
+MY_FUNCTION(Title="If a is greater than b")
 global_f b32
 IsGreater(s32 a, s32 b);
 
+/* Whether a is less than b. */
+MY_FUNCTION(Title="If a is less than b")
+global_f b32
+IsLess(s32 a, s32 b);
+
 /* Whether a and b are the same number. */
-MY_FUNCTION()
+MY_FUNCTION(Title="If a is equal to b")
 global_f b32
 IsEqual(s32 a, s32 b);

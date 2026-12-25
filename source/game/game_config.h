@@ -14,21 +14,32 @@ struct game_config_battle_t
 };
 
 MY_STRUCT()
+struct game_config_dialog_t
+{
+	MY_PROPERTY()
+	name_t widget; // where a dialog that has no widget of its own is said; none = DIALOG_WIDGET_DEFAULT
+};
+
+MY_STRUCT()
 struct game_config_t
 {
 	MY_PROPERTY()
 	game_config_battle_t battle;
+
+	MY_PROPERTY()
+	game_config_dialog_t dialog;
 };
 
 typedef game_config_t config_Game_t; // CONFIG(shared_data, Game)
 
-static const game_config_t k_game_config_default = { { 0x9E3779B9u, 3 } };
+static const game_config_t k_game_config_default = { { 0x9E3779B9u, 3 }, {} };
 
 static const config_field_desc_t k_game_config_fields[] =
 {
 	//  path                   when              min  max
 	{ "battle.hand_seed",      ConfigApply_Live, 1,   4294967295.0f },
 	{ "battle.plays_per_turn", ConfigApply_Live, 1,   10            },
+	{ "dialog.widget",         ConfigApply_Live, 0,   0             },
 };
 
 /** The game's configuration in use; its defaults if the engine has none for it (a test that runs the game's code alone). */

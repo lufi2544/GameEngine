@@ -18,7 +18,7 @@ asset Blueprint
 			id 2
 			function "FlagHas"
 			target ""
-			x 300
+			x 340
 			y 60
 			next
 			{
@@ -39,7 +39,7 @@ asset Blueprint
 			id 3
 			function "DialogSay"
 			target ""
-			x 560
+			x 640
 			y -40
 			values
 			{
@@ -55,7 +55,7 @@ asset Blueprint
 			id 4
 			function "DialogSay"
 			target ""
-			x 560
+			x 640
 			y 80
 			next
 			{
@@ -75,7 +75,7 @@ asset Blueprint
 			id 5
 			function "CreditsGive"
 			target ""
-			x 860
+			x 980
 			y 80
 			next
 			{
@@ -95,7 +95,7 @@ asset Blueprint
 			id 6
 			function "FlagSet"
 			target ""
-			x 1120
+			x 1280
 			y 80
 			values
 			{
@@ -111,14 +111,14 @@ asset Blueprint
 			id 7
 			function "DeckCount"
 			target ""
-			x 300
+			x 340
 			y 240
 		}
 		{
 			id 8
 			function "Multiply"
 			target ""
-			x 560
+			x 640
 			y 240
 			values
 			{

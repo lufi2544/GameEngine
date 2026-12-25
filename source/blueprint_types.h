@@ -95,6 +95,7 @@ struct blueprint_function_desc_t
 	u32 asset_types[BLUEPRINT_PARAMETERS_MAX]; // of each parameter that is an asset, in their order: the class it can only be; 0 = any
 	u32 loaded_count; // its first parameters, that the function gets read (blueprint_given_t::assets): they have to be there
 	blueprint_bridge_t *bridge; // 0: an event, or a function added by a module, whose code is registered apart (BlueprintManagerRegister)
+	char *title;    // how people read it, "If the player has credits" (MY_FUNCTION(Title=...)); 0 = its name in words
 };
 
 /* The code of a module's function, by its name: what it registers while it runs (its rows are only data, copied when it is loaded). */

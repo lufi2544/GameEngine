@@ -7,7 +7,7 @@ key Enter
 click "Add blueprint"
 expect front ../data/blueprints/test_script_door.asset
 expect saved ../data/blueprints/test_script_door.asset
-expect box "1  On Begin"
+expect box "1  When it begins"
 show level
 expect dirty level
 click "Edit blueprint"

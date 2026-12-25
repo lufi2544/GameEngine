@@ -27,7 +27,7 @@ asset Blueprint
 			id 2
 			function "DialogSay"
 			target ""
-			x 300
+			x 340
 			y 40
 			values
 			{
@@ -63,7 +63,7 @@ asset Blueprint
 			id 4
 			function "DialogSay"
 			target ""
-			x 300
+			x 340
 			y 180
 			values
 			{
@@ -90,7 +90,7 @@ asset Blueprint
 			id 6
 			function "DialogSay"
 			target ""
-			x 300
+			x 340
 			y 320
 			next
 			{
@@ -110,7 +110,7 @@ asset Blueprint
 			id 7
 			function "CreditsGive"
 			target ""
-			x 560
+			x 640
 			y 320
 			values
 			{

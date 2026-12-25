@@ -3,7 +3,7 @@
 
 /* What the engine and game.dll agree on about widgets (widget_manager.h): only types, game.dll includes it too. */
 
-#define WIDGET_TEXT_MAX         64 // what the game can set as an element's text (WidgetManagerSetText), with its 0
+#define WIDGET_TEXT_MAX         256 // what the game can set as an element's text (WidgetManagerSetText), with its 0
 #define WIDGET_IDS_MAX  16         // the elements the game names in one widget: its enum, 0 .. WIDGET_IDS_MAX - 1
 #define WIDGET_ID_NONE  0xFFFFFFFF // an element the game did not name
 

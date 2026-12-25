@@ -26,7 +26,7 @@ asset Blueprint
 			id 2
 			function "FlagHas"
 			target ""
-			x 300
+			x 340
 			y 120
 			next
 			{
@@ -47,7 +47,7 @@ asset Blueprint
 			id 3
 			function "DialogSay"
 			target ""
-			x 1080
+			x 1240
 			y -20
 			values
 			{
@@ -63,7 +63,7 @@ asset Blueprint
 			id 4
 			function "CreditsHas"
 			target ""
-			x 560
+			x 640
 			y 200
 			next
 			{
@@ -84,7 +84,7 @@ asset Blueprint
 			id 5
 			function "DialogSay"
 			target ""
-			x 820
+			x 940
 			y 120
 			next
 			{
@@ -104,7 +104,7 @@ asset Blueprint
 			id 6
 			function "CreditsTake"
 			target ""
-			x 1080
+			x 1240
 			y 120
 			next
 			{
@@ -124,7 +124,7 @@ asset Blueprint
 			id 7
 			function "FlagSet"
 			target ""
-			x 1340
+			x 1540
 			y 120
 			next
 			{
@@ -144,7 +144,7 @@ asset Blueprint
 			id 8
 			function "DialogSay"
 			target ""
-			x 820
+			x 940
 			y 300
 			values
 			{
@@ -160,7 +160,7 @@ asset Blueprint
 			id 9
 			function "CardGive"
 			target ""
-			x 1600
+			x 1840
 			y 120
 			values
 			{
@@ -176,7 +176,7 @@ asset Blueprint
 			id 10
 			function "PropertyAddNumber"
 			target ""
-			x 560
+			x 640
 			y -120
 			next
 			{
@@ -202,7 +202,7 @@ asset Blueprint
 			id 11
 			function "IsGreater"
 			target ""
-			x 820
+			x 940
 			y -120
 			next
 			{
@@ -229,7 +229,7 @@ asset Blueprint
 			id 12
 			function "PropertyGetNumber"
 			target ""
-			x 560
+			x 640
 			y 0
 			values
 			{
@@ -245,7 +245,7 @@ asset Blueprint
 			id 13
 			function "DialogSay"
 			target ""
-			x 1080
+			x 1240
 			y -120
 			values
 			{

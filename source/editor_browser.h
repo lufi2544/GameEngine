@@ -84,6 +84,14 @@ EditorBrowserFind(arena_t *arena, editor_browser_t *browser, asset_registry_t *a
 global_f void
 EditorBrowserClearFilters(editor_browser_t *browser);
 
+/** If name has every word of search in it, without case and in any order. */
+global_f b32
+EditorBrowserMatches(char *name, char *search);
+
+/** If the editor makes assets of this class: not the ones that come from a file of another program (a texture). */
+global_f b32
+EditorBrowserCanMakeAsset(u32 asset_type);
+
 /** A new asset of this class in this folder, with what it needs to be valid; never over another. Its path, NAME_NONE with reason. */
 global_f name_t
 EditorBrowserNewAsset(engine_shared_data_t *shared_data, char *folder, char *name, u32 asset_type, char **reason);

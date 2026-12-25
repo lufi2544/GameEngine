@@ -26,7 +26,7 @@ asset Blueprint
 			id 2
 			function "IsGreater"
 			target ""
-			x 300
+			x 340
 			y 40
 			next
 			{
@@ -52,7 +52,7 @@ asset Blueprint
 			id 8
 			function "IsTrue"
 			target ""
-			x 560
+			x 640
 			y 40
 			next
 			{
@@ -73,7 +73,7 @@ asset Blueprint
 			id 9
 			function "PropertySetYesNo"
 			target ""
-			x 820
+			x 940
 			y 40
 			next
 			{
@@ -99,7 +99,7 @@ asset Blueprint
 			id 3
 			function "DialogSay"
 			target ""
-			x 1080
+			x 1240
 			y 40
 			next
 			{
@@ -119,7 +119,7 @@ asset Blueprint
 			id 4
 			function "UnitStun"
 			target ""
-			x 1340
+			x 1540
 			y 40
 			values
 			{
@@ -142,7 +142,7 @@ asset Blueprint
 			id 10
 			function "PropertyGetYesNo"
 			target ""
-			x 300
+			x 340
 			y 240
 			values
 			{
@@ -169,7 +169,7 @@ asset Blueprint
 			id 7
 			function "CreditsGive"
 			target ""
-			x 300
+			x 340
 			y 440
 			values
 			{

@@ -16,5 +16,6 @@ expect saved ../data/input/test_jump.asset
 open ../data/input/test_set.asset
 click "Add to actions"
 click "(none)"
-expect box "Input actions"
-expect no_box "Dialog"
+type "test_"
+expect box "test_jump"
+expect no_box "test_talk"

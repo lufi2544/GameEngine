@@ -181,48 +181,61 @@ ExploreGoThroughDoor(game_state_t *state, engine_shared_data_t *shared_data, doo
 	return true;
 }
 
-/* The interact action on what is near: talking, through the door, or what its blueprint says. */
+/* Talking to who is near: what they usually say, or what a quest has for them. */
+internal_f void
+ExploreTalk(game_state_t *state, explore_state_t *explore, engine_shared_data_t *shared_data, actor_handle_t near, dialog_trigger_component_t *trigger)
+{
+	// They look at each other.
+	actor_manager_t *actor_manager = SUBSYSTEM(shared_data, ActorManager);
+	actor_t *player = ActorManagerFindActor(actor_manager, explore->player.actor);
+	actor_t *speaker = ActorManagerFindActor(actor_manager, near);
+	if(player && speaker)
+	{
+		CharacterFacePoint(shared_data, player->handle, speaker->transform.position);
+		CharacterFacePoint(shared_data, speaker->handle, player->transform.position);
+	}
+	// A quest was waiting for this and has something to say: what they usually say is for the next time.
+	if(speaker && QuestManagerHappened(&state->quest_manager, shared_data, Happened_Talked, speaker->name, near))
+	{
+		return;
+	}
+	b32 b_after = (trigger->after != Story_None) && StoryHas(&state->progress, trigger->after) && !NameIsNone(trigger->dialog_after.path);
+	ExploreSay(state, explore, shared_data, b_after ? trigger->dialog_after : trigger->dialog, trigger->sets, trigger->outcome);
+}
+
+/** A door used: closed, what it says; open, through it. */
+internal_f void
+ExploreUseDoor(game_state_t *state, explore_state_t *explore, engine_shared_data_t *shared_data, door_component_t *door)
+{
+	if(StoryHas(&state->progress, door->needs))
+	{
+		ExploreGoThroughDoor(state, shared_data, door);
+	}
+	else if(!NameIsNone(door->locked_dialog.path))
+	{
+		ExploreSay(state, explore, shared_data, door->locked_dialog, Story_None, DialogOutcome_None);
+	}
+}
+
+/* The interact action on what is near: said to all that listens on that actor (its blueprint, its dialog, its door), none before another.
+ * If its blueprint says a dialog too, that is the one seen: the blueprints go after the mode, and a dialog begins over the one there was. */
 internal_f void
 ExploreInteract(game_state_t *state, explore_state_t *explore, engine_shared_data_t *shared_data, explore_near_t *near)
 {
-	if(near->trigger)
-	{
-		dialog_trigger_component_t *trigger = near->trigger;
-		// They look at each other.
-		actor_manager_t *actor_manager = SUBSYSTEM(shared_data, ActorManager);
-		actor_t *player = ActorManagerFindActor(actor_manager, explore->player.actor);
-		actor_t *speaker = ActorManagerFindActor(actor_manager, near->actor);
-		if(player && speaker)
-		{
-			CharacterFacePoint(shared_data, player->handle, speaker->transform.position);
-			CharacterFacePoint(shared_data, speaker->handle, player->transform.position);
-		}
-		// A quest was waiting for this and has something to say: what they usually say is for the next time.
-		if(speaker && QuestManagerHappened(&state->quest_manager, shared_data, Happened_Talked, speaker->name, near->actor))
-		{
-			return;
-		}
-		b32 b_after = (trigger->after != Story_None) && StoryHas(&state->progress, trigger->after) && !NameIsNone(trigger->dialog_after.path);
-		ExploreSay(state, explore, shared_data, b_after ? trigger->dialog_after : trigger->dialog, trigger->sets, trigger->outcome);
-		return;
-	}
+	actor_t *used = ActorManagerFindActor(SUBSYSTEM(shared_data, ActorManager), near->actor);
+	OnInteract(shared_data, used, explore->player.actor);
 	if(near->interactable)
 	{
-		actor_t *used = ActorManagerFindActor(SUBSYSTEM(shared_data, ActorManager), near->actor);
-		OnInteract(shared_data, used, explore->player.actor);
 		QuestManagerHappened(&state->quest_manager, shared_data, Happened_Used, used ? used->name : NAME_NONE, near->actor);
-		return;
 	}
-	door_component_t *door = near->door;
-	if(!StoryHas(&state->progress, door->needs))
+	if(near->trigger)
 	{
-		if(!NameIsNone(door->locked_dialog.path))
-		{
-			ExploreSay(state, explore, shared_data, door->locked_dialog, Story_None, DialogOutcome_None);
-		}
-		return;
+		ExploreTalk(state, explore, shared_data, near->actor, near->trigger);
 	}
-	ExploreGoThroughDoor(state, shared_data, door);
+	if(near->door)
+	{
+		ExploreUseDoor(state, explore, shared_data, near->door);
+	}
 }
 
 /* What Explore does in a frame (its controls are let go of after it, ExploreModeUpdate). */

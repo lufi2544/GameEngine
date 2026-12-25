@@ -250,6 +250,7 @@ struct ui_state_t
 	u64 focus_key;                              // 0 = nobody: the keyboard is not the UI's
 	char edit_text[UI_EDIT_MAX];
 	u32 edit_length;
+	u32 edit_caret;                             // where the next character goes: from 0 to edit_length
 	b32 b_edit_select_all;                      // all of edit_text is selected: the first character replaces it
 
 	// Colour picker (one: its popup). Hue, saturation and value of color_rgb, the colour it last gave: black has no hue
@@ -262,6 +263,8 @@ struct ui_state_t
 	u64 popup_declared_frame;                   // UIPopupBegin ran in this frame: one not declared closes
 	ui_box_t *popup_box;                        // this frame's popup box (0 if not declared yet)
 	ui_rect_t popup_rect;                       // its rect in the last layout: a click outside closes it
+	char popup_search[64];                      // what is searched in its list (UIDropdownSearch): empty when it opens
+	b32 b_popup_new;                            // it was just opened: its search takes the keyboard
 	f32 popup_open_x;                           // where the mouse was when it opened (UIPopupBeginAtMouse)
 	f32 popup_open_y;
 	f32 popup_anchor_top;                       // the opener's top edge: the popup goes above it if it does not fit below

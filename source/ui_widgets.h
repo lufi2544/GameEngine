@@ -95,6 +95,11 @@ UIDragNumber(ui_state_t *ui, char *string, f32 *value, f32 per_pixel, f32 snap);
 global_f ui_signal_t
 UITextField(ui_state_t *ui, char *string, char *text, u32 length);
 
+/** A text as long as it takes, in lines cut between words, width pixels: its label above and the text in as many lines as it needs, more while it
+ * is typed. A click puts the caret where it is, to fix a word without writing it all again. The rest, like UITextField. */
+global_f ui_signal_t
+UITextArea(ui_state_t *ui, char *string, char *text, u32 length, f32 width);
+
 /** A field to search with, width pixels: text (0 terminated, capacity with it) changes WHILE it is typed, unlike UITextField's. Empty, it
  * shows the display part of string. Esc or its x empty it. True if the text changed this frame. */
 global_f b32
@@ -119,7 +124,12 @@ UIFormatF32(char *dest, u32 capacity, f32 value, u32 decimals);
  * Returns true while the list is open (then build the items and call UIDropdownEnd). Items are keyed by their
  * text: no two the same in one list. width: pixels of the box, without its label. */
 global_f b32
-UIDropdownBegin(ui_state_t *ui, char *string, char *current, u32 length, f32 width = UI_TEXT_FIELD_WIDTH);
+UIDropdownBegin(ui_state_t *ui, char *string, char *current, u32 length, f32 width = UI_TEXT_FIELD_WIDTH, f32 list_width = 0.0f);
+
+/** The first thing in the list of a dropdown: a field that has the keyboard since it opens. What is typed so far (empty when it opens); whoever
+ * makes the items leaves out the ones that do not match. */
+global_f char*
+UIDropdownSearch(ui_state_t *ui);
 
 /** One item of the open list (b_current: shown in the accent colour). True the frame it is clicked (closes the list). */
 global_f b32

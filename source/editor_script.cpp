@@ -374,6 +374,48 @@ EditorScriptDragTabToWindow(editor_script_t *script, engine_t *engine, editor_sc
 	return EditorScriptDragTabTo(script, engine, command->arguments[0], x, y);
 }
 
+/** From a point to another one, in pixels of its window: a wire. */
+internal_f u32
+EditorScriptDrag(editor_script_t *script, engine_t *engine, editor_script_command_t *command)
+{
+	s32 *points = command->numbers;
+	switch(script->step)
+	{
+		case 0:
+		{
+			SetMousePosition(points[0], points[1]);
+		}break;
+
+		case 1:
+		{
+			SetMouseButtonState(MouseButton_Left, true);
+		}break;
+
+		case 2:
+		{
+			// Half way: a real mouse does not jump.
+			SetMousePosition((points[0] + points[2]) / 2, (points[1] + points[3]) / 2);
+		}break;
+
+		case 3:
+		{
+			SetMousePosition(points[2], points[3]);
+		}break;
+
+		case 4:
+		{
+			SetMouseButtonState(MouseButton_Left, false);
+		}break;
+
+		default:
+		{
+			return EditorScriptResult_Done;
+		}
+	}
+	++script->step;
+	return EditorScriptResult_Working;
+}
+
 /////////////////////
 //// The keyboard
 
@@ -544,6 +586,16 @@ EditorScriptExpectBox(editor_script_t *script, engine_t *engine, editor_script_c
 	return EditorScriptExpect(count > 0);
 }
 
+/** A text of the game's widgets, whole. */
+internal_f u32
+EditorScriptExpectGameText(editor_script_t *script, engine_t *engine, editor_script_command_t *command)
+{
+	u32 count = 0;
+	UIFindBoxByText(&engine->ui.game, command->arguments[0], false, &count);
+	EditorScriptReason(script, "the game does not say it");
+	return EditorScriptExpect(count > 0);
+}
+
 internal_f u32
 EditorScriptExpectNoBox(editor_script_t *script, engine_t *engine, editor_script_command_t *command)
 {
@@ -711,6 +763,7 @@ static const editor_script_command_desc_t k_editor_script_commands[] =
 	{ "type",           "t",   EditorScriptType           },
 	{ "wait",           "n",   EditorScriptWait           }, // frames
 	{ "window",         "n",   EditorScriptWindow         }, // what comes next is in this one
+	{ "drag",           "nnnn", EditorScriptDrag          }, // from a point to another one, in pixels of its window
 	{ "drag_tab",       "tnn", EditorScriptDragTab        }, // to a point, in pixels of its window
 	{ "drag_tab_to_window", "tn", EditorScriptDragTabToWindow }, // to its tabs
 	{ "close_window",   "n",   EditorScriptCloseWindow    }, // its X
@@ -724,6 +777,7 @@ static const editor_script_command_desc_t k_editor_script_commands[] =
 	{ "expect saved",   "t",   EditorScriptExpectSaved    },
 	{ "expect box",     "t",   EditorScriptExpectBox      },
 	{ "expect no_box",  "t",   EditorScriptExpectNoBox    },
+	{ "expect game_text", "t", EditorScriptExpectGameText }, // in what the game draws while it plays (its widgets)
 	{ "expect notice",  "t",   EditorScriptExpectNotice   },
 	{ "expect layout",  "",    EditorScriptExpectLayout   }, // nothing cut, no panel over another
 };

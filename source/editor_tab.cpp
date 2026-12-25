@@ -365,6 +365,9 @@ EditorBlueprintTabUpdate(editor_tab_t *tab, editor_tab_frame_t *frame)
 {
 	blueprint_editor_t *blueprint_editor = (blueprint_editor_t*)tab->state;
 	blueprint_editor->actor = EditorTabOpenedFrom(tab, frame->engine);
+	blueprint_editor->b_playing = g_editor.b_playing;
+	blueprint_editor->zoom_fonts[BlueprintEditorZoom_75] = &g_editor_ui.fonts[EditorFont_UI75];
+	blueprint_editor->zoom_fonts[BlueprintEditorZoom_50] = &g_editor_ui.fonts[EditorFont_UI50];
 	BlueprintEditorUpdate(blueprint_editor, tab->ui, frame->ui_input, frame->draw, frame->font, frame->mono_font, frame->dt);
 	EditorTabAskOpen(&blueprint_editor->open_asset);
 
@@ -704,6 +707,36 @@ EditorTextureTabClose(editor_tab_t *tab)
 /////////////////////
 //// The tabs
 
+/////////////////////
+//// The references
+
+internal_f b32
+EditorReferencesTabOpen(editor_tab_t *tab, engine_t *engine)
+{
+	editor_references_t *editor_references = push_struct_zeroed(&tab->memory, editor_references_t);
+	tab->state = editor_references;
+	tab->notice = &editor_references->notice;
+	editor_references->shared_data = &engine->shared_data;
+	return EditorTabInitUI(tab, &editor_references->ui);
+}
+
+internal_f void
+EditorReferencesTabUpdate(editor_tab_t *tab, editor_tab_frame_t *frame)
+{
+	// Back in front: something may have been saved meanwhile.
+	editor_references_t *editor_references = (editor_references_t*)tab->state;
+	u64 now = EngineFrameNumber(frame->engine);
+	if(now > editor_references->seen_frame + 1)
+	{
+		AssetReferencesBegin(&editor_references->asset_references, SUBSYSTEM(editor_references->shared_data, AssetRegistry));
+	}
+	editor_references->seen_frame = now;
+	EditorReferencesUpdate(editor_references, frame->ui_input, frame->draw, frame->font, EditorTabsAnyDirty(&g_editor_tabs));
+	EditorNoticeDraw(&editor_references->notice, tab->ui, frame->dt, frame->draw, frame->font, 0.0f, frame->ui_input->window_width,
+	                 frame->ui_input->window_height - EDITOR_UI_MARGIN);
+	EditorTabAskOpen(&editor_references->open_asset);
+}
+
 static const editor_tab_kind_desc_t k_editor_tab_kinds[] =
 {
 	{ EditorTab_None },
@@ -717,6 +750,7 @@ static const editor_tab_kind_desc_t k_editor_tab_kinds[] =
 	{ EditorTab_Mesh,      true,  EditorMeshTabOpen, EditorMeshTabUpdate, 0, EditorMeshTabClose, 0, 0 },
 	{ EditorTab_Texture,   false, EditorTextureTabOpen, EditorTextureTabUpdate, 0, EditorTextureTabClose, 0, 0 },
 	{ EditorTab_Blueprint, false, EditorBlueprintTabOpen, EditorBlueprintTabUpdate, EditorBlueprintTabIsDirty, 0, 0, 0 },
+	{ EditorTab_References, false, EditorReferencesTabOpen, EditorReferencesTabUpdate, 0, 0, 0, 0 },
 };
 static_assert((ArrayCount(k_editor_tab_kinds)) == EditorTab_Num, "One row per kind of tab, in enum order");
 
@@ -795,6 +829,12 @@ EditorTabsAskOpen(editor_tabs_t *editor_tabs, name_t asset, b32 b_window, actor_
 	editor_tabs->ask_actor = actor;
 	editor_tabs->ask_open = asset;
 	editor_tabs->b_ask_window = b_window;
+}
+
+global_f void
+EditorTabsAskReferences(editor_tabs_t *editor_tabs, name_t asset)
+{
+	editor_tabs->ask_references = asset;
 }
 
 global_f editor_tab_t*
@@ -926,16 +966,10 @@ EditorTabsClose(editor_tabs_t *editor_tabs, u32 tab_idx)
 	tab->closing_frames = EDITOR_TAB_CLOSE_FRAMES;
 }
 
-global_f b32
-EditorTabsOpen(editor_tabs_t *editor_tabs, engine_t *engine, asset_t *asset, char **reason)
+/** A new tab of this kind in the main window, in front. asset: what it is of, or its name. False with the reason, as EditorTabsOpen. */
+internal_f b32
+EditorTabsOpenKind(editor_tabs_t *editor_tabs, engine_t *engine, u32 kind, name_t asset, u32 asset_type, char **reason)
 {
-	u32 kind = EditorTabKindOfAsset(asset->type);
-	if(kind == EditorTab_None)
-	{
-		*reason = (asset->type == AssetType_AddonShape) ? (char*)"what is painted is edited on the level, with the brush (B)" :
-			(char*)"its class has no editor of its own";
-		return false;
-	}
 	u32 free_tab = 1;
 	while((free_tab < ArrayCount(editor_tabs->tabs)) &&
 	      ((editor_tabs->tabs[free_tab].kind != EditorTab_None) || (editor_tabs->tabs[free_tab].closing_frames > 0)))
@@ -952,8 +986,8 @@ EditorTabsOpen(editor_tabs_t *editor_tabs, engine_t *engine, asset_t *asset, cha
 	tab->memory.used = 0;
 	tab->memory.size = EDITOR_TAB_MEMORY; // the arenas taken from it made it smaller
 	tab->kind = kind;
-	tab->asset = asset->path;
-	tab->asset_type = asset->type;
+	tab->asset = asset;
+	tab->asset_type = asset_type;
 	tab->window = WINDOW_MAIN;
 	tab->order = ++editor_tabs->opened_count;
 	tab->handle_kind = HandleKind_PreviewFirst + free_tab - 1;
@@ -965,8 +999,21 @@ EditorTabsOpen(editor_tabs_t *editor_tabs, engine_t *engine, asset_t *asset, cha
 		return false;
 	}
 	editor_tabs->windows[WINDOW_MAIN].active = free_tab;
-	LOG(LogEditor, Log, "Opened %s", NameText(asset->path));
+	LOG(LogEditor, Log, "Opened %s", NameText(asset));
 	return true;
+}
+
+global_f b32
+EditorTabsOpen(editor_tabs_t *editor_tabs, engine_t *engine, asset_t *asset, char **reason)
+{
+	u32 kind = EditorTabKindOfAsset(asset->type);
+	if(kind == EditorTab_None)
+	{
+		*reason = (asset->type == AssetType_AddonShape) ? (char*)"what is painted is edited on the level, with the brush (B)" :
+			(char*)"its class has no editor of its own";
+		return false;
+	}
+	return EditorTabsOpenKind(editor_tabs, engine, kind, asset->path, asset->type, reason);
 }
 
 global_f buffer_t*
@@ -1098,6 +1145,10 @@ EditorTabsBuildMenu(editor_tabs_t *editor_tabs, u32 window, ui_state_t *ui)
 		return;
 	}
 	u32 tab = editor_tabs->windows[window].menu_tab;
+	if((editor_tabs->tabs[tab].kind != EditorTab_References) && UIDropdownItem(ui, "References###tab_references", false))
+	{
+		EditorTabsAskReferences(editor_tabs, editor_tabs->tabs[tab].asset);
+	}
 	if((window == WINDOW_MAIN) && UIDropdownItem(ui, "Move to a new window###tab_window", false))
 	{
 		editor_tabs->request = { EditorTabRequest_Move, tab, 60, 90 };
@@ -1111,6 +1162,40 @@ EditorTabsBuildMenu(editor_tabs_t *editor_tabs, u32 window, ui_state_t *ui)
 		editor_tabs->request = { EditorTabRequest_Close, tab };
 	}
 	UIDropdownEnd(ui);
+}
+
+/** While the game plays, at the right of the tabs: Stop, Build game and Settings. Here they cover nothing of the game, and they are there with any
+ * tab in front. */
+internal_f void
+EditorTabsBuildPlay(editor_tabs_t *editor_tabs, ui_state_t *ui, f32 window_width)
+{
+	editor_tabs->b_stop_clicked = false;
+	editor_tabs->b_build_clicked = false;
+	if(!g_editor.b_playing)
+	{
+		return;
+	}
+	ui_box_t *row = UIBuildBoxAt(ui, 0, "###play_buttons", { window_width - EDITOR_TABS_PLAY_WIDTH, 3.0f, window_width, EDITOR_TABS_HEIGHT });
+	row->child_layout_axis = UIAxis_X;
+	UIPushParent(ui, row);
+	ui_signal_t stop = UIButton(ui, "Stop###play_stop");
+	stop.box->text_color = ui->theme.accent;
+	editor_tabs->b_stop_clicked = stop.b_clicked;
+	UISpacer(ui, 4.0f);
+	if(editor_tabs->b_game_building)
+	{
+		UIButton(ui, "Building...###build_game").box->text_color = ui->theme.text_weak;
+	}
+	else
+	{
+		editor_tabs->b_build_clicked = UIButton(ui, "Build game (F10)###build_game").b_clicked;
+	}
+	UISpacer(ui, 4.0f);
+	if(UIButton(ui, "Settings###play_settings").b_clicked)
+	{
+		g_editor.b_settings_open = !g_editor.b_settings_open;
+	}
+	UIPopParent(ui);
 }
 
 global_f void
@@ -1141,7 +1226,8 @@ EditorTabsBuild(editor_tabs_t *editor_tabs, u32 window, ui_input_t *input, ui_dr
 		widths[idx] = (width < EDITOR_TAB_WIDTH_MAX) ? width : EDITOR_TAB_WIDTH_MAX;
 		total += widths[idx] + 2.0f;
 	}
-	f32 shrink = (total > input->window_width) ? (input->window_width / total) : 1.0f;
+	f32 room = input->window_width - (((window == WINDOW_MAIN) && g_editor.b_playing) ? EDITOR_TABS_PLAY_WIDTH : 0.0f);
+	f32 shrink = (total > room) ? (room / total) : 1.0f;
 	f32 x = 0.0f;
 	for(u32 idx = 0;
 		idx < count;
@@ -1152,6 +1238,10 @@ EditorTabsBuild(editor_tabs_t *editor_tabs, u32 window, ui_input_t *input, ui_dr
 		x += width + 2.0f;
 	}
 	EditorTabsBuildMenu(editor_tabs, window, ui);
+	if(window == WINDOW_MAIN)
+	{
+		EditorTabsBuildPlay(editor_tabs, ui, input->window_width);
+	}
 	UIPopTextPadding(ui);
 	UIPopFont(ui);
 }
@@ -1234,6 +1324,7 @@ EditorTabsRunWindow(editor_tabs_t *editor_tabs, engine_t *engine, u32 window_idx
 		}
 		live_level_t *level = &SUBSYSTEM(&engine->shared_data, Level)->live;
 		name_t level_path = level->path ? NameFromText(SUBSYSTEM(&engine->shared_data, StringTable), level->path) : NAME_NONE;
+		editor_tabs->b_game_building = (engine->game_build.process != 0);
 		EditorTabsBuild(editor_tabs, window_idx, &tabs_input, frame.draw, frame.font, level_path);
 		if(b_keys_here && !b_level && input.b_ctrl && IsKeyJustPressed(InputKey_W) && !UIWantsKeyboard(tab->ui))
 		{
@@ -1390,6 +1481,26 @@ EditorTabsApplyOpen(editor_tabs_t *editor_tabs, engine_t *engine)
 	}
 }
 
+/** The references of an asset, in the tab there is for them or a new one. */
+internal_f void
+EditorTabsApplyReferences(editor_tabs_t *editor_tabs, engine_t *engine)
+{
+	name_t asset = editor_tabs->ask_references;
+	editor_tabs->ask_references = NAME_NONE;
+	name_t name = NameFromText(SUBSYSTEM(&engine->shared_data, StringTable), (char*)EDITOR_REFERENCES_TAB);
+	editor_tab_t *tab = EditorTabsFind(editor_tabs, name);
+	char *reason = 0;
+	if(!tab && !EditorTabsOpenKind(editor_tabs, engine, EditorTab_References, name, AssetType_None, &reason))
+	{
+		EditorNotify(&g_editor, LogVerbosity_Warning, "References: %s", reason);
+		return;
+	}
+	tab = EditorTabsFind(editor_tabs, name);
+	EditorReferencesShow((editor_references_t*)tab->state, asset);
+	editor_tabs->windows[tab->window].active = (u32)(tab - editor_tabs->tabs);
+	WindowBringToFront(WindowManagerGet(&engine->window_manager, tab->window));
+}
+
 /** What was asked while the windows were built. */
 internal_f void
 EditorTabsApplyRequests(editor_tabs_t *editor_tabs, engine_t *engine)
@@ -1411,6 +1522,10 @@ EditorTabsApplyRequests(editor_tabs_t *editor_tabs, engine_t *engine)
 		s32 y = 0;
 		WindowClientToScreen(WindowManagerGet(&engine->window_manager, tab->window), request.x, request.y, &x, &y);
 		EditorTabsMoveToScreen(editor_tabs, engine, request.tab, x, y);
+	}
+	if(!NameIsNone(editor_tabs->ask_references))
+	{
+		EditorTabsApplyReferences(editor_tabs, engine);
 	}
 	// It sends meshes and textures: in a frame that cannot (the first ones), it waits for the next.
 	if(!NameIsNone(editor_tabs->ask_open) && RendererCanSendCommands())

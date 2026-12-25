@@ -18,7 +18,7 @@ asset Blueprint
 			id 2
 			function "CreditsHas"
 			target ""
-			x 300
+			x 340
 			y 60
 			next
 			{
@@ -38,7 +38,7 @@ asset Blueprint
 			id 3
 			function "SpriteSetMirrored"
 			target ""
-			x 560
+			x 640
 			y 40
 			next
 			{
@@ -58,7 +58,7 @@ asset Blueprint
 			id 4
 			function "ActorDestroy"
 			target "crate"
-			x 820
+			x 940
 			y 40
 		}
 	}

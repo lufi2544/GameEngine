@@ -7,7 +7,10 @@
  *   - middle: the boxes. They are moved around; a wire is pulled from the square of a way out to another box, and let go of on nothing it opens
  *     the menu with only what it fits in: the one picked is made there, with the wire. The right button on nothing has every function there is,
  *     to search and add; on a box, what can be done with it; on a square, its wire is cut;
- *   - right: the box picked: what its function does and what it is given, edited with the reflection of its parameters.
+ *     The wheel looks from further away (k_blueprint_editor_zooms). Shift and dragging picks several, that are moved, copied (between blueprints
+ *     too) and deleted together. A comment is a rectangle behind the boxes, that takes the ones in it with it;
+ *   - right: the box picked: what its function does and what it is given, edited with the reflection of its parameters. While the game plays, what
+ *     is going on: every blueprint that waits, whose it is, in which box and for how long.
  *
  * The names are shown for people (SpriteSetMirrored is "Sprite Set Mirrored"): only when they are drawn, the files have the ones of the code.
  *
@@ -29,11 +32,36 @@
 #define BLUEPRINT_EDITOR_MENU_WIDTH  300.0f
 #define BLUEPRINT_EDITOR_PROPERTY_ROW 26.0f // a line of the panel of the properties, under the one of the box
 #define BLUEPRINT_EDITOR_LACKING_MAX 4      // actors that are named of the ones that lack a component
-#define BLUEPRINT_EDITOR_NODE_WIDTH  220.0f
+#define BLUEPRINT_EDITOR_NODE_WIDTH  260.0f
 #define BLUEPRINT_EDITOR_NODE_ROW    22.0f  // its title, and each line under it
 #define BLUEPRINT_EDITOR_HANDLE      14.0f  // the square a wire is pulled from
 #define BLUEPRINT_EDITOR_VALUE_HANDLE 12.0f // the square of a value
 #define BLUEPRINT_EDITOR_LIGHT_SECONDS 0.8f // a box that was done stays lit this long, less and less
+
+#define BLUEPRINT_EDITOR_SEE_LEFT    24.0f   // where the corner of everything goes when it is all seen
+#define BLUEPRINT_EDITOR_SEE_TOP     48.0f   // ... under the help
+#define BLUEPRINT_EDITOR_RUNNING_MAX 5       // lines of the panel of what is going on
+#define BLUEPRINT_EDITOR_COMMENT_MIN 80.0f   // the smallest side of a comment
+#define BLUEPRINT_EDITOR_COMMENT_AROUND 20.0f // from a comment to the boxes it is made round
+
+/* How far the boxes are seen from: its own letters each, as they are drawn dot by dot and shrunk they could not be read. */
+enum enum_blueprint_editor_zoom
+{
+	BlueprintEditorZoom_100,
+	BlueprintEditorZoom_75,
+	BlueprintEditorZoom_50,
+	BlueprintEditorZoom_25, // without words: only the colours
+
+	BlueprintEditorZoom_Num
+};
+
+/* A box that is picked with others, or that a comment takes with it: where it was when the drag began. */
+struct blueprint_editor_picked_t
+{
+	u32 id;
+	f32 x;
+	f32 y;
+};
 
 struct blueprint_editor_t
 {
@@ -45,18 +73,30 @@ struct blueprint_editor_t
 	blueprint_asset_t *loading; // where a file is read before it is copied in
 	name_t file;                // its asset, none = none open
 	b32 b_unknown_keys;         // the file has things that saving would lose: it is not saved over
-	u32 selected;               // the id of the box picked, 0 = none
+	u32 selected;               // the id of the box picked, 0 = none (or several)
+	blueprint_editor_picked_t picked[BLUEPRINT_NODES_MAX]; // several: two or more, or none
+	u32 picked_count;
+	u32 comment_selected;       // the comment that is: its index + 1, 0 = none
+	b32 b_comment_new;          // it was just made: its text is asked for
 	u32 property_selected;      // with no box picked, the property that is: its index + 1, 0 = none
 	editor_copies_t history;
 
 	// Where the boxes are seen from, and the mouse.
 	ui_rect_t graph_rect;
-	f32 graph_x;
+	f32 graph_x;                // pixels of the window: where the (0, 0) of the boxes is
 	f32 graph_y;
+	u32 zoom;                   // enum_blueprint_editor_zoom
+	f32 zoom_wheel;             // what the wheel has turned and is not a whole notch yet (a trackpad gives it in bits)
+	font_t *zoom_fonts[BlueprintEditorZoom_Num]; // the tab sets them; 0 = the UI's
 	f32 mouse_x;
 	f32 mouse_y;
 	f32 drag_x;                 // what is dragged, where it was
 	f32 drag_y;
+	blueprint_editor_picked_t carried[BLUEPRINT_NODES_MAX]; // the boxes in the comment that is dragged
+	u32 carried_count;
+	b32 b_picking;              // a rectangle that picks is being dragged, from (pick_x, pick_y) of the window
+	f32 pick_x;
+	f32 pick_y;
 	u32 wire_from;              // a wire is being pulled from this box, 0 = no
 	u32 wire_output;            // ... from this way out
 	b32 b_wire_value;           // it brings a value, not a turn: what the box gives called wire_value (blueprint_value_t::output)
@@ -70,6 +110,8 @@ struct blueprint_editor_t
 	f32 menu_y;
 	b32 b_menu_others;          // with the functions of the components that the actor has not
 	b32 b_menu_opened;          // this frame: what is typed goes to its search
+	b32 b_menu_enter;           // this frame: Enter picks the first one of what was searched
+	u32 menu_count;             // the ones it has this frame
 	char search[BLUEPRINT_EDITOR_TEXT_MAX];
 	blueprint_function_desc_t *menu_function; // the one under the mouse: its help is shown
 	name_t menu_property;       // ... of this property, none = of none
@@ -80,6 +122,7 @@ struct blueprint_editor_t
 	editor_open_asset_t open_asset; // asked for this frame: the tab opens it
 	actor_handle_t ask_select;      // ... an actor of the level to pick: the tab does it
 	actor_t *actor;                 // the one it was opened from, 0 = none: its components' functions go first in the menu. The tab sets it each frame
+	b32 b_playing;                  // the game plays. The tab sets it too
 };
 
 /** memory: BLUEPRINT_EDITOR_MEMORY bytes. Nothing open. */
@@ -132,10 +175,32 @@ BlueprintEditorAddNode(blueprint_editor_t *blueprint_editor, char *function, f32
 global_f void
 BlueprintEditorDuplicateNode(blueprint_editor_t *blueprint_editor, u32 id);
 
-/** A name of the code as it is shown, into text: SpriteSetMirrored, "Sprite Set Mirrored"; b_mirrored, "mirrored"; dialog_name, "dialog name".
- * Returns text. */
-global_f char*
-BlueprintEditorShownName(char *name, char *text, u32 text_size);
+/** Picks the boxes that this rectangle of the window touches, and no others. */
+global_f void
+BlueprintEditorPickRect(blueprint_editor_t *blueprint_editor, ui_rect_t rect);
+
+/** If this box is picked, by itself or with others. */
+global_f b32
+BlueprintEditorIsPicked(blueprint_editor_t *blueprint_editor, u32 id);
+
+/** The boxes picked, kept to be pasted, here or in another blueprint, with the wires between them and the properties they use. */
+global_f void
+BlueprintEditorCopy(blueprint_editor_t *blueprint_editor);
+
+/** The boxes that were copied, the top left one at (x, y) of the graph, picked. False, with a notice, if there is no room for all. */
+global_f b32
+BlueprintEditorPaste(blueprint_editor_t *blueprint_editor, f32 x, f32 y);
+
+/** A comment, picked: round the boxes that are or, with none, at (x, y) of the graph. 0, with a notice, if there is no room for more. */
+global_f blueprint_comment_t*
+BlueprintEditorAddComment(blueprint_editor_t *blueprint_editor, f32 x, f32 y);
+
+global_f void
+BlueprintEditorDeleteComment(blueprint_editor_t *blueprint_editor, u32 idx);
+
+/** Every box and comment in sight, from as near as it can be. */
+global_f void
+BlueprintEditorSeeAll(blueprint_editor_t *blueprint_editor);
 
 /** This box, picked and in the middle of what is seen. */
 global_f void
@@ -157,6 +222,18 @@ BlueprintEditorConnectValue(blueprint_editor_t *blueprint_editor, u32 from, name
 /** Where a box is in the window. */
 global_f ui_rect_t
 BlueprintEditorNodeRect(blueprint_editor_t *blueprint_editor, blueprint_node_t *node);
+
+#define BLUEPRINT_EDITOR_ROUTE_MAX 6 // corners of a wire
+
+/** Where every box is in the graph (the pixels of zoom 100, from its (0, 0)), in their order: once for all the wires, as each one has to be asked to the reflection. */
+global_f ui_rect_t*
+BlueprintEditorNodeRects(arena_t *arena, blueprint_editor_t *blueprint_editor, u32 *count);
+
+/** The corners of a wire that comes out of the box from (its place in rects) at (x0, y0) and goes into the box to at (x1, y1): straight if there is
+ * nothing between them; if there is a box, or it has to go back, round it. apart: pixels, so that the ones that go the same way are seen apart.
+ * How many corners. */
+global_f u32
+BlueprintEditorRouteWire(ui_rect_t *rects, u32 rect_count, u32 from, u32 to, f32 x0, f32 y0, f32 x1, f32 y1, f32 apart, editor_tool_point_t *points);
 
 /** Where the square of a parameter is, in the window: on the left, where its wire ends. With b_gives, the one of what the box gives called like
  * that, on the right, where a wire starts (NAME_NONE = its result, by the title); all the ones of an event are of these. */

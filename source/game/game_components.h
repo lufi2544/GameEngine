@@ -145,6 +145,8 @@ struct battle_grid_component_t
 	u32 depth;
 };
 
+#define INTERACT_RADIUS_DEFAULT 1.8f // how far the interact action reaches, if the component does not say (its radius is 0)
+
 /* A way to another level: the interact action near it goes there, to the door with that id. Its actor is on the floor, where whoever
  * comes in by it appears. */
 MY_STRUCT(Component=Door)
@@ -163,7 +165,7 @@ struct door_component_t
 	u32 target_door;            // the id of the one it goes to, in the other level
 
 	MY_PROPERTY()
-	f32 radius;                 // world units on the ground, from this actor to the player
+	f32 radius;                 // world units on the ground, from this actor to the player; 0 = INTERACT_RADIUS_DEFAULT
 
 	MY_PROPERTY()
 	enum_story needs;           // closed until it has happened
@@ -180,7 +182,7 @@ struct interactable_component_t
 	name_t label; // what the player reads next to it ("Old terminal"); none = the actor's name
 
 	MY_PROPERTY()
-	f32 radius;   // world units on the ground, from this actor to the player
+	f32 radius;   // world units on the ground, from this actor to the player; 0 = INTERACT_RADIUS_DEFAULT
 };
 
 /* What nobody walks through nor stands on: size_x x size_z tiles around where its actor is (a crate). */
@@ -212,7 +214,7 @@ struct dialog_trigger_component_t
 	soft_asset_t dialog; // a Dialog (game_assets.h)
 
 	MY_PROPERTY()
-	f32 radius; // world units on the ground, from this actor to the player
+	f32 radius; // world units on the ground, from this actor to the player; 0 = INTERACT_RADIUS_DEFAULT
 
 	MY_PROPERTY()
 	enum_story after;             // once this has happened...

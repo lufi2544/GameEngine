@@ -19,6 +19,7 @@
 #define EDITOR_TABS_MAX            8  // assets open at the same time, the level apart (one kind of handle each: HandleKind_PreviewFirst)
 #define EDITOR_TAB_LEVEL           0  // its place in the array
 #define EDITOR_TABS_HEIGHT         30.0f
+#define EDITOR_TABS_PLAY_WIDTH     250.0f // the buttons of Play, at the right
 #define EDITOR_TAB_WIDTH_MAX       220.0f
 #define EDITOR_TAB_MENU_WIDTH      200.0f
 #define EDITOR_TAB_WORLD_ACTORS    2  // the world of an actor type or a mesh: the one that is seen, and room for it to be made again
@@ -43,6 +44,7 @@ enum enum_editor_tab_kind
 	EditorTab_Mesh,
 	EditorTab_Texture,
 	EditorTab_Blueprint,
+	EditorTab_References, // of no asset: EDITOR_REFERENCES_TAB is its name
 
 	EditorTab_Num
 };
@@ -144,7 +146,11 @@ struct editor_tabs_t
 	name_t ask_open;     // an asset to open, none = no
 	b32 b_ask_window;    // ... in a window of its own
 	actor_handle_t ask_actor; // ... from this actor
+	name_t ask_references; // the references of this asset, none = no
 	b32 b_start_done;    // the one of --asset was looked at
+	b32 b_stop_clicked;  // this frame, the buttons there are while the game plays (EditorTabsBuildPlay)
+	b32 b_build_clicked;
+	b32 b_game_building; // the game's library is being compiled
 };
 
 /** Nothing open but the level. memory: EDITOR_TABS_MEMORY. False (logged) if it does not fit. */
@@ -154,6 +160,10 @@ EditorTabsInit(editor_tabs_t *editor_tabs, arena_t *memory);
 /** Opens this asset at the end of the frame (or brings it to the front, if it is open). actor: the one it is opened from, none = nobody. */
 global_f void
 EditorTabsAskOpen(editor_tabs_t *editor_tabs, name_t asset, b32 b_window, actor_handle_t actor);
+
+/** The references of this asset (editor_references.h) in their tab, at the end of the frame. */
+global_f void
+EditorTabsAskReferences(editor_tabs_t *editor_tabs, name_t asset);
 
 /** The one that has this asset, 0 if it is not open. */
 global_f editor_tab_t*

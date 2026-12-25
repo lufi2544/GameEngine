@@ -1082,6 +1082,7 @@ WidgetToolBuildProperties(widget_tool_t *tool, ui_state_t *ui, ui_rect_t rect, f
 		context.string_table = tool->string_table;
 		context.asset_registry = tool->asset_registry;
 		context.open_asset = &tool->open_asset;
+		context.shared_data = tool->shared_data;
 		UIRowBegin(ui, "");
 		EditorDrawAssetDropdown(ui, (char*)"texture", AssetType_Texture, &context, &element->texture);
 		EditorDrawOpenAssetButton(ui, (char*)"texture", &context, element->texture);

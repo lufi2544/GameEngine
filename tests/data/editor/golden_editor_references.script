@@ -1,0 +1,8 @@
+click "Search"
+type test_crate
+right_click "###asset_../data/actors/test_crate.asset"
+click "References"
+expect front References
+expect box "Uses (2)"
+wait 30
+screenshot engine_tests_render.tmp

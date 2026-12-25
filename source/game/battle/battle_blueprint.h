@@ -9,17 +9,17 @@
 /// WHAT HAPPENS TO A UNIT
 
 /* The turn of its side begins: which one, from 1. The first one too. */
-MY_FUNCTION(Event, Class=Unit)
+MY_FUNCTION(Event, Class=Unit, Title="When its turn starts")
 internal_f u32
 OnTurnStart(engine_shared_data_t *shared_data, actor_t *actor, s32 turn);
 
 /* Something took health from it in a battle, and it is still alive: how much, and who did it (nobody, if it was a blueprint). */
-MY_FUNCTION(Event, Class=Unit, Implementation)
+MY_FUNCTION(Event, Class=Unit, Implementation, Title="When it gets hit")
 internal_f u32
 OnHit(engine_shared_data_t *shared_data, actor_t *actor, s32 damage, actor_handle_t attacker);
 
-/* It has no health left: who did it (nobody, if it was a blueprint). It does not fight any more, and leaves when this is over. */
-MY_FUNCTION(Event, Class=Unit)
+/* It has no health left, it is killed: who did it (nobody, if it was a blueprint). It does not fight any more, and leaves when this is over. */
+MY_FUNCTION(Event, Class=Unit, Title="When it dies")
 internal_f u32
 OnDied(engine_shared_data_t *shared_data, actor_t *actor, actor_handle_t killer);
 
@@ -46,27 +46,27 @@ struct unit_info_t
 	bool b_stunned; // it loses its next turn, or it is losing this one
 };
 
-/* How a unit is in the fight: its health, whose side it is on, whether it is stunned. */
-MY_FUNCTION()
+/* How a unit is in the fight: get its health, its life, whose side it is on, whether it is stunned. */
+MY_FUNCTION(Title="How the unit is")
 internal_f unit_info_t
 UnitInfo(battle_state_t *battle, actor_t *actor, unit_component_t *unit);
 
-/* Gives health back to a unit, up to its most. */
-MY_FUNCTION()
+/* Gives health back to a unit: life, a cure, up to its most. */
+MY_FUNCTION(Title="Heal the unit")
 internal_f void
 UnitHeal(battle_state_t *battle, actor_t *actor, unit_component_t *unit, s32 amount);
 
-/* Takes health from a unit: it can fall. */
-MY_FUNCTION()
+/* Takes health from a unit: damage, an attack. It can fall: be killed. */
+MY_FUNCTION(Title="Hurt the unit")
 internal_f void
 UnitDamage(engine_shared_data_t *shared_data, battle_state_t *battle, actor_t *actor, unit_component_t *unit, s32 amount);
 
 /* A unit loses its next turn. */
-MY_FUNCTION()
+MY_FUNCTION(Title="Stun the unit")
 internal_f void
 UnitStun(battle_state_t *battle, actor_t *actor, unit_component_t *unit);
 
-/* The turn of the fight, from 1: the player's and the enemies' are the same one. */
-MY_FUNCTION()
+/* The turn of the fight, from 1: get which one it is, the player's and the enemies' are the same one. */
+MY_FUNCTION(Title="The turn of the battle")
 internal_f s32
 BattleTurn(battle_state_t *battle);

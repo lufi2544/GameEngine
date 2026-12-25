@@ -1070,6 +1070,82 @@ TEST_SUITE("ui")
 		CHECK(stored == "../data/b.png");
 	}
 
+	TEST_CASE("widgets: a text area has the lines its text needs, and a click puts the caret where it is")
+	{
+		tests_ui_t t;
+		string_t stored = TestsText("one two three four");
+		ui_signal_t signal = {};
+		auto build = [&]()
+		{
+			t.Begin();
+			UIPanelBegin(&t.ui, "p###p", { 0.0f, 0.0f, 500.0f, 500.0f });
+			signal = UITextArea(&t.ui, "text###text", stored.to_cstr(), stored.size, 88.0f); // ten letters of 8 pixels, and the padding
+			if(signal.b_committed)
+			{
+				u32 length = 0;
+				char *text = UIEditText(&t.ui, &length);
+				stored = TestsText(text, length);
+			}
+			UIPanelEnd(&t.ui);
+			t.End();
+		};
+		auto line = [&](u32 idx) -> string_t
+		{
+			ui_box_t *box = signal.box->first;
+			for(u32 at = 0;
+				box && (at < idx);
+				++at)
+			{
+				box = box->next;
+			}
+			return box ? TestsText(box->text, box->text_length) : TestsText("");
+		};
+		auto click = [&](f32 x, f32 y)
+		{
+			t.MoveMouse(signal.box->rect.x0 + x, signal.box->rect.y0 + y);
+			t.Press();
+			build();
+			t.Release();
+			build();
+		};
+		build();
+		build();
+		CHECK(line(0) == "one two ");
+		CHECK(line(1) == "three four");
+		CHECK(line(2) == "");
+		f32 height = signal.box->rect.y1 - signal.box->rect.y0;
+		f32 row = height * 0.5f;
+
+		// In "three", after the t: nothing is selected, it is written in there.
+		click(4.0f + 9.0f, row + 4.0f);
+		CHECK_EQ(t.ui.edit_caret, 9u);
+		t.Type((char*)"xy\b");
+		build();
+		CHECK(TestsText(t.ui.edit_text, t.ui.edit_length) == "one two txhree four");
+		build();
+		CHECK(signal.box->rect.y1 - signal.box->rect.y0 > height); // it grew: "four" went down
+
+		// Another click moves it, before the caret and after it; past the end, the end.
+		click(4.0f, 4.0f);
+		CHECK(t.ui.focus_key != 0);
+		CHECK_EQ(t.ui.edit_caret, 0u);
+		t.Type((char*)"A");
+		build();
+		click(80.0f, row * 2.0f + 4.0f);
+		CHECK_EQ(t.ui.edit_caret, t.ui.edit_length);
+		t.Type((char*)"!");
+		build();
+		t.input.b_enter_pressed = true;
+		build();
+		CHECK(stored == "Aone two txhree four!");
+
+		// Empty, one line.
+		stored = TestsText("");
+		build();
+		build();
+		CHECK(signal.box->rect.y1 - signal.box->rect.y0 == doctest::Approx(row));
+	}
+
 	TEST_CASE("widgets: a dropdown opens a list over everything; an item picks and closes; outside, Esc or not declaring closes")
 	{
 		tests_ui_t t;

@@ -616,6 +616,37 @@ BlueprintNodeWiresProblem(blueprint_asset_t *blueprint, blueprint_node_t *node, 
 }
 
 global_f b32
+BlueprintValueMustBeWritten(member_definition *member)
+{
+	return (member->meta_type == MetaType_soft_asset_t) || (member->meta_type == MetaType_name_t);
+}
+
+/** A text or an asset of the box is neither written nor comes by a wire: which one, in problem. An event asks for nothing: what is written in
+ * it only chooses what it hears. */
+internal_f b32
+BlueprintNodeLacksValue(blueprint_node_t *node, blueprint_function_desc_t *function, char *problem)
+{
+	type_definition *type = ReflectionFindType(function->parameters);
+	for(u32 idx = 0;
+		type && (function->kind != BlueprintFunction_Event) && (idx < type->member_count);
+		++idx)
+	{
+		member_definition *member = (member_definition*)&type->members[idx];
+		blueprint_value_t *value = BlueprintFindValue(node, member->name);
+		if(!BlueprintValueMustBeWritten(member) || (value && ((value->from != 0) || !NameIsNone(value->text))))
+		{
+			continue;
+		}
+		asset_type_desc_t *asset_type = function->asset_types[idx] ? AssetTypeDesc(function->asset_types[idx]) : 0;
+		text_format(problem, SERIALIZER_ERROR_MAX, "%s needs its %s: %s%s", function->name, member->name,
+		            (char*)((member->meta_type == MetaType_name_t) ? "write it" : asset_type ? "pick a " : "pick an asset"),
+		            asset_type ? asset_type->file_name : (char*)"");
+		return true;
+	}
+	return false;
+}
+
+global_f b32
 BlueprintNodeProblem(blueprint_asset_t *blueprint, blueprint_node_t *node, string_table_t *string_table, char *problem)
 {
 	problem[0] = 0;
@@ -656,18 +687,10 @@ BlueprintNodeProblem(blueprint_asset_t *blueprint, blueprint_node_t *node, strin
 		}
 	}
 
-	// The assets it cannot do without: written, or by a wire.
-	for(u32 idx = 0;
-		type && (idx < function->loaded_count);
-		++idx)
+	// The texts and assets it cannot do without.
+	if(BlueprintNodeLacksValue(node, function, problem))
 	{
-		member_definition *member = (member_definition*)&type->members[idx];
-		blueprint_value_t *value = BlueprintFindValue(node, member->name);
-		if(!value || ((value->from == 0) && NameIsNone(value->text)))
-		{
-			text_format(problem, SERIALIZER_ERROR_MAX, "%s needs its %s: pick a %s", name, member->name, AssetTypeDesc(function->asset_types[idx])->file_name);
-			return true;
-		}
+		return true;
 	}
 
 	// Its wires: only a question has two, and a value none.
@@ -1322,7 +1345,8 @@ internal_f b32
 BlueprintManagerFillParameters(blueprint_manager_t *blueprint_manager, blueprint_run_t *run, blueprint_asset_t *blueprint, blueprint_node_t *node,
                                blueprint_function_desc_t *function, void *parameters, actor_handle_t *target, u32 *values_left, char *error)
 {
-	if(!BlueprintNodeReadValues(SUBSYSTEM(blueprint_manager->shared_data, StringTable), node, function, parameters, error))
+	if(!BlueprintNodeReadValues(SUBSYSTEM(blueprint_manager->shared_data, StringTable), node, function, parameters, error) ||
+	   BlueprintNodeLacksValue(node, function, error))
 	{
 		return false;
 	}
