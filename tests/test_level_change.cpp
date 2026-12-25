@@ -340,8 +340,13 @@ TEST_CASE_FIXTURE(tests_level_change_fixture_t, "a new level has no file until S
 {
 	REQUIRE(EngineRequestLevel(engine, (char*)TESTS_LEVEL_A));
 	Finish();
+	engine_config_camera_t *camera_config = &CONFIG(&engine->shared_data, Engine)->camera;
+	f32 default_before = camera_config->view_height_default;
+	camera_config->view_height_default = 17.0f;
 	EngineNewLevel(engine);
 	Finish();
+	camera_config->view_height_default = default_before;
+	CHECK_EQ(g_engine_camera->view_height, 17.0f); // the zoom of the settings
 	CHECK_EQ(ActorCount(), 0u);
 	CHECK(SUBSYSTEM(&engine->shared_data, Level)->live.path == nullptr);
 	CHECK_EQ(SUBSYSTEM(&engine->shared_data, Level)->live.state, (u32)LiveLevel_New);

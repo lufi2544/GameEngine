@@ -55,14 +55,14 @@ ConfigEngineDefaults(config_t *config, engine_config_t *out)
 	out->render.shadow_map_size = 512;
 	out->render.bloom_levels = 6;
 	out->render.bloom_strength = 0.35f;
-	out->camera.view_height_default = 30.0f;
-	out->camera.view_height_min = 6.0f;
-	out->camera.view_height_max = 60.0f;
-	out->camera.pan_speed = 0.6f;
-	out->camera.zoom_speed = 1.5f;
-	out->camera.wheel_zoom = 0.1f;
-	out->camera.follow_speed = 6.0f;
-	out->camera.follow_deadzone = 0.2f;
+	out->camera.view_height_default = CAMERA_VIEW_HEIGHT_DEFAULT;
+	out->camera.view_height_min = CAMERA_VIEW_HEIGHT_MIN;
+	out->camera.view_height_max = CAMERA_VIEW_HEIGHT_MAX;
+	out->camera.pan_speed = CAMERA_PAN_SPEED;
+	out->camera.zoom_speed = CAMERA_ZOOM_SPEED;
+	out->camera.wheel_zoom = CAMERA_WHEEL_ZOOM;
+	out->camera.follow_speed = CAMERA_FOLLOW_SPEED;
+	out->camera.follow_deadzone = CAMERA_FOLLOW_DEADZONE;
 	out->limits.max_actors = 128;
 	out->limits.max_widgets = 128;
 	out->limits.max_widget_assets = 32;
@@ -302,6 +302,7 @@ ConfigDeclareGame(config_t *config, game_config_desc_t *desc, arena_t *scratch_a
 {
 	config_category_t *it = &config->categories[ConfigCategory_Game];
 	it->running = 0; // none until it is right
+	it->start = 0;
 	it->field_count = 0;
 	if(!desc || !desc->type_name)
 	{
@@ -349,6 +350,7 @@ ConfigDeclareGame(config_t *config, game_config_desc_t *desc, arena_t *scratch_a
 		text_format(it->path, sizeof(it->path), (char*)"%.*s%s", (int)folder, engine_path, (char*)CONFIG_GAME_FILE);
 	}
 	it->running = config->game;
+	it->start = config->game; // all its fields are used when it starts, and it has no command line
 	ConfigLoad(config, ConfigCategory_Game, scratch_arena); // no file or a wrong one: the defaults
 	bytes_copy(config->game, config->game_file, desc->size);
 	return true;
@@ -451,18 +453,19 @@ global_f b32
 ConfigFieldPending(config_t *config, u32 category, u32 field)
 {
 	config_category_t *it = &config->categories[category];
-	if(!it->running || !it->file || (field >= it->field_count))
+	if(!it->start || !it->file || (field >= it->field_count))
 	{
 		return false;
 	}
+	// Against what the file said then, not what is in use: what the command line gives is not a change that waits.
 	config_field_t *it_field = &it->fields[field];
-	u8 *running = (u8*)it->running + it_field->offset;
+	u8 *start = (u8*)it->start + it_field->offset;
 	u8 *file = (u8*)it->file + it_field->offset;
 	if(it_field->meta_type == MetaType_name_t)
 	{
-		return !NameEquals(*(name_t*)running, *(name_t*)file);
+		return !NameEquals(*(name_t*)start, *(name_t*)file);
 	}
-	return ConfigFieldGet(it_field, (u8*)it->running) != ConfigFieldGet(it_field, (u8*)it->file);
+	return ConfigFieldGet(it_field, (u8*)it->start) != ConfigFieldGet(it_field, (u8*)it->file);
 }
 
 global_f b32
@@ -495,10 +498,6 @@ ConfigLoad(config_t *config, u32 category, arena_t *scratch_arena)
 	{
 		LOG(LogConfig, Warning, "%s: %u fields this version does not have (see above), skipped", it->path, warnings);
 	}
-	if(category == ConfigCategory_Engine)
-	{
-		ConfigApplyCommandLine(config, (engine_config_t*)read);
-	}
 	ConfigClamp(config, category, read);
 	bytes_copy(it->file, read, it->size);
 	ConfigApplyLive(config, category);
@@ -520,6 +519,7 @@ ConfigApplyLive(config_t *config, u32 category)
 			u32 size = (field->meta_type == MetaType_bool) ? (u32)sizeof(bool) :
 			           ((field->meta_type == MetaType_name_t) ? (u32)sizeof(name_t) : 4u);
 			bytes_copy((u8*)it->running + field->offset, (u8*)it->file + field->offset, size);
+			bytes_copy((u8*)it->start + field->offset, (u8*)it->file + field->offset, size); // in use already: it waits for nothing
 		}
 	}
 }
@@ -586,6 +586,7 @@ ConfigBoot(arena_t *permanent, char *path)
 	engine->size = sizeof(engine_config_t);
 	engine->running = &config->engine;
 	engine->file = &config->engine_file;
+	engine->start = &config->engine_start;
 	engine->defaults = &config->engine_defaults;
 	ConfigFindFields(engine, (config_field_desc_t*)k_engine_config_fields, ArrayCount(k_engine_config_fields)); // k_: cast at the border
 	config->categories[ConfigCategory_Game].name = (char*)"Game"; // what the game declares, when its code is loaded
@@ -598,12 +599,12 @@ ConfigBoot(arena_t *permanent, char *path)
 		text_format(engine->path, sizeof(engine->path), (char*)"%s", path);
 	}
 	config->engine_file = config->engine;
-	if(!ConfigLoad(config, ConfigCategory_Engine, &g_memory.transient))
-	{
-		ConfigApplyCommandLine(config, &config->engine_file);
-	}
-	// At the start, every field is used: the file copy is the one in use.
+	ConfigLoad(config, ConfigCategory_Engine, &g_memory.transient);
+	// At the start, every field is used: what the file says, and the command line on top, only in use (Settings saves the file copy).
+	config->engine_start = config->engine_file;
 	config->engine = config->engine_file;
+	ConfigApplyCommandLine(config, &config->engine);
+	ConfigClamp(config, ConfigCategory_Engine, &config->engine);
 
 	// The paths that the configuration says (paths.h): from here they can be asked for.
 	PathsSetGameDir(NameText(config->engine.game.dir));

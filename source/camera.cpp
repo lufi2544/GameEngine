@@ -89,13 +89,13 @@ CameraGroundAxes(camera_t *camera, vec3_t *out_right, vec3_t *out_forward)
 }
 
 global_f void
-CameraFollow(camera_t *camera, vec3_t point, f32 dt)
+CameraFollow(camera_t *camera, engine_config_camera_t *config, vec3_t point, f32 dt)
 {
 	// On the ground: a jump does not move the camera.
 	f32 dx = point.x - camera->target.x;
 	f32 dz = point.z - camera->target.z;
 	f32 distance = F32Sqrt(dx * dx + dz * dz);
-	f32 deadzone = CAMERA_FOLLOW_DEADZONE * camera->view_height;
+	f32 deadzone = config->follow_deadzone * camera->view_height;
 	if(distance <= deadzone)
 	{
 		return;
@@ -103,7 +103,7 @@ CameraFollow(camera_t *camera, vec3_t point, f32 dt)
 	// Where the target should be for point to be at the edge, and a part of the way there each frame: fast when far, it slows
 	// down as it arrives, and never goes past.
 	f32 outside = (distance - deadzone) / distance;
-	f32 amount = CAMERA_FOLLOW_SPEED * dt;
+	f32 amount = config->follow_speed * dt;
 	amount = (amount < 1.0f) ? amount : 1.0f;
 	camera->target.x += dx * outside * amount;
 	camera->target.z += dz * outside * amount;
@@ -127,16 +127,16 @@ CameraPan(camera_t *camera, f32 right, f32 forward)
 }
 
 global_f void
-CameraZoom(camera_t *camera, f32 factor)
+CameraZoom(camera_t *camera, engine_config_camera_t *config, f32 factor)
 {
 	f32 view_height = camera->view_height * factor;
-	if(view_height < CAMERA_VIEW_HEIGHT_MIN)
+	if(view_height < config->view_height_min)
 	{
-		view_height = CAMERA_VIEW_HEIGHT_MIN;
+		view_height = config->view_height_min;
 	}
-	if(view_height > CAMERA_VIEW_HEIGHT_MAX)
+	if(view_height > config->view_height_max)
 	{
-		view_height = CAMERA_VIEW_HEIGHT_MAX;
+		view_height = config->view_height_max;
 	}
 
 	camera->view_height = view_height;
@@ -232,13 +232,13 @@ CameraReflected(camera_t *camera)
 }
 
 global_f void
-CameraControlUpdate(camera_t *camera, input_t *input, f32 dt)
+CameraControlUpdate(camera_t *camera, engine_config_camera_t *config, input_t *input, f32 dt)
 {
-	CameraControlUpdateWithMouse(camera, input, dt, true);
+	CameraControlUpdateWithMouse(camera, config, input, dt, true);
 }
 
 global_f void
-CameraControlUpdateWithMouse(camera_t *camera, input_t *input, f32 dt, b32 b_allow_mouse)
+CameraControlUpdateWithMouse(camera_t *camera, engine_config_camera_t *config, input_t *input, f32 dt, b32 b_allow_mouse)
 {
 	f32 right = 0.0f;
 	f32 forward = 0.0f;
@@ -260,21 +260,21 @@ CameraControlUpdateWithMouse(camera_t *camera, input_t *input, f32 dt, b32 b_all
 		forward -= 1.0f;
 	}
 	
-	f32 pan = CAMERA_PAN_SPEED * camera->view_height * dt;
+	f32 pan = config->pan_speed * camera->view_height * dt;
 	CameraPan(camera, right * pan, forward * pan);
-	CameraControlZoomUpdate(camera, input, dt, b_allow_mouse);
+	CameraControlZoomUpdate(camera, config, input, dt, b_allow_mouse);
 }
 
 global_f void
-CameraControlZoomUpdate(camera_t *camera, input_t *input, f32 dt, b32 b_allow_mouse)
+CameraControlZoomUpdate(camera_t *camera, engine_config_camera_t *config, input_t *input, f32 dt, b32 b_allow_mouse)
 {
 	if(InputIsKeyPressed(input, InputKey_Q))
 	{
-		CameraZoom(camera, 1.0f + CAMERA_ZOOM_SPEED * dt);
+		CameraZoom(camera, config, 1.0f + config->zoom_speed * dt);
 	}
 	if(InputIsKeyPressed(input, InputKey_E))
 	{
-		CameraZoom(camera, 1.0f / (1.0f + CAMERA_ZOOM_SPEED * dt));
+		CameraZoom(camera, config, 1.0f / (1.0f + config->zoom_speed * dt));
 	}
 
 	if(b_allow_mouse)
@@ -283,7 +283,7 @@ CameraControlZoomUpdate(camera_t *camera, input_t *input, f32 dt, b32 b_allow_mo
 		if(wheel != 0.0f)
 		{
 			// Wheel away from the user = closer. Clamped so a fast flick does not flip or jump the zoom.
-			f32 factor = 1.0f - CAMERA_WHEEL_ZOOM * wheel;
+			f32 factor = 1.0f - config->wheel_zoom * wheel;
 			if(factor < 0.5f)
 			{
 				factor = 0.5f;
@@ -292,7 +292,7 @@ CameraControlZoomUpdate(camera_t *camera, input_t *input, f32 dt, b32 b_allow_mo
 			{
 				factor = 1.5f;
 			}
-			CameraZoom(camera, factor);
+			CameraZoom(camera, config, factor);
 		}
 	}
 }

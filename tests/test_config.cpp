@@ -194,6 +194,34 @@ TEST_CASE_FIXTURE(tests_config_t, "out of its range: set to it; the command line
 	CHECK(TestsText(config->categories[ConfigCategory_Engine].path) == TESTS_CONFIG_FILE);
 }
 
+TEST_CASE_FIXTURE(tests_config_t, "the command line is only in use: Settings does not save it, nor says that it waits for the next start")
+{
+	TestsConfigWrite((char*)"version 1 config Engine { window { width 1000 } game { start_level \"mine.level\" } }");
+	config_t *config = TestsConfigBoot("--config " TESTS_CONFIG_FILE " --width 800 --height 700 --level city.level");
+	config_category_t *engine = &config->categories[ConfigCategory_Engine];
+	CHECK_EQ(config->engine.window.width, 800u);
+	CHECK_EQ(config->engine.window.height, 700u);
+	CHECK_EQ(config->engine_file.window.width, 1000u);
+	for(u32 idx = 0;
+		idx < engine->field_count;
+		++idx)
+	{
+		CAPTURE(engine->fields[idx].desc->path);
+		CHECK_FALSE(ConfigFieldPending(config, ConfigCategory_Engine, idx));
+	}
+
+	// Another field is changed and saved: the ones of the command line are not in the file.
+	config->engine_file.frame.target_fps = 90;
+	REQUIRE(ConfigSave(config, ConfigCategory_Engine, &g_memory.transient));
+	REQUIRE(ConfigLoad(config, ConfigCategory_Engine, &g_memory.transient));
+	CHECK_EQ(config->engine.window.width, 800u); // still in use
+	config_t *again = TestsConfigBoot("--config " TESTS_CONFIG_FILE);
+	CHECK_EQ(again->engine.frame.target_fps, 90u);
+	CHECK_EQ(again->engine.window.width, 1000u);
+	CHECK_EQ(again->engine.window.height, 0u);
+	CHECK(TestsText(NameText(again->engine.game.start_level)) == "mine.level");
+}
+
 TEST_CASE_FIXTURE(tests_config_t, "the file changes: a Live field is used at once, a Restart one waits for the next start; saved, it reads back")
 {
 	TestsConfigWrite((char*)"version 1 config Engine { frame { target_fps 60 } limits { max_actors 128 } }");

@@ -2607,11 +2607,23 @@ EditorBuildLevelInspector(editor_t *editor, editor_frame_t *frame, ui_state_t *u
 	{
 		return; // the light of the next level is not here yet
 	}
+	editor_property_context_t context = {};
+	// How the level starts, which is how it is seen now: moving over it changes these, and so does typing them.
+	UISeparator(ui);
+	UILabel(ui, "Camera at the start");
+	UIColumnBegin(ui, "level_camera");
+	if(EditorDrawEditableProperties(ui, MetaType_camera_t, frame->camera, &context))
+	{
+		CameraZoom(frame->camera, &CONFIG(frame->shared_data, Engine)->camera, 1.0f); // within its least and its most
+		CameraUpdate(frame->camera);
+		editor->history.saved = -1; // to be saved: moving the camera is not in the history, so nothing undone is the saved one again
+	}
+	UIColumnEnd(ui);
+
 	// The light of the level that comes from nowhere: at 1 1 1 everything is seen as it is painted.
 	UISeparator(ui);
 	UILabel(ui, "Lighting");
 	lighting_t before = *frame->lighting;
-	editor_property_context_t context = {};
 	UIColumnBegin(ui, "level_lighting");
 	if(EditorDrawEditableProperties(ui, MetaType_lighting_t, frame->lighting, &context))
 	{
@@ -3113,7 +3125,8 @@ EditorUpdateCamera(editor_frame_t *frame)
 	{
 		return;
 	}
-	CameraControlUpdateWithMouse(frame->camera, &g_input, frame->dt, !frame->b_ui_wants_mouse);
+	engine_config_camera_t *config = &CONFIG(frame->shared_data, Engine)->camera;
+	CameraControlUpdateWithMouse(frame->camera, config, &g_input, frame->dt, !frame->b_ui_wants_mouse);
 }
 
 /** Where the ray meets the plane through origin with this normal. False if the ray runs along the plane. */
@@ -4053,6 +4066,41 @@ EditorReloadAnimations(editor_t *editor, engine_t *engine, f32 dt)
 	}
 }
 
+/** The textures that do not fit in the memory they are read with (memory.renderer) are not drawn: Import says it, with the first one. */
+internal_f void
+EditorWarnBigTextures(editor_t *editor, engine_t *engine)
+{
+	asset_registry_t *asset_registry = SUBSYSTEM(&engine->shared_data, AssetRegistry);
+	u32 megabytes = CONFIG(&engine->shared_data, Engine)->memory.renderer;
+	u32 big_count = 0;
+	char first[256] = {};
+	for(u32 idx = 0;
+		idx < asset_registry->count;
+		++idx)
+	{
+		asset_t *asset = &asset_registry->assets[idx];
+		u32 width = 0;
+		u32 height = 0;
+		u64 needed = 0;
+		if((asset->type != AssetType_Texture) ||
+		   ImagePNGMemory(&g_memory.transient, NameText(asset->desc.texture.source), &width, &height, &needed) ||
+		   (needed <= Megabyte((u64)megabytes)))
+		{
+			continue;
+		}
+		if(big_count == 0)
+		{
+			text_format(first, sizeof(first), "%s (%ux%u)", asset->name, width, height);
+		}
+		++big_count;
+	}
+	if(big_count > 0)
+	{
+		EditorNotify(editor, LogVerbosity_Error, "%u texture%s too big to be drawn: %s. Make it smaller, or raise memory.renderer in Settings", big_count,
+		             (big_count == 1) ? " is" : "s are", first);
+	}
+}
+
 /** The Data Assets that come from a text (editor_text_import.h): all of them (Import), or by itself the ones whose text has changed, also in Play.
  * True if there was any text to read. */
 internal_f b32
@@ -4539,6 +4587,7 @@ EditorRunLevel(engine_t *engine, editor_tabs_t *editor_tabs, editor_tab_frame_t 
 		{
 			EditorNotify(editor, LogVerbosity_Log, "Nothing new to import");
 		}
+		EditorWarnBigTextures(editor, engine);
 	}
 	if(frame.b_refresh_assets)
 	{

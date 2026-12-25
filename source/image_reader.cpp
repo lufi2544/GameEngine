@@ -620,6 +620,14 @@ ImageReadPNGHeader(u8 *file, u64 file_size, u64 *at, u32 *width, u32 *height, u8
 	return 0;
 }
 
+/** What decoding a PNG asks its arena for: its pixels, its rows as they are in the file, one more row, and its pieces joined. */
+internal_f u64
+ImagePNGDecodeMemory(u32 width, u32 height, u32 pixel_size, u64 joined_size)
+{
+	u64 row_size = (u64)width * pixel_size;
+	return (u64)width * height * 4 + (u64)height * (1 + row_size) + joined_size + row_size;
+}
+
 /** ImageDecodePNG without giving the memory back when it fails. */
 internal_f char*
 ImageDecodePNGKeepMemory(arena_t *arena, u8 *file, u64 file_size, image_t *out)
@@ -665,7 +673,7 @@ ImageDecodePNGKeepMemory(arena_t *arena, u8 *file, u64 file_size, image_t *out)
 	u64 pixels_size = (u64)width * height * 4;
 	u64 rows_size = (u64)height * (1 + (u64)row_size); // each one with its filter before
 	u64 joined_size = (pieces > 1) ? compressed_size : 0;
-	if(pixels_size + rows_size + joined_size + row_size > arena->size - arena->used)
+	if(ImagePNGDecodeMemory(width, height, pixel_size, joined_size) > arena->size - arena->used)
 	{
 		return "not enough memory in the arena";
 	}
@@ -772,4 +780,22 @@ ImagePNGSize(arena_t *scratch_arena, char *path, u32 *width, u32 *height)
 	u64 at = 0;
 	u8 color_type = 0;
 	return ImageReadPNGHeader(file.data, file.size, &at, width, height, &color_type);
+}
+
+/** How much a PNG measures and the memory that reading it asks for (ImageReadPNG: the file and what decoding it takes, at most). Returns 0,
+ * or what is wrong. */
+global_f char*
+ImagePNGMemory(arena_t *scratch_arena, char *path, u32 *width, u32 *height, u64 *needed)
+{
+	SCRATCH_ARENA(scratch_arena);
+	buffer_t file = {};
+	if(!ContentRead(temp_arena, path, &file))
+	{
+		return "the file could not be read";
+	}
+	u64 at = 0;
+	u8 color_type = 0;
+	char *error = ImageReadPNGHeader(file.data, file.size, &at, width, height, &color_type);
+	*needed = error ? 0 : (file.size + ImagePNGDecodeMemory(*width, *height, (color_type == 6) ? 4 : 3, file.size));
+	return error;
 }

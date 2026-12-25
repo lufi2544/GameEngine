@@ -3171,7 +3171,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Stop: actors and camera back to how t
 	moved.scale = { 2.0f, 2.0f, 2.0f };
 	ActorManagerActorSetTransform(&actor_manager, ActorHandleOf(second), &moved);
 	CameraPan(&camera, 4.0f, -2.0f);
-	CameraZoom(&camera, 1.5f);
+	CameraZoom(&camera, &CONFIG(&g_tests_engine->shared_data, Engine)->camera, 1.5f);
 
 	PressKey(InputKey_P);
 	CHECK_FALSE(editor.b_playing);
@@ -3223,6 +3223,27 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "the level's ambient light: edited wit
 	CHECK_FALSE(editor.b_dirty);
 	PressCtrlKey(InputKey_Y);
 	CHECK_EQ(lighting.ambient.r, 0.25f);
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "the camera the level starts with: its zoom typed with nothing selected, within the settings, saved in the level")
+{
+	tests_editor_ui_t ui(&editor);
+	editor_ui = &ui;
+	Step();
+	Step();
+	u64 column = UIKeyFromString(TestsEditorPanelKey("Inspector"), "level_camera");
+	TypeInto(TestsEditorFindUIKey(&editor.ui, UIKeyFromString(column, "view_height")), "12.5");
+	CHECK_EQ(camera.view_height, 12.5f);
+	CHECK(editor.b_dirty);
+	TypeInto(TestsEditorFindUIKey(&editor.ui, UIKeyFromString(UIKeyFromString(column, "target"), "x")), "3");
+	CHECK_EQ(camera.target.x, 3.0f);
+	TypeInto(TestsEditorFindUIKey(&editor.ui, UIKeyFromString(column, "view_height")), "5000");
+	CHECK_EQ(camera.view_height, CAMERA_VIEW_HEIGHT_MAX);
+
+	static level_desc_t *captured = TestsNewLevel();
+	REQUIRE(LevelCapture(&actor_manager, &camera, &lighting, NAME_NONE, captured));
+	CHECK_EQ(captured->camera.view_height, CAMERA_VIEW_HEIGHT_MAX);
+	CHECK_EQ(captured->camera.target.x, 3.0f);
 }
 
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "the level's game mode: its asset, chosen with nothing selected, undone, kept by Play / Stop")

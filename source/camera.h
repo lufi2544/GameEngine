@@ -12,9 +12,18 @@
 #define CAMERA_ISO_YAW_DEGREES      45.0f
 #define CAMERA_ISO_PITCH_DEGREES    30.0f
 #define CAMERA_ISO_DISTANCE         50.0f  // in ortho it only places the eye far enough to not clip the scene
+
+struct engine_config_camera_t; // engine_config.h
+
+/* The defaults of the camera's settings (engine_config_camera_t, Settings > Engine): the functions that move it take them. */
 #define CAMERA_VIEW_HEIGHT_DEFAULT  30.0f  // world units visible from the bottom to the top of the screen
 #define CAMERA_VIEW_HEIGHT_MIN      6.0f
 #define CAMERA_VIEW_HEIGHT_MAX      60.0f
+#define CAMERA_PAN_SPEED  0.6f // screen heights per second, so panning feels the same at every zoom
+#define CAMERA_ZOOM_SPEED 1.5f // relative zoom change per second (compounded: about x4.5 per second when held)
+#define CAMERA_WHEEL_ZOOM 0.1f // relative zoom change per notch of the mouse wheel
+#define CAMERA_FOLLOW_SPEED    6.0f // of what is left to the edge of the dead zone, per second (CameraFollow)
+#define CAMERA_FOLLOW_DEADZONE 0.2f // of the view height: how far from the centre the point followed may go before it moves
 
 /* Level files save only target and view_height (MY_PROPERTY): the angles are the fixed isometric ones and the rest is
  * derived by CameraUpdate. */
@@ -55,11 +64,11 @@ CameraPan(camera_t *camera, f32 right, f32 forward);
 global_f void
 CameraGroundAxes(camera_t *camera, vec3_t *out_right, vec3_t *out_forward);
 
-/** The camera follows something that moves: while point is near the centre (CAMERA_FOLLOW_DEADZONE, on the ground) nothing
- * changes; further, the target goes smoothly (CAMERA_FOLLOW_SPEED) until point is at the edge of that zone again. Standing
+/** The camera follows something that moves: while point is near the centre (follow_deadzone, on the ground) nothing
+ * changes; further, the target goes smoothly (follow_speed) until point is at the edge of that zone again. Standing
  * still, the camera never moves. */
 global_f void
-CameraFollow(camera_t *camera, vec3_t point, f32 dt);
+CameraFollow(camera_t *camera, engine_config_camera_t *config, vec3_t point, f32 dt);
 
 /** Unit vector the camera looks along (from the eye towards the target). In an orthographic camera every pixel looks
  * along this same direction. */
@@ -88,29 +97,24 @@ CameraWorldToScreen(camera_t *camera, vec3_t point, u32 width, u32 height, f32 *
 global_f f32
 CameraWorldUnitsPerPixel(camera_t *camera, u32 height);
 
-/** Multiplies the zoom (view_height) by factor: > 1 shows more of the world, < 1 gets closer. Clamped. */
+/** Multiplies the zoom (view_height) by factor: > 1 shows more of the world, < 1 gets closer. Clamped to the least and the most of
+ * the settings. */
 global_f void
-CameraZoom(camera_t *camera, f32 factor);
-
-#define CAMERA_PAN_SPEED  0.6f // screen heights per second, so panning feels the same at every zoom
-#define CAMERA_ZOOM_SPEED 1.5f // relative zoom change per second (compounded: about x4.5 per second when held)
-#define CAMERA_WHEEL_ZOOM 0.1f // relative zoom change per notch of the mouse wheel
-#define CAMERA_FOLLOW_SPEED    6.0f // of what is left to the edge of the dead zone, per second (CameraFollow)
-#define CAMERA_FOLLOW_DEADZONE 0.2f // of the view height: how far from the centre the point followed may go before it moves
+CameraZoom(camera_t *camera, engine_config_camera_t *config, f32 factor);
 
 /** The camera controls, the same in the game and the editor: WASD / arrows move over the map, Q / E and the mouse
  * wheel zoom out / in, from this frame's input. */
 global_f void
-CameraControlUpdate(camera_t *camera, input_t *input, f32 dt);
+CameraControlUpdate(camera_t *camera, engine_config_camera_t *config, input_t *input, f32 dt);
 
 /** Same keyboard controls as CameraControlUpdate, with mouse-wheel zoom optionally disabled when the UI owns the
  * pointer. */
 global_f void
-CameraControlUpdateWithMouse(camera_t *camera, input_t *input, f32 dt, b32 b_allow_mouse);
+CameraControlUpdateWithMouse(camera_t *camera, engine_config_camera_t *config, input_t *input, f32 dt, b32 b_allow_mouse);
 
 /** Only the zoom of the controls (Q / E, and the wheel if b_allow_mouse): while the camera follows somebody, WASD is theirs. */
 global_f void
-CameraControlZoomUpdate(camera_t *camera, input_t *input, f32 dt, b32 b_allow_mouse);
+CameraControlZoomUpdate(camera_t *camera, engine_config_camera_t *config, input_t *input, f32 dt, b32 b_allow_mouse);
 
 /** World -> clip space matrix (projection * view) for a screen with this aspect (width / height). */
 global_f void

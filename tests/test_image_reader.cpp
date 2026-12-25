@@ -169,6 +169,39 @@ TEST_CASE("without memory it is an error, not an assert")
 	CHECK_EQ(image.pixels, nullptr);
 }
 
+TEST_CASE("the memory that reading a PNG asks for is said before: with it, it is read; it is never short")
+{
+	arena_t *arena = TestsImageArena();
+	platform_directory_list_t list = {};
+	REQUIRE(PlatformListDirectory(arena, (char*)TESTS_PNG, &list));
+	u64 used = arena->used;
+	u32 count = 0;
+	for(u32 idx = 0;
+		idx < list.count;
+		++idx)
+	{
+		char *name = list.entries[idx].name;
+		CAPTURE(TestsText(name));
+		string_t path = TestsFormat(TESTS_PNG "%s", name);
+		image_t image = {};
+		u32 width = 0;
+		u32 height = 0;
+		u64 needed = 0;
+		if(!ImageReadPNG(arena, path.to_cstr(), &image))
+		{
+			arena->used = used;
+			REQUIRE(ImagePNGMemory(arena, path.to_cstr(), &width, &height, &needed) == nullptr);
+			CHECK_EQ(width, image.width);
+			CHECK_EQ(height, image.height);
+			arena_t just = push_arena(arena, needed + 64); // 64: what the arena aligns
+			CHECK(ImageReadPNG(&just, path.to_cstr(), &image) == nullptr);
+			++count;
+		}
+		arena->used = used;
+	}
+	CHECK(count > 0);
+}
+
 TEST_CASE("every texture of the game can be read")
 {
 	arena_t *arena = TestsImageArena();

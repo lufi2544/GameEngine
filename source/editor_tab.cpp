@@ -638,6 +638,7 @@ EditorMeshTabUpdate(editor_tab_t *tab, editor_tab_frame_t *tab_frame)
 
 	editor_frame_t frame = {};
 	frame.camera = &state->world.camera;
+	frame.shared_data = &tab_frame->engine->shared_data;
 	frame.dt = tab_frame->dt;
 	frame.b_ui_wants_mouse = UIWantsMouse(ui);
 	frame.b_ui_wants_keyboard = UIWantsKeyboard(ui);

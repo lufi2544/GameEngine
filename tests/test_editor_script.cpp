@@ -73,7 +73,7 @@ TEST_SUITE_BEGIN("editor_live");
 static string_t
 TestsRunScriptFile(char *file, char *options)
 {
-	TestsWriteTextFile(TESTS_SCRIPT_CONFIG, (char*)"version 1 config Engine { frame { target_fps 240 b_vsync false } }");
+	TestsWriteTextFile(TESTS_SCRIPT_CONFIG, (char*)"version 1 config Engine { frame { target_fps 240 b_vsync false } game { start_level \"block24_plaza.level\" } }");
 	char *level = TestsContains(options, (char*)"--level") ? (char*)"" : (char*)TESTS_SCRIPT_LEVEL;
 	s32 exit_code = TestsRunEngine(TestsFormat("--script %s --config " TESTS_SCRIPT_CONFIG " %s %s", file, level, options).to_cstr(), TESTS_EDITOR_EXE);
 	PlatformDeleteFile((char*)TESTS_SCRIPT_CONFIG);

@@ -47,7 +47,8 @@ struct config_category_t
 	u32 meta_type;                // its reflected struct
 	u32 size;
 	void *running;                // in use; 0 = the category has none (the game declares none)
-	void *file;                   // what the file says (the Restart fields changed since it started differ)
+	void *file;                   // what the file says, without the command line: what is edited in Settings and saved
+	void *start;                  // what the file said when it started: a Restart field that is another now waits (ConfigFieldPending)
 	void *defaults;
 	config_field_t fields[CONFIG_FIELDS_MAX]; // its table, found in the reflection (ConfigFindFields)
 	u32 field_count;
@@ -62,6 +63,7 @@ struct config_t
 	config_category_t categories[ConfigCategory_Num];
 	engine_config_t engine;      // Engine in use
 	engine_config_t engine_file; // ... and in its file
+	engine_config_t engine_start; // ... and what it said when it started
 	engine_config_t engine_defaults;
 	u8 game[CONFIG_GAME_MAX_SIZE];          // Game: the game's struct in use, in its file, its defaults
 	u8 game_file[CONFIG_GAME_MAX_SIZE];

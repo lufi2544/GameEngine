@@ -333,6 +333,8 @@ EngineNewLevel(engine_t *engine)
 	{
 		return; // it says why
 	}
+	level->camera.view_height = CONFIG(&engine->shared_data, Engine)->camera.view_height_default;
+	CameraUpdate(&level->camera);
 	level->lighting = LightingDefault();
 	EngineStartLevelChange(engine, level, {});
 }
@@ -1070,15 +1072,16 @@ EngineGameUpdate(engine_t *engine, f32 dt)
 	{
 		return; // typing in the editor, or another of its windows has the keyboard
 	}
+	engine_config_camera_t *camera_config = &CONFIG(&engine->shared_data, Engine)->camera;
 	actor_t *possessed = ActorManagerFindActor(actor_manager, PlayerControllerPossessed(player_controller));
 	if(possessed)
 	{
-		CameraFollow(g_engine_camera, possessed->transform.position, dt);
-		CameraControlZoomUpdate(g_engine_camera, &g_input, dt, !engine->ui.b_game_mouse_blocked);
+		CameraFollow(g_engine_camera, camera_config, possessed->transform.position, dt);
+		CameraControlZoomUpdate(g_engine_camera, camera_config, &g_input, dt, !engine->ui.b_game_mouse_blocked);
 	}
 	else
 	{
-		CameraControlUpdateWithMouse(g_engine_camera, &g_input, dt, !engine->ui.b_game_mouse_blocked);
+		CameraControlUpdateWithMouse(g_engine_camera, camera_config, &g_input, dt, !engine->ui.b_game_mouse_blocked);
 	}
 }
 

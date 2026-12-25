@@ -44,7 +44,7 @@ MY_STRUCT()
 struct engine_config_camera_t
 {
 	MY_PROPERTY()
-	f32 view_height_default; // world units from the bottom to the top of the screen
+	f32 view_height_default; // the zoom a new level starts with: world units from the bottom to the top of the screen
 
 	MY_PROPERTY()
 	f32 view_height_min;

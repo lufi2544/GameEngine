@@ -3,6 +3,23 @@
 
 TEST_SUITE_BEGIN("camera");
 
+/* The settings of the camera with their defaults. */
+static engine_config_camera_t*
+TestsCameraConfig()
+{
+	static engine_config_camera_t config;
+	config = {};
+	config.view_height_default = CAMERA_VIEW_HEIGHT_DEFAULT;
+	config.view_height_min = CAMERA_VIEW_HEIGHT_MIN;
+	config.view_height_max = CAMERA_VIEW_HEIGHT_MAX;
+	config.pan_speed = CAMERA_PAN_SPEED;
+	config.zoom_speed = CAMERA_ZOOM_SPEED;
+	config.wheel_zoom = CAMERA_WHEEL_ZOOM;
+	config.follow_speed = CAMERA_FOLLOW_SPEED;
+	config.follow_deadzone = CAMERA_FOLLOW_DEADZONE;
+	return &config;
+}
+
 static vec3_t
 TestsCameraProject(camera_t *camera, f32 aspect, vec3_t point)
 {
@@ -74,7 +91,7 @@ TEST_CASE("view_height: half the height shows everything twice as big")
 	CameraIsometricInit(&camera, { 0.0f, 0.0f, 0.0f });
 	vec3_t before = TestsCameraProject(&camera, 1.0f, { 0.0f, 1.0f, 0.0f });
 
-	CameraZoom(&camera, 0.5f);
+	CameraZoom(&camera, TestsCameraConfig(), 0.5f);
 	vec3_t after = TestsCameraProject(&camera, 1.0f, { 0.0f, 1.0f, 0.0f });
 
 	CHECK(after.y == doctest::Approx(before.y * 2.0f).epsilon(1e-4));
@@ -85,10 +102,10 @@ TEST_CASE("zoom is clamped to its limits")
 	camera_t camera = {};
 	CameraIsometricInit(&camera, { 0.0f, 0.0f, 0.0f });
 
-	CameraZoom(&camera, 1000.0f);
+	CameraZoom(&camera, TestsCameraConfig(), 1000.0f);
 	CHECK_EQ(camera.view_height, doctest::Approx(CAMERA_VIEW_HEIGHT_MAX));
 
-	CameraZoom(&camera, 0.0001f);
+	CameraZoom(&camera, TestsCameraConfig(), 0.0001f);
 	CHECK_EQ(camera.view_height, doctest::Approx(CAMERA_VIEW_HEIGHT_MIN));
 }
 
@@ -146,7 +163,7 @@ TEST_CASE("the frame data keeps its own copy of the camera")
 
 	// The engine keeps moving its camera for the next frame; the copy being drawn must not change.
 	CameraPan(&engine_camera, 5.0f, 5.0f);
-	CameraZoom(&engine_camera, 0.5f);
+	CameraZoom(&engine_camera, TestsCameraConfig(), 0.5f);
 
 	CHECK_VEC3(frame.camera.target, 0.0f, 0.0f, 0.0f);
 	CHECK_EQ(frame.camera.view_height, doctest::Approx(CAMERA_VIEW_HEIGHT_DEFAULT));
@@ -312,7 +329,7 @@ TEST_CASE("controls: W pans forward, D right, at CAMERA_PAN_SPEED screen heights
 
 	SetKeyState(InputKey_W, true);
 	SetKeyState(InputKey_D, true);
-	CameraControlUpdate(&camera, &g_input, 0.5f);
+	CameraControlUpdate(&camera, TestsCameraConfig(), &g_input, 0.5f);
 	f32 pan = CAMERA_PAN_SPEED * expected.view_height * 0.5f;
 	CameraPan(&expected, pan, pan);
 	CHECK_VEC3(camera.target, expected.target.x, expected.target.y, expected.target.z);
@@ -322,7 +339,7 @@ TEST_CASE("controls: W pans forward, D right, at CAMERA_PAN_SPEED screen heights
 	InputReleaseAll();
 	InputBeginFrame();
 	vec3_t before = camera.target;
-	CameraControlUpdate(&camera, &g_input, 0.5f);
+	CameraControlUpdate(&camera, TestsCameraConfig(), &g_input, 0.5f);
 	CHECK_VEC3(camera.target, before.x, before.y, before.z);
 }
 
@@ -335,27 +352,52 @@ TEST_CASE("controls: Q zooms out, E in, the wheel away from the user zooms in")
 	f32 start = camera.view_height;
 
 	SetKeyState(InputKey_Q, true);
-	CameraControlUpdate(&camera, &g_input, 0.1f);
+	CameraControlUpdate(&camera, TestsCameraConfig(), &g_input, 0.1f);
 	CHECK(camera.view_height > start);
 	SetKeyState(InputKey_Q, false);
 
 	f32 zoomed_out = camera.view_height;
 	SetKeyState(InputKey_E, true);
-	CameraControlUpdate(&camera, &g_input, 0.1f);
+	CameraControlUpdate(&camera, TestsCameraConfig(), &g_input, 0.1f);
 	CHECK(camera.view_height < zoomed_out);
 	SetKeyState(InputKey_E, false);
 
 	InputBeginFrame();
 	f32 before_wheel = camera.view_height;
 	AddMouseWheel(1.0f);
-	CameraControlUpdate(&camera, &g_input, 0.1f);
+	CameraControlUpdate(&camera, TestsCameraConfig(), &g_input, 0.1f);
 	CHECK(camera.view_height == doctest::Approx(before_wheel * (1.0f - CAMERA_WHEEL_ZOOM)));
 
 	// The wheel is per frame: the next frame does not zoom again.
 	InputBeginFrame();
 	f32 after_wheel = camera.view_height;
-	CameraControlUpdate(&camera, &g_input, 0.1f);
+	CameraControlUpdate(&camera, TestsCameraConfig(), &g_input, 0.1f);
 	CHECK_EQ(camera.view_height, after_wheel);
+	InputReleaseAll();
+	InputBeginFrame();
+}
+
+TEST_CASE("controls: the speeds and the least and the most zoom are the ones of the settings")
+{
+	InputReleaseAll();
+	InputBeginFrame();
+	engine_config_camera_t *config = TestsCameraConfig();
+	config->pan_speed = 2.0f;
+	config->view_height_min = 20.0f;
+	config->view_height_max = 40.0f;
+	camera_t camera = {};
+	CameraIsometricInit(&camera, { 0.0f, 0.0f, 0.0f });
+	camera_t expected = camera;
+
+	SetKeyState(InputKey_W, true);
+	CameraControlUpdate(&camera, config, &g_input, 0.5f);
+	CameraPan(&expected, 0.0f, 2.0f * expected.view_height * 0.5f);
+	CHECK_VEC3(camera.target, expected.target.x, expected.target.y, expected.target.z);
+
+	CameraZoom(&camera, config, 0.01f);
+	CHECK_EQ(camera.view_height, 20.0f);
+	CameraZoom(&camera, config, 100.0f);
+	CHECK_EQ(camera.view_height, 40.0f);
 	InputReleaseAll();
 	InputBeginFrame();
 }
@@ -411,16 +453,16 @@ TEST_CASE("following: near the centre the camera does not move; further, it goes
 	camera_t camera = {};
 	CameraIsometricInit(&camera, vec3_t{ 0.0f, 0.0f, 0.0f });
 	camera.view_height = 30.0f; // the dead zone: 6 units around the target
-	CameraFollow(&camera, vec3_t{ 3.0f, 1.0f, -4.0f }, 0.05f); // 5 away: inside
+	CameraFollow(&camera, TestsCameraConfig(), vec3_t{ 3.0f, 1.0f, -4.0f }, 0.05f); // 5 away: inside
 	CHECK_EQ(camera.target.x, 0.0f);
 	CHECK_EQ(camera.target.z, 0.0f);
 
-	CameraFollow(&camera, vec3_t{ 16.0f, 0.0f, 0.0f }, 0.05f); // 10 outside: 6 per second of it, 0.3 this frame
+	CameraFollow(&camera, TestsCameraConfig(), vec3_t{ 16.0f, 0.0f, 0.0f }, 0.05f); // 10 outside: 6 per second of it, 0.3 this frame
 	CHECK(camera.target.x == doctest::Approx(3.0f));
 	CHECK_EQ(camera.target.y, 0.0f); // on the ground
-	CameraFollow(&camera, vec3_t{ 16.0f, 0.0f, 0.0f }, 1.0f);  // a long frame: never past the edge
+	CameraFollow(&camera, TestsCameraConfig(), vec3_t{ 16.0f, 0.0f, 0.0f }, 1.0f);  // a long frame: never past the edge
 	CHECK(camera.target.x == doctest::Approx(10.0f));
-	CameraFollow(&camera, vec3_t{ 16.0f, 0.0f, 0.0f }, 1.0f);  // at the edge: still
+	CameraFollow(&camera, TestsCameraConfig(), vec3_t{ 16.0f, 0.0f, 0.0f }, 1.0f);  // at the edge: still
 	CHECK(camera.target.x == doctest::Approx(10.0f));
 }
 
