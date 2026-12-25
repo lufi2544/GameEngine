@@ -46,6 +46,8 @@
 #define BLUEPRINT_EDITOR_RUNNING_MAX 5       // lines of the panel of what is going on
 #define BLUEPRINT_EDITOR_REROUTE     12.0f   // the side of a bridge
 #define BLUEPRINT_EDITOR_WIRE_NEAR   6.0f    // of the window: closer to a wire than this, the mouse is on it
+#define BLUEPRINT_EDITOR_WIRE_TURN   3.0f    // how wide a wire is: of what comes after
+#define BLUEPRINT_EDITOR_WIRE_VALUE  1.5f    // ... of a value
 #define BLUEPRINT_EDITOR_WIRE_DIM    0.7f    // with something picked, how much of the colour of the other wires goes
 #define BLUEPRINT_EDITOR_COMMENT_MIN 80.0f   // the smallest side of a comment
 #define BLUEPRINT_EDITOR_COMMENT_AROUND 20.0f // from a comment to the boxes it is made round
@@ -261,10 +263,11 @@ global_f u32
 BlueprintEditorWireReroutes(blueprint_asset_t *blueprint, u32 through, blueprint_reroute_t **reroutes);
 
 #define BLUEPRINT_EDITOR_ROUTE_MAX 6 // corners of a wire that has no bridges
-#define BLUEPRINT_EDITOR_WIRE_POINTS_MAX ((BLUEPRINT_REROUTES_MAX + 1) * 3 + 1) // of any: three for each stretch
+#define BLUEPRINT_EDITOR_CURVE_POINTS 24 // of a curve, after the first one; of a wire with bridges, of each stretch from one to the next
+#define BLUEPRINT_EDITOR_WIRE_POINTS_MAX ((BLUEPRINT_REROUTES_MAX + 1) * BLUEPRINT_EDITOR_CURVE_POINTS + 1) // of any
 
-/** The corners of a wire in the graph, whatever it has: with bridges it goes from one to the next, three corners each, over what is there. rects:
- * BlueprintEditorNodeRects. How many. */
+/** The points of a wire in the graph, as it is drawn, whatever it has: a curve if there is no box in its way, round them if there is (its corners,
+ * round), and with bridges from one to the next, BLUEPRINT_EDITOR_CURVE_POINTS each, over what is there. rects: BlueprintEditorNodeRects. How many. */
 global_f u32
 BlueprintEditorWirePoints(blueprint_editor_t *blueprint_editor, ui_rect_t *rects, u32 rect_count, blueprint_editor_wire_t *wire, editor_tool_point_t *points);
 

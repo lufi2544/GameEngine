@@ -139,6 +139,43 @@ TEST_SUITE("ui")
 		CHECK_EQ(list->batches[2].texture, 0u);
 	}
 
+	TEST_CASE("draw list: a line in any direction, as wide as asked with soft edges, and nothing of it out of the clip")
+	{
+		ui_draw_list_t *list = &g_tests_ui_draw;
+		ui_color_t color = UI_COLOR(10, 20, 30, 255);
+		UIDrawClear(list);
+		ui_point_t across[] = { { 0.0f, 10.0f }, { 50.0f, 10.0f } };
+		UIDrawLine(list, across, ArrayCount(across), 3.0f, color);
+		REQUIRE_EQ(list->vertex_count, 18u); // an edge, the middle and the other edge
+		CHECK_EQ(list->batch_count, 1u);
+		CHECK_EQ(list->vertices[0].y, 8.0f);
+		CHECK_EQ(list->vertices[0].color, (color & 0x00FFFFFF));
+		CHECK_EQ(list->vertices[2].y, 9.0f);
+		CHECK_EQ(list->vertices[2].color, color);
+		CHECK_EQ(list->vertices[17].y, 12.0f);
+
+		// So thin that it is only its edges.
+		UIDrawClear(list);
+		UIDrawLine(list, across, ArrayCount(across), 1.0f, color);
+		CHECK_EQ(list->vertex_count, 12u);
+
+		// Slanted, and a corner: both stretches end in the same place.
+		UIDrawClear(list);
+		ui_point_t corner[] = { { 0.0f, 0.0f }, { 30.0f, 40.0f }, { 60.0f, 0.0f } };
+		UIDrawLine(list, corner, ArrayCount(corner), 3.0f, color);
+		REQUIRE_EQ(list->vertex_count, 36u);
+		CHECK_EQ(list->vertices[0].x, doctest::Approx(1.6f));
+		CHECK_EQ(list->vertices[0].y, doctest::Approx(-1.2f));
+		CHECK_EQ(list->vertices[1].x, list->vertices[18].x);
+		CHECK_EQ(list->vertices[1].y, list->vertices[18].y);
+
+		// Out of the clip: only the stretch that is in it.
+		UIDrawClear(list);
+		UIDrawSetClip(list, ui_rect_t{ 40.0f, 0.0f, 100.0f, 100.0f });
+		UIDrawLine(list, corner, ArrayCount(corner), 3.0f, color);
+		CHECK_EQ(list->vertex_count, 18u);
+	}
+
 	TEST_CASE("anchors: stretched, a point with a size, a corner; whole pixels; the offsets times the scale")
 	{
 		ui_rect_t parent = { 0.0f, 0.0f, 800.0f, 600.0f };

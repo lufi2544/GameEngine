@@ -1361,10 +1361,26 @@ BlueprintEditorMixColors(ui_color_t from, ui_color_t to, f32 amount)
 #define BLUEPRINT_EDITOR_ROUTE_GAP 10.0f // between a wire and the box it goes round
 #define BLUEPRINT_EDITOR_ROUTE_NEAR 6.0f // closer to a box than this, it goes over it
 
-/** How many boxes these stretches go over. The first one touches the box it comes out of, and the last one the box it goes into. */
+#define BLUEPRINT_EDITOR_ROUND 10.0f     // how round the corners of a wire are
+#define BLUEPRINT_EDITOR_ROUND_POINTS 4  // of a corner, after the first one
+#define BLUEPRINT_EDITOR_BEND 32.0f      // with bridges: how far from its box a wire gets to the height of the bridge
+
+/** How many boxes these stretches go over. The first one touches the box it comes out of, and the last one the box it goes into; b_between: neither counts,
+ * whatever the stretch. */
 internal_f u32
-BlueprintEditorCountCrossed(ui_rect_t *rects, u32 rect_count, u32 from, u32 to, editor_tool_point_t *points, u32 point_count)
+BlueprintEditorCountCrossed(ui_rect_t *rects, u32 rect_count, u32 from, u32 to, editor_tool_point_t *points, u32 point_count, b32 b_between = false)
 {
+	// All of them together: nearly every box is far from there.
+	ui_rect_t all = { points[0].x, points[0].y, points[0].x, points[0].y };
+	for(u32 at = 1;
+		at < point_count;
+		++at)
+	{
+		all.x0 = (points[at].x < all.x0) ? points[at].x : all.x0;
+		all.y0 = (points[at].y < all.y0) ? points[at].y : all.y0;
+		all.x1 = (points[at].x > all.x1) ? points[at].x : all.x1;
+		all.y1 = (points[at].y > all.y1) ? points[at].y : all.y1;
+	}
 	u32 crossed = 0;
 	for(u32 idx = 0;
 		idx < rect_count;
@@ -1372,6 +1388,10 @@ BlueprintEditorCountCrossed(ui_rect_t *rects, u32 rect_count, u32 from, u32 to, 
 	{
 		ui_rect_t rect = { rects[idx].x0 - BLUEPRINT_EDITOR_ROUTE_NEAR, rects[idx].y0 - BLUEPRINT_EDITOR_ROUTE_NEAR,
 		                   rects[idx].x1 + BLUEPRINT_EDITOR_ROUTE_NEAR, rects[idx].y1 + BLUEPRINT_EDITOR_ROUTE_NEAR };
+		if((all.x0 >= rect.x1) || (all.x1 <= rect.x0) || (all.y0 >= rect.y1) || (all.y1 <= rect.y0))
+		{
+			continue;
+		}
 		b32 b_over = false;
 		for(u32 at = 0;
 			!b_over && (at + 1 < point_count);
@@ -1381,7 +1401,7 @@ BlueprintEditorCountCrossed(ui_rect_t *rects, u32 rect_count, u32 from, u32 to, 
 			f32 right = (points[at].x > points[at + 1].x) ? points[at].x : points[at + 1].x;
 			f32 top = (points[at].y < points[at + 1].y) ? points[at].y : points[at + 1].y;
 			f32 bottom = (points[at].y > points[at + 1].y) ? points[at].y : points[at + 1].y;
-			b32 b_touches = ((at == 0) && (idx == from)) || ((at + 2 == point_count) && (idx == to));
+			b32 b_touches = ((b_between || (at == 0)) && (idx == from)) || ((b_between || (at + 2 == point_count)) && (idx == to));
 			b_over = !b_touches && (left < rect.x1) && (right > rect.x0) && (top < rect.y1) && (bottom > rect.y0);
 		}
 		crossed += b_over ? 1 : 0;
@@ -1476,12 +1496,103 @@ BlueprintEditorWireEnds(blueprint_editor_t *blueprint_editor, blueprint_editor_w
 	BlueprintEditorToGraph(blueprint_editor, &end->x, &end->y);
 }
 
+/** A curve (Bezier) from one place to another, that leaves towards out and comes from in: its points after the first one. */
+internal_f void
+BlueprintEditorCurve(editor_tool_point_t from, editor_tool_point_t out, editor_tool_point_t in, editor_tool_point_t to, u32 count, editor_tool_point_t *points)
+{
+	for(u32 idx = 0;
+		idx < count;
+		++idx)
+	{
+		f32 t = (f32)(idx + 1) / (f32)count;
+		f32 left = 1.0f - t;
+		f32 a = left * left * left;
+		f32 b = 3.0f * left * left * t;
+		f32 c = 3.0f * left * t * t;
+		f32 d = t * t * t;
+		points[idx] = { a * from.x + b * out.x + c * in.x + d * to.x, a * from.y + b * out.y + c * in.y + d * to.y };
+	}
+	points[count - 1] = to;
+}
+
+/** The same, level where it leaves and where it arrives. */
+internal_f void
+BlueprintEditorLevelCurve(editor_tool_point_t from, editor_tool_point_t to, u32 count, editor_tool_point_t *points)
+{
+	f32 middle = (from.x + to.x) * 0.5f;
+	BlueprintEditorCurve(from, { middle, from.y }, { middle, to.y }, to, count, points);
+}
+
+/** The corners of a way made round: the points of the way, how many. */
+internal_f u32
+BlueprintEditorRoundCorners(editor_tool_point_t *corners, u32 corner_count, editor_tool_point_t *points)
+{
+	u32 count = 0;
+	points[count++] = corners[0];
+	for(u32 idx = 1;
+		idx + 1 < corner_count;
+		++idx)
+	{
+		// From before the corner to after it: no more than half of each side, that the next one needs the rest. A side is across or down.
+		editor_tool_point_t corner = corners[idx];
+		editor_tool_point_t sides[] = { corners[idx - 1], corners[idx + 1] };
+		f32 lengths[2];
+		f32 radius = BLUEPRINT_EDITOR_ROUND;
+		for(u32 side = 0;
+			side < ArrayCount(sides);
+			++side)
+		{
+			lengths[side] = F32Abs(sides[side].x - corner.x) + F32Abs(sides[side].y - corner.y);
+			radius = (lengths[side] * 0.5f < radius) ? (lengths[side] * 0.5f) : radius;
+		}
+		if(radius < 0.5f)
+		{
+			points[count++] = corner;
+			continue;
+		}
+		editor_tool_point_t ends[2];
+		for(u32 side = 0;
+			side < ArrayCount(sides);
+			++side)
+		{
+			f32 part = radius / lengths[side];
+			ends[side] = { corner.x + (sides[side].x - corner.x) * part, corner.y + (sides[side].y - corner.y) * part };
+		}
+		points[count++] = ends[0];
+		BlueprintEditorCurve(ends[0], { (ends[0].x + corner.x * 2.0f) / 3.0f, (ends[0].y + corner.y * 2.0f) / 3.0f },
+		                     { (ends[1].x + corner.x * 2.0f) / 3.0f, (ends[1].y + corner.y * 2.0f) / 3.0f }, ends[1], BLUEPRINT_EDITOR_ROUND_POINTS, points + count);
+		count += BLUEPRINT_EDITOR_ROUND_POINTS;
+	}
+	points[count++] = corners[corner_count - 1];
+	return count;
+}
+
+/** A wire without bridges: a curve or, if it goes over a box or has to go back, round them. Its points, how many. */
+internal_f u32
+BlueprintEditorWireAlone(ui_rect_t *rects, u32 rect_count, u32 from, u32 to, editor_tool_point_t start, editor_tool_point_t end, f32 apart, editor_tool_point_t *points)
+{
+	// Its head goes after the last point. It is always between its two boxes: they are not in its way.
+	editor_tool_point_t last = { end.x - 8.0f, end.y };
+	if(last.x - start.x >= 16.0f)
+	{
+		points[0] = start;
+		BlueprintEditorLevelCurve(start, last, BLUEPRINT_EDITOR_CURVE_POINTS, points + 1);
+		if(BlueprintEditorCountCrossed(rects, rect_count, from, to, points, BLUEPRINT_EDITOR_CURVE_POINTS + 1, true) == 0)
+		{
+			return BLUEPRINT_EDITOR_CURVE_POINTS + 1;
+		}
+	}
+	editor_tool_point_t corners[BLUEPRINT_EDITOR_ROUTE_MAX];
+	u32 corner_count = BlueprintEditorRouteWire(rects, rect_count, from, to, start.x, start.y, end.x, end.y, apart, corners);
+	return BlueprintEditorRoundCorners(corners, corner_count, points);
+}
+
 global_f u32
 BlueprintEditorWirePoints(blueprint_editor_t *blueprint_editor, ui_rect_t *rects, u32 rect_count, blueprint_editor_wire_t *wire, editor_tool_point_t *points)
 {
-	// The ones that go the same way are seen apart.
+	// The ones that go the same way are seen apart: the ones of a box, and the ones of a box and of the next.
 	blueprint_asset_t *working = blueprint_editor->working;
-	f32 apart = (f32)(wire->value ? (u32)(wire->value - wire->to->values) : wire->output) * 6.0f;
+	f32 apart = (f32)(wire->value ? (u32)(wire->value - wire->to->values) : wire->output) * 6.0f + (f32)((wire->from - working->nodes) % 3) * 5.0f;
 	editor_tool_point_t start;
 	editor_tool_point_t end;
 	BlueprintEditorWireEnds(blueprint_editor, wire, &start, &end);
@@ -1489,12 +1600,12 @@ BlueprintEditorWirePoints(blueprint_editor_t *blueprint_editor, ui_rect_t *rects
 	u32 reroute_count = BlueprintEditorWireReroutes(working, *wire->through, reroutes);
 	if(reroute_count == 0)
 	{
-		return BlueprintEditorRouteWire(rects, rect_count, (u32)(wire->from - working->nodes), (u32)(wire->to - working->nodes), start.x, start.y, end.x, end.y,
-		                                apart, points);
+		return BlueprintEditorWireAlone(rects, rect_count, (u32)(wire->from - working->nodes), (u32)(wire->to - working->nodes), start, end, apart, points);
 	}
 
-	// From one to the next: along, down (or up), and along. It turns next to the box it comes out of and next to the one it goes into, so that the
-	// height of a bridge is the one of most of the wire: put on one that goes round a box, it still does. Between two bridges, half way.
+	// From one to the next, always as many points. It gets to the height of the first one next to the box it comes out of, and leaves the one of the
+	// last next to the one it goes into, so that the height of a bridge is the one of most of the wire: put on one that goes round a box, it still
+	// does. If it has to go back, there it turns round. Between two bridges, all the way.
 	end.x -= 8.0f; // its head
 	u32 count = 0;
 	points[count++] = start;
@@ -1508,20 +1619,41 @@ BlueprintEditorWirePoints(blueprint_editor_t *blueprint_editor, ui_rect_t *rects
 		{
 			to = { reroutes[idx]->x, reroutes[idx]->y };
 		}
-		f32 turn = F32Round((from.x + to.x) * 0.5f);
+		editor_tool_point_t *stretch = points + count;
+		u32 bend = BLUEPRINT_EDITOR_CURVE_POINTS - 1; // and one more for what is level
+		f32 across = to.x - from.x;
+		f32 wide = (across < BLUEPRINT_EDITOR_BEND) ? across : BLUEPRINT_EDITOR_BEND;
 		if(idx == 0)
 		{
-			turn = from.x + 12.0f + apart;
-			turn = ((to.x >= from.x) && (turn > to.x)) ? to.x : turn;
+			editor_tool_point_t bent = { from.x + ((across >= 0.0f) ? wide : 0.0f), to.y };
+			if(across >= 0.0f)
+			{
+				BlueprintEditorLevelCurve(from, bent, bend, stretch);
+			}
+			else
+			{
+				BlueprintEditorCurve(from, { from.x + BLUEPRINT_EDITOR_BEND, from.y }, { from.x + BLUEPRINT_EDITOR_BEND, to.y }, bent, bend, stretch);
+			}
+			stretch[bend] = to;
 		}
 		else if(idx == reroute_count)
 		{
-			turn = to.x - 8.0f - apart;
-			turn = ((to.x >= from.x) && (turn < from.x)) ? from.x : turn;
+			editor_tool_point_t bent = { to.x - ((across >= 0.0f) ? wide : 0.0f), from.y };
+			stretch[0] = bent;
+			if(across >= 0.0f)
+			{
+				BlueprintEditorLevelCurve(bent, to, bend, stretch + 1);
+			}
+			else
+			{
+				BlueprintEditorCurve(bent, { to.x - BLUEPRINT_EDITOR_BEND, from.y }, { to.x - BLUEPRINT_EDITOR_BEND, to.y }, to, bend, stretch + 1);
+			}
 		}
-		points[count++] = { turn, from.y };
-		points[count++] = { turn, to.y };
-		points[count++] = to;
+		else
+		{
+			BlueprintEditorLevelCurve(from, to, BLUEPRINT_EDITOR_CURVE_POINTS, stretch);
+		}
+		count += BLUEPRINT_EDITOR_CURVE_POINTS;
 	}
 	return count;
 }
@@ -1569,6 +1701,14 @@ BlueprintEditorWireColor(blueprint_editor_t *blueprint_editor, blueprint_editor_
 	return BlueprintEditorMixColors(color, BLUEPRINT_EDITOR_LIGHT, light);
 }
 
+/** How wide a wire is, in the window: what comes after is seen before what it brings. */
+internal_f f32
+BlueprintEditorWireThickness(blueprint_editor_t *blueprint_editor, b32 b_value)
+{
+	f32 thickness = (b_value ? BLUEPRINT_EDITOR_WIRE_VALUE : BLUEPRINT_EDITOR_WIRE_TURN) * BlueprintEditorScale(blueprint_editor);
+	return (thickness > 1.0f) ? thickness : 1.0f;
+}
+
 /** The way it goes is looked for in the graph: it is the same from any zoom. */
 internal_f void
 BlueprintEditorDrawWire(blueprint_editor_t *blueprint_editor, ui_draw_list_t *draw, ui_rect_t *rects, u32 rect_count, blueprint_editor_wire_t *wire, ui_color_t color)
@@ -1579,11 +1719,19 @@ BlueprintEditorDrawWire(blueprint_editor_t *blueprint_editor, ui_draw_list_t *dr
 		idx < count;
 		++idx)
 	{
+		// The ends where the squares are, in whole pixels; between them, not: a curve would be seen broken.
 		ui_rect_t at = BlueprintEditorToWindow(blueprint_editor, points[idx].x, points[idx].y, 0.0f, 0.0f);
-		points[idx] = { at.x0, at.y0 };
+		if((idx == 0) || (idx + 1 == count))
+		{
+			points[idx] = { at.x0, at.y0 };
+			continue;
+		}
+		f32 scale = BlueprintEditorScale(blueprint_editor);
+		points[idx] = { blueprint_editor->graph_rect.x0 + blueprint_editor->graph_x + points[idx].x * scale,
+		                blueprint_editor->graph_rect.y0 + blueprint_editor->graph_y + points[idx].y * scale };
 	}
 	u32 head = (u32)(8.0f * BlueprintEditorScale(blueprint_editor));
-	EditorToolDrawRoute(draw, points, count, color, (head > 4) ? head : 4);
+	EditorToolDrawCurve(draw, points, count, BlueprintEditorWireThickness(blueprint_editor, wire->value != 0), color, (head > 4) ? head : 4, 0.2f / BlueprintEditorScale(blueprint_editor)); // from far, with less
 }
 
 /** The wire at a place of the window, the nearest one, and which of its stretches: how many bridges are before that place. False if there is none. */
@@ -1613,21 +1761,19 @@ BlueprintEditorWireAt(blueprint_editor_t *blueprint_editor, f32 x, f32 y, bluepr
 			at + 1 < count;
 			++at)
 		{
-			// The place of this line, along or down, that is nearest.
-			f32 left = (points[at].x < points[at + 1].x) ? points[at].x : points[at + 1].x;
-			f32 right = (points[at].x < points[at + 1].x) ? points[at + 1].x : points[at].x;
-			f32 top = (points[at].y < points[at + 1].y) ? points[at].y : points[at + 1].y;
-			f32 bottom = (points[at].y < points[at + 1].y) ? points[at + 1].y : points[at].y;
-			editor_tool_point_t on = { F32Clamp(x, left, right), F32Clamp(y, top, bottom) };
-			f32 far_x = F32Abs(on.x - x);
-			f32 far_y = F32Abs(on.y - y);
-			f32 distance = (far_x > far_y) ? far_x : far_y;
+			// The place of this line that is nearest.
+			f32 along_x = points[at + 1].x - points[at].x;
+			f32 along_y = points[at + 1].y - points[at].y;
+			f32 length = along_x * along_x + along_y * along_y;
+			f32 part = (length > 0.0f) ? F32Clamp(((x - points[at].x) * along_x + (y - points[at].y) * along_y) / length, 0.0f, 1.0f) : 0.0f;
+			editor_tool_point_t on = { points[at].x + along_x * part, points[at].y + along_y * part };
+			f32 distance = F32Sqrt((on.x - x) * (on.x - x) + (on.y - y) * (on.y - y));
 			if(distance <= nearest)
 			{
 				nearest = distance;
 				b_found = true;
 				*found = wire;
-				*stretch = b_reroutes ? (at / 3) : 0;
+				*stretch = b_reroutes ? (at / BLUEPRINT_EDITOR_CURVE_POINTS) : 0;
 				*place = on;
 			}
 		}
@@ -1748,7 +1894,15 @@ BlueprintEditorDrawWires(ui_draw_list_t *draw, ui_box_t *box)
 		{
 			BlueprintEditorOutputPoint(blueprint_editor, source, blueprint_editor->wire_output, &x, &y);
 		}
-		EditorToolDrawArrow(draw, x, y, end_x, end_y, BlueprintEditorNodeRect(blueprint_editor, source).y1 + 10.0f, color);
+
+		// A curve too; back, it opens to both sides.
+		editor_tool_point_t start = { x, y };
+		editor_tool_point_t end = { end_x - 8.0f, end_y };
+		f32 open = F32Abs(end.x - start.x) * 0.5f;
+		open = ((open > BLUEPRINT_EDITOR_BEND) || (end.x > start.x)) ? open : BLUEPRINT_EDITOR_BEND;
+		editor_tool_point_t points[BLUEPRINT_EDITOR_CURVE_POINTS + 1] = { start };
+		BlueprintEditorCurve(start, { start.x + open, start.y }, { end.x - open, end.y }, end, BLUEPRINT_EDITOR_CURVE_POINTS, points + 1);
+		EditorToolDrawCurve(draw, points, ArrayCount(points), BlueprintEditorWireThickness(blueprint_editor, blueprint_editor->b_wire_value), color);
 	}
 }
 

@@ -162,6 +162,19 @@ EditorToolSetTextCut(ui_state_t *ui, ui_box_t *box, char *text, f32 width)
 	UIBoxSetText(ui, box, cut, cstr_size(cut));
 }
 
+/** The head of a wire that ends here, coming from the left. */
+internal_f void
+EditorToolDrawHead(ui_draw_list_t *draw, editor_tool_point_t end, ui_color_t color, u32 head)
+{
+	for(u32 idx = 0;
+		idx < head;
+		++idx)
+	{
+		f32 half = (f32)idx * 0.75f + 1.0f;
+		UIDrawRect(draw, ui_rect_t{ end.x + (f32)(head - 1 - idx), end.y + 1.0f - half, end.x + (f32)(head - idx), end.y + 1.0f + half }, color);
+	}
+}
+
 global_f void
 EditorToolDrawRoute(ui_draw_list_t *draw, editor_tool_point_t *points, u32 point_count, ui_color_t color, u32 head)
 {
@@ -172,15 +185,67 @@ EditorToolDrawRoute(ui_draw_list_t *draw, editor_tool_point_t *points, u32 point
 		EditorToolDrawStretch(draw, points[idx].x, points[idx].y, points[idx + 1].x, points[idx + 1].y, color);
 	}
 
-	// Its head, from where the last stretch ends.
-	editor_tool_point_t end = points[point_count - 1];
-	for(u32 idx = 0;
-		idx < head;
-		++idx)
+	EditorToolDrawHead(draw, points[point_count - 1], color, head);
+}
+
+#define EDITOR_TOOL_CURVE_SKIP 24   // points left out in a row, at most
+#define EDITOR_TOOL_CURVE_DRAWN 64  // points of the line drawn at once
+
+global_f void
+EditorToolDrawCurve(ui_draw_list_t *draw, editor_tool_point_t *points, u32 point_count, f32 thickness, ui_color_t color, u32 head, f32 off)
+{
+	// Its middle is where the one of the head is.
+	ui_point_t line[EDITOR_TOOL_CURVE_DRAWN];
+	u32 line_count = 0;
+	line[line_count++] = { points[0].x, points[0].y + 1.0f };
+	u32 at = 0;
+	while(at + 1 < point_count)
 	{
-		f32 half = (f32)idx * 0.75f + 1.0f;
-		UIDrawRect(draw, ui_rect_t{ end.x + (f32)(head - 1 - idx), end.y + 1.0f - half, end.x + (f32)(head - idx), end.y + 1.0f + half }, color);
+		// The farthest point that a straight stretch reaches with the ones between on it.
+		u32 next = at + 1;
+		for(u32 far = at + 2;
+			(far < point_count) && (far - at <= EDITOR_TOOL_CURVE_SKIP);
+			++far)
+		{
+			ui_point_t direction = UIDrawDirection(points[at], points[far]);
+			b32 b_on = true;
+			f32 along_before = 0.0f;
+			for(u32 between = at + 1;
+				b_on && (between <= far);
+				++between)
+			{
+				f32 x = points[between].x - points[at].x;
+				f32 y = points[between].y - points[at].y;
+				f32 along = x * direction.x + y * direction.y;
+				b_on = (F32Abs(x * direction.y - y * direction.x) <= off) && (along >= along_before);
+				along_before = along;
+			}
+			if(!b_on)
+			{
+				break;
+			}
+			next = far;
+		}
+
+		// Two in the same place are one.
+		b32 b_same = (F32Abs(points[next].x - points[at].x) < 0.01f) && (F32Abs(points[next].y - points[at].y) < 0.01f);
+		at = next;
+		if(!b_same)
+		{
+			line[line_count++] = { points[at].x, points[at].y + 1.0f };
+		}
+		if(line_count == ArrayCount(line))
+		{
+			UIDrawLine(draw, line, line_count, thickness, color);
+			line[0] = line[line_count - 1];
+			line_count = 1;
+		}
 	}
+	if(line_count > 1)
+	{
+		UIDrawLine(draw, line, line_count, thickness, color);
+	}
+	EditorToolDrawHead(draw, points[point_count - 1], color, head);
 }
 
 global_f void

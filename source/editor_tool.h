@@ -118,11 +118,7 @@ global_f void
 EditorToolDrawArrow(ui_draw_list_t *draw, f32 x0, f32 y0, f32 x1, f32 y1, f32 lane, ui_color_t color);
 
 /* A corner of a wire. */
-struct editor_tool_point_t
-{
-	f32 x;
-	f32 y;
-};
+typedef ui_point_t editor_tool_point_t;
 
 /** A name of the code as it is shown, into text: SpriteSetMirrored, "Sprite Set Mirrored"; b_mirrored, "mirrored"; dialog_name, "dialog name".
  * Returns text. */
@@ -137,6 +133,11 @@ EditorToolSetTextCut(ui_state_t *ui, ui_box_t *box, char *text, f32 width);
  * the left). */
 global_f void
 EditorToolDrawRoute(ui_draw_list_t *draw, editor_tool_point_t *points, u32 point_count, ui_color_t color, u32 head = 8);
+
+/** A wire that goes in any direction, by points as near one another as its curves need: the ones it would leave by less than off (pixels) are left out.
+ * The same head. */
+global_f void
+EditorToolDrawCurve(ui_draw_list_t *draw, editor_tool_point_t *points, u32 point_count, f32 thickness, ui_color_t color, u32 head = 8, f32 off = 0.2f);
 
 #define EDITOR_TOOL_RED UI_COLOR_ERROR // what is wrong
 

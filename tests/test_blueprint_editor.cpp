@@ -1555,16 +1555,17 @@ TEST_CASE_FIXTURE(tests_blueprint_reroutes_t, "a double click on a wire makes a 
 	CHECK_EQ(Reroute(0)->y, 201.0f);
 	editor_tool_point_t points[BLUEPRINT_EDITOR_WIRE_POINTS_MAX];
 	u32 count = Points(1, TESTS_BLUEPRINT_TURN, points);
-	REQUIRE_EQ(count, 7u);
-	CHECK_EQ(points[3].x, 340.0f);
-	CHECK_EQ(points[3].y, 201.0f);
-	CHECK_EQ(points[1].x, points[0].x + 12.0f); // down next to the box, and up next to the other one
-	CHECK_EQ(points[5].x, points[6].x - 8.0f);
+	REQUIRE_EQ(count, (u32)(BLUEPRINT_EDITOR_CURVE_POINTS * 2 + 1));
+	CHECK_EQ(points[BLUEPRINT_EDITOR_CURVE_POINTS].x, 340.0f);
+	CHECK_EQ(points[BLUEPRINT_EDITOR_CURVE_POINTS].y, 201.0f);
 	for(u32 idx = 0;
 		idx + 1 < count;
 		++idx)
 	{
-		CHECK(((points[idx].x == points[idx + 1].x) || (points[idx].y == points[idx + 1].y)));
+		// Always on, and at the height of the bridge but next to the two boxes.
+		CHECK(points[idx + 1].x >= points[idx].x);
+		b32 b_level = (points[idx].x > points[0].x + BLUEPRINT_EDITOR_BEND) && (points[idx].x < points[count - 1].x - BLUEPRINT_EDITOR_BEND);
+		CHECK((!b_level || (F32Abs(points[idx].y - 201.0f) < 0.01f)));
 	}
 
 	Key(InputKey_Z, true);
@@ -1579,6 +1580,72 @@ TEST_CASE_FIXTURE(tests_blueprint_reroutes_t, "a double click on a wire makes a 
 	// Where there is no wire, nothing.
 	DoubleClick(300.0f, 500.0f);
 	CHECK_EQ(RerouteCount(), 1u);
+}
+
+TEST_CASE_FIXTURE(tests_blueprint_reroutes_t, "a wire is a curve from box to box, round what is in its way, and a double click on it makes its bridge there")
+{
+	Open("{ id 1 function \"OnBegin\" x 0 y 0 next { 2 } } { id 2 function \"WaitSeconds\" x 500 y 300 next { 3 } } { id 3 function \"WaitSeconds\" x 0 y 300 }");
+	editor_tool_point_t points[BLUEPRINT_EDITOR_WIRE_POINTS_MAX];
+	u32 count = Points(1, TESTS_BLUEPRINT_TURN, points);
+	REQUIRE_EQ(count, (u32)(BLUEPRINT_EDITOR_CURVE_POINTS + 1));
+	CHECK_EQ(points[0].y, 11.0f);
+	CHECK_EQ(points[count - 1].x, 492.0f); // the head goes after
+	CHECK_EQ(points[count - 1].y, 311.0f);
+	for(u32 idx = 0;
+		idx + 1 < count;
+		++idx)
+	{
+		CHECK(points[idx + 1].x > points[idx].x);
+		CHECK(points[idx + 1].y >= points[idx].y);
+	}
+
+	// Where it is steep, not where the straight one went: there, there is none.
+	editor_tool_point_t on = points[5];
+	DoubleClick(on.x, on.y);
+	REQUIRE_EQ(RerouteCount(), 1u);
+	CHECK(F32Abs(Reroute(0)->x - on.x) <= 1.0f);
+	CHECK(F32Abs(Reroute(0)->y - on.y) <= 1.0f);
+	Key(InputKey_Z, true);
+	DoubleClick(on.x, 311.0f);
+	CHECK_EQ(RerouteCount(), 0u);
+
+	// Back: round, and its corners too. No stretch goes over a box, but for the ends.
+	count = Points(2, TESTS_BLUEPRINT_TURN, points);
+	CHECK(count > BLUEPRINT_EDITOR_ROUTE_MAX);
+	CHECK(count < BLUEPRINT_EDITOR_WIRE_POINTS_MAX);
+	SCRATCH_ARENA(&g_memory.transient);
+	u32 rect_count = 0;
+	ui_rect_t *rects = BlueprintEditorNodeRects(temp_arena, blueprint_editor, &rect_count);
+	CHECK_EQ(BlueprintEditorCountCrossed(rects, rect_count, 1, 2, points, count), 0u);
+	f32 longest = 0.0f;
+	for(u32 idx = 0;
+		idx + 1 < count;
+		++idx)
+	{
+		b32 b_slanted = (points[idx].x != points[idx + 1].x) && (points[idx].y != points[idx + 1].y);
+		f32 x = F32Abs(points[idx].x - points[idx + 1].x);
+		longest = (b_slanted && (x > longest)) ? x : longest;
+	}
+	CHECK(longest > 0.0f); // its corners
+	CHECK(longest < BLUEPRINT_EDITOR_ROUND);
+
+	// With a box in the middle of the curve, round it.
+	BlueprintEditorAddNode(blueprint_editor, (char*)"ToFloat", 290.0f, 130.0f);
+	Frame();
+	count = Points(1, TESTS_BLUEPRINT_TURN, points);
+	rects = BlueprintEditorNodeRects(temp_arena, blueprint_editor, &rect_count);
+	CHECK_EQ(BlueprintEditorCountCrossed(rects, rect_count, 0, 1, points, count), 0u);
+
+	// A bridge behind its box: it turns round, and gets there.
+	Open(TESTS_BLUEPRINT_REROUTES);
+	DoubleClick(300.0f, 111.0f);
+	Reroute(0)->x = -100.0f;
+	Reroute(0)->y = 40.0f;
+	count = Points(1, TESTS_BLUEPRINT_TURN, points);
+	REQUIRE_EQ(count, (u32)(BLUEPRINT_EDITOR_CURVE_POINTS * 2 + 1));
+	CHECK(points[4].x > points[0].x);
+	CHECK_EQ(points[BLUEPRINT_EDITOR_CURVE_POINTS].x, -100.0f);
+	CHECK_EQ(points[BLUEPRINT_EDITOR_CURVE_POINTS].y, 40.0f);
 }
 
 TEST_CASE_FIXTURE(tests_blueprint_reroutes_t, "several in a wire, in the order it goes; one taken off joins what was before it with what came after")
@@ -1668,7 +1735,7 @@ TEST_CASE_FIXTURE(tests_blueprint_reroutes_t, "a file whose bridges make no sens
 	CHECK_EQ(BlueprintEditorWireReroutes(blueprint_editor->working, 7, reroutes), 0u);
 	CHECK_EQ(BlueprintEditorWireReroutes(blueprint_editor->working, 1, reroutes), 0u);
 	editor_tool_point_t points[BLUEPRINT_EDITOR_WIRE_POINTS_MAX];
-	CHECK(Points(1, TESTS_BLUEPRINT_TURN, points) <= BLUEPRINT_EDITOR_ROUTE_MAX);
+	CHECK_EQ(Points(1, TESTS_BLUEPRINT_TURN, points), (u32)(BLUEPRINT_EDITOR_CURVE_POINTS + 1));
 
 	// With the first change, they go.
 	Node(1)->x = 5.0f;
@@ -1806,6 +1873,17 @@ TEST_CASE_FIXTURE(tests_blueprint_reroutes_t, "as many bridges as there can be, 
 		Frame();
 		f64 took = PlatformNow() - start;
 		best = (took < best) ? took : best;
+	}
+	// It all fits in what the UI can draw, from near and from far.
+	for(u32 zoom = 0;
+		zoom < BlueprintEditorZoom_Num;
+		++zoom)
+	{
+		CAPTURE(zoom);
+		blueprint_editor->zoom = zoom;
+		Frame();
+		Frame();
+		CHECK_FALSE(g_tests_ui_draw.b_full);
 	}
 	MESSAGE("a frame with every box there can be: " << (u32)(best * 1000.0) << " us, and with every bridge " << (u32)(best_with * 1000.0) << " us");
 }

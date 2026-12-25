@@ -90,6 +90,33 @@ UIDrawQuad(ui_draw_list_t *list, ui_rect_t rect, ui_rect_t uv, ui_color_t color)
 	UIDrawImage(list, rect, uv, color, 0);
 }
 
+/** Adds a quad: top left, top right, bottom left, bottom right. */
+internal_f void
+UIDrawPushQuad(ui_draw_list_t *list, ui_vertex_t *corners, ui_rect_t clip, u32 texture)
+{
+	if((list->vertex_count + 6) > UI_DRAW_MAX_VERTICES)
+	{
+		UIDrawMarkFull(list, "vertices");
+		return;
+	}
+	if(!UIDrawSetBatch(list, clip, texture))
+	{
+		return;
+	}
+
+	// Two triangles: top left, top right, bottom left / bottom left, top right, bottom right.
+	u32 order[6] = { 0, 1, 2, 2, 1, 3 };
+	ui_vertex_t *out = &list->vertices[list->vertex_count];
+	for(u32 idx = 0;
+		idx < 6;
+		++idx)
+	{
+		out[idx] = corners[order[idx]];
+	}
+	list->vertex_count += 6;
+	list->batches[list->batch_count - 1].vertex_count += 6;
+}
+
 global_f void
 UIDrawImage(ui_draw_list_t *list, ui_rect_t rect, ui_rect_t uv, ui_color_t color, u32 texture)
 {
@@ -107,17 +134,6 @@ UIDrawImage(ui_draw_list_t *list, ui_rect_t rect, ui_rect_t uv, ui_color_t color
 		return;
 	}
 
-	if((list->vertex_count + 6) > UI_DRAW_MAX_VERTICES)
-	{
-		UIDrawMarkFull(list, "vertices");
-		return;
-	}
-	if(!UIDrawSetBatch(list, clip, texture))
-	{
-		return;
-	}
-
-	// Two triangles: top left, top right, bottom left / bottom left, top right, bottom right.
 	ui_vertex_t corners[4] =
 	{
 		{ rect.x0, rect.y0, uv.x0, uv.y0, color },
@@ -125,16 +141,7 @@ UIDrawImage(ui_draw_list_t *list, ui_rect_t rect, ui_rect_t uv, ui_color_t color
 		{ rect.x0, rect.y1, uv.x0, uv.y1, color },
 		{ rect.x1, rect.y1, uv.x1, uv.y1, color },
 	};
-	u32 order[6] = { 0, 1, 2, 2, 1, 3 };
-	ui_vertex_t *out = &list->vertices[list->vertex_count];
-	for(u32 idx = 0;
-		idx < 6;
-		++idx)
-	{
-		out[idx] = corners[order[idx]];
-	}
-	list->vertex_count += 6;
-	list->batches[list->batch_count - 1].vertex_count += 6;
+	UIDrawPushQuad(list, corners, clip, texture);
 }
 
 global_f void
@@ -145,6 +152,77 @@ UIDrawRect(ui_draw_list_t *list, ui_rect_t rect, ui_color_t color)
 	f32 v = ((f32)UI_ATLAS_WHITE_SIZE * 0.5f) / (f32)UI_ATLAS_HEIGHT;
 	ui_rect_t white = { u, v, u, v };
 	UIDrawQuad(list, rect, white, color);
+}
+
+/** The direction from one point to another, 1 long; across if they are the same. */
+internal_f ui_point_t
+UIDrawDirection(ui_point_t from, ui_point_t to)
+{
+	f32 x = to.x - from.x;
+	f32 y = to.y - from.y;
+	f32 length = F32Sqrt(x * x + y * y);
+	return (length > 0.0f) ? ui_point_t{ x / length, y / length } : ui_point_t{ 1.0f, 0.0f };
+}
+
+global_f void
+UIDrawLine(ui_draw_list_t *list, ui_point_t *points, u32 point_count, f32 thickness, ui_color_t color)
+{
+	// Across it, from one side to the other: nothing, all of the colour, all of it, nothing. The edge is one pixel, half of it on each side.
+	f32 half = thickness * 0.5f;
+	f32 inside = (half > 0.75f) ? (half - 0.5f) : 0.0f; // a thin one is only its edges: it looks the same, with a third less to draw
+	f32 across[4] = { -(half + 0.5f), -inside, inside, half + 0.5f };
+	ui_color_t colors[4] = { color & 0x00FFFFFF, color, color, color & 0x00FFFFFF };
+	f32 u = ((f32)UI_ATLAS_WHITE_SIZE * 0.5f) / (f32)UI_ATLAS_WIDTH;
+	f32 v = ((f32)UI_ATLAS_WHITE_SIZE * 0.5f) / (f32)UI_ATLAS_HEIGHT;
+	ui_rect_t clip = list->batches[list->batch_count - 1].clip;
+	f32 out = across[3] * 2.0f; // the farthest a corner goes
+
+	// The side of each point: between the ones of the two stretches that meet there, longer in a sharp corner so that the line stays as wide.
+	ui_point_t side = {};
+	for(u32 idx = 0;
+		(idx < point_count) && !list->b_full;
+		++idx)
+	{
+		ui_point_t before = UIDrawDirection(points[(idx > 0) ? (idx - 1) : 0], points[(idx > 0) ? idx : 1]);
+		ui_point_t after = (idx + 1 < point_count) ? UIDrawDirection(points[idx], points[idx + 1]) : before;
+		ui_point_t middle = UIDrawDirection({ 0.0f, 0.0f }, { before.x + after.x, before.y + after.y });
+		f32 turned = F32Clamp(middle.x * after.x + middle.y * after.y, 0.5f, 1.0f);
+		ui_point_t last_side = side;
+		side = { -middle.y / turned, middle.x / turned };
+		if(idx == 0)
+		{
+			continue;
+		}
+
+		// The stretch that ends here, if it can be seen.
+		ui_point_t from = points[idx - 1];
+		ui_point_t to = points[idx];
+		f32 left = ((from.x < to.x) ? from.x : to.x) - out;
+		f32 right = ((from.x > to.x) ? from.x : to.x) + out;
+		f32 top = ((from.y < to.y) ? from.y : to.y) - out;
+		f32 bottom = ((from.y > to.y) ? from.y : to.y) + out;
+		if((right <= clip.x0) || (left >= clip.x1) || (bottom <= clip.y0) || (top >= clip.y1))
+		{
+			continue;
+		}
+		for(u32 strip = 0;
+			strip < 3;
+			++strip)
+		{
+			if(across[strip] == across[strip + 1])
+			{
+				continue; // so thin that it is all edge
+			}
+			ui_vertex_t corners[4] =
+			{
+				{ from.x + last_side.x * across[strip],     from.y + last_side.y * across[strip],     u, v, colors[strip] },
+				{ to.x + side.x * across[strip],            to.y + side.y * across[strip],            u, v, colors[strip] },
+				{ from.x + last_side.x * across[strip + 1], from.y + last_side.y * across[strip + 1], u, v, colors[strip + 1] },
+				{ to.x + side.x * across[strip + 1],        to.y + side.y * across[strip + 1],        u, v, colors[strip + 1] },
+			};
+			UIDrawPushQuad(list, corners, clip, 0);
+		}
+	}
 }
 
 global_f void

@@ -19,7 +19,7 @@
  * debug shapes). Full -> log once and the rest of the frame is dropped, never an overflow. */
 
 #define UI_DRAW_MAX_VERTICES 49152 // 8192 quads (6 vertices each) per frame
-#define UI_DRAW_MAX_BATCHES  512   // clip rectangle and texture changes per frame
+#define UI_DRAW_MAX_BATCHES  1024  // clip rectangle and texture changes per frame
 
 /* Colour as the bytes R, G, B, A in memory, sRGB values (what a screenshot or a colour picker shows): the shader
  * converts them to linear. Same layout as debug_color_t. */
@@ -109,6 +109,18 @@ UIDrawImage(ui_draw_list_t *list, ui_rect_t rect, ui_rect_t uv, ui_color_t color
 /** A plain rectangle (the atlas white block, tinted). */
 global_f void
 UIDrawRect(ui_draw_list_t *list, ui_rect_t rect, ui_color_t color);
+
+/* A place on the screen, in pixels. */
+struct ui_point_t
+{
+	f32 x;
+	f32 y;
+};
+
+/** A line through these points, in any direction, thickness pixels wide around them, with soft edges. Two points in a row are not the same one.
+ * 3 quads for each stretch, 2 up to a thickness of 1.5; the ones outside the clip are not drawn. */
+global_f void
+UIDrawLine(ui_draw_list_t *list, ui_point_t *points, u32 point_count, f32 thickness, ui_color_t color);
 
 /** The outline of rect, thickness pixels wide, inside it. */
 global_f void
