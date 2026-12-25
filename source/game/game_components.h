@@ -3,7 +3,8 @@
 /* The game's own components: data in an actor, saved in the level and edited in the editor like the engine's ones. Each struct says it
  * is one (MY_STRUCT(Component=Health)): its number (GameType_Health), its game_component_Health_t and its row in k_game_types are
  * generated (game/generated/game_types_generated.h). The engine knows them by what GameModuleData says, never by their structs. Only
- * data: no game code runs for them in the editor. No lists in a component (the engine refuses them: actors are copied member by member).
+ * data: no game code runs for them in the editor. For code of its own while the game runs, Callbacks=(Begin, Update, End): engine_context.h.
+ * A list is a fixed array (Unit's cards). All the words a mark can have: reflection_includes.h.
  */
 
 /** The first component of that game type of an actor, with its type (game_component_Health_t*...); 0 if it has none. */

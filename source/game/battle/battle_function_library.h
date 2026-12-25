@@ -2,24 +2,25 @@
 #pragma once
 
 /* What a fight lends its blueprints (blueprint_types.h). The health left, the turn and who is stunned are in the battle, not in the actors:
- * each function asks for the battle and finds the unit of its actor. They only work while the Battle mode is the one in use, and what they
+ * each function asks for the battle and finds the unit of its actor. Whoever uses a box does not see the battle: the BlueprintManager puts it
+ * (battle_state_t is MY_STRUCT(GameMode=Battle)). They only work while the Battle mode is the one in use, and what they
  * change goes the same way as what a card does. */
 
 /////////////////////////////
 /// WHAT HAPPENS TO A UNIT
 
 /* The turn of its side begins: which one, from 1. The first one too. */
-MY_FUNCTION(Event, Class=Unit, Title="When its turn starts")
+MY_FUNCTION(Event, Component=Unit, Title="When its turn starts")
 internal_f u32
 OnTurnStart(engine_shared_data_t *shared_data, actor_t *actor, s32 turn);
 
 /* Something took health from it in a battle, and it is still alive: how much, and who did it (nobody, if it was a blueprint). */
-MY_FUNCTION(Event, Class=Unit, Implementation, Title="When it gets hit")
+MY_FUNCTION(Event, Component=Unit, Implementation, Title="When it gets hit")
 internal_f u32
-OnHit(engine_shared_data_t *shared_data, actor_t *actor, s32 damage, actor_handle_t attacker);
+OnHit(engine_shared_data_t *shared_data, actor_t *actor, s32 damage, actor_handle_t attacker); // OnHit_Implementation (its animation): battle_actions.cpp
 
 /* It has no health left, it is killed: who did it (nobody, if it was a blueprint). It does not fight any more, and leaves when this is over. */
-MY_FUNCTION(Event, Class=Unit, Title="When it dies")
+MY_FUNCTION(Event, Component=Unit, Title="When it dies")
 internal_f u32
 OnDied(engine_shared_data_t *shared_data, actor_t *actor, actor_handle_t killer);
 

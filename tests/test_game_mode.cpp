@@ -5,6 +5,7 @@ TEST_SUITE_BEGIN("game_mode");
 
 #define TESTS_GAME_MODE_FIGHT "engine_tests_mode_fight.asset"
 #define TESTS_GAME_MODE_BOSS  "engine_tests_mode_boss.asset" // the same rules as the fight's
+#define TESTS_MODE_BLUEPRINT  "engine_tests_mode_blueprint.asset"
 
 struct tests_game_mode_fixture_t : tests_game_module_fixture_t
 {
@@ -36,10 +37,10 @@ struct tests_game_mode_fixture_t : tests_game_module_fixture_t
 	}
 
 	/** A GameMode asset with these rules. */
-	soft_asset_t Mode(const char *file, const char *mode)
+	soft_asset_t Mode(const char *file, const char *mode, const char *blueprint = "")
 	{
-		char text[128];
-		text_format(text, sizeof(text), "version 1 asset GameMode { mode \"%s\" }", mode);
+		char text[256];
+		text_format(text, sizeof(text), "version 1 asset GameMode { mode \"%s\" blueprint \"%s\" }", mode, blueprint);
 		TestsWriteTextFile((char*)file, text);
 		soft_asset_t soft = { assets.Add(AssetType_GameMode, file, "") };
 		return soft;
@@ -231,6 +232,166 @@ TEST_CASE_FIXTURE(tests_game_mode_fixture_t, "an asset asked for while it runs: 
 	CHECK(TestsText(Asset()) == "(none)");
 }
 
+/* The fight has a blueprint; the boss, with the same rules, has none. The fight says one event, "TestsOnFight". The blueprint says what it did by the
+ * actors it destroys. */
+struct tests_mode_blueprint_t : tests_game_mode_fixture_t
+{
+	blueprint_manager_t blueprint_manager;
+	tests_subsystem_scope_t blueprint_scope;
+	blueprint_functions_added_t functions_before;
+	blueprint_function_desc_t row;
+
+	tests_mode_blueprint_t() :
+		blueprint_scope(Subsystem_BlueprintManager, &blueprint_manager)
+	{
+		BlueprintManagerInit(&blueprint_manager, 0, &g_engine->shared_data);
+		row = {};
+		row.kind = BlueprintFunction_Event;
+		row.name = (char*)"TestsOnFight";
+		row.help = (char*)"";
+		row.asset_type = AssetType_GameMode;
+		row.game_mode = TestGameMode_Fight;
+		functions_before = g_blueprint_functions_added;
+		BlueprintFunctionsAdd(&row, 1);
+		Mode(TESTS_GAME_MODE_FIGHT, "Fight", TESTS_MODE_BLUEPRINT);
+		assets.Add(AssetType_Blueprint, TESTS_MODE_BLUEPRINT, "");
+	}
+
+	~tests_mode_blueprint_t()
+	{
+		GameModuleUnload(&game_module); // while the blueprint manager is there
+		g_blueprint_functions_added = functions_before;
+		PlatformDeleteFile((char*)TESTS_MODE_BLUEPRINT);
+	}
+
+	void Blueprint(const char *text)
+	{
+		string_t file = TestsFormat("version 1\nasset Blueprint { %s }", text);
+		TestsWriteTextFile(TESTS_MODE_BLUEPRINT, file.to_cstr());
+	}
+
+	actor_handle_t Actor(const char *name)
+	{
+		transform_t transform = {};
+		transform.scale = { 1.0f, 1.0f, 1.0f };
+		actor_handle_t handle = ActorManagerCreateActor(&actor_manager, &transform);
+		ActorManagerFindActor(&actor_manager, handle)->name = NameFromText(TestsLevelStrings(), (char*)name);
+		return handle;
+	}
+
+	b32 IsThere(actor_handle_t actor)
+	{
+		return ActorManagerFindActor(&actor_manager, actor) != 0;
+	}
+
+	/** What the body of a MY_FUNCTION(Event, Class=Fight) does. */
+	u32 SayFight()
+	{
+		soft_asset_t blueprint = GameModeManagerActiveBlueprint(&game_mode_manager, TestGameMode_Fight);
+		return NameIsNone(blueprint.path) ? 0 : BlueprintManagerSendEvent(&blueprint_manager, ACTOR_HANDLE_NONE, blueprint, (char*)"TestsOnFight", 0);
+	}
+
+	/** A frame, as the engine's: the game and then its blueprints. */
+	void Frame()
+	{
+		Update();
+		BlueprintManagerUpdate(&blueprint_manager, 0.01f);
+	}
+};
+
+TEST_CASE_FIXTURE(tests_mode_blueprint_t, "the blueprint of the asset in use hears its mode: it begins, what its rules say, it ends; nobody else's does")
+{
+	actor_handle_t begun = Actor("begun");
+	actor_handle_t fought = Actor("fought");
+	actor_handle_t ended = Actor("ended");
+	Blueprint("nodes { { id 1 function \"OnModeBegin\" next { 2 } } { id 2 function \"ActorDestroy\" target \"begun\" }"
+	          "{ id 3 function \"TestsOnFight\" next { 4 } } { id 4 function \"ActorDestroy\" target \"fought\" }"
+	          "{ id 5 function \"OnModeEnd\" next { 6 } } { id 6 function \"ActorDestroy\" target \"ended\" } }");
+
+	// Another mode, and the same rules by another asset: it is not told.
+	Frame();
+	CHECK_EQ(SayFight(), 0u);
+	LevelSays(TESTS_GAME_MODE_BOSS);
+	GameModuleLevelLoaded(&game_module);
+	CHECK_EQ(SayFight(), 0u);
+	Frame();
+	CHECK(IsThere(begun));
+	CHECK(IsThere(ended));
+
+	LevelSays(TESTS_GAME_MODE_FIGHT);
+	GameModuleLevelLoaded(&game_module);
+	Frame();
+	CHECK_FALSE(IsThere(begun));
+	CHECK(IsThere(fought));
+	CHECK_EQ(SayFight(), 1u);
+	Frame();
+	CHECK_FALSE(IsThere(fought));
+
+	// The end is done there and then: nothing of it is left for the next mode.
+	CHECK(IsThere(ended));
+	LevelSays(TESTS_GAME_MODE_BOSS);
+	GameModuleLevelLoaded(&game_module);
+	CHECK_FALSE(IsThere(ended));
+	CHECK_EQ(blueprint_manager.run_count, 0u);
+}
+
+TEST_CASE_FIXTURE(tests_mode_blueprint_t, "when the mode ends, what its blueprint was doing is cut and its properties begin again; the end does not wait")
+{
+	actor_handle_t never = Actor("never");
+	Blueprint("properties { { name \"times\" type BlueprintProperty_Number text \"5\" } }"
+	          "nodes { { id 1 function \"OnModeBegin\" next { 2 } }"
+	          "{ id 2 function \"PropertyAddNumber\" next { 3 } values { { name \"property\" text \"times\" } { name \"amount\" text \"1\" } } }"
+	          "{ id 3 function \"WaitSeconds\" next { 4 } values { { name \"seconds\" text \"0.03\" } } } { id 4 function \"ActorDestroy\" target \"never\" }"
+	          "{ id 5 function \"OnModeEnd\" next { 6 } } { id 6 function \"WaitSeconds\" next { 4 } values { { name \"seconds\" text \"0.01\" } } } }");
+	name_t path = NameFromText(TestsLevelStrings(), (char*)TESTS_MODE_BLUEPRINT);
+	name_t times = NameFromText(TestsLevelStrings(), (char*)"times");
+	LevelSays(TESTS_GAME_MODE_FIGHT);
+	Frame();
+	blueprint_memory_t *memory = BlueprintManagerFindMemory(&blueprint_manager, path, ACTOR_HANDLE_NONE);
+	REQUIRE(memory);
+	CHECK_EQ(*(s32*)BlueprintMemoryValue(memory, times), 6);
+	CHECK_EQ(blueprint_manager.run_count, 1u);
+
+	// Asked for while it runs: the other one.
+	soft_asset_t boss = { NameFromText(TestsLevelStrings(), (char*)TESTS_GAME_MODE_BOSS) };
+	REQUIRE(GameModeManagerRequestAsset(&game_mode_manager, boss));
+	for(u32 idx = 0;
+		idx < 10;
+		++idx)
+	{
+		Frame();
+	}
+	CHECK_EQ(blueprint_manager.run_count, 0u);
+	CHECK(BlueprintManagerFindMemory(&blueprint_manager, path, ACTOR_HANDLE_NONE) == nullptr);
+	CHECK(IsThere(never));
+
+	// Again: from the start.
+	soft_asset_t fight = { NameFromText(TestsLevelStrings(), (char*)TESTS_GAME_MODE_FIGHT) };
+	REQUIRE(GameModeManagerRequestAsset(&game_mode_manager, fight));
+	Frame();
+	memory = BlueprintManagerFindMemory(&blueprint_manager, path, ACTOR_HANDLE_NONE);
+	REQUIRE(memory);
+	CHECK_EQ(*(s32*)BlueprintMemoryValue(memory, times), 6);
+
+	// The game stops: the same.
+	GameModuleStop(&game_module);
+	CHECK_EQ(blueprint_manager.run_count, 0u);
+	CHECK(IsThere(never));
+}
+
+TEST_CASE_FIXTURE(tests_mode_blueprint_t, "an event that a mode never says is found: an actor's, another mode's")
+{
+	blueprint_asset_t *blueprint = push_struct_zeroed(&g_memory.transient, blueprint_asset_t);
+	blueprint->nodes[0].id = 1;
+	blueprint->nodes[0].function = NameFromText(TestsLevelStrings(), (char*)"OnModeBegin");
+	blueprint->nodes[1].id = 2;
+	blueprint->nodes[1].function = NameFromText(TestsLevelStrings(), (char*)"TestsOnFight");
+	CHECK(BlueprintFindEventNotOfMode(blueprint, TestGameMode_Fight) == nullptr);
+	CHECK(TestsText(BlueprintFindEventNotOfMode(blueprint, TestGameMode_Walk)) == "TestsOnFight");
+	blueprint->nodes[1].function = NameFromText(TestsLevelStrings(), (char*)"OnBegin");
+	CHECK(TestsText(BlueprintFindEventNotOfMode(blueprint, TestGameMode_Fight)) == "OnBegin");
+}
+
 TEST_CASE("the project's game modes: every one has rules the game has, and the levels and the configurations name one that is there")
 {
 	TestsInitEngineMemory();
@@ -252,7 +413,14 @@ TEST_CASE("the project's game modes: every one has rules the game has, and the l
 			soft_asset_t soft = { asset->path };
 			game_mode_asset_t *game_mode = (game_mode_asset_t*)AssetManagerGet(assets.asset_manager, soft, AssetType_GameMode);
 			REQUIRE(game_mode);
-			CHECK(GameModeManagerFindModeByName(game_mode_manager, game_mode->mode) != 0);
+			u32 type = GameModeManagerFindModeByName(game_mode_manager, game_mode->mode);
+			CHECK(type != 0);
+			if(!NameIsNone(game_mode->blueprint.path))
+			{
+				blueprint_asset_t *blueprint = (blueprint_asset_t*)AssetManagerGet(assets.asset_manager, game_mode->blueprint, AssetType_Blueprint);
+				REQUIRE(blueprint);
+				CHECK(BlueprintFindEventNotOfMode(blueprint, type) == nullptr);
+			}
 			++modes;
 		}
 		else if(asset->type == AssetType_Level)

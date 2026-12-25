@@ -5,7 +5,10 @@
  *
  * A level is played with a GameMode asset (level_t::game_mode, its path), which says the rules it has by their name:
  *
- *     data/game_modes/battle.asset    asset GameMode { mode "Battle" }
+ *     data/game_modes/battle.asset    asset GameMode { mode "Battle" blueprint "../data/blueprints/battle.asset" }
+ *
+ * Its blueprint is told what happens to the mode (MY_FUNCTION(Event, GameMode=Battle); of any of them, OnModeBegin and OnModeEnd): it is of no
+ * actor, and what it was doing and its properties go when the mode ends.
  *
  * Several can have the same rules. Which one: the level's; without it (or if it is not right), the configuration's (game.game_mode);
  * without that one, the rules the game says are its default, with no asset. While the game runs, GameModeManagerRequestAsset changes it
@@ -23,7 +26,10 @@ MY_STRUCT()
 struct game_mode_asset_t
 {
 	MY_PROPERTY(Required)
-	name_t mode; // the rules, one of the modes the game declares (GameModuleData): "Battle"
+	name_t mode;            // the rules, one of the modes the game declares (GameModuleData): "Battle"
+
+	MY_PROPERTY()
+	soft_asset_t blueprint; // a Blueprint: what else happens while it is in use; none: nothing
 };
 
 struct game_mode_t
@@ -105,6 +111,12 @@ GameModeManagerActive(game_mode_manager_t *game_mode_manager);
 /** The GameMode asset in use, SOFT_ASSET_NONE = none. */
 global_f soft_asset_t
 GameModeManagerActiveAsset(game_mode_manager_t *game_mode_manager);
+
+/** The blueprint of the GameMode asset in use, if its rules are these (0 = whichever they are). SOFT_ASSET_NONE = none. What the events of a
+ * game mode ask. */
+MY_GAME_API()
+global_f soft_asset_t
+GameModeManagerActiveBlueprint(game_mode_manager_t *game_mode_manager, u32 type);
 
 /** The state of this mode, if it is the one in use and has one; 0 if not (the block is another's). */
 global_f void*

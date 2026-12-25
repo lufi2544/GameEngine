@@ -6,17 +6,17 @@
  * What a fight lends them: battle/battle_function_library.h. */
 
 /* The player uses the actor: the interact action next to an Interactable. who: the player's actor. */
-MY_FUNCTION(Event, Class=Interactable, Title="When the player uses it")
+MY_FUNCTION(Event, Component=Interactable, Title="When the player uses it")
 internal_f u32
 OnInteract(engine_shared_data_t *shared_data, actor_t *actor, actor_handle_t who);
 
 /* A step of the quest is done: which one, from 1. In the blueprint of a Quest. */
-MY_FUNCTION(Event, Class=Quest, Title="When the quest gets to a step")
+MY_FUNCTION(Event, DataAsset=Quest, Title="When the quest gets to a step")
 internal_f u32
 OnQuestStep(engine_shared_data_t *shared_data, actor_t *actor, quest_asset_t *quest, s32 step);
 
 /* The last step of the quest is done (after its OnQuestStep). In the blueprint of a Quest. */
-MY_FUNCTION(Event, Class=Quest, Title="When the quest is over")
+MY_FUNCTION(Event, DataAsset=Quest, Title="When the quest is over")
 internal_f u32
 OnQuestFinished(engine_shared_data_t *shared_data, actor_t *actor, quest_asset_t *quest);
 
@@ -24,7 +24,7 @@ OnQuestFinished(engine_shared_data_t *shared_data, actor_t *actor, quest_asset_t
 /// TALKING
 
 /* Says this dialog, and waits until it is over: somebody talks, speaks, and the text is on the screen: a conversation. */
-MY_FUNCTION(Wait, Assets=(dialog=Dialog), Title="Say a dialog")
+MY_FUNCTION(Latent, Assets=(dialog=Dialog), Title="Say a dialog")
 internal_f b32
 DialogSay(blueprint_call_t *call, game_state_t *state, soft_asset_t dialog);
 

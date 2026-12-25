@@ -41,7 +41,7 @@
  *     nodes { { id 2 function "PropertyAddNumber" values { { name "property" text "times" } { name "amount" text "1" } } } }
  *
  * A box that gives a value has no turn of its own: it is called when somebody needs it, each time (once for all
- * the wires that go from it to the same box), after the ones it needs itself. A Wait
+ * the wires that go from it to the same box), after the ones it needs itself. A Latent
  * takes its values when it is entered, and keeps them while it waits.
  *
  * The BlueprintManager (a subsystem) runs them, only while the game plays: an event starts a run at each of its boxes that hears it, and
@@ -379,6 +379,14 @@ struct blueprint_needs_t
 global_f void
 BlueprintNeeds(blueprint_asset_t *blueprint, blueprint_needs_t *needs);
 
+/** An event of this blueprint that a game mode with these rules never says (an actor's, a quest's, another mode's): its name, 0 = none. */
+global_f char*
+BlueprintFindEventNotOfMode(blueprint_asset_t *blueprint, u32 game_mode);
+
+/** Whose a function is, as people read it: its component, the mode of an event ("Battle") or its Data Asset. "" = nobody's. */
+global_f char*
+BlueprintFunctionOwnerName(engine_shared_data_t *shared_data, blueprint_function_desc_t *function);
+
 /** The names of the ones this actor has not, "Unit, Sprite" (actor = 0: of all of them). How many. */
 global_f u32
 BlueprintNeedsWriteMissing(blueprint_needs_t *needs, actor_t *actor, char *text, u32 text_size);
@@ -533,6 +541,11 @@ BlueprintManagerIsDoing(blueprint_manager_t *blueprint_manager, actor_handle_t a
 MY_GAME_API()
 global_f u32
 BlueprintManagerSendEvent(blueprint_manager_t *blueprint_manager, actor_handle_t actor, soft_asset_t blueprint, char *event, void *parameters);
+
+/** This blueprint is of an asset that is not in use any more (a game mode): what it had just been told is done up to the first box that waits,
+ * what it was doing is cut there, and its properties are forgotten. The actors that have it go on with theirs. Not from a box. */
+global_f void
+BlueprintManagerEnd(blueprint_manager_t *blueprint_manager, soft_asset_t blueprint);
 
 /** A frame of the game: OnBegin for whoever is new, and every run until it waits or ends. What an event starts meanwhile waits for the
  * next one. Engine thread, while it owns the mailbox. */

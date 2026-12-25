@@ -496,6 +496,7 @@ TEST_CASE("arrays and sizes that cannot be: the tool says why and generates noth
 		{ (char*)"config_size_not_array.h", (char*)"arrays_sizes.config", (char*)"ConfigSize is for an array"           },
 		{ (char*)"config_size_number.h",    (char*)"arrays_sizes.config", (char*)"needs the name of a size"             },
 		{ (char*)"config_size_missing.h",   (char*)"arrays_sizes.config", (char*)"TESTS_NOT_THERE_MAX is not in"        },
+		{ (char*)"property_not_reflected.h", (char*)"arrays_sizes.config", (char*)"property_not_reflected.h:7: ERROR: tests_bad_t::b_bad: its type, b32, is not reflected (a bool is)" },
 		{ (char*)"unknown_param.h",         (char*)"arrays_sizes.config", (char*)"unknown MY_PROPERTY parameter"        },
 		{ (char*)"count_unknown.h",         (char*)"arrays_sizes.config", (char*)"unknown MY_PROPERTY parameter \"count\"" },
 		{ (char*)"arrays.h",                0,                            (char*)"not given a file of sizes"            },
@@ -552,7 +553,7 @@ TEST_CASE("MY_FUNCTION(): the struct of its parameters, its bridge and its row, 
 	CHECK(TestsContains(generated.to_cstr(), (char*)"{ BlueprintFunction_Question, \"TestsHealthIsAlive\", \"Whether it is still alive.\", "
 	                    "GameType_Health, 0, false, 0, MetaType_none, MetaType_none, {}, 0, 0 }"));
 	CHECK(TestsContains(generated.to_cstr(), (char*)"\"TestsBattleTurn\", \"\", 0, 0, false, GameModeType_Battle, MetaType_none, MetaType_s32, {}, 0, 0 }"));
-	CHECK(TestsContains(generated.to_cstr(), (char*)"{ BlueprintFunction_Wait, \"TestsWait\", \"\", 0, 0, false, 0, MetaType_function_TestsWait_t, MetaType_none, {}, 0, 0 }"));
+	CHECK(TestsContains(generated.to_cstr(), (char*)"{ BlueprintFunction_Latent, \"TestsWait\", \"\", 0, 0, false, 0, MetaType_function_TestsWait_t, MetaType_none, {}, 0, 0 }"));
 	// A Data Asset it gets read: it is in its struct, before its values, and the bridge passes the one that was read. The class of one it only names.
 	CHECK(TestsContains(generated.to_cstr(), (char*)"struct function_TestsCardsMix_t\n{\n\tsoft_asset_t first;\n\tsoft_asset_t second;\n\ts32 times;\n\tsoft_asset_t third;\n\tsoft_asset_t any;\n};"));
 	CHECK(TestsContains(generated.to_cstr(), (char*)"\tTestsCardsMix((tests_state_t*)call->context, (tests_card_t*)given->assets[0], (tests_card_t*)given->assets[1], "
@@ -585,6 +586,14 @@ TEST_CASE("MY_FUNCTION(): the struct of its parameters, its bridge and its row, 
 	                    "\treturn BlueprintManagerSendEvent(SUBSYSTEM(shared_data, BlueprintManager), blueprint_actor, card->blueprint, (char*)\"TestsOnPlayed\", 0);"));
 	CHECK_FALSE(TestsContains(generated.to_cstr(), (char*)"blueprint_bridge_TestsOnStep"));
 
+	// One of a game mode: no actor, and only the blueprint of the asset in use with those rules hears it.
+	CHECK(TestsContains(generated.to_cstr(), (char*)"static u32\nTestsOnWon(engine_shared_data_t *shared_data, tests_battle_t *battle, s32 turns)\n{\n"
+	                    "\tTestsOnWon_Implementation(shared_data, battle, turns);\n"
+	                    "\tsoft_asset_t mode_blueprint = GameModeManagerActiveBlueprint(SUBSYSTEM(shared_data, GameModeManager), GameModeType_Battle);\n"
+	                    "\tif(NameIsNone(mode_blueprint.path))\n\t{\n\t\treturn 0;\n\t}\n\tfunction_TestsOnWon_t parameters = {};\n\tparameters.turns = turns;\n"
+	                    "\treturn BlueprintManagerSendEvent(SUBSYSTEM(shared_data, BlueprintManager), ACTOR_HANDLE_NONE, mode_blueprint, (char*)\"TestsOnWon\", &parameters);"));
+	CHECK(TestsContains(generated.to_cstr(), (char*)"{ BlueprintFunction_Event, \"TestsOnWon\", \"\", 0, 0, false, GameModeType_Battle, "));
+
 	// Without any, nothing of all this.
 	CHECK_EQ(TestsRunReflectionTool((char*)"declared_types.h", (char*)"game"), 0u);
 	CHECK_FALSE(TestsContains(TestsReadGeneratedFile(TESTS_REFLECTION_GENERATED).to_cstr(), (char*)"blueprint"));
@@ -603,7 +612,7 @@ TEST_CASE("functions that cannot be: the tool says why and generates nothing")
 	};
 	tests_function_refused_t refused[] =
 	{
-		{ (char*)"function_call.h",          (char*)"blueprint_call_t is only for a MY_FUNCTION(Wait)"           },
+		{ (char*)"function_call.h",          (char*)"blueprint_call_t is only for a MY_FUNCTION(Latent)"           },
 		{ (char*)"function_two_components.h", (char*)"one and two are the same kind of pointer"                },
 		{ (char*)"function_assets_parameter.h", (char*)"Assets= says card, and it has no soft_asset_t called that"  },
 		{ (char*)"function_assets_class.h", (char*)"there is no Data Asset called Nobody"                  },
@@ -612,15 +621,20 @@ TEST_CASE("functions that cannot be: the tool says why and generates nothing")
 		{ (char*)"function_required_event.h", (char*)"Required= says amount, and an event asks for nothing"   },
 		{ (char*)"function_assets_list.h",  (char*)"Assets= is a list of parameters and their Data Asset"         },
 		{ (char*)"function_two_states.h",    (char*)"are both MY_STRUCT(GameState)"                              },
-		{ (char*)"function_class.h",         (char*)"there is no component or Data Asset called Nobody"          },
+		{ (char*)"function_class.h",         (char*)"function_class.h:3: ERROR: TestsBad: no struct is MY_STRUCT(Component=Nobody)" },
 		{ (char*)"function_class_no_event.h", (char*)"only for a MY_FUNCTION(Event)"                           },
 		{ (char*)"function_event_no_actor.h", (char*)"are engine_shared_data_t *, actor_t *"                   },
+		{ (char*)"function_event_mode.h",    (char*)"are engine_shared_data_t *, tests_battle_t *"               },
+		{ (char*)"function_event_any_mode.h", (char*)"an event of any game mode is the engine's"             },
+		{ (char*)"function_event_other_kind.h", (char*)"Card is not a Component: DataAsset=Card"             },
+		{ (char*)"function_event_no_name.h", (char*)"MY_FUNCTION(Component=...) needs a name"                 },
+		{ (char*)"function_unknown_value.h", (char*)"ERROR: 2 reflection errors"                              },
 		{ (char*)"function_event_pointer.h", (char*)"plain cannot be a pointer"                                  },
 		{ (char*)"function_event_no_blueprint.h", (char*)"has no member \"soft_asset_t blueprint\""             },
 		{ (char*)"function_return.h",        (char*)"it returns tests_unknown_t, that is not reflected"            },
 		{ (char*)"function_return_pointer.h", (char*)"by value, not a pointer"                                 },
-		{ (char*)"function_wait_value.h",    (char*)"a MY_FUNCTION(Wait) returns b32"                             },
-		{ (char*)"function_wait_void.h",     (char*)"a MY_FUNCTION(Wait) returns b32"                             },
+		{ (char*)"function_latent_value.h",  (char*)"a MY_FUNCTION(Latent) returns b32"                             },
+		{ (char*)"function_latent_void.h",   (char*)"a MY_FUNCTION(Latent) returns b32"                             },
 		{ (char*)"function_pointer.h",       (char*)"actor is a pointer after a value"                                   },
 		{ (char*)"function_not_component.h", (char*)"nobody can give it plain, a tests_plain_t"                            },
 		{ (char*)"function_unknown_type.h",  (char*)"the type of b_on, b32, is not reflected (a bool is)"         },
@@ -667,10 +681,10 @@ TestsFindBlueprintFunction(const char *name)
 
 TEST_CASE("the engine's functions: called with only their row, their parameters set through the reflection")
 {
-	// A Wait: its parameter, found by its name in its struct, as an editor or a file would.
+	// A Latent: its parameter, found by its name in its struct, as an editor or a file would.
 	blueprint_function_desc_t *wait = TestsFindBlueprintFunction("WaitSeconds");
 	REQUIRE(wait);
-	CHECK_EQ(wait->kind, (u32)BlueprintFunction_Wait);
+	CHECK_EQ(wait->kind, (u32)BlueprintFunction_Latent);
 	CHECK_EQ(wait->component, 0u);
 	CHECK(cstr_compare(wait->help, (char*)"Waits this long, and then goes on: a pause."));
 	type_definition *parameters = ReflectionFindType(wait->parameters);

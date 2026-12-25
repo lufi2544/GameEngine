@@ -9,8 +9,18 @@ MY_FUNCTION(Event, Title="When it begins")
 global_f u32
 OnBegin(engine_shared_data_t *shared_data, actor_t *actor);
 
+/* The game mode begins: the level starts being played, or the mode changed. In the blueprint of a GameMode. */
+MY_FUNCTION(Event, GameMode, Title="When the mode begins")
+global_f u32
+OnModeBegin(engine_shared_data_t *shared_data);
+
+/* The game mode ends: another level, another mode, or the game stops. In the blueprint of a GameMode. It cannot wait: a box that waits is the last one. */
+MY_FUNCTION(Event, GameMode, Title="When the mode ends")
+global_f u32
+OnModeEnd(engine_shared_data_t *shared_data);
+
 /* Waits this long, and then goes on: a pause. */
-MY_FUNCTION(Wait, Title="Wait some seconds")
+MY_FUNCTION(Latent, Title="Wait some seconds")
 global_f b32
 WaitSeconds(blueprint_call_t *call, f32 seconds);
 

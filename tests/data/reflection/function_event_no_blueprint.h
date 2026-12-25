@@ -7,6 +7,6 @@ struct tests_card_t
 	s32 cost;
 };
 
-MY_FUNCTION(Event, Class=Card)
+MY_FUNCTION(Event, DataAsset=Card)
 internal_f u32
 TestsBad(engine_shared_data_t *shared_data, actor_t *actor, tests_card_t *card);

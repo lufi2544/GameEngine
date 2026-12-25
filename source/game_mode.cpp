@@ -115,7 +115,22 @@ GameModeManagerModeOfAsset(game_mode_manager_t *game_mode_manager, soft_asset_t 
 	return type;
 }
 
-/* It is in use from now on: its state zero, then its begin. asset: the one it is in use by, or none. */
+/* Said once, when it begins: an event of its blueprint that this mode never says. */
+internal_f void
+GameModeManagerWarnBlueprint(game_mode_manager_t *game_mode_manager)
+{
+	soft_asset_t soft = GameModeManagerActiveBlueprint(game_mode_manager, 0);
+	asset_manager_t *asset_manager = SUBSYSTEM(game_mode_manager->shared_data, AssetManager);
+	blueprint_asset_t *blueprint = NameIsNone(soft.path) ? 0 : (blueprint_asset_t*)AssetManagerGet(asset_manager, soft, AssetType_Blueprint);
+	char *event = blueprint ? BlueprintFindEventNotOfMode(blueprint, game_mode_manager->registered.active) : 0;
+	if(event)
+	{
+		LOG(LogGameModule, Warning, "%s: the game mode %s never says %s", NameText(soft.path),
+		    GameModeManagerModeName(game_mode_manager, game_mode_manager->registered.active), event);
+	}
+}
+
+/* It is in use from now on: its state zero, then its begin, and its blueprint is told. asset: the one it is in use by, or none. */
 internal_f void
 GameModeManagerBegin(game_mode_manager_t *game_mode_manager, u32 type, soft_asset_t asset)
 {
@@ -133,6 +148,8 @@ GameModeManagerBegin(game_mode_manager_t *game_mode_manager, u32 type, soft_asse
 		game_mode_frame_t frame = GameModeManagerFrame(game_mode_manager, type, 0, 0.0f);
 		game_mode->begin(&frame, game_mode_manager->registered.state_memory);
 	}
+	GameModeManagerWarnBlueprint(game_mode_manager);
+	OnModeBegin(game_mode_manager->shared_data);
 }
 
 global_f b32
@@ -174,6 +191,19 @@ global_f soft_asset_t
 GameModeManagerActiveAsset(game_mode_manager_t *game_mode_manager)
 {
 	return game_mode_manager ? game_mode_manager->registered.active_asset : SOFT_ASSET_NONE;
+}
+
+global_f soft_asset_t
+GameModeManagerActiveBlueprint(game_mode_manager_t *game_mode_manager, u32 type)
+{
+	u32 active = GameModeManagerActive(game_mode_manager);
+	soft_asset_t soft = GameModeManagerActiveAsset(game_mode_manager);
+	if((active == 0) || ((type != 0) && (type != active)) || NameIsNone(soft.path))
+	{
+		return SOFT_ASSET_NONE;
+	}
+	game_mode_asset_t *asset = (game_mode_asset_t*)AssetManagerGet(SUBSYSTEM(game_mode_manager->shared_data, AssetManager), soft, AssetType_GameMode);
+	return asset ? asset->blueprint : SOFT_ASSET_NONE;
 }
 
 global_f void*
@@ -261,6 +291,14 @@ GameModeManagerStop(game_mode_manager_t *game_mode_manager)
 	{
 		return;
 	}
+	// Its blueprint first, while its state is still there: it is told, does what it can without waiting, and is over.
+	soft_asset_t blueprint = GameModeManagerActiveBlueprint(game_mode_manager, 0);
+	if(!NameIsNone(blueprint.path))
+	{
+		OnModeEnd(game_mode_manager->shared_data);
+		BlueprintManagerEnd(SUBSYSTEM(game_mode_manager->shared_data, BlueprintManager), blueprint);
+	}
+
 	u32 type = game_mode_manager->registered.active;
 	game_mode_manager->registered.active = 0;
 	game_mode_manager->registered.active_asset = SOFT_ASSET_NONE;

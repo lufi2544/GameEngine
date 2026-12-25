@@ -1272,6 +1272,7 @@ struct editor_soft_asset_class_t
 static const editor_soft_asset_class_t k_editor_soft_asset_classes[] =
 {
 	{ MetaType_action_set_asset_t, "actions", AssetType_InputAction },
+	{ MetaType_game_mode_asset_t, "blueprint", AssetType_Blueprint },
 };
 
 global_f u32

@@ -636,6 +636,24 @@ TEST_CASE_FIXTURE(tests_blueprint_editor_t, "whose it is: the one of a Data Asse
 	CHECK(ShowsPart("Blueprint of: InputAction"));
 }
 
+TEST_CASE_FIXTURE(tests_blueprint_editor_t, "the one of a game mode: by its rules, or of any; its events are not in the menu of an actor's")
+{
+	Open("{ id 1 function \"OnModeBegin\" }");
+	CHECK(ShowsPart("Blueprint of: GameMode"));
+
+	// The game's modes, with its event of one of them.
+	tests_asset_event_t of_mode;
+	of_mode.row.asset_type = AssetType_GameMode;
+	of_mode.row.game_mode = 1;
+	static game_mode_type_desc_t k_modes[] = { { 1, (char*)"Fight" } };
+	game_mode_manager_t *game_mode_manager = SUBSYSTEM(TestsSharedData(), GameModeManager);
+	game_mode_manager_t before = *game_mode_manager;
+	GameModeManagerAddModes(game_mode_manager, k_modes, 1, 1);
+	Open("{ id 1 function \"TestsOnAsset\" }");
+	CHECK(ShowsPart("Blueprint of: Fight"));
+	*game_mode_manager = before;
+}
+
 TEST_CASE_FIXTURE(tests_blueprint_editor_t, "several boxes: picked with Shift or Ctrl, moved, duplicated and deleted together, each one a single undo")
 {
 	Open();

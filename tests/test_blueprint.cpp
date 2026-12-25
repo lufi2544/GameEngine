@@ -792,7 +792,7 @@ TEST_CASE("a list is only there during the call: no function that waits takes on
 		blueprint_function_desc_t *function = BlueprintFunctionAt(idx);
 		type_definition *type = ReflectionFindType(function->parameters);
 		for(u32 member = 0;
-			type && (function->kind == BlueprintFunction_Wait) && (member < type->member_count);
+			type && (function->kind == BlueprintFunction_Latent) && (member < type->member_count);
 			++member)
 		{
 			CHECK_MESSAGE(type->members[member].meta_type != MetaType_blueprint_list_t, function->name);
@@ -1053,7 +1053,7 @@ TEST_CASE_FIXTURE(tests_blueprint_fixture_t, "what is wrong with an actor by a w
 	CHECK_EQ(needs.component_count, 0u); // the Sprite has to be the crate's
 }
 
-TEST_CASE_FIXTURE(tests_blueprint_fixture_t, "a Wait takes its values when it is entered: a number at random is the same until it is over")
+TEST_CASE_FIXTURE(tests_blueprint_fixture_t, "a Latent takes its values when it is entered: a number at random is the same until it is over")
 {
 	Begin("{ id 1 function \"OnBegin\" next { 2 } } { id 2 function \"WaitSeconds\" next { 3 } values { { name \"seconds\" from 4 } } }"
 	      "{ id 3 function \"ActorDestroy\" } { id 4 function \"RandomRangeFloat\" values { { name \"from\" text \"1\" } { name \"to\" text \"2\" } } }");

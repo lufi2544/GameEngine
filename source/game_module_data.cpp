@@ -669,7 +669,8 @@ GameModuleDataReadFunctions(game_module_data_table_t *table, game_module_data_t 
 		function->help = GameModuleDataCopyText(table, desc->help ? desc->help : (char*)"");
 		function->title = desc->title ? GameModuleDataCopyText(table, desc->title) : 0;
 		function->component = desc->component;
-		function->asset_type = desc->asset_type;
+		b32 b_of_mode = (desc->kind == BlueprintFunction_Event) && (desc->game_mode != 0); // who hears it is a GameMode asset, a class of the engine
+		function->asset_type = b_of_mode ? (u32)AssetType_GameMode : desc->asset_type;
 		function->b_actor = desc->b_actor;
 		function->game_mode = desc->game_mode;
 		function->parameters = (desc->parameters != 0) ? engine_type_of[desc->parameters] : (u32)MetaType_none;

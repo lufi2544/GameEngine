@@ -1150,6 +1150,45 @@ BlueprintNeeds(blueprint_asset_t *blueprint, blueprint_needs_t *needs)
 	}
 }
 
+global_f char*
+BlueprintFindEventNotOfMode(blueprint_asset_t *blueprint, u32 game_mode)
+{
+	for(u32 idx = 0;
+		idx < ArrayCount(blueprint->nodes);
+		++idx)
+	{
+		blueprint_node_t *node = &blueprint->nodes[idx];
+		blueprint_function_desc_t *function = ((node->id != 0) && !NameIsNone(node->function)) ? BlueprintFunctionFind(NameText(node->function)) : 0;
+		if(!function || (function->kind != BlueprintFunction_Event))
+		{
+			continue;
+		}
+		if((function->asset_type != AssetType_GameMode) || ((function->game_mode != 0) && (function->game_mode != game_mode)))
+		{
+			return function->name;
+		}
+	}
+	return 0;
+}
+
+global_f char*
+BlueprintFunctionOwnerName(engine_shared_data_t *shared_data, blueprint_function_desc_t *function)
+{
+	component_type_desc_t *component = function->component ? ComponentFindType(function->component) : 0;
+	if(component)
+	{
+		return component->name;
+	}
+	b32 b_of_mode = (function->kind == BlueprintFunction_Event) && (function->game_mode != 0);
+	char *mode = b_of_mode ? GameModeManagerModeName(SUBSYSTEM(shared_data, GameModeManager), function->game_mode) : 0;
+	if(mode)
+	{
+		return mode;
+	}
+	asset_type_desc_t *asset_type = function->asset_type ? AssetTypeDesc(function->asset_type) : 0;
+	return asset_type ? asset_type->file_name : (char*)"";
+}
+
 global_f u32
 BlueprintNeedsWriteMissing(blueprint_needs_t *needs, actor_t *actor, char *text, u32 text_size)
 {
@@ -1833,7 +1872,7 @@ BlueprintManagerCallNode(blueprint_manager_t *blueprint_manager, blueprint_run_t
 	type_definition *type = ReflectionFindType(function->parameters);
 	void *parameters = type ? push_size_zeroed(temp_arena, type->size) : 0;
 
-	// A Wait that was entered already: what came by its wires then is still what it has (a random number is not another one each frame). Its
+	// A Latent that was entered already: what came by its wires then is still what it has (a random number is not another one each frame). Its
 	// texts are read again: its file may have changed.
 	if(run->b_entered && (run->parameters_type == function->parameters))
 	{
@@ -2093,7 +2132,7 @@ BlueprintManagerAdvanceRun(blueprint_manager_t *blueprint_manager, blueprint_run
 				LOG(LogBlueprint, Error, "%s, box %u: %s", NameText(run->blueprint), node->id, error);
 				return false;
 			}
-			if((function->kind == BlueprintFunction_Wait) && !result)
+			if((function->kind == BlueprintFunction_Latent) && !result)
 			{
 				run->b_entered = true;
 
@@ -2125,6 +2164,76 @@ BlueprintManagerAdvanceRun(blueprint_manager_t *blueprint_manager, blueprint_run
 		}
 	}
 	return true; // its loops have many turns: the rest, the next frame
+}
+
+/** The runs that are over go; the rest keep their order. */
+internal_f void
+BlueprintManagerRemoveOver(blueprint_manager_t *blueprint_manager)
+{
+	u32 kept = 0;
+	for(u32 idx = 0;
+		idx < blueprint_manager->run_count;
+		++idx)
+	{
+		if(!NameIsNone(blueprint_manager->runs[idx].blueprint))
+		{
+			if(kept != idx)
+			{
+				blueprint_manager->runs[kept] = blueprint_manager->runs[idx];
+			}
+			++kept;
+		}
+	}
+	blueprint_manager->run_count = kept;
+}
+
+/** The runs of this blueprint that are of no actor. */
+internal_f b32
+BlueprintRunIsOfAsset(blueprint_run_t *run, name_t blueprint)
+{
+	return !run->b_of_actor && NameEquals(run->blueprint, blueprint);
+}
+
+global_f void
+BlueprintManagerEnd(blueprint_manager_t *blueprint_manager, soft_asset_t blueprint)
+{
+	if(!blueprint_manager || NameIsNone(blueprint.path))
+	{
+		return;
+	}
+
+	// The ones that have not left their event yet do what they can now: there is no next frame for them.
+	u32 count = blueprint_manager->run_count;
+	for(u32 idx = 0;
+		idx < count;
+		++idx)
+	{
+		blueprint_run_t *run = &blueprint_manager->runs[idx];
+		if(BlueprintRunIsOfAsset(run, blueprint.path) && (run->node == run->event_node) && !run->b_entered)
+		{
+			BlueprintManagerAdvanceRun(blueprint_manager, run, 0.0f);
+		}
+	}
+
+	// All of them are over, the ones those began too.
+	for(u32 idx = 0;
+		idx < blueprint_manager->run_count;
+		++idx)
+	{
+		blueprint_run_t *run = &blueprint_manager->runs[idx];
+		if(BlueprintRunIsOfAsset(run, blueprint.path))
+		{
+			run->blueprint = NAME_NONE;
+		}
+	}
+	BlueprintManagerRemoveOver(blueprint_manager);
+
+	// Its properties: the next time they begin again.
+	blueprint_memory_t *memory = BlueprintManagerFindMemory(blueprint_manager, blueprint.path, ACTOR_HANDLE_NONE);
+	if(memory)
+	{
+		*memory = blueprint_manager->memories[--blueprint_manager->memory_count];
+	}
 }
 
 global_f void
@@ -2163,20 +2272,5 @@ BlueprintManagerUpdate(blueprint_manager_t *blueprint_manager, f32 dt)
 		}
 	}
 
-	// The ones that are over go; the rest keep their order.
-	u32 kept = 0;
-	for(u32 idx = 0;
-		idx < blueprint_manager->run_count;
-		++idx)
-	{
-		if(!NameIsNone(blueprint_manager->runs[idx].blueprint))
-		{
-			if(kept != idx)
-			{
-				blueprint_manager->runs[kept] = blueprint_manager->runs[idx];
-			}
-			++kept;
-		}
-	}
-	blueprint_manager->run_count = kept;
+	BlueprintManagerRemoveOver(blueprint_manager);
 }

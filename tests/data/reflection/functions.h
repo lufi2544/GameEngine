@@ -27,7 +27,7 @@ MY_FUNCTION()
 internal_f s32
 TestsBattleTurn(tests_state_t *state, tests_battle_t *battle);
 
-MY_FUNCTION(Wait)
+MY_FUNCTION(Latent)
 b32
 TestsWait(blueprint_call_t *call, tests_state_t *state, f32 seconds)
 {
@@ -42,13 +42,17 @@ MY_FUNCTION(Event)
 internal_f u32
 TestsOnStep(engine_shared_data_t *shared_data, actor_t *actor, u32 step);
 
-MY_FUNCTION(Event, Class=Health, Implementation)
+MY_FUNCTION(Event, Component=Health, Implementation)
 internal_f u32
 TestsOnHit(engine_shared_data_t *shared_data, actor_t *actor, s32 amount);
 
-MY_FUNCTION(Event, Class=Card)
+MY_FUNCTION(Event, DataAsset=Card)
 internal_f u32
 TestsOnPlayed(engine_shared_data_t *shared_data, actor_t *actor, tests_card_t *card);
+
+MY_FUNCTION(Event, GameMode=Battle, Implementation)
+internal_f u32
+TestsOnWon(engine_shared_data_t *shared_data, tests_battle_t *battle, s32 turns);
 
 internal_f void
 TestsNotMarked(blueprint_call_t *call, void *anything);

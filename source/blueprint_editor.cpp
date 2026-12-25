@@ -22,7 +22,7 @@ static const blueprint_editor_kind_desc_t k_blueprint_editor_kinds[] =
 	{ BlueprintFunction_Event,    "Event: the blueprint begins here",  UI_COLOR(24, 104, 116, 255), 1 },
 	{ BlueprintFunction_Action,   "Action",                            UI_COLOR(38, 74, 128, 255),  1 },
 	{ BlueprintFunction_Question, "Question: yes or no",               UI_COLOR(34, 104, 72, 255),  2, { "Yes", "No" } },
-	{ BlueprintFunction_Wait,     "Wait: goes on when it is over",     UI_COLOR(122, 82, 26, 255),  1 },
+	{ BlueprintFunction_Latent,   "Wait: goes on when it is over",     UI_COLOR(122, 82, 26, 255),  1 },
 	{ BlueprintFunction_Value,    "Value: for a parameter of another box", UI_COLOR(84, 60, 116, 255), 0 },
 	{ BlueprintFunction_Loop,     "Loop: the same, several times",     UI_COLOR(128, 52, 92, 255),  2, { "Each one", "When it is done" } },
 };
@@ -3709,8 +3709,7 @@ BlueprintEditorBuildMenuEvents(blueprint_editor_t *blueprint_editor, ui_state_t 
 			continue;
 		}
 		component_type_desc_t *component = function->component ? ComponentFindType(function->component) : 0;
-		asset_type_desc_t *asset_type = function->asset_type ? AssetTypeDesc(function->asset_type) : 0;
-		char *owner = component ? component->name : asset_type ? asset_type->name : (char*)"";
+		char *owner = BlueprintFunctionOwnerName(blueprint_editor->shared_data, function);
 		char after[BLUEPRINT_EDITOR_TEXT_MAX] = {};
 		if(component && blueprint_editor->actor && !ActorFindComponent(blueprint_editor->actor, (u8)component->type))
 		{
@@ -3982,13 +3981,11 @@ BlueprintEditorBuildText(ui_state_t *ui, font_t *font, char *text, f32 width, ui
 
 /** What a function is (of a property: which one): its name, its kind, whose it is and its help. */
 internal_f void
-BlueprintEditorBuildFunction(ui_state_t *ui, font_t *font, blueprint_function_desc_t *function, name_t property, f32 width)
+BlueprintEditorBuildFunction(blueprint_editor_t *blueprint_editor, ui_state_t *ui, font_t *font, blueprint_function_desc_t *function, name_t property, f32 width)
 {
 	char shown[BLUEPRINT_EDITOR_TEXT_MAX];
 	UILabel(ui, BlueprintEditorFunctionName(function, property, shown, sizeof(shown)));
-	component_type_desc_t *component = function->component ? ComponentFindType(function->component) : 0;
-	asset_type_desc_t *asset_type = function->asset_type ? AssetTypeDesc(function->asset_type) : 0;
-	char *owner = component ? component->name : asset_type ? asset_type->name : (char*)"";
+	char *owner = BlueprintFunctionOwnerName(blueprint_editor->shared_data, function);
 	char kind[BLUEPRINT_EDITOR_TEXT_MAX];
 	text_format(kind, sizeof(kind), "%s%s%s", k_blueprint_editor_kinds[function->kind].name, (char*)(owner[0] ? ". Of " : ""), owner);
 	UILabel(ui, kind).box->text_color = ui->theme.text_weak;
@@ -4497,7 +4494,7 @@ BlueprintEditorBuildPicked(blueprint_editor_t *blueprint_editor, ui_state_t *ui,
 	BlueprintEditorBuildNeeds(blueprint_editor, ui, font, text_width);
 	if(blueprint_editor->menu_function)
 	{
-		BlueprintEditorBuildFunction(ui, font, blueprint_editor->menu_function, blueprint_editor->menu_property, text_width);
+		BlueprintEditorBuildFunction(blueprint_editor, ui, font, blueprint_editor->menu_function, blueprint_editor->menu_property, text_width);
 		UIPopLabelWidth(ui);
 		UIPanelEnd(ui);
 		return;
@@ -4570,7 +4567,7 @@ BlueprintEditorBuildPicked(blueprint_editor_t *blueprint_editor, ui_state_t *ui,
 	blueprint_function_desc_t *function = BlueprintEditorFunction(node);
 	if(function)
 	{
-		BlueprintEditorBuildFunction(ui, font, function, BlueprintEditorNodeProperty(node), text_width);
+		BlueprintEditorBuildFunction(blueprint_editor, ui, font, function, BlueprintEditorNodeProperty(node), text_width);
 	}
 	char problem[SERIALIZER_ERROR_MAX];
 	if(BlueprintNodeProblem(blueprint_editor->working, node, blueprint_editor->string_table, problem))
@@ -4665,12 +4662,13 @@ BlueprintEditorBuildFilePanel(blueprint_editor_t *blueprint_editor, ui_state_t *
 {
 	editor_file_panel_t panel = {};
 
-	// Of a Data Asset (a quest): it says so, as it is no actor's.
+	// Of a Data Asset (a quest, a game mode by its rules): it says so, as it is no actor's.
 	blueprint_needs_t needs;
 	BlueprintNeeds(blueprint_editor->working, &needs);
-	asset_type_desc_t *owner = needs.asset_type ? AssetTypeDesc(needs.asset_type) : 0;
+	blueprint_function_desc_t *event = needs.asset_event ? BlueprintFunctionFind(needs.asset_event) : 0;
+	char *owner = event ? BlueprintFunctionOwnerName(blueprint_editor->shared_data, event) : (char*)"";
 	char title[BLUEPRINT_EDITOR_TEXT_MAX];
-	text_format(title, sizeof(title), "Blueprint%s%s###blueprint_file", (char*)(owner ? " of: " : ""), owner ? owner->file_name : (char*)"");
+	text_format(title, sizeof(title), "Blueprint%s%s###blueprint_file", (char*)(owner[0] ? " of: " : ""), owner);
 	panel.title = title;
 	panel.margin = BLUEPRINT_EDITOR_MARGIN;
 	panel.width = width;
