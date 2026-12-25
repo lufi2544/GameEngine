@@ -137,6 +137,21 @@ RendererShadowOf(renderer_t *renderer, light_proxy_t *light);
 internal_f void
 RendererChooseShadowLights(renderer_t *renderer, b32 b_shadow_maps);
 
+struct gpu_mesh_t;
+
+/* A mesh that can throw a shadow, in the world. The same for the 6 faces of every light: worked out once per frame. */
+struct renderer_shadow_caster_t
+{
+	gpu_mesh_t *mesh;
+	mat4_t world;
+	vec3_t centre; // the sphere around it
+	f32 radius;
+};
+
+/** Every mesh in view of this frame, in arena. 0 and none if there is none, or no room (logged). */
+internal_f renderer_shadow_caster_t*
+RendererFindShadowCasters(arena_t *arena, renderer_t *renderer, u32 *out_count);
+
 internal_f void
 RendererFillLighting(renderer_t *renderer, frame_data_t *frame, camera_t *camera, constant_buffer_lighting *cb);
 
@@ -903,6 +918,46 @@ RendererChooseShadowLights(renderer_t *renderer, b32 b_shadow_maps)
 		LOG(LogRenderer, Warning, "Too many lights with shadows (%u at most): the rest go through everything", MAX_SHADOW_LIGHTS);
 	}
 	renderer->b_shadow_lights_full = b_full;
+}
+
+internal_f renderer_shadow_caster_t*
+RendererFindShadowCasters(arena_t *arena, renderer_t *renderer, u32 *out_count)
+{
+	*out_count = 0;
+	u32 proxy_count = g_scene->current_scene_proxies;
+	if(proxy_count == 0)
+	{
+		return 0;
+	}
+	if(arena->used + proxy_count * sizeof(renderer_shadow_caster_t) + 64 > arena->size)
+	{
+		LOG(LogRenderer, Error, "No room for the %u meshes that throw shadows: none does", proxy_count);
+		return 0;
+	}
+	renderer_shadow_caster_t *casters = push_array(arena, proxy_count, renderer_shadow_caster_t);
+	for(u32 slot = 0;
+		slot < proxy_count;
+		++slot)
+	{
+		scene_proxy_t *proxy = &g_scene->scene_proxies[slot];
+		gpu_mesh_t *mesh = &renderer->meshes[proxy->mesh];
+		if(!proxy->b_in_use || (mesh->indexes_count == 0) || !RendererIsEntityInView(proxy->entity_id, ENTITY_ID_NONE))
+		{
+			continue;
+		}
+
+		// Its matrix and the sphere around it: as big as its longest side makes it.
+		renderer_shadow_caster_t *caster = &casters[(*out_count)++];
+		transform_t transform = proxy->transform;
+		caster->mesh = mesh;
+		TransformToMatrix(&caster->world, transform);
+		caster->centre = Mat4TransformPoint(&caster->world, mesh->centre);
+		f32 scale = F32Abs(transform.scale.x);
+		scale = (F32Abs(transform.scale.y) > scale) ? F32Abs(transform.scale.y) : scale;
+		scale = (F32Abs(transform.scale.z) > scale) ? F32Abs(transform.scale.z) : scale;
+		caster->radius = mesh->radius * scale;
+	}
+	return casters;
 }
 
 /** The light of this frame, for the meshes. The isolated view (editor) is at full light: it is for looking at the thing, and the

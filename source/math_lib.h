@@ -334,20 +334,28 @@ Mat4Identity(mat4_t *m)
 }
 
 
+/** out = a * b. out can be one of them. */
 global_f void
-Mat4Mul(mat4_t* out, const mat4_t* a, const mat4_t* b)
-{	
-    for (int col = 0; col < 4; ++col)
-    {
-        for (int row = 0; row < 4; ++row)
-        {
-            out->d[row + col*4] =
-                a->d[row + 0*4] * b->d[0 + col*4] +
-                a->d[row + 1*4] * b->d[1 + col*4] +
-                a->d[row + 2*4] * b->d[2 + col*4] +
-                a->d[row + 3*4] * b->d[3 + col*4];
-        }
-    }	
+Mat4Mul(mat4_t *out, mat4_t *a, mat4_t *b)
+{
+	// Into a copy: writing to out while a and b are read, the compiler has to read them again after each number.
+	mat4_t result;
+	for(u32 col = 0;
+		col < 4;
+		++col)
+	{
+		f32 x = b->d[0 + col * 4];
+		f32 y = b->d[1 + col * 4];
+		f32 z = b->d[2 + col * 4];
+		f32 w = b->d[3 + col * 4];
+		for(u32 row = 0;
+			row < 4;
+			++row)
+		{
+			result.d[row + col * 4] = a->d[row] * x + a->d[row + 4] * y + a->d[row + 8] * z + a->d[row + 12] * w;
+		}
+	}
+	*out = result;
 }
 
 
@@ -491,27 +499,51 @@ Mat4Inverse(mat4_t *out, const mat4_t *m)
     for (int i = 0; i < 16; i++) out->d[i] = inv[i] * det;
 }
 
+/** The world matrix: T * Rz * Ry * Rx * S, written out. It is done for every mesh of every frame, and as products of matrices most of it was
+ * multiplying by zero. */
 global_f void
-TransformToMatrix(mat4_t* out, transform_t t)
+TransformToMatrix(mat4_t *out, transform_t t)
 {
-    mat4_t T, S, Rx, Ry, Rz;
-    mat4_t Ryx, Rzyx;
-    mat4_t RS;
-	
-    Mat4Translation(&T, t.position);
-    Mat4Scale(&S, t.scale);
-	
-    Mat4RotationX(&Rx, t.rotation.x);
-    Mat4RotationY(&Ry, t.rotation.y);
-    Mat4RotationZ(&Rz, t.rotation.z);
-	
-    // R = Rz * Ry * Rx
-    Mat4Mul(&Ryx, &Ry, &Rx);
-    Mat4Mul(&Rzyx, &Rz, &Ryx);
-	
-    // RS = R * S
-    Mat4Mul(&RS, &Rzyx, &S);
-	
-    // TRS = T * R * S
-    Mat4Mul(out, &T, &RS);
+	// Most things are only turned round one axis, or none.
+	f32 sin_x = (t.rotation.x != 0.0f) ? F32Sin(t.rotation.x) : 0.0f;
+	f32 cos_x = (t.rotation.x != 0.0f) ? F32Cos(t.rotation.x) : 1.0f;
+	f32 sin_y = (t.rotation.y != 0.0f) ? F32Sin(t.rotation.y) : 0.0f;
+	f32 cos_y = (t.rotation.y != 0.0f) ? F32Cos(t.rotation.y) : 1.0f;
+	f32 sin_z = (t.rotation.z != 0.0f) ? F32Sin(t.rotation.z) : 0.0f;
+	f32 cos_z = (t.rotation.z != 0.0f) ? F32Cos(t.rotation.z) : 1.0f;
+
+	// Where the x axis goes, as long as the scale says.
+	out->d[0] = cos_z * cos_y * t.scale.x;
+	out->d[1] = sin_z * cos_y * t.scale.x;
+	out->d[2] = -sin_y * t.scale.x;
+	out->d[3] = 0.0f;
+
+	// The y axis.
+	out->d[4] = (cos_z * sin_y * sin_x - sin_z * cos_x) * t.scale.y;
+	out->d[5] = (sin_z * sin_y * sin_x + cos_z * cos_x) * t.scale.y;
+	out->d[6] = cos_y * sin_x * t.scale.y;
+	out->d[7] = 0.0f;
+
+	// The z axis.
+	out->d[8] = (cos_z * sin_y * cos_x + sin_z * sin_x) * t.scale.z;
+	out->d[9] = (sin_z * sin_y * cos_x - cos_z * sin_x) * t.scale.z;
+	out->d[10] = cos_y * cos_x * t.scale.z;
+	out->d[11] = 0.0f;
+
+	// And where it is.
+	out->d[12] = t.position.x;
+	out->d[13] = t.position.y;
+	out->d[14] = t.position.z;
+	out->d[15] = 1.0f;
+}
+
+/** The point of the world of this one of the matrix's space. */
+global_f vec3_t
+Mat4TransformPoint(mat4_t *matrix, vec3_t point)
+{
+	vec3_t result;
+	result.x = matrix->d[0] * point.x + matrix->d[4] * point.y + matrix->d[8] * point.z + matrix->d[12];
+	result.y = matrix->d[1] * point.x + matrix->d[5] * point.y + matrix->d[9] * point.z + matrix->d[13];
+	result.z = matrix->d[2] * point.x + matrix->d[6] * point.y + matrix->d[10] * point.z + matrix->d[14];
+	return result;
 }

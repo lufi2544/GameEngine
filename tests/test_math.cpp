@@ -84,6 +84,50 @@ TEST_CASE("inverse of a transform gives back the identity")
 	}
 }
 
+TEST_CASE("a transform is the product of its matrices: T * Rz * Ry * Rx * S")
+{
+	static const transform_t k_transforms[] =
+	{
+		{ { 1.0f, 2.0f, 3.0f }, { 0.0f, 0.0f, 0.0f },   { 1.0f, 1.0f, 1.0f } },
+		{ { 1.0f, 2.0f, 3.0f }, { 0.0f, 0.7f, 0.0f },   { 2.0f, 1.0f, 0.5f } },
+		{ { -4.0f, 0.0f, 9.0f }, { 0.3f, -1.2f, 2.5f }, { 2.0f, -3.0f, 0.5f } },
+		{ { 0.0f, 0.0f, 0.0f }, { -2.9f, 0.0f, 1.1f },  { 1.0f, 4.0f, 1.0f } },
+	};
+	for(u32 idx = 0;
+		idx < ArrayCount(k_transforms);
+		++idx)
+	{
+		transform_t t = k_transforms[idx];
+		mat4_t position, rotation_x, rotation_y, rotation_z, scale;
+		Mat4Translation(&position, t.position);
+		Mat4RotationX(&rotation_x, t.rotation.x);
+		Mat4RotationY(&rotation_y, t.rotation.y);
+		Mat4RotationZ(&rotation_z, t.rotation.z);
+		Mat4Scale(&scale, t.scale);
+
+		// Into itself too: out can be one of the two.
+		mat4_t expected = position;
+		Mat4Mul(&expected, &expected, &rotation_z);
+		Mat4Mul(&expected, &expected, &rotation_y);
+		Mat4Mul(&expected, &expected, &rotation_x);
+		Mat4Mul(&expected, &expected, &scale);
+		mat4_t m;
+		TransformToMatrix(&m, t);
+		for(u32 at = 0;
+			at < 16;
+			++at)
+		{
+			INFO(idx);
+			INFO(at);
+			CHECK(F32Abs(m.d[at] - expected.d[at]) < 1e-5f);
+		}
+		vec3_t point = { 1.5f, -2.0f, 0.25f };
+		vec3_t there = Mat4TransformPoint(&m, point);
+		vec3_t other = TestsTransformPoint(&expected, point);
+		CHECK_VEC3(there, other.x, other.y, other.z);
+	}
+}
+
 TEST_CASE("translation-only transform moves the origin to the position")
 {
 	transform_t t = TransformIdentity();

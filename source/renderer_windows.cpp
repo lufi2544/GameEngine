@@ -2484,6 +2484,31 @@ RendererSetDrawEntityId(renderer_t *renderer, u32 entity_id)
 	renderer->context->PSSetConstantBuffers(2, 1, &renderer->cb_id);
 }
 
+/** One mesh in a face of a shadow map: only the depth, so no texture, light or anything else a pixel would read. */
+internal_f void
+RenderShadowCaster(renderer_t *renderer, renderer_shadow_caster_t *caster, mat4_t *view_projection)
+{
+	ID3D11DeviceContext *context = renderer->context;
+	gpu_mesh_t *mesh = caster->mesh;
+	mat4_t mvp;
+	Mat4Mul(&mvp, view_projection, &caster->world);
+	D3D11_MAPPED_SUBRESOURCE mapped = {};
+	if(FAILED(context->Map(renderer->cb_mvp, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)))
+	{
+		return;
+	}
+	constant_buffer_mvp *cb = (constant_buffer_mvp*)mapped.pData;
+	bytes_copy(cb->mvp, mvp.d, sizeof(mvp.d)); // the rest is not read (id_vs.hlsl)
+	context->Unmap(renderer->cb_mvp, 0);
+
+	UINT stride = sizeof(gpu_vertex_t);
+	UINT offset = 0;
+	context->IASetVertexBuffers(0, 1, &mesh->vertex_buffer, &stride, &offset);
+	context->IASetIndexBuffer(mesh->index_buffer, DXGI_FORMAT_R32_UINT, 0);
+	context->DrawIndexed(mesh->indexes_count, 0, 0);
+	RendererCountDraw(renderer, mesh->indexes_count / 3);
+}
+
 /** Render thread, before the scene: what each light with shadows sees in each direction, only the depth. The isolated view
  * (editor) has no lights, so no shadows. */
 internal_f void
@@ -2516,8 +2541,12 @@ RenderShadowMaps(renderer_t *renderer, frame_data_t *frame)
 		context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 		context->VSSetShader(renderer->id_vs, 0, 0); // only the position
 		context->PSSetShader(0, 0, 0);
+		context->VSSetConstantBuffers(0, 1, &renderer->cb_mvp);
 	}
 
+	SCRATCH_ARENA(renderer->memory);
+	u32 caster_count = 0;
+	renderer_shadow_caster_t *casters = (renderer->shadow_light_count > 0) ? RendererFindShadowCasters(temp_arena, renderer, &caster_count) : 0;
 	for(u32 shadow = 0;
 		shadow < renderer->shadow_light_count;
 		++shadow)
@@ -2544,28 +2573,14 @@ RenderShadowMaps(renderer_t *renderer, frame_data_t *frame)
 			Mat4LookAtLH(&view, light->position, at, up);
 			Mat4Mul(&view_projection, &projection, &view);
 
-			for(u32 slot = 0;
-				slot < g_scene->current_scene_proxies;
-				++slot)
+			for(u32 idx = 0;
+				idx < caster_count;
+				++idx)
 			{
-				scene_proxy_t *proxy = &g_scene->scene_proxies[slot];
-				gpu_mesh_t *mesh = &renderer->meshes[proxy->mesh];
-				if(!proxy->b_in_use || (mesh->indexes_count == 0) || !RendererIsEntityInView(proxy->entity_id, ENTITY_ID_NONE))
+				renderer_shadow_caster_t *caster = &casters[idx];
+				if(LightShadowFaceSees(face, light->position, radius, caster->centre, caster->radius))
 				{
-					continue;
-				}
-
-				// The sphere around the mesh, in the world.
-				transform_t transform = proxy->transform;
-				light_t at_centre = {};
-				at_centre.offset = mesh->centre;
-				vec3_t centre = LightWorldPosition(&at_centre, &transform);
-				f32 scale = F32Abs(transform.scale.x);
-				scale = (F32Abs(transform.scale.y) > scale) ? F32Abs(transform.scale.y) : scale;
-				scale = (F32Abs(transform.scale.z) > scale) ? F32Abs(transform.scale.z) : scale;
-				if(LightShadowFaceSees(face, light->position, radius, centre, mesh->radius * scale))
-				{
-					RenderGPUMesh(renderer, mesh, &renderer->textures[0], &transform, &view_projection, false);
+					RenderShadowCaster(renderer, caster, &view_projection);
 				}
 			}
 		}

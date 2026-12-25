@@ -56,15 +56,9 @@ LightColorLinear(light_color_t color)
 global_f vec3_t
 LightWorldPosition(light_t *light, transform_t *transform)
 {
-	// The world matrix with the offset as its position is the offset's point: T * R * S * offset. Column major.
 	mat4_t world;
 	TransformToMatrix(&world, *transform);
-	vec3_t o = light->offset;
-	vec3_t result;
-	result.x = world.d[0] * o.x + world.d[4] * o.y + world.d[8]  * o.z + world.d[12];
-	result.y = world.d[1] * o.x + world.d[5] * o.y + world.d[9]  * o.z + world.d[13];
-	result.z = world.d[2] * o.x + world.d[6] * o.y + world.d[10] * o.z + world.d[14];
-	return result;
+	return Mat4TransformPoint(&world, light->offset);
 }
 
 global_f f32
