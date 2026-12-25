@@ -9,7 +9,7 @@ asset Widget
 		parent ""
 		type WidgetElement_Panel
 		anchors { min_x 0 min_y 1 max_x 1 max_y 1 }
-		offsets { x0 40 y0 -92 x1 -40 y1 -12 }
+		offsets { x0 24 y0 -120 x1 -24 y1 -12 }
 		color { r 0.05 g 0.06 b 0.1 a 0.92 }
 		back_color { r 0.1 g 0.1 b 0.12 a 1 }
 		texture ""
@@ -41,7 +41,7 @@ asset Widget
 		parent "box"
 		type WidgetElement_Label
 		anchors { min_x 0 min_y 0 max_x 1 max_y 1 }
-		offsets { x0 12 y0 28 x1 -12 y1 -8 }
+		offsets { x0 12 y0 27 x1 -28 y1 -8 }
 		color { r 1 g 1 b 1 a 1 }
 		back_color { r 0.1 g 0.1 b 0.12 a 1 }
 		texture ""

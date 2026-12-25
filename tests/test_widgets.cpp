@@ -98,10 +98,10 @@ struct tests_widgets_t
 		}
 	}
 
-	void Frame(actor_manager_t *actor_manager = 0, f32 dt = 0.016f)
+	void Frame(actor_manager_t *actor_manager = 0, f32 dt = 0.016f, f32 top = 0.0f)
 	{
 		ui.Begin();
-		WidgetManagerProcess(widget_manager, &ui.ui, &camera, actor_manager, 1280, 720, dt);
+		WidgetManagerProcess(widget_manager, &ui.ui, &camera, actor_manager, 1280, 720, top, dt);
 		ui.End();
 	}
 
@@ -192,6 +192,11 @@ TEST_CASE_FIXTURE(tests_widgets_t, "a widget is built where its anchors say, tim
 	REQUIRE(title);
 	CHECK_EQ(title->text_scale, 2.0f);
 	CHECK(TestsText(title->text, title->text_length) == "HUD");
+
+	// With something over the top of the view, it begins under it.
+	Frame(0, 0.016f, 30.0f);
+	CHECK_UI_RECT(Box(hud, 0)->rect, 16.0f, 46.0f, 256.0f, 182.0f);
+	Frame();
 
 	WidgetManagerDestroy(widget_manager, hud);
 	CHECK_FALSE(WidgetManagerIsAlive(widget_manager, hud));

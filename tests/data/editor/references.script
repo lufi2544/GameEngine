@@ -1,0 +1,17 @@
+# Which asset uses which: from the menu of a card, the tree of each side, another one to the middle and back, and all of a class.
+click "Search"
+type test_crate
+right_click "###asset_../data/actors/test_crate.asset"
+click "References"
+expect front References
+expect box "Uses (2)"
+expect box "###uses_../data/meshes/cube_simple_uv.asset"
+click "###uses_../data/meshes/cube_simple_uv.asset"
+expect box "Uses (0)"
+click "< Back"
+expect box "Uses (2)"
+click "Open"
+expect front ../data/actors/test_crate.asset
+show References
+click "Refresh"
+expect box "Uses (2)"

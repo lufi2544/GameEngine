@@ -533,6 +533,8 @@ TEST_CASE("MY_FUNCTION(): the struct of its parameters, its bridge and its row, 
 	CHECK(TestsContains(generated.to_cstr(), (char*)"\tTestsCardsMix((tests_state_t*)call->context, (tests_card_t*)given->assets[0], (tests_card_t*)given->assets[1], "
 	                    "((function_TestsCardsMix_t*)parameters)->times, ((function_TestsCardsMix_t*)parameters)->third, ((function_TestsCardsMix_t*)parameters)->any);"));
 	CHECK(TestsContains(generated.to_cstr(), (char*)"MetaType_function_TestsCardsMix_t, MetaType_none, { GameType_Card, GameType_Card, 0, GameType_Card, 0 }, 2, 0 }"));
+	// How people read it, if it says so: the last of its row, as it was written.
+	CHECK(TestsContains(generated.to_cstr(), (char*)"\"TestsNothing\", \"\", 0, 0, false, 0, MetaType_none, MetaType_none, {}, 0, 0, \"Do \\\"nothing\\\" (at all), or more\" }"));
 	// What it returns is a value: its bridge leaves it where it is told, and its row says its type.
 	CHECK(TestsContains(generated.to_cstr(), (char*)"\t*(enum_tests_damage*)result = TestsHealthWeakness((tests_health_t*)given->component);\n\treturn true;"));
 	CHECK(TestsContains(generated.to_cstr(), (char*)"{ BlueprintFunction_Value, \"TestsHealthWeakness\", \"\", GameType_Health, 0, false, 0, MetaType_none, MetaType_enum_tests_damage, {}, 0, 0 }"));
@@ -596,6 +598,7 @@ TEST_CASE("functions that cannot be: the tool says why and generates nothing")
 		{ (char*)"function_unknown_type.h",  (char*)"the type of b_on, b32, is not reflected (a bool is)"         },
 		{ (char*)"function_array.h",         (char*)"is not a type and a name"                                    },
 		{ (char*)"function_repeated.h",      (char*)"two MY_FUNCTION called TestsBad"                             },
+		{ (char*)"function_title.h",         (char*)"needs a text after the '='"                                },
 		{ (char*)"function_unknown_param.h", (char*)"unknown MY_FUNCTION parameter \"Fast\""                      },
 		{ (char*)"function_event_body.h",     (char*)"a MY_FUNCTION(Event) has no body"                          },
 		{ (char*)"function_event_question.h", (char*)"a MY_FUNCTION(Event) returns u32"                         },
@@ -641,7 +644,7 @@ TEST_CASE("the engine's functions: called with only their row, their parameters 
 	REQUIRE(wait);
 	CHECK_EQ(wait->kind, (u32)BlueprintFunction_Wait);
 	CHECK_EQ(wait->component, 0u);
-	CHECK(cstr_compare(wait->help, (char*)"Waits this long."));
+	CHECK(cstr_compare(wait->help, (char*)"Waits this long, and then goes on: a pause."));
 	type_definition *parameters = ReflectionFindType(wait->parameters);
 	REQUIRE(parameters);
 	const member_definition *seconds = TestsFindMember(parameters, "seconds");

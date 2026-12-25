@@ -30,6 +30,7 @@ struct engine_ui_t
 	// (frame_data_t::game_ui_draw). Its font: the engine's (the atlas is uploaded before the game's DLL is loaded).
 	ui_state_t game;
 	b32 b_game_ready;
+	f32 game_top;                  // pixels at the top of the window that are not the game's: the editor's tabs (written by it in Play). 0 in the game
 	b32 b_game_mouse_blocked;      // the editor's UI has the mouse this frame (Play, written by the editor): the game's UI does not
 };
 

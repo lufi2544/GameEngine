@@ -358,7 +358,7 @@ EditorCountShapeUsers(editor_frame_t *frame, name_t shape)
 }
 
 global_f void
-EditorBuildBrushUI(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, font_t *mono_font)
+EditorBuildBrushUI(editor_t *editor, editor_frame_t *frame, ui_state_t *ui)
 {
 	if(!EditorBrushIsOn(editor))
 	{
@@ -381,11 +381,9 @@ EditorBuildBrushUI(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, font
 		}
 		UIDropdownEnd(ui);
 	}
-	UIPushFont(ui, mono_font);
 	UIDragNumber(ui, "radius (Ctrl+wheel)###brush_radius", &brush->brush.radius, 0.01f, 0.25f);
 	UIDragNumber(ui, "hardness###brush_hardness", &brush->brush.hardness, 0.005f, 0.1f);
 	UIDragNumber(ui, "strength###brush_strength", &brush->brush.strength, 0.005f, 0.1f);
-	UIPopFont(ui);
 	AddonBrushClamp(&brush->brush);
 	b32 b_erase = brush->brush.b_erase;
 	UICheckbox(ui, "Erase###brush_erase", &b_erase);

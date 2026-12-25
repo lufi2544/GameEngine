@@ -120,6 +120,9 @@ struct ui_box_t
 	ui_color_t border_color;
 	ui_box_draw_t custom_draw;  // 0 = nothing more
 	f32 custom_values[3];       // for custom_draw
+	f32 child_gap;              // pixels between two children, along the axis they are laid out; none next to a spacer or a separator
+	f32 side_padding;           // pixels its children leave free on its left and its right
+	b32 b_spacer;               // only room (UISpacer, UISeparator)
 	f32 max_height;             // > 0: a ChildrenSum height stops there (a panel as tall as its contents, up to it)
 	f32 text_scale;             // its letters this many times their size (whole numbers: pixel art stays sharp)
 	u32 image_texture;          // DrawImage: an asset manager handle, 0 = the atlas
@@ -196,9 +199,18 @@ struct ui_stacks_t
 	ui_color_t text_color[UI_STACK_MAX];        u32 text_color_count;
 	ui_color_t border_color[UI_STACK_MAX];      u32 border_color_count;
 	f32 text_scale[UI_STACK_MAX];               u32 text_scale_count;
+	f32 label_width[UI_STACK_MAX];              u32 label_width_count; // of the labels of the fields: 0 = as wide as each text
 };
 
-/** The colours of the widgets (ui_widgets.h). UIInit sets the defaults; change them freely. */
+/** The colours that mean something, the same everywhere: for the tables that cannot ask the theme. */
+#define UI_COLOR_BACKGROUND UI_COLOR(17, 17, 21, 255)
+#define UI_COLOR_WEAK       UI_COLOR(150, 150, 160, 255)
+#define UI_COLOR_ACCENT     UI_COLOR(255, 140, 0, 255)   // the orange of the selection outline
+#define UI_COLOR_ERROR      UI_COLOR(255, 95, 95, 255)
+#define UI_COLOR_WARNING    UI_COLOR(255, 210, 90, 255)
+#define UI_COLOR_GOOD       UI_COLOR(110, 200, 120, 255)
+
+/** The colours of the widgets (ui_widgets.h), and the room between them. UIInit sets the defaults; change them freely. */
 struct ui_theme_t
 {
 	ui_color_t panel_background;
@@ -209,6 +221,12 @@ struct ui_theme_t
 	ui_color_t text_weak;   // labels next to values
 	ui_color_t border;
 	ui_color_t accent;      // checked boxes, values being dragged
+	ui_color_t background;  // behind the panels of a tool: nothing is there
+
+	// The room between things, pixels: here, so that every panel has the same.
+	f32 panel_padding;      // from the sides of a panel to what is in it
+	f32 row_gap;            // between two things in a row
+	f32 line_gap;           // between two lines of a panel or a column
 };
 
 struct ui_state_t
@@ -250,6 +268,7 @@ struct ui_state_t
 	u64 focus_key;                              // 0 = nobody: the keyboard is not the UI's
 	char edit_text[UI_EDIT_MAX];
 	u32 edit_length;
+	u32 edit_caret;                             // where the next character goes: from 0 to edit_length
 	b32 b_edit_select_all;                      // all of edit_text is selected: the first character replaces it
 
 	// Colour picker (one: its popup). Hue, saturation and value of color_rgb, the colour it last gave: black has no hue
@@ -262,6 +281,8 @@ struct ui_state_t
 	u64 popup_declared_frame;                   // UIPopupBegin ran in this frame: one not declared closes
 	ui_box_t *popup_box;                        // this frame's popup box (0 if not declared yet)
 	ui_rect_t popup_rect;                       // its rect in the last layout: a click outside closes it
+	char popup_search[64];                      // what is searched in its list (UIDropdownSearch): empty when it opens
+	b32 b_popup_new;                            // it was just opened: its search takes the keyboard
 	f32 popup_open_x;                           // where the mouse was when it opened (UIPopupBeginAtMouse)
 	f32 popup_open_y;
 	f32 popup_anchor_top;                       // the opener's top edge: the popup goes above it if it does not fit below
@@ -403,6 +424,10 @@ global_f void UIPushFont(ui_state_t *ui, font_t *font);
 global_f void UIPopFont(ui_state_t *ui);
 global_f void UIPushTextPadding(ui_state_t *ui, f32 padding);
 global_f void UIPopTextPadding(ui_state_t *ui);
+
+/** The labels of the fields (ui_widgets.h) at least this wide: the fields under each other begin in the same place. 0 = each as wide as its text. */
+global_f void UIPushLabelWidth(ui_state_t *ui, f32 width);
+global_f void UIPopLabelWidth(ui_state_t *ui);
 global_f void UIPushBackgroundColor(ui_state_t *ui, ui_color_t color);
 global_f void UIPopBackgroundColor(ui_state_t *ui);
 global_f void UIPushTextColor(ui_state_t *ui, ui_color_t color);

@@ -314,30 +314,42 @@ DataAssetInspectorMove(data_asset_inspector_t *tool, u32 list, u32 element, b32 
 /////////////////////
 //// The UI
 
-/** What an element is called in its list: the text of its first name or soft asset, or if it has none its enums ("Keyboard Space"), or
- * its number. */
+/** What an element is called in its list: its texts ("Kira: Good to know."), or its first soft asset, or if it has none its enums ("Keyboard
+ * Space"), or its number. */
 internal_f void
 DataAssetInspectorElementLabel(data_asset_inspector_t *tool, u32 list, u32 element, char *out, u32 capacity)
 {
 	u32 meta_type = tool->lists[list].member->meta_type;
 	type_definition *type = ReflectionFindType(meta_type);
 	u8 *data = (u8*)DataAssetInspectorElement(tool, list, element);
+
+	// Its texts, one after the other; an asset, only if there is none before.
+	u32 length = text_format(out, capacity, (char*)"%u.", element + 1);
+	b32 b_named = false;
 	for(u32 idx = 0;
 		type && data && (idx < type->member_count);
 		++idx)
 	{
 		member_definition *member = (member_definition*)&type->members[idx];
-		if((member->meta_type == MetaType_name_t) || (member->meta_type == MetaType_soft_asset_t))
+		b32 b_text = (member->meta_type == MetaType_name_t);
+		if((member->flags & (MemberFlag_IsArray | MemberFlag_IsPointer)) || (!b_text && (b_named || (member->meta_type != MetaType_soft_asset_t))))
 		{
-			name_t name = *(name_t*)(data + member->offset);
-			if(!NameIsNone(name))
-			{
-				text_format(out, capacity, (char*)"%u. %s", element + 1, NameText(name));
-				return;
-			}
+			continue;
+		}
+		name_t name = *(name_t*)(data + member->offset);
+		if(!NameIsNone(name) && (length < capacity))
+		{
+			char asset_name[PLATFORM_MAX_PATH];
+			EditorAssetShownName(NameText(name), asset_name, sizeof(asset_name));
+			text_format(out + length, capacity - length, b_named ? (char*)": %s" : (char*)" %s", b_text ? NameText(name) : asset_name);
+			length = cstr_size(out);
+			b_named = true;
 		}
 	}
-	text_format(out, capacity, (char*)"%u.", element + 1);
+	if(b_named)
+	{
+		return;
+	}
 
 	// Its enums, the ones that are shown.
 	if(type && data && (type->flags & TypeFlag_IsEnum))
@@ -366,7 +378,6 @@ DataAssetInspectorBuildFilePanel(data_asset_inspector_t *tool, ui_state_t *ui, f
 	panel.title = tool->asset_type_desc->name;
 	panel.margin = DATA_ASSET_INSPECTOR_MARGIN;
 	panel.width = width;
-	panel.button_spacing = 0.0f;
 	panel.file = tool->file;
 	panel.b_dirty = DataAssetInspectorIsDirty(tool);
 	panel.history = &tool->history;
@@ -428,15 +439,18 @@ DataAssetInspectorBuildLists(data_asset_inspector_t *tool, ui_state_t *ui, ui_re
 			element < count + (b_new_picked ? 1 : 0);
 			++element)
 		{
-			char label[DATA_ASSET_INSPECTOR_NAME_MAX * 2];
+			char label[DATA_ASSET_INSPECTOR_LABEL_MAX];
 			DataAssetInspectorElementLabel(tool, list, element, label, sizeof(label));
 			if(element == count)
 			{
 				text_format(label, sizeof(label), (char*)"%u. (new)", element + 1);
 			}
-			char row[DATA_ASSET_INSPECTOR_NAME_MAX * 3];
-			text_format(row, sizeof(row), (char*)"   %s###element_%u_%u", label, list, element);
-			ui_box_t *box = UIBuildBox(ui, UIBoxFlag_Clickable | UIBoxFlag_DrawText | UIBoxFlag_DrawHotEffects, row);
+			char key[DATA_ASSET_INSPECTOR_NAME_MAX];
+			text_format(key, sizeof(key), (char*)"###element_%u_%u", list, element);
+			ui_box_t *box = UIBuildBox(ui, UIBoxFlag_Clickable | UIBoxFlag_DrawText | UIBoxFlag_DrawHotEffects, key);
+			char row[DATA_ASSET_INSPECTOR_LABEL_MAX + 3];
+			text_format(row, sizeof(row), (char*)"   %s", label);
+			EditorToolSetTextCut(ui, box, row, rect.x1 - rect.x0 - 24.0f);
 			b32 b_selected = (list == tool->selected_list) && (element == tool->selected_element);
 			box->text_color = b_selected ? ui->theme.accent : ui->theme.text;
 			if(UISignalFromBox(ui, box).b_clicked)
@@ -473,12 +487,14 @@ DataAssetInspectorBuildLists(data_asset_inspector_t *tool, ui_state_t *ui, ui_re
 
 /** The asset's own fields, and the picked element's: drawn with the reflection, as the inspector draws a component. */
 internal_f void
-DataAssetInspectorBuildFields(data_asset_inspector_t *tool, ui_state_t *ui, ui_rect_t rect, font_t *mono_font)
+DataAssetInspectorBuildFields(data_asset_inspector_t *tool, ui_state_t *ui, ui_rect_t rect)
 {
 	UIPanelBegin(ui, "Fields###fields", rect);
+	UIPushLabelWidth(ui, EDITOR_UI_LABEL_WIDTH);
 	if(NameIsNone(tool->file))
 	{
 		UILabel(ui, "Pick one, or make a new one");
+		UIPopLabelWidth(ui);
 		UIPanelEnd(ui);
 		return;
 	}
@@ -486,13 +502,18 @@ DataAssetInspectorBuildFields(data_asset_inspector_t *tool, ui_state_t *ui, ui_r
 	context.string_table = tool->string_table;
 	context.asset_registry = tool->asset_registry;
 	context.open_asset = &tool->open_asset;
+	context.shared_data = tool->shared_data;
+	context.names_type = tool->asset_type_desc->meta_type;
+	context.names_data = tool->working;
+	context.text_width = rect.x1 - rect.x0 - 24.0f;
+	context.text_width = (context.text_width < DATA_ASSET_INSPECTOR_TEXT_WIDTH) ? context.text_width : DATA_ASSET_INSPECTOR_TEXT_WIDTH;
 
 	// The asset's own fields: its arrays are the lists on the left.
 	UIColumnBegin(ui, "###asset_fields");
 	UILabel(ui, tool->asset_type_desc->name);
 	editor_property_context_t asset_context = context;
 	asset_context.b_skip_arrays = true;
-	EditorDrawEditableProperties(ui, tool->asset_type_desc->meta_type, tool->working, mono_font, &asset_context);
+	EditorDrawEditableProperties(ui, tool->asset_type_desc->meta_type, tool->working, &asset_context);
 	UIColumnEnd(ui);
 
 	void *element = (tool->selected_list < tool->list_count) ?
@@ -511,14 +532,15 @@ DataAssetInspectorBuildFields(data_asset_inspector_t *tool, ui_state_t *ui, ui_r
 		type_definition *element_type = ReflectionFindType(member->meta_type);
 		if((element_type->flags & TypeFlag_IsStruct) && (member->meta_type != MetaType_soft_asset_t) && (member->meta_type != MetaType_name_t))
 		{
-			EditorDrawEditableProperties(ui, member->meta_type, element, mono_font, &context);
+			EditorDrawEditableProperties(ui, member->meta_type, element, &context);
 		}
 		else
 		{
-			EditorDrawEditableValue(ui, member->name, member->name, member->meta_type, element, mono_font, &context); // a value alone
+			EditorDrawEditableValue(ui, member->name, member->name, member->meta_type, element, &context); // a value alone
 		}
 		UIColumnEnd(ui);
 	}
+	UIPopLabelWidth(ui);
 	UIPanelEnd(ui);
 }
 
@@ -557,7 +579,7 @@ DataAssetInspectorUpdateKeys(data_asset_inspector_t *tool, ui_state_t *ui)
 }
 
 global_f void
-DataAssetInspectorUpdate(data_asset_inspector_t *tool, ui_state_t *ui, ui_input_t *input, ui_draw_list_t *draw, font_t *font, font_t *mono_font,
+DataAssetInspectorUpdate(data_asset_inspector_t *tool, ui_state_t *ui, ui_input_t *input, ui_draw_list_t *draw, font_t *font,
                     f32 dt)
 {
 	TRACE(DataAssetInspectorUpdate);
@@ -580,7 +602,7 @@ DataAssetInspectorUpdate(data_asset_inspector_t *tool, ui_state_t *ui, ui_input_
 	ui_rect_t fields = { left + margin, DATA_ASSET_INSPECTOR_TOP, input->window_width - margin, bottom };
 	DataAssetInspectorBuildFilePanel(tool, ui, input->window_width);
 	DataAssetInspectorBuildLists(tool, ui, lists);
-	DataAssetInspectorBuildFields(tool, ui, fields, mono_font);
+	DataAssetInspectorBuildFields(tool, ui, fields);
 
 	UIPopTextPadding(ui);
 	UIPopFont(ui);

@@ -18,7 +18,7 @@ asset Blueprint
 			id 2
 			function "WaitSeconds"
 			target ""
-			x 320
+			x 360
 			y 40
 			next
 			{
@@ -38,7 +38,7 @@ asset Blueprint
 			id 3
 			function "IsGreater"
 			target ""
-			x 600
+			x 680
 			y 40
 			next
 			{
@@ -64,7 +64,7 @@ asset Blueprint
 			id 4
 			function "SpriteSetMirrored"
 			target ""
-			x 600
+			x 680
 			y 220
 			values
 			{

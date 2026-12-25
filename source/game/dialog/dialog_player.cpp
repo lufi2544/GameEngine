@@ -35,16 +35,10 @@ DialogShow(engine_shared_data_t *shared_data, dialog_player_t *dialog_player, di
 	color_t white = { 1.0f, 1.0f, 1.0f, 1.0f };
 	WidgetManagerSetColor(widget_manager, dialog_player->widget, DialogWidgetId_Speaker, speaker ? speaker->color : white);
 
-	// As far as it has been said: the first letters of the line (what a widget can show of it: WIDGET_TEXT_MAX).
-	u32 length = NameSize(line->text);
-	u32 said = (u32)dialog_player->letters;
-	said = (said < length) ? said : length;
-	char text[WIDGET_TEXT_MAX];
-	said = (said < sizeof(text) - 1) ? said : (u32)(sizeof(text) - 1);
-	bytes_copy(text, NameText(line->text), said);
-	text[said] = 0;
-	WidgetManagerSetText(widget_manager, dialog_player->widget, DialogWidgetId_Text, text);
-	WidgetManagerSetVisible(widget_manager, dialog_player->widget, DialogWidgetId_Next, dialog_player->letters >= (f32)length);
+	// The whole line, so that its lines on screen are always cut at the same words; and how much of it has been said.
+	WidgetManagerSetText(widget_manager, dialog_player->widget, DialogWidgetId_Text, NameText(line->text));
+	WidgetManagerSetTextLetters(widget_manager, dialog_player->widget, DialogWidgetId_Text, (u32)dialog_player->letters);
+	WidgetManagerSetVisible(widget_manager, dialog_player->widget, DialogWidgetId_Next, dialog_player->letters >= (f32)NameSize(line->text));
 }
 
 internal_f b32
@@ -61,12 +55,15 @@ DialogStart(engine_shared_data_t *shared_data, dialog_player_t *dialog_player, s
 		LOG(LogGame, Warning, "%s has no lines: nothing to say", NameText(dialog.path));
 		return false;
 	}
+	// Its widget; one that says none (a new dialog) is said in the usual one.
+	name_t configured = GameConfig(shared_data)->dialog.widget;
+	char *widget_path = !NameIsNone(asset->widget.path) ? NameText(asset->widget.path) : !NameIsNone(configured) ? NameText(configured) : (char*)DIALOG_WIDGET_DEFAULT;
 	widget_handle_t widget = WidgetManagerSpawn(SUBSYSTEM(shared_data, WidgetManager), SUBSYSTEM(shared_data, PlayerController),
-	                                            NameText(asset->widget.path), WIDGET_HANDLE_NONE, 0,
+	                                            widget_path, WIDGET_HANDLE_NONE, 0,
 	                                            (widget_element_name_desc_t*)k_dialog_widget_names, ArrayCount(k_dialog_widget_names));
 	if(widget.value == 0)
 	{
-		LOG(LogGame, Warning, "%s: its widget (%s) could not be made", NameText(dialog.path), NameText(asset->widget.path));
+		LOG(LogGame, Warning, "%s: its widget (%s) could not be made", NameText(dialog.path), widget_path);
 		return false;
 	}
 	dialog_player->dialog = dialog;

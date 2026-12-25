@@ -256,6 +256,35 @@ FontLineHeight(font_t *font)
 	return font->line_height;
 }
 
+global_f u32
+FontFitWords(font_t *font, char *text, u32 length, f32 width)
+{
+	u32 fits = 0;
+	u32 at = 0;
+	while(at < length)
+	{
+		// One word more, with the spaces before it.
+		while((at < length) && ((text[at] == ' ') || (text[at] == '\n')))
+		{
+			++at;
+		}
+		while((at < length) && (text[at] != ' ') && (text[at] != '\n'))
+		{
+			++at;
+		}
+		if((fits > 0) && (FontTextWidth(font, text, at) > width))
+		{
+			break;
+		}
+		fits = at;
+	}
+	while((fits < length) && ((text[fits] == ' ') || (text[fits] == '\n')))
+	{
+		++fits;
+	}
+	return fits;
+}
+
 global_f f32
 FontTextWidth(font_t *font, char *text, u32 length)
 {

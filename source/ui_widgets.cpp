@@ -168,7 +168,9 @@ UILayoutBoxBegin(ui_state_t *ui, char *string, u32 axis)
 global_f ui_box_t*
 UIRowBegin(ui_state_t *ui, char *string)
 {
-	return UILayoutBoxBegin(ui, string, UIAxis_X);
+	ui_box_t *box = UILayoutBoxBegin(ui, string, UIAxis_X);
+	box->child_gap = ui->theme.row_gap;
+	return box;
 }
 
 global_f void
@@ -180,7 +182,9 @@ UIRowEnd(ui_state_t *ui)
 global_f ui_box_t*
 UIColumnBegin(ui_state_t *ui, char *string)
 {
-	return UILayoutBoxBegin(ui, string, UIAxis_Y);
+	ui_box_t *box = UILayoutBoxBegin(ui, string, UIAxis_Y);
+	box->child_gap = ui->theme.line_gap;
+	return box;
 }
 
 global_f void
@@ -196,6 +200,7 @@ UISpacer(ui_state_t *ui, f32 pixels)
 	ui_box_t *box = UIBuildBox(ui, 0, "");
 	box->pref_size[axis] = UIPixels(pixels, 1.0f);
 	box->pref_size[1 - axis] = UIPixels(0.0f, 1.0f);
+	box->b_spacer = true;
 }
 
 global_f void
@@ -209,6 +214,7 @@ UISeparator(ui_state_t *ui)
 	ui_box_t *box = UIBuildBox(ui, 0, "");
 	box->pref_size[along] = UIPixels(room, 1.0f);
 	box->pref_size[across] = UIParentPct(1.0f, 0.0f);
+	box->b_spacer = true;
 	UIPushParent(ui, box);
 	ui_box_t *line = UIBuildBox(ui, UIBoxFlag_DrawBackground | UIBoxFlag_FloatingX | UIBoxFlag_FloatingY, "");
 	line->pref_size[along] = UIPixels(1.0f, 1.0f);
@@ -237,6 +243,8 @@ UIPanelBegin(ui_state_t *ui, char *title, ui_rect_t rect)
 	ui_box_t *bar = UIBuildBox(ui, UIBoxFlag_DrawBackground | UIBoxFlag_DrawText, "");
 	UIBoxSetText(ui, bar, title, UIDisplayLength(title));
 	bar->pref_size[UIAxis_X] = UIParentPct(1.0f, 0.0f);
+	bar->pref_size[UIAxis_Y] = UIPixels(UITextBoxHeight(ui), 1.0f);
+	bar->text_padding += ui->theme.panel_padding; // over the texts under it
 	bar->background_color = ui->theme.title_background;
 	bar->text_color = ui->theme.text;
 
@@ -245,6 +253,8 @@ UIPanelBegin(ui_state_t *ui, char *title, ui_rect_t rect)
 	contents->pref_size[UIAxis_X] = UIParentPct(1.0f, 0.0f);
 	contents->pref_size[UIAxis_Y] = UIChildrenSum(1.0f);
 	contents->child_layout_axis = UIAxis_Y;
+	contents->side_padding = ui->theme.panel_padding;
+	contents->child_gap = ui->theme.line_gap;
 	if(rect.y1 > rect.y0)
 	{
 		f32 room = (rect.y1 - rect.y0) - UITextBoxHeight(ui); // minus the title bar
@@ -279,8 +289,14 @@ UICheckbox(ui_state_t *ui, char *string, b32 *value)
 
 	f32 size = UITextBoxHeight(ui);
 	f32 inset = 4.0f;
+	b32 b_column = (UI_STACK_TOP(ui, label_width) > 0.0f); // among fields: its text in their column of labels, the square where they begin
+	row->child_gap = ui->theme.row_gap;
 	UIPushParent(ui, row);
 	{
+		if(b_column)
+		{
+			UIFieldLabel(ui, string);
+		}
 		// The square: as tall as the text box, with a gap so it does not touch the text.
 		ui_box_t *cell = UIBuildBox(ui, 0, "");
 		cell->pref_size[UIAxis_X] = UIPixels(size, 1.0f);
@@ -307,9 +323,12 @@ UICheckbox(ui_state_t *ui, char *string, b32 *value)
 		}
 		UIPopParent(ui);
 
-		ui_box_t *label = UIBuildBox(ui, UIBoxFlag_DrawText, "");
-		UIBoxSetText(ui, label, string, UIDisplayLength(string));
-		label->text_color = ui->theme.text;
+		if(!b_column)
+		{
+			ui_box_t *label = UIBuildBox(ui, UIBoxFlag_DrawText, "");
+			UIBoxSetText(ui, label, string, UIDisplayLength(string));
+			label->text_color = ui->theme.text;
+		}
 	}
 	UIPopParent(ui);
 	return signal;
@@ -348,9 +367,18 @@ UIEditUpdate(ui_state_t *ui, ui_signal_t *signal, b32 b_numeric)
 			if(ui->b_edit_select_all)
 			{
 				ui->edit_length = 0;
+				ui->edit_caret = 0;
 			}
-			else if(ui->edit_length > 0)
+			else if(ui->edit_caret > 0)
 			{
+				// The one before the caret: the ones after it move back one.
+				for(u32 at = ui->edit_caret;
+					at < ui->edit_length;
+					++at)
+				{
+					ui->edit_text[at - 1] = ui->edit_text[at];
+				}
+				--ui->edit_caret;
 				--ui->edit_length;
 			}
 			ui->b_edit_select_all = false;
@@ -360,11 +388,20 @@ UIEditUpdate(ui_state_t *ui, ui_signal_t *signal, b32 b_numeric)
 			if(ui->b_edit_select_all)
 			{
 				ui->edit_length = 0;
+				ui->edit_caret = 0;
 				ui->b_edit_select_all = false;
 			}
 			if(ui->edit_length < UI_EDIT_MAX)
 			{
-				ui->edit_text[ui->edit_length++] = (char)c;
+				// At the caret: the ones after it move on one.
+				for(u32 at = ui->edit_length;
+					at > ui->edit_caret;
+					--at)
+				{
+					ui->edit_text[at] = ui->edit_text[at - 1];
+				}
+				ui->edit_text[ui->edit_caret++] = (char)c;
+				++ui->edit_length;
 			}
 		}
 	}
@@ -382,15 +419,23 @@ UIEditUpdate(ui_state_t *ui, ui_signal_t *signal, b32 b_numeric)
 	return UIEdit_Typing;
 }
 
+/** The text being typed with its caret in it, into text (UI_EDIT_MAX + 1 characters, not 0 terminated). How many they are. */
+internal_f u32
+UIEditWithCaret(ui_state_t *ui, char *text)
+{
+	bytes_copy(text, ui->edit_text, ui->edit_caret);
+	text[ui->edit_caret] = '|';
+	bytes_copy(text + ui->edit_caret + 1, ui->edit_text + ui->edit_caret, ui->edit_length - ui->edit_caret);
+	return ui->edit_length + 1;
+}
+
 /** What a focused box shows: the typed text and a caret. All selected: in the accent colour (the first key replaces
  * it). */
 internal_f void
 UIEditShow(ui_state_t *ui, ui_box_t *box)
 {
 	char text[UI_EDIT_MAX + 1];
-	bytes_copy(text, ui->edit_text, ui->edit_length);
-	text[ui->edit_length] = '|';
-	UIBoxSetText(ui, box, text, ui->edit_length + 1);
+	UIBoxSetText(ui, box, text, UIEditWithCaret(ui, text));
 	box->text_color = ui->b_edit_select_all ? ui->theme.accent : ui->theme.text;
 	box->border_color = ui->theme.accent;
 }
@@ -402,14 +447,31 @@ UIEditText(ui_state_t *ui, u32 *length)
 	return ui->edit_text;
 }
 
+global_f ui_box_t*
+UIFieldLabel(ui_state_t *ui, char *string)
+{
+	ui_box_t *label = UIBuildBox(ui, UIBoxFlag_DrawText, "");
+	UIBoxSetText(ui, label, string, UIDisplayLength(string));
+	label->text_color = ui->theme.text_weak;
+
+	// In a column with the others, unless it does not fit there.
+	f32 column = UI_STACK_TOP(ui, label_width);
+	f32 text_width = label->font ? (FontTextWidth(label->font, label->text, label->text_length) + 2.0f * label->text_padding) : 0.0f;
+	if(column > text_width)
+	{
+		label->pref_size[UIAxis_X] = UIPixels(column, 1.0f);
+	}
+	return label;
+}
+
 internal_f ui_box_t*
 UIFieldRowBegin(ui_state_t *ui, char *string, f32 width)
 {
 	UIRowBegin(ui, "");
-
-	ui_box_t *label = UIBuildBox(ui, UIBoxFlag_DrawText, "");
-	UIBoxSetText(ui, label, string, UIDisplayLength(string));
-	label->text_color = ui->theme.text_weak;
+	if((UIDisplayLength(string) > 0) || (UI_STACK_TOP(ui, label_width) > 0.0f)) // without a name nor a column, the field is alone
+	{
+		UIFieldLabel(ui, string);
+	}
 
 	u32 flags = UIBoxFlag_Clickable | UIBoxFlag_DrawBackground | UIBoxFlag_DrawBorder | UIBoxFlag_DrawText |
 	            UIBoxFlag_DrawHotEffects | UIBoxFlag_Clip;
@@ -422,9 +484,9 @@ UIFieldRowBegin(ui_state_t *ui, char *string, f32 width)
 }
 
 global_f ui_signal_t
-UIDragNumber(ui_state_t *ui, char *string, f32 *value, f32 per_pixel, f32 snap)
+UIDragNumber(ui_state_t *ui, char *string, f32 *value, f32 per_pixel, f32 snap, f32 width)
 {
-	ui_box_t *field = UIFieldRowBegin(ui, string, UI_DRAG_NUMBER_WIDTH);
+	ui_box_t *field = UIFieldRowBegin(ui, string, width);
 	ui_signal_t signal = UISignalFromBox(ui, field);
 
 	char text[32];
@@ -521,6 +583,103 @@ UITextField(ui_state_t *ui, char *string, char *text, u32 length)
 	return signal;
 }
 
+/** The character of the text (cut in lines this wide) under the mouse, in a box of that text. */
+internal_f u32
+UITextAreaCharacterAtMouse(ui_state_t *ui, ui_box_t *field, font_t *font, char *text, u32 length, f32 width)
+{
+	f32 line_height = UITextBoxHeight(ui);
+	f32 x = ui->input.mouse_x - field->rect.x0 - UI_STACK_TOP(ui, text_padding);
+	f32 y = ui->input.mouse_y - field->rect.y0;
+
+	// The first character of its line, or of the last one.
+	u32 start = 0;
+	u32 count = FontFitWords(font, text, length, width);
+	while((y >= line_height) && (start + count < length))
+	{
+		start += count;
+		count = FontFitWords(font, text + start, length - start, width);
+		y -= line_height;
+	}
+
+	// The nearest edge between two of its letters. In a line that is not the last one, before the space it is cut at.
+	u32 last = (start + count < length) ? (count - 1) : count;
+	u32 at = 0;
+	while((at < last) && ((FontTextWidth(font, text + start, at) + FontTextWidth(font, text + start, at + 1)) * 0.5f < x))
+	{
+		++at;
+	}
+	return start + at;
+}
+
+global_f ui_signal_t
+UITextArea(ui_state_t *ui, char *string, char *text, u32 length, f32 width)
+{
+	font_t *font = UI_STACK_TOP(ui, font);
+	f32 text_width = width - 2.0f * UI_STACK_TOP(ui, text_padding);
+
+	// The label, and the box: as tall as its lines.
+	UIColumnBegin(ui, "");
+	ui_box_t *label = UIBuildBox(ui, UIBoxFlag_DrawText, "");
+	UIBoxSetText(ui, label, string, UIDisplayLength(string));
+	label->text_color = ui->theme.text_weak;
+	ui_box_t *field = UIBuildBox(ui, UIBoxFlag_Clickable | UIBoxFlag_DrawBackground | UIBoxFlag_DrawBorder | UIBoxFlag_DrawHotEffects | UIBoxFlag_Clip, string);
+	field->pref_size[UIAxis_X] = UIPixels(width, 1.0f);
+	field->pref_size[UIAxis_Y] = UIChildrenSum(1.0f);
+	field->child_layout_axis = UIAxis_Y;
+	field->background_color = ui->theme.field_background;
+	field->border_color = ui->theme.border;
+	ui_signal_t signal = UISignalFromBox(ui, field);
+
+	// Typed into, like UITextField; but a click puts the caret, in the text as it is seen (with the caret that is there).
+	char shown[UI_EDIT_MAX + 1];
+	b32 b_focus = field->key && (ui->focus_key == field->key);
+	if(b_focus && signal.b_pressed)
+	{
+		u32 shown_length = UIEditWithCaret(ui, shown);
+		u32 at = UITextAreaCharacterAtMouse(ui, field, font, shown, shown_length, text_width);
+		ui->edit_caret = (at > ui->edit_caret) ? (at - 1) : at;
+	}
+	if(b_focus && (UIEditUpdate(ui, &signal, false) == UIEdit_Commit))
+	{
+		signal.b_committed = true;
+	}
+	else if(!b_focus && signal.b_clicked)
+	{
+		UISetFocus(ui, field, text, length);
+		ui->b_edit_select_all = false;
+		ui->edit_caret = UITextAreaCharacterAtMouse(ui, field, font, ui->edit_text, ui->edit_length, text_width);
+	}
+
+	// What is seen: what is typed, what was just accepted, or the text there is.
+	b_focus = field->key && (ui->focus_key == field->key);
+	if(b_focus)
+	{
+		length = UIEditWithCaret(ui, shown);
+		text = shown;
+		field->border_color = ui->theme.accent;
+	}
+	else if(signal.b_committed)
+	{
+		text = ui->edit_text;
+		length = ui->edit_length;
+	}
+
+	// Its lines, one at least.
+	UIPushParent(ui, field);
+	do
+	{
+		u32 count = FontFitWords(font, text, length, text_width);
+		ui_box_t *line = UIBuildBox(ui, UIBoxFlag_DrawText, "");
+		UIBoxSetText(ui, line, text, count);
+		line->text_color = ui->theme.text;
+		text += count;
+		length -= count;
+	} while(length > 0);
+	UIPopParent(ui);
+	UIColumnEnd(ui);
+	return signal;
+}
+
 global_f b32
 UISearchField(ui_state_t *ui, char *string, char *text, u32 capacity, f32 width)
 {
@@ -572,7 +731,7 @@ UISearchField(ui_state_t *ui, char *string, char *text, u32 capacity, f32 width)
 }
 
 global_f b32
-UIDropdownBegin(ui_state_t *ui, char *string, char *current, u32 length, f32 width)
+UIDropdownBegin(ui_state_t *ui, char *string, char *current, u32 length, f32 width, f32 list_width)
 {
 	ui_box_t *field = UIFieldRowBegin(ui, string, width);
 	ui_signal_t signal = UISignalFromBox(ui, field);
@@ -589,7 +748,24 @@ UIDropdownBegin(ui_state_t *ui, char *string, char *current, u32 length, f32 wid
 	UIBoxSetText(ui, field, current, length);
 	UIRowEnd(ui);
 
-	return b_open && UIPopupBegin(ui, field->key, field->rect);
+	// Its list, as wide as the field or more.
+	ui_rect_t anchor = field->rect;
+	anchor.x1 = (anchor.x0 + list_width > anchor.x1) ? (anchor.x0 + list_width) : anchor.x1;
+	return b_open && UIPopupBegin(ui, field->key, anchor);
+}
+
+global_f char*
+UIDropdownSearch(ui_state_t *ui)
+{
+	// All the width but for its x.
+	f32 width = ui->popup_box->pref_size[UIAxis_X].value - 30.0f;
+	UISearchField(ui, "Search###popup_search", ui->popup_search, sizeof(ui->popup_search), width);
+	if(ui->b_popup_new && ui->popup_box->first)
+	{
+		UISetFocus(ui, ui->popup_box->first->first, (char*)"", 0);
+	}
+	ui->b_popup_new = false;
+	return ui->popup_search;
 }
 
 global_f b32

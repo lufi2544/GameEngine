@@ -62,6 +62,7 @@
 #include "blueprint.h"           // the asset, the component and who runs them
 #include "cook_settings.h" // what goes in the cooked game
 #include "cook.h"
+#include "asset_references.h" // which asset uses which
 #include "editor_tool.h"
 #include "editor.h"
 #include "telemetry.h"
@@ -69,6 +70,7 @@
 #include "widget_tool.h"
 #include "data_asset_inspector.h"
 #include "blueprint_editor.h"
+#include "editor_references.h"
 #include "editor_tab.h"
 #include "editor_script.h"
 #include "blueprint_functions.h" // the engine's ones (MY_FUNCTION)

@@ -9,7 +9,8 @@
  *
  *   - top: which asset; save, undo;
  *   - left: its lists (each array of its struct), their elements: pick, add, duplicate, delete, up and down;
- *   - right: the asset's own fields and the picked element's (EditorDrawEditableProperties: a soft asset is a dropdown of every asset).
+ *   - right: the asset's own fields and the picked element's (EditorDrawEditableProperties: a soft asset is a dropdown of every asset; a text is as
+ *     wide as the panel, in the lines it needs; a name that one of its arrays has is picked from it: EditorFindNames).
  *
  * What is edited is the struct itself, its arrays inside it (the used elements: up to the last one that is not zero). Undo keeps whole
  * copies of it. */
@@ -21,11 +22,13 @@
 #define DATA_ASSET_INSPECTOR_LISTS_MAX   8            // the arrays of one class
 #define DATA_ASSET_INSPECTOR_MEMORY      ((u64)DATA_ASSET_INSPECTOR_STRUCT_MAX * (DATA_ASSET_INSPECTOR_UNDO_MAX + 2)) // history, working, loading
 #define DATA_ASSET_INSPECTOR_NAME_MAX    48
+#define DATA_ASSET_INSPECTOR_LABEL_MAX   (UI_EDIT_MAX * 2) // an element in its list: its texts, whole
+#define DATA_ASSET_INSPECTOR_TEXT_WIDTH  700.0f // the widest a text is: longer lines are hard to read
 
 // Places in the window, in pixels.
 #define DATA_ASSET_INSPECTOR_MARGIN      8.0f
 #define DATA_ASSET_INSPECTOR_TOP         72.0f // under the panel of the file
-#define DATA_ASSET_INSPECTOR_LISTS_WIDTH 340.0f
+#define DATA_ASSET_INSPECTOR_LISTS_WIDTH 440.0f // what each line of a dialog says is read here
 
 /* A list of the class, from its reflection: one of its arrays (MemberFlag_IsArray); its used elements are up to the last one that is not
  * zero. */
@@ -105,7 +108,7 @@ DataAssetInspectorMove(data_asset_inspector_t *tool, u32 list, u32 element, b32 
 
 /** A frame: builds the whole UI and does what it asks. */
 global_f void
-DataAssetInspectorUpdate(data_asset_inspector_t *tool, ui_state_t *ui, ui_input_t *input, ui_draw_list_t *draw, font_t *font, font_t *mono_font,
+DataAssetInspectorUpdate(data_asset_inspector_t *tool, ui_state_t *ui, ui_input_t *input, ui_draw_list_t *draw, font_t *font,
                     f32 dt);
 
 #endif // WITH_EDITOR

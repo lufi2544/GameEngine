@@ -62,6 +62,7 @@
 #define BLUEPRINT_NODE_VALUES_MAX 9 // of a box: its parameters (BLUEPRINT_PARAMETERS_MAX) and whom it is about
 #define BLUEPRINT_NEEDS_MAX      16   // components that one needs
 
+#define BLUEPRINT_COMMENTS_MAX   16
 #define BLUEPRINT_PROPERTIES_MAX 16   // of one blueprint
 #define BLUEPRINT_MEMORIES_MAX   128  // actors (and blueprints of assets) with properties in use at once
 #define BLUEPRINT_PROPERTY       "property" // the parameter that says which one, in the functions of the properties
@@ -143,6 +144,26 @@ struct blueprint_node_t
 	blueprint_value_t values[BLUEPRINT_NODE_VALUES_MAX];
 };
 
+/* A note for whoever reads the blueprint: a rectangle behind the boxes. It does nothing. */
+MY_STRUCT()
+struct blueprint_comment_t
+{
+	MY_PROPERTY()
+	name_t text;
+
+	MY_PROPERTY()
+	f32 x; // like the ones of a box
+
+	MY_PROPERTY()
+	f32 y;
+
+	MY_PROPERTY()
+	f32 width; // 0 = empty
+
+	MY_PROPERTY()
+	f32 height;
+};
+
 MY_STRUCT()
 struct blueprint_asset_t
 {
@@ -151,6 +172,9 @@ struct blueprint_asset_t
 
 	MY_PROPERTY()
 	blueprint_node_t nodes[BLUEPRINT_NODES_MAX]; // id 0 = empty
+
+	MY_PROPERTY()
+	blueprint_comment_t comments[BLUEPRINT_COMMENTS_MAX]; // one after the other
 };
 
 static_assert(BLUEPRINT_NODE_VALUES_MAX == BLUEPRINT_PARAMETERS_MAX + 1, "A box keeps its parameters and whom it is about");
@@ -241,6 +265,10 @@ BlueprintNodeWireValue(blueprint_node_t *node, name_t name, u32 from, name_t out
 /** Whether this box needs the other one, by its wires of values: also itself, if they go round. */
 global_f b32
 BlueprintNodeNeeds(blueprint_asset_t *blueprint, blueprint_node_t *node, u32 id);
+
+/** A text or an asset: left empty it is nothing, not a zero, and the box cannot be done without it. */
+global_f b32
+BlueprintValueMustBeWritten(member_definition *member);
 
 /** A member as the text of a value, "1.5", in one line. */
 global_f void

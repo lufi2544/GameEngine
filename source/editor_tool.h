@@ -117,7 +117,28 @@ EditorToolCanvas(ui_state_t *ui, char *key, ui_rect_t rect, ui_box_draw_t custom
 global_f void
 EditorToolDrawArrow(ui_draw_list_t *draw, f32 x0, f32 y0, f32 x1, f32 y1, f32 lane, ui_color_t color);
 
-#define EDITOR_TOOL_RED UI_COLOR(235, 80, 70, 255) // what is wrong
+/* A corner of a wire. */
+struct editor_tool_point_t
+{
+	f32 x;
+	f32 y;
+};
+
+/** A name of the code as it is shown, into text: SpriteSetMirrored, "Sprite Set Mirrored"; b_mirrored, "mirrored"; dialog_name, "dialog name".
+ * Returns text. */
+global_f char*
+EditorToolShownName(char *name, char *text, u32 text_size);
+
+/** The box's text: with "..." at its end if it does not fit in width. */
+global_f void
+EditorToolSetTextCut(ui_state_t *ui, ui_box_t *box, char *text, f32 width);
+
+/** A wire by these corners, each one in line with the one before, with the head of an arrow after the last one, `head` pixels long (it comes to it from
+ * the left). */
+global_f void
+EditorToolDrawRoute(ui_draw_list_t *draw, editor_tool_point_t *points, u32 point_count, ui_color_t color, u32 head = 8);
+
+#define EDITOR_TOOL_RED UI_COLOR_ERROR // what is wrong
 
 enum enum_editor_file_action
 {
@@ -136,7 +157,6 @@ struct editor_file_panel_t
 	char *title;
 	f32 margin;
 	f32 width;           // of the window
-	f32 button_spacing;  // after each button
 	name_t file;         // the one open
 	b32 b_dirty;
 	editor_copies_t *history;

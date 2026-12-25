@@ -394,6 +394,19 @@ WidgetManagerSetText(widget_manager_t *widget_manager, widget_handle_t widget, u
 }
 
 global_f b32
+WidgetManagerSetTextLetters(widget_manager_t *widget_manager, widget_handle_t widget, u32 id, u32 letters)
+{
+	widget_value_t *value = WidgetManagerValue(widget_manager, widget, id);
+	if(!value)
+	{
+		return false;
+	}
+	value->letters = letters;
+	value->b_letters = true;
+	return true;
+}
+
+global_f b32
 WidgetManagerSetImage(widget_manager_t *widget_manager, widget_handle_t widget, u32 id, char *texture)
 {
 	widget_value_t *value = WidgetManagerValue(widget_manager, widget, id);
@@ -522,6 +535,7 @@ struct widget_element_look_t
 	color_t color;
 	char *text;
 	u32 text_length;
+	u32 letters; // of the text, shown
 	u32 texture;
 	f32 value;
 	b32 b_visible;
@@ -544,6 +558,7 @@ WidgetElementLook(widget_asset_t *asset, u32 *textures, u32 idx, widget_build_ta
 	look.color = element->color;
 	look.text = !NameIsNone(element->text) ? NameText(element->text) : 0;
 	look.text_length = NameSize(element->text);
+	look.letters = look.text_length;
 	look.texture = textures ? textures[idx] : 0;
 	look.value = element->value;
 	look.b_visible = element->b_visible;
@@ -559,6 +574,11 @@ WidgetElementLook(widget_asset_t *asset, u32 *textures, u32 idx, widget_build_ta
 		{
 			look.text = value->text;
 			look.text_length = cstr_size(value->text);
+			look.letters = look.text_length;
+		}
+		if(value->b_letters && (value->letters < look.letters))
+		{
+			look.letters = value->letters;
 		}
 		if(value->texture)
 		{
@@ -584,6 +604,53 @@ WidgetSendEvent(widget_build_target_t *target, u32 element, u32 type)
 	payload.id = target->id_of_element[element];
 	payload.type = type;
 	EventManagerBroadcast(SUBSYSTEM(target->widget_manager->shared_data, EventManager), target->widget_manager->event, &payload);
+}
+
+/* A label: its text in a line, or in as many as it needs if it does not fit in one and the label is tall enough for more (the ones past its
+ * height are not seen). The first one is the element's box; they are cut with the whole text, also when only some letters are shown. */
+internal_f void
+WidgetBuildLabel(ui_state_t *ui, widget_element_t *element, widget_element_look_t *look, char *key, ui_rect_t rect, f32 scale, u32 flags)
+{
+	f32 text_scale = (f32)element->text_scale * scale;
+	font_t *font = UI_STACK_TOP(ui, font);
+	f32 line_height = font ? FontLineHeight(font) * text_scale : 0.0f;
+	u32 lines_max = (line_height > 0.0f) ? (u32)((rect.y1 - rect.y0) / line_height) : 1;
+	f32 width = (rect.x1 - rect.x0) / ((text_scale > 0.0f) ? text_scale : 1.0f);
+
+	// How many it takes, to center them all in its height.
+	u32 lines = 1;
+	if(font && (lines_max > 1) && (FontTextWidth(font, look->text, look->text_length) > width))
+	{
+		u32 from = FontFitWords(font, look->text, look->text_length, width);
+		while((from < look->text_length) && (lines < lines_max))
+		{
+			from += FontFitWords(font, look->text + from, look->text_length - from, width);
+			++lines;
+		}
+	}
+
+	u32 from = 0;
+	f32 y = rect.y0 + F32Floor(((rect.y1 - rect.y0) - line_height * (f32)lines) * 0.5f);
+	for(u32 idx = 0;
+		idx < lines;
+		++idx)
+	{
+		ui_rect_t line = rect;
+		u32 length = look->text_length;
+		if(lines > 1)
+		{
+			line.y0 = y + line_height * (f32)idx;
+			line.y1 = line.y0 + line_height;
+			length = FontFitWords(font, look->text + from, look->text_length - from, width);
+		}
+		u32 shown = (look->letters > from) ? (look->letters - from) : 0;
+		ui_box_t *box = UIBuildBoxAt(ui, flags, (idx == 0) ? key : (char*)"", line);
+		box->text_color = WidgetColorToUI(look->color);
+		box->text_scale = text_scale;
+		box->text_padding = 0.0f;
+		UIBoxSetText(ui, box, look->text + from, (shown < length) ? shown : length);
+		from += length;
+	}
 }
 
 /* The elements of an asset laid out in area and, if b_build, built: rects and whether each one is shown. A button's mouse becomes the
@@ -625,11 +692,7 @@ WidgetBuildElements(ui_state_t *ui, widget_asset_t *asset, u32 *textures, widget
 		else if(element->type == WidgetElement_Label)
 		{
 			u32 flags = UIBoxFlag_DrawText | UIBoxFlag_NoMouse | (element->b_center_text ? UIBoxFlag_TextCenterX : 0) | extra_flags;
-			ui_box_t *box = UIBuildBoxAt(ui, flags, key, rect);
-			box->text_color = color;
-			box->text_scale = (f32)element->text_scale * scale;
-			box->text_padding = 0.0f;
-			UIBoxSetText(ui, box, look.text, look.text_length);
+			WidgetBuildLabel(ui, element, &look, key, rect, scale, flags);
 		}
 		else if(element->type == WidgetElement_Button)
 		{
@@ -830,7 +893,7 @@ WidgetManagerReload(widget_manager_t *widget_manager)
 
 global_f void
 WidgetManagerProcess(widget_manager_t *widget_manager, ui_state_t *ui, camera_t *camera, actor_manager_t *actor_manager, u32 view_width,
-                     u32 view_height, f32 dt)
+                     u32 view_height, f32 top, f32 dt)
 {
 	if(!widget_manager || !ui)
 	{
@@ -851,7 +914,7 @@ WidgetManagerProcess(widget_manager_t *widget_manager, ui_state_t *ui, camera_t 
 	frame.view_width = view_width;
 	frame.view_height = view_height;
 	frame.scale = (f32)UIScaleForHeight((f32)view_height, WIDGET_UI_DESIGN_HEIGHT);
-	ui_rect_t screen = { 0.0f, 0.0f, (f32)view_width, (f32)view_height };
+	ui_rect_t screen = { 0.0f, top, (f32)view_width, (f32)view_height };
 	// A copy: a tick may not destroy, but the roots are walked by slot, not by pointer.
 	SCRATCH_ARENA(&g_memory.transient);
 	u32 root_count = widget_manager->root_count;

@@ -65,7 +65,7 @@ struct tests_data_asset_inspector_t
 	void Frame()
 	{
 		UIDrawClear(&g_tests_ui_draw);
-		DataAssetInspectorUpdate(tool, &window.ui, &window.input, &g_tests_ui_draw, &window.font, &window.font, 0.016f);
+		DataAssetInspectorUpdate(tool, &window.ui, &window.input, &g_tests_ui_draw, &window.font, 0.016f);
 		CHECK_FALSE(g_tests_ui_draw.b_full);
 		window.input.b_left_pressed = false;
 		window.input.b_left_released = false;
@@ -185,9 +185,9 @@ TEST_CASE_FIXTURE(tests_data_asset_inspector_t, "its fields: the asset's and the
 	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"2", false) != nullptr);      // its count
 
 	// The soft asset shows its file name; opened, every asset of the project (the game's class too), and (none).
-	ClickText((char*)"other.asset");
+	ClickText((char*)"other");
 	Frame();
-	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"   notes.asset", true) != nullptr);
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"   notes", true) != nullptr);
 	ClickText((char*)"(none)");
 	CHECK(NameIsNone(Asset()->widget.path));
 	CHECK(DataAssetInspectorIsDirty(tool));
@@ -195,8 +195,63 @@ TEST_CASE_FIXTURE(tests_data_asset_inspector_t, "its fields: the asset's and the
 	Frame(); // the closed list's boxes gone
 	ClickText((char*)"(none)"); // the dropdown, which shows it now
 	Frame();
-	ClickText((char*)"   other.asset");
+	ClickText((char*)"   other");
 	CHECK(TestsText(NameText(Asset()->widget.path)) == TESTS_DATA_ASSET_INSPECTOR_OTHER);
+}
+
+TEST_CASE_FIXTURE(tests_data_asset_inspector_t, "a list of assets: what is typed searches in it, Enter picks the first; with a class, it can be the name of a new one")
+{
+	ClickText((char*)"other");
+	window.Type((char*)"NOT");
+	Frame();
+	Frame();
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"   notes", true) != nullptr);
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"   other", true) == nullptr);
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"+ New: NOT", true) == nullptr); // of any class: of which one?
+	window.input.b_enter_pressed = true;
+	Frame();
+	CHECK(TestsText(NameText(Asset()->widget.path)) == TESTS_DATA_ASSET_INSPECTOR_FILE);
+	CHECK_FALSE(UIWantsKeyboard(&window.ui));
+
+	// One of a class, drawn alone: a new one goes where the others are.
+	editor_property_context_t context = {};
+	context.string_table = TestsLevelStrings();
+	context.asset_registry = asset_registry;
+	context.shared_data = TestsSharedData();
+	context.soft_asset_type = TESTS_GAME_ASSET_TYPE;
+	soft_asset_t slot = {};
+	auto build = [&]()
+	{
+		window.Begin();
+		UIPanelBegin(&window.ui, "p###p", { 0.0f, 0.0f, 500.0f, 500.0f });
+		EditorDrawEditableValue(&window.ui, (char*)"asset", (char*)"asset", MetaType_soft_asset_t, &slot, &context);
+		UIPanelEnd(&window.ui);
+		window.End();
+	};
+	auto click = [&](char *text)
+	{
+		ui_box_t *box = TestsEditorFindUIBox(&window.ui, text, true);
+		REQUIRE(box);
+		window.MoveMouse(box->rect.x0 + 5.0f, box->rect.y0 + 4.0f);
+		window.Press();
+		build();
+		window.Release();
+		build();
+	};
+	build();
+	build();
+	click((char*)"(none)");
+	build();
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"notes", true) != nullptr);
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"other", true) == nullptr);
+	window.Type((char*)"my new one");
+	build();
+	build();
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"Nothing found", false) != nullptr);
+	click((char*)"+ New: my new one");
+	CHECK(TestsText(NameText(slot.path)) == TESTS_DATA_ASSET_INSPECTOR_ROOT "/my new one.asset");
+	CHECK(PlatformFileExists((char*)TESTS_DATA_ASSET_INSPECTOR_ROOT "/my new one.asset"));
+	PlatformDeleteFile((char*)TESTS_DATA_ASSET_INSPECTOR_ROOT "/my new one.asset");
 }
 
 TEST_CASE_FIXTURE(tests_data_asset_inspector_t, "save: written as it is and read back the same; asked to close with changes, it warns first")

@@ -182,6 +182,12 @@ IsGreater(s32 a, s32 b)
 }
 
 global_f b32
+IsLess(s32 a, s32 b)
+{
+	return a < b;
+}
+
+global_f b32
 IsEqual(s32 a, s32 b)
 {
 	return a == b;

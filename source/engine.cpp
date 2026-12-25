@@ -973,7 +973,7 @@ EngineProcessGameUI(engine_t *engine, u32 view_width, u32 view_height, f32 dt)
 	if(ui->b_game_ready)
 	{
 		WidgetManagerProcess(SUBSYSTEM(&engine->shared_data, WidgetManager), &ui->game, g_engine_camera,
-		                     SUBSYSTEM(&engine->shared_data, ActorManager), view_width, view_height, dt);
+		                     SUBSYSTEM(&engine->shared_data, ActorManager), view_width, view_height, ui->game_top, dt);
 		UIEndFrame(&ui->game);
 	}
 }

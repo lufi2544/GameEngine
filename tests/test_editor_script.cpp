@@ -74,7 +74,8 @@ static string_t
 TestsRunScriptFile(char *file, char *options)
 {
 	TestsWriteTextFile(TESTS_SCRIPT_CONFIG, (char*)"version 1 config Engine { frame { target_fps 240 b_vsync false } }");
-	s32 exit_code = TestsRunEngine(TestsFormat("--script %s --config " TESTS_SCRIPT_CONFIG " " TESTS_SCRIPT_LEVEL " %s", file, options).to_cstr(), TESTS_EDITOR_EXE);
+	char *level = TestsContains(options, (char*)"--level") ? (char*)"" : (char*)TESTS_SCRIPT_LEVEL;
+	s32 exit_code = TestsRunEngine(TestsFormat("--script %s --config " TESTS_SCRIPT_CONFIG " %s %s", file, level, options).to_cstr(), TESTS_EDITOR_EXE);
 	PlatformDeleteFile((char*)TESTS_SCRIPT_CONFIG);
 	if(exit_code == EngineExitCode_Ok)
 	{
@@ -131,10 +132,13 @@ TestsRunScript(const char *script)
 #define TESTS_SCRIPT_NEW    "../data/animations/test_script_new.asset"
 #define TESTS_SCRIPT_DOOR   "../data/blueprints/test_script_door.asset"
 #define TESTS_SCRIPT_DOOR_2 "../data/blueprints/test_script_door_2.asset"
+#define TESTS_SCRIPT_TALK   "../data/levels/test_script_talk.level"
+#define TESTS_SCRIPT_DIALOG "../data/dialogs/a_test_script.asset"
+#define TESTS_SCRIPT_NPC    "../data/blueprints/test_script_npc.asset"
 #define TESTS_SCRIPT_STATS  "../data/actors/test_script_stats.asset"
 
 /* The files the scripts write: deleted before (one that crashed left them) and after. */
-static const char *k_tests_script_files[] = { TESTS_SCRIPT_COPY, TESTS_SCRIPT_BLUEPRINT, TESTS_SCRIPT_NEW, TESTS_SCRIPT_DOOR, TESTS_SCRIPT_DOOR_2, TESTS_SCRIPT_STATS, TESTS_SCRIPT_GAME, TESTS_SCRIPT_GAME_B };
+static const char *k_tests_script_files[] = { TESTS_SCRIPT_COPY, TESTS_SCRIPT_BLUEPRINT, TESTS_SCRIPT_NEW, TESTS_SCRIPT_DOOR, TESTS_SCRIPT_DOOR_2, TESTS_SCRIPT_TALK, TESTS_SCRIPT_DIALOG, TESTS_SCRIPT_NPC, TESTS_SCRIPT_STATS, TESTS_SCRIPT_GAME, TESTS_SCRIPT_GAME_B };
 
 static void
 TestsDeleteScriptFiles()
@@ -160,10 +164,13 @@ TEST_CASE("--script: the scripts of tests/data/editor")
 		{ "blueprint",     TESTS_SCRIPT_SIZE },
 		{ "add_blueprint", TESTS_SCRIPT_SIZE },
 		{ "browser",       TESTS_SCRIPT_SIZE },
+		{ "talk",          TESTS_SCRIPT_SIZE " --level " TESTS_SCRIPT_TALK },
+		{ "references",    TESTS_SCRIPT_SIZE },
 		{ "input",         TESTS_SCRIPT_SIZE },
 		{ "eight_tabs",    TESTS_SCRIPT_SIZE },
 		{ "game_reload",   TESTS_SCRIPT_SIZE " --game " TESTS_SCRIPT_GAME },
 		{ "game_travels",  TESTS_SCRIPT_SIZE " --game " TESTS_LIBRARY("test_game_travel") },
+		{ "play",          TESTS_SCRIPT_SIZE },
 		{ "play_cooked",   TESTS_SCRIPT_SIZE },
 		{ "layout",        TESTS_SCRIPT_SIZE },
 		{ "layout",        "--width 1920 --height 1080" }, // made smaller if the screen is
@@ -174,6 +181,9 @@ TEST_CASE("--script: the scripts of tests/data/editor")
 	REQUIRE(PlatformCopyFile((char*)"../data/blueprints/test_begin.asset", (char*)TESTS_SCRIPT_BLUEPRINT));
 	REQUIRE(PlatformCopyFile((char*)TESTS_LIBRARY("test_game_components"), (char*)TESTS_SCRIPT_GAME));
 	REQUIRE(PlatformCopyFile((char*)TESTS_LIBRARY("test_game_components_b"), (char*)TESTS_SCRIPT_GAME_B));
+	TestsWriteTextFile(TESTS_SCRIPT_TALK, (char*)"version 1 camera { target { x 0 y 0 z 0 } view_height 12 } actor { name \"player_start\" "
+	                   "transform { position { x 0.5 y 0 z 0.5 } rotation { x 0 y 0 z 0 } scale { x 1 y 1 z 1 } } "
+	                   "component PlayerStart { actor_type \"../data/actors/kira.asset\" } }");
 	TestsWriteTextFile(TESTS_SCRIPT_STATS, (char*)"version 1 asset Actor { component Stats { lives 4321 speed 1 team TestTeam_Red label \"a\" } }");
 	for(u32 idx = 0;
 		idx < ArrayCount(scripts);
@@ -200,6 +210,7 @@ TEST_CASE("goldens of the editor: the browser's cards, an editor of each kind an
 		{ "editor_blueprint", 0, 0, 0, 0 },
 		{ "editor_blueprint_values", 0, 0, 0, 0 },
 		{ "editor_input_action", 0, 0, 0, 0 },
+		{ "editor_references", 0, 0, 0, 0 },
 		{ "editor_window",    0, 0, 0, 0 },
 	};
 	for(u32 idx = 0;

@@ -6,6 +6,7 @@
  * theirs. */
 
 #define DIALOG_LETTERS_PER_SECOND 40.0f
+#define DIALOG_WIDGET_DEFAULT     "../data/widgets/dialog_widget.asset" // neither the dialog nor the configuration says one
 
 /* The elements of a dialog's widget the game names: any widget with these names can show a dialog. */
 enum enum_dialog_widget_id

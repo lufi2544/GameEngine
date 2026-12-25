@@ -17,6 +17,7 @@
 #define EDITOR_BROWSER_SEARCH_WIDTH     170.0f
 #define EDITOR_BROWSER_CARD_WIDTH       112.0f
 #define EDITOR_BROWSER_CARD_HEIGHT      116.0f
+#define EDITOR_BROWSER_FOLDER_HEIGHT    26.0f  // a folder among the cards: only its name
 #define EDITOR_BROWSER_PICTURE_HEIGHT   72.0f  // of the card
 #define EDITOR_BROWSER_GAP              8.0f   // between cards
 #define EDITOR_BROWSER_ROW_HEIGHT       22.0f  // as a list
@@ -83,6 +84,14 @@ EditorBrowserFind(arena_t *arena, editor_browser_t *browser, asset_registry_t *a
 /** Nothing searched, no class asked for. */
 global_f void
 EditorBrowserClearFilters(editor_browser_t *browser);
+
+/** If name has every word of search in it, without case and in any order. */
+global_f b32
+EditorBrowserMatches(char *name, char *search);
+
+/** If the editor makes assets of this class: not the ones that come from a file of another program (a texture). */
+global_f b32
+EditorBrowserCanMakeAsset(u32 asset_type);
 
 /** A new asset of this class in this folder, with what it needs to be valid; never over another. Its path, NAME_NONE with reason. */
 global_f name_t

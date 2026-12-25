@@ -28,7 +28,7 @@ struct tests_editor_ui_t
 	void Build(editor_t *editor, editor_frame_t *frame)
 	{
 		UIDrawClear(draw);
-		EditorBuildUI(editor, frame, draw, &resources.font, &resources.font);
+		EditorBuildUI(editor, frame, draw, &resources.font);
 	}
 };
 
@@ -1490,11 +1490,52 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "the Actors panel lists every actor in
 	CHECK(rows[0]->rect.y0 < rows[1]->rect.y0);
 	CHECK(rows[1]->rect.y0 < rows[2]->rect.y0);
 	string_t label = TestsFormat("Actor %u", second->id);
-	CHECK(TestsText(rows[1]->text, rows[1]->text_length) == label);
+	REQUIRE(rows[1]->first);
+	CHECK(TestsText(rows[1]->first->text, rows[1]->first->text_length) == label);
 
 	Click((s32)(rows[1]->rect.x0 + 10), (s32)(rows[1]->rect.y0 + 5));
 	CHECK(EditorSelectedActor(&editor) == second);
 	CHECK_FALSE(frame.b_pick_request); // the click was the panel's, not the world's
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "the Actors panel finds by the name and by the components")
+{
+	tests_editor_ui_t ui(&editor);
+	editor_ui = &ui;
+	light_component_t light = LightComponent();
+	ActorManagerActorAttachComponent(&actor_manager, ActorHandleOf(second), &light, sizeof(light), ComponentType_Light, TestsEditorNoAttach);
+	first->name = NameFromText(TestsLevelStrings(), (char*)"crate_01");
+	text_format(editor.actor_search, sizeof(editor.actor_search), "CRATE");
+	Step();
+	CHECK(TestsEditorListRow(&editor.ui, first) != nullptr);
+	CHECK(TestsEditorListRow(&editor.ui, second) == nullptr);
+
+	text_format(editor.actor_search, sizeof(editor.actor_search), "light");
+	Step();
+	Step();
+	CHECK(TestsEditorListRow(&editor.ui, first) == nullptr);
+	CHECK(TestsEditorListRow(&editor.ui, second) != nullptr);
+
+	text_format(editor.actor_search, sizeof(editor.actor_search), "nobody");
+	Step();
+	Step();
+	CHECK(TestsEditorListRow(&editor.ui, second) == nullptr);
+	CHECK(TestsEditorFindUIBox(&editor.ui, "Nothing found", false) != nullptr);
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "a click on Transform folds it, another one opens it")
+{
+	SelectFirst();
+	tests_editor_ui_t ui(&editor);
+	editor_ui = &ui;
+	Step();
+	REQUIRE(TestsEditorTransformField(&editor.ui, first, "position", "x"));
+	ClickText("v Transform");
+	Step();
+	CHECK(TestsEditorTransformField(&editor.ui, first, "position", "x") == nullptr);
+	ClickText("> Transform");
+	Step();
+	CHECK(TestsEditorTransformField(&editor.ui, first, "position", "x") != nullptr);
 }
 
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "Backspace removes the selected actor; Ctrl+D duplicates it and selects the copy")
@@ -2199,7 +2240,8 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "an actor's name is typed in the inspe
 	CHECK(editor.b_dirty);
 	ui_box_t *row = TestsEditorListRow(&editor.ui, first);
 	REQUIRE(row);
-	CHECK(TestsText(row->text, row->text_length) == "crate_01");
+	REQUIRE(row->first);
+	CHECK(TestsText(row->first->text, row->first->text_length) == "crate_01");
 
 	static level_desc_t *captured = TestsNewLevel();
 	REQUIRE(LevelCapture(&actor_manager, &camera, &lighting, NAME_NONE, captured));
@@ -2894,7 +2936,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "no browser while playing")
 	PressKey(InputKey_P);
 }
 
-TEST_CASE_FIXTURE(tests_editor_fixture_t, "the UI Play and Stop buttons use the level snapshot")
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "the Play button and P back use the level snapshot; while it plays there is no Inspector")
 {
 	SelectFirst();
 	tests_editor_ui_t ui(&editor);
@@ -2910,9 +2952,8 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "the UI Play and Stop buttons use the 
 	moved.position = { 9.0f, 2.0f, -3.0f };
 	ActorManagerActorSetTransform(&actor_manager, ActorHandleOf(second), &moved);
 	Step();
-	ui_box_t *stop = TestsEditorFindUIBox(&editor.ui, "Stop", true);
-	REQUIRE(stop);
-	Click((s32)((stop->rect.x0 + stop->rect.x1) * 0.5f), (s32)((stop->rect.y0 + stop->rect.y1) * 0.5f));
+	CHECK(TestsEditorFindUIBox(&editor.ui, "Inspector", false) == nullptr); // nothing over the game: Stop is in the tabs (play.script)
+	PressKey(InputKey_P);
 	CHECK_FALSE(editor.b_playing);
 	CHECK_VEC3(second->transform.position, 3.0f, 0.0f, 1.0f);
 	CHECK(EditorSelectedActor(&editor) == first);
@@ -3282,7 +3323,7 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "a light's shadows: a checkbox in the 
 	EditorSelect(&editor, second);
 	Step();
 	Step();
-	ui_box_t *box = TestsEditorFindUIBox(&editor.ui, "b_shadows", true);
+	ui_box_t *box = TestsEditorFindUIBox(&editor.ui, "shadows", true);
 	REQUIRE(box);
 	REQUIRE(RenderMailBoxAsignReserver(&reserver));
 	Click((s32)((box->rect.x0 + box->rect.x1) * 0.5f), (s32)((box->rect.y0 + box->rect.y1) * 0.5f));
@@ -3574,6 +3615,22 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "quitting without saving: the second E
 	CHECK(TestsText(editor.notice.text) == "Nothing to undo");
 	CHECK(EditorUpdateQuitWarning(&editor, true));
 	CHECK(TestsContains(editor.notice.text, "Esc again quits"));
+}
+
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "notices: a new one leaves the others over it; the same one again does not, nor one that asked to press again")
+{
+	EditorNotify(&editor, LogVerbosity_Log, "one");
+	EditorNotify(&editor, LogVerbosity_Error, "two");
+	EditorNotify(&editor, LogVerbosity_Error, "two");
+	CHECK(TestsText(editor.notice.text) == "two");
+	CHECK(TestsText(editor.notice.before[0].text) == "one");
+	CHECK_EQ(editor.notice.before[0].verbosity, (u32)LogVerbosity_Log);
+	CHECK(editor.notice.before[1].seconds_left <= 0.0f);
+
+	REQUIRE(EditorUpdateQuitWarning(&editor, true));
+	CHECK(TestsText(editor.notice.before[0].text) == "two");
+	EditorNotify(&editor, LogVerbosity_Log, "three");
+	CHECK(TestsText(editor.notice.before[0].text) == "two"); // not "Esc again quits": it does not any more
 }
 
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "Log panel: select lines and copy them")
@@ -4079,7 +4136,7 @@ struct tests_editable_arrays_t
 		editor_property_context_t context = {};
 		context.string_table = TestsLevelStrings();
 		context.b_skip_arrays = b_skip_arrays;
-		if(EditorDrawEditableProperties(&window.ui, arrays_type, &data, &window.font, &context))
+		if(EditorDrawEditableProperties(&window.ui, arrays_type, &data, &context))
 		{
 			b_changed = true;
 		}

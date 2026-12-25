@@ -100,7 +100,7 @@ EditorToolBackground(ui_state_t *ui, ui_input_t *input)
 	ui_box_t *background = UIBuildBox(ui, UIBoxFlag_DrawBackground | UIBoxFlag_FloatingX | UIBoxFlag_FloatingY, "");
 	background->pref_size[UIAxis_X] = UIPixels(input->window_width, 1.0f);
 	background->pref_size[UIAxis_Y] = UIPixels(input->window_height, 1.0f);
-	background->background_color = UI_COLOR(17, 17, 21, 255);
+	background->background_color = ui->theme.background;
 }
 
 /** A stretch of an arrow, across or down. */
@@ -111,6 +111,78 @@ EditorToolDrawStretch(ui_draw_list_t *draw, f32 x0, f32 y0, f32 x1, f32 y1, ui_c
 	UIDrawRect(draw, rect, color);
 }
 
+global_f char*
+EditorToolShownName(char *name, char *text, u32 text_size)
+{
+	// What the code marks a yes or no with says nothing here.
+	char *from = ((name[0] == 'b') && (name[1] == '_') && name[2]) ? (name + 2) : name;
+	u32 length = 0;
+	for(u32 idx = 0;
+		from[idx] && (length + 2 < text_size);
+		++idx)
+	{
+		// "hit.b_critical": the second word has its mark too.
+		if((from[idx] == '.') && (from[idx + 1] == 'b') && (from[idx + 2] == '_') && from[idx + 3])
+		{
+			text[length++] = ' ';
+			idx += 2;
+			continue;
+		}
+		// A word begins with a capital, but for the ones of a word that is all of them ("HUDShow", "HUD Show").
+		char before = (idx > 0) ? from[idx - 1] : 0;
+		b32 b_capital = (from[idx] >= 'A') && (from[idx] <= 'Z');
+		b32 b_after_capital = (before >= 'A') && (before <= 'Z');
+		b32 b_small_next = (from[idx + 1] >= 'a') && (from[idx + 1] <= 'z');
+		if(b_capital && (idx > 0) && (before != '_') && (before != '.') && (!b_after_capital || b_small_next))
+		{
+			text[length++] = ' ';
+		}
+		text[length++] = ((from[idx] == '_') || (from[idx] == '.')) ? ' ' : from[idx];
+	}
+	text[length] = 0;
+	return text;
+}
+
+global_f void
+EditorToolSetTextCut(ui_state_t *ui, ui_box_t *box, char *text, f32 width)
+{
+	u32 length = cstr_size(text);
+	if(FontTextWidth(box->font, text, length) <= width)
+	{
+		UIBoxSetText(ui, box, text, length);
+		return;
+	}
+	f32 left = width - FontTextWidth(box->font, (char*)"...", 3);
+	while((length > 0) && (FontTextWidth(box->font, text, length) > left))
+	{
+		--length;
+	}
+	char cut[UI_EDIT_MAX];
+	text_format(cut, sizeof(cut), "%.*s...", (s32)length, text);
+	UIBoxSetText(ui, box, cut, cstr_size(cut));
+}
+
+global_f void
+EditorToolDrawRoute(ui_draw_list_t *draw, editor_tool_point_t *points, u32 point_count, ui_color_t color, u32 head)
+{
+	for(u32 idx = 0;
+		idx + 1 < point_count;
+		++idx)
+	{
+		EditorToolDrawStretch(draw, points[idx].x, points[idx].y, points[idx + 1].x, points[idx + 1].y, color);
+	}
+
+	// Its head, from where the last stretch ends.
+	editor_tool_point_t end = points[point_count - 1];
+	for(u32 idx = 0;
+		idx < head;
+		++idx)
+	{
+		f32 half = (f32)idx * 0.75f + 1.0f;
+		UIDrawRect(draw, ui_rect_t{ end.x + (f32)(head - 1 - idx), end.y + 1.0f - half, end.x + (f32)(head - idx), end.y + 1.0f + half }, color);
+	}
+}
+
 global_f void
 EditorToolDrawArrow(ui_draw_list_t *draw, f32 x0, f32 y0, f32 x1, f32 y1, f32 lane, ui_color_t color)
 {
@@ -118,27 +190,14 @@ EditorToolDrawArrow(ui_draw_list_t *draw, f32 x0, f32 y0, f32 x1, f32 y1, f32 la
 	if(end - x0 >= 16.0f)
 	{
 		f32 middle = F32Round((x0 + end) * 0.5f);
-		EditorToolDrawStretch(draw, x0, y0, middle, y0, color);
-		EditorToolDrawStretch(draw, middle, y0, middle, y1, color);
-		EditorToolDrawStretch(draw, middle, y1, end, y1, color);
+		editor_tool_point_t points[] = { { x0, y0 }, { middle, y0 }, { middle, y1 }, { end, y1 } };
+		EditorToolDrawRoute(draw, points, ArrayCount(points), color);
+		return;
 	}
-	else
-	{
-		f32 out = x0 + 12.0f;
-		f32 in = end - 8.0f;
-		EditorToolDrawStretch(draw, x0, y0, out, y0, color);
-		EditorToolDrawStretch(draw, out, y0, out, lane, color);
-		EditorToolDrawStretch(draw, in, lane, out, lane, color);
-		EditorToolDrawStretch(draw, in, y1, in, lane, color);
-		EditorToolDrawStretch(draw, in, y1, end, y1, color);
-	}
-	for(u32 idx = 0;
-		idx < 8;
-		++idx)
-	{
-		f32 half = (f32)idx * 0.75f + 1.0f;
-		UIDrawRect(draw, ui_rect_t{ x1 - 1.0f - (f32)idx, y1 + 1.0f - half, x1 - (f32)idx, y1 + 1.0f + half }, color);
-	}
+	f32 out = x0 + 12.0f;
+	f32 in = end - 8.0f;
+	editor_tool_point_t points[] = { { x0, y0 }, { out, y0 }, { out, lane }, { in, lane }, { in, y1 }, { end, y1 } };
+	EditorToolDrawRoute(draw, points, ArrayCount(points), color);
 }
 
 global_f ui_box_t*
@@ -189,7 +248,6 @@ EditorFilePanelBuild(ui_state_t *ui, editor_file_panel_t *panel)
 		{
 			action = buttons[idx].action;
 		}
-		UISpacer(ui, panel->button_spacing);
 	}
 	UISpacer(ui, 16.0f);
 

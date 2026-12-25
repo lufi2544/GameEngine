@@ -18,7 +18,7 @@ asset Blueprint
 			id 2
 			function "QuestIsAt"
 			target ""
-			x 300
+			x 340
 			y 40
 			next
 			{
@@ -45,7 +45,7 @@ asset Blueprint
 			id 3
 			function "ActorDestroy"
 			target ""
-			x 560
+			x 640
 			y 80
 		}
 		{
@@ -63,7 +63,7 @@ asset Blueprint
 			id 5
 			function "ActorDestroy"
 			target ""
-			x 300
+			x 340
 			y 240
 		}
 	}

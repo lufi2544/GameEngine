@@ -6,7 +6,7 @@
 global animation_tool_t *g_animation_tool_drawn;
 
 #define ANIMATION_TOOL_WHITE UI_COLOR(255, 255, 255, 255)
-#define ANIMATION_TOOL_RED   UI_COLOR(255, 95, 95, 255)
+#define ANIMATION_TOOL_RED   UI_COLOR_ERROR
 
 struct animation_tool_preview_scale_desc_t
 {
@@ -695,7 +695,7 @@ AnimationToolDrawSheet(ui_draw_list_t *draw, ui_box_t *box)
 			AnimationToolDrawRun(tool, draw, other, columns, cells, UI_COLOR(90, 150, 230, 130), 1.0f);
 		}
 	}
-	AnimationToolDrawRun(tool, draw, state, columns, cells, UI_COLOR(255, 140, 0, 255), 2.0f);
+	AnimationToolDrawRun(tool, draw, state, columns, cells, UI_COLOR_ACCENT, 2.0f);
 	u32 shown = 0;
 	if(AnimationToolShownCell(tool, state, &shown) && (shown < cells))
 	{
@@ -739,7 +739,7 @@ AnimationToolDrawGraph(ui_draw_list_t *draw, ui_box_t *box)
 {
 	animation_tool_t *tool = g_animation_tool_drawn;
 	UIDrawSetClip(draw, box->visible_rect);
-	ui_color_t orange = UI_COLOR(255, 140, 0, 255);
+	ui_color_t orange = UI_COLOR_ACCENT;
 	f32 half = ANIMATION_TOOL_NODE_HEIGHT * 0.5f;
 	for(u32 idx = 0;
 		idx < tool->animation.state_count;
@@ -842,7 +842,6 @@ AnimationToolBuildFilePanel(animation_tool_t *tool, ui_state_t *ui, f32 width)
 	panel.title = "Animation";
 	panel.margin = ANIMATION_TOOL_MARGIN;
 	panel.width = width;
-	panel.button_spacing = 4.0f;
 	panel.file = tool->file;
 	panel.b_dirty = AnimationToolIsDirty(tool);
 	panel.history = &tool->history;
@@ -1261,10 +1260,12 @@ internal_f void
 AnimationToolBuildState(animation_tool_t *tool, ui_state_t *ui, ui_rect_t rect)
 {
 	UIPanelBegin(ui, "State", rect);
+	UIPushLabelWidth(ui, ANIMATION_TOOL_LABEL_WIDTH);
 	animation_state_t *state = AnimationFindState(&tool->animation, tool->selected);
 	if(!state)
 	{
 		UILabel(ui, "Nothing picked");
+		UIPopLabelWidth(ui);
 		UIPanelEnd(ui);
 		return;
 	}
@@ -1327,6 +1328,7 @@ AnimationToolBuildState(animation_tool_t *tool, ui_state_t *ui, ui_rect_t rect)
 	}
 	AnimationToolBuildNext(tool, ui, state);
 	UIColumnEnd(ui);
+	UIPopLabelWidth(ui);
 	UIPanelEnd(ui);
 	AnimationToolSetId(tool, state->id, new_id); // at the end: the keys are of the id it had
 }
@@ -1452,6 +1454,7 @@ AnimationToolBuildPreview(animation_tool_t *tool, ui_state_t *ui, ui_rect_t rect
 	animation_state_t *state = AnimationToolPreviewShown(tool);
 
 	UIPanelBegin(ui, "Preview", rect);
+	UIPushLabelWidth(ui, ANIMATION_TOOL_LABEL_WIDTH);
 	UIRowBegin(ui, "");
 	b32 b_play = AnimationToolButton(ui, tool->b_paused ? (char*)"Play###play" : (char*)"Pause###play", state != 0);
 	b32 b_back = AnimationToolButton(ui, "<", state != 0);
@@ -1491,6 +1494,7 @@ AnimationToolBuildPreview(animation_tool_t *tool, ui_state_t *ui, ui_rect_t rect
 	picture->pref_size[UIAxis_X] = UIParentPct(1.0f, 0.0f);
 	picture->pref_size[UIAxis_Y] = UIPixels(rect.y1 - rect.y0 - 165.0f, 1.0f);
 	picture->custom_draw = AnimationToolDrawPreview;
+	UIPopLabelWidth(ui);
 	UIPanelEnd(ui);
 }
 

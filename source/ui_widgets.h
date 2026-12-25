@@ -46,8 +46,12 @@ UIImageButton(ui_state_t *ui, char *string, u32 texture, ui_rect_t uv, f32 width
 global_f ui_box_t*
 UIProgressBar(ui_state_t *ui, char *string, f32 fraction, f32 width, f32 height, ui_color_t fill_color, ui_color_t back_color);
 
-/** A box laying its children out left to right (Row) or top to bottom (Column), as big as they are. Becomes the
- * parent until the End. string "" = no key. */
+/** The label of a field: its text, as wide as the column of labels (UIPushLabelWidth) or more. */
+global_f ui_box_t*
+UIFieldLabel(ui_state_t *ui, char *string);
+
+/** A box laying its children out left to right (Row) or top to bottom (Column), as big as they are, with the theme's gap between them (none
+ * next to a UISpacer: it says how much). Becomes the parent until the End. string "" = no key. */
 global_f ui_box_t*
 UIRowBegin(ui_state_t *ui, char *string);
 
@@ -69,7 +73,7 @@ global_f void
 UISeparator(ui_state_t *ui);
 
 /** A floating panel at rect (pixels) with a title bar, background, border, its contents clipped to it. As tall as its
- * contents; with rect.y1 > rect.y0, at most that tall, and the contents scroll (wheel) when they do not fit. Becomes the parent (a column) until UIPanelEnd. The title is also its key. */
+ * contents (the theme's padding at their sides: side_padding of the box it returns); with rect.y1 > rect.y0, at most that tall, and the contents scroll (wheel) when they do not fit. Becomes the parent (a column) until UIPanelEnd. The title is also its key. */
 global_f ui_box_t*
 UIPanelBegin(ui_state_t *ui, char *title, ui_rect_t rect);
 
@@ -87,13 +91,18 @@ UICheckbox(ui_state_t *ui, char *string, b32 *value);
  * leaves it as it was. The returned signal is the value box's: b_dragging while it changes, b_released when the drag
  * ends, b_committed when a typed value was accepted. */
 global_f ui_signal_t
-UIDragNumber(ui_state_t *ui, char *string, f32 *value, f32 per_pixel, f32 snap);
+UIDragNumber(ui_state_t *ui, char *string, f32 *value, f32 per_pixel, f32 snap, f32 width = UI_DRAG_NUMBER_WIDTH);
 
 /** "label [text]": shows text (length characters, not 0 terminated). A click types into it (all of it selected
  * first, printable ASCII, backspace); Enter or a click elsewhere gives b_committed and the typed text is UIEditText
  * that frame; Esc leaves it as it was. The widget changes nothing: whoever calls stores the text if it wants it. */
 global_f ui_signal_t
 UITextField(ui_state_t *ui, char *string, char *text, u32 length);
+
+/** A text as long as it takes, in lines cut between words, width pixels: its label above and the text in as many lines as it needs, more while it
+ * is typed. A click puts the caret where it is, to fix a word without writing it all again. The rest, like UITextField. */
+global_f ui_signal_t
+UITextArea(ui_state_t *ui, char *string, char *text, u32 length, f32 width);
 
 /** A field to search with, width pixels: text (0 terminated, capacity with it) changes WHILE it is typed, unlike UITextField's. Empty, it
  * shows the display part of string. Esc or its x empty it. True if the text changed this frame. */
@@ -119,7 +128,12 @@ UIFormatF32(char *dest, u32 capacity, f32 value, u32 decimals);
  * Returns true while the list is open (then build the items and call UIDropdownEnd). Items are keyed by their
  * text: no two the same in one list. width: pixels of the box, without its label. */
 global_f b32
-UIDropdownBegin(ui_state_t *ui, char *string, char *current, u32 length, f32 width = UI_TEXT_FIELD_WIDTH);
+UIDropdownBegin(ui_state_t *ui, char *string, char *current, u32 length, f32 width = UI_TEXT_FIELD_WIDTH, f32 list_width = 0.0f);
+
+/** The first thing in the list of a dropdown: a field that has the keyboard since it opens. What is typed so far (empty when it opens); whoever
+ * makes the items leaves out the ones that do not match. */
+global_f char*
+UIDropdownSearch(ui_state_t *ui);
 
 /** One item of the open list (b_current: shown in the accent colour). True the frame it is clicked (closes the list). */
 global_f b32

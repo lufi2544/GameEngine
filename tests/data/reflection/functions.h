@@ -19,7 +19,7 @@ MY_FUNCTION()
 internal_f s32
 TestsAdd(s32 a, s32 b);
 
-MY_FUNCTION()
+MY_FUNCTION(Title="Do \"nothing\" (at all), or more")
 internal_f void
 TestsNothing();
 

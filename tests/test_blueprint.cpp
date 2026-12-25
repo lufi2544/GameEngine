@@ -858,4 +858,48 @@ TEST_CASE("the values of a box and the struct of its function: there and back")
 	CHECK(TestsText(NameText(level.level)) == "the drain");
 }
 
+TEST_CASE("a text or an asset nobody wrote is a problem, and says which one; a number is 0, and an event asks for nothing")
+{
+	struct { const char *function; const char *name; const char *text; u32 from; const char *says; } boxes[] =
+	{
+		{ "LevelChange", "",      "",          0, "LevelChange needs its level: write it" },
+		{ "LevelChange", "level", "",          0, "LevelChange needs its level: write it" },
+		{ "LevelChange", "level", "the_drain", 0, "" },
+		{ "LevelChange", "level", "",          3, "" }, // what comes by a wire is looked at with the wires
+		{ "WaitSeconds", "",      "",          0, "" },
+		{ "OnBegin",     "",      "",          0, "" },
+	};
+	for(u32 idx = 0;
+		idx < ArrayCount(boxes);
+		++idx)
+	{
+		INFO(idx);
+		blueprint_node_t node = {};
+		node.id = 1;
+		node.function = NameFromText(TestsLevelStrings(), (char*)boxes[idx].function);
+		if(boxes[idx].name[0])
+		{
+			node.values[0].name = NameFromText(TestsLevelStrings(), (char*)boxes[idx].name);
+			node.values[0].text = boxes[idx].text[0] ? NameFromText(TestsLevelStrings(), (char*)boxes[idx].text) : NAME_NONE;
+			node.values[0].from = boxes[idx].from;
+		}
+		blueprint_function_desc_t *function = BlueprintFunctionFind((char*)boxes[idx].function);
+		REQUIRE(function != nullptr);
+		char problem[SERIALIZER_ERROR_MAX] = {};
+		CHECK_EQ(BlueprintNodeLacksValue(&node, function, problem) != 0, boxes[idx].says[0] != 0);
+		CHECK(TestsText(problem) == boxes[idx].says);
+	}
+}
+
+
+TEST_CASE("comparing two numbers: greater, less and equal, and the same one is neither of the first two")
+{
+	CHECK(IsGreater(3, 2));
+	CHECK_FALSE(IsGreater(2, 2));
+	CHECK(IsLess(-1, 2));
+	CHECK_FALSE(IsLess(2, 2));
+	CHECK_FALSE(IsLess(3, 2));
+	CHECK(IsEqual(2, 2));
+}
+
 TEST_SUITE_END();

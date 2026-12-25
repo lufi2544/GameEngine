@@ -641,6 +641,7 @@ GameModuleDataReadFunctions(game_module_data_table_t *table, game_module_data_t 
 		function->kind = desc->kind;
 		function->name = GameModuleDataCopyText(table, desc->name);
 		function->help = GameModuleDataCopyText(table, desc->help ? desc->help : (char*)"");
+		function->title = desc->title ? GameModuleDataCopyText(table, desc->title) : 0;
 		function->component = desc->component;
 		function->asset_type = desc->asset_type;
 		function->b_actor = desc->b_actor;
@@ -649,7 +650,7 @@ GameModuleDataReadFunctions(game_module_data_table_t *table, game_module_data_t 
 		function->result = b_value ? engine_type_of[desc->result] : (u32)MetaType_none;
 		bytes_copy(function->asset_types, desc->asset_types, sizeof(function->asset_types));
 		function->loaded_count = desc->loaded_count;
-		if(!function->name || !function->help)
+		if(!function->name || !function->help || (desc->title && !function->title))
 		{
 			return GameModuleDataFail(table, path, "their names do not fit (GAME_MODULE_DATA_TEXT_SIZE)", desc->name);
 		}
