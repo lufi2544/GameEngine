@@ -127,4 +127,12 @@ TEST_CASE("names in the files: a plain string, read back as the same name; none 
 	CHECK(NameIsNone(read_none));
 }
 
+TEST_CASE("a text with letters that are not English is the same one every time: its bytes are over 127, and a char has a sign")
+{
+	TestsInitEngineMemory();
+	name_t name = NameFromText(TestsLevelStrings(), (char*)"Mu\xC3\xB1oz");
+	CHECK(NameEquals(name, NameFromText(TestsLevelStrings(), (char*)"Mu\xC3\xB1oz")));
+	CHECK_FALSE(NameEquals(name, NameFromText(TestsLevelStrings(), (char*)"Mu\xC3\xB2oz")));
+}
+
 TEST_SUITE_END();

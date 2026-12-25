@@ -401,6 +401,7 @@ struct editor_t
 	u32 trace_failed_seen;
 
 	platform_process_t *tool_processes[EditorTool_Num]; // the windows of the tools this editor opened
+	editor_text_import_t text_import; // the texts that Data Assets are made from
 	f32 animations_wait;       // seconds until the files of the animations are looked at again
 	b32 b_quit_warned;         // the engine waits for the second Esc and the notice saying so was shown
 
@@ -472,6 +473,7 @@ struct editor_property_context_t
 	f32 text_width;                   // the texts are a UITextArea this wide; 0 = a UITextField
 	u32 names_type;                   // the struct whose arrays give names to pick (EditorFindNames), and it; 0 = every name is typed
 	void *names_data;
+	b32 b_skip_source;                // not the text it was made from (AssetFileMemberIsSource): it is not written by hand
 	b32 b_skip_arrays;                // whoever draws edits the arrays elsewhere (the Data Asset Inspector, on its left)
 };
 

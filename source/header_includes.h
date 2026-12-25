@@ -64,6 +64,7 @@
 #include "cook.h"
 #include "asset_references.h" // which asset uses which
 #include "editor_tool.h"
+#include "editor_text_import.h" // Data Assets from a text a person writes
 #include "editor.h"
 #include "telemetry.h"
 #include "animation_tool.h"

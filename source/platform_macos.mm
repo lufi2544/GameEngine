@@ -694,6 +694,17 @@ PlatformSetClipboardText(char *text, u32 length)
 }
 
 global_f b32
+PlatformOpenFile(char *path)
+{
+	@autoreleasepool
+	{
+		// A relative path is from the working directory (bin/).
+		NSURL *url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:path]];
+		return url && PlatformFileExists(path) && [[NSWorkspace sharedWorkspace] openURL:[url absoluteURL]];
+	}
+}
+
+global_f b32
 PlatformShowInFolder(char *path)
 {
 	@autoreleasepool

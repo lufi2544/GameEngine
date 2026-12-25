@@ -147,6 +147,7 @@ enum enum_editor_file_action
 	EditorFileAction_Undo,
 	EditorFileAction_Redo,
 	EditorFileAction_Error, // what is wrong was clicked: go to it
+	EditorFileAction_OpenText, // the text it was made from
 
 	EditorFileAction_Num
 };
@@ -163,6 +164,7 @@ struct editor_file_panel_t
 	char *error;         // what is wrong in the asset; "" = nothing
 	ui_color_t error_color;
 	b32 b_error_button;  // it can be clicked
+	char *text_name;     // the text it was made from, where it is changed; 0 = it is changed here
 };
 
 /** Builds it, and what was asked in it: whoever has the asset does it. */

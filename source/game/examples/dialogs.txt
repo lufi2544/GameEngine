@@ -1,0 +1,35 @@
+# EXAMPLE OF DIALOGS WRITTEN IN A TEXT FILE
+#
+# To use it: copy this file to data/dialogs/ with the name you like, and change what it says.
+# A line that begins with # is a note, like these ones: it is never in the game.
+
+
+# 1. WHO SPEAKS, and the colour of each name: red, green and blue, from 00 to FF.
+#    Any page of "hex colours" gives you one. Whoever speaks below has to be here.
+
+Kira = #FF73BF
+Rook = #FFB040
+
+
+# 2. EACH DIALOG begins with == and its name: small letters, numbers and _.
+#    That is the name you pick in the editor.
+
+== example_bar_rook
+
+# 3. WHAT THEY SAY: who, a colon, and the line. One after the other, as they are said.
+
+Rook: You again.
+Kira: I pay my debts.
+
+# A long one can go on in the next line, if that one begins with spaces.
+# It is still one single line for the player: 255 letters at most.
+Rook: Sure you do. And one day the rain of this block
+      is going to fall up.
+Kira: Then I will need a taller hat.
+
+
+# 4. AS MANY DIALOGS as you want in the same file.
+
+== example_bar_rook_after
+
+Rook: Drink something or leave.

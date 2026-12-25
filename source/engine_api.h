@@ -20,6 +20,7 @@ struct debug_draw_list_t;
 struct widget_manager_t;
 struct blueprint_manager_t;
 struct asset_registry_t;
+struct string_table_t;
 struct component_play_callbacks_t; // engine_context.h
 typedef u32 debug_color_t; // debug_draw_types.h
 

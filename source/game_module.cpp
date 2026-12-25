@@ -18,6 +18,7 @@ GameCodeForget(game_code_t *code)
 	bytes_set(code->functions, 0, sizeof(code->functions));
 	code->perf_budgets = {};
 	code->config_function = 0;
+	code->import_text_function = 0;
 }
 
 internal_f void
@@ -67,7 +68,7 @@ GameCodeApiMatches(platform_library_t *library, char *path)
 	   (theirs.game_type_size != ours.game_type_size) ||
 	   (theirs.member_definition_size != ours.member_definition_size) ||
 	   (theirs.type_definition_size != ours.type_definition_size) || (theirs.game_mode_type_size != ours.game_mode_type_size) ||
-	   (theirs.function_size != ours.function_size))
+	   (theirs.function_size != ours.function_size) || (theirs.text_import_size != ours.text_import_size))
 	{
 		LOG(LogGameModule, Error, "%s was built with other structs or functions than the engine (game_api.h, MY_GAME_API(), "
 		    "input_keys.h, action_types.h): build both again", path);
@@ -141,6 +142,7 @@ GameCodeLoad(game_module_data_registry_t *module_data, game_code_t *code, char *
 		}
 		PerfBudgetTableRead(&code->perf_budgets, &budgets, path);
 		code->config_function = (game_config_function_t*)PlatformLibraryFunction(code->library, (char*)"GameConfig");
+		code->import_text_function = (game_import_text_function_t*)PlatformLibraryFunction(code->library, (char*)"GameImportText");
 	}
 
 	if(!b_ok)
@@ -509,6 +511,18 @@ GameModuleStart(game_module_t *game_module)
 	GameModulePossess(game_module, player); // after: the game is listening
 	ComponentManagerBeginNew(SUBSYSTEM(game_module->shared_data, ComponentManager)); // who is in the level, before its mode looks at them
 	GameModuleStartGameMode(game_module);  // the last: what it registered in GameInit, with the player there
+}
+
+global_f b32
+GameModuleImportText(engine_shared_data_t *shared_data, text_import_t *import)
+{
+	game_module_t *game_module = SUBSYSTEM(shared_data, GameModule);
+	if(!game_module || !game_module->code.import_text_function)
+	{
+		text_format(import->error, sizeof(import->error), "there is no game that can read it");
+		return false;
+	}
+	return game_module->code.import_text_function(shared_data, &game_module->api, import);
 }
 
 global_f void

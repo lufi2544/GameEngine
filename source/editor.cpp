@@ -1822,7 +1822,7 @@ EditorDrawEditableProperties(ui_state_t *ui, u32 meta_type, void *data,
 	{
 		member_definition *member = SerializerMember(type, idx);
 		void *value = (u8*)data + member->offset;
-		if(!EditorMemberIsShown(type, meta_type, member, data))
+		if(!EditorMemberIsShown(type, meta_type, member, data) || (context->b_skip_source && AssetFileMemberIsSource(member)))
 		{
 			continue;
 		}
@@ -4018,6 +4018,48 @@ EditorReloadAnimations(editor_t *editor, engine_t *engine, f32 dt)
 	}
 }
 
+/** The Data Assets that come from a text (editor_text_import.h): all of them (Import), or by itself the ones whose text has changed, also in Play.
+ * True if there was any text to read. */
+internal_f b32
+EditorImportTexts(editor_t *editor, engine_t *engine, b32 b_changed_only)
+{
+	editor_text_import_result_t result;
+	EditorTextImport(&editor->text_import, &engine->shared_data, AssetsDir(), GameModuleImportText, b_changed_only, &result);
+	if(result.written_count > 0)
+	{
+		EngineScanAssets(engine);
+	}
+
+	// What it did, and what is wrong above it.
+	if((result.asset_count > 0) && (!b_changed_only || (result.written_count > 0)))
+	{
+		EditorNotify(editor, LogVerbosity_Log, "From %u text%s: %u assets, %u new or changed", result.text_count - result.failed_count,
+		             (result.text_count - result.failed_count == 1) ? "" : "s", result.asset_count, result.written_count);
+	}
+	if(result.warning[0])
+	{
+		EditorNotify(editor, LogVerbosity_Warning, "%s", result.warning);
+	}
+	if(result.failed_count > 0)
+	{
+		EditorNotify(editor, LogVerbosity_Error, "NOT imported. %s", result.error);
+	}
+	return result.text_count > 0;
+}
+
+/** A text is written in another program: seen by its date. */
+internal_f void
+EditorReloadTexts(editor_t *editor, engine_t *engine, f32 dt)
+{
+	editor->text_import.wait -= dt;
+	if(editor->text_import.wait > 0.0f)
+	{
+		return;
+	}
+	editor->text_import.wait = EDITOR_TEXT_IMPORT_SECONDS;
+	EditorImportTexts(editor, engine, true);
+}
+
 /** A recording started, was saved or could not be (EngineStartTrace, EngineStopTrace): said on screen. */
 internal_f void
 EditorNotifyTrace(editor_t *editor, engine_trace_t *trace)
@@ -4265,7 +4307,7 @@ EditorRunLevel(engine_t *engine, editor_tabs_t *editor_tabs, editor_tab_frame_t 
 		{
 			EditorNotify(editor, LogVerbosity_Log, "Imported assets: %u", imported);
 		}
-		else
+		if(!EditorImportTexts(editor, engine, false) && (imported == 0))
 		{
 			EditorNotify(editor, LogVerbosity_Log, "Nothing new to import");
 		}
@@ -4314,6 +4356,7 @@ EditorRunLevel(engine_t *engine, editor_tabs_t *editor_tabs, editor_tab_frame_t 
 		EditorTabsAskReferences(editor_tabs, frame.references_asked);
 	}
 	EditorReloadAnimations(editor, engine, dt);
+	EditorReloadTexts(editor, engine, dt);
 	EditorNotifyTrace(editor, &engine->trace);
 	if(frame.b_build_game_request && EngineBuildGame(engine))
 	{

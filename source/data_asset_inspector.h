@@ -64,6 +64,9 @@ struct data_asset_inspector_t
 	u8 *working;             // what is being edited
 	u8 *loading;             // where a file is read before it is copied in
 	name_t file;             // its asset, none = none open
+	name_t text_source;      // the text it was made from (editor_text_import.h), while it is there: it is changed in it, here it is only seen
+	u64 write_time;          // of its file then: read again when it is imported again
+	f32 write_time_wait;     // seconds until it is looked at again
 	b32 b_unknown_keys;      // the file has things that saving would lose: it is not saved over
 	u32 selected_list;       // the list of the element picked, list_count = none
 	u32 selected_element;

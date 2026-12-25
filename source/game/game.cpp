@@ -50,6 +50,15 @@ GAME_EXPORT GAME_CONFIG(GameConfig)
 }
 
 /////////////
+/// A text to assets: each class with MY_STRUCT(DataAsset=..., Import=(...)) has who reads its texts (DialogImportText)
+
+GAME_EXPORT GAME_IMPORT_TEXT(GameImportText)
+{
+	GAME_ENTRY(api);
+	return GameImportText_Generated(shared_data, import);
+}
+
+/////////////
 /// What each action does: the callbacks only write what it said in the controls (context: the game's state); the mode in use does it
 
 internal_f void

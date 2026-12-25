@@ -1,6 +1,7 @@
 /* date = December 21st 2026 */
 
-/* A dialog: who speaks and what each says, in order (asset Dialog, data/dialogs/). Made with the Data Asset Inspector; the dialog player
+/* A dialog: who speaks and what each says, in order (asset Dialog, data/dialogs/). Made with the Data Asset Inspector, or from the .txt of that
+ * folder (dialog_import.h); the dialog player
  * (dialog_player.h) shows it, letter by letter, in the widget it names. */
 
 /* One who speaks in it: the name its lines say, and the colour of that name on screen. */
@@ -25,9 +26,12 @@ struct dialog_line_t
 	name_t text;
 };
 
-MY_STRUCT(DataAsset=Dialog)
+MY_STRUCT(DataAsset=Dialog, Import=(txt, dialogs))
 struct dialog_asset_t
 {
+	MY_PROPERTY()
+	name_t source; // the text it was made from, that is where it is changed; none: made in the editor
+
 	MY_PROPERTY()
 	soft_asset_t widget; // the widget it is shown in (its elements called speaker, text and next: DialogWidgetId)
 

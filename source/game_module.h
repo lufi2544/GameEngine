@@ -36,6 +36,7 @@ struct game_code_t
 	void *functions[GameFunction_Num]; // enum_game_function: the DLL's, 0 without one
 	perf_budget_table_t perf_budgets;  // what it declares (GamePerfBudgets), copied: none without a game
 	game_config_function_t *config_function; // GameConfig: asked when the game starts. 0 = it has none
+	game_import_text_function_t *import_text_function; // GameImportText: asked by the editor. 0 = it has none
 };
 
 struct game_module_t
@@ -107,6 +108,11 @@ GameModuleDeclareConfig(game_module_t *game_module);
 /** The performance budgets the loaded game declares (perf_budget.h): b_declared false if it has none (or there is no game). */
 global_f perf_budget_table_t*
 GameModulePerfBudgets(game_module_t *game_module);
+
+/** A text to the assets it says (text_import_t), by the game's code: also when it is not running. False if something is wrong in the text, or
+ * the game does not read any (import->error). */
+global_f b32
+GameModuleImportText(engine_shared_data_t *shared_data, text_import_t *import);
 
 /** A frame of the game, while the engine owns the mailbox. The first one after a stop starts it before: its memory
  * emptied and GameInit. */

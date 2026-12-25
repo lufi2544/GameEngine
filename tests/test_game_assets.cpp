@@ -212,6 +212,15 @@ TEST_CASE_FIXTURE(tests_game_assets_fixture_t, "classes of asset that are not va
 		bad.game_types[1] = { ClassKind_Component, TESTS_GAME_ASSET_TYPE, (char*)"Tagged", TestsGameMeta_tag };
 		bad.types_of_game.type_count = 2;
 	}
+	SUBCASE("made from a text, without its folder")
+	{
+		bad.game_types[0].text_extension = (char*)".txt";
+	}
+	SUBCASE("made from a text, without a member that says which one")
+	{
+		bad.game_types[0].text_extension = (char*)".txt";
+		bad.game_types[0].text_folder = (char*)"notes";
+	}
 	SUBCASE("two with the same name")
 	{
 		bad.game_types[1].name = (char*)"Notes";
