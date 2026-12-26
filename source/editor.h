@@ -139,6 +139,7 @@ struct editor_frame_t
 	name_t path_shown;     // ... and this one shown in the system's file browser
 	b32 b_browser_clicked; // the Content button, as Ctrl+B
 	b32 b_log_clicked;     // the Log button, as F1
+	b32 b_game_quit;          // the game asked to be over: Play ends here
 	b32 b_game_reloaded;      // the game has new code (it is stopped): Play ends here, and the level goes back
 	b32 b_game_building;      // game.dll is being built (EngineBuildGame): F10 waits
 	b32 b_build_game_clicked; // the menu's Build game, as F10

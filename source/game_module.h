@@ -47,6 +47,7 @@ struct game_module_t
 	game_code_t code;              // what runs
 	u32 copy_index;                // 0 or 1, of code.path: the next copy takes the other name
 	b32 b_running;                 // between GameInit and GameShutdown
+	b32 b_quit_asked;              // the game wants to be over (GameModuleAskQuit): whoever runs it does it after this frame
 	u32 failed_count;              // builds that were new and did not load: whoever tells the user sees this change
 	f64 lock_seen_ms;              // since when a new DLL waits for its lock to go (0 = it does not)
 	b32 b_lock_warned;
@@ -66,6 +67,10 @@ GameModuleInit(game_module_t *game_module, arena_t *memory, engine_shared_data_t
  * controller's set. Nobody is possessed by then (that is said before GameShutdown). Then the actors spawned for it go. */
 global_f void
 GameModuleForgetInput(engine_shared_data_t *shared_data);
+
+/** The game wants to be over: the engine quits after this frame, the editor stops it. Nothing if it does not run. */
+global_f void
+GameModuleAskQuit(game_module_t *game_module);
 
 /** The first load: the DLL at `path` from now on (a copy of it). It does not start the game. Deletes the copies that
  * engines no longer running left behind. False (logged): it could not, and there is no game. */

@@ -35,6 +35,11 @@ MY_FUNCTION(Category=Level, Title="Change the game mode")
 global_f void
 GameModeChange(engine_shared_data_t *shared_data, soft_asset_t mode);
 
+/* The game is over: it closes. In the editor it is Stop. */
+MY_FUNCTION(Category=Flow, Title="Quit the game")
+global_f void
+GameQuit(engine_shared_data_t *shared_data);
+
 /* The actor goes from the level: it is removed, destroyed, deleted, hidden for good. Its own blueprint ends here: nothing after this box is done. */
 MY_FUNCTION(Category=Actor, Title="Make it disappear")
 global_f void

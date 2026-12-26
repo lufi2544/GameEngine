@@ -198,6 +198,7 @@ TEST_CASE("--script: the scripts of tests/data/editor")
 		{ "game_reload",   TESTS_SCRIPT_SIZE " --game " TESTS_SCRIPT_GAME },
 		{ "game_travels",  TESTS_SCRIPT_SIZE " --game " TESTS_LIBRARY("test_game_travel") },
 		{ "play",          TESTS_SCRIPT_SIZE },
+		{ "main_menu",     TESTS_SCRIPT_SIZE " --level ../data/levels/main_menu.level" },
 		{ "menu",          TESTS_SCRIPT_SIZE },
 		{ "play_cooked",   TESTS_SCRIPT_SIZE },
 		{ "layout",        TESTS_SCRIPT_SIZE },

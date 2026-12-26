@@ -105,6 +105,20 @@ TEST_CASE_FIXTURE(tests_game_module_fixture_t, "Play, Stop, Play: every start fi
 	CHECK_EQ(game_module.memory.transient.used, 0u);
 }
 
+TEST_CASE_FIXTURE(tests_game_module_fixture_t, "the game asks to be over: only one that runs, and it is forgotten when it stops")
+{
+	LoadA();
+	GameModuleAskQuit(0);
+	GameModuleAskQuit(&game_module);
+	CHECK_FALSE(game_module.b_quit_asked);
+	Update();
+	GameQuit(game_module.shared_data);
+	CHECK(game_module.b_quit_asked);
+	CHECK(game_module.b_running); // whoever runs it stops it
+	GameModuleStop(&game_module);
+	CHECK_FALSE(game_module.b_quit_asked);
+}
+
 TEST_CASE_FIXTURE(tests_game_module_fixture_t, "another level: only a game that runs is told")
 {
 	LoadA();

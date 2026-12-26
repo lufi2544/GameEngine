@@ -1,0 +1,169 @@
+version 1
+asset Widget
+{
+	width 640
+	height 360
+	blueprint "../data/widgets/main_menu_blueprint.asset"
+	element
+	{
+		name "shade"
+		parent ""
+		type WidgetElement_Panel
+		anchors { min_x 0 min_y 0 max_x 1 max_y 1 }
+		offsets { x0 0 y0 0 x1 0 y1 0 }
+		color { r 0.02 g 0.01 b 0.05 a 1 }
+		back_color { r 0.1 g 0.1 b 0.12 a 1 }
+		texture ""
+		text ""
+		text_scale 1
+		b_center_text false
+		value 0
+		b_visible true
+	}
+	element
+	{
+		name "city"
+		parent ""
+		type WidgetElement_Image
+		anchors { min_x 0 min_y 0 max_x 1 max_y 1 }
+		offsets { x0 0 y0 0 x1 0 y1 0 }
+		color { r 1 g 1 b 1 a 1 }
+		back_color { r 0.1 g 0.1 b 0.12 a 1 }
+		texture "../data/textures/main_menu.asset"
+		text ""
+		text_scale 1
+		b_center_text false
+		value 0
+		b_visible true
+	}
+	element
+	{
+		name "project"
+		parent ""
+		type WidgetElement_Label
+		anchors { min_x 0 min_y 0.5 max_x 0 max_y 0.5 }
+		offsets { x0 40 y0 -112 x1 340 y1 -80 }
+		color { r 0.31 g 0.94 b 1 a 1 }
+		back_color { r 0.1 g 0.1 b 0.12 a 1 }
+		texture ""
+		text "PROJECT"
+		text_scale 2
+		b_center_text false
+		value 0
+		b_visible true
+	}
+	element
+	{
+		name "phoenix"
+		parent ""
+		type WidgetElement_Label
+		anchors { min_x 0 min_y 0.5 max_x 0 max_y 0.5 }
+		offsets { x0 40 y0 -84 x1 340 y1 -24 }
+		color { r 1 g 0.48 b 0.1 a 1 }
+		back_color { r 0.1 g 0.1 b 0.12 a 1 }
+		texture ""
+		text "PHOENIX"
+		text_scale 5
+		b_center_text false
+		value 0
+		b_visible true
+	}
+	element
+	{
+		name "play"
+		parent ""
+		type WidgetElement_Button
+		anchors { min_x 0 min_y 0.5 max_x 0 max_y 0.5 }
+		offsets { x0 42 y0 20 x1 192 y1 48 }
+		color { r 1 g 1 b 1 a 1 }
+		back_color { r 0.1 g 0.1 b 0.12 a 1 }
+		texture "../data/textures/main_menu_play.asset"
+		text ""
+		text_scale 1
+		b_center_text true
+		value 0
+		b_visible true
+	}
+	element
+	{
+		name "quit"
+		parent ""
+		type WidgetElement_Button
+		anchors { min_x 0 min_y 0.5 max_x 0 max_y 0.5 }
+		offsets { x0 42 y0 56 x1 192 y1 84 }
+		color { r 1 g 1 b 1 a 1 }
+		back_color { r 0.1 g 0.1 b 0.12 a 1 }
+		texture "../data/textures/main_menu_quit.asset"
+		text ""
+		text_scale 1
+		b_center_text true
+		value 0
+		b_visible true
+	}
+	timeline
+	{
+		name "open"
+		seconds 0.9
+		b_loop false
+	}
+	track
+	{
+		timeline "open"
+		element "city"
+		what WidgetAnimated_Opacity
+		key_count 2
+		keys
+		{
+			{ time 0 value 0 ease WidgetEase_Linear }
+			{ time 0.5 value 1 ease WidgetEase_Linear }
+		}
+	}
+	track
+	{
+		timeline "open"
+		element "project"
+		what WidgetAnimated_Opacity
+		key_count 2
+		keys
+		{
+			{ time 0.2 value 0 ease WidgetEase_Linear }
+			{ time 0.5 value 1 ease WidgetEase_Linear }
+		}
+	}
+	track
+	{
+		timeline "open"
+		element "phoenix"
+		what WidgetAnimated_Opacity
+		key_count 2
+		keys
+		{
+			{ time 0.3 value 0 ease WidgetEase_Linear }
+			{ time 0.6 value 1 ease WidgetEase_Linear }
+		}
+	}
+	track
+	{
+		timeline "open"
+		element "play"
+		what WidgetAnimated_Opacity
+		key_count 2
+		keys
+		{
+			{ time 0.5 value 0 ease WidgetEase_Linear }
+			{ time 0.8 value 1 ease WidgetEase_Linear }
+		}
+	}
+	track
+	{
+		timeline "open"
+		element "quit"
+		what WidgetAnimated_Opacity
+		key_count 2
+		keys
+		{
+			{ time 0.6 value 0 ease WidgetEase_Linear }
+			{ time 0.9 value 1 ease WidgetEase_Linear }
+		}
+	}
+}

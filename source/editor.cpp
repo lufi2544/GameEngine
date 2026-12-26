@@ -4223,7 +4223,7 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 	// The key and the button do the same; both in one frame toggle once.
 	b32 b_keys = !frame->b_ui_wants_keyboard; // typing into the UI: the letters are text, not editor keys
 	b32 b_toggle_play = !b_editing_type && ((b_keys && IsKeyJustPressed(InputKey_P)) || frame->b_play_stop_clicked || frame->b_play_cooked_clicked);
-	if(editor->b_playing && frame->b_game_reloaded)
+	if(editor->b_playing && (frame->b_game_reloaded || frame->b_game_quit))
 	{
 		b_toggle_play = true;
 	}
@@ -4929,6 +4929,7 @@ EditorRunLevel(engine_t *engine, editor_tabs_t *editor_tabs, editor_tab_frame_t 
 	frame.level = &screen_level->live;
 	frame.b_level_changing = screen_level->change.b_emptied;
 	frame.b_game_reloaded = engine->b_game_reloaded;
+	frame.b_game_quit = SUBSYSTEM(&engine->shared_data, GameModule)->b_quit_asked;
 	if(frame.b_game_reloaded)
 	{
 		editor->inspected_type = NAME_NONE; // its components were as the code before had them

@@ -25,4 +25,5 @@
 #include "game/battle/battle_function_library.h"
 #include "game/game.h"
 #include "game/explore/explore_mode.h"
+#include "game/menu/menu_mode.h"
 #include "game/blueprint/game_function_library.h"

@@ -1,0 +1,101 @@
+version 1
+asset Blueprint
+{
+	nodes
+	{
+		{
+			id 1
+			function "OnWidgetAppear"
+			target ""
+			x 40
+			y 60
+			next
+			{
+				2
+			}
+		}
+		{
+			id 2
+			function "WidgetTimelinePlay"
+			target ""
+			x 360
+			y 60
+			values
+			{
+				{
+					name "timeline"
+					text "open"
+					from 0
+					through 0
+					output ""
+				}
+			}
+		}
+		{
+			id 3
+			function "OnWidgetButton"
+			target ""
+			x 40
+			y 240
+			next
+			{
+				4
+			}
+			values
+			{
+				{
+					name "button"
+					text "play"
+					from 0
+					through 0
+					output ""
+				}
+			}
+		}
+		{
+			id 4
+			function "LevelChange"
+			target ""
+			x 360
+			y 240
+			values
+			{
+				{
+					name "level"
+					text "block24_plaza"
+					from 0
+					through 0
+					output ""
+				}
+			}
+		}
+		{
+			id 5
+			function "OnWidgetButton"
+			target ""
+			x 40
+			y 380
+			next
+			{
+				6
+			}
+			values
+			{
+				{
+					name "button"
+					text "quit"
+					from 0
+					through 0
+					output ""
+				}
+			}
+		}
+		{
+			id 6
+			function "GameQuit"
+			target ""
+			x 360
+			y 380
+		}
+	}
+}

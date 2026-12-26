@@ -1146,6 +1146,10 @@ EngineUpdateFrame(engine_t *engine, f32 dt_seconds)
 		}
 	}
 	EngineGameUpdate(engine, dt_seconds);
+	if(SUBSYSTEM(&engine->shared_data, GameModule)->b_quit_asked)
+	{
+		engine->is_running = false;
+	}
 }
 
 /** End of an engine frame: command line automation, this frame's state copied for the render thread, and the

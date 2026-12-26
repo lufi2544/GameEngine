@@ -19,6 +19,12 @@ GameModeChange(engine_shared_data_t *shared_data, soft_asset_t mode)
 }
 
 global_f void
+GameQuit(engine_shared_data_t *shared_data)
+{
+	GameModuleAskQuit(SUBSYSTEM(shared_data, GameModule));
+}
+
+global_f void
 ActorDestroy(engine_shared_data_t *shared_data, actor_t *actor)
 {
 	ActorManagerDestroyActor(SUBSYSTEM(shared_data, ActorManager), actor->handle);

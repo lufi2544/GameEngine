@@ -1,0 +1,117 @@
+version 1
+asset Blueprint
+{
+	properties
+	{
+		{
+			name "menu"
+			type BlueprintProperty_Widget
+			text ""
+			b_input false
+		}
+	}
+	nodes
+	{
+		{
+			id 1
+			function "OnModeBegin"
+			target ""
+			x 40
+			y 60
+			next
+			{
+				2
+			}
+		}
+		{
+			id 2
+			function "WidgetCreate"
+			target ""
+			x 360
+			y 60
+			next
+			{
+				3
+			}
+			values
+			{
+				{
+					name "asset"
+					text "../data/widgets/main_menu.asset"
+					from 0
+					through 0
+					output ""
+				}
+			}
+		}
+		{
+			id 3
+			function "PropertySetWidget"
+			target ""
+			x 680
+			y 60
+			values
+			{
+				{
+					name "property"
+					text "menu"
+					from 0
+					through 0
+					output ""
+				}
+				{
+					name "value"
+					text ""
+					from 2
+					through 0
+					output "result"
+				}
+			}
+		}
+		{
+			id 4
+			function "OnModeEnd"
+			target ""
+			x 40
+			y 260
+			next
+			{
+				6
+			}
+		}
+		{
+			id 5
+			function "PropertyGetWidget"
+			target ""
+			x 40
+			y 360
+			values
+			{
+				{
+					name "property"
+					text "menu"
+					from 0
+					through 0
+					output ""
+				}
+			}
+		}
+		{
+			id 6
+			function "WidgetDestroy"
+			target ""
+			x 360
+			y 260
+			values
+			{
+				{
+					name "(widget)"
+					text ""
+					from 5
+					through 0
+					output ""
+				}
+			}
+		}
+	}
+}

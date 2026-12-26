@@ -837,6 +837,35 @@ TEST_CASE_FIXTURE(tests_quest_t, "the actors of the levels have what their bluep
 	CHECK(needs.asset_event != nullptr);
 }
 
+TEST_CASE_FIXTURE(tests_quest_t, "the first level is the main menu: empty, with its mode, and Play goes to a level there is")
+{
+	SCRATCH_ARENA(&g_memory.transient);
+	buffer_t config = {};
+	REQUIRE(PlatformReadFile(temp_arena, (char*)"../data/engine.config", &config));
+	CHECK(TestsContains((char*)config.data, (char*)"start_level \"main_menu.level\""));
+	Load("main_menu");
+	u32 count = 0;
+	Alive(&count);
+	CHECK_EQ(count, 0u);
+
+	soft_asset_t soft = { NameFromText(TestsLevelStrings(), (char*)"../data/widgets/main_menu_blueprint.asset") };
+	blueprint_asset_t *blueprint = (blueprint_asset_t*)AssetManagerGet(SUBSYSTEM(&g_engine->shared_data, AssetManager), soft, AssetType_Blueprint);
+	REQUIRE(blueprint);
+	u32 trips = 0;
+	for(u32 idx = 0;
+		idx < ArrayCount(blueprint->nodes);
+		++idx)
+	{
+		blueprint_node_t *node = &blueprint->nodes[idx];
+		if((node->id != 0) && cstr_compare(NameText(node->function), (char*)"LevelChange"))
+		{
+			++trips;
+			CHECK(AssetRegistryFindByName(TestsBlock24Registry(), AssetType_Level, NameText(BlueprintFindValue(node, (char*)"level")->text)) != nullptr);
+		}
+	}
+	CHECK_EQ(trips, 1u);
+}
+
 TEST_CASE_FIXTURE(tests_quest_t, "the story, marks, cards and credits from a blueprint; what is taken never goes under zero")
 {
 	blueprint_call_t call = {};

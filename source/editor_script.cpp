@@ -129,6 +129,33 @@ EditorScriptRightClick(editor_script_t *script, engine_t *engine, editor_script_
 	return EditorScriptClickText(script, command->arguments[0], MouseButton_Right, 1);
 }
 
+/** A button of a widget of the game, by its text or, one that is an image, by its key (###widget_<slot>_<element>): its places are of the window already. */
+internal_f u32
+EditorScriptClickGameText(editor_script_t *script, engine_t *engine, editor_script_command_t *command)
+{
+	ui_box_t *box = 0;
+	if(script->step == 0)
+	{
+		u32 count = 0;
+		char *text = command->arguments[0];
+		if((cstr_size(text) > 3) && bytes_compare(text, (char*)"###", 3))
+		{
+			box = UIFindBoxByKey(&engine->ui.game, text);
+			count = box ? 1 : 0;
+		}
+		else
+		{
+			box = UIFindBoxByText(&engine->ui.game, text, true, &count);
+		}
+		if(count != 1)
+		{
+			EditorScriptReason(script, count ? (char*)"%u boxes of the game say it, which one?" : (char*)"nothing of the game that can be pressed says it", count);
+			box = 0;
+		}
+	}
+	return EditorScriptClickBox(script, box, 0.0f, MouseButton_Left, 1);
+}
+
 /** A click on the tab of an asset, in the window it is in. */
 internal_f u32
 EditorScriptClickTab(editor_script_t *script, engine_t *engine, char *asset)
@@ -761,6 +788,7 @@ static const editor_script_command_desc_t k_editor_script_commands[] =
 	{ "open_window",    "t",   EditorScriptOpenWindow     }, // the same, in a window of its own (Ctrl)
 	{ "show",           "t",   EditorScriptShow           }, // its tab to the front ("level": the level's)
 	{ "click",          "t",   EditorScriptClick          },
+	{ "click_game",     "t",   EditorScriptClickGameText  }, // in what the game draws while it plays
 	{ "double_click",   "t",   EditorScriptDoubleClick    },
 	{ "right_click",    "t",   EditorScriptRightClick     },
 	{ "key",            "k",   EditorScriptKey            }, // Ctrl+S

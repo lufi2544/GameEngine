@@ -580,6 +580,15 @@ GameModuleLevelLoaded(game_module_t *game_module)
 }
 
 global_f void
+GameModuleAskQuit(game_module_t *game_module)
+{
+	if(game_module && game_module->b_running)
+	{
+		game_module->b_quit_asked = true;
+	}
+}
+
+global_f void
 GameModuleStop(game_module_t *game_module)
 {
 	if(!game_module->b_running)
@@ -587,6 +596,7 @@ GameModuleStop(game_module_t *game_module)
 		return;
 	}
 	game_module->b_running = false;
+	game_module->b_quit_asked = false;
 	engine_shared_data_t *shared_data = game_module->shared_data;
 	// Its components and its mode end first, while the actors are still the game's: in the order of a change of level.
 	ComponentManagerClear(SUBSYSTEM(shared_data, ComponentManager));

@@ -1,0 +1,6 @@
+version 1
+asset GameMode
+{
+	mode "Menu"
+	blueprint "../data/blueprints/menu_mode.asset"
+}
