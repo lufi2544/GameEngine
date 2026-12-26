@@ -14,6 +14,7 @@ asset Widget
 		color { r 1 g 1 b 1 a 1 }
 		back_color { r 0.1 g 0.1 b 0.12 a 1 }
 		texture "../data/textures/menu/city.asset"
+		widget ""
 		text ""
 		text_scale 1
 		b_center_text false
@@ -30,6 +31,7 @@ asset Widget
 		color { r 1 g 1 b 1 a 1 }
 		back_color { r 0.1 g 0.1 b 0.12 a 1 }
 		texture "../data/textures/menu/car.asset"
+		widget ""
 		text ""
 		text_scale 1
 		b_center_text false
@@ -46,6 +48,7 @@ asset Widget
 		color { r 1 g 1 b 1 a 1 }
 		back_color { r 0.1 g 0.1 b 0.12 a 1 }
 		texture "../data/textures/menu/car_back.asset"
+		widget ""
 		text ""
 		text_scale 1
 		b_center_text false
@@ -62,6 +65,7 @@ asset Widget
 		color { r 1 g 1 b 1 a 1 }
 		back_color { r 0.1 g 0.1 b 0.12 a 1 }
 		texture "../data/textures/menu/signs_1.asset"
+		widget ""
 		text ""
 		text_scale 1
 		b_center_text false
@@ -78,6 +82,7 @@ asset Widget
 		color { r 1 g 1 b 1 a 1 }
 		back_color { r 0.1 g 0.1 b 0.12 a 1 }
 		texture "../data/textures/menu/signs_2.asset"
+		widget ""
 		text ""
 		text_scale 1
 		b_center_text false
@@ -94,6 +99,7 @@ asset Widget
 		color { r 1 g 1 b 1 a 1 }
 		back_color { r 0.1 g 0.1 b 0.12 a 1 }
 		texture "../data/textures/menu/glow.asset"
+		widget ""
 		text ""
 		text_scale 1
 		b_center_text false
@@ -110,6 +116,7 @@ asset Widget
 		color { r 1 g 1 b 1 a 1 }
 		back_color { r 0.1 g 0.1 b 0.12 a 1 }
 		texture "../data/textures/menu/reflection.asset"
+		widget ""
 		text ""
 		text_scale 1
 		b_center_text false
@@ -126,6 +133,7 @@ asset Widget
 		color { r 1 g 1 b 1 a 1 }
 		back_color { r 0.1 g 0.1 b 0.12 a 1 }
 		texture "../data/textures/menu/phoenix.asset"
+		widget ""
 		text ""
 		text_scale 1
 		b_center_text false

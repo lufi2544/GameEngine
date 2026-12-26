@@ -471,6 +471,197 @@ TEST_CASE_FIXTURE(tests_widgets_t, "the game stops: its widgets go")
 }
 
 /////////////
+/// Widgets inside widgets
+
+#define TESTS_WIDGET_OUT   "engine_tests_widget_out.tmp"
+#define TESTS_WIDGET_IN    "engine_tests_widget_in.tmp"
+#define TESTS_WIDGET_DEEP  "engine_tests_widget_deep.tmp"
+
+/* One with another inside, between a panel under it and a button over it; that one, with another. */
+struct tests_widgets_inside_t : tests_widgets_t
+{
+	tests_widgets_inside_t()
+	{
+		TestsWriteTextFile((char*)TESTS_WIDGET_OUT, "version 1 asset Widget { "
+		                   "element { name \"under\" type WidgetElement_Panel offsets { x0 0 y0 0 x1 200 y1 100 } } "
+		                   "element { name \"slot\" type WidgetElement_Widget offsets { x0 10 y0 10 x1 110 y1 60 } widget \"" TESTS_WIDGET_IN "\" } "
+		                   "element { name \"over\" type WidgetElement_Button offsets { x0 0 y0 0 x1 50 y1 20 } } }");
+		TestsWriteTextFile((char*)TESTS_WIDGET_IN, "version 1 asset Widget { "
+		                   "element { name \"all\" type WidgetElement_Button anchors { min_x 0 min_y 0 max_x 1 max_y 1 } offsets { x0 0 y0 0 x1 0 y1 0 } } "
+		                   "element { name \"slot\" type WidgetElement_Widget offsets { x0 0 y0 30 x1 20 y1 40 } widget \"" TESTS_WIDGET_DEEP "\" } }");
+		TestsWriteTextFile((char*)TESTS_WIDGET_DEEP, "version 1 asset Widget { "
+		                   "element { name \"text\" type WidgetElement_Label offsets { x0 0 y0 0 x1 20 y1 10 } text \"deep\" } }");
+	}
+
+	~tests_widgets_inside_t()
+	{
+		PlatformDeleteFile((char*)TESTS_WIDGET_OUT);
+		PlatformDeleteFile((char*)TESTS_WIDGET_IN);
+		PlatformDeleteFile((char*)TESTS_WIDGET_DEEP);
+	}
+
+	widget_handle_t Out()
+	{
+		return WidgetManagerSpawn(widget_manager, (char*)TESTS_WIDGET_OUT, WIDGET_HANDLE_NONE, 0, 0, 0);
+	}
+
+	widget_handle_t Inside(widget_handle_t widget)
+	{
+		return WidgetManagerInside(widget_manager, widget, (char*)"slot");
+	}
+
+	u32 Alive()
+	{
+		u32 count = 0;
+		for(u32 idx = 1;
+			idx <= widget_manager->max_widgets;
+			++idx)
+		{
+			count += widget_manager->widgets[idx].b_alive ? 1 : 0;
+		}
+		return count;
+	}
+};
+
+TEST_CASE_FIXTURE(tests_widgets_inside_t, "widgets inside a widget: made and gone with it, in the rectangle of their element, hidden and moved with it")
+{
+	widget_handle_t out = Out();
+	REQUIRE(WidgetManagerIsAlive(widget_manager, out));
+	CHECK_EQ(Alive(), 3u);
+	CHECK_EQ(widget_manager->root_count, 1u);
+	widget_handle_t in = Inside(out);
+	widget_handle_t deep = Inside(in);
+	REQUIRE(WidgetManagerIsAlive(widget_manager, deep));
+	CHECK_EQ(WidgetManagerInside(widget_manager, out, (char*)"under").value, 0u);
+	CHECK_EQ(WidgetManagerInside(widget_manager, out, (char*)"nobody").value, 0u);
+
+	// The slot at 10 10, twice as big on screen; the deep one 30 under it.
+	Frame();
+	REQUIRE(Box(in, 0));
+	REQUIRE(Box(deep, 0));
+	CHECK_UI_RECT(Box(in, 0)->rect, 20.0f, 20.0f, 220.0f, 120.0f);
+	CHECK_UI_RECT(Box(deep, 0)->rect, 20.0f, 80.0f, 60.0f, 100.0f);
+
+	// Moved and hidden by its element, as anything in it.
+	name_t slot = NameFromText(TestsLevelStrings(), (char*)"slot");
+	WidgetManagerElementValue(widget_manager, WidgetManagerFindWidget(widget_manager, out), slot)->shift.x = 5.0f;
+	Frame();
+	CHECK_UI_RECT(Box(deep, 0)->rect, 30.0f, 80.0f, 70.0f, 100.0f);
+	widget_value_t *value = WidgetManagerElementValue(widget_manager, WidgetManagerFindWidget(widget_manager, out), slot);
+	value->b_visible_set = true;
+	value->b_visible = false;
+	Frame();
+	CHECK(Box(in, 0) == nullptr);
+	CHECK(Box(deep, 0) == nullptr);
+	CHECK_EQ(Alive(), 3u);
+
+	WidgetManagerDestroy(widget_manager, out);
+	CHECK_EQ(Alive(), 0u);
+}
+
+TEST_CASE_FIXTURE(tests_widgets_inside_t, "a widget inside is in its place of the list: over what is before it and under what is after it")
+{
+	widget_handle_t out = Out();
+	widget_handle_t in = Inside(out);
+
+	// Where the button over it is, that one takes the click; out of it, the one inside.
+	Frame();
+	ui.MoveMouse(40.0f, 30.0f);
+	Frame();
+	ui.Press();
+	Frame();
+	ui.Release();
+	Frame();
+	b32 b_over = false;
+	b32 b_in = false;
+	for(u32 idx = 0;
+		idx < received_count;
+		++idx)
+	{
+		b_over = b_over || ((received[idx].type == WidgetEvent_Clicked) && (received[idx].widget.value == out.value));
+		b_in = b_in || ((received[idx].type == WidgetEvent_Clicked) && (received[idx].widget.value == in.value));
+	}
+	CHECK(b_over);
+	CHECK_FALSE(b_in);
+
+	received_count = 0;
+	ui.MoveMouse(180.0f, 60.0f);
+	Frame();
+	ui.Press();
+	Frame();
+	ui.Release();
+	Frame();
+	b_in = false;
+	for(u32 idx = 0;
+		idx < received_count;
+		++idx)
+	{
+		b_in = b_in || ((received[idx].type == WidgetEvent_Clicked) && (received[idx].widget.value == in.value));
+	}
+	CHECK(b_in);
+}
+
+TEST_CASE_FIXTURE(tests_widgets_inside_t, "a widget that is inside itself, or inside one of its own, is not made there; the rest are")
+{
+	TestsWriteTextFile((char*)TESTS_WIDGET_DEEP, "version 1 asset Widget { "
+	                   "element { name \"slot\" type WidgetElement_Widget widget \"" TESTS_WIDGET_OUT "\" } "
+	                   "element { name \"me\" type WidgetElement_Widget widget \"" TESTS_WIDGET_DEEP "\" } "
+	                   "element { name \"none\" type WidgetElement_Widget } "
+	                   "element { name \"lost\" type WidgetElement_Widget widget \"engine_tests_not_there.tmp\" } }");
+	widget_handle_t out = Out();
+	REQUIRE(WidgetManagerIsAlive(widget_manager, out));
+	CHECK_EQ(Alive(), 3u);
+	Frame();
+	CHECK_EQ(Inside(Inside(Inside(out))).value, 0u);
+}
+
+TEST_CASE_FIXTURE(tests_widgets_inside_t, "its file saved again: the ones inside are the ones it says now, and the ones that are the same go on")
+{
+	widget_handle_t out = Out();
+	widget_handle_t in = Inside(out);
+	Frame();
+
+	// Another element before it, and a second one inside: the first is the same widget.
+	PlatformSleep(20);
+	TestsWriteTextFile((char*)TESTS_WIDGET_OUT, "version 1 asset Widget { "
+	                   "element { name \"new\" type WidgetElement_Widget widget \"" TESTS_WIDGET_DEEP "\" } "
+	                   "element { name \"slot\" type WidgetElement_Widget widget \"" TESTS_WIDGET_IN "\" } }");
+	Frame(0, WIDGET_RELOAD_SECONDS);
+	Frame();
+	CHECK_EQ(Inside(out).value, in.value);
+	CHECK_NE(WidgetManagerInside(widget_manager, out, (char*)"new").value, 0u);
+	CHECK_EQ(Alive(), 4u);
+	CHECK(Box(in, 0) != nullptr);
+
+	// Of another file, and one that is not a widget any more.
+	PlatformSleep(20);
+	TestsWriteTextFile((char*)TESTS_WIDGET_OUT, "version 1 asset Widget { "
+	                   "element { name \"new\" type WidgetElement_Panel } "
+	                   "element { name \"slot\" type WidgetElement_Widget widget \"" TESTS_WIDGET_DEEP "\" } }");
+	Frame(0, WIDGET_RELOAD_SECONDS);
+	Frame();
+	CHECK_FALSE(WidgetManagerIsAlive(widget_manager, in));
+	CHECK_NE(Inside(out).value, 0u);
+	CHECK_EQ(Alive(), 2u);
+}
+
+TEST_CASE_FIXTURE(tests_widgets_inside_t, "without room for the ones inside, the widget is there without them")
+{
+	widget_handle_t last = WIDGET_HANDLE_NONE;
+	for(u32 idx = 0;
+		idx + 1 < widget_manager->max_widgets;
+		++idx)
+	{
+		last = WidgetManagerSpawn(widget_manager, (char*)TESTS_WIDGET_DEEP, WIDGET_HANDLE_NONE, 0, 0, 0);
+	}
+	REQUIRE(WidgetManagerIsAlive(widget_manager, last));
+	widget_handle_t out = Out();
+	CHECK(WidgetManagerIsAlive(widget_manager, out));
+	CHECK_EQ(Inside(out).value, 0u);
+	CHECK_EQ(Alive(), widget_manager->max_widgets);
+}
+
+/////////////
 /// With a blueprint
 
 #define TESTS_WIDGET_WITH_BLUEPRINT "engine_tests_widget_blueprint.tmp"
@@ -568,6 +759,21 @@ TEST_CASE_FIXTURE(tests_widget_blueprint_t, "a widget's blueprint begins when it
 	WidgetManagerSetVisible(widget_manager, widget, 0, true);
 	Update(0.1f);
 	CHECK_EQ(Way(), "1 OnWidgetAppear > 1 OnWidgetAppear > 1 OnWidgetAppear > 1 OnWidgetAppear");
+}
+
+TEST_CASE_FIXTURE(tests_widget_blueprint_t, "the blueprint of a widget inside another begins with it, and the one outside finds it by its element")
+{
+	Write("{ id 1 function \"OnWidgetAppear\" next { 2 } } "
+	      "{ id 2 function \"WidgetElementSetText\" values { { name \"element\" text \"title\" } { name \"text\" text \"In\" } } }");
+	TestsWriteTextFile((char*)"engine_tests_widget_out.tmp", "version 1 asset Widget { "
+	                   "element { name \"slot\" type WidgetElement_Widget offsets { x0 0 y0 0 x1 200 y1 100 } widget \"" TESTS_WIDGET_WITH_BLUEPRINT "\" } }");
+	widget_handle_t out = WidgetManagerSpawn(widget_manager, (char*)"engine_tests_widget_out.tmp", WIDGET_HANDLE_NONE, 0, 0, 0);
+	widget_handle_t in = WidgetInside(&g_engine->shared_data, WidgetManagerFindWidget(widget_manager, out), NameFromText(TestsLevelStrings(), (char*)"slot"));
+	REQUIRE(WidgetManagerIsAlive(widget_manager, in));
+	Update(0.1f);
+	CHECK_EQ(TestsText(Value(in, "title")->text), "In");
+	WidgetManagerDestroy(widget_manager, out);
+	PlatformDeleteFile((char*)"engine_tests_widget_out.tmp");
 }
 
 TEST_CASE_FIXTURE(tests_widget_blueprint_t, "its boxes set its elements by their names: over the asset, in the same place as the game, and they stay when the file is read again")

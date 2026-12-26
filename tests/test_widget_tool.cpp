@@ -60,6 +60,22 @@ struct tests_widget_tool_t
 		InputBeginFrame();
 	}
 
+	/** Whether a box says this now. */
+	b32 Says(const char *text)
+	{
+		for(u32 idx = 0;
+			idx < UI_MAX_BOXES;
+			++idx)
+		{
+			ui_box_t *box = &window.ui.boxes[idx];
+			if(box->b_in_use && (box->last_frame_touched == window.ui.frame_index) && (box->text_length > 0) && (TestsText(box->text, box->text_length) == text))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
 	void Drag(f32 x0, f32 y0, f32 x1, f32 y1)
 	{
 		window.MoveMouse(x0, y0);
@@ -242,6 +258,60 @@ TEST_CASE_FIXTURE(tests_widget_tool_t, "the first picture of a button: its size,
 	CHECK_EQ(it->color.r, 0.9f);
 	CHECK(TestsText(NameText(it->text)) == "Go");
 	PlatformDeleteFile(picture);
+}
+
+TEST_CASE_FIXTURE(tests_widget_tool_t, "a widget inside: drawn as its file is, the first one as big as it is; never itself, nor one that this one is in; a double click opens it")
+{
+	char *in = (char*)"engine_tests_widget_tool_in.tmp";
+	char *round = (char*)"engine_tests_widget_tool_round.tmp";
+	TestsWriteTextFile(in, "version 1 asset Widget { width 40 height 20 element { name \"text\" type WidgetElement_Label offsets { x0 0 y0 0 x1 40 y1 20 } text \"Inside\" } }");
+	TestsWriteTextFile(round, "version 1 asset Widget { width 40 height 20 element { name \"slot\" type WidgetElement_Widget widget \"" TESTS_WIDGET_TOOL_FILE "\" } }");
+	name_t in_file = NameFromText(TestsLevelStrings(), in);
+
+	tool->selected = Find("other");
+	u32 slot = WidgetToolAddElement(tool, WidgetElement_Widget);
+	REQUIRE_LT(slot, WIDGET_ELEMENTS_MAX);
+	CHECK(WidgetToolSetInside(tool, slot, in_file));
+	widget_element_t *it = &tool->widget.elements[slot];
+	CHECK_EQ(it->offsets.x1 - it->offsets.x0, 40.0f);
+	CHECK_EQ(it->offsets.y1 - it->offsets.y0, 20.0f);
+	Frame();
+	CHECK_EQ(tool->insides.count, 1u);
+
+	// Itself, or one that has it: no, and the one there was stays.
+	CHECK_FALSE(WidgetToolSetInside(tool, slot, tool->file));
+	CHECK_FALSE(WidgetToolSetInside(tool, slot, NameFromText(TestsLevelStrings(), round)));
+	CHECK(NameEquals(it->widget.path, in_file));
+
+	// Its text is drawn in the canvas, and what is saved in its file is seen.
+	Frame();
+	CHECK(Says("Inside"));
+	PlatformSleep(20);
+	TestsWriteTextFile(in, "version 1 asset Widget { width 40 height 20 element { name \"text\" type WidgetElement_Label offsets { x0 0 y0 0 x1 40 y1 20 } text \"Again\" } }");
+	Frame();
+	CHECK(Says("Again"));
+
+	// Twice on it: it is asked to be opened.
+	ui_rect_t rect = tool->element_rects[slot];
+	f32 x = (rect.x0 + rect.x1) * 0.5f;
+	f32 y = (rect.y0 + rect.y1) * 0.5f;
+	b32 b_asked = false;
+	window.MoveMouse(x, y);
+	Frame();
+	for(u32 idx = 0;
+		idx < 2;
+		++idx)
+	{
+		window.Press();
+		Frame();
+		window.Release();
+		Frame();
+		b_asked = b_asked || NameEquals(tool->open_asset.path, in_file);
+	}
+	CHECK(b_asked);
+	CHECK_EQ(tool->selected, slot);
+	PlatformDeleteFile(in);
+	PlatformDeleteFile(round);
 }
 
 TEST_CASE_FIXTURE(tests_widget_tool_t, "another parent, or another preset of anchors: the element stays where it is")

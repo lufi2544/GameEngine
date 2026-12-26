@@ -13,6 +13,7 @@ asset Widget
 		color { r 0 g 0 b 0.02 a 0.6 }
 		back_color { r 0.1 g 0.1 b 0.12 a 1 }
 		texture ""
+		widget ""
 		text ""
 		text_scale 1
 		b_center_text false
@@ -29,6 +30,7 @@ asset Widget
 		color { r 0.05 g 0.06 b 0.1 a 0.97 }
 		back_color { r 0.1 g 0.1 b 0.12 a 1 }
 		texture ""
+		widget ""
 		text ""
 		text_scale 1
 		b_center_text false
@@ -45,6 +47,7 @@ asset Widget
 		color { r 1 g 0.45 b 0.75 a 1 }
 		back_color { r 0.1 g 0.1 b 0.12 a 1 }
 		texture ""
+		widget ""
 		text "YOUR DECK"
 		text_scale 1
 		b_center_text false
@@ -61,6 +64,7 @@ asset Widget
 		color { r 0.75 g 0.85 b 1 a 1 }
 		back_color { r 0.1 g 0.1 b 0.12 a 1 }
 		texture ""
+		widget ""
 		text "10/25 cards   10/15 in use   60 credits"
 		text_scale 1
 		b_center_text false
@@ -77,6 +81,7 @@ asset Widget
 		color { r 1 g 0.85 b 0.5 a 1 }
 		back_color { r 0.1 g 0.1 b 0.12 a 1 }
 		texture ""
+		widget ""
 		text "Click a card to use it in fights, or to leave it out"
 		text_scale 1
 		b_center_text false
@@ -93,6 +98,7 @@ asset Widget
 		color { r 0.2 g 0.3 b 0.45 a 1 }
 		back_color { r 0.1 g 0.1 b 0.12 a 1 }
 		texture ""
+		widget ""
 		text "Sell"
 		text_scale 1
 		b_center_text true
@@ -109,6 +115,7 @@ asset Widget
 		color { r 0.45 g 0.2 b 0.3 a 1 }
 		back_color { r 0.1 g 0.1 b 0.12 a 1 }
 		texture ""
+		widget ""
 		text "Close"
 		text_scale 1
 		b_center_text true

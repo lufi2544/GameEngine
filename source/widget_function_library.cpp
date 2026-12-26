@@ -73,6 +73,18 @@ WidgetSelf(engine_shared_data_t *shared_data, widget_t *widget)
 	return WidgetManagerHandleOf(SUBSYSTEM(shared_data, WidgetManager), widget);
 }
 
+global_f widget_handle_t
+WidgetInside(engine_shared_data_t *shared_data, widget_t *widget, name_t element)
+{
+	widget_manager_t *widget_manager = SUBSYSTEM(shared_data, WidgetManager);
+	widget_handle_t inside = WidgetManagerInside(widget_manager, WidgetManagerHandleOf(widget_manager, widget), NameText(element));
+	if(inside.value == 0)
+	{
+		BlueprintManagerReport(SUBSYSTEM(shared_data, BlueprintManager), LogVerbosity_Warning, (char*)"\"%s\" has no widget inside", NameText(element));
+	}
+	return inside;
+}
+
 /** A number of an element begins to go somewhere, or it is said in its box why not. Whether whoever asked for it can go on: it is there, or never will. */
 internal_f b32
 WidgetAnimateElement(blueprint_call_t *call, widget_t *widget, name_t element, u32 what, f32 from, f32 to, f32 seconds)

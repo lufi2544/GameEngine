@@ -72,6 +72,11 @@ MY_FUNCTION(Title="This widget")
 global_f widget_handle_t
 WidgetSelf(engine_shared_data_t *shared_data, widget_t *widget);
 
+/* The widget that one of its elements has inside (an element of type Widget): to play something on it, or to change what it says. */
+MY_FUNCTION(Title="The widget inside", Required=(element))
+global_f widget_handle_t
+WidgetInside(engine_shared_data_t *shared_data, widget_t *widget, name_t element);
+
 /* What a label or a button says, from now on. Left empty, nothing. */
 MY_FUNCTION(Title="Set the text")
 global_f void

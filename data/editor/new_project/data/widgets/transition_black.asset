@@ -13,6 +13,7 @@ asset Widget
 		color { r 0 g 0 b 0 a 1 }
 		back_color { r 0 g 0 b 0 a 1 }
 		texture ""
+		widget ""
 		text ""
 		text_scale 1
 		b_center_text false

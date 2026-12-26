@@ -250,6 +250,7 @@ TEST_CASE("goldens of the editor: the browser's cards, an editor of each kind an
 		{ "editor_animation", 0, 0, 0, 0 },
 		{ "editor_widget",    0, 0, 0, 0 },
 		{ "editor_widget_timeline", 0, 0, 0, 0 },
+		{ "editor_widget_inside", 0, 0, 0, 0 },
 		{ "editor_dialog",    0, 0, 0, 0 },
 		{ "editor_blueprint", 0, 0, 0, 0 },
 		{ "editor_blueprint_values", 0, 0, 0, 0 },

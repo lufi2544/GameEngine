@@ -14,6 +14,7 @@ asset Widget
 		color { r 1 g 1 b 1 a 1 }
 		back_color { r 0.1 g 0.1 b 0.12 a 1 }
 		texture "../data/textures/menu/rain_far.asset"
+		widget ""
 		text ""
 		text_scale 1
 		b_center_text false
@@ -30,6 +31,7 @@ asset Widget
 		color { r 1 g 1 b 1 a 1 }
 		back_color { r 0.1 g 0.1 b 0.12 a 1 }
 		texture "../data/textures/menu/rain_near.asset"
+		widget ""
 		text ""
 		text_scale 1
 		b_center_text false

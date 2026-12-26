@@ -13,6 +13,7 @@ asset Widget
 		color { r 0.04 g 0.05 b 0.1 a 0.75 }
 		back_color { r 0.1 g 0.1 b 0.12 a 1 }
 		texture ""
+		widget ""
 		text ""
 		text_scale 1
 		b_center_text false
@@ -29,6 +30,7 @@ asset Widget
 		color { r 0.8 g 0.9 b 1 a 1 }
 		back_color { r 0.1 g 0.1 b 0.12 a 1 }
 		texture ""
+		widget ""
 		text "60 credits   [Tab] deck 10/10"
 		text_scale 1
 		b_center_text true
@@ -45,6 +47,7 @@ asset Widget
 		color { r 0.04 g 0.05 b 0.1 a 0.75 }
 		back_color { r 0.1 g 0.1 b 0.12 a 1 }
 		texture ""
+		widget ""
 		text ""
 		text_scale 1
 		b_center_text false
@@ -61,6 +64,7 @@ asset Widget
 		color { r 1 g 0.8 b 0.35 a 1 }
 		back_color { r 0.1 g 0.1 b 0.12 a 1 }
 		texture ""
+		widget ""
 		text "Pixel's chip: Look under the tables of The Drain"
 		text_scale 1
 		b_center_text true

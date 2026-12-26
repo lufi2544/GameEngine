@@ -35,6 +35,7 @@ enum enum_widget_element_type : u32
 	WidgetElement_Label,       // text in color, text_scale times its size; it takes no mouse
 	WidgetElement_Button,      // texture (or a rectangle of color without one) with its text over it: clickable
 	WidgetElement_ProgressBar, // value (0..1) of it in color from the left, the rest back_color; it takes no mouse
+	WidgetElement_Widget,      // another widget, made and gone with this one: in this rectangle, drawn in this place of the list
 
 	WidgetElement_Num
 };
@@ -72,6 +73,8 @@ struct widget_element_t
 	color_t back_color; // a bar's rest
 	MY_PROPERTY()
 	name_t texture;      // an asset Texture (image, button)
+	MY_PROPERTY()
+	soft_asset_t widget; // an asset Widget: the one inside (widget). Never one that this one is in
 	MY_PROPERTY()
 	name_t text;         // label, button
 	MY_PROPERTY()

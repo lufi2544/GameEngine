@@ -865,7 +865,7 @@ TEST_CASE_FIXTURE(tests_quest_t, "the first level is the main menu: empty, with 
 	}
 	CHECK_EQ(trips, 1u);
 
-	// What its mode makes is taken away by it too: the menu and the two of its background.
+	// What its mode makes is taken away by it too: the menu, that has its background and its rain inside.
 	soft = { NameFromText(TestsLevelStrings(), (char*)"../data/blueprints/menu_mode.asset") };
 	blueprint = (blueprint_asset_t*)AssetManagerGet(SUBSYSTEM(&g_engine->shared_data, AssetManager), soft, AssetType_Blueprint);
 	REQUIRE(blueprint);
@@ -879,8 +879,14 @@ TEST_CASE_FIXTURE(tests_quest_t, "the first level is the main menu: empty, with 
 		made += ((node->id != 0) && cstr_compare(NameText(node->function), (char*)"WidgetCreate")) ? 1 : 0;
 		destroyed += ((node->id != 0) && cstr_compare(NameText(node->function), (char*)"WidgetDestroy")) ? 1 : 0;
 	}
-	CHECK_EQ(made, 3u);
-	CHECK_EQ(destroyed, 3u);
+	CHECK_EQ(made, 1u);
+	CHECK_EQ(destroyed, 1u);
+	static widget_asset_t menu;
+	char error[SERIALIZER_ERROR_MAX];
+	REQUIRE(WidgetAssetLoad(&g_engine->shared_data, (char*)"../data/widgets/main_menu.asset", &menu, error));
+	REQUIRE_GT(menu.element_count, 2u);
+	CHECK(cstr_compare(NameText(menu.elements[0].widget.path), (char*)"../data/widgets/menu_background.asset")); // the first ones: under the rest
+	CHECK(cstr_compare(NameText(menu.elements[1].widget.path), (char*)"../data/widgets/menu_rain.asset"));
 }
 
 TEST_CASE_FIXTURE(tests_quest_t, "the background of the main menu begins again without a jump: every track ends as it began, but what leaves the screen and the rain")

@@ -89,6 +89,7 @@ struct widget_t
 	u32 asset;                    // its slot in assets
 	u32 parent;                   // slot of the widget it is in, 0 = a root
 	u32 parent_id;                // the game's id of the parent's element it lives in: which element that is may change if its asset is read again
+	name_t inside;                // the element of the parent whose asset says this one (WidgetElement_Widget), instead of the id; none = somebody made it (WidgetManagerSpawn)
 	u32 first_child;              // slots, 0 = none: its children, in the order they were made
 	u32 next_sibling;
 	widget_element_name_desc_t *names; // the game's table (code of the DLL: its widgets go when the game stops)
@@ -137,6 +138,11 @@ MY_GAME_API()
 global_f widget_handle_t
 WidgetManagerSpawn(widget_manager_t *widget_manager, char *asset, widget_handle_t parent, u32 parent_id,
                    widget_element_name_desc_t *names, u32 count);
+
+/** The widget that an element of this one says it has inside (WidgetElement_Widget), by the element's name. NONE if it has none. */
+MY_GAME_API()
+global_f widget_handle_t
+WidgetManagerInside(widget_manager_t *widget_manager, widget_handle_t widget, char *element);
 
 /** It and its children go. A handle of one that is gone: nothing. */
 MY_GAME_API()
@@ -273,11 +279,33 @@ struct widget_moment_t
 global_f void
 WidgetAssetMomentAt(widget_asset_t *asset, u32 timeline, f32 second, widget_moment_t *out_moment);
 
+/* The assets that a widget seen without a manager has inside, itself or the ones inside it: read by whoever shows it. */
+#define WIDGET_INSIDES_MAX       8
+#define WIDGET_INSIDES_DEPTH_MAX 4
+
+struct widget_inside_t
+{
+	name_t file;
+	u64 write_time;                    // of the file when it was read
+	widget_asset_t asset;              // without elements if it can not be read
+	u32 textures[WIDGET_ELEMENTS_MAX]; // its elements' (asset manager handles), 0 = none
+};
+
+struct widget_insides_t
+{
+	widget_inside_t items[WIDGET_INSIDES_MAX];
+	u32 count;
+};
+
+/** The one of this file, 0 if it was not read. */
+global_f widget_inside_t*
+WidgetInsidesFind(widget_insides_t *insides, name_t file);
+
 /** An asset built as it is, or as it is at a moment of a timeline (0 = none), without a widget (the widget tool's preview): in area, at scale; its textures by element (0 = none). Keys
- * from key_seed; extra_flags on every box (UIBoxFlag_NoMouse: the mouse is the tool's). The elements' rects, if out_rects. */
+ * from key_seed; extra_flags on every box (UIBoxFlag_NoMouse: the mouse is the tool's). The widgets it has inside, from insides (0 = they are not drawn). */
 global_f void
 WidgetAssetBuild(ui_state_t *ui, widget_asset_t *asset, u32 *textures, ui_rect_t area, f32 scale, u32 key_seed, u32 extra_flags,
-                 widget_moment_t *moment, ui_rect_t *out_rects);
+                 widget_moment_t *moment, widget_insides_t *insides);
 
 /** Where every element of an asset is in area at scale (no UI: what a box would be). In widget_asset.cpp. */
 global_f void

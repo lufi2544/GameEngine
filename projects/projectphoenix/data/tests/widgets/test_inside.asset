@@ -1,0 +1,74 @@
+version 1
+asset Widget
+{
+	width 320
+	height 180
+	element
+	{
+		name "back"
+		parent ""
+		type WidgetElement_Panel
+		anchors { min_x 0 min_y 0 max_x 0 max_y 0 }
+		offsets { x0 0 y0 0 x1 320 y1 180 }
+		color { r 0.1 g 0.12 b 0.2 a 1 }
+		back_color { r 0.1 g 0.1 b 0.12 a 1 }
+		texture ""
+		widget ""
+		text ""
+		text_scale 1
+		b_center_text false
+		value 0
+		b_visible true
+	}
+	element
+	{
+		name "bar"
+		parent ""
+		type WidgetElement_Widget
+		anchors { min_x 0 min_y 0 max_x 0 max_y 0 }
+		offsets { x0 20 y0 20 x1 220 y1 70 }
+		color { r 1 g 1 b 1 a 1 }
+		back_color { r 0.1 g 0.1 b 0.12 a 1 }
+		texture ""
+		widget "../data/widgets/test_bar.asset"
+		text ""
+		text_scale 1
+		b_center_text false
+		value 0
+		b_visible true
+	}
+	element
+	{
+		name "bar_2"
+		parent ""
+		type WidgetElement_Widget
+		anchors { min_x 0 min_y 0 max_x 0 max_y 0 }
+		offsets { x0 20 y0 100 x1 120 y1 150 }
+		color { r 1 g 1 b 1 a 1 }
+		back_color { r 0.1 g 0.1 b 0.12 a 1 }
+		texture ""
+		widget "../data/widgets/test_bar.asset"
+		text ""
+		text_scale 1
+		b_center_text false
+		value 0
+		b_visible true
+	}
+	element
+	{
+		name "over"
+		parent ""
+		type WidgetElement_Label
+		anchors { min_x 0 min_y 0 max_x 0 max_y 0 }
+		offsets { x0 180 y0 20 x1 300 y1 40 }
+		color { r 1 g 1 b 1 a 1 }
+		back_color { r 0.1 g 0.1 b 0.12 a 1 }
+		texture ""
+		widget ""
+		text "over it"
+		text_scale 1
+		b_center_text false
+		value 0
+		b_visible true
+	}
+}

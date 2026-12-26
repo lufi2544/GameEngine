@@ -6,6 +6,40 @@ asset Widget
 	blueprint "../data/widgets/main_menu_blueprint.asset"
 	element
 	{
+		name "background"
+		parent ""
+		type WidgetElement_Widget
+		anchors { min_x 0 min_y 0 max_x 1 max_y 1 }
+		offsets { x0 0 y0 0 x1 0 y1 0 }
+		color { r 1 g 1 b 1 a 1 }
+		back_color { r 0.1 g 0.1 b 0.12 a 1 }
+		texture ""
+		widget "../data/widgets/menu_background.asset"
+		text ""
+		text_scale 1
+		b_center_text false
+		value 0
+		b_visible true
+	}
+	element
+	{
+		name "rain"
+		parent ""
+		type WidgetElement_Widget
+		anchors { min_x 0 min_y 0 max_x 1 max_y 1 }
+		offsets { x0 0 y0 0 x1 0 y1 0 }
+		color { r 1 g 1 b 1 a 1 }
+		back_color { r 0.1 g 0.1 b 0.12 a 1 }
+		texture ""
+		widget "../data/widgets/menu_rain.asset"
+		text ""
+		text_scale 1
+		b_center_text false
+		value 0
+		b_visible true
+	}
+	element
+	{
 		name "project"
 		parent ""
 		type WidgetElement_Label
@@ -14,6 +48,7 @@ asset Widget
 		color { r 0.24 g 0.7 b 0.76 a 1 }
 		back_color { r 0.1 g 0.1 b 0.12 a 1 }
 		texture ""
+		widget ""
 		text "PROJECT"
 		text_scale 2
 		b_center_text false
@@ -30,6 +65,7 @@ asset Widget
 		color { r 0.8 g 0.36 b 0.1 a 1 }
 		back_color { r 0.1 g 0.1 b 0.12 a 1 }
 		texture ""
+		widget ""
 		text "PHOENIX"
 		text_scale 5
 		b_center_text false
@@ -46,6 +82,7 @@ asset Widget
 		color { r 1 g 1 b 1 a 1 }
 		back_color { r 0.1 g 0.1 b 0.12 a 1 }
 		texture "../data/textures/main_menu_play.asset"
+		widget ""
 		text ""
 		text_scale 1
 		b_center_text true
@@ -62,6 +99,7 @@ asset Widget
 		color { r 1 g 1 b 1 a 1 }
 		back_color { r 0.1 g 0.1 b 0.12 a 1 }
 		texture "../data/textures/main_menu_quit.asset"
+		widget ""
 		text ""
 		text_scale 1
 		b_center_text true

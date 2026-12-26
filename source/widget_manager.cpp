@@ -231,31 +231,14 @@ WidgetResolveNames(widget_manager_t *widget_manager, widget_t *widget)
 	widget->hovered = 0;
 }
 
-global_f widget_handle_t
-WidgetManagerSpawn(widget_manager_t *widget_manager, char *asset, widget_handle_t parent, u32 parent_id,
-                   widget_element_name_desc_t *names, u32 count)
-{
-	if(!widget_manager || !asset)
-	{
-		return WIDGET_HANDLE_NONE;
-	}
-	u32 parent_slot = 0;
-	if(parent.value != 0)
-	{
-		parent_slot = WidgetManagerSlot(widget_manager, parent);
-		widget_t *parent_widget = parent_slot ? &widget_manager->widgets[parent_slot] : 0;
-		if(!parent_widget || (parent_id >= WIDGET_IDS_MAX) || (parent_widget->values[parent_id].element == WIDGET_ELEMENTS_MAX))
-		{
-			LOG(LogWidget, Error, "WidgetManagerSpawn: %s has no parent there (gone, or an element it did not name)", asset);
-			return WIDGET_HANDLE_NONE;
-		}
-	}
-	else if(widget_manager->root_count >= widget_manager->max_widgets)
-	{
-		LOG(LogWidget, Error, "WidgetManagerSpawn: no room for another widget (limits.max_widgets)");
-		return WIDGET_HANDLE_NONE;
-	}
+internal_f void
+WidgetSyncInside(widget_manager_t *widget_manager, u32 slot);
 
+/* A widget of this file, with the ones it has inside. parent_slot 0 = a root; in a parent, in the element of the game's id parent_id or, if inside is not none, in the one of
+ * that name. Its slot, 0 (logged) if it could not be made. */
+internal_f u32
+WidgetMake(widget_manager_t *widget_manager, name_t file, u32 parent_slot, u32 parent_id, name_t inside, widget_element_name_desc_t *names, u32 count)
+{
 	u32 slot = 0;
 	for(u32 idx = 1;
 		idx <= widget_manager->max_widgets;
@@ -269,14 +252,13 @@ WidgetManagerSpawn(widget_manager_t *widget_manager, char *asset, widget_handle_
 	}
 	if(!slot)
 	{
-		LOG(LogWidget, Error, "WidgetManagerSpawn: no room for another widget (limits.max_widgets)");
-		return WIDGET_HANDLE_NONE;
+		LOG(LogWidget, Error, "No room for another widget, %s (limits.max_widgets)", NameText(file));
+		return 0;
 	}
-	name_t file = NameFromText(SUBSYSTEM(widget_manager->shared_data, StringTable), asset);
-	u32 asset_handle = !NameIsNone(file) ? WidgetManagerTakeAsset(widget_manager, file) : 0;
+	u32 asset_handle = WidgetManagerTakeAsset(widget_manager, file);
 	if(!asset_handle)
 	{
-		return WIDGET_HANDLE_NONE;
+		return 0;
 	}
 
 	widget_t *widget = &widget_manager->widgets[slot];
@@ -296,6 +278,7 @@ WidgetManagerSpawn(widget_manager_t *widget_manager, char *asset, widget_handle_
 		// At the end of its parent's children: the later ones on top.
 		widget->parent = parent_slot;
 		widget->parent_id = parent_id;
+		widget->inside = inside;
 		u32 *link = &widget_manager->widgets[parent_slot].first_child;
 		while(*link)
 		{
@@ -307,7 +290,32 @@ WidgetManagerSpawn(widget_manager_t *widget_manager, char *asset, widget_handle_
 	{
 		widget_manager->roots[widget_manager->root_count++] = slot;
 	}
-	return WidgetHandleOf(widget_manager, slot);
+	WidgetSyncInside(widget_manager, slot);
+	return slot;
+}
+
+global_f widget_handle_t
+WidgetManagerSpawn(widget_manager_t *widget_manager, char *asset, widget_handle_t parent, u32 parent_id,
+                   widget_element_name_desc_t *names, u32 count)
+{
+	if(!widget_manager || !asset)
+	{
+		return WIDGET_HANDLE_NONE;
+	}
+	u32 parent_slot = 0;
+	if(parent.value != 0)
+	{
+		parent_slot = WidgetManagerSlot(widget_manager, parent);
+		widget_t *parent_widget = parent_slot ? &widget_manager->widgets[parent_slot] : 0;
+		if(!parent_widget || (parent_id >= WIDGET_IDS_MAX) || (parent_widget->values[parent_id].element == WIDGET_ELEMENTS_MAX))
+		{
+			LOG(LogWidget, Error, "WidgetManagerSpawn: %s has no parent there (gone, or an element it did not name)", asset);
+			return WIDGET_HANDLE_NONE;
+		}
+	}
+	name_t file = NameFromText(SUBSYSTEM(widget_manager->shared_data, StringTable), asset);
+	u32 slot = !NameIsNone(file) ? WidgetMake(widget_manager, file, parent_slot, parent_id, NAME_NONE, names, count) : 0;
+	return slot ? WidgetHandleOf(widget_manager, slot) : WIDGET_HANDLE_NONE;
 }
 
 internal_f void
@@ -361,6 +369,104 @@ WidgetDestroySlot(widget_manager_t *widget_manager, u32 slot)
 	u32 version = widget->version + 1;
 	*widget = {};
 	widget->version = (version & 0xFFFF) ? (version & 0xFFFF) : 1; // a handle of before names nobody from now on
+}
+
+/////////////
+/// The ones inside, that its asset says
+
+/** The element of its parent where it is, WIDGET_ELEMENTS_MAX if the parent's asset has it no more. */
+internal_f u32
+WidgetPlaceInParent(widget_manager_t *widget_manager, widget_t *child)
+{
+	widget_t *parent = &widget_manager->widgets[child->parent];
+	if(NameIsNone(child->inside))
+	{
+		return parent->values[child->parent_id].element;
+	}
+	return WidgetAssetFindElement(&widget_manager->assets[parent->asset].asset, NameText(child->inside), NameSize(child->inside));
+}
+
+/** The one that this element has inside, 0 if none. */
+internal_f u32
+WidgetFindInside(widget_manager_t *widget_manager, u32 slot, name_t element)
+{
+	for(u32 child = widget_manager->widgets[slot].first_child;
+		child;
+		child = widget_manager->widgets[child].next_sibling)
+	{
+		if(!NameIsNone(element) && NameEquals(widget_manager->widgets[child].inside, element))
+		{
+			return child;
+		}
+	}
+	return 0;
+}
+
+/* The ones inside are the ones its asset says: when it is made, and when its file is read again. */
+internal_f void
+WidgetSyncInside(widget_manager_t *widget_manager, u32 slot)
+{
+	widget_t *widget = &widget_manager->widgets[slot];
+	widget_asset_t *asset = &widget_manager->assets[widget->asset].asset;
+
+	// The ones it says no more, or that are of another file now, go.
+	u32 next = 0;
+	for(u32 child = widget->first_child;
+		child;
+		child = next)
+	{
+		widget_t *it = &widget_manager->widgets[child];
+		next = it->next_sibling;
+		if(NameIsNone(it->inside))
+		{
+			continue;
+		}
+		u32 element = WidgetPlaceInParent(widget_manager, it);
+		if((element == WIDGET_ELEMENTS_MAX) || (asset->elements[element].type != WidgetElement_Widget) ||
+		   !NameEquals(asset->elements[element].widget.path, widget_manager->assets[it->asset].file))
+		{
+			WidgetDestroySlot(widget_manager, child);
+		}
+	}
+
+	// And the ones that are not there yet are made.
+	for(u32 idx = 0;
+		idx < asset->element_count;
+		++idx)
+	{
+		widget_element_t *element = &asset->elements[idx];
+		name_t file = element->widget.path;
+		if((element->type != WidgetElement_Widget) || NameIsNone(file) || WidgetFindInside(widget_manager, slot, element->name))
+		{
+			continue;
+		}
+
+		// One that it is in, or itself, would never end.
+		b32 b_in_itself = false;
+		for(u32 at = slot;
+			at;
+			at = widget_manager->widgets[at].parent)
+		{
+			b_in_itself = b_in_itself || NameEquals(widget_manager->assets[widget_manager->widgets[at].asset].file, file);
+		}
+		if(b_in_itself)
+		{
+			LOG(LogWidget, Error, "%s is inside itself, in the element %s of %s: that one is not made", NameText(file), NameText(element->name),
+			    NameText(widget_manager->assets[widget->asset].file));
+			continue;
+		}
+		WidgetMake(widget_manager, file, slot, 0, element->name, 0, 0);
+	}
+}
+
+global_f widget_handle_t
+WidgetManagerInside(widget_manager_t *widget_manager, widget_handle_t widget, char *element)
+{
+	u32 slot = WidgetManagerSlot(widget_manager, widget);
+	widget_asset_t *asset = slot ? &widget_manager->assets[widget_manager->widgets[slot].asset].asset : 0;
+	u32 found = (asset && element) ? WidgetAssetFindElement(asset, element, cstr_size(element)) : WIDGET_ELEMENTS_MAX;
+	u32 inside = (found < WIDGET_ELEMENTS_MAX) ? WidgetFindInside(widget_manager, slot, asset->elements[found].name) : 0;
+	return inside ? WidgetHandleOf(widget_manager, inside) : WIDGET_HANDLE_NONE;
 }
 
 global_f void
@@ -883,13 +989,31 @@ struct widget_element_look_t
 	widget_shift_t shift; // its own
 };
 
+/* What a widget needs from the frame to tick. */
+struct widget_frame_t
+{
+	ui_state_t *ui;
+	camera_t *camera;
+	actor_manager_t *actor_manager;
+	u32 view_width;
+	u32 view_height;
+	f32 scale;
+	f32 dt;
+};
+
+internal_f void
+WidgetTick(widget_manager_t *widget_manager, u32 slot, widget_frame_t *frame, ui_rect_t area, f32 opacity, b32 b_build);
+
 /* Where the widget's events go, and what it set (0: the asset as it is, the tool's preview). */
 struct widget_build_target_t
 {
 	widget_manager_t *widget_manager;
 	widget_t *widget;
 	u32 slot;
-	widget_moment_t *moment; // without a widget: how its elements are
+	widget_frame_t *frame;      // the widgets inside tick with it
+	widget_moment_t *moment;    // without a widget: how its elements are
+	widget_insides_t *insides;  // without a widget: the ones inside, 0 = they are not drawn
+	u32 depth;                  // ... and in how many this one is
 	u32 value_of_element[WIDGET_ELEMENTS_MAX]; // where what was set on each element is (widget_t::values), WIDGET_ID_NONE if nothing was
 };
 
@@ -969,7 +1093,7 @@ WidgetSendEvent(widget_build_target_t *target, u32 element, u32 type)
 		while(child->parent != 0)
 		{
 			widget_t *parent = &widget_manager->widgets[child->parent];
-			u32 place = parent->values[child->parent_id].element; // WIDGET_ELEMENTS_MAX: its asset has it no more
+			u32 place = WidgetPlaceInParent(widget_manager, child);
 			name_t from = (place < WIDGET_ELEMENTS_MAX) ? widget_manager->assets[parent->asset].asset.elements[place].name : NAME_NONE;
 			OnWidgetChildButton(shared_data, parent, from, button);
 			child = parent;
@@ -1025,6 +1149,9 @@ WidgetBuildLabel(ui_state_t *ui, widget_element_t *element, widget_element_look_
 	}
 }
 
+internal_f void
+WidgetBuildInside(ui_state_t *ui, name_t file, widget_build_target_t *target, u32 key_seed, ui_rect_t area, f32 scale, f32 opacity, u32 extra_flags);
+
 /* The elements of an asset laid out in area and, if b_build, built: rects, whether each one is shown and how much (opacity: of the widget). A button's mouse becomes the
  * target's events. */
 internal_f void
@@ -1060,6 +1187,21 @@ WidgetBuildElements(ui_state_t *ui, widget_asset_t *asset, u32 *textures, widget
 		ui_rect_t rect = out_rects[idx];
 		b32 b_shown = look.b_visible && (look.opacity > 0.0f) && (!b_inside || out_shown[parent]);
 		out_shown[idx] = b_shown;
+
+		// Another widget, here: over the elements before it and under the ones after it. In the game it ticks, also if it is not seen.
+		if(element->type == WidgetElement_Widget)
+		{
+			u32 inside = target->widget ? WidgetFindInside(target->widget_manager, target->slot, element->name) : 0;
+			if(inside)
+			{
+				WidgetTick(target->widget_manager, inside, target->frame, rect, look.opacity, b_build && b_shown);
+			}
+			else if(!target->widget && b_build && b_shown)
+			{
+				WidgetBuildInside(ui, element->widget.path, target, key_seed * WIDGET_ELEMENTS_MAX + idx + 1, rect, scale, look.opacity, extra_flags);
+			}
+			continue;
+		}
 		if(!b_build || !b_shown)
 		{
 			continue;
@@ -1176,13 +1318,47 @@ WidgetAssetMomentAt(widget_asset_t *asset, u32 timeline, f32 second, widget_mome
 	}
 }
 
+global_f widget_inside_t*
+WidgetInsidesFind(widget_insides_t *insides, name_t file)
+{
+	for(u32 idx = 0;
+		insides && (idx < insides->count);
+		++idx)
+	{
+		if(NameEquals(insides->items[idx].file, file))
+		{
+			return &insides->items[idx];
+		}
+	}
+	return 0;
+}
+
+/* The widget that an element has inside, without a manager: as its asset is. */
+internal_f void
+WidgetBuildInside(ui_state_t *ui, name_t file, widget_build_target_t *target, u32 key_seed, ui_rect_t area, f32 scale, f32 opacity, u32 extra_flags)
+{
+	widget_inside_t *inside = WidgetInsidesFind(target->insides, file);
+	if(!inside || (target->depth >= WIDGET_INSIDES_DEPTH_MAX))
+	{
+		return;
+	}
+	widget_build_target_t inside_target = {};
+	inside_target.insides = target->insides;
+	inside_target.depth = target->depth + 1;
+	ui_rect_t rects[WIDGET_ELEMENTS_MAX];
+	b32 shown[WIDGET_ELEMENTS_MAX];
+	f32 opacities[WIDGET_ELEMENTS_MAX];
+	WidgetBuildElements(ui, &inside->asset, inside->textures, &inside_target, key_seed, area, scale, opacity, true, extra_flags, rects, shown, opacities);
+}
+
 global_f void
 WidgetAssetBuild(ui_state_t *ui, widget_asset_t *asset, u32 *textures, ui_rect_t area, f32 scale, u32 key_seed, u32 extra_flags,
-                 widget_moment_t *moment, ui_rect_t *out_rects)
+                 widget_moment_t *moment, widget_insides_t *insides)
 {
 	// At a moment: the whole of it is moved here, each element where it is built.
 	widget_build_target_t target = {};
 	target.moment = moment;
+	target.insides = insides;
 	widget_shift_t whole = moment ? moment->whole : widget_shift_t{};
 	f32 move_x = F32Floor(whole.x * scale + 0.5f);
 	f32 move_y = F32Floor(whole.y * scale + 0.5f);
@@ -1191,25 +1367,9 @@ WidgetAssetBuild(ui_state_t *ui, widget_asset_t *asset, u32 *textures, ui_rect_t
 	b32 shown[WIDGET_ELEMENTS_MAX];
 	f32 opacity[WIDGET_ELEMENTS_MAX];
 	WidgetBuildElements(ui, asset, textures, &target, key_seed, area, scale, 1.0f - whole.transparency, true, extra_flags, rects, shown, opacity);
-	if(out_rects)
-	{
-		bytes_copy(out_rects, rects, sizeof(ui_rect_t) * asset->element_count);
-	}
 }
 
-/* What a widget needs from the frame to tick. */
-struct widget_frame_t
-{
-	ui_state_t *ui;
-	camera_t *camera;
-	actor_manager_t *actor_manager;
-	u32 view_width;
-	u32 view_height;
-	f32 scale;
-	f32 dt;
-};
-
-/* One widget: where it is (its logic, always), then its elements built if it is shown, then its children in their elements. opacity: of the ones it is in. */
+/* One widget: where it is (its logic, always), then its elements built if it is shown, then the children somebody made in their elements (the ones its asset says are built with them). opacity: of the ones it is in. */
 internal_f void
 WidgetTick(widget_manager_t *widget_manager, u32 slot, widget_frame_t *frame, ui_rect_t area, f32 opacity, b32 b_build)
 {
@@ -1249,6 +1409,7 @@ WidgetTick(widget_manager_t *widget_manager, u32 slot, widget_frame_t *frame, ui
 	target.widget_manager = widget_manager;
 	target.widget = widget;
 	target.slot = slot;
+	target.frame = frame;
 	for(u32 idx = 0;
 		idx < WIDGET_ELEMENTS_MAX;
 		++idx)
@@ -1275,7 +1436,11 @@ WidgetTick(widget_manager_t *widget_manager, u32 slot, widget_frame_t *frame, ui
 		child = next)
 	{
 		next = widget_manager->widgets[child].next_sibling; // now: a click may destroy it while it is built
-		u32 element = widget->values[widget_manager->widgets[child].parent_id].element; // WIDGET_ELEMENTS_MAX: the asset has it no more
+		if(!NameIsNone(widget_manager->widgets[child].inside))
+		{
+			continue; // its asset says it: it was built in its place
+		}
+		u32 element = WidgetPlaceInParent(widget_manager, &widget_manager->widgets[child]); // WIDGET_ELEMENTS_MAX: the asset has it no more
 		b32 b_child_build = b_build && (element < asset_slot->asset.element_count) && shown[element];
 		ui_rect_t child_area = (element < asset_slot->asset.element_count) ? rects[element] : area;
 		f32 child_opacity = (element < asset_slot->asset.element_count) ? opacities[element] : opacity;
@@ -1329,6 +1494,7 @@ WidgetManagerReload(widget_manager_t *widget_manager)
 			if(widget->b_alive && (widget->asset == handle))
 			{
 				WidgetResolveNames(widget_manager, widget);
+				WidgetSyncInside(widget_manager, idx);
 			}
 		}
 		LOG(LogWidget, Log, "%s read again", NameText(slot->file));
@@ -1385,7 +1551,7 @@ WidgetManagerSayAppeared(widget_manager_t *widget_manager)
 			child = &widget_manager->widgets[child->parent])
 		{
 			widget_t *parent = &widget_manager->widgets[child->parent];
-			b_shown = parent->b_visible && WidgetElementIsShown(widget_manager, parent, parent->values[child->parent_id].element);
+			b_shown = parent->b_visible && WidgetElementIsShown(widget_manager, parent, WidgetPlaceInParent(widget_manager, child));
 		}
 		b32 b_new = b_shown && !widget->b_appeared;
 		widget->b_appeared = b_shown;

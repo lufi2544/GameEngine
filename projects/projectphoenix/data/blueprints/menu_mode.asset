@@ -9,18 +9,6 @@ asset Blueprint
 			text ""
 			b_input false
 		}
-		{
-			name "background"
-			type BlueprintProperty_Widget
-			text ""
-			b_input false
-		}
-		{
-			name "rain"
-			type BlueprintProperty_Widget
-			text ""
-			b_input false
-		}
 	}
 	nodes
 	{
@@ -39,7 +27,7 @@ asset Blueprint
 			id 2
 			function "WidgetCreate"
 			target ""
-			x 300
+			x 360
 			y 60
 			next
 			{
@@ -60,12 +48,8 @@ asset Blueprint
 			id 3
 			function "PropertySetWidget"
 			target ""
-			x 620
+			x 680
 			y 60
-			next
-			{
-				4
-			}
 			values
 			{
 				{
@@ -86,188 +70,21 @@ asset Blueprint
 		}
 		{
 			id 4
-			function "WidgetCreate"
+			function "OnModeEnd"
 			target ""
-			x 940
-			y 60
-			next
-			{
-				5
-			}
-			values
-			{
-				{
-					name "asset"
-					text "../data/widgets/menu_background.asset"
-					from 0
-					through 0
-					output ""
-				}
-				{
-					name "z_order"
-					text "-20"
-					from 0
-					through 0
-					output ""
-				}
-			}
-		}
-		{
-			id 5
-			function "PropertySetWidget"
-			target ""
-			x 1260
-			y 60
+			x 40
+			y 260
 			next
 			{
 				6
 			}
-			values
-			{
-				{
-					name "property"
-					text "background"
-					from 0
-					through 0
-					output ""
-				}
-				{
-					name "value"
-					text ""
-					from 4
-					through 0
-					output "result"
-				}
-			}
 		}
 		{
-			id 6
-			function "WidgetCreate"
-			target ""
-			x 1580
-			y 60
-			next
-			{
-				7
-			}
-			values
-			{
-				{
-					name "asset"
-					text "../data/widgets/menu_rain.asset"
-					from 0
-					through 0
-					output ""
-				}
-				{
-					name "z_order"
-					text "-10"
-					from 0
-					through 0
-					output ""
-				}
-			}
-		}
-		{
-			id 7
-			function "PropertySetWidget"
-			target ""
-			x 1900
-			y 60
-			values
-			{
-				{
-					name "property"
-					text "rain"
-					from 0
-					through 0
-					output ""
-				}
-				{
-					name "value"
-					text ""
-					from 6
-					through 0
-					output "result"
-				}
-			}
-		}
-		{
-			id 8
-			function "OnModeEnd"
-			target ""
-			x 40
-			y 340
-			next
-			{
-				9
-			}
-		}
-		{
-			id 9
-			function "WidgetDestroy"
-			target ""
-			x 300
-			y 340
-			next
-			{
-				10
-			}
-			values
-			{
-				{
-					name "(widget)"
-					text ""
-					from 12
-					through 0
-					output ""
-				}
-			}
-		}
-		{
-			id 10
-			function "WidgetDestroy"
-			target ""
-			x 640
-			y 340
-			next
-			{
-				11
-			}
-			values
-			{
-				{
-					name "(widget)"
-					text ""
-					from 13
-					through 0
-					output ""
-				}
-			}
-		}
-		{
-			id 11
-			function "WidgetDestroy"
-			target ""
-			x 980
-			y 340
-			values
-			{
-				{
-					name "(widget)"
-					text ""
-					from 14
-					through 0
-					output ""
-				}
-			}
-		}
-		{
-			id 12
+			id 5
 			function "PropertyGetWidget"
 			target ""
-			x 300
-			y 480
+			x 40
+			y 360
 			values
 			{
 				{
@@ -280,34 +97,17 @@ asset Blueprint
 			}
 		}
 		{
-			id 13
-			function "PropertyGetWidget"
+			id 6
+			function "WidgetDestroy"
 			target ""
-			x 640
-			y 480
+			x 360
+			y 260
 			values
 			{
 				{
-					name "property"
-					text "background"
-					from 0
-					through 0
-					output ""
-				}
-			}
-		}
-		{
-			id 14
-			function "PropertyGetWidget"
-			target ""
-			x 980
-			y 480
-			values
-			{
-				{
-					name "property"
-					text "rain"
-					from 0
+					name "(widget)"
+					text ""
+					from 5
 					through 0
 					output ""
 				}

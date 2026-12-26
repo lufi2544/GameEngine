@@ -13,6 +13,7 @@ asset Widget
 		color { r 0.1 g 0.12 b 0.2 a 1 }
 		back_color { r 0.1 g 0.1 b 0.12 a 1 }
 		texture ""
+		widget ""
 		text ""
 		text_scale 1
 		b_center_text false
@@ -29,6 +30,7 @@ asset Widget
 		color { r 1 g 0.8 b 0.3 a 1 }
 		back_color { r 0.1 g 0.1 b 0.12 a 1 }
 		texture ""
+		widget ""
 		text "Paused"
 		text_scale 1
 		b_center_text true
@@ -45,6 +47,7 @@ asset Widget
 		color { r 0.2 g 0.3 b 0.5 a 1 }
 		back_color { r 0.1 g 0.1 b 0.12 a 1 }
 		texture ""
+		widget ""
 		text "Resume"
 		text_scale 1
 		b_center_text false
@@ -61,6 +64,7 @@ asset Widget
 		color { r 0.9 g 0.3 b 0.4 a 1 }
 		back_color { r 0.1 g 0.1 b 0.12 a 1 }
 		texture ""
+		widget ""
 		text ""
 		text_scale 1
 		b_center_text false

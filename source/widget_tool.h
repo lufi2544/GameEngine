@@ -84,6 +84,7 @@ struct widget_tool_t
 
 	widget_tool_texture_t textures[WIDGET_TOOL_TEXTURES_MAX];
 	u32 texture_count;
+	widget_insides_t insides; // the widgets it has inside, as their files are, to draw them (WidgetToolReadInsides)
 
 	// The canvas: the widget's area at a whole scale, and where its elements are on screen (last frame's layout).
 	ui_rect_t canvas_rect;
@@ -149,6 +150,11 @@ WidgetToolAddElement(widget_tool_t *tool, u32 type);
 /** The picture of an Image or a Button. The first one that it has: its size and its own colours, unless somebody chose others. */
 global_f void
 WidgetToolSetTexture(widget_tool_t *tool, u32 element, name_t texture);
+
+/** The widget that an element of type Widget has inside. The first one: its size, or the whole area if it is as big as the screen. False, with a notice, for one that this
+ * one is in, or itself. */
+global_f b32
+WidgetToolSetInside(widget_tool_t *tool, u32 element, name_t widget);
 
 /** A copy of the element (not of what is in it), called "<name>_copy", right after it and what is in it; it is picked. */
 global_f u32

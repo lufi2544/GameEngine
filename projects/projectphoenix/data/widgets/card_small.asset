@@ -13,6 +13,7 @@ asset Widget
 		color { r 0.36 g 0.22 b 0.55 a 1 }
 		back_color { r 0.1 g 0.1 b 0.12 a 1 }
 		texture "../data/textures/cards/card_frame_small.asset"
+		widget ""
 		text ""
 		text_scale 1
 		b_center_text false
@@ -29,6 +30,7 @@ asset Widget
 		color { r 1 g 1 b 1 a 1 }
 		back_color { r 0.1 g 0.1 b 0.12 a 1 }
 		texture "../data/textures/cards/strike.asset"
+		widget ""
 		text ""
 		text_scale 1
 		b_center_text false
@@ -45,6 +47,7 @@ asset Widget
 		color { r 1 g 1 b 1 a 1 }
 		back_color { r 0.1 g 0.1 b 0.12 a 1 }
 		texture ""
+		widget ""
 		text "Strike"
 		text_scale 1
 		b_center_text true
@@ -61,6 +64,7 @@ asset Widget
 		color { r 1 g 0.85 b 0.5 a 1 }
 		back_color { r 0.1 g 0.1 b 0.12 a 1 }
 		texture ""
+		widget ""
 		text "6 dmg r1"
 		text_scale 1
 		b_center_text true
@@ -77,6 +81,7 @@ asset Widget
 		color { r 0.75 g 0.8 b 0.95 a 1 }
 		back_color { r 0.1 g 0.1 b 0.12 a 1 }
 		texture ""
+		widget ""
 		text "20 cr"
 		text_scale 1
 		b_center_text true

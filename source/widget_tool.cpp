@@ -20,6 +20,7 @@ static const widget_tool_type_desc_t k_widget_tool_types[] =
 	{ WidgetElement_Label,       "label",  { 0.0f, 0.0f, 100.0f, 16.0f } },
 	{ WidgetElement_Button,      "button", { 0.0f, 0.0f, 100.0f, 24.0f } },
 	{ WidgetElement_ProgressBar, "bar",    { 0.0f, 0.0f, 100.0f, 8.0f  } },
+	{ WidgetElement_Widget,      "widget", { 0.0f, 0.0f, 160.0f, 90.0f } },
 };
 static_assert((ArrayCount(k_widget_tool_types)) == WidgetElement_Num, "A row per element type, in enum order");
 
@@ -722,6 +723,106 @@ WidgetToolSetTexture(widget_tool_t *tool, u32 element, name_t texture)
 	}
 }
 
+/* The files of the widgets inside (and of the ones inside them) are read: the ones that were not, or were saved again since. False if one of them is the one
+ * being edited: it would be inside itself. */
+internal_f b32
+WidgetToolReadInsides(widget_tool_t *tool)
+{
+	widget_insides_t *insides = &tool->insides;
+	u32 count = 0; // of the ones it still has: they are found in order, and the rest go
+	b32 b_in_itself = false;
+	for(u32 from = 0;
+		from <= count;
+		++from)
+	{
+		// From itself first, and then from each one found.
+		widget_asset_t *asset = (from == 0) ? &tool->widget : &insides->items[from - 1].asset;
+		for(u32 idx = 0;
+			idx < asset->element_count;
+			++idx)
+		{
+			name_t file = asset->elements[idx].widget.path;
+			if((asset->elements[idx].type != WidgetElement_Widget) || NameIsNone(file))
+			{
+				continue;
+			}
+			b_in_itself = b_in_itself || NameEquals(file, tool->file);
+			widget_inside_t *inside = WidgetInsidesFind(insides, file);
+			u32 place = inside ? (u32)(inside - insides->items) : WIDGET_INSIDES_MAX;
+			if((place < count) || (count == WIDGET_INSIDES_MAX))
+			{
+				continue; // found already; or no room: that one is not drawn
+			}
+			if(place != count)
+			{
+				insides->items[count] = {};
+				insides->items[count].file = file;
+			}
+			inside = &insides->items[count++];
+			insides->count = (insides->count > count) ? insides->count : count;
+
+			// Its file, if it is another since it was read.
+			u64 write_time = 0;
+			PlatformFileWriteTime(NameText(file), &write_time);
+			if(write_time == inside->write_time)
+			{
+				continue;
+			}
+			inside->write_time = write_time;
+			char error[SERIALIZER_ERROR_MAX];
+			SCRATCH_ARENA(&g_memory.transient);
+			widget_asset_t *read = push_struct(temp_arena, widget_asset_t);
+			if(!WidgetAssetLoad(tool->shared_data, NameText(file), read, error))
+			{
+				LOG(LogWidget, Warning, "%s, inside this widget, could not be read: %s", NameText(file), error);
+				*read = {};
+			}
+			inside->asset = *read;
+			for(u32 element = 0;
+				element < WIDGET_ELEMENTS_MAX;
+				++element)
+			{
+				inside->textures[element] = (element < read->element_count) ? WidgetToolTexture(tool, read->elements[element].texture) : 0;
+			}
+		}
+	}
+	insides->count = count;
+	return !b_in_itself;
+}
+
+global_f b32
+WidgetToolSetInside(widget_tool_t *tool, u32 element, name_t widget)
+{
+	widget_element_t *it = &tool->widget.elements[element];
+	name_t before = it->widget.path;
+	it->widget.path = widget;
+	if(!WidgetToolReadInsides(tool))
+	{
+		it->widget.path = before;
+		EditorNoticeSay(&tool->notice, LogVerbosity_Error, "NOT put inside: %s would be inside itself", EditorFileName(NameText(tool->file)));
+		return false;
+	}
+
+	// The first one: as big as it is. One for the whole screen goes with the sides of the widget. Only if the size is still as it was made.
+	widget_offsets_t made = k_widget_tool_types[WidgetElement_Widget].offsets;
+	widget_inside_t *inside = WidgetInsidesFind(&tool->insides, widget);
+	b32 b_size_as_made = (it->offsets.x1 - it->offsets.x0 == made.x1 - made.x0) && (it->offsets.y1 - it->offsets.y0 == made.y1 - made.y0);
+	if(NameIsNone(before) && inside && b_size_as_made && (inside->asset.element_count > 0))
+	{
+		if((inside->asset.width >= WIDGET_UI_DESIGN_WIDTH) && (inside->asset.height >= WIDGET_UI_DESIGN_HEIGHT))
+		{
+			it->anchors = k_widget_tool_anchor_presets[WidgetToolAnchors_Stretch].anchors;
+			it->offsets = {};
+		}
+		else
+		{
+			it->offsets.x1 = it->offsets.x0 + inside->asset.width;
+			it->offsets.y1 = it->offsets.y0 + inside->asset.height;
+		}
+	}
+	return true;
+}
+
 /* Shown on the canvas: it and every parent it has. */
 internal_f b32
 WidgetToolIsShown(widget_tool_t *tool, u32 element)
@@ -831,6 +932,17 @@ WidgetToolSnap(f32 value, b32 b_snap)
 	return F32Floor(value / step + 0.5f) * step;
 }
 
+/* The one inside, in its own tab (a double click). */
+internal_f void
+WidgetToolOpenInside(widget_tool_t *tool, u32 element, b32 b_window)
+{
+	if((element < tool->widget.element_count) && (tool->widget.elements[element].type == WidgetElement_Widget))
+	{
+		tool->open_asset.path = tool->widget.elements[element].widget.path;
+		tool->open_asset.b_window = b_window;
+	}
+}
+
 internal_f void
 WidgetToolBuildCanvas(widget_tool_t *tool, ui_state_t *ui, ui_input_t *input, font_t *mono_font)
 {
@@ -872,7 +984,8 @@ WidgetToolBuildCanvas(widget_tool_t *tool, ui_state_t *ui, ui_input_t *input, fo
 			UIPushFont(ui, mono_font);
 			widget_moment_t moment;
 			WidgetAssetMomentAt(&tool->widget, tool->timelines.timeline, tool->timelines.second, &moment);
-			WidgetAssetBuild(ui, &tool->widget, textures, in_canvas, tool->scale, 0, UIBoxFlag_NoMouse, tool->timelines.b_seen ? &moment : 0, 0);
+			WidgetToolReadInsides(tool);
+			WidgetAssetBuild(ui, &tool->widget, textures, in_canvas, tool->scale, 0, UIBoxFlag_NoMouse, tool->timelines.b_seen ? &moment : 0, &tool->insides);
 			UIPopFont(ui);
 		}
 	}
@@ -884,6 +997,10 @@ WidgetToolBuildCanvas(widget_tool_t *tool, ui_state_t *ui, ui_input_t *input, fo
 	ui_signal_t signal = UISignalFromBox(ui, over);
 	f32 mouse_x = input->mouse_x;
 	f32 mouse_y = input->mouse_y;
+	if(signal.b_double_clicked)
+	{
+		WidgetToolOpenInside(tool, tool->selected, input->b_ctrl);
+	}
 	if(signal.b_pressed && tool->timelines.b_seen)
 	{
 		// It is seen as it is at a second: back to the widget as it is, with what was pressed picked, and nothing is moved.
@@ -1042,9 +1159,14 @@ WidgetToolBuildTree(widget_tool_t *tool, ui_state_t *ui, ui_rect_t rect)
 		            idx);
 		ui_box_t *box = UIBuildBox(ui, UIBoxFlag_Clickable | UIBoxFlag_DrawText | UIBoxFlag_DrawHotEffects, row);
 		box->text_color = (idx == tool->selected) ? ui->theme.accent : (element->b_visible ? ui->theme.text : ui->theme.text_weak);
-		if(UISignalFromBox(ui, box).b_clicked)
+		ui_signal_t signal = UISignalFromBox(ui, box);
+		if(signal.b_clicked)
 		{
 			tool->selected = idx;
+		}
+		if(signal.b_double_clicked)
+		{
+			WidgetToolOpenInside(tool, idx, ui->input.b_ctrl);
 		}
 	}
 	UIPanelEnd(ui);
@@ -1246,7 +1368,21 @@ WidgetToolBuildProperties(widget_tool_t *tool, ui_state_t *ui, ui_rect_t rect)
 	UIDragNumber(ui, "right###x1", &element->offsets.x1, 0.5f, WIDGET_TOOL_SNAP);
 	UIDragNumber(ui, "bottom###y1", &element->offsets.y1, 0.5f, WIDGET_TOOL_SNAP);
 
-	WidgetToolColor(ui, (char*)"color", (char*)"###color", &element->color);
+	if(element->type == WidgetElement_Widget)
+	{
+		context.soft_asset_type = AssetType_Widget;
+		soft_asset_t inside = element->widget;
+		EditorDrawEditableValue(ui, (char*)"widget###widget_inside", (char*)"widget", MetaType_soft_asset_t, &inside, &context);
+		if(!NameEquals(inside.path, element->widget.path))
+		{
+			WidgetToolSetInside(tool, picked, inside.path);
+		}
+	}
+	else
+	{
+		element->widget = {}; // it was one: its file does not say one that nobody makes
+		WidgetToolColor(ui, (char*)"color", (char*)"###color", &element->color);
+	}
 	if(element->type == WidgetElement_ProgressBar)
 	{
 		WidgetToolColor(ui, (char*)"back", (char*)"###back_color", &element->back_color);
