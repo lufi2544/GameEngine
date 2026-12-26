@@ -353,14 +353,14 @@ GAME_EXPORT GAME_INIT(GameInit)
 #ifdef TEST_GAME_WIDGETS
 	widget_manager_t *widget_manager = SUBSYSTEM(shared_data, WidgetManager);
 	player_controller_t *player = SUBSYSTEM(shared_data, PlayerController);
-	widget_handle_t hud = WidgetManagerSpawn(widget_manager, player, (char*)"../../../tests/data/widgets/test_hud.asset", WIDGET_HANDLE_NONE, 0,
+	widget_handle_t hud = WidgetManagerSpawn(widget_manager, (char*)"../../../tests/data/widgets/test_hud.asset", WIDGET_HANDLE_NONE, 0,
 	                                         g_test_game_hud_names, ArrayCount(g_test_game_hud_names));
 	WidgetManagerSetText(widget_manager, hud, 0, (char*)"Turn 1");
 	WidgetManagerSetValue(widget_manager, hud, 1, 0.75f);
-	widget_handle_t badge = WidgetManagerSpawn(widget_manager, player, (char*)"../../../tests/data/widgets/test_badge.asset", hud, 2,
+	widget_handle_t badge = WidgetManagerSpawn(widget_manager, (char*)"../../../tests/data/widgets/test_badge.asset", hud, 2,
 	                                           g_test_game_badge_names, ArrayCount(g_test_game_badge_names));
 	WidgetManagerSetText(widget_manager, badge, 0, (char*)"5");
-	widget_handle_t bar = WidgetManagerSpawn(widget_manager, player, (char*)"../../../tests/data/widgets/test_bar.asset", WIDGET_HANDLE_NONE, 0,
+	widget_handle_t bar = WidgetManagerSpawn(widget_manager, (char*)"../../../tests/data/widgets/test_bar.asset", WIDGET_HANDLE_NONE, 0,
 	                                         g_test_game_bar_names, ArrayCount(g_test_game_bar_names));
 	WidgetManagerSetValue(widget_manager, bar, 0, 0.6f);
 	vec3_t over_head = { 0.0f, 2.0f, 0.0f };

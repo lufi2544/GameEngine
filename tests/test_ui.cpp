@@ -189,10 +189,11 @@ TEST_SUITE("ui")
 		                                     ui_rect_t{ -10.0f, 0.0f, 10.0f, 5.0f }, 1.0f);
 		CHECK_UI_RECT(inside, 191.0f, 50.0f, 211.0f, 55.0f); // 200.5 rounds up: whole pixels
 
-		CHECK_EQ(UIScaleForHeight(1080.0f, 360.0f), 3u);
-		CHECK_EQ(UIScaleForHeight(719.0f, 360.0f), 1u);  // never 1.99: whole steps
-		CHECK_EQ(UIScaleForHeight(100.0f, 360.0f), 1u);  // at least 1
-		CHECK_EQ(UIScaleForHeight(1080.0f, 0.0f), 1u);
+		CHECK_EQ(UIScaleForWindow(1920.0f, 1080.0f, 640.0f, 360.0f), 3u);
+		CHECK_EQ(UIScaleForWindow(1280.0f, 719.0f, 640.0f, 360.0f), 1u); // never 1.99: whole steps
+		CHECK_EQ(UIScaleForWindow(700.0f, 1080.0f, 640.0f, 360.0f), 1u); // a narrow one: both sides fit
+		CHECK_EQ(UIScaleForWindow(100.0f, 100.0f, 640.0f, 360.0f), 1u);  // at least 1
+		CHECK_EQ(UIScaleForWindow(1920.0f, 1080.0f, 640.0f, 0.0f), 1u);
 	}
 
 	TEST_CASE_FIXTURE(tests_ui_t, "text scale: the letters, and the size they take, a whole number of times bigger")

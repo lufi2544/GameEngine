@@ -55,7 +55,7 @@ CardWidgetMake(engine_shared_data_t *shared_data, char *asset, u32 card)
 {
 	widget_manager_t *widget_manager = SUBSYSTEM(shared_data, WidgetManager);
 	card_desc_t *desc = BattleCardDesc(card);
-	widget_handle_t widget = WidgetManagerSpawn(widget_manager, SUBSYSTEM(shared_data, PlayerController), asset, WIDGET_HANDLE_NONE, 0,
+	widget_handle_t widget = WidgetManagerSpawn(widget_manager, asset, WIDGET_HANDLE_NONE, 0,
 	                                            (widget_element_name_desc_t*)k_card_widget_names, ArrayCount(k_card_widget_names));
 	if(!desc)
 	{

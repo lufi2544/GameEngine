@@ -232,7 +232,7 @@ WidgetResolveNames(widget_manager_t *widget_manager, widget_t *widget)
 }
 
 global_f widget_handle_t
-WidgetManagerSpawn(widget_manager_t *widget_manager, player_controller_t *owner, char *asset, widget_handle_t parent, u32 parent_id,
+WidgetManagerSpawn(widget_manager_t *widget_manager, char *asset, widget_handle_t parent, u32 parent_id,
                    widget_element_name_desc_t *names, u32 count)
 {
 	if(!widget_manager || !asset)
@@ -285,7 +285,6 @@ WidgetManagerSpawn(widget_manager_t *widget_manager, player_controller_t *owner,
 	widget->b_alive = true;
 	widget->version = version;
 	widget->asset = asset_handle;
-	widget->owner = owner;
 	widget->names = names;
 	widget->name_count = names ? count : 0;
 	widget->b_visible = true;
@@ -779,7 +778,22 @@ WidgetManagerSetWidgetVisible(widget_manager_t *widget_manager, widget_handle_t 
 	{
 		return false;
 	}
-	widget_manager->widgets[slot].b_visible = b_visible;
+	widget_t *it = &widget_manager->widgets[slot];
+	if(b_visible && !it->b_visible)
+	{
+		// Seen again as it is, not as the animation that took it away left it.
+		it->shift = {};
+		for(u32 idx = it->motion_count;
+			idx > 0;
+			--idx)
+		{
+			if(NameIsNone(it->motions[idx - 1].element))
+			{
+				it->motions[idx - 1] = it->motions[--it->motion_count];
+			}
+		}
+	}
+	it->b_visible = b_visible;
 	return true;
 }
 
@@ -1255,10 +1269,12 @@ WidgetTick(widget_manager_t *widget_manager, u32 slot, widget_frame_t *frame, ui
 	f32 opacities[WIDGET_ELEMENTS_MAX];
 	WidgetBuildElements(frame->ui, &asset_slot->asset, asset_slot->textures, &target, slot, area, frame->scale, opacity, b_build, 0, rects, shown, opacities);
 
+	u32 next = 0;
 	for(u32 child = widget->first_child;
-		child;
-		child = widget_manager->widgets[child].next_sibling)
+		child && widget_manager->widgets[child].b_alive && (widget_manager->widgets[child].parent == slot);
+		child = next)
 	{
+		next = widget_manager->widgets[child].next_sibling; // now: a click may destroy it while it is built
 		u32 element = widget->values[widget_manager->widgets[child].parent_id].element; // WIDGET_ELEMENTS_MAX: the asset has it no more
 		b32 b_child_build = b_build && (element < asset_slot->asset.element_count) && shown[element];
 		ui_rect_t child_area = (element < asset_slot->asset.element_count) ? rects[element] : area;
@@ -1319,6 +1335,37 @@ WidgetManagerReload(widget_manager_t *widget_manager)
 	}
 }
 
+/** Whether an element of a widget is shown, and all it is in: what was set wins over its asset. False for one that the asset has not. */
+internal_f b32
+WidgetElementIsShown(widget_manager_t *widget_manager, widget_t *widget, u32 element)
+{
+	widget_asset_t *asset = &widget_manager->assets[widget->asset].asset;
+	if(element >= asset->element_count)
+	{
+		return false;
+	}
+	for(u32 at = element;
+		at != WIDGET_NO_PARENT;
+		at = asset->parent_of[at])
+	{
+		b32 b_visible = asset->elements[at].b_visible;
+		for(u32 idx = 0;
+			idx < WIDGET_VALUES_MAX;
+			++idx)
+		{
+			if((widget->values[idx].element == at) && widget->values[idx].b_visible_set)
+			{
+				b_visible = widget->values[idx].b_visible;
+			}
+		}
+		if(!b_visible)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
 global_f void
 WidgetManagerSayAppeared(widget_manager_t *widget_manager)
 {
@@ -1331,13 +1378,14 @@ WidgetManagerSayAppeared(widget_manager_t *widget_manager)
 		{
 			continue;
 		}
-		// It and the ones it is in are shown.
+		// It is shown, and the ones it is in, with the element of each one where it lives.
 		b32 b_shown = widget->b_visible;
-		for(u32 parent = widget->parent;
-			b_shown && (parent != 0);
-			parent = widget_manager->widgets[parent].parent)
+		for(widget_t *child = widget;
+			b_shown && (child->parent != 0);
+			child = &widget_manager->widgets[child->parent])
 		{
-			b_shown = widget_manager->widgets[parent].b_visible;
+			widget_t *parent = &widget_manager->widgets[child->parent];
+			b_shown = parent->b_visible && WidgetElementIsShown(widget_manager, parent, parent->values[child->parent_id].element);
 		}
 		b32 b_new = b_shown && !widget->b_appeared;
 		widget->b_appeared = b_shown;
@@ -1371,7 +1419,7 @@ WidgetManagerProcess(widget_manager_t *widget_manager, ui_state_t *ui, camera_t 
 	frame.view_width = view_width;
 	frame.view_height = view_height;
 	frame.dt = dt;
-	frame.scale = (f32)UIScaleForHeight((f32)view_height, WIDGET_UI_DESIGN_HEIGHT);
+	frame.scale = (f32)UIScaleForWindow((f32)view_width, (f32)view_height, WIDGET_UI_DESIGN_WIDTH, WIDGET_UI_DESIGN_HEIGHT);
 	ui_rect_t screen = { 0.0f, top, (f32)view_width, (f32)view_height };
 	// A copy: a tick may not destroy, but the roots are walked by slot, not by pointer.
 	SCRATCH_ARENA(&g_memory.transient);

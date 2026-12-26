@@ -10,14 +10,15 @@
  *
  * Where it is: a root's area is the screen (moved by WidgetManagerSetPosition), or the point of an actor on screen
  * (WidgetManagerFollowActor: a health bar over a head); a child's area is the rect of its parent's element. Its elements are pinned in
- * it with anchors, their offsets in design pixels times the UI's scale (the window's height over WIDGET_UI_DESIGN_HEIGHT, whole).
+ * it with anchors, their offsets in design pixels times the UI's scale (how many times WIDGET_UI_DESIGN_WIDTH x WIDGET_UI_DESIGN_HEIGHT fits in the window, whole).
  *
  * The game names the elements it changes with its own enum (widget_element_name_desc_t, resolved when it is made) and sets their text,
  * image, value, colour or visibility by that id: what it set wins over the asset. Clicks and the mouse over buttons are one event of
  * the event manager (WidgetManagerEvent, payload widget_event_t). A widget asset saved while the game runs is read again (every
  * WIDGET_RELOAD_SECONDS): its widgets keep what the game set, by name. When the game stops, its widgets go. */
 
-#define WIDGET_UI_DESIGN_HEIGHT 360.0f // design pixels of the screen's height: the UI's scale is the window's height over it, whole
+#define WIDGET_UI_DESIGN_WIDTH  640.0f // design pixels of the screen: the UI's scale is as many times as both of its sides fit in the window, whole
+#define WIDGET_UI_DESIGN_HEIGHT 360.0f
 #define WIDGET_RELOAD_SECONDS   0.25f
 
 /* A widget asset in use, shared by its widgets. */
@@ -32,7 +33,7 @@ struct widget_asset_slot_t
 
 #define WIDGET_VALUES_MAX WIDGET_ELEMENTS_MAX // of a widget: the game's ids, and the elements its blueprint set. Never more than elements it has
 
-#define WIDGET_MOTIONS_MAX 8 // of a widget, going on at a time
+#define WIDGET_MOTIONS_MAX 32 // of a widget, going on at a time
 
 /* A number of an element, or of the whole widget, that is going from one to another. */
 struct widget_motion_t
@@ -86,7 +87,6 @@ struct widget_t
 	b32 b_alive;
 	u32 version;                  // of its handle: up when it is destroyed
 	u32 asset;                    // its slot in assets
-	player_controller_t *owner;
 	u32 parent;                   // slot of the widget it is in, 0 = a root
 	u32 parent_id;                // the game's id of the parent's element it lives in: which element that is may change if its asset is read again
 	u32 first_child;              // slots, 0 = none: its children, in the order they were made
@@ -130,12 +130,12 @@ WidgetManagerMemoryFor(u32 max_widgets, u32 max_assets);
 global_f b32
 WidgetManagerInit(widget_manager_t *widget_manager, arena_t *memory, engine_shared_data_t *shared_data);
 
-/** A widget of this asset (its path, "../data/widgets/hand.asset"), for this player, the game's names of its elements (names, count;
+/** A widget of this asset (its path, "../data/widgets/hand.asset"), with the game's names of its elements (names, count;
  * 0 = it names none). parent NONE: a root, on the screen; else it lives in the element of the parent that the parent's id parent_id
  * names. NONE (logged) if the asset can not be read, the parent or its element are not there, or there is no room. */
 MY_GAME_API()
 global_f widget_handle_t
-WidgetManagerSpawn(widget_manager_t *widget_manager, player_controller_t *owner, char *asset, widget_handle_t parent, u32 parent_id,
+WidgetManagerSpawn(widget_manager_t *widget_manager, char *asset, widget_handle_t parent, u32 parent_id,
                    widget_element_name_desc_t *names, u32 count);
 
 /** It and its children go. A handle of one that is gone: nothing. */

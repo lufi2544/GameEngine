@@ -24,7 +24,7 @@ static_assert((ArrayCount(k_explore_hud_names)) == ExploreHudId_Num, "A name per
 internal_f widget_handle_t
 ExploreHudSpawn(engine_shared_data_t *shared_data, char *asset, u32 name_count)
 {
-	return WidgetManagerSpawn(SUBSYSTEM(shared_data, WidgetManager), SUBSYSTEM(shared_data, PlayerController), asset, WIDGET_HANDLE_NONE, 0,
+	return WidgetManagerSpawn(SUBSYSTEM(shared_data, WidgetManager), asset, WIDGET_HANDLE_NONE, 0,
 	                          (widget_element_name_desc_t*)k_explore_hud_names, name_count);
 }
 

@@ -107,7 +107,7 @@ struct tests_widgets_t
 
 	widget_handle_t Hud()
 	{
-		return WidgetManagerSpawn(widget_manager, 0, (char*)TESTS_WIDGET_HUD, WIDGET_HANDLE_NONE, 0, g_tests_hud_names,
+		return WidgetManagerSpawn(widget_manager, (char*)TESTS_WIDGET_HUD, WIDGET_HANDLE_NONE, 0, g_tests_hud_names,
 		                          ArrayCount(g_tests_hud_names));
 	}
 
@@ -251,10 +251,10 @@ TEST_CASE_FIXTURE(tests_widgets_t, "what the game sets by its ids wins over the 
 TEST_CASE_FIXTURE(tests_widgets_t, "a tree: a child lives in its parent's element, is hidden with it, and goes with it")
 {
 	widget_handle_t hud = Hud();
-	widget_handle_t badge = WidgetManagerSpawn(widget_manager, 0, (char*)TESTS_WIDGET_BADGE, hud, TestsHud_Slot, g_tests_badge_names,
+	widget_handle_t badge = WidgetManagerSpawn(widget_manager, (char*)TESTS_WIDGET_BADGE, hud, TestsHud_Slot, g_tests_badge_names,
 	                                           ArrayCount(g_tests_badge_names));
 	REQUIRE(WidgetManagerIsAlive(widget_manager, badge));
-	CHECK_FALSE(WidgetManagerIsAlive(widget_manager, WidgetManagerSpawn(widget_manager, 0, (char*)TESTS_WIDGET_BADGE, hud, TestsHud_Missing,
+	CHECK_FALSE(WidgetManagerIsAlive(widget_manager, WidgetManagerSpawn(widget_manager, (char*)TESTS_WIDGET_BADGE, hud, TestsHud_Missing,
 	                                                                    0, 0))); // an element it did not name
 	CHECK(WidgetManagerSetText(widget_manager, badge, 1, (char*)"7"));
 	CHECK(WidgetManagerSetPosition(widget_manager, badge, 2.0f, 0.0f));
@@ -275,6 +275,54 @@ TEST_CASE_FIXTURE(tests_widgets_t, "a tree: a child lives in its parent's elemen
 	WidgetManagerDestroy(widget_manager, hud);
 	CHECK_FALSE(WidgetManagerIsAlive(widget_manager, badge));
 	CHECK_EQ(widget_manager->root_count, 0u);
+}
+
+TEST_CASE_FIXTURE(tests_widgets_t, "a child destroyed by its own click: its brothers are there in that frame too; a narrow window makes everything smaller")
+{
+	widget_handle_t hud = Hud();
+	widget_handle_t first = WidgetManagerSpawn(widget_manager, (char*)TESTS_WIDGET_HUD, hud, TestsHud_Slot, g_tests_hud_names, ArrayCount(g_tests_hud_names));
+	widget_handle_t second = WidgetManagerSpawn(widget_manager, (char*)TESTS_WIDGET_BADGE, hud, TestsHud_Slot, g_tests_badge_names, ArrayCount(g_tests_badge_names));
+	REQUIRE(second.value != 0);
+	WidgetManagerSetPosition(widget_manager, first, -200.0f, 60.0f); // out from under the other one
+	struct tests_destroyer_t
+	{
+		widget_manager_t *widget_manager;
+		widget_handle_t widget;
+		static void OnClick(void *context, void *payload)
+		{
+			tests_destroyer_t *destroyer = (tests_destroyer_t*)context;
+			if(((widget_event_t*)payload)->type == WidgetEvent_Clicked)
+			{
+				WidgetManagerDestroy(destroyer->widget_manager, destroyer->widget);
+			}
+		}
+	};
+	tests_destroyer_t destroyer = { widget_manager, first };
+	REQUIRE(EventManagerBind(event_manager, WidgetManagerEvent(widget_manager), tests_destroyer_t::OnClick, &destroyer, EventOwner_Engine).value != 0);
+	Frame();
+	ui_box_t *button = 0;
+	for(u32 idx = 0;
+		!button && (idx < WIDGET_ELEMENTS_MAX);
+		++idx)
+	{
+		ui_box_t *box = Box(first, idx);
+		button = (box && (box->flags & UIBoxFlag_Clickable) && (box->flags & UIBoxFlag_DrawHotEffects)) ? box : 0;
+	}
+	REQUIRE(button);
+	ui.MoveMouse(button->rect.x1 - 4.0f, (button->rect.y0 + button->rect.y1) * 0.5f); // its own slot is over the rest of it
+	Frame();
+	ui.Press();
+	Frame();
+	ui.Release();
+	Frame();
+	CHECK_FALSE(WidgetManagerIsAlive(widget_manager, first));
+	CHECK(Box(second, 0) != nullptr); // in the frame of the click
+
+	f32 wide = Box(second, 0)->rect.x1 - Box(second, 0)->rect.x0;
+	ui.Begin();
+	WidgetManagerProcess(widget_manager, &ui.ui, &camera, 0, 700, 720, 0.0f, 0.016f);
+	ui.End();
+	CHECK_EQ(Box(second, 0)->rect.x1 - Box(second, 0)->rect.x0, wide * 0.5f);
 }
 
 TEST_CASE_FIXTURE(tests_widgets_t, "a button: the mouse over it and off it, and a click, are events of the widget with the game's id")
@@ -311,7 +359,7 @@ TEST_CASE_FIXTURE(tests_widgets_t, "following an actor: its area is the actor's 
 {
 	tests_one_actor_t one;
 	widget_element_name_desc_t names[] = { { 0, "health" } };
-	widget_handle_t bar = WidgetManagerSpawn(widget_manager, 0, (char*)TESTS_WIDGET_BAR, WIDGET_HANDLE_NONE, 0, names, 1);
+	widget_handle_t bar = WidgetManagerSpawn(widget_manager, (char*)TESTS_WIDGET_BAR, WIDGET_HANDLE_NONE, 0, names, 1);
 	transform_t transform = one.actor->transform;
 	transform.position = { 2.0f, 0.0f, -1.0f };
 	ActorManagerActorSetTransform(&one.actor_manager, ActorHandleOf(one.actor), &transform);
@@ -335,7 +383,7 @@ TEST_CASE_FIXTURE(tests_widgets_t, "an asset saved while it is in use is read ag
 	buffer_t original = {};
 	REQUIRE(PlatformReadFile(TestsLevelArena(), (char*)TESTS_WIDGET_HUD, &original));
 	REQUIRE(PlatformWriteFile((char*)"engine_tests_widget_hud.tmp", original.data, (u32)original.size));
-	widget_handle_t hud = WidgetManagerSpawn(widget_manager, 0, (char*)"engine_tests_widget_hud.tmp", WIDGET_HANDLE_NONE, 0,
+	widget_handle_t hud = WidgetManagerSpawn(widget_manager, (char*)"engine_tests_widget_hud.tmp", WIDGET_HANDLE_NONE, 0,
 	                                         g_tests_hud_names, ArrayCount(g_tests_hud_names));
 	REQUIRE(WidgetManagerIsAlive(widget_manager, hud));
 	CHECK(WidgetManagerSetText(widget_manager, hud, TestsHud_Title, (char*)"kept"));
@@ -373,8 +421,8 @@ TEST_CASE_FIXTURE(tests_widgets_t, "a child stays in its parent's element when t
 	                    "element { name \"slot\" type WidgetElement_Panel offsets { x0 200 y0 0 x1 300 y1 50 } } }";
 	static widget_element_name_desc_t k_names[] = { { 0, (char*)"slot" } };
 	TestsWriteTextFile((char*)"engine_tests_widget_hud.tmp", TestsFormat("version 1 asset Widget { %s", slot).to_cstr());
-	widget_handle_t hud = WidgetManagerSpawn(widget_manager, 0, (char*)"engine_tests_widget_hud.tmp", WIDGET_HANDLE_NONE, 0, k_names, 1);
-	widget_handle_t badge = WidgetManagerSpawn(widget_manager, 0, (char*)TESTS_WIDGET_BADGE, hud, 0, 0, 0);
+	widget_handle_t hud = WidgetManagerSpawn(widget_manager, (char*)"engine_tests_widget_hud.tmp", WIDGET_HANDLE_NONE, 0, k_names, 1);
+	widget_handle_t badge = WidgetManagerSpawn(widget_manager, (char*)TESTS_WIDGET_BADGE, hud, 0, 0, 0);
 	REQUIRE(WidgetManagerIsAlive(widget_manager, badge));
 	Frame();
 	REQUIRE(Box(badge, 0));
@@ -401,7 +449,7 @@ TEST_CASE_FIXTURE(tests_widgets_t, "an image takes its texture from the asset re
 	tests_assets_scope_t assets;
 	assets.Add(AssetType_Texture, "../data/textures/sprite_test.asset", "../data/textures/sprite_test.png");
 	u32 texture = assets.AddLoadedTexture("../data/textures/sprite_test.png");
-	widget_handle_t badge = WidgetManagerSpawn(widget_manager, 0, (char*)TESTS_WIDGET_BADGE, WIDGET_HANDLE_NONE, 0, g_tests_badge_names,
+	widget_handle_t badge = WidgetManagerSpawn(widget_manager, (char*)TESTS_WIDGET_BADGE, WIDGET_HANDLE_NONE, 0, g_tests_badge_names,
 	                                           ArrayCount(g_tests_badge_names));
 	REQUIRE(WidgetManagerIsAlive(widget_manager, badge));
 	Frame();
@@ -464,7 +512,7 @@ struct tests_widget_blueprint_t : tests_blueprint_fixture_t
 	widget_handle_t Spawn(widget_handle_t parent = WIDGET_HANDLE_NONE)
 	{
 		static widget_element_name_desc_t names[] = { { 0, "title" } }; // the rest are only its blueprint's
-		return WidgetManagerSpawn(widget_manager, 0, (char*)TESTS_WIDGET_WITH_BLUEPRINT, parent, 0, names, ArrayCount(names));
+		return WidgetManagerSpawn(widget_manager, (char*)TESTS_WIDGET_WITH_BLUEPRINT, parent, 0, names, ArrayCount(names));
 	}
 
 	void Build()
@@ -511,6 +559,15 @@ TEST_CASE_FIXTURE(tests_widget_blueprint_t, "a widget's blueprint begins when it
 	WidgetManagerSetWidgetVisible(widget_manager, widget, true);
 	Update(0.1f);
 	CHECK_EQ(Way(), "1 OnWidgetAppear > 1 OnWidgetAppear > 1 OnWidgetAppear");
+
+	// Its element hidden, or the one that is in, and shown again: only the one that lives there.
+	WidgetManagerSetVisible(widget_manager, widget, 0, false);
+	Update(0.1f);
+	CHECK_FALSE(WidgetManagerFindWidget(widget_manager, child)->b_appeared);
+	CHECK(WidgetManagerFindWidget(widget_manager, widget)->b_appeared);
+	WidgetManagerSetVisible(widget_manager, widget, 0, true);
+	Update(0.1f);
+	CHECK_EQ(Way(), "1 OnWidgetAppear > 1 OnWidgetAppear > 1 OnWidgetAppear > 1 OnWidgetAppear");
 }
 
 TEST_CASE_FIXTURE(tests_widget_blueprint_t, "its boxes set its elements by their names: over the asset, in the same place as the game, and they stay when the file is read again")
@@ -567,7 +624,7 @@ TEST_CASE_FIXTURE(tests_widget_blueprint_t, "every element of a full widget can 
 	}
 	TestsWriteTextFile((char*)TESTS_WIDGET_WITH_BLUEPRINT, TestsFormat("version 1 asset Widget { %s }", elements.to_cstr()).to_cstr());
 	static widget_element_name_desc_t names[] = { { 0, "e3" }, { 9, "e20" } };
-	widget_handle_t widget = WidgetManagerSpawn(widget_manager, 0, (char*)TESTS_WIDGET_WITH_BLUEPRINT, WIDGET_HANDLE_NONE, 0, names, ArrayCount(names));
+	widget_handle_t widget = WidgetManagerSpawn(widget_manager, (char*)TESTS_WIDGET_WITH_BLUEPRINT, WIDGET_HANDLE_NONE, 0, names, ArrayCount(names));
 	for(u32 idx = 0;
 		idx < WIDGET_ELEMENTS_MAX;
 		++idx)
@@ -789,10 +846,16 @@ TEST_CASE_FIXTURE(tests_widget_animation_t, "as many at a time as fit; one of an
 	widget_handle_t widget = Spawn();
 	const char *elements[] = { "title", "yes", "no", "life" };
 	for(u32 idx = 0;
-		idx < WIDGET_MOTIONS_MAX;
+		idx < 2 * (ArrayCount(elements));
 		++idx)
 	{
 		REQUIRE(Animate(widget, elements[idx / 2], (idx % 2) ? WidgetAnimated_X : WidgetAnimated_Y, 0.0f, 10.0f, 1.0f));
+	}
+	for(u32 idx = It(widget)->motion_count;
+		idx < WIDGET_MOTIONS_MAX;
+		++idx)
+	{
+		It(widget)->motions[It(widget)->motion_count++] = It(widget)->motions[2]; // full: "yes" again and again
 	}
 	CHECK_FALSE(Animate(widget, "", WidgetAnimated_X, 0.0f, 10.0f, 1.0f));
 	CHECK_EQ(It(widget)->shift.x, 0.0f);
@@ -806,6 +869,32 @@ TEST_CASE_FIXTURE(tests_widget_animation_t, "as many at a time as fit; one of an
 	Frame(0.1f);
 	CHECK_EQ(It(widget)->motion_count, 2u);
 	Frame(0.5f);
+	CHECK_EQ(Value(widget, "title")->shift.x, 10.0f);
+}
+
+TEST_CASE_FIXTURE(tests_widget_animation_t, "faded out, hidden and shown again: it is seen; one that is shown already goes on with its animation")
+{
+	widget_handle_t widget = Spawn();
+	REQUIRE(Animate(widget, "", WidgetAnimated_Opacity, 1.0f, 0.0f, 0.2f));
+	Frame(0.3f);
+	CHECK_EQ(It(widget)->shift.transparency, 1.0f);
+	WidgetManagerSetWidgetVisible(widget_manager, widget, false);
+	WidgetManagerSetWidgetVisible(widget_manager, widget, true);
+	Frame(0.016f);
+	CHECK_EQ(It(widget)->shift.transparency, 0.0f);
+	CHECK(Box(widget, 1) != nullptr);
+
+	// Shown halfway through going away: what was taking it away is over. Its elements go on.
+	REQUIRE(Animate(widget, "", WidgetAnimated_Opacity, 1.0f, 0.0f, 1.0f));
+	REQUIRE(Animate(widget, "title", WidgetAnimated_X, 0.0f, 10.0f, 1.0f));
+	Frame(0.5f);
+	WidgetManagerSetWidgetVisible(widget_manager, widget, true); // nothing: it is shown
+	CHECK_EQ(It(widget)->motion_count, 2u);
+	WidgetManagerSetWidgetVisible(widget_manager, widget, false);
+	WidgetManagerSetWidgetVisible(widget_manager, widget, true);
+	CHECK_EQ(It(widget)->motion_count, 1u);
+	Frame(1.0f);
+	CHECK_EQ(It(widget)->shift.transparency, 0.0f);
 	CHECK_EQ(Value(widget, "title")->shift.x, 10.0f);
 }
 

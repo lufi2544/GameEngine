@@ -101,7 +101,7 @@ CardsScreenOpen(cards_screen_t *screen, engine_shared_data_t *shared_data, u32 p
 	screen->page = page;
 	screen->hovered = DECK_CARDS_MAX;
 	screen->clicked = DECK_CARDS_MAX;
-	screen->widget = WidgetManagerSpawn(widget_manager, SUBSYSTEM(shared_data, PlayerController), (char*)CARDS_SCREEN_ASSET,
+	screen->widget = WidgetManagerSpawn(widget_manager, (char*)CARDS_SCREEN_ASSET,
 	                                    WIDGET_HANDLE_NONE, 0, (widget_element_name_desc_t*)k_cards_screen_names,
 	                                    ArrayCount(k_cards_screen_names));
 	screen->widget_event = EventManagerBind(SUBSYSTEM(shared_data, EventManager), WidgetManagerEvent(widget_manager),

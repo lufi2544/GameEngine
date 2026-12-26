@@ -159,7 +159,7 @@ TEST_CASE_FIXTURE(tests_widget_tool_t, "a corner of the one picked resizes it: t
 	CHECK_EQ(element->offsets.y1, 55.0f);
 }
 
-TEST_CASE_FIXTURE(tests_widget_tool_t, "the tree: add in the one picked, duplicate, delete with what is in it, up and down among brothers")
+TEST_CASE_FIXTURE(tests_widget_tool_t, "the tree: add in the panel picked or by the side of what is, duplicate, delete with what is in it, up and down among brothers")
 {
 	tool->selected = Find("panel");
 	u32 added = WidgetToolAddElement(tool, WidgetElement_Button);
@@ -167,13 +167,19 @@ TEST_CASE_FIXTURE(tests_widget_tool_t, "the tree: add in the one picked, duplica
 	CHECK_EQ(added, 2u); // after the panel and the title, in the panel
 	CHECK(TestsText(NameText(tool->widget.elements[added].name)) == "button");
 	CHECK(NameEquals(tool->widget.elements[added].parent, Element("panel")->name));
-	CHECK(WidgetToolAddElement(tool, WidgetElement_Button) == 3u); // in the button now: it is the one picked
+	CHECK(WidgetToolAddElement(tool, WidgetElement_Button) == 3u); // the button is picked now: by its side, not in it, and not over it
 	CHECK(TestsText(NameText(tool->widget.elements[3].name)) == "button_2");
+	CHECK(NameEquals(tool->widget.elements[3].parent, Element("panel")->name));
+	CHECK_NE(tool->widget.elements[3].offsets.x0, tool->widget.elements[2].offsets.x0);
+	CHECK_NE(tool->widget.elements[3].offsets.y0, tool->widget.elements[2].offsets.y0);
+	CHECK_EQ(tool->widget.elements[3].offsets.x1 - tool->widget.elements[3].offsets.x0, tool->widget.elements[2].offsets.x1 - tool->widget.elements[2].offsets.x0);
+	WidgetToolSetParent(tool, 3, 2); // the rest is with one in the other
 	CHECK(tool->error[0] == 0);
 
 	u32 copy = WidgetToolDuplicateElement(tool, Find("other"));
 	REQUIRE(copy < tool->widget.element_count);
 	CHECK(TestsText(NameText(tool->widget.elements[copy].name)) == "other_copy");
+	CHECK_NE(tool->widget.elements[copy].offsets.x0, Element("other")->offsets.x0); // both are seen
 
 	// Up: the title goes before its brother the button (and what is in it).
 	tool->selected = Find("button");
@@ -194,6 +200,48 @@ TEST_CASE_FIXTURE(tests_widget_tool_t, "the tree: add in the one picked, duplica
 
 	WidgetToolUndo(tool);
 	CHECK_EQ(tool->widget.element_count, 6u);
+}
+
+TEST_CASE_FIXTURE(tests_widget_tool_t, "the first picture of a button: its size, its own colours and no text; what somebody chose stays, and the next ones change nothing")
+{
+	// A picture of 48 x 24.
+	char *picture = (char*)"engine_tests_widget_tool_picture.png";
+	SCRATCH_ARENA(&g_memory.transient);
+	image_t image = {};
+	image.width = 48;
+	image.height = 24;
+	image.pixels = push_array_zeroed(temp_arena, 48 * 24 * 4, u8);
+	REQUIRE(ImageWritePNG(temp_arena, &image, picture));
+	name_t texture = assets.Add(AssetType_Texture, "engine_tests_widget_tool_texture.asset", picture);
+
+	tool->selected = Find("panel");
+	u32 button = WidgetToolAddElement(tool, WidgetElement_Button);
+	widget_element_t *it = &tool->widget.elements[button];
+	WidgetToolSetTexture(tool, button, texture);
+	CHECK(NameEquals(it->texture, texture));
+	CHECK_EQ(it->offsets.x1 - it->offsets.x0, 48.0f);
+	CHECK_EQ(it->offsets.y1 - it->offsets.y0, 24.0f);
+	CHECK_EQ(it->color.r, 1.0f);
+	CHECK(NameIsNone(it->text));
+
+	// Another one in its place: as it is now.
+	it->color.r = 0.5f;
+	it->offsets.x1 += 10.0f;
+	WidgetToolSetTexture(tool, button, NameFromText(TestsLevelStrings(), (char*)"another.asset"));
+	CHECK_EQ(it->offsets.x1 - it->offsets.x0, 58.0f);
+	CHECK_EQ(it->color.r, 0.5f);
+
+	// With a size, a colour and a text of its own before the first one: they stay.
+	u32 chosen = WidgetToolAddElement(tool, WidgetElement_Button);
+	it = &tool->widget.elements[chosen];
+	it->offsets.x1 += 10.0f;
+	it->color.r = 0.9f;
+	it->text = NameFromText(TestsLevelStrings(), (char*)"Go");
+	WidgetToolSetTexture(tool, chosen, texture);
+	CHECK_EQ(it->offsets.x1 - it->offsets.x0, 110.0f);
+	CHECK_EQ(it->color.r, 0.9f);
+	CHECK(TestsText(NameText(it->text)) == "Go");
+	PlatformDeleteFile(picture);
 }
 
 TEST_CASE_FIXTURE(tests_widget_tool_t, "another parent, or another preset of anchors: the element stays where it is")
@@ -274,14 +322,14 @@ TEST_CASE_FIXTURE(tests_widget_tool_t, "add blueprint: by its side, beginning wh
 	Frame(); // what it asked for was for that frame
 	CHECK(NameIsNone(tool->open_asset.path));
 
-	// With something else that is not saved, the widget is not either.
+	// With something else that is not saved, all of it is: the blueprint reads the file. Not one with something wrong, that says so.
 	tool->widget.blueprint = SOFT_ASSET_NONE;
 	Element("panel")->offsets.x1 = 150.0f;
 	Frame();
 	char first[PLATFORM_MAX_PATH];
 	text_format(first, sizeof(first), "%s", path);
 	REQUIRE(WidgetToolAddBlueprint(tool));
-	CHECK(WidgetToolIsDirty(tool));
+	CHECK_FALSE(WidgetToolIsDirty(tool));
 	CHECK_FALSE(cstr_compare(NameText(tool->widget.blueprint.path), first)); // never over another one
 	PlatformDeleteFile(first);
 	PlatformDeleteFile(NameText(tool->widget.blueprint.path));
@@ -297,7 +345,12 @@ TEST_CASE_FIXTURE(tests_widget_tool_t, "the event of a button: its blueprint is 
 	char *path = NameText(tool->widget.blueprint.path);
 	CHECK(NameEquals(tool->open_asset.path, tool->widget.blueprint.path));
 	CHECK(NameEquals(tool->open_asset.button, name));
-	REQUIRE(WidgetToolSave(tool));
+	CHECK_FALSE(WidgetToolIsDirty(tool)); // the blueprint finds it in the file
+
+	// Another one, with the blueprint made: saved too.
+	u32 second = WidgetToolAddElement(tool, WidgetElement_Button);
+	REQUIRE(WidgetToolOpenButtonEvent(tool, second));
+	CHECK(TestsContains(TestsReadTextFile((char*)TESTS_WIDGET_TOOL_FILE).to_cstr(), NameText(tool->widget.elements[second].name)));
 
 	TestsWriteTextFile(path, TestsFormat("version 1 asset Blueprint { nodes { { id 1 function \"OnWidgetButton\" values { { name \"button\" text \"%s\" } } } } }", NameText(name)).to_cstr());
 	REQUIRE(WidgetToolRename(tool, button, (char*)"accept", 6));
@@ -445,7 +498,8 @@ TEST_CASE_FIXTURE(tests_timeline_panel_t, "tracks: a new one says what its eleme
 	u32 made = WidgetTimelineAddTrack(tool, Find("title"));
 	REQUIRE(made < WIDGET_TRACKS_MAX);
 	CHECK_EQ(Track(made)->what, WidgetAnimated_Opacity);
-	CHECK_EQ(Track(made)->keys[0].value, 1.0f);
+	CHECK_EQ(Track(made)->keys[0].value, 0.0f); // it appears: Play shows something already
+	CHECK_EQ(Track(made)->keys[1].value, 1.0f);
 	CHECK_EQ(Track(made)->keys[1].time, 1.0f);
 	CHECK_FALSE(WidgetTimelineSetWhat(tool, made, WidgetAnimated_Y));     // the first track moves it
 	CHECK_FALSE(WidgetTimelineSetWhat(tool, made, WidgetAnimated_Value)); // it is not a bar

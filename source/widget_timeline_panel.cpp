@@ -321,6 +321,10 @@ WidgetTimelineAddTrack(widget_tool_t *tool, u32 element)
 	track->keys[0].value = now;
 	track->keys[1].time = widget->timelines[timeline].seconds;
 	track->keys[1].value = now;
+	if(what == WidgetAnimated_Opacity)
+	{
+		track->keys[0].value = 0.0f; // it appears: a new one does something already
+	}
 	track->keys[1].ease = WidgetEase_Smooth;
 	WidgetTimelinePick(tool, made, 0);
 	return made;
@@ -837,6 +841,38 @@ WidgetTimelinePanelBuild(widget_tool_t *tool, ui_state_t *ui, ui_input_t *input,
 	                               ui_rect_t{ panel->lanes.x0 - rect.x0, panel->lanes.y0 - rect.y0, panel->lanes.x1 - rect.x0, panel->lanes.y1 - rect.y0 });
 	lanes->custom_draw = WidgetTimelineDrawLanes;
 	WidgetTimelineUseLanes(tool, input, UISignalFromBox(ui, lanes), tracks, rows);
+
+	// The number of each key, by its side; not the ones that would be over the next key.
+	for(u32 row = panel->first_row;
+		(row < rows) && (row < panel->first_row + fit);
+		++row)
+	{
+		widget_track_t *track = &widget->tracks[tracks[row]];
+		f32 y = WIDGET_TIMELINE_TOP + WIDGET_TIMELINE_RULER + WIDGET_TIMELINE_ROW * (f32)(row - panel->first_row);
+		for(u32 idx = 0;
+			idx < track->key_count;
+			++idx)
+		{
+			char text[16];
+			text_format(text, sizeof(text), (char*)((k_widget_animated[track->what].per_pixel < 0.1f) ? "%.2f" : "%.0f"), track->keys[idx].value);
+			f32 width = FontTextWidth(UI_STACK_TOP(ui, font), text, cstr_size(text)) + 4.0f;
+			f32 x = WidgetTimelineSecondToX(tool, track->keys[idx].time) - rect.x0;
+			b32 b_last = (idx + 1 == track->key_count);
+			b32 b_left = b_last && (idx > 0); // the last one, before it: after it there is no room
+			f32 other = !b_last ? (WidgetTimelineSecondToX(tool, track->keys[idx + 1].time) - rect.x0) : b_left ? (WidgetTimelineSecondToX(tool, track->keys[idx - 1].time) - rect.x0) : (x + 1000.0f);
+			f32 room = F32Abs(other - x) - 2.0f * WIDGET_TIMELINE_KEY - 4.0f;
+			if(room < (((idx + 2 >= track->key_count) && (track->key_count > 1)) ? 2.0f * width : width))
+			{
+				continue; // the last two are written between them
+			}
+			f32 from = b_left ? (x - WIDGET_TIMELINE_KEY - 3.0f - width) : (x + WIDGET_TIMELINE_KEY + 3.0f);
+			ui_box_t *number = UIBuildBoxAt(ui, UIBoxFlag_DrawBackground | UIBoxFlag_DrawText | UIBoxFlag_TextCenterX | UIBoxFlag_NoMouse, (char*)"", ui_rect_t{ from, y + 2.0f, from + width, y + WIDGET_TIMELINE_ROW - 2.0f });
+			number->background_color = ui->theme.panel_background; // the line of the track is cut under it
+			number->text_color = ui->theme.text_weak;
+			number->text_padding = 0.0f;
+			UIBoxSetText(ui, number, text, cstr_size(text));
+		}
+	}
 	UIPopParent(ui);
 }
 

@@ -52,7 +52,7 @@ internal_f void
 BattleResultShow(battle_result_t *result, engine_shared_data_t *shared_data, b32 b_victory)
 {
 	widget_manager_t *widget_manager = SUBSYSTEM(shared_data, WidgetManager);
-	result->widget = WidgetManagerSpawn(widget_manager, SUBSYSTEM(shared_data, PlayerController), (char*)BATTLE_RESULT_ASSET,
+	result->widget = WidgetManagerSpawn(widget_manager, (char*)BATTLE_RESULT_ASSET,
 	                                    WIDGET_HANDLE_NONE, 0, (widget_element_name_desc_t*)k_battle_result_names,
 	                                    ArrayCount(k_battle_result_names));
 	card_desc_t *card = b_victory ? BattleCardDesc(result->reward.card) : 0;

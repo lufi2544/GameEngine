@@ -23,6 +23,11 @@ static const widget_tool_type_desc_t k_widget_tool_types[] =
 };
 static_assert((ArrayCount(k_widget_tool_types)) == WidgetElement_Num, "A row per element type, in enum order");
 
+// How a new button is, until it has a picture (WidgetToolSetTexture).
+static const color_t k_widget_tool_button_color = { 0.25f, 0.25f, 0.4f, 1.0f };
+#define WIDGET_TOOL_BUTTON_TEXT ((char*)"Button")
+#define WIDGET_TOOL_NEW_STEP    8.0f // design pixels a new element is moved, to not be exactly over another
+
 struct widget_tool_anchor_preset_desc_t
 {
 	u32 preset; // enum_widget_tool_anchor_preset
@@ -218,8 +223,6 @@ WidgetToolAddBlueprint(widget_tool_t *tool)
 	{
 		return false;
 	}
-	b32 b_was_dirty = WidgetToolIsDirty(tool);
-
 	// By its side, called like it.
 	char *file = NameText(tool->file);
 	char *file_name = EditorFileName(file);
@@ -246,12 +249,8 @@ WidgetToolAddBlueprint(widget_tool_t *tool)
 		AssetRegistryScan(tool->asset_registry, AssetsDir(), tool->shared_data);
 	}
 	tool->open_asset.path = tool->widget.blueprint.path;
-	if(b_was_dirty)
-	{
-		EditorNoticeSay(&tool->notice, LogVerbosity_Log, "New: %s. Save the widget to keep it", EditorFileName(path));
-		return true;
-	}
-	return WidgetToolSave(tool);
+	WidgetToolSave(tool); // its blueprint reads the widget's file: its buttons, elements and timelines. If it can not be, it says why
+	return true;
 }
 
 global_f b32
@@ -261,9 +260,16 @@ WidgetToolOpenButtonEvent(widget_tool_t *tool, u32 element)
 	{
 		return false;
 	}
-	if(NameIsNone(tool->widget.blueprint.path) && !WidgetToolAddBlueprint(tool))
+	if(NameIsNone(tool->widget.blueprint.path))
 	{
-		return false;
+		if(!WidgetToolAddBlueprint(tool))
+		{
+			return false;
+		}
+	}
+	else if(WidgetToolIsDirty(tool))
+	{
+		WidgetToolSave(tool); // the blueprint finds the button in the file
 	}
 	tool->open_asset.path = tool->widget.blueprint.path;
 	tool->open_asset.button = tool->widget.elements[element].name;
@@ -275,8 +281,8 @@ WidgetToolWriteNew(string_table_t *string_table, char *path)
 {
 	SCRATCH_ARENA(&g_memory.transient);
 	widget_asset_t *widget = push_struct_zeroed(temp_arena, widget_asset_t);
-	widget->width = 320.0f;
-	widget->height = 180.0f;
+	widget->width = WIDGET_UI_DESIGN_WIDTH; // the screen: it is seen in the tool where it will be in the game
+	widget->height = WIDGET_UI_DESIGN_HEIGHT;
 	widget->elements[0] = WidgetElementDefault();
 	widget->elements[0].name = NameFromText(string_table, (char*)"panel");
 	widget->elements[0].offsets = k_widget_tool_types[WidgetElement_Panel].offsets;
@@ -368,6 +374,32 @@ WidgetToolKeepRect(widget_tool_t *tool, u32 element, ui_rect_t rect)
 	it->offsets.y1 = rect.y1 - (parent_rect.y0 + height * it->anchors.max_y);
 }
 
+/* Moved in steps until it is not exactly over a brother: all of them are seen. */
+internal_f void
+WidgetToolFindFreePlace(widget_tool_t *tool, widget_element_t *element)
+{
+	b32 b_free = false;
+	while(!b_free)
+	{
+		b_free = true;
+		for(u32 idx = 0;
+			idx < tool->widget.element_count;
+			++idx)
+		{
+			widget_element_t *it = &tool->widget.elements[idx];
+			if(NameEquals(it->parent, element->parent) && (it->anchors.min_x == element->anchors.min_x) && (it->anchors.min_y == element->anchors.min_y) &&
+			   (it->offsets.x0 == element->offsets.x0) && (it->offsets.y0 == element->offsets.y0))
+			{
+				element->offsets.x0 += WIDGET_TOOL_NEW_STEP;
+				element->offsets.x1 += WIDGET_TOOL_NEW_STEP;
+				element->offsets.y0 += WIDGET_TOOL_NEW_STEP;
+				element->offsets.y1 += WIDGET_TOOL_NEW_STEP;
+				b_free = false;
+			}
+		}
+	}
+}
+
 global_f u32
 WidgetToolAddElement(widget_tool_t *tool, u32 type)
 {
@@ -390,8 +422,8 @@ WidgetToolAddElement(widget_tool_t *tool, u32 type)
 	}
 	else if(type == WidgetElement_Button)
 	{
-		element.color = { 0.25f, 0.25f, 0.4f, 1.0f };
-		element.text = NameFromText(tool->string_table, (char*)"Button");
+		element.color = k_widget_tool_button_color;
+		element.text = NameFromText(tool->string_table, WIDGET_TOOL_BUTTON_TEXT);
 	}
 	else if(type == WidgetElement_Label)
 	{
@@ -403,14 +435,15 @@ WidgetToolAddElement(widget_tool_t *tool, u32 type)
 		element.value = 0.5f;
 	}
 
-	// In the one picked, after all that is in it.
+	// In the panel picked, or by the side of any other thing: after it and all that is in it.
 	u32 at = tool->widget.element_count;
-	widget_element_t *parent = WidgetToolSelected(tool);
-	if(parent)
+	widget_element_t *picked = WidgetToolSelected(tool);
+	if(picked)
 	{
-		element.parent = parent->name;
+		element.parent = (picked->type == WidgetElement_Panel) ? picked->name : picked->parent;
 		at = WidgetAssetSubtreeEnd(&tool->widget, tool->selected);
 	}
+	WidgetToolFindFreePlace(tool, &element);
 	for(u32 idx = tool->widget.element_count;
 		idx > at;
 		--idx)
@@ -440,6 +473,7 @@ WidgetToolDuplicateElement(widget_tool_t *tool, u32 element)
 	char base[WIDGET_TOOL_NAME_MAX + 8];
 	text_format(base, sizeof(base), (char*)"%s_copy", !NameIsNone(copy.name) ? NameText(copy.name) : (char*)"element");
 	copy.name = WidgetToolFreeName(tool, base);
+	WidgetToolFindFreePlace(tool, &copy);
 	u32 at = WidgetAssetSubtreeEnd(&tool->widget, element);
 	for(u32 idx = tool->widget.element_count;
 		idx > at;
@@ -648,6 +682,44 @@ WidgetToolTexture(widget_tool_t *tool, name_t texture)
 	name_t file = AssetRegistrySource(tool->asset_registry, texture, AssetType_Texture); // 0: it says why
 	entry->handle = !NameIsNone(file) ? AssetManagerTexture(tool->asset_manager, file) : 0;
 	return entry->handle;
+}
+
+global_f void
+WidgetToolSetTexture(widget_tool_t *tool, u32 element, name_t texture)
+{
+	widget_element_t *it = &tool->widget.elements[element];
+	b32 b_first = NameIsNone(it->texture) && !NameIsNone(texture);
+	it->texture = texture;
+	if(!b_first)
+	{
+		return;
+	}
+
+	// The first one: as the picture is. Only what is still as it was made; what somebody chose stays.
+	widget_offsets_t made = k_widget_tool_types[it->type].offsets;
+	name_t source = AssetRegistrySource(tool->asset_registry, texture, AssetType_Texture);
+	u32 width = 0;
+	u32 height = 0;
+	b32 b_size_as_made = (it->offsets.x1 - it->offsets.x0 == made.x1 - made.x0) && (it->offsets.y1 - it->offsets.y0 == made.y1 - made.y0);
+	b32 b_fits = !NameIsNone(source) && !ImagePNGSize(&g_memory.transient, NameText(source), &width, &height) && (width > 0) && (height > 0) &&
+	             ((f32)width <= WIDGET_UI_DESIGN_WIDTH) && ((f32)height <= WIDGET_UI_DESIGN_HEIGHT);
+	if(b_size_as_made && b_fits)
+	{
+		it->offsets.x1 = it->offsets.x0 + (f32)width;
+		it->offsets.y1 = it->offsets.y0 + (f32)height;
+	}
+	if(it->type == WidgetElement_Button)
+	{
+		color_t color = k_widget_tool_button_color;
+		if((it->color.r == color.r) && (it->color.g == color.g) && (it->color.b == color.b))
+		{
+			it->color = { 1.0f, 1.0f, 1.0f, it->color.a };
+		}
+		if(!NameIsNone(it->text) && cstr_compare(NameText(it->text), WIDGET_TOOL_BUTTON_TEXT))
+		{
+			it->text = NAME_NONE;
+		}
+	}
 }
 
 /* Shown on the canvas: it and every parent it has. */
@@ -1189,7 +1261,12 @@ WidgetToolBuildProperties(widget_tool_t *tool, ui_state_t *ui, ui_rect_t rect)
 		context.open_asset = &tool->open_asset;
 		context.shared_data = tool->shared_data;
 		UIRowBegin(ui, "");
-		EditorDrawAssetDropdown(ui, (char*)"texture", AssetType_Texture, &context, &element->texture);
+		name_t texture = element->texture;
+		EditorDrawAssetDropdown(ui, (char*)"texture", AssetType_Texture, &context, &texture);
+		if(!NameEquals(texture, element->texture))
+		{
+			WidgetToolSetTexture(tool, picked, texture);
+		}
 		EditorDrawOpenAssetButton(ui, (char*)"texture", &context, element->texture);
 		UIRowEnd(ui);
 	}

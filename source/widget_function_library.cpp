@@ -80,7 +80,9 @@ WidgetAnimateElement(blueprint_call_t *call, widget_t *widget, name_t element, u
 	if(call->b_first && !WidgetManagerAnimate(SUBSYSTEM(call->shared_data, WidgetManager), widget, element, what, from, to, seconds))
 	{
 		BlueprintManagerReport(SUBSYSTEM(call->shared_data, BlueprintManager), LogVerbosity_Warning,
-		                       "\"%s\" is not animated: the widget has no such element, or too many are moving", NameIsNone(element) ? (char*)"(no element)" : NameText(element));
+		                       (widget->motion_count == WIDGET_MOTIONS_MAX) ? (char*)"\"%s\" is not animated: too many things of this widget are moving already" :
+		                                                                              (char*)"\"%s\" is not animated: the widget has no such element",
+		                       NameIsNone(element) ? (char*)"(the whole widget)" : NameText(element));
 		return true;
 	}
 	return call->seconds >= seconds;
@@ -154,7 +156,7 @@ WidgetCreate(engine_shared_data_t *shared_data, soft_asset_t asset, bool b_hidde
 {
 	widget_manager_t *widget_manager = SUBSYSTEM(shared_data, WidgetManager);
 	char *file = NameIsNone(asset.path) ? (char*)"" : NameText(asset.path);
-	widget_handle_t widget = WidgetManagerSpawn(widget_manager, SUBSYSTEM(shared_data, PlayerController), file, WIDGET_HANDLE_NONE, 0, 0, 0);
+	widget_handle_t widget = WidgetManagerSpawn(widget_manager, file, WIDGET_HANDLE_NONE, 0, 0, 0);
 	if(widget.value == 0)
 	{
 		BlueprintManagerReport(SUBSYSTEM(shared_data, BlueprintManager), LogVerbosity_Error, "the widget %s was not made: it cannot be read, or there are too many", file);

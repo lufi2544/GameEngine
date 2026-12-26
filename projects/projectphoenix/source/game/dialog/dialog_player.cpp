@@ -57,7 +57,7 @@ DialogStart(engine_shared_data_t *shared_data, dialog_player_t *dialog_player, s
 	// Its widget; one that says none (a new dialog) is said in the usual one.
 	name_t configured = GameConfig(shared_data)->dialog.widget;
 	char *widget_path = !NameIsNone(asset->widget.path) ? NameText(asset->widget.path) : !NameIsNone(configured) ? NameText(configured) : (char*)DIALOG_WIDGET_DEFAULT;
-	widget_handle_t widget = WidgetManagerSpawn(SUBSYSTEM(shared_data, WidgetManager), SUBSYSTEM(shared_data, PlayerController),
+	widget_handle_t widget = WidgetManagerSpawn(SUBSYSTEM(shared_data, WidgetManager), 
 	                                            widget_path, WIDGET_HANDLE_NONE, 0,
 	                                            (widget_element_name_desc_t*)k_dialog_widget_names, ArrayCount(k_dialog_widget_names));
 	if(widget.value == 0)

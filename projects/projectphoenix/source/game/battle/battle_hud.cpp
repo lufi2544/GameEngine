@@ -56,7 +56,7 @@ BattleHudMakeBars(battle_hud_t *hud, engine_shared_data_t *shared_data, battle_u
 		++hud->bar_count)
 	{
 		battle_unit_t *unit = &units->units[hud->bar_count];
-		widget_handle_t bar = WidgetManagerSpawn(widget_manager, SUBSYSTEM(shared_data, PlayerController), (char*)BATTLE_UNIT_BAR_ASSET,
+		widget_handle_t bar = WidgetManagerSpawn(widget_manager, (char*)BATTLE_UNIT_BAR_ASSET,
 		                                         WIDGET_HANDLE_NONE, 0, (widget_element_name_desc_t*)k_unit_bar_names,
 		                                         ArrayCount(k_unit_bar_names));
 		vec3_t over_head = { 0.0f, (unit->bar_height > 0.0f) ? unit->bar_height : BATTLE_UNIT_BAR_HEIGHT, 0.0f };
@@ -71,7 +71,7 @@ BattleHudBegin(battle_hud_t *hud, engine_shared_data_t *shared_data, battle_unit
 	widget_manager_t *widget_manager = SUBSYSTEM(shared_data, WidgetManager);
 	player_controller_t *player = SUBSYSTEM(shared_data, PlayerController);
 	*hud = {};
-	hud->hud = WidgetManagerSpawn(widget_manager, player, (char*)BATTLE_HUD_ASSET, WIDGET_HANDLE_NONE, 0,
+	hud->hud = WidgetManagerSpawn(widget_manager, (char*)BATTLE_HUD_ASSET, WIDGET_HANDLE_NONE, 0,
 	                              (widget_element_name_desc_t*)k_battle_hud_names, ArrayCount(k_battle_hud_names));
 	WidgetManagerSetVisible(widget_manager, hud->hud, BattleHudId_Result, false);
 	BattleHudMakeBars(hud, shared_data, units);

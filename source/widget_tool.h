@@ -146,6 +146,10 @@ WidgetToolOpenButtonEvent(widget_tool_t *tool, u32 element);
 global_f u32
 WidgetToolAddElement(widget_tool_t *tool, u32 type);
 
+/** The picture of an Image or a Button. The first one that it has: its size and its own colours, unless somebody chose others. */
+global_f void
+WidgetToolSetTexture(widget_tool_t *tool, u32 element, name_t texture);
+
 /** A copy of the element (not of what is in it), called "<name>_copy", right after it and what is in it; it is picked. */
 global_f u32
 WidgetToolDuplicateElement(widget_tool_t *tool, u32 element);

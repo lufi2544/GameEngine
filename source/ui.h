@@ -387,10 +387,10 @@ struct ui_anchors_t
 global_f ui_rect_t
 UIRectFromAnchors(ui_rect_t parent, ui_anchors_t anchors, ui_rect_t offsets, f32 scale);
 
-/** The UI's scale for a window this tall when it was made for `design_height`: a whole number, 1 at least. Whole steps keep pixel
- * art sharp (each pixel of it is 1, 2, 3... pixels of the screen, never 1.5). */
+/** The UI's scale for a window this big when it was made for design_width x design_height: as many times as it fits, a whole number, 1 at
+ * least. Whole steps keep pixel art sharp (each pixel of it is 1, 2, 3... pixels of the screen, never 1.5). */
 global_f u32
-UIScaleForHeight(f32 window_height, f32 design_height);
+UIScaleForWindow(f32 window_width, f32 window_height, f32 design_width, f32 design_height);
 
 /** The key a string gives under a seed (see the top of this file). Exposed for tests. */
 global_f u64

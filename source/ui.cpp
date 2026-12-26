@@ -844,13 +844,15 @@ UIRectFromAnchors(ui_rect_t parent, ui_anchors_t anchors, ui_rect_t offsets, f32
 }
 
 global_f u32
-UIScaleForHeight(f32 window_height, f32 design_height)
+UIScaleForWindow(f32 window_width, f32 window_height, f32 design_width, f32 design_height)
 {
-	if(design_height <= 0.0f)
+	if((design_width <= 0.0f) || (design_height <= 0.0f))
 	{
 		return 1;
 	}
-	u32 scale = (u32)F32Floor(window_height / design_height);
+	f32 times_wide = window_width / design_width;
+	f32 times_high = window_height / design_height;
+	u32 scale = (u32)F32Floor((times_wide < times_high) ? times_wide : times_high);
 	return (scale > 0) ? scale : 1;
 }
 
