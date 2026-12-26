@@ -448,7 +448,7 @@ TEST_CASE_FIXTURE(tests_level_change_fixture_t, "a captured level comes back wit
 struct tests_trip_fixture_t : tests_level_change_fixture_t
 {
 	player_controller_t player_controller;
-	blueprint_manager_t blueprint_manager;
+	blueprint_manager_t &blueprint_manager = TestsBlueprintManager();
 	level_t *level;
 
 	tests_trip_fixture_t()

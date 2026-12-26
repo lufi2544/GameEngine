@@ -236,7 +236,7 @@ TEST_CASE_FIXTURE(tests_game_mode_fixture_t, "an asset asked for while it runs: 
  * actors it destroys. */
 struct tests_mode_blueprint_t : tests_game_mode_fixture_t
 {
-	blueprint_manager_t blueprint_manager;
+	blueprint_manager_t &blueprint_manager = TestsBlueprintManager();
 	tests_subsystem_scope_t blueprint_scope;
 	blueprint_functions_added_t functions_before;
 	blueprint_function_desc_t row;

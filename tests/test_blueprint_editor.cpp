@@ -10,7 +10,7 @@ TEST_SUITE_BEGIN("blueprint_editor");
 struct tests_blueprint_editor_t
 {
 	tests_assets_scope_t assets;
-	blueprint_manager_t blueprint_manager;
+	blueprint_manager_t &blueprint_manager = TestsBlueprintManager();
 	tests_subsystem_scope_t blueprint_scope;
 	tests_ui_t window;
 	blueprint_editor_t *blueprint_editor;

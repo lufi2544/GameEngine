@@ -11,7 +11,7 @@ TEST_SUITE_BEGIN("quest");
 /* Explore over the maps of Block 24, with their blueprints. */
 struct tests_quest_t : tests_block24_explore_t
 {
-	blueprint_manager_t blueprint_manager;
+	blueprint_manager_t &blueprint_manager = TestsBlueprintManager();
 	tests_subsystem_scope_t blueprint_scope;
 	object_manager_t object_manager;
 	tests_subsystem_scope_t object_scope;

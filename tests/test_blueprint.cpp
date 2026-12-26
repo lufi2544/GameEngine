@@ -118,7 +118,7 @@ struct tests_blueprint_fixture_t
 	tests_assets_scope_t assets;
 	tests_actor_fixture_t actor_fixture;
 	tests_subsystem_scope_t actor_scope;
-	blueprint_manager_t blueprint_manager;
+	blueprint_manager_t &blueprint_manager = TestsBlueprintManager();
 	tests_subsystem_scope_t blueprint_scope;
 	actor_manager_t *actor_manager;
 	actor_handle_t actor;
@@ -1285,7 +1285,7 @@ TEST_CASE_FIXTURE(tests_blueprint_fixture_t, "a Latent takes its values when it 
 
 TEST_CASE("numbers at random: always between the two, both included, in any order, and the same ones from the same start")
 {
-	blueprint_manager_t blueprint_manager;
+	blueprint_manager_t &blueprint_manager = TestsBlueprintManager();
 	tests_subsystem_scope_t scope(Subsystem_BlueprintManager, &blueprint_manager);
 	BlueprintManagerInit(&blueprint_manager, 0, &g_engine->shared_data);
 	CHECK_NE(blueprint_manager.random, 0u);

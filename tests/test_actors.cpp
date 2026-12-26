@@ -28,6 +28,14 @@ TestsAssetRegistryNew()
 	return &asset_registry;
 }
 
+/** The manager of the blueprints of the test that runs: about 1 MB, all the stack there is on Windows. BlueprintManagerInit leaves it at zero. */
+static blueprint_manager_t&
+TestsBlueprintManager()
+{
+	static blueprint_manager_t blueprint_manager;
+	return blueprint_manager;
+}
+
 /** Assets for the components, without scanning any folder: while it lives, the AssetRegistry and AssetManager of g_engine
  * are its own. */
 struct tests_assets_scope_t
