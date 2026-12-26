@@ -129,6 +129,89 @@ TEST_CASE_FIXTURE(tests_files_t, "a level is renamed where it is said by its nam
 	CHECK_EQ(renamed.changed_count, 3u); // itself apart
 }
 
+struct tests_files_tags_t : tests_files_t
+{
+	gameplay_tags_t *gameplay_tags;
+
+	tests_files_tags_t()
+	{
+		static gameplay_tags_t static_tags;
+		gameplay_tags = &static_tags;
+		*gameplay_tags = {};
+		gameplay_tags->string_table = TestsLevelStrings();
+		text_format(gameplay_tags->path, sizeof(gameplay_tags->path), "%s", TESTS_FILES_ROOT GAMEPLAY_TAGS_FILE);
+		char reason[GAMEPLAY_TAGS_REASON_MAX];
+		GameplayTagsAdd(gameplay_tags, (char*)"Enemy.Boss", reason);
+		GameplayTagsAdd(gameplay_tags, (char*)"Player", reason);
+		GameplayTagsSave(gameplay_tags);
+	}
+
+	b32 RenameTag(const char *tag, const char *text)
+	{
+		return AssetFilesRenameTag(TestsTextArena(), TestsSharedData(), (char*)TESTS_FILES_ROOT, gameplay_tags, NameFromText(TestsLevelStrings(), (char*)tag),
+		                           (char*)text, &renamed);
+	}
+
+	u32 TagUsers(const char *tag)
+	{
+		SCRATCH_ARENA(&g_memory.transient);
+		name_t *users = 0;
+		u32 count = 0;
+		CHECK(AssetFilesTagUsers(temp_arena, asset_registry, TestsLevelStrings(), (char*)TESTS_FILES_ROOT, NameFromText(TestsLevelStrings(), (char*)tag), &users,
+		                         &count));
+		return count;
+	}
+};
+
+TEST_CASE_FIXTURE(tests_files_tags_t, "a tag renamed: it and the ones under it, in the list and where they are said as a tag; the rest keeps its text")
+{
+	Add(AssetType_Level, "a.level", "name \"Enemy\" component Tags { tags { \"Enemy.Boss\"  \"Player\" \"Enemy\" \"Enemy_2\" } }");
+	Add(AssetType_Blueprint, "b.asset", "{ name \"tag\" text \"Enemy.Boss\" } { name \"title\" text \"Enemy\" }");
+	Add(AssetType_Actor, "c.asset", "component Tags { tags { \"Player\" } }");
+	CHECK_EQ(TagUsers("Enemy"), 2u);
+	CHECK_EQ(TagUsers("Enemy.Boss"), 2u);
+	CHECK_EQ(TagUsers("Player"), 2u);
+
+	REQUIRE(RenameTag("Enemy", "Foe.Old"));
+	CHECK(TestsText(NameText(renamed.path)) == "Foe.Old");
+	CHECK_EQ(renamed.changed_count, 2u);
+	CHECK(Read("a.level") == "name \"Enemy\" component Tags { tags { \"Foe.Old.Boss\"  \"Player\" \"Foe.Old\" \"Enemy_2\" } }");
+	CHECK(Read("b.asset") == "{ name \"tag\" text \"Foe.Old.Boss\" } { name \"title\" text \"Enemy\" }");
+	CHECK(Read("c.asset") == "component Tags { tags { \"Player\" } }");
+	CHECK(GameplayTagsFind(gameplay_tags, NameFromText(TestsLevelStrings(), (char*)"Foe.Old.Boss")));
+	CHECK_FALSE(GameplayTagsFind(gameplay_tags, NameFromText(TestsLevelStrings(), (char*)"Enemy")));
+
+	// Its file says the same as the list.
+	REQUIRE(GameplayTagsLoad(gameplay_tags));
+	CHECK(GameplayTagsFind(gameplay_tags, NameFromText(TestsLevelStrings(), (char*)"Foe.Old.Boss")));
+	CHECK_EQ(gameplay_tags->count, 4u);
+	CHECK_EQ(Files(), 4u); // nothing aside
+
+	// The ones a file says, each once.
+	SCRATCH_ARENA(&g_memory.transient);
+	buffer_t text = {};
+	u32 count = 0;
+	REQUIRE(PlatformReadFile(temp_arena, NameText(Path("a.level")), &text));
+	AssetFilesTagsOf(temp_arena, TestsLevelStrings(), text, &count);
+	CHECK_EQ(count, 4u);
+}
+
+TEST_CASE_FIXTURE(tests_files_tags_t, "a tag NOT renamed: the list and the files as they were")
+{
+	Add(AssetType_Level, "a.level", "component Tags { tags { \"Enemy\" } }");
+	const char *wrong[] = { "Player", "Bad name", "", "Enemy.Under" };
+	for(u32 idx = 0;
+		idx < ArrayCount(wrong);
+		++idx)
+	{
+		CAPTURE(wrong[idx]);
+		CHECK_FALSE(RenameTag("Enemy", wrong[idx]));
+		CHECK(renamed.reason[0]);
+		CHECK(Read("a.level") == "component Tags { tags { \"Enemy\" } }");
+		CHECK_EQ(gameplay_tags->count, 3u);
+	}
+}
+
 TEST_CASE_FIXTURE(tests_files_t, "not renamed: the reason, and every file as it was")
 {
 	Add(AssetType_Texture, "crate.asset", "me");

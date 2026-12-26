@@ -676,6 +676,63 @@ TEST_CASE_FIXTURE(tests_blueprint_fixture_t, "a loop goes through a copy: destro
 	CHECK(TestsContains(Way().to_cstr(), (char*)"2 ForEach = Done > 4 IsEqual = Yes"));
 }
 
+TEST_CASE_FIXTURE(tests_blueprint_fixture_t, "the tags: the one that has it by a wire, all of them in a loop, the question, and put on and taken off")
+{
+	transform_t transform = TransformIdentity();
+	actor_handle_t others[4];
+	const char *tags[] = { "Enemy.Boss", "Enemy", "Player", "Enemy.Thug" };
+	for(u32 idx = 0;
+		idx < ArrayCount(others);
+		++idx)
+	{
+		others[idx] = ActorManagerCreateActor(actor_manager, &transform);
+		REQUIRE(ActorManagerActorAddTag(actor_manager, others[idx], NameFromText(TestsLevelStrings(), (char*)tags[idx])));
+	}
+	name_t hurt = NameFromText(TestsLevelStrings(), (char*)"Hurt");
+	SUBCASE("one, by a wire, and the question")
+	{
+		Begin("{ id 1 function \"OnBegin\" next { 2 } }"
+		      "{ id 2 function \"ActorTagIs\" next { 3 4 } values { { name \"(actor)\" from 9 } { name \"tag\" text \"Enemy\" } } }"
+		      "{ id 3 function \"ActorDestroy\" values { { name \"(actor)\" from 9 } } }"
+		      "{ id 4 function \"IsEqual\" }"
+		      "{ id 9 function \"ActorWithTag\" values { { name \"tag\" text \"Enemy.Thug\" } } }");
+		Update(0.1f);
+		CHECK_FALSE(ActorManagerActorIsAlive(actor_manager, others[3]));
+		CHECK(ActorManagerActorIsAlive(actor_manager, others[0]));
+	}
+	SUBCASE("all of them")
+	{
+		Begin("{ id 1 function \"OnBegin\" next { 2 } }"
+		      "{ id 2 function \"ForEach\" next { 3 5 } values { { name \"list\" from 9 output \"actors\" } } }"
+		      "{ id 3 function \"ActorTagAdd\" next { 4 } values { { name \"(actor)\" from 2 output \"element\" } { name \"tag\" text \"Hurt\" } } }"
+		      "{ id 4 function \"ActorTagTake\" values { { name \"(actor)\" from 2 output \"element\" } { name \"tag\" text \"Enemy\" } } }"
+		      "{ id 5 function \"IsEqual\" }"
+		      "{ id 9 function \"ActorsWithTag\" values { { name \"tag\" text \"Enemy\" } } }");
+		Update(0.1f);
+		for(u32 idx = 0;
+			idx < ArrayCount(others);
+			++idx)
+		{
+			CHECK_EQ(ActorHasTag(ActorManagerFindActor(actor_manager, others[idx]), hurt), (b32)(idx != 2));
+			CHECK_FALSE(ActorHasTag(ActorManagerFindActor(actor_manager, others[idx]), NameFromText(TestsLevelStrings(), (char*)"Enemy")));
+		}
+	}
+	SUBCASE("nobody has it: what it would be done to is not done")
+	{
+		Begin("{ id 1 function \"OnBegin\" next { 3 } }"
+		      "{ id 3 function \"ActorDestroy\" values { { name \"(actor)\" from 9 } } }"
+		      "{ id 9 function \"ActorWithTag\" values { { name \"tag\" text \"Door\" } } }");
+		Update(0.1f);
+		for(u32 idx = 0;
+			idx < ArrayCount(others);
+			++idx)
+		{
+			CHECK(ActorManagerActorIsAlive(actor_manager, others[idx]));
+		}
+	}
+	CHECK_EQ(blueprint_manager.run_count, 0u);
+}
+
 TEST_CASE_FIXTURE(tests_blueprint_fixture_t, "a loop of many turns is spread over the frames; one turn that goes round without waiting ends, and more loops inside than there can be, too")
 {
 	SUBCASE("part 1")

@@ -1100,6 +1100,7 @@ EngineUpdateFrame(engine_t *engine, f32 dt_seconds)
 	if(!ContentIsCooked()) // what is in game.pack does not change
 	{
 		ConfigUpdate(engine->config, dt_seconds, &g_memory.transient); // a file that changed: its Live fields at once
+		GameplayTagsUpdate(SUBSYSTEM(&engine->shared_data, GameplayTags), dt_seconds); // the list of tags, written by hand
 		AssetManagerUpdate(SUBSYSTEM(&engine->shared_data, AssetManager), dt_seconds); // the reflected assets whose file changed
 	}
 	if(EditorRunFrame(engine, dt_seconds))

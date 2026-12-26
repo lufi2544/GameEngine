@@ -35,6 +35,7 @@ enum enum_editor_menu_item
 	EditorMenuItem_SettingsEngine,
 	EditorMenuItem_SettingsGame,
 	EditorMenuItem_SettingsCook,
+	EditorMenuItem_Tags, // the gameplay tags of the project, in their tab (editor_tags.h)
 	EditorMenuItem_Tool, // which one: editor_menu_asked_t::tool
 
 	EditorMenuItem_Num

@@ -247,6 +247,7 @@ static const cook_always_t k_cook_always[] =
 {
 	{ AssetsDir,        "",       "engine.config", true  },
 	{ AssetsDir,        "",       "game.config",   false },
+	{ AssetsDir,        "",       "game.tags",     false },
 	{ EngineContentDir, "",       ".ico",          false },
 	{ EngineContentDir, "fonts/", ".ttf",          true  },
 	{ EngineContentDir, "fonts/", ".txt",          false }, // their licences: they have to go with them

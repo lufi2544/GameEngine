@@ -406,6 +406,7 @@ TestsLevelStrings()
 #include "test_project_selector.cpp" // after the projects of the tests (test_project) and the UI of the editor's
 #include "test_player_controller.cpp"
 #include "test_player_start.cpp"
+#include "test_gameplay_tags.cpp"
 #include "test_level_change.cpp"
 #include "test_game_module.cpp"
 #include "test_game_module_data.cpp"

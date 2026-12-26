@@ -321,6 +321,7 @@ BlueprintNodeOutputElementType(blueprint_asset_t *blueprint, blueprint_node_t *n
 
 /* What a loop gives, only to what is done in its turns: the element of this one ("element.health", if it is a struct), if it goes through a list, and
  * which one it is, from 0. */
+#define BLUEPRINT_TAG          "tag"       // ... and with this one a gameplay tag (gameplay_tags.h): picked from the ones of the project
 #define BLUEPRINT_COMPONENT    "component" // a text parameter with this name is a type of component: picked from a list, and one there is
 #define BLUEPRINT_LOOP_ELEMENT "element"
 #define BLUEPRINT_LOOP_INDEX   "index"

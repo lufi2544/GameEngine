@@ -42,6 +42,7 @@ enum enum_subsystem : u32
 	Subsystem_Config,          // config.h: read before the rest, the engine gives it
 	Subsystem_BlueprintManager, // blueprint.h
 	Subsystem_ComponentManager, // component_manager.h
+	Subsystem_GameplayTags,     // gameplay_tags.h
 
 	Subsystem_Num
 };

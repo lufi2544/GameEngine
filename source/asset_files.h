@@ -41,6 +41,21 @@ AssetFilesUsers(arena_t *arena, asset_registry_t *asset_registry, string_table_t
 global_f b32
 AssetFilesRename(arena_t *arena, engine_shared_data_t *shared_data, char *root, name_t path, char *new_name, asset_files_renamed_t *renamed);
 
+/** The files that say this gameplay tag (gameplay_tags.h) or one under it: the members and the parameters called "tag" or "tags". As
+ * AssetFilesUsers. */
+global_f b32
+AssetFilesTagUsers(arena_t *arena, asset_registry_t *asset_registry, string_table_t *string_table, char *root, name_t tag, name_t **users, u32 *out_count);
+
+/** The gameplay tags one file says, each one once. In arena. */
+global_f name_t*
+AssetFilesTagsOf(arena_t *arena, string_table_t *string_table, buffer_t text, u32 *out_count);
+
+/** This tag, and the ones under it, with another name: in the list, in its file, and in every file that says them. False, with the reason,
+ * and then nothing is different. renamed->path: the new name. */
+global_f b32
+AssetFilesRenameTag(arena_t *arena, engine_shared_data_t *shared_data, char *root, gameplay_tags_t *gameplay_tags, name_t tag, char *new_text,
+                    asset_files_renamed_t *renamed);
+
 /** A copy beside it, with the next free name ("crate_2"). One made from a text (a dialog) is made by hand from now on. None, with the
  * reason, if it cannot be. */
 global_f name_t

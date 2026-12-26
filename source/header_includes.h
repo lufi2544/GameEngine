@@ -51,6 +51,7 @@
 #include "addon.h"  // addon_proxy_t goes in the renderer's scene
 #include "controllable.h" // component Controllable: in application_components.h's typedefs
 #include "player_start.h" // component PlayerStart: the same
+#include "gameplay_tags.h" // component Tags: the same, and the list of the ones there are
 #include "game_module_data.h" // what game.dll declares, copied by the GameModule (game_module_t has it)
 #include "engine.h"
 #include "ui_widgets.h"
@@ -75,6 +76,7 @@
 #include "data_asset_inspector.h"
 #include "blueprint_editor.h"
 #include "editor_references.h"
+#include "editor_tags.h"
 #include "editor_menu.h"
 #include "editor_tab.h"
 #include "editor_script.h"

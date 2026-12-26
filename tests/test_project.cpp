@@ -245,7 +245,7 @@ TEST_CASE_FIXTURE(tests_new_projects_t, "a new project: its content, and its cod
 	CHECK(TestsText(NameText(read.file.library)) == TESTS_PROJECT_FOLDER);
 	const char *files[] =
 	{
-		"data/engine.config", "data/game_sizes.config", "data/cook.config", "data/levels/start.level", "data/meshes/cube.asset", "data/textures/crate.png",
+		"data/engine.config", "data/game.tags", "data/game_sizes.config", "data/cook.config", "data/levels/start.level", "data/meshes/cube.asset", "data/textures/crate.png",
 		"source/game/game_main.cpp", "source/game/game_components.h", "source/game/" TESTS_PROJECT_FOLDER ".cpp", "source/game/" TESTS_PROJECT_FOLDER ".h",
 	};
 	for(u32 idx = 0;

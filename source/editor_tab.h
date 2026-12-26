@@ -44,6 +44,7 @@ enum enum_editor_tab_kind
 	EditorTab_Texture,
 	EditorTab_Blueprint,
 	EditorTab_References, // of no asset: EDITOR_REFERENCES_TAB is its name
+	EditorTab_Tags,       // of no asset either: EDITOR_TAGS_TAB
 
 	EditorTab_Num
 };
@@ -154,6 +155,7 @@ struct editor_tabs_t
 	b32 b_ask_window;    // ... in a window of its own
 	actor_handle_t ask_actor; // ... from this actor
 	name_t ask_references; // the references of this asset, none = no
+	b32 b_ask_tags;        // the tab of the gameplay tags
 	b32 b_start_done;    // the one of --asset was looked at
 	editor_menu_state_t menu_state;
 	editor_menu_asked_t menu_asked; // picked in the menu bar: done at the start of the next frame (EditorTabsApplyMenu)

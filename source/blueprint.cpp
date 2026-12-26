@@ -1527,25 +1527,6 @@ BlueprintManagerBeginActors(blueprint_manager_t *blueprint_manager)
 	}
 }
 
-/** The first live actor with this name, in creation order. */
-internal_f actor_handle_t
-BlueprintFindActorByName(actor_manager_t *actor_manager, name_t name)
-{
-	SCRATCH_ARENA(&g_memory.transient);
-	u32 count = 0;
-	actor_handle_t *alive = ActorManagerAliveActors(temp_arena, actor_manager, &count);
-	for(u32 idx = 0;
-		idx < count;
-		++idx)
-	{
-		if(NameEquals(ActorManagerFindActor(actor_manager, alive[idx])->name, name))
-		{
-			return alive[idx];
-		}
-	}
-	return ACTOR_HANDLE_NONE;
-}
-
 /** The code of a function: its own, or the registered one with its name. 0 if nobody has registered it. */
 internal_f blueprint_bridge_t*
 BlueprintManagerBridge(blueprint_manager_t *blueprint_manager, blueprint_function_desc_t *function, void **context)
@@ -1668,7 +1649,7 @@ BlueprintManagerCallFunction(blueprint_manager_t *blueprint_manager, blueprint_r
 	}
 	else if(!NameIsNone(node->target))
 	{
-		call.actor = BlueprintFindActorByName(actor_manager, node->target);
+		call.actor = ActorManagerFindActorByName(actor_manager, node->target);
 		if(ActorHandleIsNone(call.actor))
 		{
 			text_format(error, SERIALIZER_ERROR_MAX, "there is no actor called %s", NameText(node->target));

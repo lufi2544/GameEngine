@@ -459,6 +459,17 @@ global_f void
 EditorNoticeDraw(editor_notice_t *notice, ui_state_t *ui, f32 dt, ui_draw_list_t *draw, font_t *font, f32 left, f32 right,
                  f32 bottom);
 
+struct editor_tabs_t;
+
+/** The gameplay tag, and the ones under it, with another name, and every file that says them: the level and the tabs are read again. The new
+ * one, none if it cannot be. Both say it in the editor's notice. */
+global_f name_t
+EditorRenameTag(editor_t *editor, engine_t *engine, editor_tabs_t *editor_tabs, name_t tag, char *new_text);
+
+/** The gameplay tag out of the project's list: only one that no file says. True if it is. */
+global_f b32
+EditorDeleteTag(editor_t *editor, engine_t *engine, editor_tabs_t *editor_tabs, name_t tag);
+
 /** Shows a notice, in place of the one there is. It does not write to the log: who does the thing already does. */
 global_f void
 EditorNotify(editor_t *editor, u32 verbosity, char *format, ...);

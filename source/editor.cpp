@@ -1688,6 +1688,105 @@ EditorDragInteger(ui_state_t *ui, char *name, editor_integer_type_desc_t *type, 
 	return true;
 }
 
+/** If a text with this name is a gameplay tag: picked from the project's list. */
+internal_f b32
+EditorPropertyIsTag(char *property_name)
+{
+	return cstr_compare(property_name, "tag") || cstr_compare(property_name, "tags");
+}
+
+/** A gameplay tag, one of the project's (gameplay_tags.h): with a search, and what is typed there can be a new one. One that is not in the list
+ * is said in red. True if it changed. */
+internal_f b32
+EditorDrawTagDropdown(ui_state_t *ui, char *label, editor_property_context_t *context, name_t *slot)
+{
+	gameplay_tags_t *gameplay_tags = SUBSYSTEM(context->shared_data, GameplayTags);
+	char shown[GAMEPLAY_TAG_LENGTH_MAX + 32];
+	b32 b_missing = !NameIsNone(*slot) && !GameplayTagsFind(gameplay_tags, *slot);
+	text_format(shown, sizeof(shown), "%s%s", NameIsNone(*slot) ? (char*)"(none)" : NameText(*slot), b_missing ? (char*)" (not a tag)" : (char*)"");
+	if(b_missing)
+	{
+		ui_color_t before = ui->theme.text;
+		ui->theme.text = EDITOR_TOOL_RED;
+		b32 b_open = UIDropdownBegin(ui, label, shown, cstr_size(shown), EDITOR_ASSET_FIELD_WIDTH, EDITOR_ASSET_LIST_WIDTH);
+		ui->theme.text = before;
+		if(!b_open)
+		{
+			return false;
+		}
+	}
+	else if(!UIDropdownBegin(ui, label, shown, cstr_size(shown), EDITOR_ASSET_FIELD_WIDTH, EDITOR_ASSET_LIST_WIDTH))
+	{
+		return false;
+	}
+	char *search = UIDropdownSearch(ui);
+	b32 b_enter = ui->input.b_enter_pressed && (search[0] != 0);
+	name_t picked = *slot;
+	if((search[0] == 0) && UIDropdownItem(ui, "(none)###none", NameIsNone(*slot)))
+	{
+		picked = NAME_NONE;
+	}
+
+	// The ones that are called like that.
+	u32 count = 0;
+	b32 b_same_name = false;
+	for(u32 idx = 0;
+		idx < gameplay_tags->count;
+		++idx)
+	{
+		name_t name = gameplay_tags->list.tags[idx].name;
+		if(!EditorBrowserMatches(NameText(name), search))
+		{
+			continue;
+		}
+		b_same_name = b_same_name || cstr_compare(NameText(name), search);
+		char item[GAMEPLAY_TAG_LENGTH_MAX * 2 + 16];
+		text_format(item, sizeof(item), "%s###pick_%s", NameText(name), NameText(name));
+		if(UIDropdownItem(ui, item, NameEquals(name, *slot)) || (b_enter && (count == 0)))
+		{
+			picked = name;
+			UIPopupClose(ui);
+		}
+		++count;
+	}
+
+	// What was typed is not there: it can be a new one.
+	if(search[0] == 0)
+	{
+		UILabel(ui, "+ New: write its name above").box->text_color = ui->theme.text_weak;
+	}
+	else if(!GameplayTagIsValid(search))
+	{
+		UILabel(ui, "Letters, numbers and _, with a dot between levels").box->text_color = ui->theme.text_weak;
+	}
+	else if(!b_same_name)
+	{
+		char item[GAMEPLAY_TAG_LENGTH_MAX * 2 + 32];
+		text_format(item, sizeof(item), "+ New: %s###new_tag", search);
+		if(UIDropdownItem(ui, item, false))
+		{
+			char reason[GAMEPLAY_TAGS_REASON_MAX];
+			name_t made = GameplayTagsAdd(gameplay_tags, search, reason);
+			if(NameIsNone(made))
+			{
+				LOG(LogEditor, Error, "Gameplay tags: %s", reason);
+			}
+			else
+			{
+				GameplayTagsSave(gameplay_tags); // it says why not
+				picked = made;
+			}
+		}
+	}
+	UIDropdownEnd(ui);
+	if(NameEquals(picked, *slot))
+	{
+		return false;
+	}
+	*slot = picked;
+	return true;
+}
+
 /** Edits the reflected properties of a struct in place: f32 with UIDragNumber (drag or type), integers the same way (kept
  * whole and inside their type), name_t with
  * UITextField (typed; the accepted text goes through the string table, empty is refused: every string property
@@ -1729,6 +1828,12 @@ EditorDrawEditableValue(ui_state_t *ui, char *label, char *property_name, u32 me
 				EditorDrawOpenAssetButton(ui, label, context, *slot);
 				UIRowEnd(ui);
 				return b_changed;
+			}
+
+			// A gameplay tag: one of the project's.
+			if(EditorPropertyIsTag(property_name) && context->shared_data && SUBSYSTEM(context->shared_data, GameplayTags))
+			{
+				return EditorDrawTagDropdown(ui, label, context, slot);
 			}
 
 			// The rules of a game mode: one of the game's.
@@ -4488,6 +4593,97 @@ EditorPutBackAsset(editor_t *editor, engine_t *engine)
 	EditorNotify(editor, LogVerbosity_Log, "%s is back", name);
 }
 
+/** The level on screen from its file, seen from the same place, if it is one of the files that changed (or b_changed). False if it could not be
+ * read (said in the notice). */
+internal_f b32
+EditorReadLevelAgain(editor_t *editor, engine_t *engine, name_t level, asset_files_renamed_t *renamed, b32 b_changed)
+{
+	for(u32 idx = 0;
+		idx < renamed->changed_count;
+		++idx)
+	{
+		b_changed = b_changed || NameEquals(level, renamed->changed[idx]);
+	}
+	if(!b_changed || NameIsNone(level))
+	{
+		return true;
+	}
+	char *reason = 0;
+	if(!EngineRequestLevel(engine, NameText(level), &reason))
+	{
+		EditorNotify(editor, LogVerbosity_Error, "%s could NOT be read again: %s", EditorFileName(NameText(level)), reason);
+		return false;
+	}
+	SUBSYSTEM(&engine->shared_data, Level)->change.level->camera = *g_engine_camera;
+	return true;
+}
+
+global_f name_t
+EditorRenameTag(editor_t *editor, engine_t *engine, editor_tabs_t *editor_tabs, name_t tag, char *new_text)
+{
+	if(!EditorMayUseFiles(editor, engine, editor_tabs, NameText(tag), (char*)"renamed"))
+	{
+		return NAME_NONE;
+	}
+	SCRATCH_ARENA(&g_memory.transient);
+	asset_files_renamed_t renamed;
+	if(!AssetFilesRenameTag(temp_arena, &engine->shared_data, AssetsDir(), SUBSYSTEM(&engine->shared_data, GameplayTags), tag, new_text, &renamed))
+	{
+		EditorNotify(editor, LogVerbosity_Error, "NOT renamed, %s: %s", NameText(tag), renamed.reason);
+		return NAME_NONE;
+	}
+
+	// Whatever shows one of the files that changed.
+	EngineScanAssets(engine);
+	EditorTabsAssetRenamed(editor_tabs, engine, tag, &renamed);
+	level_t *screen_level = SUBSYSTEM(&engine->shared_data, Level);
+	name_t level = screen_level->live.path ? NameFromText(SUBSYSTEM(&engine->shared_data, StringTable), screen_level->live.path) : NAME_NONE;
+	if(EditorReadLevelAgain(editor, engine, level, &renamed, false))
+	{
+		EditorNotify(editor, LogVerbosity_Log, "%s is %s now, %u file%s changed with it", NameText(tag), new_text, renamed.changed_count,
+		             (renamed.changed_count == 1) ? (char*)"" : (char*)"s");
+	}
+	return renamed.path;
+}
+
+global_f b32
+EditorDeleteTag(editor_t *editor, engine_t *engine, editor_tabs_t *editor_tabs, name_t tag)
+{
+	if(!EditorMayUseFiles(editor, engine, editor_tabs, NameText(tag), (char*)"deleted"))
+	{
+		return false;
+	}
+	SCRATCH_ARENA(&g_memory.transient);
+	name_t *users = 0;
+	u32 count = 0;
+	if(!AssetFilesTagUsers(temp_arena, SUBSYSTEM(&engine->shared_data, AssetRegistry), SUBSYSTEM(&engine->shared_data, StringTable), AssetsDir(), tag,
+	                       &users, &count))
+	{
+		EditorNotify(editor, LogVerbosity_Error, "NOT deleted, %s: some file could not be looked at, and it may say it", NameText(tag));
+		return false;
+	}
+	if(count > 0)
+	{
+		EditorNotify(editor, LogVerbosity_Error, "NOT deleted, %s: %u file%s it (%s%s)", NameText(tag), count, (count == 1) ? (char*)" says" : (char*)"s say",
+		             EditorFileName(NameText(users[0])), (count > 1) ? (char*)"..." : (char*)"");
+		return false;
+	}
+	gameplay_tags_t *gameplay_tags = SUBSYSTEM(&engine->shared_data, GameplayTags);
+	char reason[GAMEPLAY_TAGS_REASON_MAX];
+	if(!GameplayTagsRemove(gameplay_tags, tag, reason))
+	{
+		EditorNotify(editor, LogVerbosity_Error, "NOT deleted, %s: %s", NameText(tag), reason);
+		return false;
+	}
+	if(!GameplayTagsSave(gameplay_tags))
+	{
+		EditorNotify(editor, LogVerbosity_Error, "%s could NOT be written: see Log (F1)", gameplay_tags->path);
+		return false;
+	}
+	EditorNotify(editor, LogVerbosity_Log, "%s deleted", NameText(tag));
+	return true;
+}
+
 /** The asset gets the name written in the browser, and everything that names it changes: files, tabs and the level. */
 internal_f void
 EditorRenameAsset(editor_t *editor, engine_t *engine, editor_tabs_t *editor_tabs, name_t path)
@@ -4514,25 +4710,12 @@ EditorRenameAsset(editor_t *editor, engine_t *engine, editor_tabs_t *editor_tabs
 		EditorBrowserClearFilters(&editor->browser); // still seen, with its new name
 	}
 
-	// The level on screen, if it is it or names it: from its file, seen from the same place.
+	// The level on screen, if it is it or names it.
 	name_t level = screen_level->live.path ? NameFromText(SUBSYSTEM(&engine->shared_data, StringTable), screen_level->live.path) : NAME_NONE;
-	b32 b_level = NameEquals(level, path);
-	level = b_level ? renamed.path : level;
-	for(u32 idx = 0;
-		idx < renamed.changed_count;
-		++idx)
+	b32 b_itself = NameEquals(level, path);
+	if(!EditorReadLevelAgain(editor, engine, b_itself ? renamed.path : level, &renamed, b_itself))
 	{
-		b_level = b_level || NameEquals(level, renamed.changed[idx]);
-	}
-	char *reason = 0;
-	if(b_level && !NameIsNone(level))
-	{
-		if(!EngineRequestLevel(engine, NameText(level), &reason))
-		{
-			EditorNotify(editor, LogVerbosity_Error, "%s could NOT be read again: %s", EditorFileName(NameText(level)), reason);
-			return;
-		}
-		screen_level->change.level->camera = *g_engine_camera;
+		return;
 	}
 	EditorNotify(editor, LogVerbosity_Log, "%s is %s now, %u file%s changed with it", name, EditorFileName(NameText(renamed.path)), renamed.changed_count,
 	             (renamed.changed_count == 1) ? (char*)"" : (char*)"s");

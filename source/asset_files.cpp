@@ -9,6 +9,7 @@ struct asset_files_change_t
 	char *to;
 	char *from_level; // a level's name, with its extension ("the_drain.level"); 0 = it is not a level
 	char *to_level;
+	b32 b_tag;        // from and to are gameplay tags, not paths: the ones under it change too
 };
 
 /* A file that names it, with its text of before and of after. */
@@ -51,10 +52,28 @@ AssetFilesSaysLevel(char *text, u32 length)
 	return false;
 }
 
-/** What goes instead of a text between quotes; 0 = it stays. out_length: of the new one. */
-internal_f char*
-AssetFilesInstead(asset_files_change_t *change, serializer_token_t *token, b32 b_says_level, u32 *out_length)
+/** If this text is the name of a member, or of a parameter, that has gameplay tags. */
+internal_f b32
+AssetFilesSaysTag(char *text, u32 length)
 {
+	return ((length == 3) && bytes_compare(text, (char*)"tag", 3)) || ((length == 4) && bytes_compare(text, (char*)"tags", 4));
+}
+
+/** What goes instead of a text between quotes; 0 = it stays. out_length: of the new one. out_kept: how much of the end of the old one goes after
+ * it (what is under a tag: ".Boss"). */
+internal_f char*
+AssetFilesInstead(asset_files_change_t *change, serializer_token_t *token, b32 b_says_level, b32 b_says_tag, u32 *out_length, u32 *out_kept)
+{
+	*out_kept = 0;
+	if(change->b_tag)
+	{
+		u32 length = cstr_size(change->from);
+		b32 b_under = b_says_tag && (token->length >= length) && bytes_compare(token->text, change->from, length) &&
+		              ((token->length == length) || (token->text[length] == '.'));
+		*out_length = cstr_size(change->to);
+		*out_kept = b_under ? (token->length - length) : 0;
+		return b_under ? change->to : 0;
+	}
 	if((token->length == cstr_size(change->from)) && bytes_compare(token->text, change->from, token->length))
 	{
 		*out_length = cstr_size(change->to);
@@ -107,10 +126,13 @@ AssetFilesChangeText(string_table_t *string_table, buffer_t text, asset_files_ch
 
 		// A value of a blueprint is { name "level" text "the_drain" }: what says level is the text before.
 		b32 b_value = (word.length == 4) && bytes_compare(word.text, (char*)"text", 4);
-		b32 b_says_level = b_value ? AssetFilesSaysLevel(named.text, named.length) : AssetFilesSaysLevel(word.text, word.length);
+		serializer_token_t *says = b_value ? &named : &word;
+		b32 b_says_level = AssetFilesSaysLevel(says->text, says->length);
+		b32 b_says_tag = AssetFilesSaysTag(says->text, says->length);
 		named = token;
 		u32 length = 0;
-		char *instead = AssetFilesInstead(change, &token, b_says_level, &length);
+		u32 kept = 0;
+		char *instead = AssetFilesInstead(change, &token, b_says_level, b_says_tag, &length, &kept);
 		if(!instead)
 		{
 			continue;
@@ -124,7 +146,7 @@ AssetFilesChangeText(string_table_t *string_table, buffer_t text, asset_files_ch
 			bytes_copy(out + size + (at - copied), instead, length);
 		}
 		size += (at - copied) + length;
-		copied = at + token.length;
+		copied = at + token.length - kept; // what is kept goes with what comes after it
 		++count;
 	}
 	if(out)
@@ -182,13 +204,14 @@ AssetFilesChange(char *from, char *to)
 	return change;
 }
 
-global_f b32
-AssetFilesUsers(arena_t *arena, asset_registry_t *asset_registry, string_table_t *string_table, char *root, name_t path, name_t **users, u32 *out_count)
+/** The files that say what this change looks for, but this one. */
+internal_f b32
+AssetFilesWhoSays(arena_t *arena, asset_registry_t *asset_registry, string_table_t *string_table, char *root, asset_files_change_t change, name_t path,
+                  name_t **users, u32 *out_count)
 {
 	*users = 0;
 	*out_count = 0;
 	SCRATCH_ARENA(&g_memory.transient);
-	asset_files_change_t change = AssetFilesChange(NameText(path), 0);
 	u32 file_count = 0;
 	name_t *files = AssetFilesAll(temp_arena, asset_registry, string_table, root, &file_count);
 	if(!files)
@@ -229,6 +252,82 @@ AssetFilesUsers(arena_t *arena, asset_registry_t *asset_registry, string_table_t
 	}
 	*out_count = count;
 	return b_all;
+}
+
+global_f b32
+AssetFilesUsers(arena_t *arena, asset_registry_t *asset_registry, string_table_t *string_table, char *root, name_t path, name_t **users, u32 *out_count)
+{
+	return AssetFilesWhoSays(arena, asset_registry, string_table, root, AssetFilesChange(NameText(path), 0), path, users, out_count);
+}
+
+/** The change of a tag. to: 0 = only to look for it. */
+internal_f asset_files_change_t
+AssetFilesTagChange(char *from, char *to)
+{
+	asset_files_change_t change = {};
+	change.from = from;
+	change.to = to ? to : from;
+	change.b_tag = true;
+	return change;
+}
+
+global_f b32
+AssetFilesTagUsers(arena_t *arena, asset_registry_t *asset_registry, string_table_t *string_table, char *root, name_t tag, name_t **users, u32 *out_count)
+{
+	return AssetFilesWhoSays(arena, asset_registry, string_table, root, AssetFilesTagChange(NameText(tag), 0), tag, users, out_count);
+}
+
+global_f name_t*
+AssetFilesTagsOf(arena_t *arena, string_table_t *string_table, buffer_t text, u32 *out_count)
+{
+	// As AssetFilesChangeText goes through it: each text between quotes, and the name of who says it.
+	*out_count = 0;
+	u32 capacity = 256;
+	if(arena->used + (capacity + 1) * sizeof(name_t) > arena->size)
+	{
+		return 0;
+	}
+	name_t *tags = push_array(arena, capacity, name_t);
+	serializer_token_t word = {};
+	serializer_token_t named = {};
+	serializer_reader_t reader = SerializerReaderBegin(text, string_table);
+	for(serializer_token_t token = SerializerNextToken(&reader);
+		(token.type != enum_serializer_token_end) && (token.type != enum_serializer_token_error);
+		token = SerializerNextToken(&reader))
+	{
+		if(token.type == enum_serializer_token_word)
+		{
+			word = token;
+		}
+		if(token.type != enum_serializer_token_string)
+		{
+			continue;
+		}
+		b32 b_value = (word.length == 4) && bytes_compare(word.text, (char*)"text", 4);
+		serializer_token_t says = b_value ? named : word;
+		named = token;
+		if(!AssetFilesSaysTag(says.text, says.length) || (token.length == 0) || (token.length >= GAMEPLAY_TAG_LENGTH_MAX))
+		{
+			continue;
+		}
+
+		// Each one once.
+		char tag_text[GAMEPLAY_TAG_LENGTH_MAX];
+		text_format(tag_text, sizeof(tag_text), "%.*s", (s32)token.length, token.text);
+		name_t tag = NameFromText(string_table, tag_text);
+		b32 b_there = false;
+		for(u32 idx = 0;
+			idx < *out_count;
+			++idx)
+		{
+			b_there = b_there || NameEquals(tags[idx], tag);
+		}
+		if(!b_there && (*out_count < capacity))
+		{
+			tags[(*out_count)++] = tag;
+		}
+	}
+	return tags;
 }
 
 /** The path of the asset with its new name. False, with the reason, if it cannot be called so. */
@@ -325,7 +424,7 @@ AssetFilesRead(arena_t *arena, name_t *files, u32 file_count, string_table_t *st
 	return true;
 }
 
-/** The files with their new text, and the asset with its new name. False if something failed: then all is as it was. */
+/** The files with their new text, and the asset with its new name (from 0: only the texts). False if something failed: then all is as it was. */
 internal_f b32
 AssetFilesApply(asset_files_text_t *texts, u32 count, char *from, char *to, char *reason)
 {
@@ -357,7 +456,7 @@ AssetFilesApply(asset_files_text_t *texts, u32 count, char *from, char *to, char
 	}
 	if((written == count) && (placed == count))
 	{
-		if(PlatformRenameFile(from, to))
+		if(!from || PlatformRenameFile(from, to))
 		{
 			return true;
 		}
@@ -459,6 +558,74 @@ AssetFilesRename(arena_t *arena, engine_shared_data_t *shared_data, char *root, 
 		}
 	}
 	LOG(LogEditor, Log, "%s is %s now: %u files changed with it", NameText(path), to, renamed->changed_count);
+	return true;
+}
+
+global_f b32
+AssetFilesRenameTag(arena_t *arena, engine_shared_data_t *shared_data, char *root, gameplay_tags_t *gameplay_tags, name_t tag, char *new_text,
+                    asset_files_renamed_t *renamed)
+{
+	TRACE(AssetFilesRenameTag);
+	*renamed = {};
+	SCRATCH_ARENA(&g_memory.transient);
+	string_table_t *string_table = SUBSYSTEM(shared_data, StringTable);
+
+	// The list first, aside: if the name is not good, nothing is looked at.
+	gameplay_tags_t *list = push_struct(temp_arena, gameplay_tags_t);
+	*list = *gameplay_tags;
+	if(!GameplayTagsRename(list, tag, new_text, renamed->reason))
+	{
+		return false;
+	}
+
+	// The files that say it, and what each one will say.
+	asset_files_change_t change = AssetFilesTagChange(NameText(tag), new_text);
+	u32 file_count = 0;
+	name_t *files = AssetFilesAll(temp_arena, SUBSYSTEM(shared_data, AssetRegistry), string_table, root, &file_count);
+	if(!files || (temp_arena->used + (file_count + 1) * sizeof(asset_files_text_t) + 16 > temp_arena->size))
+	{
+		text_format(renamed->reason, sizeof(renamed->reason), "the files that use it could not be looked at");
+		return false;
+	}
+	asset_files_text_t *texts = push_array(temp_arena, file_count + 1, asset_files_text_t);
+	u32 text_count = 0;
+	if(!AssetFilesRead(temp_arena, files, file_count, string_table, &change, texts, &text_count, renamed->reason))
+	{
+		return false;
+	}
+
+	// And the file of the list, with them: all or none.
+	asset_files_text_t *own = &texts[text_count];
+	own->path = NameFromText(string_table, gameplay_tags->path);
+	b32 b_read = PlatformReadFile(temp_arena, gameplay_tags->path, &own->before) && (temp_arena->used + GAMEPLAY_TAGS_FILE_SIZE + 16 <= temp_arena->size);
+	serializer_writer_t writer = {};
+	if(b_read)
+	{
+		writer = SerializerWriterBegin(temp_arena, GAMEPLAY_TAGS_FILE_SIZE);
+	}
+	if(!b_read || !GameplayTagsWriteText(list, &writer))
+	{
+		text_format(renamed->reason, sizeof(renamed->reason), "%s could not be read, or there is no memory for it", EditorFileName(gameplay_tags->path));
+		return false;
+	}
+	own->after = SerializerWriterResult(&writer);
+	if(!AssetFilesApply(texts, text_count + 1, 0, gameplay_tags->path, renamed->reason))
+	{
+		return false;
+	}
+	*gameplay_tags = *list;
+	PlatformFileWriteTime(gameplay_tags->path, &gameplay_tags->write_time);
+
+	// What changed, for whoever has them open.
+	renamed->path = NameFromText(string_table, new_text);
+	renamed->changed = push_array(arena, text_count + 1, name_t);
+	for(u32 idx = 0;
+		idx < text_count;
+		++idx)
+	{
+		renamed->changed[renamed->changed_count++] = texts[idx].path;
+	}
+	LOG(LogEditor, Log, "The tag %s is %s now: %u files changed with it", NameText(tag), new_text, renamed->changed_count);
 	return true;
 }
 

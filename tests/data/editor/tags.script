@@ -1,0 +1,56 @@
+# The gameplay tags: their window, one added, described, renamed with the level that says it, deleted, and the file written by hand.
+click "Tools"
+click "###menu_tags"
+expect front Tags
+wait 60
+expect box "###tag_Enemy.Boss"
+expect box "1 file   The last one"
+click "###tag_new"
+type "Camera.Battle"
+key Enter
+expect box "###tag_Camera"
+expect box "###tag_Camera.Battle"
+click "###tag_about"
+type "The one of the fight"
+key Enter
+expect box "The one of the fight"
+# With what is under it, in the level too.
+click "###tag_Enemy"
+wait 30
+expect box "1 file says it, or one under it"
+click "###tag_delete"
+expect notice "NOT deleted, Enemy: 1 file says it (test_script_tags.level)"
+click "###tag_name"
+key Ctrl+A
+type Foe
+key Enter
+expect notice "Enemy is Foe now, 1 file changed with it"
+expect box "###tag_Foe.Boss"
+expect no_box "###tag_Enemy"
+click "###tag_Player"
+wait 30
+click "###tag_delete"
+expect notice "Player deleted"
+expect no_box "###tag_Player"
+# Written by hand: read by itself.
+copy_file ../data/test_script_tags.tmp ../data/game.tags
+wait 90
+expect box "###tag_ByHand"
+click "Refresh"
+expect notice "game.tags read"
+# In the level: the actor has the new one; another one is made there, and it is in the list.
+show level
+click "###list_actor_0"
+expect box "Foe.Boss"
+click "Foe.Boss"
+type Made.Here
+click "+ New: Made.Here"
+expect box "Made.Here"
+key Ctrl+S
+expect saved level
+click "Tools"
+click "###menu_tags"
+wait 60
+expect box "###tag_Made.Here"
+click "###tag_Made.Here"
+expect box "1 file says it, or one under it"

@@ -1,0 +1,13 @@
+version 1
+gameplay_tags
+{
+	tags
+	{
+		{
+			name "Enemy"
+		}
+		{
+			name "Player"
+		}
+	}
+}

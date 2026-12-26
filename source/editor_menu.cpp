@@ -40,6 +40,7 @@ static const editor_menu_item_desc_t k_editor_menu_items[] =
 	{ EditorMenuItem_SettingsEngine, EditorMenu_Settings, "Engine###menu_settings_engine", 0 },
 	{ EditorMenuItem_SettingsGame,   EditorMenu_Settings, "Game###menu_settings_game", 0 },
 	{ EditorMenuItem_SettingsCook,   EditorMenu_Settings, "Cook###menu_settings_cook", 0 },
+	{ EditorMenuItem_Tags,           EditorMenu_Tools,    "Tags###menu_tags", 0 },
 };
 static_assert((ArrayCount(k_editor_menu_items)) == EditorMenuItem_Num - 2, "Every item has its row (all but None and the tools)");
 

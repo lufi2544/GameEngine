@@ -667,11 +667,45 @@ BlueprintEditorOpen(blueprint_editor_t *blueprint_editor, name_t file)
 	return true;
 }
 
+/** What is wrong with a box; also a tag that is not one of the project's (gameplay_tags.h), which only the editor knows. */
+internal_f b32
+BlueprintEditorNodeProblem(blueprint_editor_t *blueprint_editor, blueprint_node_t *node, char *problem)
+{
+	if(BlueprintNodeProblem(blueprint_editor->working, node, blueprint_editor->string_table, problem))
+	{
+		return true;
+	}
+	blueprint_value_t *value = BlueprintFindValue(node, (char*)BLUEPRINT_TAG);
+	gameplay_tags_t *gameplay_tags = blueprint_editor->shared_data ? SUBSYSTEM(blueprint_editor->shared_data, GameplayTags) : 0;
+	if(gameplay_tags && value && (value->from == 0) && !NameIsNone(value->text) && !GameplayTagsFind(gameplay_tags, value->text))
+	{
+		text_format(problem, SERIALIZER_ERROR_MAX, "there is no tag %s: pick one, or make it in Tools > Tags", NameText(value->text));
+		return true;
+	}
+	return false;
+}
+
 /** The first thing that is wrong, with its box: "3 DialogSay: ...". */
 internal_f void
 BlueprintEditorCheck(blueprint_editor_t *blueprint_editor)
 {
-	BlueprintFindProblem(blueprint_editor->working, blueprint_editor->string_table, &blueprint_editor->problem_node, blueprint_editor->problem);
+	if(BlueprintFindProblem(blueprint_editor->working, blueprint_editor->string_table, &blueprint_editor->problem_node, blueprint_editor->problem))
+	{
+		return;
+	}
+	for(u32 idx = 0;
+		idx < ArrayCount(blueprint_editor->working->nodes);
+		++idx)
+	{
+		blueprint_node_t *node = &blueprint_editor->working->nodes[idx];
+		char problem[SERIALIZER_ERROR_MAX];
+		if((node->id != 0) && BlueprintEditorNodeProblem(blueprint_editor, node, problem))
+		{
+			blueprint_editor->problem_node = node->id;
+			text_format(blueprint_editor->problem, sizeof(blueprint_editor->problem), "Box %u: %s", node->id, problem);
+			return;
+		}
+	}
 }
 
 global_f b32
@@ -3102,7 +3136,7 @@ BlueprintEditorBuildNode(blueprint_editor_t *blueprint_editor, ui_state_t *ui, u
 	box->border_color = BlueprintEditorIsPicked(blueprint_editor, node->id) ? ui->theme.accent :
 	                    blueprint_editor->b_hover_nodes[idx] ? ui->theme.text : ui->theme.border;
 	char problem[SERIALIZER_ERROR_MAX];
-	if(BlueprintNodeProblem(blueprint_editor->working, node, blueprint_editor->string_table, problem))
+	if(BlueprintEditorNodeProblem(blueprint_editor, node, problem))
 	{
 		box->border_color = EDITOR_TOOL_RED;
 	}
@@ -4262,7 +4296,7 @@ BlueprintEditorBuildTarget(blueprint_editor_t *blueprint_editor, ui_state_t *ui,
 		// Of the ones with the same name, the first one: it is who the name finds.
 		actor_t *actor = ActorManagerFindActor(actor_manager, alive[idx]);
 		b32 b_shown = !NameIsNone(actor->name) && (!function->component || ActorFindComponent(actor, (u8)function->component));
-		if(!b_shown || !ActorHandleEqual(BlueprintFindActorByName(actor_manager, actor->name), alive[idx]))
+		if(!b_shown || !ActorHandleEqual(ActorManagerFindActorByName(actor_manager, actor->name), alive[idx]))
 		{
 			continue;
 		}
@@ -4677,7 +4711,7 @@ BlueprintEditorBuildPicked(blueprint_editor_t *blueprint_editor, ui_state_t *ui,
 		BlueprintEditorBuildFunction(blueprint_editor, ui, font, function, BlueprintEditorNodeProperty(node), text_width);
 	}
 	char problem[SERIALIZER_ERROR_MAX];
-	if(BlueprintNodeProblem(blueprint_editor->working, node, blueprint_editor->string_table, problem))
+	if(BlueprintEditorNodeProblem(blueprint_editor, node, problem))
 	{
 		BlueprintEditorBuildText(ui, font, problem, text_width, EDITOR_TOOL_RED);
 	}

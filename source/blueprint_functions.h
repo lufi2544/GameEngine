@@ -196,6 +196,32 @@ MY_FUNCTION(Category=Actor, Title="The actors with a component")
 global_f actor_list_t
 ActorsWith(engine_shared_data_t *shared_data, name_t component);
 
+/* The first actor of the level that has this tag, or one under it: find it, get it, look for it by what it is for. Pull its wire to the actor
+ * of another box. If there is none, that box does nothing. */
+MY_FUNCTION(Category=Actor, Title="The actor with the tag")
+global_f actor_handle_t
+ActorWithTag(engine_shared_data_t *shared_data, name_t tag);
+
+/* The actors of the level that have this tag, or one under it: everyone, all of them, to go through them. */
+MY_FUNCTION(Category=Actor, Title="The actors with the tag")
+global_f actor_list_t
+ActorsWithTag(engine_shared_data_t *shared_data, name_t tag);
+
+/* Whether the actor has this tag, or one under it: it is an Enemy if it is an Enemy.Boss. */
+MY_FUNCTION(Category=Actor, Title="If the actor has the tag")
+global_f b32
+ActorTagIs(actor_t *actor, name_t tag);
+
+/* Puts a tag on the actor, from now on: mark it, label it. Up to 8. */
+MY_FUNCTION(Category=Actor, Title="Add a tag to the actor")
+global_f void
+ActorTagAdd(engine_shared_data_t *shared_data, actor_t *actor, name_t tag);
+
+/* Takes a tag off the actor, and the ones under it: remove it, unmark it. */
+MY_FUNCTION(Category=Actor, Title="Take a tag off the actor")
+global_f void
+ActorTagTake(engine_shared_data_t *shared_data, actor_t *actor, name_t tag);
+
 /* How many there are in a list: its size, its length, the count of them. */
 MY_FUNCTION(Category=Values, Title="How many there are")
 global_f s32

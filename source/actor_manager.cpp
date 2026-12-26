@@ -529,3 +529,21 @@ ActorManagerActorRemoveComponent(actor_manager_t *actor_manager, actor_handle_t 
 	}
 	return true;
 }
+
+global_f actor_handle_t
+ActorManagerFindActorByName(actor_manager_t *actor_manager, name_t name)
+{
+	SCRATCH_ARENA(&g_memory.transient);
+	u32 count = 0;
+	actor_handle_t *alive = ActorManagerAliveActors(temp_arena, actor_manager, &count);
+	for(u32 idx = 0;
+		idx < count;
+		++idx)
+	{
+		if(NameEquals(ActorManagerFindActor(actor_manager, alive[idx])->name, name))
+		{
+			return alive[idx];
+		}
+	}
+	return ACTOR_HANDLE_NONE;
+}

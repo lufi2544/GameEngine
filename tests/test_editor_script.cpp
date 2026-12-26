@@ -145,10 +145,14 @@ TestsRunScript(const char *script)
 #define TESTS_SCRIPT_MOULD  "../data/actors/test_script_mould.asset"
 #define TESTS_SCRIPT_MOULDED "../data/levels/test_script_moulded.level"
 #define TESTS_SCRIPT_ROOM   "../data/levels/test_script_room.level"
+#define TESTS_SCRIPT_TAGS_LEVEL "../data/levels/test_script_tags.level"
+#define TESTS_SCRIPT_TAGS "../data/game.tags"           // the project's own: put aside, and back
+#define TESTS_SCRIPT_TAGS_ASIDE "engine_tests_game_tags.tmp"
+#define TESTS_SCRIPT_TAGS_HAND "../data/test_script_tags.tmp" // what somebody writes by hand
 #define TESTS_SCRIPT_STATS  "../data/actors/test_script_stats.asset"
 
 /* The files the scripts write: deleted before (one that crashed left them) and after. */
-static const char *k_tests_script_files[] = { TESTS_SCRIPT_COPY, TESTS_SCRIPT_BLUEPRINT, TESTS_SCRIPT_NEW, TESTS_SCRIPT_DOOR, TESTS_SCRIPT_DOOR_2, TESTS_SCRIPT_TALK, TESTS_SCRIPT_DIALOG, TESTS_SCRIPT_NPC, TESTS_SCRIPT_TEXT, TESTS_SCRIPT_HELLO, TESTS_SCRIPT_BYE, TESTS_SCRIPT_STATS, TESTS_SCRIPT_BOX, TESTS_SCRIPT_BOX_2, TESTS_SCRIPT_CASE, TESTS_SCRIPT_BOX_LEVEL, TESTS_SCRIPT_ROOM, TESTS_SCRIPT_MOULD, TESTS_SCRIPT_MOULDED, TESTS_SCRIPT_GAME, TESTS_SCRIPT_GAME_B };
+static const char *k_tests_script_files[] = { TESTS_SCRIPT_COPY, TESTS_SCRIPT_BLUEPRINT, TESTS_SCRIPT_NEW, TESTS_SCRIPT_DOOR, TESTS_SCRIPT_DOOR_2, TESTS_SCRIPT_TALK, TESTS_SCRIPT_DIALOG, TESTS_SCRIPT_NPC, TESTS_SCRIPT_TEXT, TESTS_SCRIPT_HELLO, TESTS_SCRIPT_BYE, TESTS_SCRIPT_STATS, TESTS_SCRIPT_BOX, TESTS_SCRIPT_BOX_2, TESTS_SCRIPT_CASE, TESTS_SCRIPT_BOX_LEVEL, TESTS_SCRIPT_ROOM, TESTS_SCRIPT_MOULD, TESTS_SCRIPT_MOULDED, TESTS_SCRIPT_TAGS_LEVEL, TESTS_SCRIPT_TAGS_HAND, TESTS_SCRIPT_GAME, TESTS_SCRIPT_GAME_B };
 
 static void
 TestsDeleteScriptFiles()
@@ -158,6 +162,13 @@ TestsDeleteScriptFiles()
 		++idx)
 	{
 		PlatformDeleteFile((char*)k_tests_script_files[idx]);
+	}
+
+	// The tags of the project, as they were.
+	if(PlatformFileExists((char*)TESTS_SCRIPT_TAGS_ASIDE))
+	{
+		REQUIRE(PlatformCopyFile((char*)TESTS_SCRIPT_TAGS_ASIDE, (char*)TESTS_SCRIPT_TAGS));
+		PlatformDeleteFile((char*)TESTS_SCRIPT_TAGS_ASIDE);
 	}
 }
 
@@ -179,6 +190,7 @@ TEST_CASE("--script: the scripts of tests/data/editor")
 		{ "import_text",   TESTS_SCRIPT_SIZE },
 		{ "references",    TESTS_SCRIPT_SIZE },
 		{ "rename",        TESTS_SCRIPT_SIZE " --level " TESTS_SCRIPT_BOX_LEVEL },
+		{ "tags",          TESTS_SCRIPT_SIZE " --level " TESTS_SCRIPT_TAGS_LEVEL },
 		{ "type_follow",   TESTS_SCRIPT_SIZE " --level " TESTS_SCRIPT_MOULDED },
 		{ "game_mode", "--level ../data/levels/test_alley.level" },
 		{ "input",         TESTS_SCRIPT_SIZE },
@@ -201,6 +213,11 @@ TEST_CASE("--script: the scripts of tests/data/editor")
 	                   "transform { position { x 0.5 y 0 z 0.5 } rotation { x 0 y 0 z 0 } scale { x 1 y 1 z 1 } } "
 	                   "component PlayerStart { actor_type \"../data/actors/kira.asset\" } }");
 	TestsWriteTextFile(TESTS_SCRIPT_TEXT, (char*)"Zed = #FF73BF\n== test_script_hello\nZed: Hello.\n== test_script_bye\nZed: Bye.\n");
+	REQUIRE(PlatformCopyFile((char*)TESTS_SCRIPT_TAGS, (char*)TESTS_SCRIPT_TAGS_ASIDE));
+	TestsWriteTextFile(TESTS_SCRIPT_TAGS, (char*)"version 1 gameplay_tags { tags { { name \"Enemy\" } { name \"Enemy.Boss\" description \"The last one\" } { name \"Player\" } } }");
+	TestsWriteTextFile(TESTS_SCRIPT_TAGS_HAND, (char*)"version 1 gameplay_tags { tags { { name \"Enemy\" } { name \"ByHand\" } { name \"Player\" } { name \"Foe.Boss\" } } }");
+	TestsWriteTextFile(TESTS_SCRIPT_TAGS_LEVEL, (char*)"camera { target { x 0 y 0 z 0 } view_height 12 } actor { name \"boss\" "
+	                   "transform { position { x 0.5 y 0 z 0.5 } rotation { x 0 y 0 z 0 } scale { x 1 y 1 z 1 } } component Tags { tags { \"Enemy.Boss\" } } }");
 	TestsWriteTextFile(TESTS_SCRIPT_STATS, (char*)"version 1 asset Actor { component Stats { lives 4321 speed 1 team TestTeam_Red label \"a\" } }");
 	REQUIRE(PlatformCopyFile((char*)"../data/actors/test_crate.asset", (char*)TESTS_SCRIPT_BOX));
 	TestsWriteTextFile(TESTS_SCRIPT_BOX_LEVEL, (char*)"camera { target { x 0 y 0 z 0 } view_height 12 } actor { type \"" TESTS_SCRIPT_BOX "\" name \"box\" "

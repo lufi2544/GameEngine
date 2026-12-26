@@ -292,6 +292,63 @@ ActorsWith(engine_shared_data_t *shared_data, name_t component)
 	return list;
 }
 
+global_f actor_handle_t
+ActorWithTag(engine_shared_data_t *shared_data, name_t tag)
+{
+	actor_handle_t found = ActorManagerFindActorByTag(SUBSYSTEM(shared_data, ActorManager), tag);
+	if(!ActorManagerActorIsAlive(SUBSYSTEM(shared_data, ActorManager), found))
+	{
+		LOG(LogBlueprint, Warning, "ActorWithTag: no actor of the level has the tag %s", NameText(tag));
+	}
+	return found;
+}
+
+global_f actor_list_t
+ActorsWithTag(engine_shared_data_t *shared_data, name_t tag)
+{
+	actor_list_t list = {};
+	actor_manager_t *actor_manager = SUBSYSTEM(shared_data, ActorManager);
+	SCRATCH_ARENA(&g_memory.transient);
+	u32 alive_count = 0;
+	actor_handle_t *alive = ActorManagerAliveActors(temp_arena, actor_manager, &alive_count);
+	u32 count = 0;
+	for(u32 idx = 0;
+		idx < alive_count;
+		++idx)
+	{
+		if(!ActorHasTag(ActorManagerFindActor(actor_manager, alive[idx]), tag))
+		{
+			continue;
+		}
+		if(count == ArrayCount(list.actors))
+		{
+			LOG(LogBlueprint, Warning, "ActorsWithTag: more than %u actors with %s, the rest are not in the list (BLUEPRINT_ACTORS_MAX)", BLUEPRINT_ACTORS_MAX,
+			    NameText(tag));
+			break;
+		}
+		list.actors[count++] = alive[idx];
+	}
+	return list;
+}
+
+global_f b32
+ActorTagIs(actor_t *actor, name_t tag)
+{
+	return ActorHasTag(actor, tag);
+}
+
+global_f void
+ActorTagAdd(engine_shared_data_t *shared_data, actor_t *actor, name_t tag)
+{
+	ActorManagerActorAddTag(SUBSYSTEM(shared_data, ActorManager), actor->handle, tag);
+}
+
+global_f void
+ActorTagTake(engine_shared_data_t *shared_data, actor_t *actor, name_t tag)
+{
+	ActorManagerActorRemoveTag(SUBSYSTEM(shared_data, ActorManager), actor->handle, tag);
+}
+
 global_f s32
 ListCount(blueprint_list_t list)
 {

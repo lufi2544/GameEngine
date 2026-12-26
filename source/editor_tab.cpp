@@ -802,6 +802,35 @@ EditorReferencesTabUpdate(editor_tab_t *tab, editor_tab_frame_t *frame)
 }
 
 /////////////////////
+//// The gameplay tags
+
+internal_f b32
+EditorTagsTabOpen(editor_tab_t *tab, engine_t *engine)
+{
+	editor_tags_t *editor_tags = push_struct_zeroed(&tab->memory, editor_tags_t);
+	tab->state = editor_tags;
+	tab->notice = &editor_tags->notice;
+	editor_tags->shared_data = &engine->shared_data;
+	return EditorTabInitUI(tab, &editor_tags->ui);
+}
+
+internal_f void
+EditorTagsTabUpdate(editor_tab_t *tab, editor_tab_frame_t *frame)
+{
+	// Back in front: some file may say others now.
+	editor_tags_t *editor_tags = (editor_tags_t*)tab->state;
+	u64 now = EngineFrameNumber(frame->engine);
+	if(now > editor_tags->seen_frame + 1)
+	{
+		EditorTagsCountAgain(editor_tags);
+	}
+	editor_tags->seen_frame = now;
+	EditorTagsUpdate(editor_tags, frame->ui_input, frame->draw, frame->font);
+	EditorNoticeDraw(&editor_tags->notice, tab->ui, frame->dt, frame->draw, frame->font, 0.0f, frame->ui_input->window_width,
+	                 frame->ui_input->window_height - EDITOR_UI_MARGIN);
+}
+
+/////////////////////
 //// Save, undo and redo of each one, from the menu bar
 
 internal_f void
@@ -893,6 +922,7 @@ static const editor_tab_kind_desc_t k_editor_tab_kinds[] =
 	{ EditorTab_Blueprint, false, EditorBlueprintTabOpen, EditorBlueprintTabUpdate, EditorBlueprintTabIsDirty, 0, 0, 0,
 	  EditorBlueprintTabReadFile, EditorBlueprintTabFileAction },
 	{ EditorTab_References, false, EditorReferencesTabOpen, EditorReferencesTabUpdate, 0, 0, 0, 0 },
+	{ EditorTab_Tags,      false, EditorTagsTabOpen, EditorTagsTabUpdate, 0, 0, 0, 0 },
 };
 static_assert((ArrayCount(k_editor_tab_kinds)) == EditorTab_Num, "One row per kind of tab, in enum order");
 
@@ -1436,6 +1466,11 @@ EditorTabsApplyMenu(editor_tabs_t *editor_tabs)
 			EditorOpenTool(&g_editor, asked.tool);
 		}break;
 
+		case EditorMenuItem_Tags:
+		{
+			editor_tabs->b_ask_tags = true;
+		}break;
+
 		// The panel of the level, with that one in front; if it already was, it closes.
 		case EditorMenuItem_SettingsEngine:
 		case EditorMenuItem_SettingsGame:
@@ -1771,6 +1806,49 @@ EditorTabsApplyReferences(editor_tabs_t *editor_tabs, engine_t *engine)
 	WindowBringToFront(WindowManagerGet(&engine->window_manager, tab->window));
 }
 
+/** The tab of the gameplay tags, the one there is or a new one, to the front. */
+internal_f void
+EditorTabsApplyTags(editor_tabs_t *editor_tabs, engine_t *engine)
+{
+	editor_tabs->b_ask_tags = false;
+	name_t name = NameFromText(SUBSYSTEM(&engine->shared_data, StringTable), (char*)EDITOR_TAGS_TAB);
+	char *reason = 0;
+	if(!EditorTabsFind(editor_tabs, name) && !EditorTabsOpenKind(editor_tabs, engine, EditorTab_Tags, name, AssetType_None, &reason))
+	{
+		EditorNotify(&g_editor, LogVerbosity_Warning, "Tags: %s", reason);
+		return;
+	}
+	editor_tab_t *tab = EditorTabsFind(editor_tabs, name);
+	editor_tabs->windows[tab->window].active = (u32)(tab - editor_tabs->tabs);
+	WindowBringToFront(WindowManagerGet(&engine->window_manager, tab->window));
+}
+
+/** What was asked in the tab of the tags that changes files: the editor does it, and it is said there. */
+internal_f void
+EditorTabsApplyTagChange(editor_tabs_t *editor_tabs, engine_t *engine)
+{
+	editor_tab_t *tab = EditorTabsFind(editor_tabs, NameFromText(SUBSYSTEM(&engine->shared_data, StringTable), (char*)EDITOR_TAGS_TAB));
+	editor_tags_t *editor_tags = tab ? (editor_tags_t*)tab->state : 0;
+	if(!editor_tags || (editor_tags->asked == EditorTagsAsked_None))
+	{
+		return;
+	}
+	u32 asked = editor_tags->asked;
+	editor_tags->asked = EditorTagsAsked_None;
+	if(asked == EditorTagsAsked_Rename)
+	{
+		name_t renamed = EditorRenameTag(&g_editor, engine, editor_tabs, editor_tags->selected, editor_tags->asked_text);
+		editor_tags->selected = NameIsNone(renamed) ? editor_tags->selected : renamed;
+	}
+	else if(EditorDeleteTag(&g_editor, engine, editor_tabs, editor_tags->selected))
+	{
+		editor_tags->selected = NAME_NONE;
+	}
+	EditorTagsCountAgain(editor_tags);
+	editor_tags->notice = g_editor.notice;
+	g_editor.notice = {};
+}
+
 /** What was asked while the windows were built. */
 internal_f void
 EditorTabsApplyRequests(editor_tabs_t *editor_tabs, engine_t *engine)
@@ -1801,6 +1879,11 @@ EditorTabsApplyRequests(editor_tabs_t *editor_tabs, engine_t *engine)
 	{
 		EditorTabsApplyOpen(editor_tabs, engine);
 	}
+	if(editor_tabs->b_ask_tags)
+	{
+		EditorTabsApplyTags(editor_tabs, engine);
+	}
+	EditorTabsApplyTagChange(editor_tabs, engine);
 }
 
 /** The children: the one whose x was pressed closes with its tabs, one left without them too; and each has the name of what it shows. */

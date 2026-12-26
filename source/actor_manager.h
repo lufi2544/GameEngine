@@ -127,6 +127,11 @@ MY_GAME_API()
 global_f actor_handle_t*
 ActorManagerAliveActors(arena_t *arena, actor_manager_t *actor_manager, u32 *out_count);
 
+/** The first live actor with this name, in creation order: names can repeat. ACTOR_HANDLE_NONE if nobody is called that. */
+MY_GAME_API()
+global_f actor_handle_t
+ActorManagerFindActorByName(actor_manager_t *actor_manager, name_t name);
+
 /** Moves the actor and everything drawn for it: each component reacts through its on_transform (component.cpp), e.g.
  * the mesh and sprite proxies of the render thread follow. Engine thread, while it owns the mailbox. False (logged) if the
  * handle names nobody. The engine and the game move actors with this one. */
