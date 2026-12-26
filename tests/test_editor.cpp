@@ -3048,6 +3048,26 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "an actor without what its blueprint n
 	CHECK(TestsContains(editor.notice.text, "its blueprint: Box 1: It goes on to a box that is not there"));
 	PressKey(InputKey_P);
 
+	// What went wrong while it played: over the level until it is closed or opened, there; the next Play begins without any.
+	static blueprint_manager_t blueprint_manager;
+	tests_subsystem_scope_t blueprint_scope(Subsystem_BlueprintManager, &blueprint_manager);
+	BlueprintManagerInit(&blueprint_manager, 0, &g_engine->shared_data);
+	BlueprintManagerReportAt(&blueprint_manager, blueprint.blueprint, 1, {}, LogVerbosity_Error, "it broke");
+	Step();
+	CHECK(TestsEditorFindUIBox(&editor.ui, (char*)"it broke", false) != nullptr);
+	Step();
+	ui_box_t *open = UIFindBoxByKey(&editor.ui, (char*)"blueprint_error_open");
+	REQUIRE(open);
+	Click((s32)((open->rect.x0 + open->rect.x1) * 0.5f), (s32)((open->rect.y0 + open->rect.y1) * 0.5f));
+	CHECK(NameEquals(frame.asset_opened, blueprint.blueprint));
+	CHECK_EQ(frame.asset_opened_node, 1u);
+	Step();
+	CHECK(UIFindBoxByKey(&editor.ui, (char*)"blueprint_error_open") == nullptr);
+	CHECK_EQ(blueprint_manager.error_count, 1u); // it is still in its blueprint
+	PressKey(InputKey_P);
+	CHECK_EQ(blueprint_manager.error_count, 0u);
+	PressKey(InputKey_P);
+
 	// One that cannot be read says nothing, and is not tried each frame.
 	AssetManagerClearReflected(assets_scope.asset_manager);
 	TestsWriteTextFile((char*)path, "version 1 asset Blueprint { nodes ");

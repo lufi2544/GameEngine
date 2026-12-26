@@ -1007,6 +1007,101 @@ TEST_CASE_FIXTURE(tests_blueprint_editor_t, "a wire let go of on nothing: the me
 	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"  When it begins", true));
 }
 
+TEST_CASE_FIXTURE(tests_blueprint_editor_t, "a wire pulled from an empty parameter: into who gives it, or on nothing a menu with who could, already joined")
+{
+	Open("{ id 1 function \"OnBegin\" next { 2 } } { id 2 function \"IsGreater\" x 600 y 0 values { { name \"b\" text \"3\" } } }"
+	     "{ id 3 function \"Add\" x 0 y 300 } { id 4 function \"ToFloat\" x 300 y 300 values { { name \"value\" text \"2\" } } }");
+	auto pull = [&](u32 id, const char *parameter, f32 to_x, f32 to_y)
+	{
+		f32 x = 0.0f;
+		f32 y = 0.0f;
+		BlueprintEditorValuePoint(blueprint_editor, Node(id), Name(parameter), &x, &y);
+		Drag(x + 8.0f, y, to_x, to_y);
+	};
+
+	// On the title of a box that gives a number: it does not have to be its square. One of another type, no.
+	ui_rect_t gives = BlueprintEditorNodeRect(blueprint_editor, Node(3));
+	ui_rect_t other = BlueprintEditorNodeRect(blueprint_editor, Node(4));
+	pull(2, "a", other.x0 + 40.0f, other.y0 + 8.0f);
+	CHECK_EQ(From(2, "a"), 0u);
+	CHECK(TestsContains(blueprint_editor->notice.text, (char*)"gives nothing that fits there"));
+	pull(2, "a", gives.x0 + 40.0f, gives.y0 + 8.0f);
+	CHECK_EQ(From(2, "a"), 3u);
+	CHECK_EQ(blueprint_editor->wire_to, 0u);
+	Key(InputKey_Z, true); // one change
+	CHECK_EQ(From(2, "a"), 0u);
+
+	// On nothing: only what gives a number. Closed, nothing changes.
+	pull(2, "a", 500.0f, 700.0f);
+	Frame();
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"  a + b", true));
+	CHECK_FALSE(TestsEditorFindUIBox(&window.ui, (char*)"  a + b, with decimals", true));
+	CHECK_FALSE(TestsEditorFindUIBox(&window.ui, (char*)"  Wait some seconds", true));
+	CHECK_FALSE(TestsEditorFindUIBox(&window.ui, (char*)"  When it begins", true));
+	Click(1000.0f, 850.0f);
+	Frame();
+	CHECK_EQ(blueprint_editor->wire_to, 0u);
+	CHECK_FALSE(Has(5));
+
+	// The one picked is made at the left of the mouse, already joined: one change.
+	pull(2, "b", 700.0f, 700.0f);
+	Frame();
+	ClickText("  a x b");
+	REQUIRE(Has(5));
+	CHECK_EQ(From(2, "b"), 5u);
+	CHECK(Value(2, "b") == "3"); // for when it goes
+	CHECK_EQ(BlueprintEditorNodeRect(blueprint_editor, Node(5)).x1, 700.0f);
+	CHECK_EQ(blueprint_editor->wire_to, 0u);
+	Key(InputKey_Z, true);
+	CHECK_FALSE(Has(5));
+	CHECK_EQ(From(2, "b"), 0u);
+
+	// One that has a wire is still taken off by pulling it.
+	pull(2, "a", gives.x0 + 40.0f, gives.y0 + 8.0f);
+	pull(2, "a", 500.0f, 700.0f);
+	CHECK_EQ(From(2, "a"), 0u);
+	CHECK_EQ(blueprint_editor->wire_to, 0u);
+
+	// The menu of the right button has everything again.
+	RightClick(400.0f, 700.0f);
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"  When it begins", true));
+}
+
+TEST_CASE_FIXTURE(tests_blueprint_editor_t, "what went wrong while it played: under its box, on the right with whose and how many times, and gone when it is saved")
+{
+	Open();
+	BlueprintManagerReportAt(&blueprint_manager, blueprint_editor->file, 2, {}, LogVerbosity_Error, "it broke");
+	BlueprintManagerReportAt(&blueprint_manager, blueprint_editor->file, 2, {}, LogVerbosity_Error, "it broke");
+	Frame();
+	Frame();
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"it broke", false));
+	CHECK(ShowsPart("Playing, box 2: it broke"));
+	ui_box_t *button = UIFindBoxByKey(&window.ui, (char*)"file_error");
+	REQUIRE(button);
+	Click(button->visible_rect.x0 + 3.0f, button->visible_rect.y0 + 3.0f);
+	CHECK_EQ(blueprint_editor->selected, 2u);
+	Frame();
+	CHECK(ShowsPart("Playing, 2 times: it broke"));
+	CHECK(BlueprintEditorSave(blueprint_editor));
+	Frame();
+	Frame();
+	CHECK_FALSE(TestsEditorFindUIBox(&window.ui, (char*)"it broke", false));
+
+	// Whoever opens it can ask for a box.
+	blueprint_editor->ask_show = 3;
+	Frame();
+	CHECK_EQ(blueprint_editor->selected, 3u);
+	CHECK_EQ(blueprint_editor->ask_show, 0u);
+}
+
+TEST_CASE_FIXTURE(tests_blueprint_editor_t, "the two ways of Only once have names of their own; the ones of a question are Yes and No")
+{
+	Open("{ id 1 function \"OnBegin\" next { 2 } } { id 2 function \"OnlyOnce\" x 300 y 0 }");
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"The first time", false));
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"After that", false));
+	CHECK_FALSE(TestsEditorFindUIBox(&window.ui, (char*)"Yes", false));
+}
+
 TEST_CASE_FIXTURE(tests_blueprint_editor_t, "what is wrong, clicked: its box is picked, in the middle")
 {
 	Open("{ id 1 function \"OnBegin\" } { id 5 function \"NotAFunction\" x 5000 y 3000 }");
@@ -1365,7 +1460,7 @@ TEST_CASE_FIXTURE(tests_blueprint_editor_t, "a loop: with its list its element h
 
 TEST_CASE_FIXTURE(tests_blueprint_editor_t, "the Stop of a loop: a wire let go of there stops it, in the rest of the box it goes on to it; its right click takes it off")
 {
-	Open("{ id 1 function \"OnBegin\" next { 2 } } { id 2 function \"Repeat\" x 300 next { 3 } values { { name \"times\" text \"3\" } } } { id 3 function \"IsEqual\" x 300 y 300 }");
+	Open("{ id 1 function \"OnBegin\" next { 2 } } { id 2 function \"Repeat\" x 300 next { 3 } values { { name \"times\" text \"3\" } } } { id 3 function \"IsEqual\" x 300 y 300 values { { name \"a\" text \"1\" } } }");
 	Frame();
 	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"Stop", false));
 	auto pull = [&](f32 to_x, f32 to_row)

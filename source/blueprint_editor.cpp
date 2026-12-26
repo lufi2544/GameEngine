@@ -31,8 +31,21 @@ static_assert((ArrayCount(k_blueprint_editor_kinds)) == BlueprintFunction_Num, "
 #define BLUEPRINT_EDITOR_WIRE  UI_COLOR(170, 170, 185, 255)
 #define BLUEPRINT_EDITOR_STOP_ROW 1.0f // the line of a loop where the wires that stop it go: the one of "Each one", on the other side
 #define BLUEPRINT_EDITOR_LIGHT UI_COLOR(90, 230, 130, 255) // being done
+#define BLUEPRINT_EDITOR_ERROR UI_COLOR(130, 36, 36, 255) // it went wrong while it played
 #define BLUEPRINT_EDITOR_YES   UI_COLOR(125, 185, 245, 255) // the two ways of a question: their words, their squares and their wires
 #define BLUEPRINT_EDITOR_NO    UI_COLOR(190, 150, 230, 255)
+
+/* The functions whose ways out are not called as the ones of their kind. */
+struct blueprint_editor_outputs_desc_t
+{
+	char *function;
+	char *outputs[2];
+};
+
+static const blueprint_editor_outputs_desc_t k_blueprint_editor_outputs[] =
+{
+	{ BLUEPRINT_ONLY_ONCE, { "The first time", "After that" } },
+};
 
 /** The colour of a way out: the one of a question says which it is. */
 internal_f ui_color_t
@@ -658,6 +671,7 @@ BlueprintEditorOpen(blueprint_editor_t *blueprint_editor, name_t file)
 	blueprint_editor->b_unknown_keys = (warning_count > 0);
 	BlueprintEditorPickNothing(blueprint_editor);
 	blueprint_editor->wire_from = 0;
+	blueprint_editor->wire_to = 0;
 	blueprint_editor->b_wire_menu = false;
 	blueprint_editor->zoom = 0;
 	EditorCopiesStart(&blueprint_editor->history, blueprint_editor->working);
@@ -752,6 +766,7 @@ BlueprintEditorSave(blueprint_editor_t *blueprint_editor)
 	}
 	blueprint_editor->history.saved = (s32)blueprint_editor->history.position;
 	LOG(LogEditor, Log, "Saved %s", NameText(blueprint_editor->file));
+	BlueprintManagerForgetErrors(SUBSYSTEM(blueprint_editor->shared_data, BlueprintManager), blueprint_editor->file); // it is another one: if it goes wrong again, it is said again
 	BlueprintEditorCheck(blueprint_editor);
 	if(blueprint_editor->problem[0])
 	{
@@ -1386,6 +1401,13 @@ BlueprintEditorValuePoint(blueprint_editor_t *blueprint_editor, blueprint_node_t
 	*y = rect.y0 + BLUEPRINT_EDITOR_NODE_ROW * BlueprintEditorScale(blueprint_editor) * ((f32)row + 0.5f);
 }
 
+/** The last thing that went wrong in this box while it played, 0 if nothing did. id = 0: in any of this blueprint. */
+internal_f blueprint_error_t*
+BlueprintEditorLastError(blueprint_editor_t *blueprint_editor, u32 id)
+{
+	return NameIsNone(blueprint_editor->file) ? 0 : BlueprintManagerLastError(SUBSYSTEM(blueprint_editor->shared_data, BlueprintManager), blueprint_editor->file, id);
+}
+
 /** The last time this box was done, 0 if it was not, or too long ago. */
 internal_f blueprint_visit_t*
 BlueprintEditorLastVisit(blueprint_editor_t *blueprint_editor, u32 id)
@@ -1986,6 +2008,26 @@ BlueprintEditorAddReroute(blueprint_editor_t *blueprint_editor, f32 x, f32 y)
 	return reroute;
 }
 
+/** The parameter that a wire is being pulled from, or the Input: its member. 0 if there is none. */
+internal_f member_definition*
+BlueprintEditorPulledParameter(blueprint_editor_t *blueprint_editor, blueprint_inputs_t *inputs, blueprint_function_desc_t **function)
+{
+	blueprint_node_t *node = BlueprintFindNode(blueprint_editor->working, blueprint_editor->wire_to);
+	*function = node ? BlueprintEditorFunction(node) : 0;
+	if(!*function || NameIsNone(blueprint_editor->wire_parameter))
+	{
+		return 0;
+	}
+	member_definition *member = BlueprintFindParameter(*function, NameText(blueprint_editor->wire_parameter));
+	if(!member)
+	{
+		BlueprintNodeInputs(blueprint_editor->working, BlueprintEditorAssets(blueprint_editor), node, *function, inputs);
+		blueprint_input_t *input = BlueprintFindInput(inputs, NameText(blueprint_editor->wire_parameter));
+		member = input ? &input->member : 0;
+	}
+	return member;
+}
+
 /** Where the wire that is being pulled ends: the mouse or, while the menu is open, where it was let go of. */
 internal_f void
 BlueprintEditorWireEnd(blueprint_editor_t *blueprint_editor, f32 *x, f32 *y)
@@ -2034,6 +2076,24 @@ BlueprintEditorDrawWires(ui_draw_list_t *draw, ui_box_t *box)
 				BlueprintEditorDrawWire(blueprint_editor, draw, rects, count, &wire, BlueprintEditorWireColor(blueprint_editor, &wire, b_dim, box->background_color));
 			}
 		}
+	}
+
+	// The one being pulled from a parameter, from the mouse to it.
+	blueprint_node_t *needs = BlueprintFindNode(blueprint_editor->working, blueprint_editor->wire_to);
+	blueprint_inputs_t inputs;
+	blueprint_function_desc_t *function = 0;
+	member_definition *member = needs ? BlueprintEditorPulledParameter(blueprint_editor, &inputs, &function) : 0;
+	if(member)
+	{
+		editor_tool_point_t start = {};
+		editor_tool_point_t end = {};
+		BlueprintEditorWireEnd(blueprint_editor, &start.x, &start.y);
+		BlueprintEditorValuePoint(blueprint_editor, needs, blueprint_editor->wire_parameter, &end.x, &end.y);
+		f32 open = F32Abs(end.x - start.x) * 0.5f;
+		open = ((open > BLUEPRINT_EDITOR_BEND) || (end.x > start.x)) ? open : BLUEPRINT_EDITOR_BEND;
+		editor_tool_point_t points[BLUEPRINT_EDITOR_CURVE_POINTS + 1] = { start };
+		BlueprintEditorCurve(start, { start.x + open, start.y }, { end.x - open, end.y }, end, BLUEPRINT_EDITOR_CURVE_POINTS, points + 1);
+		EditorToolDrawCurve(draw, points, ArrayCount(points), BlueprintEditorWireThickness(blueprint_editor, true), BlueprintEditorTypeColor(member->meta_type));
 	}
 
 	// The one being pulled, to the mouse.
@@ -2692,6 +2752,8 @@ BlueprintEditorReleaseWire(blueprint_editor_t *blueprint_editor)
 	blueprint_editor->b_wire_taken = false;
 	blueprint_editor->wire_through = 0;
 	blueprint_editor->b_wire_menu = false;
+	blueprint_editor->wire_to = 0;
+	blueprint_editor->wire_parameter = NAME_NONE;
 }
 
 /** The menu of the functions there are, at the mouse: the one picked is a box there. */
@@ -2728,6 +2790,86 @@ BlueprintEditorConnectPulled(blueprint_editor_t *blueprint_editor, u32 to, name_
 	{
 		from->next_through[blueprint_editor->wire_output] = blueprint_editor->wire_through;
 	}
+}
+
+/** What this box gives that fits in the parameter that a wire is being pulled from: its result, or the first of its lines that does; the one of the line
+ * `row` before the others (-1 = none). False if nothing does. */
+internal_f b32
+BlueprintEditorFindGiven(blueprint_editor_t *blueprint_editor, blueprint_node_t *source, s32 row, name_t *given)
+{
+	blueprint_inputs_t inputs;
+	blueprint_function_desc_t *function = 0;
+	member_definition *member = BlueprintEditorPulledParameter(blueprint_editor, &inputs, &function);
+	if(!member || (source->id == blueprint_editor->wire_to))
+	{
+		return false;
+	}
+	b32 b_found = (BlueprintEditorKind(source)->kind == BlueprintFunction_Value) && BlueprintWireFits(blueprint_editor->working, source, NAME_NONE, function, member);
+	*given = NAME_NONE;
+	blueprint_editor_line_t line;
+	for(u32 idx = 0;
+		BlueprintEditorLine(blueprint_editor, source, idx, &line);
+		++idx)
+	{
+		b32 b_gives = line.b_gives || (BlueprintEditorKind(source)->kind == BlueprintFunction_Event);
+		if(!b_gives || (b_found && ((s32)idx != row)))
+		{
+			continue;
+		}
+		char text[BLUEPRINT_EDITOR_TEXT_MAX];
+		name_t name = NameFromText(blueprint_editor->string_table, BlueprintEditorLineName(&line, text, sizeof(text)));
+		if(BlueprintWireFits(blueprint_editor->working, source, name, function, member))
+		{
+			*given = name;
+			b_found = true;
+		}
+	}
+	return b_found;
+}
+
+/** A box of this function could give what the parameter that a wire is being pulled from needs: the ones that give a value. */
+internal_f b32
+BlueprintEditorFunctionGives(blueprint_editor_t *blueprint_editor, blueprint_function_desc_t *function)
+{
+	if(function->kind != BlueprintFunction_Value)
+	{
+		return false; // an event would begin another blueprint, and a loop gives its element only in its turns
+	}
+	blueprint_node_t node = {};
+	node.function = NameFromText(blueprint_editor->string_table, function->name);
+	name_t given;
+	return BlueprintEditorFindGiven(blueprint_editor, &node, -1, &given);
+}
+
+/** The one pulled from a parameter is let go of: on a box that gives what it needs, it is joined; on nothing, the menu has who could. */
+internal_f void
+BlueprintEditorDropWireTo(blueprint_editor_t *blueprint_editor, ui_state_t *ui)
+{
+	blueprint_node_t *under = BlueprintEditorNodeUnderMouse(blueprint_editor);
+	ui_rect_t graph = blueprint_editor->graph_rect;
+	b32 b_in_graph = (blueprint_editor->mouse_x >= graph.x0) && (blueprint_editor->mouse_x < graph.x1) &&
+	                 (blueprint_editor->mouse_y >= graph.y0) && (blueprint_editor->mouse_y < graph.y1);
+	if(!under && b_in_graph)
+	{
+		BlueprintEditorOpenMenu(blueprint_editor, ui);
+		blueprint_editor->b_wire_menu = true;
+		return;
+	}
+	if(under && (under->id != blueprint_editor->wire_to))
+	{
+		s32 row = (s32)((blueprint_editor->mouse_y - BlueprintEditorNodeRect(blueprint_editor, under).y0) / (BLUEPRINT_EDITOR_NODE_ROW * BlueprintEditorScale(blueprint_editor)));
+		name_t given;
+		if(BlueprintEditorFindGiven(blueprint_editor, under, row - (s32)BlueprintEditorFirstValueRow(under), &given))
+		{
+			BlueprintEditorConnectValue(blueprint_editor, under->id, given, blueprint_editor->wire_to, blueprint_editor->wire_parameter);
+		}
+		else
+		{
+			char shown[BLUEPRINT_EDITOR_TEXT_MAX];
+			EditorNoticeSay(&blueprint_editor->notice, LogVerbosity_Warning, "\"%s\" gives nothing that fits there", BlueprintEditorNodeName(under, shown, sizeof(shown)));
+		}
+	}
+	BlueprintEditorReleaseWire(blueprint_editor);
 }
 
 /** The wire was let go of: on another box, it goes there; on nothing, the menu opens with what it fits in, and until one is picked nothing
@@ -2827,8 +2969,18 @@ BlueprintEditorBuildValueSquare(blueprint_editor_t *blueprint_editor, ui_state_t
 	{
 		b_fits = BlueprintWireFits(blueprint_editor->working, source, blueprint_editor->wire_value, BlueprintEditorFunction(node), member); // an object, to who makes one
 	}
-	square->background_color = (b_gives || b_wired || b_fits) ? color : ui->theme.field_background;
-	square->border_color = (b_pulling && !b_fits) ? ui->theme.border : color;
+	b32 b_looked_for = (blueprint_editor->wire_to != 0) && !blueprint_editor->b_wire_menu;
+	if(b_looked_for)
+	{
+		// From a parameter: the ones that give what it needs, and itself.
+		blueprint_inputs_t inputs;
+		blueprint_function_desc_t *function = 0;
+		member_definition *needed = BlueprintEditorPulledParameter(blueprint_editor, &inputs, &function);
+		b32 b_itself = !b_gives && (blueprint_editor->wire_to == node->id) && NameEquals(blueprint_editor->wire_parameter, parameter);
+		b_fits = b_itself || (b_gives && needed && (blueprint_editor->wire_to != node->id) && BlueprintWireFits(blueprint_editor->working, node, parameter, function, needed));
+	}
+	square->background_color = ((b_gives && !b_looked_for) || b_wired || b_fits) ? color : ui->theme.field_background;
+	square->border_color = ((b_pulling || b_looked_for) && !b_fits) ? ui->theme.border : color;
 	square->custom_draw = b_list ? BlueprintEditorDrawListSquare : 0;
 
 	ui_signal_t pull = UISignalFromBox(ui, square);
@@ -2859,9 +3011,19 @@ BlueprintEditorBuildValueSquare(blueprint_editor_t *blueprint_editor, ui_state_t
 		blueprint_editor->b_wire_menu = false;
 		BlueprintNodeWireValue(node, parameter, 0, NAME_NONE);
 	}
+	else if(pull.b_dragging && pull.b_drag_started && (blueprint_editor->wire_from == 0) && (blueprint_editor->wire_to == 0))
+	{
+		// Nobody gives it: who does is looked for.
+		blueprint_editor->wire_to = node->id;
+		blueprint_editor->wire_parameter = parameter;
+	}
 	if(pull.b_released && b_pulling)
 	{
 		BlueprintEditorDropWire(blueprint_editor, ui);
+	}
+	else if(pull.b_released && (blueprint_editor->wire_to != 0))
+	{
+		BlueprintEditorDropWireTo(blueprint_editor, ui);
 	}
 	if(pull.b_right_clicked && b_gives)
 	{
@@ -3064,6 +3226,22 @@ BlueprintEditorPickAndMove(blueprint_editor_t *blueprint_editor, ui_state_t *ui,
 	}
 }
 
+/** How a way out of this box is called, of the ones that have two. */
+internal_f char*
+BlueprintEditorOutputName(blueprint_node_t *node, u32 output)
+{
+	for(u32 idx = 0;
+		!NameIsNone(node->function) && (idx < (ArrayCount(k_blueprint_editor_outputs)));
+		++idx)
+	{
+		if(cstr_compare(NameText(node->function), k_blueprint_editor_outputs[idx].function))
+		{
+			return k_blueprint_editor_outputs[idx].outputs[output];
+		}
+	}
+	return BlueprintEditorKind(node)->outputs[output];
+}
+
 /** What it shows under its title. */
 internal_f void
 BlueprintEditorBuildRows(blueprint_editor_t *blueprint_editor, ui_state_t *ui, blueprint_node_t *node)
@@ -3074,14 +3252,14 @@ BlueprintEditorBuildRows(blueprint_editor_t *blueprint_editor, ui_state_t *ui, b
 		// Of a loop that is going on, which turn it is in.
 		char each[BLUEPRINT_EDITOR_TEXT_MAX];
 		blueprint_loop_t *loop = BlueprintEditorLoopGoingOn(blueprint_editor, node->id);
-		text_format(each, sizeof(each), (char*)(loop ? "%s (%u of %u)" : "%s"), BlueprintEditorKind(node)->outputs[0], loop ? (u32)loop->index + 1 : 0,
+		text_format(each, sizeof(each), (char*)(loop ? "%s (%u of %u)" : "%s"), BlueprintEditorOutputName(node, 0), loop ? (u32)loop->index + 1 : 0,
 		            loop ? loop->count : 0);
 		if(BlueprintEditorKind(node)->kind == BlueprintFunction_Loop)
 		{
 			BlueprintEditorBuildStop(blueprint_editor, ui, node);
 		}
 		BlueprintEditorBuildRow(blueprint_editor, ui, row++, each, BLUEPRINT_EDITOR_YES, true);
-		BlueprintEditorBuildRow(blueprint_editor, ui, row++, BlueprintEditorKind(node)->outputs[1], BLUEPRINT_EDITOR_NO, true);
+		BlueprintEditorBuildRow(blueprint_editor, ui, row++, BlueprintEditorOutputName(node, 1), BLUEPRINT_EDITOR_NO, true);
 	}
 	char text[BLUEPRINT_EDITOR_TEXT_MAX];
 	if(BlueprintEditorHasTarget(node))
@@ -3227,6 +3405,11 @@ BlueprintEditorBuildNode(blueprint_editor_t *blueprint_editor, ui_state_t *ui, u
 	}
 	f32 light = BlueprintEditorNodeLight(blueprint_editor, node->id, 0);
 	box->border_color = BlueprintEditorMixColors(box->border_color, BLUEPRINT_EDITOR_LIGHT, light);
+	blueprint_error_t *error = BlueprintEditorLastError(blueprint_editor, node->id);
+	if(error)
+	{
+		box->border_color = EDITOR_TOOL_RED;
+	}
 
 	// Its title, in the colour of its kind, and what is under it.
 	UIPushParent(ui, box);
@@ -3251,6 +3434,16 @@ BlueprintEditorBuildNode(blueprint_editor_t *blueprint_editor, ui_state_t *ui, u
 		BlueprintEditorBuildOutput(blueprint_editor, ui, node, output);
 	}
 	UIPopParent(ui);
+
+	// What went wrong in it while it played, under it.
+	if(error && k_blueprint_editor_zooms[blueprint_editor->zoom].b_text)
+	{
+		ui_rect_t graph = blueprint_editor->graph_rect;
+		ui_box_t *said = UIBuildBoxAt(ui, UIBoxFlag_DrawBackground | UIBoxFlag_DrawText | UIBoxFlag_NoMouse, "",
+		                              { rect.x0 - graph.x0, rect.y1 - graph.y0, rect.x1 - graph.x0, rect.y1 - graph.y0 + F32Round(BLUEPRINT_EDITOR_NODE_ROW * scale) });
+		said->background_color = BLUEPRINT_EDITOR_ERROR;
+		EditorToolSetTextCut(ui, said, error->text, rect.x1 - rect.x0 - 2.0f * said->text_padding);
+	}
 }
 
 /** The comments: a rectangle each, that lets the mouse through but for its title (it moves it, with the boxes in it) and its corner (its size). */
@@ -3506,7 +3699,7 @@ BlueprintEditorFindHover(blueprint_editor_t *blueprint_editor, ui_state_t *ui, b
 	blueprint_editor->hover = blueprint_editor->hover_square;
 	blueprint_editor->hover_square = {};
 	bytes_set(blueprint_editor->b_hover_nodes, 0, sizeof(blueprint_editor->b_hover_nodes));
-	if((ui->active_key != 0) || (ui->popup_key != 0) || (blueprint_editor->wire_from != 0))
+	if((ui->active_key != 0) || (ui->popup_key != 0) || (blueprint_editor->wire_from != 0) || (blueprint_editor->wire_to != 0))
 	{
 		blueprint_editor->hover = {};
 		return;
@@ -3732,6 +3925,10 @@ BlueprintEditorMenuFits(blueprint_editor_t *blueprint_editor, blueprint_function
 	{
 		return true;
 	}
+	if(blueprint_editor->wire_to != 0)
+	{
+		return BlueprintEditorFunctionGives(blueprint_editor, function);
+	}
 	if(blueprint_editor->b_wire_value)
 	{
 		return BlueprintEditorWireParameter(blueprint_editor, function) != 0;
@@ -3835,11 +4032,23 @@ BlueprintEditorBuildMenuCategories(blueprint_editor_t *blueprint_editor, ui_stat
 internal_f blueprint_node_t*
 BlueprintEditorAddFromMenu(blueprint_editor_t *blueprint_editor, blueprint_function_desc_t *function, name_t property = NAME_NONE)
 {
-	blueprint_node_t *node = BlueprintEditorAddNode(blueprint_editor, function->name, blueprint_editor->menu_x, blueprint_editor->menu_y);
+	b32 b_gives = blueprint_editor->b_wire_menu && (blueprint_editor->wire_to != 0);
+	f32 x = blueprint_editor->menu_x - (b_gives ? BLUEPRINT_EDITOR_NODE_WIDTH : 0.0f); // who gives it, at the left of the mouse: its square is on its right
+	blueprint_node_t *node = BlueprintEditorAddNode(blueprint_editor, function->name, x, blueprint_editor->menu_y);
 	if(node && !NameIsNone(property))
 	{
 		node->values[0].name = NameFromText(blueprint_editor->string_table, (char*)BLUEPRINT_PROPERTY);
 		node->values[0].text = property;
+	}
+	name_t given;
+	if(node && b_gives && BlueprintEditorFindGiven(blueprint_editor, node, -1, &given))
+	{
+		BlueprintEditorConnectValue(blueprint_editor, node->id, given, blueprint_editor->wire_to, blueprint_editor->wire_parameter);
+	}
+	if(b_gives)
+	{
+		BlueprintEditorReleaseWire(blueprint_editor);
+		return node;
 	}
 	member_definition *parameter = BlueprintEditorWireParameter(blueprint_editor, function);
 	if(node && blueprint_editor->b_wire_menu && parameter)
@@ -4012,7 +4221,7 @@ BlueprintEditorBuildMenuCount(blueprint_editor_t *blueprint_editor, ui_state_t *
 		}
 	}
 	char *searched = (char*)"Count how many times, a new property: remember, a counter, visits, first second third time, again";
-	if((blueprint_editor->b_wire_menu && blueprint_editor->b_wire_value) ||
+	if((blueprint_editor->b_wire_menu && (blueprint_editor->b_wire_value || (blueprint_editor->wire_to != 0))) ||
 	   !BlueprintEditorMenuTurnHas(blueprint_editor, (char*)"Count how many times", 0, searched))
 	{
 		return false;
@@ -4234,22 +4443,6 @@ BlueprintEditorBuildMenu(blueprint_editor_t *blueprint_editor, ui_state_t *ui)
 	}
 }
 
-/** A text in as many lines as it needs, cut between words. */
-internal_f void
-BlueprintEditorBuildText(ui_state_t *ui, font_t *font, char *text, f32 width, ui_color_t color)
-{
-	u32 left = cstr_size(text);
-	while(left > 0)
-	{
-		u32 length = FontFitWords(font, text, left, width);
-		ui_box_t *line = UIBuildBox(ui, UIBoxFlag_DrawText, "");
-		UIBoxSetText(ui, line, text, length);
-		line->text_color = color;
-		text += length;
-		left -= length;
-	}
-}
-
 /** What a function is (of a property: which one): its name, its kind, whose it is and its help. */
 internal_f void
 BlueprintEditorBuildFunction(blueprint_editor_t *blueprint_editor, ui_state_t *ui, font_t *font, blueprint_function_desc_t *function, name_t property, f32 width)
@@ -4265,7 +4458,7 @@ BlueprintEditorBuildFunction(blueprint_editor_t *blueprint_editor, ui_state_t *u
 		text_format(kind, sizeof(kind), "Gives: %s", BlueprintEditorTypeName(function->result, shown, sizeof(shown)));
 		UILabel(ui, kind).box->text_color = BlueprintEditorTypeColor(function->result);
 	}
-	BlueprintEditorBuildText(ui, font, function->help ? function->help : (char*)"", width, ui->theme.text);
+	EditorToolBuildText(ui, font, function->help ? function->help : (char*)"", width, ui->theme.text);
 
 	// What it is called in the code: the menu finds it by it too.
 	text_format(kind, sizeof(kind), "In C++: %s", function->name);
@@ -4304,7 +4497,7 @@ BlueprintEditorBuildNeeds(blueprint_editor_t *blueprint_editor, ui_state_t *ui, 
 	if(BlueprintNeedsWriteMissing(&needs, 0, names, sizeof(names)) > 0)
 	{
 		text_format(text, sizeof(text), "Needs: %s", names);
-		BlueprintEditorBuildText(ui, font, text, width, ui->theme.text);
+		EditorToolBuildText(ui, font, text, width, ui->theme.text);
 	}
 
 	// The actors that have it.
@@ -4327,7 +4520,7 @@ BlueprintEditorBuildNeeds(blueprint_editor_t *blueprint_editor, ui_state_t *ui, 
 	if(needs.asset_event && (user_count > 0))
 	{
 		text_format(text, sizeof(text), "%s is not an actor's: the %u that have this blueprint never hear it", needs.asset_event, user_count);
-		BlueprintEditorBuildText(ui, font, text, width, EDITOR_TOOL_RED);
+		EditorToolBuildText(ui, font, text, width, EDITOR_TOOL_RED);
 	}
 
 	// Of each component, who lacks it: the first ones by their name.
@@ -4348,7 +4541,7 @@ BlueprintEditorBuildNeeds(blueprint_editor_t *blueprint_editor, ui_state_t *ui, 
 			continue;
 		}
 		text_format(text, sizeof(text), "%u of %u actors %s no %s:", lacking_count, user_count, (char*)((lacking_count == 1) ? "has" : "have"), component->name);
-		BlueprintEditorBuildText(ui, font, text, width, EDITOR_TOOL_RED);
+		EditorToolBuildText(ui, font, text, width, EDITOR_TOOL_RED);
 		u32 shown = 0;
 		for(u32 user = 0;
 			(user < user_count) && (shown < BLUEPRINT_EDITOR_LACKING_MAX);
@@ -4598,7 +4791,7 @@ BlueprintEditorBuildProperty(blueprint_editor_t *blueprint_editor, ui_state_t *u
 		}
 		said = (char*)(b_input ? "The box that uses it shows this one, and can change how it begins" : "Only of this blueprint: mark Input so that the box that uses it can change it");
 	}
-	BlueprintEditorBuildText(ui, UI_STACK_TOP(ui, font), said, BLUEPRINT_EDITOR_RIGHT_WIDTH - 40.0f, ui->theme.text_weak);
+	EditorToolBuildText(ui, UI_STACK_TOP(ui, font), said, BLUEPRINT_EDITOR_RIGHT_WIDTH - 40.0f, ui->theme.text_weak);
 	if(UIButton(ui, "Delete###property_delete").b_clicked)
 	{
 		BlueprintEditorDeleteProperty(blueprint_editor, idx);
@@ -4698,7 +4891,7 @@ BlueprintEditorBuildComment(blueprint_editor_t *blueprint_editor, ui_state_t *ui
 	text_format(key, sizeof(key), "###picked_comment_%u", idx);
 	UIColumnBegin(ui, key);
 	UILabel(ui, "Comment");
-	BlueprintEditorBuildText(ui, font, (char*)"It does nothing: it is for whoever reads this.", text_width, ui->theme.text_weak);
+	EditorToolBuildText(ui, font, (char*)"It does nothing: it is for whoever reads this.", text_width, ui->theme.text_weak);
 	char *text = NameIsNone(comment->text) ? (char*)"" : NameText(comment->text);
 	ui_signal_t field = UITextField(ui, "text###comment_text", text, cstr_size(text));
 	if(blueprint_editor->b_comment_new)
@@ -4914,7 +5107,7 @@ BlueprintEditorBuildPicked(blueprint_editor_t *blueprint_editor, ui_state_t *ui,
 	if(!node && (blueprint_editor->reroute_selected != 0))
 	{
 		UILabel(ui, "Bridge");
-		BlueprintEditorBuildText(ui, font, (char*)"Its wire goes through it: drag it to where it is clear. It changes nothing of what the blueprint does. From the square by it, another wire is pulled.", text_width, ui->theme.text_weak);
+		EditorToolBuildText(ui, font, (char*)"Its wire goes through it: drag it to where it is clear. It changes nothing of what the blueprint does. From the square by it, another wire is pulled.", text_width, ui->theme.text_weak);
 		if(UIButton(ui, "Take it off###reroute_delete").b_clicked)
 		{
 			BlueprintEditorDeleteReroute(blueprint_editor, blueprint_editor->reroute_selected);
@@ -4940,7 +5133,7 @@ BlueprintEditorBuildPicked(blueprint_editor_t *blueprint_editor, ui_state_t *ui,
 			text_format(text, sizeof(text), "%u box%s and %u bridge%s picked", box_count, (char*)((box_count == 1) ? "" : "es"), bridge_count, (char*)((bridge_count == 1) ? "" : "s"));
 		}
 		UILabel(ui, text);
-		BlueprintEditorBuildText(ui, font, (char*)"Drag one: they all move. The right button: copy, delete or put a comment round them.", text_width, ui->theme.text_weak);
+		EditorToolBuildText(ui, font, (char*)"Drag one: they all move. The right button: copy, delete or put a comment round them.", text_width, ui->theme.text_weak);
 		UIPopLabelWidth(ui);
 		UIPanelEnd(ui);
 		return;
@@ -4965,7 +5158,20 @@ BlueprintEditorBuildPicked(blueprint_editor_t *blueprint_editor, ui_state_t *ui,
 	char problem[SERIALIZER_ERROR_MAX];
 	if(BlueprintEditorNodeProblem(blueprint_editor, node, problem))
 	{
-		BlueprintEditorBuildText(ui, font, problem, text_width, EDITOR_TOOL_RED);
+		EditorToolBuildText(ui, font, problem, text_width, EDITOR_TOOL_RED);
+	}
+	blueprint_error_t *error = BlueprintEditorLastError(blueprint_editor, node->id);
+	if(error)
+	{
+		// While it played: of whom, and how many times.
+		char text[SERIALIZER_ERROR_MAX * 2];
+		char times[32] = {};
+		if(error->count > 1)
+		{
+			text_format(times, sizeof(times), ", %u times", error->count);
+		}
+		text_format(text, sizeof(text), "Playing%s%s%s: %s", (char*)(error->who[0] ? ", " : ""), error->who, times, error->text);
+		EditorToolBuildText(ui, font, text, text_width, EDITOR_TOOL_RED);
 	}
 	UISeparator(ui);
 
@@ -5012,7 +5218,7 @@ BlueprintEditorBuildPicked(blueprint_editor_t *blueprint_editor, ui_state_t *ui,
 			{
 				char text[BLUEPRINT_EDITOR_TEXT_MAX * 2];
 				text_format(text, sizeof(text), "%s: the one that was applied, for the boxes after it", name);
-				BlueprintEditorBuildText(ui, font, text, text_width, BlueprintEditorTypeColor(member->meta_type));
+				EditorToolBuildText(ui, font, text, text_width, BlueprintEditorTypeColor(member->meta_type));
 				continue;
 			}
 			if(member->meta_type == MetaType_blueprint_list_t)
@@ -5083,6 +5289,17 @@ BlueprintEditorBuildFilePanel(blueprint_editor_t *blueprint_editor, ui_state_t *
 	panel.b_dirty = BlueprintEditorIsDirty(blueprint_editor);
 	panel.history = &blueprint_editor->history;
 	panel.error = blueprint_editor->problem;
+	u32 error_node = blueprint_editor->problem_node;
+
+	// With nothing wrong in it, what went wrong while it played.
+	blueprint_error_t *error = blueprint_editor->problem[0] ? 0 : BlueprintEditorLastError(blueprint_editor, 0);
+	char error_text[SERIALIZER_ERROR_MAX * 2];
+	if(error)
+	{
+		text_format(error_text, sizeof(error_text), "Playing, box %u: %s", error->node, error->text);
+		panel.error = error_text;
+		error_node = error->node;
+	}
 	panel.error_color = EDITOR_TOOL_RED;
 	panel.b_error_button = true;
 	switch(EditorFilePanelBuild(ui, &panel))
@@ -5101,7 +5318,7 @@ BlueprintEditorBuildFilePanel(blueprint_editor_t *blueprint_editor, ui_state_t *
 		} break;
 		case EditorFileAction_Error:
 		{
-			BlueprintEditorShowNode(blueprint_editor, blueprint_editor->problem_node);
+			BlueprintEditorShowNode(blueprint_editor, error_node);
 		} break;
 	}
 }
@@ -5210,6 +5427,11 @@ BlueprintEditorUpdate(blueprint_editor_t *blueprint_editor, ui_state_t *ui, ui_i
 	ui_rect_t running = { right, running_top, right + BLUEPRINT_EDITOR_RIGHT_WIDTH, properties_top - margin };
 	ui_rect_t properties = { right, properties_top, right + BLUEPRINT_EDITOR_RIGHT_WIDTH, bottom };
 
+	if(blueprint_editor->ask_show != 0)
+	{
+		BlueprintEditorShowNode(blueprint_editor, blueprint_editor->ask_show);
+		blueprint_editor->ask_show = 0;
+	}
 	BlueprintEditorCheckPicked(blueprint_editor);
 	BlueprintEditorUpdateKeys(blueprint_editor, ui);
 	EditorToolBackground(ui, input);

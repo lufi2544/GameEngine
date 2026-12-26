@@ -68,6 +68,7 @@ global_f EDITOR_APPLY_SCRIPT(EditorApplyScript);
 #define EDITOR_CAMERA_ASPECT          (16.0f / 9.0f) // of the rectangle that marks what a camera sees
 #define EDITOR_PLAYER_START_PIXELS    3.0f  // thickness of its lines
 #define EDITOR_UI_PANEL_WIDTH         344.0f
+#define EDITOR_BLUEPRINT_ERROR_WIDTH  460.0f // what went wrong in a blueprint, over the level
 #define EDITOR_UI_LIST_WIDTH          240.0f // the Actors panel, on the left
 #define EDITOR_UI_MARGIN              8.0f
 #define EDITOR_UI_LABEL_WIDTH         102.0f // the column of labels: every field begins after it
@@ -127,6 +128,7 @@ struct editor_frame_t
 	name_t asset_opened;   // the browser: double click, or Open in its menu; the Inspector: Open next to an asset
 	b32 b_open_in_window;  // ... in a window of its own (with Ctrl)
 	actor_handle_t asset_opened_by; // ... the actor that uses it, none = asked from somewhere else
+	u32 asset_opened_node;          // ... of a blueprint, the box to be shown, 0 = none
 	u32 new_asset_type;    // the browser's New: make one of this class in the open folder, AssetType_None = no
 	name_t references_asked; // the browser's menu: the references of this asset
 	name_t asset_renamed;    // ... this one gets the name written in the browser (rename_name), none = no
@@ -412,6 +414,7 @@ struct editor_t
 	platform_process_t *tool_processes[EditorTool_Num]; // the windows of the tools this editor opened
 	editor_text_import_t text_import; // the texts that Data Assets are made from
 	f32 animations_wait;       // seconds until the files of the animations are looked at again
+	u32 blueprint_errors_closed; // what went wrong in the blueprints up to this one (blueprint_error_t::first) is not shown over the level any more
 	b32 b_quit_warned;         // the engine waits for the second Esc and the notice saying so was shown
 
 	// Editing an actor type.

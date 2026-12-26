@@ -202,7 +202,7 @@ MY_FUNCTION(Category=Actor, Title="The actor with the tag")
 global_f actor_handle_t
 ActorWithTag(engine_shared_data_t *shared_data, name_t tag);
 
-/* The actors of the level that have this tag, or one under it: everyone, all of them, to go through them. */
+/* The actors of the level that have this tag, or one under it: everyone, all of them (every enemy, with Enemy), to go through them. */
 MY_FUNCTION(Category=Actor, Title="The actors with the tag")
 global_f actor_list_t
 ActorsWithTag(engine_shared_data_t *shared_data, name_t tag);
@@ -232,6 +232,12 @@ MY_FUNCTION(Category=Values, Title="If the list is empty")
 global_f b32
 ListIsEmpty(blueprint_list_t list);
 
+/* Whether it is the first time that this box is done: once, only the first time, never again. "The first time" goes on once, and "After that" the
+ * rest. Each actor has its own first time, and it begins again when the level does; for ever, that is Set a mark. */
+MY_FUNCTION(Category=Flow, Title="Only once")
+global_f b32
+OnlyOnce(engine_shared_data_t *shared_data, blueprint_memory_t *memory);
+
 /////////////////////////////
 /// NUMBERS
 
@@ -250,12 +256,27 @@ MY_FUNCTION(Category=Values, Title="a x b")
 global_f s32
 Multiply(s32 a, s32 b);
 
+/* a between b, without decimals: half (by 2), a part, a percent (a x 30, by 100). By 0 it gives 0. */
+MY_FUNCTION(Category=Values, Title="a / b", Required=(b))
+global_f s32
+Divide(engine_shared_data_t *shared_data, s32 a, s32 b);
+
 /* a and b together, with decimals. */
 MY_FUNCTION(Category=Values, Title="a + b, with decimals")
 global_f f32
 AddFloat(f32 a, f32 b);
 
-/* a times b, with decimals. */
+/* a without b, with decimals: minus. */
+MY_FUNCTION(Category=Values, Title="a - b, with decimals")
+global_f f32
+SubtractFloat(f32 a, f32 b);
+
+/* a between b, with decimals: half, a part, a percent. By 0 it gives 0. */
+MY_FUNCTION(Category=Values, Title="a / b, with decimals", Required=(b))
+global_f f32
+DivideFloat(engine_shared_data_t *shared_data, f32 a, f32 b);
+
+/* a times b, with decimals: a part of it, half (0.5), a percent (30 % is 0.3). */
 MY_FUNCTION(Category=Values, Title="a x b, with decimals")
 global_f f32
 MultiplyFloat(f32 a, f32 b);
@@ -294,3 +315,28 @@ IsLess(s32 a, s32 b);
 MY_FUNCTION(Category=Values, Title="If a is equal to b")
 global_f b32
 IsEqual(s32 a, s32 b);
+
+/* Whether a is more than b, with decimals: compare them. */
+MY_FUNCTION(Category=Values, Title="If a is greater than b, with decimals")
+global_f b32
+IsGreaterFloat(f32 a, f32 b);
+
+/* Whether a is less than b, with decimals: compare them. */
+MY_FUNCTION(Category=Values, Title="If a is less than b, with decimals")
+global_f b32
+IsLessFloat(f32 a, f32 b);
+
+/* Yes if a and b are yes, the two: and. Its wire goes to a yes or no, as the one of "If it is yes". */
+MY_FUNCTION(Category=Values, Title="Both are yes")
+global_f bool
+BothYes(bool a, bool b);
+
+/* Yes if a or b is yes, any of them: or. */
+MY_FUNCTION(Category=Values, Title="One of them is yes")
+global_f bool
+AnyYes(bool a, bool b);
+
+/* Yes if it is no, and no if it is yes: not, the other way round. */
+MY_FUNCTION(Category=Values, Title="The opposite")
+global_f bool
+Opposite(bool b_value);

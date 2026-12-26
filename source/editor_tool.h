@@ -92,6 +92,7 @@ struct editor_open_asset_t
 	name_t path;  // none = no
 	b32 b_window; // in a window of its own (Ctrl + click)
 	actor_handle_t actor; // the one that uses it, none = it is not an actor's
+	u32 node;     // of a blueprint, the box to be shown; 0 = none
 };
 
 /** A notice in place of the one there is (EditorNoticeSet). */
@@ -134,6 +135,10 @@ EditorToolButtonRoom(ui_state_t *ui, char *text, f32 width, f32 *x, u32 *row_cou
 /** The box's text: with "..." at its end if it does not fit in width. */
 global_f void
 EditorToolSetTextCut(ui_state_t *ui, ui_box_t *box, char *text, f32 width);
+
+/** A text in as many lines as it needs to be this wide. */
+global_f void
+EditorToolBuildText(ui_state_t *ui, font_t *font, char *text, f32 width, ui_color_t color);
 
 /** A wire by these corners, each one in line with the one before, with the head of an arrow after the last one, `head` pixels long (it comes to it from
  * the left). */

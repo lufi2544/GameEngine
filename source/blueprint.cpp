@@ -1493,6 +1493,43 @@ BlueprintNodeLoopProblem(blueprint_asset_t *blueprint, blueprint_node_t *node, b
 	return false;
 }
 
+/* The parameters that are compared, by their name, as they are called in every function that only compares. */
+static const char *k_blueprint_compared[] = { "a", "b", "b_value" };
+
+/** If all that these parameters have is to be compared: without anything that comes from another box it makes no sense. */
+internal_f b32
+BlueprintFunctionCompares(type_definition *parameters)
+{
+	b32 b_all = (parameters->member_count > 0);
+	for(u32 idx = 0;
+		b_all && (idx < parameters->member_count);
+		++idx)
+	{
+		b32 b_compared = false;
+		for(u32 name_idx = 0;
+			name_idx < (ArrayCount(k_blueprint_compared));
+			++name_idx)
+		{
+			b_compared = b_compared || cstr_compare((char*)parameters->members[idx].name, (char*)k_blueprint_compared[name_idx]);
+		}
+		b_all = b_compared;
+	}
+	return b_all;
+}
+
+internal_f b32
+BlueprintNodeHasWiredValue(blueprint_node_t *node)
+{
+	b32 b_wired = false;
+	for(u32 idx = 0;
+		idx < ArrayCount(node->values);
+		++idx)
+	{
+		b_wired = b_wired || (node->values[idx].from != 0);
+	}
+	return b_wired;
+}
+
 global_f b32
 BlueprintNodeProblem(blueprint_asset_t *blueprint, blueprint_node_t *node, string_table_t *string_table, char *problem, asset_manager_t *asset_manager)
 {
@@ -1548,6 +1585,14 @@ BlueprintNodeProblem(blueprint_asset_t *blueprint, blueprint_node_t *node, strin
 	// The texts and assets it cannot do without.
 	if(BlueprintNodeLacksValue(node, function, problem))
 	{
+		return true;
+	}
+
+	// A question that compares nothing: no wire comes to it, and not even its first number is written.
+	if((function->kind == BlueprintFunction_Question) && type && BlueprintFunctionCompares(type) && !BlueprintNodeHasWiredValue(node) &&
+	   NameIsNone(BlueprintNodeValue(node, (char*)type->members[0].name)))
+	{
+		text_format(problem, SERIALIZER_ERROR_MAX, "\"%s\" compares nothing, it always says the same: pull a wire to its %s, or write it", shown, type->members[0].name);
 		return true;
 	}
 
@@ -1818,9 +1863,143 @@ BlueprintManagerClear(blueprint_manager_t *blueprint_manager)
 	engine_shared_data_t *shared_data = blueprint_manager->shared_data;
 	ObjectManagerClear(shared_data ? SUBSYSTEM(shared_data, ObjectManager) : 0); // whoever ran with one is over
 	u32 random = blueprint_manager->random; // the next game is another one
-	bytes_set(blueprint_manager, 0, sizeof(*blueprint_manager));
+	bytes_set(blueprint_manager, 0, OFFSET_OF(blueprint_manager_t, errors));
 	blueprint_manager->shared_data = shared_data;
 	blueprint_manager->random = random;
+}
+
+/////////////////////////////
+/// WHAT GOES WRONG
+
+/** To the log, and kept if a box is known. */
+internal_f void
+BlueprintManagerReportText(blueprint_manager_t *blueprint_manager, blueprint_place_t place, u32 verbosity, char *text)
+{
+	if(!blueprint_manager || NameIsNone(place.blueprint))
+	{
+		LogWrite(LogBlueprint, verbosity, (char*)"%s", text);
+		return;
+	}
+
+	// Whose, by its name.
+	char who[BLUEPRINT_NAME_MAX] = {};
+	engine_shared_data_t *shared_data = blueprint_manager->shared_data;
+	actor_t *actor = shared_data ? ActorManagerFindActor(SUBSYSTEM(shared_data, ActorManager), place.actor) : 0;
+	if(actor && !NameIsNone(actor->name))
+	{
+		text_format(who, sizeof(who), "%s", NameText(actor->name));
+	}
+	else if(actor)
+	{
+		text_format(who, sizeof(who), "Actor %u", actor->id);
+	}
+	LogWrite(LogBlueprint, verbosity, (char*)"%s, box %u%s%s%s: %s", NameText(place.blueprint), place.node, (char*)(who[0] ? " (" : ""), who, (char*)(who[0] ? ")" : ""), text);
+
+	// The same one again, a new one or, without room, over the oldest one.
+	blueprint_error_t *error = 0;
+	blueprint_error_t *oldest = &blueprint_manager->errors[0];
+	for(u32 idx = 0;
+		!error && (idx < blueprint_manager->error_count);
+		++idx)
+	{
+		blueprint_error_t *other = &blueprint_manager->errors[idx];
+		b32 b_same = (other->node == place.node) && NameEquals(other->blueprint, place.blueprint) && ActorHandleEqual(other->actor, place.actor) && cstr_compare(other->text, text);
+		error = b_same ? other : 0;
+		oldest = (other->order < oldest->order) ? other : oldest;
+	}
+	if(!error)
+	{
+		b32 b_room = (blueprint_manager->error_count < ArrayCount(blueprint_manager->errors));
+		error = b_room ? &blueprint_manager->errors[blueprint_manager->error_count++] : oldest;
+		*error = {};
+		error->blueprint = place.blueprint;
+		error->node = place.node;
+		error->actor = place.actor;
+		text_format(error->who, sizeof(error->who), "%s", who);
+		text_format(error->text, sizeof(error->text), "%s", text);
+	}
+	++error->count;
+	error->order = ++blueprint_manager->report_count;
+	error->first = (error->count == 1) ? error->order : error->first;
+}
+
+/** The same, of this box. */
+internal_f void
+BlueprintManagerReportAt(blueprint_manager_t *blueprint_manager, name_t blueprint, u32 node, actor_handle_t actor, u32 verbosity, char *format, ...)
+{
+	char text[SERIALIZER_ERROR_MAX];
+	va_list args;
+	va_start(args, format);
+	text_format_args(text, sizeof(text), format, args);
+	va_end(args);
+	BlueprintManagerReportText(blueprint_manager, { blueprint, node, actor }, verbosity, text);
+}
+
+global_f void
+BlueprintManagerReport(blueprint_manager_t *blueprint_manager, u32 verbosity, char *format, ...)
+{
+	char text[SERIALIZER_ERROR_MAX];
+	va_list args;
+	va_start(args, format);
+	text_format_args(text, sizeof(text), format, args);
+	va_end(args);
+	BlueprintManagerReportText(blueprint_manager, blueprint_manager ? blueprint_manager->at : blueprint_place_t{}, verbosity, text);
+}
+
+global_f blueprint_error_t*
+BlueprintManagerLastError(blueprint_manager_t *blueprint_manager, name_t blueprint, u32 node)
+{
+	blueprint_error_t *last = 0;
+	for(u32 idx = 0;
+		blueprint_manager && (idx < blueprint_manager->error_count);
+		++idx)
+	{
+		blueprint_error_t *error = &blueprint_manager->errors[idx];
+		if((NameIsNone(blueprint) || NameEquals(error->blueprint, blueprint)) && ((node == 0) || (error->node == node)) && (!last || (error->order > last->order)))
+		{
+			last = error;
+		}
+	}
+	return last;
+}
+
+global_f blueprint_error_t*
+BlueprintManagerErrorAfter(blueprint_manager_t *blueprint_manager, u32 first, u32 *more)
+{
+	blueprint_error_t *next = 0;
+	*more = 0;
+	for(u32 idx = 0;
+		blueprint_manager && (idx < blueprint_manager->error_count);
+		++idx)
+	{
+		blueprint_error_t *error = &blueprint_manager->errors[idx];
+		if(error->first <= first)
+		{
+			continue;
+		}
+		*more += next ? 1 : 0;
+		next = (!next || (error->first < next->first)) ? error : next;
+	}
+	return next;
+}
+
+global_f void
+BlueprintManagerForgetErrors(blueprint_manager_t *blueprint_manager, name_t blueprint)
+{
+	u32 kept = 0;
+	for(u32 idx = 0;
+		blueprint_manager && (idx < blueprint_manager->error_count);
+		++idx)
+	{
+		if(!NameIsNone(blueprint) && !NameEquals(blueprint_manager->errors[idx].blueprint, blueprint))
+		{
+			blueprint_manager->errors[kept++] = blueprint_manager->errors[idx];
+		}
+	}
+	if(blueprint_manager)
+	{
+		blueprint_manager->error_count = kept;
+	}
 }
 
 /** The blueprint at this path, 0 (logged) if it is not one. */
@@ -1833,7 +2012,7 @@ BlueprintManagerAsset(blueprint_manager_t *blueprint_manager, name_t path)
 
 /** What the event says is what this box asks for: every value it has is the same. One that cannot be read (logged) hears nothing. */
 internal_f b32
-BlueprintNodeHearsEvent(blueprint_manager_t *blueprint_manager, name_t path, blueprint_node_t *node, blueprint_function_desc_t *event, void *parameters)
+BlueprintNodeHearsEvent(blueprint_manager_t *blueprint_manager, name_t path, actor_handle_t actor, blueprint_node_t *node, blueprint_function_desc_t *event, void *parameters)
 {
 	type_definition *type = ReflectionFindType(event->parameters);
 	if(!type)
@@ -1845,7 +2024,7 @@ BlueprintNodeHearsEvent(blueprint_manager_t *blueprint_manager, name_t path, blu
 	char error[SERIALIZER_ERROR_MAX];
 	if(!BlueprintNodeReadValues(SUBSYSTEM(blueprint_manager->shared_data, StringTable), node, event, wanted, error))
 	{
-		LOG(LogBlueprint, Error, "%s, box %u: %s", NameText(path), node->id, error);
+		BlueprintManagerReportAt(blueprint_manager, path, node->id, actor, LogVerbosity_Error, "%s", error);
 		return false;
 	}
 	for(u32 idx = 0;
@@ -1903,7 +2082,7 @@ BlueprintManagerStartRuns(blueprint_manager_t *blueprint_manager, name_t path, a
 	{
 		blueprint_node_t *node = &blueprint->nodes[idx];
 		if((node->id == 0) || NameIsNone(node->function) || !cstr_compare(NameText(node->function), event->name) ||
-		   !BlueprintNodeHearsEvent(blueprint_manager, path, node, event, parameters))
+		   !BlueprintNodeHearsEvent(blueprint_manager, path, actor, node, event, parameters))
 		{
 			continue;
 		}
@@ -1914,8 +2093,9 @@ BlueprintManagerStartRuns(blueprint_manager_t *blueprint_manager, name_t path, a
 		}
 		if(blueprint_manager->run_count == ArrayCount(blueprint_manager->runs))
 		{
-			LOG(LogBlueprint, Error, "%s: %s is lost, %u blueprints are going on (BLUEPRINT_RUNS_MAX)", NameText(path), event->name,
-			    BLUEPRINT_RUNS_MAX);
+			char shown[BLUEPRINT_NAME_MAX];
+			BlueprintManagerReportAt(blueprint_manager, path, node->id, actor, LogVerbosity_Error, "\"%s\" is lost, %u blueprints are going on (BLUEPRINT_RUNS_MAX)",
+			                         BlueprintNodeWriteName(node, event, shown, sizeof(shown)), BLUEPRINT_RUNS_MAX);
 			return started;
 		}
 		blueprint_run_t *run = &blueprint_manager->runs[blueprint_manager->run_count++];
@@ -2252,12 +2432,13 @@ BlueprintManagerCallFunction(blueprint_manager_t *blueprint_manager, blueprint_r
 	call.actor = run->actor;
 	call.seconds = run->seconds;
 	call.b_first = !run->b_entered;
+	char shown[BLUEPRINT_NAME_MAX]; // what goes wrong is said with its title
 
 	// Its code.
 	blueprint_bridge_t *bridge = BlueprintManagerBridge(blueprint_manager, function, &call.context);
 	if(!bridge)
 	{
-		text_format(error, SERIALIZER_ERROR_MAX, "%s cannot be called (an event in the middle, or nobody registered its code)", function->name);
+		text_format(error, SERIALIZER_ERROR_MAX, "\"%s\" cannot be called (an event in the middle, or nobody registered its code)", BlueprintNodeWriteName(node, function, shown, sizeof(shown)));
 		return false;
 	}
 
@@ -2267,7 +2448,7 @@ BlueprintManagerCallFunction(blueprint_manager_t *blueprint_manager, blueprint_r
 		call.actor = extra->target;
 		if(!ActorManagerActorIsAlive(actor_manager, extra->target))
 		{
-			text_format(error, SERIALIZER_ERROR_MAX, "%s is about the actor that a wire gives, and %s", function->name,
+			text_format(error, SERIALIZER_ERROR_MAX, "\"%s\" is about the actor that a wire gives, and %s", BlueprintNodeWriteName(node, function, shown, sizeof(shown)),
 			            (char*)(ActorHandleIsNone(extra->target) ? "it gives nobody" : "it is not there any more"));
 			return false;
 		}
@@ -2289,7 +2470,7 @@ BlueprintManagerCallFunction(blueprint_manager_t *blueprint_manager, blueprint_r
 		given.actor = ActorManagerFindActor(actor_manager, call.actor);
 		if(!given.actor)
 		{
-			text_format(error, SERIALIZER_ERROR_MAX, "%s is about an actor, and there is none", function->name);
+			text_format(error, SERIALIZER_ERROR_MAX, "\"%s\" is about an actor, and there is none", BlueprintNodeWriteName(node, function, shown, sizeof(shown)));
 			return false;
 		}
 	}
@@ -2298,7 +2479,7 @@ BlueprintManagerCallFunction(blueprint_manager_t *blueprint_manager, blueprint_r
 		given.component = ActorFindComponent(given.actor, (u8)function->component);
 		if(!given.component)
 		{
-			text_format(error, SERIALIZER_ERROR_MAX, "%s is of %s, and the actor has none", function->name,
+			text_format(error, SERIALIZER_ERROR_MAX, "\"%s\" is of %s, and the actor has none", BlueprintNodeWriteName(node, function, shown, sizeof(shown)),
 			            ComponentFindType((u8)function->component)->name);
 			return false;
 		}
@@ -2310,13 +2491,13 @@ BlueprintManagerCallFunction(blueprint_manager_t *blueprint_manager, blueprint_r
 		if(!given.mode_state)
 		{
 			char *name = game_mode_manager ? GameModeManagerModeName(game_mode_manager, function->game_mode) : 0;
-			text_format(error, SERIALIZER_ERROR_MAX, "%s is only for the game mode %s, and it is not the one in use", function->name, name ? name : (char*)"?");
+			text_format(error, SERIALIZER_ERROR_MAX, "\"%s\" is only for the game mode %s, and it is not the one in use", BlueprintNodeWriteName(node, function, shown, sizeof(shown)), name ? name : (char*)"?");
 			return false;
 		}
 	}
 
 	// What the blueprint keeps, if it uses one of its properties.
-	if(BlueprintPropertyTypeOfFunction(function))
+	if(BlueprintPropertyTypeOfFunction(function) || cstr_compare(function->name, (char*)BLUEPRINT_ONLY_ONCE))
 	{
 		blueprint_asset_t *blueprint = BlueprintManagerAsset(blueprint_manager, run->blueprint);
 		if(!blueprint || BlueprintNodePropertyProblem(blueprint, node, function, error))
@@ -2326,7 +2507,7 @@ BlueprintManagerCallFunction(blueprint_manager_t *blueprint_manager, blueprint_r
 		given.memory = BlueprintManagerRunMemory(blueprint_manager, run, blueprint);
 		if(!given.memory)
 		{
-			text_format(error, SERIALIZER_ERROR_MAX, "%s: %u blueprints keep something already (BLUEPRINT_MEMORIES_MAX)", function->name,
+			text_format(error, SERIALIZER_ERROR_MAX, "\"%s\": %u blueprints keep something already (BLUEPRINT_MEMORIES_MAX)", BlueprintNodeWriteName(node, function, shown, sizeof(shown)),
 			            BLUEPRINT_MEMORIES_MAX);
 			return false;
 		}
@@ -2346,7 +2527,7 @@ BlueprintManagerCallFunction(blueprint_manager_t *blueprint_manager, blueprint_r
 			object_t *object = ObjectManagerFind(SUBSYSTEM(shared_data, ObjectManager), extra->objects[idx]);
 			if(!object && (extra->objects[idx].value != 0))
 			{
-				text_format(error, SERIALIZER_ERROR_MAX, "%s gets an object that is not there any more", function->name);
+				text_format(error, SERIALIZER_ERROR_MAX, "\"%s\" gets an object that is not there any more", BlueprintNodeWriteName(node, function, shown, sizeof(shown)));
 				return false;
 			}
 			object = object ? object : BlueprintManagerMakeObject(blueprint_manager, function, soft, idx, extra, error);
@@ -2361,7 +2542,7 @@ BlueprintManagerCallFunction(blueprint_manager_t *blueprint_manager, blueprint_r
 		given.assets[idx] = NameIsNone(soft.path) ? 0 : AssetManagerGet(SUBSYSTEM(shared_data, AssetManager), soft, function->asset_types[idx]);
 		if(!given.assets[idx])
 		{
-			text_format(error, SERIALIZER_ERROR_MAX, "%s needs its %s, a %s, and it %s", function->name, member->name,
+			text_format(error, SERIALIZER_ERROR_MAX, "\"%s\" needs its %s, a %s, and it %s", BlueprintNodeWriteName(node, function, shown, sizeof(shown)), member->name,
 			            AssetTypeDesc(function->asset_types[idx])->file_name, (char*)(NameIsNone(soft.path) ? "has none" : "could not be read"));
 			return false;
 		}
@@ -2585,11 +2766,15 @@ BlueprintManagerFillParameters(blueprint_manager_t *blueprint_manager, blueprint
 		void *source_parameters = type ? push_size_zeroed(arena, type->size) : 0;
 		b32 answer = false;
 		blueprint_extra_t *source_extra = push_struct_zeroed(arena, blueprint_extra_t);
+
+		// Meanwhile what goes wrong is of that box; and if it cannot be called, whoever reports it says so too.
+		blueprint_manager->at.node = source->id;
 		if(!BlueprintManagerFillParameters(blueprint_manager, run, blueprint, source, source_function, source_parameters, source_extra, values_left, error, arena) ||
 		   !BlueprintManagerCallFunction(blueprint_manager, run, source, source_function, source_parameters, results[idx], &answer, error, source_extra))
 		{
 			return false;
 		}
+		blueprint_manager->at.node = node->id;
 		BlueprintTakeOutput(&output, results[idx], at);
 	}
 	return true;
@@ -2857,20 +3042,21 @@ BlueprintManagerAdvanceRun(blueprint_manager_t *blueprint_manager, blueprint_run
 		blueprint_node_t *node = blueprint ? BlueprintFindNode(blueprint, run->node) : 0;
 		if(!node)
 		{
-			LOG(LogBlueprint, Warning, "%s: there is no box %u, it ends there", NameText(run->blueprint), run->node);
+			BlueprintManagerReportAt(blueprint_manager, run->blueprint, run->node, run->actor, LogVerbosity_Warning, "that box is not there: it ends there");
 			return false;
 		}
+		blueprint_manager->at = { run->blueprint, node->id, run->actor };
 		char *name = NameIsNone(node->function) ? (char*)"" : NameText(node->function);
 		blueprint_function_desc_t *function = BlueprintFunctionFind(name);
 		if(!function)
 		{
-			LOG(LogBlueprint, Error, "%s, box %u: there is no function %s", NameText(run->blueprint), node->id, name);
+			BlueprintManagerReport(blueprint_manager, LogVerbosity_Error, "there is no function %s", name);
 			return false;
 		}
 
 		if(b_turn_over && (function->kind != BlueprintFunction_Loop))
 		{
-			LOG(LogBlueprint, Warning, "%s: box %u was a loop and is not any more, it ends there", NameText(run->blueprint), node->id);
+			BlueprintManagerReport(blueprint_manager, LogVerbosity_Warning, "it was a loop and is not any more, it ends there");
 			return false;
 		}
 
@@ -2881,7 +3067,7 @@ BlueprintManagerAdvanceRun(blueprint_manager_t *blueprint_manager, blueprint_run
 		{
 			if(!BlueprintManagerTurnLoop(blueprint_manager, run, blueprint, node, function, &result, error))
 			{
-				LOG(LogBlueprint, Error, "%s, box %u: %s", NameText(run->blueprint), node->id, error);
+				BlueprintManagerReport(blueprint_manager, LogVerbosity_Error, "%s", error);
 				return false;
 			}
 		}
@@ -2891,7 +3077,7 @@ BlueprintManagerAdvanceRun(blueprint_manager_t *blueprint_manager, blueprint_run
 			b32 b_began = run->b_entered && (function->kind == BlueprintFunction_Action);
 			if(!b_began && !BlueprintManagerCallNode(blueprint_manager, run, blueprint, node, function, &result, error))
 			{
-				LOG(LogBlueprint, Error, "%s, box %u: %s", NameText(run->blueprint), node->id, error);
+				BlueprintManagerReport(blueprint_manager, LogVerbosity_Error, "%s", error);
 				if(!run->extra.b_no_object)
 				{
 					return false;
@@ -2927,8 +3113,8 @@ BlueprintManagerAdvanceRun(blueprint_manager_t *blueprint_manager, blueprint_run
 		run->extra = {};
 		if(++run->boxes == BLUEPRINT_BOXES_PER_FRAME)
 		{
-			LOG(LogBlueprint, Error, "%s: %u boxes in a frame, it goes round without anything that waits: it ends there", NameText(run->blueprint),
-			    BLUEPRINT_BOXES_PER_FRAME);
+			BlueprintManagerReport(blueprint_manager, LogVerbosity_Error, "%u boxes in a frame, it goes round without anything that waits: it ends there",
+			                       BLUEPRINT_BOXES_PER_FRAME);
 			return false;
 		}
 	}
@@ -2980,7 +3166,9 @@ BlueprintManagerEnd(blueprint_manager_t *blueprint_manager, soft_asset_t bluepri
 		blueprint_run_t *run = &blueprint_manager->runs[idx];
 		if(BlueprintRunIsOfAsset(run, blueprint.path) && (run->node == run->event_node) && !run->b_entered)
 		{
+			blueprint_place_t before = blueprint_manager->at; // it may be a box that ends this one
 			BlueprintManagerAdvanceRun(blueprint_manager, run, 0.0f);
+			blueprint_manager->at = before;
 		}
 	}
 
@@ -3028,7 +3216,7 @@ BlueprintManagerUpdate(blueprint_manager_t *blueprint_manager, f32 dt)
 			run->blueprint = NAME_NONE;
 		}
 	}
-
+	blueprint_manager->at = {};
 	BlueprintManagerRemoveOver(blueprint_manager);
 
 	// An object is there while somebody runs with it, or waits for who does.

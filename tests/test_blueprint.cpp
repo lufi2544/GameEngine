@@ -294,6 +294,154 @@ TEST_CASE_FIXTURE(tests_blueprint_fixture_t, "a wire that goes back without a wa
 	}
 }
 
+TEST_CASE_FIXTURE(tests_blueprint_fixture_t, "what goes wrong is kept with its box, its actor and how many times; it outlives the game, and is forgotten when asked")
+{
+	ActorManagerFindActor(actor_manager, actor)->name = NameFromText(TestsLevelStrings(), (char*)"brick");
+	Begin("{ id 1 function \"OnBegin\" next { 2 } } { id 2 function \"SpriteSetMirrored\" next { 3 } }"
+	      "{ id 3 function \"WaitSeconds\" next { 2 } values { { name \"seconds\" text \"0.1\" } } }");
+	CHECK_FALSE(BlueprintManagerLastError(&blueprint_manager, NAME_NONE, 0));
+	Update(0.1f);
+	blueprint_error_t *error = BlueprintManagerLastError(&blueprint_manager, path, 2);
+	REQUIRE(error);
+	CHECK_EQ(blueprint_manager.error_count, 1u);
+	CHECK_EQ(error->count, 1u);
+	CHECK(TestsText(error->who) == "brick");
+	CHECK(TestsContains(error->text, (char*)"\"Mirror the sprite\" is of Sprite")); // by its title, not as the code calls it
+	CHECK_FALSE(BlueprintManagerLastError(&blueprint_manager, path, 1));
+
+	// The same thing again adds to it.
+	BlueprintManagerReportAt(&blueprint_manager, path, 2, actor, LogVerbosity_Error, "%s", error->text);
+	CHECK_EQ(blueprint_manager.error_count, 1u);
+	CHECK_EQ(error->count, 2u);
+
+	// The game stops: they stay. The ones of another blueprint are not touched by this one's.
+	BlueprintManagerClear(&blueprint_manager);
+	CHECK_EQ(blueprint_manager.run_count, 0u);
+	REQUIRE_EQ(blueprint_manager.error_count, 1u);
+	name_t other = NameFromText(TestsLevelStrings(), (char*)"other.asset");
+	BlueprintManagerReportAt(&blueprint_manager, other, 7, {}, LogVerbosity_Warning, "that");
+	CHECK_EQ(BlueprintManagerLastError(&blueprint_manager, NAME_NONE, 0)->node, 7u); // the newest
+
+	// One by one, in the order they happened; one that happens again does not come back.
+	u32 more = 0;
+	blueprint_error_t *next = BlueprintManagerErrorAfter(&blueprint_manager, 0, &more);
+	REQUIRE(next);
+	CHECK_EQ(next->node, 2u);
+	CHECK_EQ(more, 1u);
+	u32 first = next->first;
+	BlueprintManagerReportAt(&blueprint_manager, path, 2, actor, LogVerbosity_Error, "%s", next->text);
+	next = BlueprintManagerErrorAfter(&blueprint_manager, first, &more);
+	REQUIRE(next);
+	CHECK_EQ(next->node, 7u);
+	CHECK_EQ(more, 0u);
+	CHECK_FALSE(BlueprintManagerErrorAfter(&blueprint_manager, next->first, &more));
+	BlueprintManagerForgetErrors(&blueprint_manager, path);
+	CHECK_FALSE(BlueprintManagerLastError(&blueprint_manager, path, 0));
+	CHECK(BlueprintManagerLastError(&blueprint_manager, other, 0));
+
+	// Without room the new one takes the place of the oldest.
+	for(u32 idx = 0;
+		idx < BLUEPRINT_ERRORS_MAX;
+		++idx)
+	{
+		BlueprintManagerReportAt(&blueprint_manager, path, idx + 1, {}, LogVerbosity_Warning, "that");
+	}
+	CHECK_EQ(blueprint_manager.error_count, (u32)BLUEPRINT_ERRORS_MAX);
+	CHECK_FALSE(BlueprintManagerLastError(&blueprint_manager, other, 0));
+	CHECK(BlueprintManagerLastError(&blueprint_manager, path, 1));
+	BlueprintManagerForgetErrors(&blueprint_manager, NAME_NONE);
+	CHECK_EQ(blueprint_manager.error_count, 0u);
+}
+
+TEST_CASE_FIXTURE(tests_blueprint_fixture_t, "what a function says is of its box, also of the one that only gives a value; out of a blueprint it is of nobody")
+{
+	Begin("{ id 1 function \"OnBegin\" next { 2 } } { id 2 function \"IsGreater\" next { 3 4 } values { { name \"a\" from 5 } { name \"b\" text \"-1\" } } }"
+	      "{ id 3 function \"WaitSeconds\" } { id 4 function \"WaitSeconds\" } { id 5 function \"Divide\" values { { name \"a\" text \"8\" } { name \"b\" from 6 } } } { id 6 function \"Add\" }");
+	Update(0.1f);
+	CHECK_EQ(Way(), "1 OnBegin > 2 IsGreater (a = 0) = Yes > 3 WaitSeconds"); // 0 is more than -1: it goes on
+	blueprint_error_t *error = BlueprintManagerLastError(&blueprint_manager, path, 5);
+	REQUIRE(error);
+	CHECK(TestsContains(error->text, (char*)"divides by 0"));
+	CHECK_FALSE(BlueprintManagerLastError(&blueprint_manager, path, 2));
+
+	// One that cannot be called is said in it, not in the one that needs what it gives.
+	Begin("{ id 1 function \"OnBegin\" next { 2 } } { id 2 function \"IsGreater\" values { { name \"a\" from 5 } } } { id 5 function \"Divide\" }");
+	AssetManagerClearReflected(assets.asset_manager);
+	BlueprintManagerForgetErrors(&blueprint_manager, NAME_NONE);
+	BlueprintManagerClear(&blueprint_manager);
+	Update(0.1f);
+	CHECK(BlueprintManagerLastError(&blueprint_manager, path, 5));
+	CHECK_FALSE(BlueprintManagerLastError(&blueprint_manager, path, 2));
+
+	CHECK(NameIsNone(blueprint_manager.at.blueprint));
+	BlueprintManagerReport(&blueprint_manager, LogVerbosity_Warning, "of nobody");
+	CHECK_EQ(blueprint_manager.error_count, 1u);
+}
+
+TEST_CASE("the sums: by 0 it gives 0, and the lowest number between -1 does not fit in 32 bits")
+{
+	static blueprint_manager_t blueprint_manager;
+	tests_subsystem_scope_t scope(Subsystem_BlueprintManager, &blueprint_manager);
+	BlueprintManagerInit(&blueprint_manager, 0, &g_engine->shared_data);
+	engine_shared_data_t *shared_data = &g_engine->shared_data;
+	CHECK_EQ(Divide(shared_data, 7, 2), 3);
+	CHECK_EQ(Divide(shared_data, 7, 0), 0);
+	Divide(shared_data, (s32)0x80000000, -1); // it only has to come back
+	CHECK_EQ(DivideFloat(shared_data, 7.0f, 2.0f), 3.5f);
+	CHECK_EQ(DivideFloat(shared_data, 7.0f, 0.0f), 0.0f);
+	CHECK_EQ(SubtractFloat(1.0f, 0.25f), 0.75f);
+	CHECK(IsGreaterFloat(0.5f, 0.25f));
+	CHECK_FALSE(IsLessFloat(0.5f, 0.25f));
+	CHECK(BothYes(true, true));
+	CHECK_FALSE(BothYes(true, false));
+	CHECK(AnyYes(false, true));
+	CHECK_FALSE(AnyYes(false, false));
+	CHECK(Opposite(false));
+}
+
+TEST_CASE_FIXTURE(tests_blueprint_fixture_t, "a comparison of nothing is wrong; with a number written or a wire, it is not")
+{
+	const char *cases[][2] =
+	{
+		{ "{ id 2 function \"IsGreater\" }", "compares nothing" },
+		{ "{ id 2 function \"IsTrue\" }", "compares nothing" },
+		{ "{ id 2 function \"IsLessFloat\" values { { name \"b\" text \"5\" } } }", "compares nothing" },
+		{ "{ id 2 function \"IsGreater\" values { { name \"a\" text \"0\" } } }", "" },
+		{ "{ id 2 function \"IsGreater\" values { { name \"b\" from 3 } } } { id 3 function \"Add\" }", "" },
+		{ "{ id 2 function \"IsTrue\" values { { name \"b_value\" from 3 } } } { id 3 function \"BothYes\" }", "" },
+	};
+	soft_asset_t soft = { path };
+	for(u32 idx = 0;
+		idx < ArrayCount(cases);
+		++idx)
+	{
+		Write(TestsFormat("{ id 1 function \"OnBegin\" next { 2 } } %s", (char*)cases[idx][0]).to_cstr());
+		AssetManagerClearReflected(assets.asset_manager);
+		u32 node = 0;
+		char problem[SERIALIZER_ERROR_MAX] = {};
+		b32 b_wrong = BlueprintFindProblem((blueprint_asset_t*)AssetManagerGet(assets.asset_manager, soft, AssetType_Blueprint), TestsLevelStrings(), &node, problem);
+		CAPTURE(idx);
+		CAPTURE(problem);
+		CHECK_EQ(b_wrong != 0, cases[idx][1][0] != 0);
+		CHECK(TestsContains(problem, (char*)cases[idx][1]));
+	}
+}
+
+TEST_CASE_FIXTURE(tests_blueprint_fixture_t, "Only once: the first time each box is done, for each actor; another box has its own")
+{
+	// Round and round: box 2 is done again and again, and box 4 only when 2 was done already.
+	Begin("{ id 1 function \"OnBegin\" next { 2 } } { id 2 function \"OnlyOnce\" next { 3 4 } } { id 4 function \"OnlyOnce\" next { 3 5 } }"
+	      "{ id 3 function \"WaitSeconds\" next { 2 } values { { name \"seconds\" text \"0.1\" } } } { id 5 function \"WaitSeconds\" }");
+	for(u32 frame = 0;
+		frame < 6;
+		++frame)
+	{
+		Update(0.1f);
+	}
+	CHECK_EQ(Way(), "1 OnBegin > 2 OnlyOnce = Yes > 3 WaitSeconds > 2 OnlyOnce = No > 4 OnlyOnce = Yes > 3 WaitSeconds > 2 OnlyOnce = No > 4 OnlyOnce = No > 5 WaitSeconds");
+	CHECK_EQ(blueprint_manager.error_count, 0u);
+}
+
 TEST_CASE_FIXTURE(tests_blueprint_fixture_t, "its actor goes while it waits: it ends with it, but not one that is nobody's")
 {
 	Begin("{ id 1 function \"OnBegin\" next { 2 } } { id 2 function \"WaitSeconds\" next { 3 } values { { name \"seconds\" text \"0.1\" } } }"
@@ -786,9 +934,9 @@ TEST_CASE_FIXTURE(tests_blueprint_fixture_t, "what is wrong with a loop is known
 	{
 		{ "{ id 2 function \"Repeat\" next { 0 3 } values { { name \"times\" text \"2\" } } } { id 3 function \"IsEqual\" values { { name \"a\" from 2 output \"index\" } } }",
 		  "It uses what box 2 goes through" },
-		{ "{ id 2 function \"IsEqual\" next { 3 } b_next_stops { true } } { id 3 function \"Repeat\" next { 4 } values { { name \"times\" text \"2\" } } } { id 4 function \"IsEqual\" }",
+		{ "{ id 2 function \"IsEqual\" next { 3 } b_next_stops { true } values { { name \"a\" text \"1\" } } } { id 3 function \"Repeat\" next { 4 } values { { name \"times\" text \"2\" } } } { id 4 function \"IsEqual\" }",
 		  "It stops the loop of box 3, and it is not after" },
-		{ "{ id 2 function \"IsEqual\" next { 3 } b_next_stops { true } } { id 3 function \"IsEqual\" }", "It stops box 3, that is not a loop" },
+		{ "{ id 2 function \"IsEqual\" next { 3 } b_next_stops { true } values { { name \"a\" text \"1\" } } } { id 3 function \"IsEqual\" }", "It stops box 3, that is not a loop" },
 		{ "{ id 2 function \"ForEach\" }", "needs its list" },
 		{ "{ id 2 function \"ForEach\" next { 3 } values { { name \"list\" from 9 output \"actors\" } } } { id 3 function \"IsEqual\" values { { name \"a\" from 2 output \"element\" } } }"
 		  "{ id 9 function \"ActorsWith\" values { { name \"component\" text \"Light\" } } }", "a is s32, and box 2 gives actor_handle_t" },

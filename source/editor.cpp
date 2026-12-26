@@ -958,6 +958,7 @@ EditorTogglePlay(editor_t *editor, editor_frame_t *frame, b32 b_cooked)
 		editor->b_playing_cooked = b_cooked;
 		frame->b_restore_level_request = b_cooked;
 		LOG(LogEditor, Log, "%s", b_cooked ? (char*)"Play cooked" : (char*)"Play");
+		BlueprintManagerForgetErrors(editor->shared_data ? SUBSYSTEM(editor->shared_data, BlueprintManager) : 0, NAME_NONE); // the ones of the last time
 		EditorWarnBlueprints(editor, frame);
 		return;
 	}
@@ -2824,6 +2825,45 @@ EditorBuildGameModeDropdown(editor_t *editor, editor_frame_t *frame, ui_state_t 
 	}
 }
 
+/** What went wrong in the blueprints while it played, over the level, with a button that goes to its box: one by one in the order it happened (the first
+ * one is often why the others did), until they are closed or the next Play. 0 = there is nothing to say. */
+internal_f ui_box_t*
+EditorBuildBlueprintError(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, f32 left, f32 right)
+{
+	u32 more = 0;
+	blueprint_error_t *error = editor->shared_data ? BlueprintManagerErrorAfter(SUBSYSTEM(editor->shared_data, BlueprintManager), editor->blueprint_errors_closed, &more) : 0;
+	if(!error)
+	{
+		return 0;
+	}
+	f32 width = (right - left - 2.0f * EDITOR_UI_MARGIN < EDITOR_BLUEPRINT_ERROR_WIDTH) ? (right - left - 2.0f * EDITOR_UI_MARGIN) : EDITOR_BLUEPRINT_ERROR_WIDTH;
+	f32 x = F32Floor((left + right - width) * 0.5f);
+	ui_box_t *contents = UIPanelBegin(ui, "A blueprint went wrong###blueprint_error", { x, EDITOR_UI_MARGIN, x + width, EDITOR_UI_MARGIN });
+
+	// Which one, whose and in which box; and what.
+	char text[EDITOR_NOTICE_MAX];
+	text_format(text, sizeof(text), "%s, box %u%s%s", EditorFileName(NameText(error->blueprint)), error->node, (char*)(error->who[0] ? ", of " : ""), error->who);
+	UILabel(ui, text);
+	EditorToolBuildText(ui, UI_STACK_TOP(ui, font), error->text, width - 2.0f * EDITOR_UI_MARGIN, EDITOR_TOOL_RED);
+	UIRowBegin(ui, "");
+	if(UIButton(ui, "Open it###blueprint_error_open").b_clicked)
+	{
+		frame->asset_opened = error->blueprint;
+		frame->asset_opened_by = error->actor;
+		frame->asset_opened_node = error->node;
+		editor->blueprint_errors_closed = error->first;
+	}
+	char close[EDITOR_NOTICE_MAX];
+	text_format(close, sizeof(close), (char*)(more ? "Next (%u more)###blueprint_error_close" : "Close###blueprint_error_close"), more);
+	if(UIButton(ui, close).b_clicked)
+	{
+		editor->blueprint_errors_closed = error->first;
+	}
+	UIRowEnd(ui);
+	UIPanelEnd(ui);
+	return contents->parent;
+}
+
 /** With nothing selected the Inspector shows the level: its file, New level, and a name to save it as another one. */
 internal_f void
 EditorBuildLevelInspector(editor_t *editor, editor_frame_t *frame, ui_state_t *ui)
@@ -3401,6 +3441,7 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 	{
 		UIPanelEnd(ui);
 	}
+	ui_box_t *error_panel = NameIsNone(editor->type_path) ? EditorBuildBlueprintError(editor, frame, ui, editor->b_playing ? EDITOR_UI_MARGIN : (EDITOR_UI_MARGIN + EDITOR_UI_LIST_WIDTH), panel_x) : 0;
 
 	// The level's: what opens at the bottom, and the actors in the rest of the left side. An actor type has only its Inspector.
 	ui_box_t *drawer = 0;
@@ -3425,7 +3466,7 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 
 	// UIWantsMouse uses the previous layout for hit testing. The panels are stationary, so include their new rects
 	// too; on the first frame this prevents a click through a panel while its first layout is being built.
-	ui_box_t *panels[4] = { panel, list_panel, drawer, drawer_tabs };
+	ui_box_t *panels[5] = { panel, list_panel, drawer, drawer_tabs, error_panel };
 	b32 b_over_current_panel = false;
 	for(u32 idx = 0;
 		idx < ArrayCount(panels);
@@ -5145,7 +5186,7 @@ EditorRunLevel(engine_t *engine, editor_tabs_t *editor_tabs, editor_tab_frame_t 
 	}
 	if(!NameIsNone(frame.asset_opened) && !frame.b_open_level_clicked)
 	{
-		EditorTabsAskOpen(editor_tabs, frame.asset_opened, frame.b_open_in_window, frame.asset_opened_by);
+		EditorTabsAskOpen(editor_tabs, frame.asset_opened, frame.b_open_in_window, frame.asset_opened_by, frame.asset_opened_node);
 	}
 	if(!NameIsNone(frame.references_asked))
 	{

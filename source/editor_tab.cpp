@@ -119,7 +119,7 @@ EditorTabAskOpen(editor_open_asset_t *open_asset)
 {
 	if(!NameIsNone(open_asset->path))
 	{
-		EditorTabsAskOpen(&g_editor_tabs, open_asset->path, open_asset->b_window, open_asset->actor);
+		EditorTabsAskOpen(&g_editor_tabs, open_asset->path, open_asset->b_window, open_asset->actor, open_asset->node);
 	}
 }
 
@@ -998,8 +998,9 @@ EditorTabsInit(editor_tabs_t *editor_tabs, arena_t *memory)
 }
 
 global_f void
-EditorTabsAskOpen(editor_tabs_t *editor_tabs, name_t asset, b32 b_window, actor_handle_t actor)
+EditorTabsAskOpen(editor_tabs_t *editor_tabs, name_t asset, b32 b_window, actor_handle_t actor, u32 node)
 {
+	editor_tabs->ask_node = node;
 	editor_tabs->ask_actor = actor;
 	editor_tabs->ask_open = asset;
 	editor_tabs->b_ask_window = b_window;
@@ -1748,6 +1749,16 @@ EditorTabsMoveToScreen(editor_tabs_t *editor_tabs, engine_t *engine, u32 tab_idx
 	EditorTabsMoveToWindow(editor_tabs, tab_idx, window_idx);
 }
 
+/** Of the tab of a blueprint, this box in the middle; 0 = as it is. */
+internal_f void
+EditorTabShowNode(editor_tab_t *tab, u32 node)
+{
+	if((tab->kind == EditorTab_Blueprint) && (node != 0))
+	{
+		((blueprint_editor_t*)tab->state)->ask_show = node;
+	}
+}
+
 /** The asset to a tab (or the one it has to the front), and to a window if it was asked so. */
 internal_f void
 EditorTabsApplyOpen(editor_tabs_t *editor_tabs, engine_t *engine)
@@ -1758,6 +1769,7 @@ EditorTabsApplyOpen(editor_tabs_t *editor_tabs, engine_t *engine)
 	if(tab)
 	{
 		tab->opened_from = editor_tabs->ask_actor;
+		EditorTabShowNode(tab, editor_tabs->ask_node);
 		editor_tabs->windows[tab->window].active = (u32)(tab - editor_tabs->tabs);
 		if(tab->window != WINDOW_MAIN)
 		{
@@ -1773,7 +1785,9 @@ EditorTabsApplyOpen(editor_tabs_t *editor_tabs, engine_t *engine)
 		EditorNotify(&g_editor, LogVerbosity_Warning, "%s: %s", EditorFileName(NameText(path)), reason);
 		return;
 	}
-	editor_tabs->tabs[editor_tabs->windows[WINDOW_MAIN].active].opened_from = editor_tabs->ask_actor;
+	tab = &editor_tabs->tabs[editor_tabs->windows[WINDOW_MAIN].active];
+	tab->opened_from = editor_tabs->ask_actor;
+	EditorTabShowNode(tab, editor_tabs->ask_node);
 	if(!editor_tabs->b_ask_window)
 	{
 		WindowBringToFront(&engine->main_window); // it may have been asked from another one

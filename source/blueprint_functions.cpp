@@ -46,7 +46,7 @@ AnimationSetState(engine_shared_data_t *shared_data, actor_t *actor, animation_c
 			return;
 		}
 	}
-	LOG(LogBlueprint, Warning, "AnimationSetState: the actor's animation has no state %s", NameText(state));
+	BlueprintManagerReport(SUBSYSTEM(shared_data, BlueprintManager), LogVerbosity_Warning, "the actor's animation has no state %s", NameText(state));
 }
 
 global_f void
@@ -266,7 +266,7 @@ ActorsWith(engine_shared_data_t *shared_data, name_t component)
 	component_type_desc_t *type = ComponentFindTypeByName(name, cstr_size(name));
 	if(!type)
 	{
-		LOG(LogBlueprint, Error, "ActorsWith: there is no component %s", name);
+		BlueprintManagerReport(SUBSYSTEM(shared_data, BlueprintManager), LogVerbosity_Error, "there is no component %s", name);
 		return list;
 	}
 	actor_manager_t *actor_manager = SUBSYSTEM(shared_data, ActorManager);
@@ -284,7 +284,8 @@ ActorsWith(engine_shared_data_t *shared_data, name_t component)
 		}
 		if(count == ArrayCount(list.actors))
 		{
-			LOG(LogBlueprint, Warning, "ActorsWith: more than %u actors with %s, the rest are not in the list (BLUEPRINT_ACTORS_MAX)", BLUEPRINT_ACTORS_MAX, name);
+			BlueprintManagerReport(SUBSYSTEM(shared_data, BlueprintManager), LogVerbosity_Warning, "more than %u actors with %s, the rest are not in the list (BLUEPRINT_ACTORS_MAX)",
+			                       BLUEPRINT_ACTORS_MAX, name);
 			break;
 		}
 		list.actors[count++] = alive[idx];
@@ -298,7 +299,7 @@ ActorWithTag(engine_shared_data_t *shared_data, name_t tag)
 	actor_handle_t found = ActorManagerFindActorByTag(SUBSYSTEM(shared_data, ActorManager), tag);
 	if(!ActorManagerActorIsAlive(SUBSYSTEM(shared_data, ActorManager), found))
 	{
-		LOG(LogBlueprint, Warning, "ActorWithTag: no actor of the level has the tag %s", NameText(tag));
+		BlueprintManagerReport(SUBSYSTEM(shared_data, BlueprintManager), LogVerbosity_Warning, "no actor of the level has the tag %s", NameText(tag));
 	}
 	return found;
 }
@@ -322,8 +323,8 @@ ActorsWithTag(engine_shared_data_t *shared_data, name_t tag)
 		}
 		if(count == ArrayCount(list.actors))
 		{
-			LOG(LogBlueprint, Warning, "ActorsWithTag: more than %u actors with %s, the rest are not in the list (BLUEPRINT_ACTORS_MAX)", BLUEPRINT_ACTORS_MAX,
-			    NameText(tag));
+			BlueprintManagerReport(SUBSYSTEM(shared_data, BlueprintManager), LogVerbosity_Warning, "more than %u actors with %s, the rest are not in the list (BLUEPRINT_ACTORS_MAX)",
+			                       BLUEPRINT_ACTORS_MAX, NameText(tag));
 			break;
 		}
 		list.actors[count++] = alive[idx];
@@ -361,6 +362,30 @@ ListIsEmpty(blueprint_list_t list)
 	return list.count == 0;
 }
 
+global_f b32
+OnlyOnce(engine_shared_data_t *shared_data, blueprint_memory_t *memory)
+{
+	// Its box, among the ones that were done already.
+	blueprint_manager_t *blueprint_manager = SUBSYSTEM(shared_data, BlueprintManager);
+	u32 node = blueprint_manager->at.node;
+	for(u32 idx = 0;
+		idx < ArrayCount(memory->done_once);
+		++idx)
+	{
+		if(memory->done_once[idx] == node)
+		{
+			return false;
+		}
+		if(memory->done_once[idx] == 0)
+		{
+			memory->done_once[idx] = node;
+			return true;
+		}
+	}
+	BlueprintManagerReport(blueprint_manager, LogVerbosity_Error, "more than %u boxes like this one in a blueprint: it is never the first time (BLUEPRINT_ONCE_MAX)", BLUEPRINT_ONCE_MAX);
+	return false;
+}
+
 /////////////////////////////
 /// NUMBERS
 
@@ -382,10 +407,38 @@ Multiply(s32 a, s32 b)
 	return (s32)((u32)a * (u32)b);
 }
 
+global_f s32
+Divide(engine_shared_data_t *shared_data, s32 a, s32 b)
+{
+	if(b == 0)
+	{
+		BlueprintManagerReport(SUBSYSTEM(shared_data, BlueprintManager), LogVerbosity_Error, "it divides by 0: it gives 0");
+		return 0;
+	}
+	return (s32)((s64)a / b); // in 64 bits: the lowest number by -1 does not fit in 32
+}
+
 global_f f32
 AddFloat(f32 a, f32 b)
 {
 	return a + b;
+}
+
+global_f f32
+SubtractFloat(f32 a, f32 b)
+{
+	return a - b;
+}
+
+global_f f32
+DivideFloat(engine_shared_data_t *shared_data, f32 a, f32 b)
+{
+	if(b == 0.0f)
+	{
+		BlueprintManagerReport(SUBSYSTEM(shared_data, BlueprintManager), LogVerbosity_Error, "it divides by 0: it gives 0");
+		return 0.0f;
+	}
+	return a / b;
 }
 
 global_f f32
@@ -440,4 +493,34 @@ global_f b32
 IsEqual(s32 a, s32 b)
 {
 	return a == b;
+}
+
+global_f b32
+IsGreaterFloat(f32 a, f32 b)
+{
+	return a > b;
+}
+
+global_f b32
+IsLessFloat(f32 a, f32 b)
+{
+	return a < b;
+}
+
+global_f bool
+BothYes(bool a, bool b)
+{
+	return a && b;
+}
+
+global_f bool
+AnyYes(bool a, bool b)
+{
+	return a || b;
+}
+
+global_f bool
+Opposite(bool b_value)
+{
+	return !b_value;
 }

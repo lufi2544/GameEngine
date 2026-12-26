@@ -62,6 +62,9 @@
 
 #define BLUEPRINT_NODES_MAX      128
 #define BLUEPRINT_RUNS_MAX       128  // going on at the same time: as many as actors in a level (limits.max_actors)
+#define BLUEPRINT_ERRORS_MAX 32 // different ones that are kept
+#define BLUEPRINT_ONCE_MAX   16 // boxes of OnlyOnce in a blueprint
+#define BLUEPRINT_ONLY_ONCE  "OnlyOnce" // its function: it is answered by its box, not by what it is given
 #define BLUEPRINT_BOXES_PER_FRAME 64  // of one run, in one turn of a loop if it is in one: more is a wire that goes back without anything that waits
 #define BLUEPRINT_LOOPS_MAX      4    // of one run, one inside another
 #define BLUEPRINT_LOOP_SIZE_MAX  1024 // bytes of the elements that one goes through: its own copy
@@ -582,6 +585,28 @@ struct blueprint_memory_t
 	object_handle_t object; // ... or of an object, that has its own
 	blueprint_memory_value_t values[BLUEPRINT_PROPERTIES_MAX];
 	u32 value_count;
+	u32 done_once[BLUEPRINT_ONCE_MAX]; // the boxes of OnlyOnce that were done already, by their id; 0 = no more
+};
+
+/* A box of a blueprint that is being done, and for whom. */
+struct blueprint_place_t
+{
+	name_t blueprint; // none = nobody is
+	u32 node;
+	actor_handle_t actor;
+};
+
+/* Something that went wrong while the game played, and in which box. */
+struct blueprint_error_t
+{
+	name_t blueprint;
+	u32 node;
+	actor_handle_t actor;
+	char who[BLUEPRINT_NAME_MAX]; // that actor, as people call it: it may not be there any more. "" = it was nobody's
+	char text[SERIALIZER_ERROR_MAX];
+	u32 count; // the same thing again adds here
+	u32 first; // when it went wrong the first time, from 1: what goes wrong because of another thing comes after it
+	u32 order; // ... and the last one: the highest one is the newest
 };
 
 struct blueprint_manager_t
@@ -603,6 +628,13 @@ struct blueprint_manager_t
 	blueprint_function_code_t *registered;
 	u32 registered_count;
 	void *context;
+
+	blueprint_place_t at; // the box that is being done: what a function reports is of it
+
+	// What went wrong. After the rest: BlueprintManagerClear leaves it, to be looked at when the game stops (BlueprintManagerForgetErrors).
+	blueprint_error_t errors[BLUEPRINT_ERRORS_MAX]; // when there is no room, over the oldest one
+	u32 error_count;
+	u32 report_count;
 };
 
 /** A subsystem (subsystem.h): everything is in its struct. */
@@ -663,3 +695,21 @@ BlueprintManagerUpdate(blueprint_manager_t *blueprint_manager, f32 dt);
 /** The game stops: nothing goes on, nobody has begun, and the registered code is forgotten. */
 global_f void
 BlueprintManagerClear(blueprint_manager_t *blueprint_manager);
+
+/** Something went wrong (enum_log_verbosity: Warning or Error) in the box that is being done: to the log, and kept for the editor to say it there. Said
+ * for people: the box is known already. Of nobody's box, only to the log. */
+global_f void
+BlueprintManagerReport(blueprint_manager_t *blueprint_manager, u32 verbosity, char *format, ...);
+
+/** The newest thing that went wrong in a box (node = 0: in any of the blueprint; blueprint = NAME_NONE: in any). 0 if nothing did. */
+global_f blueprint_error_t*
+BlueprintManagerLastError(blueprint_manager_t *blueprint_manager, name_t blueprint, u32 node);
+
+/** The first thing that went wrong after this one (blueprint_error_t::first; 0 = from the beginning), and how many more there are after it. 0 if there is
+ * none. */
+global_f blueprint_error_t*
+BlueprintManagerErrorAfter(blueprint_manager_t *blueprint_manager, u32 first, u32 *more);
+
+/** What went wrong in a blueprint is over (it was changed); NAME_NONE: in all (the game begins). */
+global_f void
+BlueprintManagerForgetErrors(blueprint_manager_t *blueprint_manager, name_t blueprint);

@@ -149,6 +149,8 @@ struct blueprint_editor_t
 	b32 b_wire_taken;           // it was taken off a parameter: on nothing, it is only cut
 	u32 wire_through;           // ... with the bridges it had: they are for where it is left. Not taken: the bridge it is pulled from
 	b32 b_wire_menu;            // it was let go of on nothing: it waits at (menu_x, menu_y) while the menu is open
+	u32 wire_to;                // a wire is being pulled the other way round, from a parameter of this box: who gives it is looked for. 0 = no
+	name_t wire_parameter;      // ... which one
 
 	// The menu of the right button.
 	u32 menu_node;              // the box it is of; 0 = of nothing: the functions there are
@@ -171,6 +173,7 @@ struct blueprint_editor_t
 	actor_handle_t ask_select;      // ... an actor of the level to pick: the tab does it
 	actor_t *actor;                 // the one it was opened from, 0 = none: its components' functions go first in the menu. The tab sets it each frame
 	b32 b_playing;                  // the game plays. The tab sets it too
+	u32 ask_show;                   // this box, picked and in the middle, in the next update (whoever opened it asks for it), 0 = none
 };
 
 /** memory: BLUEPRINT_EDITOR_MEMORY bytes. Nothing open. */

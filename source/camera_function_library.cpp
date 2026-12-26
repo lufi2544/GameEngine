@@ -33,13 +33,13 @@ CameraEffectApply(engine_shared_data_t *shared_data, camera_effect_t *effect)
 	actor_t *camera = ActorManagerFindActor(SUBSYSTEM(shared_data, ActorManager), CameraOfPlayer(shared_data));
 	if(!effect || !camera)
 	{
-		LOG(LogBlueprint, Warning, "CameraEffectApply: there is no %s: nothing is done", (char*)(effect ? "camera in use" : "effect"));
+		BlueprintManagerReport(SUBSYSTEM(shared_data, BlueprintManager), LogVerbosity_Warning, "there is no %s: nothing is done", (char*)(effect ? "camera in use" : "effect"));
 		return;
 	}
 	if(OnCameraEffect(shared_data, camera, effect) == 0)
 	{
-		LOG(LogBlueprint, Warning, "CameraEffectApply: %s did not begin (it has no OnCameraEffect, or that object is still going on)",
-		    NameIsNone(effect->blueprint.path) ? (char*)"an effect without a blueprint" : NameText(effect->blueprint.path));
+		BlueprintManagerReport(SUBSYSTEM(shared_data, BlueprintManager), LogVerbosity_Warning, "%s did not begin (it has no \"When the effect starts\", or that object is still going on)",
+		                       NameIsNone(effect->blueprint.path) ? (char*)"an effect without a blueprint" : NameText(effect->blueprint.path));
 	}
 }
 
@@ -77,7 +77,7 @@ CameraLookAt(blueprint_call_t *call, camera_component_t *camera, actor_handle_t 
 	{
 		if(!ActorManagerActorIsAlive(SUBSYSTEM(call->shared_data, ActorManager), look_at))
 		{
-			LOG(LogBlueprint, Warning, "CameraLookAt: there is nobody to look at");
+			BlueprintManagerReport(SUBSYSTEM(call->shared_data, BlueprintManager), LogVerbosity_Warning, "there is nobody to look at");
 			return true;
 		}
 		CameraComponentLookAt(camera, look_at, seconds);

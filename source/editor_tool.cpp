@@ -178,6 +178,21 @@ EditorToolSetTextCut(ui_state_t *ui, ui_box_t *box, char *text, f32 width)
 	UIBoxSetText(ui, box, cut, cstr_size(cut));
 }
 
+global_f void
+EditorToolBuildText(ui_state_t *ui, font_t *font, char *text, f32 width, ui_color_t color)
+{
+	u32 left = cstr_size(text);
+	while(left > 0)
+	{
+		u32 length = FontFitWords(font, text, left, width);
+		ui_box_t *line = UIBuildBox(ui, UIBoxFlag_DrawText, "");
+		UIBoxSetText(ui, line, text, length);
+		line->text_color = color;
+		text += length;
+		left -= length;
+	}
+}
+
 /** The head of a wire that ends here, coming from the left. */
 internal_f void
 EditorToolDrawHead(ui_draw_list_t *draw, editor_tool_point_t end, ui_color_t color, u32 head)
