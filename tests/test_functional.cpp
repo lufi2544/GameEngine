@@ -397,6 +397,37 @@ TEST_CASE("the game goes to another level and comes back: the engine loads each 
 	CHECK(TestsContains(log.to_cstr(), "Travelled: level 2 after 240 updates"));
 }
 
+TEST_CASE("the player controller's actor survives the change of level: the same one, and its blueprint goes on where it was")
+{
+	// Its blueprint waits 3 seconds and tags its actor: it begins in one level (the change is at 2) and ends in the other (4).
+	TestsWriteTextFile("engine_tests_functional.config",
+	                   (char*)"version 1 config Engine { player { controller \"../data/tests/actors/test_player_controller.asset\" } }");
+	s32 exit_code = TestsRunEngine("--config engine_tests_functional.config --game " TESTS_LIBRARY("test_game_travel") " --level ../data/levels/"
+	                               TEST_GAME_TRAVEL_HOME ".level --frames 270");
+	PlatformDeleteFile((char*)"engine_tests_functional.config");
+	REQUIRE_EQ(exit_code, EngineExitCode_Ok);
+	char *log = TestsReadTextFile(TESTS_FUNCTIONAL_LOG).to_cstr();
+	char *said = (char*)"Player controller: ";
+	u32 said_size = cstr_size(said);
+	char *lines[2] = {};
+	u32 count = 0;
+	for(char *at = log;
+		*at;
+		++at)
+	{
+		if(bytes_compare(at, said, said_size))
+		{
+			REQUIRE(count < ArrayCount(lines));
+			lines[count++] = at + said_size;
+		}
+	}
+	REQUIRE_EQ(count, 2u);
+	CHECK_FALSE(bytes_compare(lines[0], (char*)"00000000", 8));
+	CHECK(bytes_compare(lines[0], lines[1], 8)); // the handle
+	CHECK(bytes_compare(lines[0] + 8, (char*)", 2 components", 14)); // its mark and its blueprint, still waiting
+	CHECK(bytes_compare(lines[1] + 8, (char*)", 3 components", 14)); // and the tag
+}
+
 TEST_CASE("the game moves the level's actors in engine.exe, and never in the editor before Play")
 {
 	vec3_t played = TestsRunMoveGame(TESTS_ENGINE_EXE);

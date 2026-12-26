@@ -1,0 +1,14 @@
+version 1
+asset Blueprint
+{
+	nodes
+	{
+		{
+			id 1
+			function "OnBegin"
+			target ""
+			x 40
+			y 60
+		}
+	}
+}

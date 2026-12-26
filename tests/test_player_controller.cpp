@@ -271,6 +271,42 @@ TEST_CASE_FIXTURE(tests_player_controller_t, "when the game stops: its listeners
 	CHECK_EQ(EventManagerListenerCount(event_manager, keyboard), 0u); // no set active: nothing listened to
 }
 
+TEST_CASE_FIXTURE(tests_player_controller_t, "its actor: from its asset or an empty one, only one, and another if it was destroyed")
+{
+	char *file = (char*)"engine_tests_player_controller.tmp";
+	TestsWriteTextFile(file, (char*)"version 1 asset Actor { component Tags { tags { \"Player\" } } }");
+	CHECK(ActorHandleIsNone(PlayerControllerActor(&player_controller)));
+	PlayerControllerEnsureActor(&player_controller, actor_manager, NameFromText(TestsLevelStrings(), file));
+	actor_handle_t first = PlayerControllerActor(&player_controller);
+	actor_t *actor = ActorManagerFindActor(actor_manager, first);
+	REQUIRE(actor);
+	CHECK(ACTOR_FIND_COMPONENT(actor, Tags) != nullptr);
+	CHECK(ACTOR_FIND_COMPONENT(actor, PlayerController) != nullptr); // its asset forgot it
+	u32 flags = ActorManagerActorFlags(actor_manager, first);
+	CHECK((flags & ActorFlag_Spawned) != 0);
+	CHECK((flags & ActorFlag_Persistent) != 0);
+
+	// The one there is, whatever it is asked with.
+	PlayerControllerEnsureActor(&player_controller, actor_manager, NAME_NONE);
+	CHECK(ActorHandleEqual(PlayerControllerActor(&player_controller), first));
+	CHECK_EQ(ActorManagerLiveCount(actor_manager), 1u);
+
+	// Somebody destroyed it. No asset, or one that can not be read: an empty one.
+	PlatformDeleteFile(file);
+	name_t assets[] = { NAME_NONE, NameFromText(TestsLevelStrings(), file) };
+	for(u32 idx = 0;
+		idx < ArrayCount(assets);
+		++idx)
+	{
+		ActorManagerDestroyActor(actor_manager, PlayerControllerActor(&player_controller));
+		PlayerControllerEnsureActor(&player_controller, actor_manager, assets[idx]);
+		actor_t *empty = ActorManagerFindActor(actor_manager, PlayerControllerActor(&player_controller));
+		REQUIRE(empty);
+		CHECK_EQ(empty->components_num, 1u);
+		CHECK_EQ(ActorManagerLiveCount(actor_manager), 1u);
+	}
+}
+
 TEST_CASE("the Controllable component is written in a level and read back")
 {
 	level_desc_t *original = TestsLevel(0);

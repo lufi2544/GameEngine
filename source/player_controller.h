@@ -11,7 +11,18 @@
  *
  * Its camera: an actor with a Camera (camera_component.h), only one, the one the player sees with. There is always one while the game runs: the
  * default one is born from what the level says (its `camera`), follows whoever is possessed and is never saved. PlayerControllerSetCamera changes it;
- * if the one in use goes, it is the default one again. The fade is the player's too, over whatever camera: it goes on from one to another. */
+ * if the one in use goes, it is the default one again. The fade is the player's too, over whatever camera: it goes on from one to another.
+ *
+ * Its actor: its place in the world, for its components and its blueprint. Born when the game starts from an actor asset (player.controller of
+ * the configuration, one for the whole game), and it is not of any level: another one does not destroy it (ActorFlag_Persistent), so its blueprint goes
+ * on where it was. What is above is here and not in it: whoever plays has it without looking for the actor. */
+
+/* "PlayerController" (component): this actor is the player's. Only a mark: what it says is in the subsystem. */
+MY_STRUCT(Component=PlayerController, Callbacks=(Changed))
+struct player_controller_component_t
+{
+	u32 unused; // a mark: nothing to keep (a struct needs a member)
+};
 
 /* From what was seen to the camera in use. */
 struct player_camera_blend_t
@@ -36,6 +47,7 @@ struct player_fade_t
 
 struct player_controller_t
 {
+	actor_handle_t actor;       // its own (PlayerController); not of any level. ACTOR_HANDLE_NONE while no game runs
 	actor_handle_t possessed;   // ACTOR_HANDLE_NONE = nobody
 	actor_handle_t camera;         // the one in use
 	actor_handle_t camera_default; // the one of the level
@@ -58,6 +70,16 @@ struct player_controller_t
 
 global_f b32
 PlayerControllerInit(player_controller_t *player_controller, arena_t *memory, engine_shared_data_t *shared_data);
+
+/** Its actor, if there is none: from this actor asset, or an empty one if there is no asset (NAME_NONE, or it can not be read: logged). When the game
+ * starts and when a level has loaded (somebody may have destroyed it). */
+global_f void
+PlayerControllerEnsureActor(player_controller_t *player_controller, actor_manager_t *actor_manager, name_t asset);
+
+/** Its actor, the one with its blueprint: the same one in every level. ACTOR_HANDLE_NONE while no game runs. */
+MY_GAME_API()
+global_f actor_handle_t
+PlayerControllerActor(player_controller_t *player_controller);
 
 /** Possesses the actor: only one with Controllable (false, logged, if not). The one it had is not any more. */
 MY_GAME_API()

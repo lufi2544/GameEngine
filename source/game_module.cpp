@@ -430,6 +430,21 @@ GameModuleHotReload(game_module_t *game_module)
 /////////////
 /// The game
 
+/** The player controller's actor: the one there is, or a new one as the configuration says. One for the whole game today; the day each game mode has its
+ * own, this is where it is chosen. */
+internal_f void
+GameModuleEnsurePlayerController(game_module_t *game_module)
+{
+	engine_shared_data_t *shared_data = game_module->shared_data;
+	config_Engine_t *config = CONFIG(shared_data, Engine);
+	name_t asset = config ? config->player.controller : NAME_NONE;
+
+	// The configuration has its own strings: the path, in the engine's.
+	string_table_t *string_table = SUBSYSTEM(shared_data, StringTable);
+	asset = NameIsNone(asset) ? NAME_NONE : NameFromText(string_table, NameText(asset));
+	PlayerControllerEnsureActor(SUBSYSTEM(shared_data, PlayerController), SUBSYSTEM(shared_data, ActorManager), asset);
+}
+
 /** The player is born at the level's player start (player_start.h). ACTOR_HANDLE_NONE if the level has none. */
 internal_f actor_handle_t
 GameModuleSpawnPlayer(game_module_t *game_module)
@@ -501,6 +516,7 @@ GameModuleStart(game_module_t *game_module)
 		GameModuleDataApplyPending(&game_module->module_data, game_module->shared_data);
 	}
 	game_module->b_running = true;
+	GameModuleEnsurePlayerController(game_module); // before: it is there for everybody
 	actor_handle_t player = GameModuleSpawnPlayer(game_module); // before: the game sees it in GameInit
 	GameModuleDeclareConfig(game_module); // before: the game reads it in GameInit
 	game_init_t *init = (game_init_t*)game_module->code.functions[GameFunction_Init];
@@ -550,6 +566,7 @@ GameModuleLevelLoaded(game_module_t *game_module)
 	}
 	// The mode of the last level ends first: it was about its actors.
 	GameModeManagerStop(SUBSYSTEM(game_module->shared_data, GameModeManager));
+	GameModuleEnsurePlayerController(game_module); // it came from the last level; if somebody destroyed it, another
 	actor_handle_t player = GameModuleSpawnPlayer(game_module); // the last one went with the last level
 	game_level_loaded_t *level_loaded = (game_level_loaded_t*)game_module->code.functions[GameFunction_LevelLoaded];
 	if(level_loaded)
@@ -588,5 +605,10 @@ GameModuleStop(game_module_t *game_module)
 	BlueprintManagerClear(SUBSYSTEM(shared_data, BlueprintManager)); // what they call is the game's
 	WidgetManagerClear(SUBSYSTEM(shared_data, WidgetManager)); // its widgets are the game's (their names tables, code of the DLL)
 	AssetManagerClearReflected(SUBSYSTEM(shared_data, AssetManager)); // the assets it asked for: its classes may be others next time
-	ActorManagerDestroySpawned(SUBSYSTEM(shared_data, ActorManager)); // what was born for the game goes with it
+	ActorManagerDestroySpawned(SUBSYSTEM(shared_data, ActorManager)); // what was born for the game goes with it, the player controller's actor too
+	player_controller_t *player_controller = SUBSYSTEM(shared_data, PlayerController);
+	if(player_controller)
+	{
+		player_controller->actor = ACTOR_HANDLE_NONE;
+	}
 }

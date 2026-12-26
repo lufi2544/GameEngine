@@ -418,7 +418,11 @@ EngineUpdateLevelChange(engine_t *engine)
 			idx > 0;
 			--idx)
 		{
-			ActorManagerDestroyActor(actor_manager, alive[idx - 1]);
+			// The ones that are not of a level stay as they are.
+			if(!(ActorManagerActorFlags(actor_manager, alive[idx - 1]) & ActorFlag_Persistent))
+			{
+				ActorManagerDestroyActor(actor_manager, alive[idx - 1]);
+			}
 		}
 		screen_level->live = {};
 		engine->view.selected_entity_id = ENTITY_ID_NONE;

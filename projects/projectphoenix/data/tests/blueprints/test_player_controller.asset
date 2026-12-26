@@ -1,0 +1,56 @@
+version 1
+asset Blueprint
+{
+	nodes
+	{
+		{
+			id 1
+			function "OnBegin"
+			target ""
+			x 40
+			y 60
+			next
+			{
+				2
+			}
+		}
+		{
+			id 2
+			function "WaitSeconds"
+			target ""
+			x 420
+			y 60
+			next
+			{
+				3
+			}
+			values
+			{
+				{
+					name "seconds"
+					text "3"
+					from 0
+					through 0
+					output ""
+				}
+			}
+		}
+		{
+			id 3
+			function "ActorTagAdd"
+			target ""
+			x 800
+			y 60
+			values
+			{
+				{
+					name "tag"
+					text "Player"
+					from 0
+					through 0
+					output ""
+				}
+			}
+		}
+	}
+}

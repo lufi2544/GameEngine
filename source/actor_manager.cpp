@@ -3,12 +3,33 @@
 internal_f void
 ActorManagerSortFreeIds(actor_manager_t *actor_manager)
 {
+	// A stack: the highest first, so the lowest is the next one taken.
+	actor_manager->current_free_actors = 0;
+	for(u32 idx = actor_manager->max_actors;
+		idx > 0;
+		--idx)
+	{
+		if(actor_manager->slots[idx - 1].flags == 0)
+		{
+			actor_manager->free_actors[actor_manager->current_free_actors++] = idx - 1;
+		}
+	}
+}
+
+/** Nobody of a level is alive: only the ones that stay from one to another. */
+internal_f b32
+ActorManagerOnlyPersistent(actor_manager_t *actor_manager)
+{
 	for(u32 idx = 0;
-		idx < actor_manager->max_actors;
+		idx < actor_manager->live_count;
 		++idx)
 	{
-		actor_manager->free_actors[idx] = actor_manager->max_actors - 1 - idx;
+		if(!(actor_manager->slots[actor_manager->live_ids[idx]].flags & ActorFlag_Persistent))
+		{
+			return false;
+		}
 	}
+	return true;
 }
 
 global_f u64
@@ -300,8 +321,8 @@ ActorManagerBeginFrame(actor_manager_t *actor_manager)
 		}
 	}
 
-	// The world was emptied (another level is coming): its actors get the same ids as if it was the first one.
-	if((actor_manager->current_free_actors == actor_manager->max_actors) && (actor_manager->live_count == 0))
+	// The world was emptied (another level is coming): its actors get their ids in order, as if it was the first one.
+	if((actor_manager->quarantine_count == 0) && ActorManagerOnlyPersistent(actor_manager))
 	{
 		ActorManagerSortFreeIds(actor_manager);
 	}

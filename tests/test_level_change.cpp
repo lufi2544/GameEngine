@@ -214,6 +214,51 @@ TEST_CASE_FIXTURE(tests_level_change_fixture_t, "another level: the old actors g
 	CHECK_FALSE(SUBSYSTEM(&engine->shared_data, Level)->change.b_emptied);
 }
 
+TEST_CASE_FIXTURE(tests_level_change_fixture_t, "another level: a persistent actor goes on, the same one, and the level's are born in order around it")
+{
+	actor_manager_t *actor_manager = SUBSYSTEM(&engine->shared_data, ActorManager);
+	REQUIRE(EngineRequestLevel(engine, (char*)TESTS_LEVEL_A));
+	Finish();
+	transform_t transform = TransformIdentity();
+	transform.position = { 3.0f, 0.0f, 4.0f };
+	actor_handle_t persistent = ActorManagerCreateActor(actor_manager, &transform);
+	REQUIRE(ActorManagerActorAddFlags(actor_manager, persistent, ActorFlag_Spawned | ActorFlag_Persistent));
+	actor_t *actor = ActorManagerFindActor(actor_manager, persistent);
+	u32 id = actor->id;
+	REQUIRE_EQ(id, 2u); // after the two of the level
+
+	for(u32 times = 0;
+		times < 4;
+		++times)
+	{
+		b32 b_a = (times % 2) != 0;
+		REQUIRE(EngineRequestLevel(engine, (char*)(b_a ? TESTS_LEVEL_A : TESTS_LEVEL_B)));
+		Finish();
+		CHECK_EQ(ActorCount(), (b_a ? 2u : 3u) + 1);
+		REQUIRE(ActorManagerFindActor(actor_manager, persistent) == actor);
+		CHECK_EQ(actor->transform.position.x, 3.0f);
+
+		// Alive the first; the level's take the lowest ids, without its own.
+		u32 expected = 0;
+		for(u32 idx = 1;
+			idx < ActorCount();
+			++idx)
+		{
+			expected += (expected == id) ? 1 : 0;
+			CHECK_EQ(TestsAliveActor(actor_manager, idx)->id, expected);
+			++expected;
+		}
+	}
+
+	// Never saved, and it goes with the game.
+	level_t *level = SUBSYSTEM(&engine->shared_data, Level);
+	level_desc_t *captured = TestsLevel(0);
+	REQUIRE(LevelCapture(actor_manager, &camera, &level->lighting, NAME_NONE, captured));
+	CHECK_EQ(captured->actor_count, 2u);
+	CHECK_EQ(ActorManagerDestroySpawned(actor_manager), 1u);
+	CHECK_FALSE(ActorManagerActorIsAlive(actor_manager, persistent));
+}
+
 TEST_CASE_FIXTURE(tests_level_change_fixture_t, "another level: what both use stays loaded, what nobody uses is unloaded")
 {
 	REQUIRE(EngineRequestLevel(engine, (char*)TESTS_LEVEL_A));

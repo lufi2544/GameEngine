@@ -439,6 +439,10 @@ GAME_EXPORT GAME_LEVEL_LOADED(GameLevelLoaded)
 #ifdef TEST_GAME_TRAVEL
 	// What it counted before the change is still in its memory.
 	LOG(LogGame, Log, "Travelled: level %u after %u updates", TestGameState(memory)->levels_loaded, TestGameState(memory)->updates);
+	// The player controller's actor, and what its blueprint has done to it by now.
+	actor_t *player_controller = ActorManagerFindActor(SUBSYSTEM(shared_data, ActorManager), PlayerControllerActor(SUBSYSTEM(shared_data, PlayerController)));
+	LOG(LogGame, Log, "Player controller: %08x, %u components", player_controller ? ActorHandleOf(player_controller).value : 0u,
+	    player_controller ? player_controller->components_num : 0u);
 #endif
 }
 

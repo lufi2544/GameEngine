@@ -137,6 +137,13 @@ struct engine_config_game_t
 };
 
 MY_STRUCT()
+struct engine_config_player_t
+{
+	MY_PROPERTY()
+	name_t controller; // the path of the actor asset of the player controller (player_controller.h), with its blueprint; none = an empty actor
+};
+
+MY_STRUCT()
 struct engine_config_editor_t
 {
 	MY_PROPERTY()
@@ -175,6 +182,9 @@ struct engine_config_t
 
 	MY_PROPERTY()
 	engine_config_game_t game;
+
+	MY_PROPERTY()
+	engine_config_player_t player;
 
 	MY_PROPERTY()
 	engine_config_editor_t editor;

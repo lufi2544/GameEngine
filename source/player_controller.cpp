@@ -11,6 +11,49 @@ PlayerControllerInit(player_controller_t *player_controller, arena_t *memory, en
 	return true;
 }
 
+internal_f void
+PlayerControllerOnChanged(engine_shared_data_t *shared_data, actor_t *actor, player_controller_component_t *component)
+{
+	// Nothing to show (not 0, so the editor lets it be edited).
+}
+
+global_f void
+PlayerControllerEnsureActor(player_controller_t *player_controller, actor_manager_t *actor_manager, name_t asset)
+{
+	if(!player_controller || !actor_manager || ActorManagerFindActor(actor_manager, player_controller->actor))
+	{
+		return;
+	}
+
+	// As its asset says; without one, an actor with nothing.
+	transform_t transform = TransformIdentity();
+	actor_handle_t made = NameIsNone(asset) ? ACTOR_HANDLE_NONE : ActorManagerSpawnActor(actor_manager, NameText(asset), &transform);
+	if(ActorHandleIsNone(made))
+	{
+		made = ActorManagerCreateActor(actor_manager, &transform);
+	}
+	actor_t *actor = ActorManagerFindActor(actor_manager, made);
+	if(!actor)
+	{
+		LOG(LogInput, Error, "There is no room for the player controller's actor: its blueprint does not run");
+		return;
+	}
+	if(!ACTOR_FIND_COMPONENT(actor, PlayerController) && !ActorManagerActorAddComponent(actor_manager, made, ComponentType_PlayerController, 0))
+	{
+		LOG(LogInput, Warning, "%s has no room for its PlayerController", NameText(asset));
+	}
+
+	// The game's, never saved, and of no level.
+	ActorManagerActorAddFlags(actor_manager, made, ActorFlag_Spawned | ActorFlag_Persistent);
+	player_controller->actor = made;
+}
+
+global_f actor_handle_t
+PlayerControllerActor(player_controller_t *player_controller)
+{
+	return player_controller ? player_controller->actor : ACTOR_HANDLE_NONE;
+}
+
 global_f void
 PlayerControllerUnpossess(player_controller_t *player_controller)
 {

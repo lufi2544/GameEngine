@@ -39,6 +39,7 @@ static const config_field_desc_t k_engine_config_fields[] =
 	{ "game.start_level",           ConfigApply_Restart, 0,     0                        },
 	{ "game.game_mode",             ConfigApply_Live,    0,     0                        },
 	{ "game.dir",                   ConfigApply_Restart, 0,     0                        },
+	{ "player.controller",          ConfigApply_Live,    0,     0                        }, // read when the game starts
 	{ "editor.snap",                ConfigApply_Live,    0.01f, 100                      },
 	{ "editor.rotation_snap",       ConfigApply_Live,    1,     90                       },
 	{ "editor.scale_snap",          ConfigApply_Live,    0.01f, 10                       },
