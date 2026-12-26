@@ -49,6 +49,7 @@
  * come after it. */
 
 #define BLUEPRINT_PARAMETERS_MAX      8   // of one function: what a box keeps (blueprint.h)
+#define BLUEPRINT_MADE_SIZE_MAX  16 // bytes of what a MY_FUNCTION(Action) gives: it is kept too
 #define BLUEPRINT_PARAMETERS_SIZE_MAX 128 // bytes of their struct: what is kept while a blueprint goes on
 
 enum enum_blueprint_function_kind
@@ -117,7 +118,7 @@ struct blueprint_function_desc_t
 	b32 b_actor;    // it asks for its actor
 	u32 game_mode;  // it asks for the state of this one (the game's number), 0 = none. An event: of this mode, only its blueprint hears it
 	u32 parameters; // the meta_type of their struct, MetaType_none = it has none
-	u32 result;     // the meta_type of what a value gives; MetaType_none = it is not one
+	u32 result;     // the meta_type of what a value gives, or of what an action does (MY_FUNCTION(Action)); MetaType_none = nothing
 	u32 asset_types[BLUEPRINT_PARAMETERS_MAX]; // of each parameter that is an asset, in their order: the class it can only be; 0 = any
 	u32 loaded_count; // its first parameters, that the function gets read (blueprint_given_t::assets): they have to be there. Of an event, the object it is about
 	blueprint_bridge_t *bridge; // 0: an event, or a function added by a module, whose code is registered apart (BlueprintManagerRegister)

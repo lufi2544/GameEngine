@@ -178,7 +178,7 @@ struct tests_blueprint_editor_t
 		f32 y0 = 0.0f;
 		f32 x1 = 0.0f;
 		f32 y1 = 0.0f;
-		BlueprintEditorValuePoint(blueprint_editor, Node(from), Name(output), &x0, &y0);
+		BlueprintEditorValuePoint(blueprint_editor, Node(from), Name(output), &x0, &y0, true);
 		BlueprintEditorValuePoint(blueprint_editor, Node(to), Name(parameter), &x1, &y1);
 		Drag(x0 - 8.0f, y0, x1 + 8.0f, y1);
 	}
@@ -299,7 +299,7 @@ TEST_CASE_FIXTURE(tests_blueprint_editor_t, "opened from an actor: the functions
 	window.input.wheel = -50.0f; // it is at the end of the list
 	Frame();
 	window.input.wheel = 0.0f;
-	ClickText("Other components...");
+	ClickText("Other components, and widgets...");
 	window.MoveMouse(420.0f, 700.0f);
 	window.input.wheel = -50.0f;
 	Frame();
@@ -2681,7 +2681,7 @@ TEST_CASE_FIXTURE(tests_widget_editor_t, "in the blueprint of a widget an elemen
 	CHECK(ShowsPart("cancel (not there)"));
 }
 
-TEST_CASE_FIXTURE(tests_widget_editor_t, "the menu of a widget's blueprint has what is of the widget first; from an actor, it is not there")
+TEST_CASE_FIXTURE(tests_widget_editor_t, "the menu of a widget's blueprint has what is of the widget first; from an actor, only when it is asked for")
 {
 	RightClick(700.0f, 700.0f);
 	ui_box_t *widget = TestsEditorFindUIBox(&window.ui, (char*)"  Play a widget animation", true);
@@ -2691,11 +2691,16 @@ TEST_CASE_FIXTURE(tests_widget_editor_t, "the menu of a widget's blueprint has w
 	{
 		CHECK(widget->rect.y0 < wait->rect.y0);
 	}
+	Click(1000.0f, 850.0f);
+	Open("{ id 1 function \"OnBegin\" x 0 y 0 }");
 	actor_t actor = {};
 	blueprint_editor->actor = &actor;
-	Frame();
-	Frame();
+	RightClick(700.0f, 700.0f);
 	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"  Play a widget animation", true) == nullptr);
+	window.Type((char*)"create a wid");
+	Frame();
+	Frame();
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"  Create a widget", true));
 	blueprint_editor->actor = 0;
 }
 
@@ -2720,6 +2725,45 @@ TEST_CASE_FIXTURE(tests_widget_editor_t, "an animation in a widget's blueprint: 
 	BlueprintNodeSayValue(Node(2), NameFromText(TestsLevelStrings(), (char*)"animation.element"), NameFromText(TestsLevelStrings(), (char*)"nobody"));
 	Frame();
 	CHECK(TestsContains(blueprint_editor->problem, (char*)"the widget has no element \"nobody\""));
+}
+
+TEST_CASE_FIXTURE(tests_widget_editor_t, "a widget by a wire: from the box that makes it into the one that is about it, and its elements are written then")
+{
+	Open("{ id 1 function \"OnWidgetAppear\" x 0 y 0 next { 2 } }"
+	     "{ id 2 function \"WidgetCreate\" x 400 y 0 next { 3 } values { { name \"asset\" text \"" TESTS_EDITOR_WIDGET "\" } } }"
+	     "{ id 3 function \"WidgetElementShow\" x 800 y 0 values { { name \"element\" text \"title\" } } }");
+	CHECK_EQ(TestsText(blueprint_editor->problem), "");
+	CHECK(ShowsPart("of this widget"));
+	ClickNode(3);
+	CHECK(ShowsPart("Widget: this one, or another by a wire"));
+
+	// Joined: whose elements they are is not known here, so any name is good.
+	PullValue(2, BLUEPRINT_RESULT, 3, BLUEPRINT_TARGET_WIDGET);
+	CHECK_EQ(From(3, BLUEPRINT_TARGET_WIDGET), 2u);
+	BlueprintNodeSayValue(Node(3), NameFromText(TestsLevelStrings(), (char*)"element"), NameFromText(TestsLevelStrings(), (char*)"of_the_other"));
+	Frame();
+	CHECK_EQ(TestsText(blueprint_editor->problem), "");
+	ClickNode(3);
+	CHECK(ShowsPart("Widget: from 2 Create a widget"));
+
+	// Off again: it is of this one, that has no such element.
+	ClickText("Take its wire off");
+	Frame();
+	CHECK_EQ(From(3, BLUEPRINT_TARGET_WIDGET), 0u);
+	CHECK(TestsContains(blueprint_editor->problem, (char*)"the widget has no element \"of_the_other\""));
+
+	// On nothing: the menu has what is about a widget.
+	f32 x = 0.0f;
+	f32 y = 0.0f;
+	BlueprintEditorValuePoint(blueprint_editor, Node(2), NameFromText(TestsLevelStrings(), (char*)BLUEPRINT_RESULT), &x, &y, true);
+	Drag(x - 8.0f, y, 800.0f, 700.0f);
+	Frame();
+	CHECK_FALSE(TestsEditorFindUIBox(&window.ui, (char*)"  Wait some seconds", true));
+	window.Type((char*)"destroy the");
+	Frame();
+	Frame();
+	ClickText("  Destroy the widget");
+	CHECK_EQ(From(4, BLUEPRINT_TARGET_WIDGET), 2u);
 }
 
 TEST_CASE_FIXTURE(tests_widget_editor_t, "each button of the widget has an event of its own, called by its name; one that has it already goes to it")

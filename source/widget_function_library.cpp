@@ -149,6 +149,27 @@ WidgetElementShow(engine_shared_data_t *shared_data, widget_t *widget, name_t el
 	}
 }
 
+global_f widget_handle_t
+WidgetCreate(engine_shared_data_t *shared_data, soft_asset_t asset, bool b_hidden)
+{
+	widget_manager_t *widget_manager = SUBSYSTEM(shared_data, WidgetManager);
+	char *file = NameIsNone(asset.path) ? (char*)"" : NameText(asset.path);
+	widget_handle_t widget = WidgetManagerSpawn(widget_manager, SUBSYSTEM(shared_data, PlayerController), file, WIDGET_HANDLE_NONE, 0, 0, 0);
+	if(widget.value == 0)
+	{
+		BlueprintManagerReport(SUBSYSTEM(shared_data, BlueprintManager), LogVerbosity_Error, "the widget %s was not made: it cannot be read, or there are too many", file);
+		return widget;
+	}
+	WidgetManagerSetWidgetVisible(widget_manager, widget, !b_hidden);
+	return widget;
+}
+
+global_f void
+WidgetShow(widget_t *widget)
+{
+	widget->b_visible = true;
+}
+
 global_f void
 WidgetHide(widget_t *widget)
 {

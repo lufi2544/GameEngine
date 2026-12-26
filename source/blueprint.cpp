@@ -171,6 +171,7 @@ static const blueprint_property_type_desc_t k_blueprint_property_types[] =
 	  { "PropertyGetNumbers", 0, "PropertyListAddNumber", "PropertyListTakeNumber", "PropertyListHasNumber", "PropertyListEmptyNumbers" } },
 	{ BlueprintProperty_Actors,  MetaType_actor_handle_t, "a list of actors",
 	  { "PropertyGetActors",  0, "PropertyListAddActor",  "PropertyListTakeActor",  "PropertyListHasActor",  "PropertyListEmptyActors" } },
+	{ BlueprintProperty_Widget,  MetaType_widget_handle_t, 0, { "PropertyGetWidget", "PropertySetWidget" } },
 };
 static_assert((ArrayCount(k_blueprint_property_types)) == BlueprintProperty_Num, "A row per type of property, in enum order");
 
@@ -268,6 +269,7 @@ BlueprintNodeWriteName(blueprint_node_t *node, blueprint_function_desc_t *functi
 
 /* Whom a box is about, as one more parameter: only for its wire, it is not in the struct of the rest. */
 static const member_definition k_blueprint_target_member = { BLUEPRINT_TARGET, MetaType_actor_handle_t, 0, 0, 0 };
+static const member_definition k_blueprint_widget_member = { BLUEPRINT_TARGET_WIDGET, MetaType_widget_handle_t, 0, 0, 0 };
 
 global_f b32
 BlueprintFunctionIsAboutActor(blueprint_function_desc_t *function)
@@ -286,6 +288,20 @@ BlueprintNodeTargetIsWired(blueprint_node_t *node)
 {
 	blueprint_value_t *value = BlueprintFindValue(node, (char*)BLUEPRINT_TARGET);
 	return value && (value->from != 0);
+}
+
+global_f b32
+BlueprintNodeWidgetIsWired(blueprint_node_t *node)
+{
+	blueprint_value_t *value = BlueprintFindValue(node, (char*)BLUEPRINT_TARGET_WIDGET);
+	return value && (value->from != 0);
+}
+
+/** An action that gives something too: MY_FUNCTION(Action). */
+internal_f b32
+BlueprintFunctionMakes(blueprint_function_desc_t *function)
+{
+	return (function->kind == BlueprintFunction_Action) && (function->result != MetaType_none);
 }
 
 static const member_definition k_blueprint_wait_member = { BLUEPRINT_WAIT, MetaType_bool, 0, 0, 0 };
@@ -329,6 +345,10 @@ BlueprintFindParameter(blueprint_function_desc_t *function, char *name)
 	if(BlueprintFunctionIsAboutActor(function) && cstr_compare(name, (char*)BLUEPRINT_TARGET))
 	{
 		return (member_definition*)&k_blueprint_target_member;
+	}
+	if(BlueprintFunctionIsAboutWidget(function) && (function->kind != BlueprintFunction_Event) && cstr_compare(name, (char*)BLUEPRINT_TARGET_WIDGET))
+	{
+		return (member_definition*)&k_blueprint_widget_member;
 	}
 	if(cstr_compare(name, (char*)BLUEPRINT_WAIT) && BlueprintFunctionMayWait(function))
 	{
@@ -457,6 +477,13 @@ BlueprintNodeFindOutput(blueprint_asset_t *blueprint, blueprint_node_t *node, na
 	if(function && (function->kind == BlueprintFunction_Loop))
 	{
 		return BlueprintLoopFindOutput(blueprint, node, output, depth);
+	}
+	if(function && BlueprintFunctionMakes(function))
+	{
+		// What an action gives, whole.
+		b32 b_whole = NameIsNone(output) || cstr_compare(NameText(output), (char*)BLUEPRINT_RESULT);
+		found.meta_type = b_whole ? function->result : (u32)MetaType_none;
+		return found;
 	}
 	b32 b_event = function && (function->kind == BlueprintFunction_Event);
 	if(!function || (!b_event && (function->kind != BlueprintFunction_Value)))
@@ -1097,7 +1124,8 @@ BlueprintInputWriteDefault(asset_manager_t *asset_manager, blueprint_node_t *nod
 	blueprint_property_t *property = NameIsNone(name) ? 0 : BlueprintFindProperty(blueprint, name);
 	name_t said = property ? BlueprintPropertyTextOfAsset(property, function->asset_types[input->parameter], data) : NAME_NONE;
 	said = (property && NameIsNone(said)) ? property->text : said;
-	text_format(text, text_size, "%s", NameIsNone(said) ? (char*)((input->member.meta_type == MetaType_bool) ? "false" : (input->member.meta_type == MetaType_actor_handle_t) ? "nobody" : "0") : NameText(said));
+	text_format(text, text_size, "%s", NameIsNone(said) ? (char*)((input->member.meta_type == MetaType_bool) ? "false" : (input->member.meta_type == MetaType_actor_handle_t) ? "nobody" :
+	                                                                       (input->member.meta_type == MetaType_widget_handle_t) ? "none" : "0") : NameText(said));
 }
 
 /** Of a box that uses a property: whether it says one that is there, of the type of its function. */
@@ -1297,7 +1325,7 @@ BlueprintNodeWriteValues(string_table_t *string_table, blueprint_node_t *node, b
 			continue;
 		}
 		char *name = NameText(value->name);
-		if(cstr_compare(name, (char*)BLUEPRINT_TARGET) || cstr_compare(name, (char*)BLUEPRINT_WAIT) || BlueprintNameIsInput(value->name))
+		if(cstr_compare(name, (char*)BLUEPRINT_TARGET) || cstr_compare(name, (char*)BLUEPRINT_TARGET_WIDGET) || cstr_compare(name, (char*)BLUEPRINT_WAIT) || BlueprintNameIsInput(value->name))
 		{
 			node->values[used++] = *value;
 		}
@@ -1627,14 +1655,14 @@ BlueprintNodeProblem(blueprint_asset_t *blueprint, blueprint_node_t *node, strin
 		return true;
 	}
 
-	// About a widget: nothing here begins with one, so whoever runs it is none.
-	if(BlueprintFunctionIsAboutWidget(function) && (function->kind != BlueprintFunction_Event))
+	// About a widget: nothing here begins with one, so whoever runs it is none, and no wire says which.
+	if(BlueprintFunctionIsAboutWidget(function) && (function->kind != BlueprintFunction_Event) && !BlueprintNodeWidgetIsWired(node))
 	{
 		blueprint_needs_t needs;
 		BlueprintNeeds(blueprint, &needs);
 		if(!BlueprintNeedsAreOfWidget(&needs))
 		{
-			text_format(problem, SERIALIZER_ERROR_MAX, "\"%s\" is only for the blueprint of a widget: this one does not begin with anything of one", shown);
+			text_format(problem, SERIALIZER_ERROR_MAX, "\"%s\" does not know which widget: this blueprint is of none, pull a wire from one (Create a widget, or a property)", shown);
 			return true;
 		}
 	}
@@ -2592,7 +2620,15 @@ BlueprintManagerCallFunction(blueprint_manager_t *blueprint_manager, blueprint_r
 	}
 	if(BlueprintFunctionIsAboutWidget(function))
 	{
-		given.widget = WidgetManagerFindWidget(SUBSYSTEM(shared_data, WidgetManager), run->widget);
+		// Another one by a wire or, without it, the one that runs it.
+		b32 b_wired = BlueprintNodeWidgetIsWired(node);
+		given.widget = WidgetManagerFindWidget(SUBSYSTEM(shared_data, WidgetManager), b_wired ? extra->widget : run->widget);
+		if(!given.widget && b_wired)
+		{
+			text_format(error, SERIALIZER_ERROR_MAX, "\"%s\" is about the widget that a wire gives, and %s", BlueprintNodeWriteName(node, function, shown, sizeof(shown)),
+			            (char*)((extra->widget.value == 0) ? "it gives none" : "it is not there any more"));
+			return false;
+		}
 		if(!given.widget)
 		{
 			text_format(error, SERIALIZER_ERROR_MAX, "\"%s\" is about the widget that has this blueprint, and nobody that is a widget runs it",
@@ -2678,6 +2714,22 @@ BlueprintRunFindLoop(blueprint_run_t *run, u32 node)
 		if(run->loops[idx].node == node)
 		{
 			return &run->loops[idx];
+		}
+	}
+	return 0;
+}
+
+/** What this box gave in the run, 0 if it has no place yet. */
+internal_f blueprint_made_t*
+BlueprintRunFindMade(blueprint_run_t *run, u32 node)
+{
+	for(u32 idx = 0;
+		idx < run->made_count;
+		++idx)
+	{
+		if(run->made[idx].node == node)
+		{
+			return &run->made[idx];
 		}
 	}
 	return 0;
@@ -2813,6 +2865,10 @@ BlueprintManagerFillParameters(blueprint_manager_t *blueprint_manager, blueprint
 		{
 			at = (u8*)&extra->target;
 		}
+		else if(member == &k_blueprint_widget_member)
+		{
+			at = (u8*)&extra->widget;
+		}
 		else if(member == &k_blueprint_wait_member)
 		{
 			at = (u8*)&extra->b_wait;
@@ -2866,6 +2922,21 @@ BlueprintManagerFillParameters(blueprint_manager_t *blueprint_manager, blueprint
 				given = (u8*)loop->elements + (u64)loop->index * ReflectionFindType(loop->element_type)->size;
 			}
 			BlueprintTakeOutput(&output, given, at);
+			continue;
+		}
+
+		// Of an action: what it gave when it was done, that is not done again.
+		if(BlueprintFunctionMakes(source_function))
+		{
+			blueprint_made_t *made = BlueprintRunFindMade(run, source->id);
+			if(!made || (made->meta_type != source_function->result))
+			{
+				char shown[BLUEPRINT_NAME_MAX];
+				text_format(error, SERIALIZER_ERROR_MAX, "%s comes from \"%s\" (box %u), and it was not done before this one", name,
+				            BlueprintNodeWriteName(source, source_function, shown, sizeof(shown)), source->id);
+				return false;
+			}
+			BlueprintTakeOutput(&output, made->value, at);
 			continue;
 		}
 
@@ -2956,7 +3027,27 @@ BlueprintManagerCallNode(blueprint_manager_t *blueprint_manager, blueprint_run_t
 	{
 		bytes_copy(run->parameters, parameters, type->size);
 	}
-	return BlueprintManagerCallFunction(blueprint_manager, run, node, function, parameters, 0, answer, error, &run->extra);
+	if(!BlueprintFunctionMakes(function))
+	{
+		return BlueprintManagerCallFunction(blueprint_manager, run, node, function, parameters, 0, answer, error, &run->extra);
+	}
+
+	// What it gives is kept for the ones after it: its place first, so nothing is made that nobody can have.
+	blueprint_made_t *made = BlueprintRunFindMade(run, node->id);
+	if(!made && (run->made_count == ArrayCount(run->made)))
+	{
+		text_format(error, SERIALIZER_ERROR_MAX, "%u boxes gave something already in this run (BLUEPRINT_MADE_MAX)", BLUEPRINT_MADE_MAX);
+		return false;
+	}
+	made = made ? made : &run->made[run->made_count++];
+	*made = {};
+	made->node = node->id;
+	if(!BlueprintManagerCallFunction(blueprint_manager, run, node, function, parameters, made->value, answer, error, &run->extra))
+	{
+		return false;
+	}
+	made->meta_type = function->result;
+	return true;
 }
 
 /** The box of a loop: it begins or, if the run is in it already, its next turn. b_each: there is one more; false, it is over. False, with error, if

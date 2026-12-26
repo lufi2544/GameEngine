@@ -74,6 +74,9 @@
 #define BLUEPRINT_VALUE_TEXT_MAX 256
 #define BLUEPRINT_NAME_MAX       128  // how a box is called where people read it
 #define BLUEPRINT_ADDED_FUNCTIONS_MAX 128 // what a module may declare
+#define BLUEPRINT_TARGET_WIDGET  "(widget)" // the same, of a box about a widget: without a wire, the one that runs it
+#define BLUEPRINT_RESULT         "result"   // the output of an action that gives something, for the wires
+#define BLUEPRINT_MADE_MAX       8          // boxes like that in one run, whose values are kept
 #define BLUEPRINT_TARGET         "(actor)" // the value of a box that is whom it is about: no parameter can be called that
 #define BLUEPRINT_WAIT           "(wait)"  // ... and this one, of a box that makes an object: it goes on when what began with it is over
 #define BLUEPRINT_INPUTS_MAX     16   // of what a box asks for, that there can be
@@ -97,6 +100,7 @@ enum enum_blueprint_property_type : u32
 	BlueprintProperty_Actor,   // nobody until it is set
 	BlueprintProperty_Numbers, // a list: empty until something is put in it
 	BlueprintProperty_Actors,  // the same: each one only once, and it goes from it when it goes from the level
+	BlueprintProperty_Widget,  // none until it is set: made once, shown when it is needed
 
 	BlueprintProperty_Num
 };
@@ -335,6 +339,10 @@ BlueprintFunctionIsAboutWidget(blueprint_function_desc_t *function);
 global_f b32
 BlueprintNodeTargetIsWired(blueprint_node_t *node);
 
+/** The same, of a box about a widget (BLUEPRINT_TARGET_WIDGET). */
+global_f b32
+BlueprintNodeWidgetIsWired(blueprint_node_t *node);
+
 /** The struct that this type is broken into, member by member; 0 if it is one value (also a name, an asset and an actor). */
 global_f type_definition*
 BlueprintBrokenType(u32 meta_type);
@@ -539,11 +547,20 @@ struct blueprint_extra_input_t
 struct blueprint_extra_t
 {
 	actor_handle_t target; // whom it is about, if it came by a wire
+	widget_handle_t widget; // ... of a box about a widget
 	bool b_wait;           // BLUEPRINT_WAIT
 	bool b_no_object;      // the one it asks for could not be made: the box is not done, and what comes after is
 	object_handle_t objects[BLUEPRINT_PARAMETERS_MAX]; // of each parameter: the one that came by a wire, or the one made when it was called
 	blueprint_extra_input_t inputs[OBJECT_INPUTS_MAX]; // what the ones that are made get
 	u32 input_count;
+};
+
+/* What an action gave: the boxes after it may take it, as long as that run goes on. */
+struct blueprint_made_t
+{
+	u32 node; // whose
+	u32 meta_type; // MetaType_none = not yet
+	u64 value[BLUEPRINT_MADE_SIZE_MAX / sizeof(u64)];
 };
 
 /* A blueprint that is going on. */
@@ -569,6 +586,8 @@ struct blueprint_run_t
 
 	blueprint_loop_t loops[BLUEPRINT_LOOPS_MAX]; // the ones it is in, the last one inside the others
 	u32 loop_count;
+	blueprint_made_t made[BLUEPRINT_MADE_MAX]; // each box once: done again, over what it gave
+	u32 made_count;
 	b32 b_stop; // it goes into the "Stop" of the loop of its box
 	u32 boxes; // done without waiting, the turns of a loop that are over apart (BLUEPRINT_BOXES_PER_FRAME)
 };

@@ -54,6 +54,11 @@ MY_FUNCTION(Event, GameMode=Battle, Implementation)
 internal_f u32
 TestsOnWon(engine_shared_data_t *shared_data, tests_battle_t *battle, s32 turns);
 
+/* Does something, and gives how much is left. */
+MY_FUNCTION(Action)
+internal_f s32
+TestsHealthTake(tests_health_t *health, s32 amount);
+
 internal_f void
 TestsNotMarked(blueprint_call_t *call, void *anything);
 

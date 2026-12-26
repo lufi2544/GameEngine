@@ -852,7 +852,7 @@ BlueprintEditorValueIsElement(blueprint_node_t *node, blueprint_function_desc_t 
 	}
 	member_definition *member = BlueprintFindParameter(function, NameText(value->name));
 	blueprint_value_t *widget = BlueprintFindValue(node, (char*)"widget");
-	return (member && BlueprintEditorIsElement(function, member)) ||
+	return (member && BlueprintEditorIsElement(function, member) && !BlueprintNodeWidgetIsWired(node)) ||
 	       (cstr_compare(NameText(value->name), (char*)BLUEPRINT_ANIMATION_ELEMENT) && (!widget || (widget->from == 0)));
 }
 
@@ -1472,7 +1472,16 @@ internal_f b32
 BlueprintEditorHasTarget(blueprint_node_t *node)
 {
 	blueprint_function_desc_t *function = BlueprintEditorFunction(node);
-	return (function && BlueprintFunctionIsAboutActor(function)) || !NameIsNone(node->target);
+	b32 b_widget = function && BlueprintFunctionIsAboutWidget(function) && (function->kind != BlueprintFunction_Event);
+	return b_widget || (function && BlueprintFunctionIsAboutActor(function)) || !NameIsNone(node->target);
+}
+
+/** The value of a box that says whom it is about, one of those: an actor or a widget. */
+internal_f char*
+BlueprintEditorTargetName(blueprint_node_t *node)
+{
+	blueprint_function_desc_t *function = BlueprintEditorFunction(node);
+	return (function && BlueprintFunctionIsAboutWidget(function)) ? (char*)BLUEPRINT_TARGET_WIDGET : (char*)BLUEPRINT_TARGET;
 }
 
 /** The line of its first parameter: under its title, its ways out if they have a name, and whom it is about. */
@@ -1617,6 +1626,12 @@ BlueprintEditorLine(blueprint_editor_t *blueprint_editor, blueprint_node_t *node
 		*line = { &line->of_loop, 0, true, { (char*)BLUEPRINT_LOOP_INDEX, MetaType_s32, 0, 0, 0 } };
 		return at == idx;
 	}
+	if(function && BlueprintFunctionMakes(function))
+	{
+		// What an action gives, in a line of its own: by the title there is its way out.
+		*line = { &line->of_loop, 0, true, { (char*)BLUEPRINT_RESULT, function->result, 0, 0, 0 } };
+		return at == idx;
+	}
 	type_definition *result = (function && (function->kind == BlueprintFunction_Value)) ? BlueprintBrokenType(function->result) : 0;
 	for(u32 part = 0;
 		result && (part < result->member_count);
@@ -1701,7 +1716,7 @@ BlueprintEditorValuePoint(blueprint_editor_t *blueprint_editor, blueprint_node_t
 	b32 b_right = b_gives || NameIsNone(parameter) || (BlueprintEditorKind(node)->kind == BlueprintFunction_Event);
 	ui_rect_t rect = BlueprintEditorNodeRect(blueprint_editor, node);
 	u32 row = 0;
-	if(!NameIsNone(parameter) && cstr_compare(NameText(parameter), (char*)BLUEPRINT_TARGET))
+	if(!NameIsNone(parameter) && !b_gives && cstr_compare(NameText(parameter), BlueprintEditorTargetName(node)))
 	{
 		row = BlueprintEditorFirstValueRow(node) - 1;
 	}
@@ -3150,7 +3165,7 @@ BlueprintEditorFindGiven(blueprint_editor_t *blueprint_editor, blueprint_node_t 
 internal_f b32
 BlueprintEditorFunctionGives(blueprint_editor_t *blueprint_editor, blueprint_function_desc_t *function)
 {
-	if(function->kind != BlueprintFunction_Value)
+	if((function->kind != BlueprintFunction_Value) && !BlueprintFunctionMakes(function))
 	{
 		return false; // an event would begin another blueprint, and a loop gives its element only in its turns
 	}
@@ -3224,7 +3239,7 @@ BlueprintEditorDropWire(blueprint_editor_t *blueprint_editor, ui_state_t *ui)
 		name_t parameter = NAME_NONE;
 		if((idx == -1) && BlueprintEditorHasTarget(under))
 		{
-			parameter = NameFromText(blueprint_editor->string_table, (char*)BLUEPRINT_TARGET);
+			parameter = NameFromText(blueprint_editor->string_table, BlueprintEditorTargetName(under));
 		}
 		else if((idx >= 0) && BlueprintEditorLine(blueprint_editor, under, (u32)idx, &line) && !line.of && (!line.b_gives || (BlueprintEditorKind(under)->kind == BlueprintFunction_Event)))
 		{
@@ -3438,7 +3453,7 @@ BlueprintEditorGivenName(blueprint_node_t *source, blueprint_value_t *value, cha
 		text_format(text, text_size, "%s", NameText(property));
 		return text;
 	}
-	if(!NameIsNone(value->output))
+	if(!NameIsNone(value->output) && !cstr_compare(NameText(value->output), (char*)BLUEPRINT_RESULT))
 	{
 		return EditorToolShownName(NameText(value->output), text, text_size);
 	}
@@ -3584,15 +3599,17 @@ BlueprintEditorBuildRows(blueprint_editor_t *blueprint_editor, ui_state_t *ui, b
 	if(BlueprintEditorHasTarget(node))
 	{
 		// Whom it is about: who a wire brings, another one by its name, or itself.
-		name_t target = NameFromText(blueprint_editor->string_table, (char*)BLUEPRINT_TARGET);
-		blueprint_value_t *value = BlueprintFindValue(node, (char*)BLUEPRINT_TARGET);
+		char *target_name = BlueprintEditorTargetName(node);
+		b32 b_widget = cstr_compare(target_name, (char*)BLUEPRINT_TARGET_WIDGET);
+		name_t target = NameFromText(blueprint_editor->string_table, target_name);
+		blueprint_value_t *value = BlueprintFindValue(node, target_name);
 		blueprint_node_t *source = value ? BlueprintFindNode(blueprint_editor->working, value->from) : 0;
 		b32 b_itself = !source && NameIsNone(node->target);
 		char given[BLUEPRINT_EDITOR_TEXT_MAX];
 		text_format(text, sizeof(text), "of %s", source ? BlueprintEditorGivenName(source, value, given, sizeof(given)) :
-		            b_itself ? (char*)"itself" : NameText(node->target));
+		            b_itself ? (char*)(b_widget ? "this widget" : "itself") : NameText(node->target));
 		BlueprintEditorBuildRow(blueprint_editor, ui, row++, text, b_itself ? ui->theme.text_weak : ui->theme.text, false, BLUEPRINT_EDITOR_VALUE_HANDLE);
-		BlueprintEditorBuildValueSquare(blueprint_editor, ui, node, target, MetaType_actor_handle_t, false);
+		BlueprintEditorBuildValueSquare(blueprint_editor, ui, node, target, b_widget ? MetaType_widget_handle_t : MetaType_actor_handle_t, false);
 	}
 	type_definition *type = BlueprintEditorParameters(node);
 	b32 b_event = (BlueprintEditorKind(node)->kind == BlueprintFunction_Event);
@@ -3607,8 +3624,10 @@ BlueprintEditorBuildRows(blueprint_editor_t *blueprint_editor, ui_state_t *ui, b
 		name_t gives = NameFromText(blueprint_editor->string_table, BlueprintEditorLineName(&line, wire_name, sizeof(wire_name)));
 		if(line.b_gives && (line.of || !b_event))
 		{
+			b32 b_result = (member == &line.of_loop) && cstr_compare(member->name, (char*)BLUEPRINT_RESULT);
 			EditorToolShownName((char*)member->name, text, sizeof(text));
-			BlueprintEditorBuildRow(blueprint_editor, ui, row++, text, ui->theme.text, false, BLUEPRINT_EDITOR_VALUE_HANDLE);
+			BlueprintEditorBuildRow(blueprint_editor, ui, row++, b_result ? BlueprintEditorTypeName(member->meta_type, wire_name, sizeof(wire_name)) : text, ui->theme.text, false,
+			                        BLUEPRINT_EDITOR_VALUE_HANDLE);
 			BlueprintEditorBuildValueSquare(blueprint_editor, ui, node, gives, member->meta_type, true, (member->flags & MemberFlag_IsArray) != 0);
 			continue;
 		}
@@ -4245,14 +4264,19 @@ BlueprintEditorWireParameter(blueprint_editor_t *blueprint_editor, blueprint_fun
 			return (member_definition*)&type->members[idx];
 		}
 	}
-	return (meta_type == MetaType_actor_handle_t) ? BlueprintFindParameter(function, (char*)BLUEPRINT_TARGET) : 0;
+	return (meta_type == MetaType_actor_handle_t) ? BlueprintFindParameter(function, (char*)BLUEPRINT_TARGET) :
+	       (meta_type == MetaType_widget_handle_t) ? BlueprintFindParameter(function, (char*)BLUEPRINT_TARGET_WIDGET) : 0;
 }
 
-/** If it is about the widget whose blueprint it is, or asks for one: without a wire, that one. */
+/** If it is about a widget, asks for one or gives one. The ones of the properties go apart. */
 internal_f b32
 BlueprintEditorFunctionIsOfWidget(blueprint_function_desc_t *function)
 {
-	b32 b_widget = BlueprintFunctionIsAboutWidget(function);
+	if(BlueprintPropertyTypeOfFunction(function))
+	{
+		return false;
+	}
+	b32 b_widget = BlueprintFunctionIsAboutWidget(function) || (function->result == MetaType_widget_handle_t);
 	type_definition *type = ReflectionFindType(function->parameters);
 	for(u32 idx = 0;
 		type && (idx < type->member_count);
@@ -4267,9 +4291,9 @@ BlueprintEditorFunctionIsOfWidget(blueprint_function_desc_t *function)
 internal_f b32
 BlueprintEditorMenuFits(blueprint_editor_t *blueprint_editor, blueprint_function_desc_t *function)
 {
-	if(((function->asset_type != 0) || BlueprintEditorFunctionIsOfWidget(function)) && blueprint_editor->actor)
+	if((function->kind == BlueprintFunction_Event) && (function->asset_type != 0) && blueprint_editor->actor)
 	{
-		return false; // of a Data Asset, a game mode or a widget: never an actor's
+		return false; // of a Data Asset, a game mode or a widget: an actor never hears them
 	}
 	if(!blueprint_editor->b_wire_menu)
 	{
@@ -4504,6 +4528,9 @@ BlueprintEditorBuildMenuWidget(blueprint_editor_t *blueprint_editor, ui_state_t 
 {
 	b32 b_picked = false;
 	b32 b_title = false;
+	blueprint_needs_t needs;
+	BlueprintNeeds(blueprint_editor->working, &needs);
+	char *title = (char*)(BlueprintNeedsAreOfWidget(&needs) ? "This widget, or another" : "Widgets");
 	for(u32 idx = 0;
 		idx < BlueprintFunctionCount();
 		++idx)
@@ -4511,7 +4538,7 @@ BlueprintEditorBuildMenuWidget(blueprint_editor_t *blueprint_editor, ui_state_t 
 		blueprint_function_desc_t *function = BlueprintFunctionAt(idx);
 		if((function->kind != BlueprintFunction_Event) && BlueprintEditorFunctionIsOfWidget(function) && BlueprintEditorMenuHas(blueprint_editor, function))
 		{
-			b_picked = BlueprintEditorBuildMenuFunction(blueprint_editor, ui, function, (char*)"This widget", (char*)"", (char*)"", &b_title) || b_picked;
+			b_picked = BlueprintEditorBuildMenuFunction(blueprint_editor, ui, function, title, (char*)"", (char*)"", &b_title) || b_picked;
 		}
 	}
 	return b_picked;
@@ -4907,21 +4934,21 @@ BlueprintEditorBuildMenu(blueprint_editor_t *blueprint_editor, ui_state_t *ui)
 		b_picked = BlueprintEditorBuildMenuFunctions(blueprint_editor, ui, (char*)"General", 0, false) || b_picked;
 		b_picked = BlueprintEditorBuildMenuFunctions(blueprint_editor, ui, (char*)"Values", 0, true) || b_picked;
 
-		// The rest: with an actor, only if it is asked for or searched (they are good for a box about another one).
-		if(b_others)
-		{
-			b_picked = BlueprintEditorBuildMenuComponents(blueprint_editor, ui, false) || b_picked;
-		}
-		if(!b_widget_first)
+		// The rest: with an actor, only if it is asked for or searched (they are good for a box about another one, or about a widget).
+		if(b_others && !b_widget_first)
 		{
 			b_picked = BlueprintEditorBuildMenuEvents(blueprint_editor, ui, true) || b_picked;
 			b_picked = BlueprintEditorBuildMenuWidget(blueprint_editor, ui) || b_picked;
+		}
+		if(b_others)
+		{
+			b_picked = BlueprintEditorBuildMenuComponents(blueprint_editor, ui, false) || b_picked;
 		}
 	}
 	if(!b_others)
 	{
 		UISeparator(ui);
-		blueprint_editor->b_menu_others = UIButton(ui, "Other components...###menu_others").b_clicked;
+		blueprint_editor->b_menu_others = UIButton(ui, "Other components, and widgets...###menu_others").b_clicked;
 	}
 
 	// Nothing: it says so, and what is typed still goes to its search after an Enter.
@@ -4951,7 +4978,7 @@ BlueprintEditorBuildFunction(blueprint_editor_t *blueprint_editor, ui_state_t *u
 	char kind[BLUEPRINT_EDITOR_TEXT_MAX];
 	text_format(kind, sizeof(kind), "%s%s%s", k_blueprint_editor_kinds[function->kind].name, (char*)(owner[0] ? ". Of " : ""), owner);
 	UILabel(ui, kind).box->text_color = ui->theme.text_weak;
-	if(function->kind == BlueprintFunction_Value)
+	if(function->result != MetaType_none)
 	{
 		text_format(kind, sizeof(kind), "Gives: %s", BlueprintEditorTypeName(function->result, shown, sizeof(shown)));
 		UILabel(ui, kind).box->text_color = BlueprintEditorTypeColor(function->result);
@@ -5095,6 +5122,16 @@ BlueprintEditorBuildWired(blueprint_editor_t *blueprint_editor, ui_state_t *ui, 
 internal_f void
 BlueprintEditorBuildTarget(blueprint_editor_t *blueprint_editor, ui_state_t *ui, blueprint_node_t *node, blueprint_function_desc_t *function)
 {
+	if(BlueprintFunctionIsAboutWidget(function))
+	{
+		if(BlueprintNodeWidgetIsWired(node))
+		{
+			BlueprintEditorBuildWired(blueprint_editor, ui, node, BlueprintFindValue(node, (char*)BLUEPRINT_TARGET_WIDGET), (char*)"Widget", MetaType_widget_handle_t);
+			return;
+		}
+		UILabel(ui, "Widget: this one, or another by a wire").box->text_color = BlueprintEditorTypeColor(MetaType_widget_handle_t);
+		return;
+	}
 	if(BlueprintNodeTargetIsWired(node))
 	{
 		BlueprintEditorBuildWired(blueprint_editor, ui, node, BlueprintFindValue(node, (char*)BLUEPRINT_TARGET), (char*)"Actor", MetaType_actor_handle_t);
@@ -5314,9 +5351,9 @@ BlueprintEditorBuildProperty(blueprint_editor_t *blueprint_editor, ui_state_t *u
 	type = BlueprintPropertyType(property->type);
 	u64 value = 0;
 	BlueprintPropertyReadStart(property, &value);
-	if(type->list || (type->type == BlueprintProperty_Actor))
+	if(type->list || (type->type == BlueprintProperty_Actor) || (type->type == BlueprintProperty_Widget))
 	{
-		UILabel(ui, (char*)(type->list ? "It begins empty" : "It begins as nobody")).box->text_color = ui->theme.text_weak;
+		UILabel(ui, (char*)(type->list ? "It begins empty" : (type->type == BlueprintProperty_Actor) ? "It begins as nobody" : "It begins as none")).box->text_color = ui->theme.text_weak;
 	}
 	else
 	{
@@ -5546,9 +5583,9 @@ BlueprintEditorBuildInputs(blueprint_editor_t *blueprint_editor, ui_state_t *ui,
 			continue;
 		}
 		char text[BLUEPRINT_EDITOR_TEXT_MAX * 2];
-		if(member.meta_type == MetaType_actor_handle_t)
+		if((member.meta_type == MetaType_actor_handle_t) || (member.meta_type == MetaType_widget_handle_t))
 		{
-			text_format(text, sizeof(text), "%s: an actor, by a wire", name);
+			text_format(text, sizeof(text), (char*)((member.meta_type == MetaType_actor_handle_t) ? "%s: an actor, by a wire" : "%s: a widget, by a wire"), name);
 			UILabel(ui, text).box->text_color = BlueprintEditorTypeColor(member.meta_type);
 			continue;
 		}
@@ -5811,7 +5848,7 @@ BlueprintEditorBuildPicked(blueprint_editor_t *blueprint_editor, ui_state_t *ui,
 			}
 
 			// An element, one of the ones that the widget has; with no widget to look at, it is typed.
-			if(BlueprintEditorIsElement(function, member) && (blueprint_editor->widget_count > 0))
+			if(BlueprintEditorIsElement(function, member) && (blueprint_editor->widget_count > 0) && !BlueprintNodeWidgetIsWired(node))
 			{
 				char *none = (function->kind == BlueprintFunction_Event) ? (char*)"(any)" : !BlueprintValueMustBeWritten(function, member) ? (char*)BLUEPRINT_EDITOR_WHOLE_WIDGET : 0;
 				b_changed = BlueprintEditorBuildElementPicker(blueprint_editor, ui, name, BlueprintEditorPartOfParameter((char*)member->name), none, (name_t*)((u8*)parameters + member->offset)) || b_changed;

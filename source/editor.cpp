@@ -1364,6 +1364,7 @@ static const editor_soft_asset_class_t k_editor_soft_asset_classes[] =
 	{ MetaType_cook_executable_t, "icon", AssetType_Texture },
 	{ MetaType_function_GameModeChange_t, "mode", AssetType_GameMode },
 	{ MetaType_camera_effect_t, "blueprint", AssetType_Blueprint },
+	{ MetaType_function_WidgetCreate_t, "asset", AssetType_Widget },
 };
 
 global_f u32

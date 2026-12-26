@@ -7,8 +7,9 @@
  * An animation is an asset WidgetAnimation (widget_animation.h) whose blueprint hears OnWidgetAnimation, and runs on the widget it is played on: there,
  * "this widget" is that one. What it leaves (moved, not seen) stays until another one changes it.
  *
- * What is set here goes over what the asset says, in the same place as what the game sets by its ids (WidgetManagerSetText): the last one wins. A
- * blueprint that is not of a widget cannot use them. */
+ * Another widget can be said by a wire, from whoever made it (WidgetCreate) or from a property that keeps it: then any blueprint can use these boxes.
+ *
+ * What is set here goes over what the asset says, in the same place as what the game sets by its ids (WidgetManagerSetText): the last one wins. */
 
 /* The widget is on screen: it was just made, or it was hidden and is shown again. A good place for its animation. */
 MY_FUNCTION(Event, Title="When the widget appears")
@@ -102,12 +103,23 @@ MY_FUNCTION(Latent, Title="Fill the bar")
 global_f b32
 WidgetElementFill(blueprint_call_t *call, widget_t *widget, name_t element, f32 from, f32 to, f32 seconds);
 
+/* Makes a widget and gives it, to the boxes after this one or to a property that keeps it. It is on screen, over the ones there were; hidden, not until it
+ * is shown. It stays when the level changes, until somebody destroys it. */
+MY_FUNCTION(Action, Category=Widget, Required=(asset), Title="Create a widget")
+global_f widget_handle_t
+WidgetCreate(engine_shared_data_t *shared_data, soft_asset_t asset, bool b_hidden);
+
+/* The whole widget is seen again: its "When the widget appears" begins. If it is on screen already, nothing changes. */
+MY_FUNCTION(Title="Show the widget")
+global_f void
+WidgetShow(widget_t *widget);
+
 /* The whole widget is not seen any more. It is still there, with its blueprint and its properties, until somebody shows it again. */
 MY_FUNCTION(Title="Hide the widget")
 global_f void
 WidgetHide(widget_t *widget);
 
-/* The widget goes, with what is in it and its blueprint: nothing after this box is done. */
+/* The widget goes, with what is in it and its blueprint: nothing after this box is done, if it is its own. */
 MY_FUNCTION(Title="Destroy the widget")
 global_f void
 WidgetDestroy(engine_shared_data_t *shared_data, widget_t *widget);

@@ -656,6 +656,10 @@ TEST_CASE("MY_FUNCTION(): the struct of its parameters, its bridge and its row, 
 	// A game's code is in a table apart: the engine's copy of its rows does not point into the DLL.
 	CHECK(TestsContains(generated.to_cstr(), (char*)"k_game_function_code[] =\n{\n"));
 	CHECK(TestsContains(generated.to_cstr(), (char*)"\t{ \"TestsHealthDamage\", blueprint_bridge_TestsHealthDamage },\n"));
+	// An action that gives something: both, and it has to fit where it is kept.
+	CHECK(TestsContains(generated.to_cstr(), (char*)"{ BlueprintFunction_Action, \"TestsHealthTake\", \"Does something, and gives how much is left.\", GameType_Health, 0, false, 0, MetaType_function_TestsHealthTake_t, MetaType_s32,"));
+	CHECK(TestsContains(generated.to_cstr(), (char*)"\t*(s32*)result = TestsHealthTake((tests_health_t*)given->component, "));
+	CHECK(TestsContains(generated.to_cstr(), (char*)"static_assert(sizeof(s32) <= BLUEPRINT_MADE_SIZE_MAX,"));
 	CHECK_FALSE(TestsContains(generated.to_cstr(), (char*)"TestsNotMarked"));
 
 	// An event: no bridge, and its body.
@@ -751,6 +755,7 @@ TEST_CASE("functions that cannot be: the tool says why and generates nothing")
 		{ (char*)"function_return.h",        (char*)"it returns tests_unknown_t, that is not reflected"            },
 		{ (char*)"function_return_pointer.h", (char*)"by value, not a pointer"                                 },
 		{ (char*)"function_latent_value.h",  (char*)"a MY_FUNCTION(Latent) returns b32"                             },
+		{ (char*)"function_action_void.h",   (char*)"a MY_FUNCTION(Action) does something and gives a value"        },
 		{ (char*)"function_latent_void.h",   (char*)"a MY_FUNCTION(Latent) returns b32"                             },
 		{ (char*)"function_pointer.h",       (char*)"actor is a pointer after a value"                                   },
 		{ (char*)"function_not_component.h", (char*)"nobody can give it plain, a tests_plain_t"                            },

@@ -111,6 +111,16 @@ MY_FUNCTION()
 global_f void
 PropertySetActor(blueprint_memory_t *memory, name_t property, actor_handle_t value);
 
+/* Which widget this property is now: none until it is set, or when it is not there any more. */
+MY_FUNCTION()
+global_f widget_handle_t
+PropertyGetWidget(blueprint_memory_t *memory, name_t property);
+
+/* This property is this widget, from now on: made once, it can be shown whenever it is needed. */
+MY_FUNCTION()
+global_f void
+PropertySetWidget(blueprint_memory_t *memory, name_t property, widget_handle_t value);
+
 /* What is in a property that is a list. */
 MY_STRUCT()
 struct blueprint_numbers_t

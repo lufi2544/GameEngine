@@ -291,9 +291,10 @@ TEST_CASE_FIXTURE(tests_game_module_data_fixture_t, "types that are not valid ar
 		unknown.functions[1].kind = BlueprintFunction_Value;
 		unknown.functions[1].result = 3;
 		CHECK_FALSE(unknown.Read());
-		tests_game_module_data_table_t action;
-		action.functions[0].result = 1;
-		CHECK_FALSE(action.Read());
+		tests_game_module_data_table_t question; // an action may: MY_FUNCTION(Action)
+		question.functions[1].kind = BlueprintFunction_Question;
+		question.functions[1].result = 1;
+		CHECK_FALSE(question.Read());
 	}
 	CHECK_FALSE(GameModuleDataHasPending(TestsModuleData()));
 	CHECK(Stats() != nullptr);

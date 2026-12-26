@@ -664,7 +664,7 @@ DataAssetInspectorBuildInputs(data_asset_inspector_t *tool, ui_state_t *ui, edit
 		blueprint_property_t *property = &blueprint->properties[idx];
 		blueprint_property_type_desc_t *type = BlueprintPropertyType(property->type);
 		char *name = NameText(property->name);
-		if(!property->b_input || type->list || (type->type == BlueprintProperty_Actor) || BlueprintFindMember(struct_type, name, cstr_size(name)))
+		if(!property->b_input || type->list || (type->type == BlueprintProperty_Actor) || (type->type == BlueprintProperty_Widget) || BlueprintFindMember(struct_type, name, cstr_size(name)))
 		{
 			continue;
 		}

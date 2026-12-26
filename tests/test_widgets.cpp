@@ -672,7 +672,7 @@ TEST_CASE_FIXTURE(tests_widget_blueprint_t, "a box about a widget in the bluepri
 	char problem[SERIALIZER_ERROR_MAX];
 	u32 node = 0;
 	CHECK(BlueprintFindProblem(blueprint, TestsLevelStrings(), &node, problem));
-	CHECK(TestsContains(problem, (char*)"\"Hide the widget\" is only for the blueprint of a widget"));
+	CHECK(TestsContains(problem, (char*)"\"Hide the widget\" does not know which widget"));
 	Update(0.1f);
 	blueprint_error_t *error = BlueprintManagerLastError(&blueprint_manager, path, 2);
 	REQUIRE(error);
@@ -1162,6 +1162,155 @@ TEST_CASE_FIXTURE(tests_widget_timeline_t, "moved in no time at all: both ways, 
 	Frame(0.01f);
 	CHECK_EQ(Value(widget, "yes")->shift.x, 7.0f);
 	CHECK_EQ(Value(widget, "yes")->shift.y, 9.0f);
+}
+
+/* An actor's blueprint, that makes widgets. */
+struct tests_widget_made_t : tests_widget_timeline_t
+{
+	tests_widget_made_t()
+	{
+		Asset("");
+		assets.Add(AssetType_Widget, TESTS_WIDGET_WITH_BLUEPRINT, "");
+		Asset("");
+	}
+
+	widget_handle_t Root(u32 idx)
+	{
+		REQUIRE(idx < widget_manager->root_count);
+		u32 slot = widget_manager->roots[idx];
+		return WidgetManagerHandleOf(widget_manager, &widget_manager->widgets[slot]);
+	}
+
+	char *Error(u32 node)
+	{
+		blueprint_error_t *error = BlueprintManagerLastError(&blueprint_manager, path, node);
+		return error ? error->text : (char*)"";
+	}
+};
+
+#define TESTS_WIDGET_CREATE "{ id 2 function \"WidgetCreate\" next { 3 } values { { name \"asset\" text \"" TESTS_WIDGET_WITH_BLUEPRINT "\" } { name \"b_hidden\" text \"true\" } } }"
+
+TEST_CASE_FIXTURE(tests_widget_made_t, "Create a widget: made once, and its wire gives it to the boxes after it, also after waiting")
+{
+	Begin("{ id 1 function \"OnBegin\" next { 2 } }" TESTS_WIDGET_CREATE
+	      "{ id 3 function \"WaitSeconds\" next { 4 } values { { name \"seconds\" text \"0.3\" } } }"
+	      "{ id 4 function \"WidgetElementSetText\" next { 5 } values { { name \"(widget)\" from 2 output \"result\" } { name \"element\" text \"title\" } { name \"text\" text \"Bye\" } } }"
+	      "{ id 5 function \"WidgetShow\" values { { name \"(widget)\" from 2 output \"result\" } } }");
+	soft_asset_t soft = { path };
+	blueprint_asset_t *blueprint = (blueprint_asset_t*)AssetManagerGet(assets.asset_manager, soft, AssetType_Blueprint);
+	REQUIRE(blueprint);
+	char problem[SERIALIZER_ERROR_MAX];
+	u32 node = 0;
+	CHECK_FALSE(BlueprintFindProblem(blueprint, TestsLevelStrings(), &node, problem));
+	CAPTURE(problem);
+
+	Update(0.1f);
+	REQUIRE_EQ(widget_manager->root_count, 1u);
+	widget_handle_t widget = Root(0);
+	CHECK_FALSE(It(widget)->b_visible);
+	for(u32 idx = 0;
+		idx < 6;
+		++idx)
+	{
+		Update(0.1f);
+	}
+	CHECK_EQ(widget_manager->root_count, 1u);
+	CHECK(It(widget)->b_visible);
+	CHECK_EQ(TestsText(Value(widget, "title")->text), "Bye");
+	CHECK_EQ(blueprint_manager.error_count, 0u);
+}
+
+TEST_CASE_FIXTURE(tests_widget_made_t, "a property keeps a widget: shown and hidden from another event; when it is gone, it says so")
+{
+	TestsWriteTextFile((char*)TESTS_BLUEPRINT_FILE, "version 1 asset Blueprint { properties { { name \"menu\" type BlueprintProperty_Widget } } nodes {"
+	                   "{ id 1 function \"OnBegin\" next { 2 } }" TESTS_WIDGET_CREATE
+	                   "{ id 3 function \"PropertySetWidget\" next { 4 } values { { name \"property\" text \"menu\" } { name \"value\" from 2 output \"result\" } } }"
+	                   "{ id 4 function \"WaitSeconds\" next { 5 } values { { name \"seconds\" text \"0.3\" } } }"
+	                   "{ id 5 function \"WidgetShow\" values { { name \"(widget)\" from 6 } } }"
+	                   "{ id 6 function \"PropertyGetWidget\" values { { name \"property\" text \"menu\" } } } } }");
+	Attach(actor);
+	Update(0.1f);
+	widget_handle_t widget = Root(0);
+	SUBCASE("there")
+	{
+		Update(0.4f);
+		Update(0.1f);
+		CHECK(It(widget)->b_visible);
+		CHECK_EQ(blueprint_manager.error_count, 0u);
+	}
+	SUBCASE("gone meanwhile")
+	{
+		WidgetManagerDestroy(widget_manager, widget);
+		Update(0.4f);
+		Update(0.1f);
+		CHECK(TestsContains(Error(5), (char*)"is about the widget that a wire gives, and it is not there any more"));
+	}
+}
+
+TEST_CASE_FIXTURE(tests_widget_made_t, "what an action gives, before it is done: it says so, and does not do it")
+{
+	Begin("{ id 1 function \"OnBegin\" next { 3 } }" TESTS_WIDGET_CREATE
+	      "{ id 3 function \"WidgetShow\" next { 2 } values { { name \"(widget)\" from 2 output \"result\" } } }");
+	Update(0.1f);
+	CHECK(TestsContains(Error(3), (char*)"comes from \"Create a widget\" (box 2), and it was not done before this one"));
+	CHECK_EQ(widget_manager->root_count, 0u);
+}
+
+TEST_CASE_FIXTURE(tests_widget_made_t, "one that cannot be made: said in its box, and whoever needs it too")
+{
+	Begin("{ id 1 function \"OnBegin\" next { 2 } }"
+	      "{ id 2 function \"WidgetCreate\" next { 3 } values { { name \"asset\" text \"engine_tests_nothing.tmp\" } } }"
+	      "{ id 3 function \"WidgetShow\" values { { name \"(widget)\" from 2 output \"result\" } } }");
+	Update(0.1f);
+	CHECK(TestsContains(Error(2), (char*)"was not made"));
+	CHECK(TestsContains(Error(3), (char*)"it gives none"));
+}
+
+TEST_CASE_FIXTURE(tests_widget_made_t, "in a loop, each turn gives its own; more boxes that give than fit are refused before they make anything")
+{
+	Begin("{ id 1 function \"OnBegin\" next { 2 } }"
+	      "{ id 2 function \"Repeat\" next { 3 0 } values { { name \"times\" text \"3\" } } }"
+	      "{ id 3 function \"WidgetCreate\" next { 4 } values { { name \"asset\" text \"" TESTS_WIDGET_WITH_BLUEPRINT "\" } } }"
+	      "{ id 4 function \"WidgetHide\" values { { name \"(widget)\" from 3 output \"result\" } } }");
+	Update(0.1f);
+	REQUIRE_EQ(widget_manager->root_count, 3u);
+	for(u32 idx = 0;
+		idx < 3;
+		++idx)
+	{
+		CHECK_FALSE(It(Root(idx))->b_visible);
+	}
+	WidgetManagerClear(widget_manager);
+
+	// One after the other, one more than fit.
+	string_t nodes = TestsFormat("{ id 1 function \"OnBegin\" next { 2 } }");
+	for(u32 idx = 0;
+		idx <= BLUEPRINT_MADE_MAX;
+		++idx)
+	{
+		nodes = TestsFormat("%s { id %u function \"WidgetCreate\" next { %u } values { { name \"asset\" text \"" TESTS_WIDGET_WITH_BLUEPRINT "\" } } }", nodes.to_cstr(), idx + 2,
+		                    (idx < BLUEPRINT_MADE_MAX) ? (idx + 3) : 0);
+	}
+	BlueprintManagerClear(&blueprint_manager);
+	Write(nodes.to_cstr());
+	AssetManagerClearReflected(assets.asset_manager);
+	Update(0.1f);
+	CHECK_EQ(widget_manager->root_count, (u32)BLUEPRINT_MADE_MAX);
+	CHECK(TestsContains(Error(BLUEPRINT_MADE_MAX + 2), (char*)"boxes gave something already"));
+}
+
+TEST_CASE_FIXTURE(tests_widget_made_t, "a widget's own blueprint can use another widget: only the one of the wire changes")
+{
+	Write("{ id 1 function \"OnWidgetAppear\" next { 2 } }"
+	      "{ id 2 function \"OnlyOnce\" next { 3 } }"
+	      "{ id 3 function \"WidgetElementSetText\" values { { name \"element\" text \"title\" } { name \"text\" text \"Mine\" } } }");
+	widget_handle_t first = Spawn();
+	widget_handle_t second = Spawn();
+	Build();
+	Update(0.1f);
+	CHECK_EQ(TestsText(Value(first, "title")->text), "Mine");
+	CHECK_EQ(TestsText(Value(second, "title")->text), "Mine");
+	CHECK_FALSE(widget_manager->root_count == 0);
 }
 
 TEST_SUITE_END();

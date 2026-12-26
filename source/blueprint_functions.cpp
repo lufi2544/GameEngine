@@ -118,6 +118,18 @@ PropertySetActor(blueprint_memory_t *memory, name_t property, actor_handle_t val
 	*(actor_handle_t*)BlueprintMemoryValue(memory, property) = value;
 }
 
+global_f widget_handle_t
+PropertyGetWidget(blueprint_memory_t *memory, name_t property)
+{
+	return *(widget_handle_t*)BlueprintMemoryValue(memory, property);
+}
+
+global_f void
+PropertySetWidget(blueprint_memory_t *memory, name_t property, widget_handle_t value)
+{
+	*(widget_handle_t*)BlueprintMemoryValue(memory, property) = value;
+}
+
 /// Its lists: the elements are 4 bytes each, a number or an actor, and are compared as they are.
 
 internal_f void

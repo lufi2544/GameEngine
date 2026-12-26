@@ -655,7 +655,7 @@ GameModuleDataReadFunctions(game_module_data_table_t *table, game_module_data_t 
 		}
 
 		// What it gives, if it is a value and only then: a type of its reflection.
-		b32 b_value = (desc->kind == BlueprintFunction_Value);
+		b32 b_value = (desc->kind == BlueprintFunction_Value) || ((desc->kind == BlueprintFunction_Action) && (desc->result != 0));
 		if((desc->result >= theirs->reflection_count) || ((desc->result != 0) != (b_value != 0)))
 		{
 			return GameModuleDataFail(table, path, "what a blueprint function gives is not a type of its reflection", desc->name);
