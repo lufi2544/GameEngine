@@ -34,6 +34,7 @@ enum enum_memory_sandbox
 	enum_memory_sandbox_blueprint_manager,
 	enum_memory_sandbox_component_manager,
 	enum_memory_sandbox_gameplay_tags,
+	enum_memory_sandbox_object_manager,
 
 	enum_memory_sandbox_num
 };
@@ -108,6 +109,8 @@ static const memory_sandbox_desc_t k_memory_sandboxes[] =
 	{ enum_memory_sandbox_component_manager,  Kilobyte(64), TRACE_NAME("Memory component manager KB")  },
 	// The gameplay tags there are (gameplay_tags.h): only its struct, ~9 KB.
 	{ enum_memory_sandbox_gameplay_tags,      Kilobyte(64), TRACE_NAME("Memory gameplay tags KB")      },
+	// The objects there are while the game plays (object_manager.h): only its struct, ~140 KB.
+	{ enum_memory_sandbox_object_manager,     Kilobyte(192), TRACE_NAME("Memory object manager KB")     },
 };
 static_assert((ArrayCount(k_memory_sandboxes)) == enum_memory_sandbox_num, "Every sandbox needs an entry in k_memory_sandboxes");
 static_assert(enum_memory_sandbox_num <= MEMORY_MANAGER_MAX_SANDBOXES, "Raise MEMORY_MANAGER_MAX_SANDBOXES");

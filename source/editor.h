@@ -117,7 +117,6 @@ struct editor_frame_t
 	b32 b_delete_clicked;
 	b32 b_new_clicked;           // the Actors panel's New: an empty actor
 	b32 b_new_player_start_clicked; // the Actors panel's Player start: an actor with a PlayerStart
-	char *new_blueprint_event;      // of new_asset_type, a blueprint: the event it begins with, 0 = OnBegin
 	b32 b_new_camera_clicked;       // ... and its Camera: one with a Camera
 	u32 remove_component_plus_one; // the Inspector's x of the selected actor's component (index + 1), 0 = none
 	u32 add_component_type;      // the Inspector's Add component (enum_component_type), ComponentType_None = none
@@ -488,7 +487,6 @@ struct editor_property_context_t
 	u32 component_type;               // ComponentType_None: no asset properties
 	name_t selected_asset;            // none = none
 	asset_registry_t *asset_registry; // 0 = none
-	char *blueprint_event;            // ... and of the blueprints, only the ones with this event (a camera effect); 0 = all of them
 	u32 soft_asset_type;              // the soft assets drawn can only be of this class (EditorSoftAssetClass); AssetType_None: of any
 	editor_open_asset_t *open_asset;  // where Open leaves the asset it was clicked for; 0 = the assets have no Open
 	engine_shared_data_t *shared_data; // a new asset can be made from the list of them; 0 = it cannot

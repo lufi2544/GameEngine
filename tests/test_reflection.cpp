@@ -506,7 +506,7 @@ TEST_CASE("declared types that cannot be: the tool says why and generates nothin
 		{ (char*)"declared_enum.h",        (char*)"game",   (char*)"an enum cannot declare a type"   },
 		{ (char*)"unknown_struct_param.h", (char*)"game",   (char*)"unknown MY_STRUCT parameter"     },
 		{ (char*)"declared_types.h",       0,               (char*)"not asked for a header of types" },
-		{ (char*)"declared_types.h",       (char*)"engine", (char*)"only a game declares Data Assets" },
+		{ (char*)"import.h",               (char*)"engine", (char*)"only a game has Data Assets made from a text" },
 	};
 	for(u32 idx = 0;
 		idx < ArrayCount(refused);
@@ -549,6 +549,22 @@ TEST_CASE("a fixed array: its flag, and how many fit computed by the compiler, w
 
 	PlatformDeleteFile((char*)TESTS_REFLECTION_SIZES);
 	PlatformDeleteFile((char*)TESTS_REFLECTION_GENERATED);
+	PlatformDeleteFile((char*)TESTS_REFLECTION_OUTPUT);
+}
+
+TEST_CASE("MY_PROPERTY(Input) and an object: its event keeps who it is, and gives it whole; a function gets it made")
+{
+	CHECK_EQ(TestsRunReflectionTool((char*)"inputs.h", (char*)"game", 0, (char*)"-c " TESTS_REFLECTION_EXTRA), 0u);
+	string_t generated = TestsReadGeneratedFile(TESTS_REFLECTION_GENERATED);
+	CAPTURE(generated);
+	CHECK(TestsContains(generated.to_cstr(), (char*)"{\"strength\", MetaType_f32, OFFSET_OF(tests_effect_t, strength), MemberFlag_IsInput, 0}"));
+	CHECK(TestsContains(generated.to_cstr(), (char*)"struct function_OnTestsEffect_t\n{\n\tobject_handle_t effect;\n\ts32 times;\n};"));
+	CHECK(TestsContains(generated.to_cstr(), (char*)"parameters.effect = ObjectManagerHandleOf("));
+	CHECK(TestsContains(generated.to_cstr(), (char*)"struct function_TestsEffectApply_t\n{\n\tsoft_asset_t effect;\n};"));
+	CHECK(TestsContains(generated.to_cstr(), (char*)"TestsEffectApply(call->shared_data, (tests_effect_t*)given->assets[0]);"));
+	PlatformDeleteFile((char*)TESTS_REFLECTION_EXTRA);
+	PlatformDeleteFile((char*)TESTS_REFLECTION_GENERATED);
+	PlatformDeleteFile((char*)TESTS_REFLECTION_TYPES);
 	PlatformDeleteFile((char*)TESTS_REFLECTION_OUTPUT);
 }
 

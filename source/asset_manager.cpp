@@ -315,7 +315,7 @@ AssetManagerGet(asset_manager_t *asset_manager, soft_asset_t soft, u32 asset_typ
 	reflected_asset_slot_t *slot = AssetManagerFindReflected(asset_manager, soft.path, &free_slot);
 	if(slot && (slot->asset_type == asset_type))
 	{
-		return slot->data;
+		return slot->b_unreadable ? 0 : slot->data;
 	}
 
 	// The first time (or asked as another class): an asset of that class in the registry, read into a free slot.
@@ -331,12 +331,11 @@ AssetManagerGet(asset_manager_t *asset_manager, soft_asset_t soft, u32 asset_typ
 	}
 	free_slot->path = soft.path;
 	free_slot->asset_type = asset_type;
-	if(!AssetManagerLoadReflected(asset_manager, free_slot))
-	{
-		free_slot->path = NAME_NONE;
-		return 0;
-	}
-	return free_slot->data;
+	free_slot->write_time = 0;
+
+	// One that cannot be read keeps its place: it is said once, not every time somebody asks (the editor, every frame).
+	free_slot->b_unreadable = !AssetManagerLoadReflected(asset_manager, free_slot);
+	return free_slot->b_unreadable ? 0 : free_slot->data;
 }
 
 global_f void
@@ -367,6 +366,7 @@ AssetManagerUpdate(asset_manager_t *asset_manager, f32 dt)
 		}
 		if(AssetManagerLoadReflected(asset_manager, slot))
 		{
+			slot->b_unreadable = false;
 			LOG(LogAssetManager, Log, "Read again: %s", NameText(slot->path));
 		}
 		slot->write_time = write_time;

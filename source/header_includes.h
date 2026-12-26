@@ -21,6 +21,7 @@
 #include "name.h" // name_t: the texts the engine keeps (before everything that has one)
 #include "class_desc.h"  // class_desc_t: a component or an asset by its name, the engine's and the game's
 #include "asset_types.h" // soft_asset_t and the game's classes of asset: the game sees them too
+#include "camera_effect.h" // asset CameraEffect: the game sees it
 #include "text.h"
 #include "log.h"
 #include "paths.h"
@@ -62,6 +63,7 @@
 #include "engine_context.h"    // what the engine calls of the game's components
 #include "component_manager.h" // ... and who does it
 #include "widget_manager.h"
+#include "object_manager.h"      // a Data Asset with values of its own, while the game plays
 #include "blueprint.h"           // the asset, the component and who runs them
 #include "cook_settings.h" // what goes in the cooked game
 #include "cook.h"

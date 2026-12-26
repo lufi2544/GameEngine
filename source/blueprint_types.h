@@ -97,7 +97,7 @@ struct blueprint_given_t
 	void *component;  // the actor's, of the type of its row
 	void *mode_state; // of the game mode of its row
 	void *memory;     // blueprint_memory_t (blueprint.h): what the blueprint keeps for whoever runs it. Only the functions of its properties
-	void *assets[BLUEPRINT_PARAMETERS_MAX]; // read: the ones its first loaded_count parameters say
+	void *assets[BLUEPRINT_PARAMETERS_MAX]; // read: the ones its first loaded_count parameters say. One with Inputs, an object made of it (object_manager.h)
 };
 
 /** Calls the function: given = its pointers, parameters = its struct (0 if it has none),
@@ -117,7 +117,7 @@ struct blueprint_function_desc_t
 	u32 parameters; // the meta_type of their struct, MetaType_none = it has none
 	u32 result;     // the meta_type of what a value gives; MetaType_none = it is not one
 	u32 asset_types[BLUEPRINT_PARAMETERS_MAX]; // of each parameter that is an asset, in their order: the class it can only be; 0 = any
-	u32 loaded_count; // its first parameters, that the function gets read (blueprint_given_t::assets): they have to be there
+	u32 loaded_count; // its first parameters, that the function gets read (blueprint_given_t::assets): they have to be there. Of an event, the object it is about
 	blueprint_bridge_t *bridge; // 0: an event, or a function added by a module, whose code is registered apart (BlueprintManagerRegister)
 	char *title;    // how people read it, "If the player has credits" (MY_FUNCTION(Title=...)); 0 = its name in words
 	char *category; // the group it is found in, "Player" (MY_FUNCTION(Category=...)); 0 = its class (BlueprintFunctionCategory)

@@ -27,40 +27,20 @@ CameraInUse(engine_shared_data_t *shared_data)
 	return actor ? ACTOR_FIND_COMPONENT(actor, Camera) : 0;
 }
 
-global_f b32
-CameraEffectApply(blueprint_call_t *call, soft_asset_t effect, actor_handle_t whom, f32 strength, f32 seconds, bool b_wait)
+global_f void
+CameraEffectApply(engine_shared_data_t *shared_data, camera_effect_t *effect)
 {
-	blueprint_manager_t *blueprint_manager = SUBSYSTEM(call->shared_data, BlueprintManager);
-	if(call->b_first)
+	actor_t *camera = ActorManagerFindActor(SUBSYSTEM(shared_data, ActorManager), CameraOfPlayer(shared_data));
+	if(!effect || !camera)
 	{
-		if(!CameraInUse(call->shared_data))
-		{
-			LOG(LogBlueprint, Warning, "CameraEffectApply: there is no camera in use: %s does nothing", NameText(effect.path));
-			return true;
-		}
-		function_OnCameraEffect_t parameters = {};
-		parameters.whom = whom;
-		parameters.strength = (strength != 0.0f) ? strength : 1.0f;
-		parameters.seconds = (seconds != 0.0f) ? seconds : 1.0f;
-		u32 started = BlueprintManagerSendEvent(blueprint_manager, CameraOfPlayer(call->shared_data), effect, (char*)"OnCameraEffect", &parameters);
-		if(started == 0)
-		{
-			LOG(LogBlueprint, Warning, "CameraEffectApply: %s did not begin (it has no OnCameraEffect, or it is still going on)", NameText(effect.path));
-		}
-		return !b_wait || (started == 0);
+		LOG(LogBlueprint, Warning, "CameraEffectApply: there is no %s: nothing is done", (char*)(effect ? "camera in use" : "effect"));
+		return;
 	}
-
-	// Until nothing of it is left.
-	for(u32 idx = 0;
-		idx < blueprint_manager->run_count;
-		++idx)
+	if(OnCameraEffect(shared_data, camera, effect) == 0)
 	{
-		if(NameEquals(blueprint_manager->runs[idx].blueprint, effect.path))
-		{
-			return false;
-		}
+		LOG(LogBlueprint, Warning, "CameraEffectApply: %s did not begin (it has no OnCameraEffect, or that object is still going on)",
+		    NameIsNone(effect->blueprint.path) ? (char*)"an effect without a blueprint" : NameText(effect->blueprint.path));
 	}
-	return true;
 }
 
 global_f b32

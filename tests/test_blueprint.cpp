@@ -343,22 +343,23 @@ TEST_CASE_FIXTURE(tests_blueprint_fixture_t, "what a function asks for by its po
 	blueprint_run_t run = {};
 	blueprint_node_t node = {};
 	b32 answer = false;
+	blueprint_extra_t extra = {};
 	char error[SERIALIZER_ERROR_MAX] = {};
 
 	// Its actor, and nobody.
 	function.b_actor = true;
-	CHECK_FALSE(BlueprintManagerCallFunction(&blueprint_manager, &run, &node, &function, 0, 0, &answer, error));
+	CHECK_FALSE(BlueprintManagerCallFunction(&blueprint_manager, &run, &node, &function, 0, 0, &answer, error, &extra));
 	CHECK(TestsContains(error, (char*)"is about an actor, and there is none"));
 	run.actor = actor;
-	REQUIRE(BlueprintManagerCallFunction(&blueprint_manager, &run, &node, &function, 0, 0, &answer, error));
+	REQUIRE(BlueprintManagerCallFunction(&blueprint_manager, &run, &node, &function, 0, 0, &answer, error, &extra));
 	CHECK(g_tests_blueprint_given.actor == ActorManagerFindActor(actor_manager, actor));
 
 	// Its component.
 	function.component = ComponentType_Sprite;
-	CHECK_FALSE(BlueprintManagerCallFunction(&blueprint_manager, &run, &node, &function, 0, 0, &answer, error));
+	CHECK_FALSE(BlueprintManagerCallFunction(&blueprint_manager, &run, &node, &function, 0, 0, &answer, error, &extra));
 	CHECK(TestsContains(error, (char*)"is of Sprite, and the actor has none"));
 	AttachSprite(true);
-	REQUIRE(BlueprintManagerCallFunction(&blueprint_manager, &run, &node, &function, 0, 0, &answer, error));
+	REQUIRE(BlueprintManagerCallFunction(&blueprint_manager, &run, &node, &function, 0, 0, &answer, error, &extra));
 	CHECK(((sprite_component_t*)g_tests_blueprint_given.component)->b_mirrored);
 
 	// The state of a game mode, only while it is the one in use.
@@ -370,10 +371,10 @@ TEST_CASE_FIXTURE(tests_blueprint_fixture_t, "what a function asks for by its po
 	game_mode_manager.registered.modes[2].state_size = sizeof(state);
 	game_mode_manager.registered.active = 1;
 	function.game_mode = 2;
-	CHECK_FALSE(BlueprintManagerCallFunction(&blueprint_manager, &run, &node, &function, 0, 0, &answer, error));
+	CHECK_FALSE(BlueprintManagerCallFunction(&blueprint_manager, &run, &node, &function, 0, 0, &answer, error, &extra));
 	CHECK(TestsContains(error, (char*)"it is not the one in use"));
 	game_mode_manager.registered.active = 2;
-	REQUIRE(BlueprintManagerCallFunction(&blueprint_manager, &run, &node, &function, 0, 0, &answer, error));
+	REQUIRE(BlueprintManagerCallFunction(&blueprint_manager, &run, &node, &function, 0, 0, &answer, error, &extra));
 	CHECK(g_tests_blueprint_given.mode_state == (void*)state);
 }
 
@@ -389,18 +390,19 @@ TEST_CASE_FIXTURE(tests_blueprint_fixture_t, "a Data Asset it asks for is read b
 	blueprint_run_t run = {};
 	blueprint_node_t node = {};
 	b32 answer = false;
+	blueprint_extra_t extra = {};
 	char error[SERIALIZER_ERROR_MAX] = {};
 	soft_asset_t parameters = {};
-	CHECK_FALSE(BlueprintManagerCallFunction(&blueprint_manager, &run, &node, &function, &parameters, 0, &answer, error));
+	CHECK_FALSE(BlueprintManagerCallFunction(&blueprint_manager, &run, &node, &function, &parameters, 0, &answer, error, &extra));
 	CHECK(TestsContains(error, (char*)"a Blueprint, and it has none"));
 
 	Write("{ id 7 function \"OnBegin\" }");
 	parameters.path = path;
-	REQUIRE(BlueprintManagerCallFunction(&blueprint_manager, &run, &node, &function, &parameters, 0, &answer, error));
+	REQUIRE(BlueprintManagerCallFunction(&blueprint_manager, &run, &node, &function, &parameters, 0, &answer, error, &extra));
 	CHECK_EQ(((blueprint_asset_t*)g_tests_blueprint_given.assets[0])->nodes[0].id, 7u);
 
 	parameters.path = NameFromText(TestsLevelStrings(), (char*)"engine_tests_not_there.tmp");
-	CHECK_FALSE(BlueprintManagerCallFunction(&blueprint_manager, &run, &node, &function, &parameters, 0, &answer, error));
+	CHECK_FALSE(BlueprintManagerCallFunction(&blueprint_manager, &run, &node, &function, &parameters, 0, &answer, error, &extra));
 	CHECK(TestsContains(error, (char*)"could not be read"));
 }
 
@@ -1062,11 +1064,12 @@ TEST_CASE_FIXTURE(tests_blueprint_fixture_t, "whom a box is about comes by a wir
 	blueprint_run_t run = {};
 	run.actor = actor;
 	b32 answer = false;
+	blueprint_extra_t extra = {};
 	char error[SERIALIZER_ERROR_MAX] = {};
 	blueprint_function_desc_t *destroy = BlueprintFunctionFind((char*)"ActorDestroy");
-	CHECK_FALSE(BlueprintManagerCallFunction(&blueprint_manager, &run, &node, destroy, 0, 0, &answer, error, ACTOR_HANDLE_NONE));
+	CHECK_FALSE(BlueprintManagerCallFunction(&blueprint_manager, &run, &node, destroy, 0, 0, &answer, error, &extra));
 	CHECK(TestsContains(error, (char*)"it gives nobody"));
-	CHECK_FALSE(BlueprintManagerCallFunction(&blueprint_manager, &run, &node, destroy, 0, 0, &answer, error, crate));
+	CHECK_FALSE(BlueprintManagerCallFunction(&blueprint_manager, &run, &node, destroy, 0, 0, &answer, error, &(extra = { crate })));
 	CHECK(TestsContains(error, (char*)"it is not there any more"));
 	CHECK(ActorManagerActorIsAlive(actor_manager, actor));
 

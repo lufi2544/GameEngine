@@ -1,0 +1,7 @@
+version 1
+asset CameraEffect
+{
+	blueprint "../data/blueprints/camera/shake.asset"
+	strength 1
+	seconds 1
+}

@@ -67,6 +67,7 @@
 #include "player_start.cpp"
 #include "gameplay_tags.cpp"
 #include "subsystem.cpp"
+#include "object_manager.cpp"
 #include "blueprint.cpp"
 #include "blueprint_functions.cpp"
 #include "camera_function_library.cpp"

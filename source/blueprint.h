@@ -40,6 +40,15 @@
  *     properties { { name "times" type BlueprintProperty_Number text "0" } }
  *     nodes { { id 2 function "PropertyAddNumber" values { { name "property" text "times" } { name "amount" text "1" } } } }
  *
+ * A function that asks for a Data Asset with Inputs (MY_PROPERTY(Input): a camera effect) gets an object made of the one its box says
+ * (object_manager.h), with the Inputs of its class and the ones of its blueprint, the properties that say so. The box says the ones it changes
+ * by the parameter and the Input, and with "(wait)" it does not go on until what began with that object is over:
+ *
+ *     { id 2 function "CameraEffectApply" values { { name "effect" text "../data/effects/shake.asset" } { name "effect.strength" text "3" } { name "(wait)" text "true" } } }
+ *
+ * What nobody says is as its asset says and, of a property, as its blueprint does. An event about an object gives it whole ("effect"), for another box that asks for one: that
+ * one is passed as it is; and its members ("effect.strength").
+ *
  * A box that gives a value has no turn of its own: it is called when somebody needs it, each time (once for all
  * the wires that go from it to the same box), after the ones it needs itself. A Latent
  * takes its values when it is entered, and keeps them while it waits.
@@ -63,6 +72,8 @@
 #define BLUEPRINT_NAME_MAX       128  // how a box is called where people read it
 #define BLUEPRINT_ADDED_FUNCTIONS_MAX 128 // what a module may declare
 #define BLUEPRINT_TARGET         "(actor)" // the value of a box that is whom it is about: no parameter can be called that
+#define BLUEPRINT_WAIT           "(wait)"  // ... and this one, of a box that makes an object: it goes on when what began with it is over
+#define BLUEPRINT_INPUTS_MAX     16   // of what a box asks for, that there can be
 #define BLUEPRINT_NODE_VALUES_MAX 9 // of a box: its parameters (BLUEPRINT_PARAMETERS_MAX) and whom it is about
 #define BLUEPRINT_NEEDS_MAX      16   // components that one needs
 
@@ -98,6 +109,9 @@ struct blueprint_property_t
 
 	MY_PROPERTY()
 	name_t text; // how it begins, as in a file: "3", "true". None = zero, no, nobody. Of a list, nothing: it begins empty
+
+	MY_PROPERTY()
+	bool b_input; // whoever makes an object of an asset with this blueprint can say how it begins. Not a list
 };
 
 /* What each type is, and its functions: the boxes that use it. */
@@ -321,11 +335,59 @@ BlueprintNodeOutputElementType(blueprint_asset_t *blueprint, blueprint_node_t *n
 
 /* What a loop gives, only to what is done in its turns: the element of this one ("element.health", if it is a struct), if it goes through a list, and
  * which one it is, from 0. */
-#define BLUEPRINT_WHOM         "whom"      // ... and an actor parameter with this one may be nobody: no wire is needed
 #define BLUEPRINT_TAG          "tag"       // ... and with this one a gameplay tag (gameplay_tags.h): picked from the ones of the project
 #define BLUEPRINT_COMPONENT    "component" // a text parameter with this name is a type of component: picked from a list, and one there is
 #define BLUEPRINT_LOOP_ELEMENT "element"
 #define BLUEPRINT_LOOP_INDEX   "index"
+
+/* An Input that a box can say: of the object it makes for one of its parameters. */
+struct blueprint_input_t
+{
+	char name[BLUEPRINT_NAME_MAX]; // what its value is called in the box, "effect.strength"
+	member_definition member;      // its own name and its type. Of its class, where it is in the struct; of its blueprint, offset 0
+	u32 parameter;                 // which one of the function
+	b32 b_of_blueprint;            // a property of its blueprint
+};
+
+struct blueprint_inputs_t
+{
+	blueprint_input_t inputs[BLUEPRINT_INPUTS_MAX];
+	u32 count;
+	b32 b_all; // false: some asset or its blueprint is not known, there may be more
+};
+
+/** The Inputs of this box, by the assets that are written in it: first the ones of their class, then the ones of their blueprint. asset_manager = 0:
+ * only the first ones. None if its function asks for no Data Asset with Inputs, or if an object comes by a wire. */
+global_f void
+BlueprintNodeInputs(blueprint_asset_t *blueprint, asset_manager_t *asset_manager, blueprint_node_t *node, blueprint_function_desc_t *function, blueprint_inputs_t *inputs);
+
+/** The one that this value of a box says, 0 if it is not there. */
+global_f blueprint_input_t*
+BlueprintFindInput(blueprint_inputs_t *inputs, char *name);
+
+/** What an Input is worth if the box does not say it: what the asset says or, of a property, how it begins. As in a file; "" if it cannot be known. */
+global_f void
+BlueprintInputWriteDefault(asset_manager_t *asset_manager, blueprint_node_t *node, blueprint_function_desc_t *function, blueprint_input_t *input, char *text, u32 text_size);
+
+/** The Inputs of the box that its asset has not any more, or that are of another type there, are taken off: another asset was picked. */
+global_f void
+BlueprintNodeDropInputs(blueprint_asset_t *blueprint, asset_manager_t *asset_manager, string_table_t *string_table, blueprint_node_t *node, blueprint_function_desc_t *function);
+
+/** The blueprint of an asset by its data (its member "blueprint"), 0 if it says none or it cannot be read. */
+global_f blueprint_asset_t*
+BlueprintOfAssetData(asset_manager_t *asset_manager, void *data, u32 asset_type);
+
+/** If the box of this function can wait for what it begins (BLUEPRINT_WAIT): it makes an object, and does not wait by itself. */
+global_f b32
+BlueprintFunctionMayWait(blueprint_function_desc_t *function);
+
+/** What a box says of this parameter or Input, written: none takes it off, if no wire comes to it. False if it has no room for more. */
+global_f b32
+BlueprintNodeSayValue(blueprint_node_t *node, name_t name, name_t text);
+
+/** If what this output of a box gives can go to this parameter of a function: it is of its type, or an object of its class. */
+global_f b32
+BlueprintWireFits(blueprint_asset_t *blueprint, blueprint_node_t *source, name_t output, blueprint_function_desc_t *function, member_definition *parameter);
 
 /** The functions of the engine, its loops too; the rest up to BlueprintFunctionCount are the added ones. */
 global_f u32
@@ -364,13 +426,13 @@ BlueprintNodeWriteValues(string_table_t *string_table, blueprint_node_t *node, b
 
 /** What is wrong with this box, by itself: there is no such function, a value that cannot be read, a wire to no box or to an event, nobody
  * comes to it, a wire that brings a value of another type or goes round. False if nothing is; problem: SERIALIZER_ERROR_MAX chars. What depends on the actor (it has no such component)
- * is not here: BlueprintNeeds. */
+ * is not here: BlueprintNeeds. asset_manager: to know the Inputs of the blueprints of its assets; without it they are not looked at. */
 global_f b32
-BlueprintNodeProblem(blueprint_asset_t *blueprint, blueprint_node_t *node, string_table_t *string_table, char *problem);
+BlueprintNodeProblem(blueprint_asset_t *blueprint, blueprint_node_t *node, string_table_t *string_table, char *problem, asset_manager_t *asset_manager = 0);
 
 /** The first box that is wrong (BlueprintNodeProblem): which one, in node, and "Box 3: ..." in problem (SERIALIZER_ERROR_MAX chars). False if none is. */
 global_f b32
-BlueprintFindProblem(blueprint_asset_t *blueprint, string_table_t *string_table, u32 *node, char *problem);
+BlueprintFindProblem(blueprint_asset_t *blueprint, string_table_t *string_table, u32 *node, char *problem, asset_manager_t *asset_manager = 0);
 
 /* What a blueprint needs of whoever has it: the components of its boxes that are about itself. Not written anywhere: it is what its boxes say. */
 struct blueprint_needs_t
@@ -426,12 +488,34 @@ struct blueprint_loop_t
 	u64 elements[BLUEPRINT_LOOP_SIZE_MAX / sizeof(u64)];
 };
 
+/* What the box a run is in was given, apart from its parameters. */
+struct blueprint_extra_input_t
+{
+	name_t name;        // the Input's own
+	u32 parameter;
+	b32 b_of_blueprint;
+	u32 offset;         // in the struct of its class
+	u32 meta_type;
+	u64 value[4];
+};
+
+struct blueprint_extra_t
+{
+	actor_handle_t target; // whom it is about, if it came by a wire
+	bool b_wait;           // BLUEPRINT_WAIT
+	bool b_no_object;      // the one it asks for could not be made: the box is not done, and what comes after is
+	object_handle_t objects[BLUEPRINT_PARAMETERS_MAX]; // of each parameter: the one that came by a wire, or the one made when it was called
+	blueprint_extra_input_t inputs[OBJECT_INPUTS_MAX]; // what the ones that are made get
+	u32 input_count;
+};
+
 /* A blueprint that is going on. */
 struct blueprint_run_t
 {
 	name_t blueprint;     // NAME_NONE = it is over
 	actor_handle_t actor; // who it is running for
 	b32 b_of_actor;       // the blueprint is that actor's: it ends with it
+	object_handle_t object; // the one its event is about: its properties are of that one. None = of the actor, or of the asset
 	u32 event_node;       // the box it began in
 	name_t event;   // its name
 	u32 node;             // the one it is in
@@ -442,7 +526,7 @@ struct blueprint_run_t
 	u32 event_type;
 	u32 parameters_type;
 	u64 event_parameters[BLUEPRINT_PARAMETERS_SIZE_MAX / sizeof(u64)];
-	actor_handle_t target; // whom its box is about, if it came by a wire
+	blueprint_extra_t extra;
 	u64 parameters[BLUEPRINT_PARAMETERS_SIZE_MAX / sizeof(u64)];
 
 	blueprint_loop_t loops[BLUEPRINT_LOOPS_MAX]; // the ones it is in, the last one inside the others
@@ -478,6 +562,7 @@ struct blueprint_memory_t
 {
 	name_t blueprint;
 	actor_handle_t actor; // none = the blueprint is of an asset (a quest), that has only one
+	object_handle_t object; // ... or of an object, that has its own
 	blueprint_memory_value_t values[BLUEPRINT_PROPERTIES_MAX];
 	u32 value_count;
 };
@@ -526,7 +611,7 @@ BlueprintVisitWriteValues(blueprint_node_t *node, blueprint_visit_t *visit, char
 
 /** What this blueprint keeps for that actor (none = it is of an asset), 0 if it has not used any of its properties yet. */
 global_f blueprint_memory_t*
-BlueprintManagerFindMemory(blueprint_manager_t *blueprint_manager, name_t blueprint, actor_handle_t actor);
+BlueprintManagerFindMemory(blueprint_manager_t *blueprint_manager, name_t blueprint, actor_handle_t actor, object_handle_t object = {});
 
 /** Where the value of a property is. It has to be there: whoever calls the functions of the properties has seen it. */
 global_f u64*

@@ -13,10 +13,14 @@ struct tests_quest_t : tests_block24_explore_t
 {
 	blueprint_manager_t blueprint_manager;
 	tests_subsystem_scope_t blueprint_scope;
+	object_manager_t object_manager;
+	tests_subsystem_scope_t object_scope;
 
 	tests_quest_t() :
-		blueprint_scope(Subsystem_BlueprintManager, &blueprint_manager)
+		blueprint_scope(Subsystem_BlueprintManager, &blueprint_manager),
+		object_scope(Subsystem_ObjectManager, &object_manager)
 	{
+		ObjectManagerInit(&object_manager, 0, &g_engine->shared_data);
 		BlueprintManagerInit(&blueprint_manager, 0, &g_engine->shared_data);
 		BlueprintManagerRegister(&blueprint_manager, (blueprint_function_code_t*)k_game_function_code, ArrayCount(k_game_function_code), &state);
 	}

@@ -43,6 +43,7 @@ enum enum_subsystem : u32
 	Subsystem_BlueprintManager, // blueprint.h
 	Subsystem_ComponentManager, // component_manager.h
 	Subsystem_GameplayTags,     // gameplay_tags.h
+	Subsystem_ObjectManager,    // object_manager.h
 
 	Subsystem_Num
 };

@@ -26,6 +26,7 @@ static const editor_asset_look_t k_editor_asset_looks[] =
 	{ AssetType_InputAction, "Input action", UI_COLOR(196, 196, 206, 255) },
 	{ AssetType_ActionSet,  "Action set", UI_COLOR(142, 152, 172, 255) },
 	{ AssetType_GameMode,   "Game mode", UI_COLOR(208, 176, 120, 255) },
+	{ AssetType_CameraEffect, "Camera effect", UI_COLOR(120, 200, 224, 255) },
 };
 static_assert((ArrayCount(k_editor_asset_looks)) == AssetType_Num, "One row per class of asset of the engine, in enum order");
 
@@ -328,8 +329,42 @@ EditorBrowserCanMakeAsset(u32 asset_type)
 	       (asset_type == AssetType_Widget) || (asset_type == AssetType_Level);
 }
 
+/** An asset of a class with Inputs (a camera effect) does nothing without its blueprint: a new one by its side, that begins with the event of its class,
+ * and the asset (data) says it. False, with why, if it could not be written. */
+internal_f b32
+EditorBrowserWriteItsBlueprint(string_table_t *string_table, char *folder, char *name, type_definition *type, u32 asset_type, void *data, char **reason)
+{
+	char blueprint_name[PLATFORM_MAX_PATH];
+	char path[PLATFORM_MAX_PATH];
+	text_format(blueprint_name, sizeof(blueprint_name), "%s_blueprint", name);
+	char *event = 0;
+	for(u32 idx = 0;
+		(idx < BlueprintFunctionCount()) && !event;
+		++idx)
+	{
+		blueprint_function_desc_t *function = BlueprintFunctionAt(idx);
+		event = ((function->kind == BlueprintFunction_Event) && (function->asset_type == asset_type)) ? function->name : 0;
+	}
+	if(!AssetFileNewPath(path, folder, blueprint_name, reason, (char*)ASSET_FILE_EXTENSION) || !BlueprintEditorWriteNew(string_table, path, event))
+	{
+		return false;
+	}
+	member_definition *blueprint = BlueprintFindMember(type, (char*)"blueprint", cstr_size((char*)"blueprint"));
+	if(blueprint)
+	{
+		*(soft_asset_t*)((u8*)data + blueprint->offset) = { NameFromText(string_table, path) };
+	}
+	if(asset_type == AssetType_CameraEffect)
+	{
+		camera_effect_t *effect = (camera_effect_t*)data;
+		effect->strength = 1.0f;
+		effect->seconds = 1.0f;
+	}
+	return true;
+}
+
 global_f name_t
-EditorBrowserNewAsset(engine_shared_data_t *shared_data, char *folder, char *name, u32 asset_type, char **reason, char *blueprint_event)
+EditorBrowserNewAsset(engine_shared_data_t *shared_data, char *folder, char *name, u32 asset_type, char **reason)
 {
 	SCRATCH_ARENA(&g_memory.transient);
 	string_table_t *string_table = SUBSYSTEM(shared_data, StringTable);
@@ -363,7 +398,7 @@ EditorBrowserNewAsset(engine_shared_data_t *shared_data, char *folder, char *nam
 		} break;
 		case AssetType_Blueprint:
 		{
-			b_written = BlueprintEditorWriteNew(string_table, path, blueprint_event);
+			b_written = BlueprintEditorWriteNew(string_table, path, 0);
 		} break;
 		case AssetType_Level:
 		{
@@ -379,7 +414,11 @@ EditorBrowserNewAsset(engine_shared_data_t *shared_data, char *folder, char *nam
 			type_definition *type = AssetTypeIsDataAsset(asset_type) ? ReflectionFindType(desc->meta_type) : 0;
 			if(type)
 			{
-				b_written = AssetFileSaveReflected(path, asset_type, push_size_zeroed(temp_arena, type->size));
+				void *data = push_size_zeroed(temp_arena, type->size);
+				if(!AssetTypeHasInputs(asset_type) || EditorBrowserWriteItsBlueprint(string_table, folder, name, type, asset_type, data, reason))
+				{
+					b_written = AssetFileSaveReflected(path, asset_type, data);
+				}
 			}
 			else
 			{
@@ -974,13 +1013,6 @@ EditorBrowserBuildNew(editor_browser_t *browser, editor_frame_t *frame, ui_state
 		if(EditorBrowserCanMakeAsset(asset_type) && UIDropdownItem(ui, item, false))
 		{
 			frame->new_asset_type = asset_type;
-		}
-
-		// A blueprint that is an effect of the camera begins with its own event.
-		if((asset_type == AssetType_Blueprint) && UIDropdownItem(ui, "Camera effect###new_camera_effect", false))
-		{
-			frame->new_asset_type = asset_type;
-			frame->new_blueprint_event = (char*)"OnCameraEffect";
 		}
 	}
 	UIDropdownEnd(ui);

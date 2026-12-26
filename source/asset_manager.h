@@ -47,6 +47,7 @@ struct reflected_asset_slot_t
 	name_t path;    // NAME_NONE = free
 	u32 asset_type; // its class
 	u64 write_time; // of the file when it was read
+	b32 b_unreadable; // it could not be read, and it was said: whoever asks gets 0, until its file changes
 	void *data;     // its struct: REFLECTED_ASSET_SIZE_MAX of its own, always the same (0: the asset manager was given no memory)
 };
 

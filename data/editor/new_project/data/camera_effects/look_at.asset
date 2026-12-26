@@ -1,0 +1,7 @@
+version 1
+asset CameraEffect
+{
+	blueprint "../data/blueprints/camera/look_at.asset"
+	strength 1
+	seconds 1
+}

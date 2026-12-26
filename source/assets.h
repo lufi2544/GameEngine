@@ -10,23 +10,6 @@
  * ("../data/textures/crate.asset"): the string table gives one pointer per text, so "which asset does this sprite use"
  * is comparing two pointers, and assigning an asset is copying one. */
 
-enum enum_asset_type
-{
-	AssetType_None,
-	AssetType_Actor,   // a kind of actor (its components and their values): placed in the level as a new actor
-	AssetType_Mesh,
-	AssetType_Texture, // textures of meshes and of sprites alike (sprite sheets will have data of their own)
-	AssetType_AddonShape, // what was painted on an actor with the editor's brush (addon_shape.h)
-	AssetType_Animation, // the states of a character and their drawings (animation.h)
-	AssetType_Widget,    // a piece of the game's UI: a tree of elements (widget_asset.h)
-	AssetType_Level,
-	AssetType_Blueprint, // logic made of boxes (blueprint.h)
-	AssetType_InputAction, // something the player does and what does it (input_asset.h)
-	AssetType_ActionSet,   // the actions there are at a time (input_asset.h)
-	AssetType_GameMode,    // what a level is played with (game_mode.h)
-
-	AssetType_Num
-};
 // The game's own classes of asset take their numbers from GAME_TYPE_FIRST (engine_limits.h): the engine's stay below.
 static_assert(AssetType_Num <= GAME_TYPE_FIRST, "The engine's asset types reach the game's numbers");
 

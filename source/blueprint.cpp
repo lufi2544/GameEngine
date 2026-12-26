@@ -234,13 +234,51 @@ BlueprintNodeTargetIsWired(blueprint_node_t *node)
 	return value && (value->from != 0);
 }
 
-/** The parameter of this function with this name, or whom it is about (BLUEPRINT_TARGET); 0 if it has none. */
+static const member_definition k_blueprint_wait_member = { BLUEPRINT_WAIT, MetaType_bool, 0, 0, 0 };
+
+/** Whether it asks for a Data Asset with Inputs, that is made into an object for it. */
+internal_f b32
+BlueprintFunctionMakesObjects(blueprint_function_desc_t *function)
+{
+	b32 b_makes = false;
+	for(u32 idx = 0;
+		(function->kind != BlueprintFunction_Event) && (idx < function->loaded_count);
+		++idx)
+	{
+		b_makes = b_makes || AssetTypeHasInputs(function->asset_types[idx]);
+	}
+	return b_makes;
+}
+
+global_f b32
+BlueprintFunctionMayWait(blueprint_function_desc_t *function)
+{
+	return (function->kind == BlueprintFunction_Action) && BlueprintFunctionMakesObjects(function);
+}
+
+/** Whether a value of a box is an Input ("effect.strength"), not a parameter. */
+internal_f b32
+BlueprintNameIsInput(name_t name)
+{
+	char *at = NameIsNone(name) ? (char*)"" : NameText(name);
+	while(*at && (*at != '.'))
+	{
+		++at;
+	}
+	return *at != 0;
+}
+
+/** The parameter of this function with this name, or whom it is about (BLUEPRINT_TARGET), or if it waits (BLUEPRINT_WAIT); 0 if it has none. */
 internal_f member_definition*
 BlueprintFindParameter(blueprint_function_desc_t *function, char *name)
 {
 	if(BlueprintFunctionIsAboutActor(function) && cstr_compare(name, (char*)BLUEPRINT_TARGET))
 	{
 		return (member_definition*)&k_blueprint_target_member;
+	}
+	if(cstr_compare(name, (char*)BLUEPRINT_WAIT) && BlueprintFunctionMayWait(function))
+	{
+		return (member_definition*)&k_blueprint_wait_member;
 	}
 	type_definition *type = ReflectionFindType(function->parameters);
 	for(u32 idx = 0;
@@ -260,7 +298,7 @@ BlueprintBrokenType(u32 meta_type)
 {
 	type_definition *type = ReflectionFindType(meta_type);
 	b32 b_value = (meta_type == MetaType_name_t) || (meta_type == MetaType_soft_asset_t) || (meta_type == MetaType_actor_handle_t) ||
-	              (meta_type == MetaType_blueprint_list_t);
+	              (meta_type == MetaType_blueprint_list_t) || (meta_type == MetaType_object_handle_t);
 	return (type && (type->flags & TypeFlag_IsStruct) && !b_value) ? type : 0;
 }
 
@@ -289,6 +327,10 @@ struct blueprint_output_t
 	member_definition *list;   // it is an array: which one, 0 = it is not
 	type_definition *of;       // ... of this struct
 	u32 of_offset;             // ... that is there
+
+	u32 object_type;           // it has to do with an object: its class. Then, of the whole of it, meta_type is MetaType_object_handle_t
+	b32 b_in_object;           // it is a member of it: offset is in its struct...
+	u32 object_offset;         // ... and the handle is here, in what the event says
 
 	b32 b_index;               // of a loop: its index. The rest of what it gives is in the element of the turn, and the offsets are from there
 	u32 loop_element_type;     // the type of that element
@@ -387,6 +429,11 @@ BlueprintNodeFindOutput(blueprint_asset_t *blueprint, blueprint_node_t *node, na
 		return found;
 	}
 	BlueprintOutputEnter(&found, type, member);
+	b32 b_object = b_event && (member->meta_type == MetaType_object_handle_t);
+	if(b_object)
+	{
+		found.object_type = function->asset_types[(u32)(member - (member_definition*)type->members)];
+	}
 	if(!word[length])
 	{
 		return found;
@@ -395,6 +442,15 @@ BlueprintNodeFindOutput(blueprint_asset_t *blueprint, blueprint_node_t *node, na
 	// The second one, only of an event: a member of that parameter.
 	word += length + 1;
 	type = (b_event && !found.list) ? BlueprintBrokenType(member->meta_type) : 0;
+	if(b_object)
+	{
+		// Of an object: its struct is somewhere else.
+		asset_type_desc_t *asset_type = AssetTypeDesc(found.object_type);
+		type = asset_type ? ReflectionFindType(asset_type->meta_type) : 0;
+		found.b_in_object = true;
+		found.object_offset = found.offset;
+		found.offset = 0;
+	}
 	member = BlueprintFindMember(type, word, cstr_size(word));
 	if(!member)
 	{
@@ -436,6 +492,35 @@ BlueprintListOfArray(type_definition *type, member_definition *member, void *str
 	}
 	list.count = SerializerArrayUsed(member, struct_data);
 	return list;
+}
+
+/** The same, already found. */
+internal_f b32
+BlueprintOutputFits(blueprint_output_t *output, blueprint_function_desc_t *function, member_definition *parameter)
+{
+	u32 meta_type = output->list ? (u32)MetaType_blueprint_list_t : output->meta_type;
+	if(meta_type == parameter->meta_type)
+	{
+		return meta_type != MetaType_none;
+	}
+
+	// An object, where one of its class is asked for.
+	type_definition *type = ReflectionFindType(function->parameters);
+	b32 b_fits = false;
+	for(u32 idx = 0;
+		type && (meta_type == MetaType_object_handle_t) && (idx < function->loaded_count);
+		++idx)
+	{
+		b_fits = b_fits || ((parameter == (member_definition*)&type->members[idx]) && (function->asset_types[idx] == output->object_type));
+	}
+	return b_fits;
+}
+
+global_f b32
+BlueprintWireFits(blueprint_asset_t *blueprint, blueprint_node_t *source, name_t output, blueprint_function_desc_t *function, member_definition *parameter)
+{
+	blueprint_output_t found = BlueprintNodeFindOutput(blueprint, source, output);
+	return BlueprintOutputFits(&found, function, parameter);
 }
 
 /** What a wire takes, from what its box gave to the parameter it goes to. A list is not copied: it points to where it was given. */
@@ -546,6 +631,11 @@ BlueprintReadValue(string_table_t *string_table, member_definition *member, name
 		text_format(error, SERIALIZER_ERROR_MAX, "%s is an actor: it comes by a wire, it cannot be written", member->name);
 		return false;
 	}
+	if(member->meta_type == MetaType_object_handle_t)
+	{
+		text_format(error, SERIALIZER_ERROR_MAX, "%s is given by the code, it cannot be written", member->name);
+		return false;
+	}
 	if(member->meta_type == MetaType_blueprint_list_t)
 	{
 		text_format(error, SERIALIZER_ERROR_MAX, "%s is a list: it comes by a wire, it cannot be written", member->name);
@@ -581,6 +671,267 @@ BlueprintPropertyReadStart(blueprint_property_t *property, u64 *value)
 		return false;
 	}
 	return true;
+}
+
+global_f blueprint_asset_t*
+BlueprintOfAssetData(asset_manager_t *asset_manager, void *data, u32 asset_type)
+{
+	type_definition *type = ReflectionFindType(AssetTypeDesc(asset_type)->meta_type);
+	member_definition *member = BlueprintFindMember(type, (char*)"blueprint", cstr_size((char*)"blueprint"));
+	asset_registry_t *asset_registry = asset_manager ? SUBSYSTEM(asset_manager->shared_data, AssetRegistry) : 0;
+	if(!asset_registry || !member || (member->meta_type != MetaType_soft_asset_t))
+	{
+		return 0;
+	}
+	soft_asset_t blueprint = *(soft_asset_t*)((u8*)data + member->offset);
+	asset_t *asset = NameIsNone(blueprint.path) ? 0 : AssetRegistryFind(asset_registry, blueprint.path);
+	return (asset && (asset->type == AssetType_Blueprint)) ? (blueprint_asset_t*)AssetManagerGet(asset_manager, blueprint, AssetType_Blueprint) : 0;
+}
+
+/** The blueprint of this asset, 0 if it has none or something cannot be read. Nothing is said in the log: the editor asks every frame. */
+internal_f blueprint_asset_t*
+BlueprintOfAsset(asset_manager_t *asset_manager, soft_asset_t soft, u32 asset_type, void **data)
+{
+	*data = 0;
+	asset_registry_t *asset_registry = asset_manager ? SUBSYSTEM(asset_manager->shared_data, AssetRegistry) : 0;
+	asset_t *asset = (asset_registry && !NameIsNone(soft.path)) ? AssetRegistryFind(asset_registry, soft.path) : 0;
+	*data = (asset && (asset->type == asset_type)) ? AssetManagerGet(asset_manager, soft, asset_type) : 0;
+	return *data ? BlueprintOfAssetData(asset_manager, *data, asset_type) : 0;
+}
+
+/** One more in the list, if there is room: "effect.strength". */
+internal_f void
+BlueprintInputsAdd(blueprint_inputs_t *inputs, char *parameter_name, u32 parameter, member_definition *member, b32 b_of_blueprint)
+{
+	if(inputs->count == ArrayCount(inputs->inputs))
+	{
+		return;
+	}
+	blueprint_input_t *input = &inputs->inputs[inputs->count++];
+	text_format(input->name, sizeof(input->name), "%s.%s", parameter_name, member->name);
+	input->member = *member;
+	input->parameter = parameter;
+	input->b_of_blueprint = b_of_blueprint;
+}
+
+/** The Inputs of a function whose first parameters are these assets (none: only the ones of their class). */
+internal_f void
+BlueprintFunctionInputs(asset_manager_t *asset_manager, blueprint_function_desc_t *function, soft_asset_t *assets, blueprint_inputs_t *inputs)
+{
+	inputs->count = 0;
+	inputs->b_all = true;
+	type_definition *type = ReflectionFindType(function->parameters);
+	for(u32 parameter = 0;
+		type && (function->kind != BlueprintFunction_Event) && (parameter < function->loaded_count);
+		++parameter)
+	{
+		u32 asset_type = function->asset_types[parameter];
+		char *name = type->members[parameter].name;
+		if(!AssetTypeHasInputs(asset_type))
+		{
+			continue;
+		}
+
+		// Of its class.
+		type_definition *asset_struct = ReflectionFindType(AssetTypeDesc(asset_type)->meta_type);
+		for(u32 idx = 0;
+			idx < asset_struct->member_count;
+			++idx)
+		{
+			if(asset_struct->members[idx].flags & MemberFlag_IsInput)
+			{
+				BlueprintInputsAdd(inputs, name, parameter, (member_definition*)&asset_struct->members[idx], false);
+			}
+		}
+
+		// Of its blueprint: the properties that say so. One called as one of its class is that one.
+		void *data = 0;
+		blueprint_asset_t *blueprint = BlueprintOfAsset(asset_manager, assets[parameter], asset_type, &data);
+		inputs->b_all = inputs->b_all && blueprint;
+		for(u32 idx = 0;
+			blueprint && (idx < ArrayCount(blueprint->properties)) && !NameIsNone(blueprint->properties[idx].name);
+			++idx)
+		{
+			blueprint_property_t *property = &blueprint->properties[idx];
+			blueprint_property_type_desc_t *property_type = BlueprintPropertyType(property->type);
+			char *property_name = NameText(property->name);
+			member_definition *same = BlueprintFindMember(asset_struct, property_name, cstr_size(property_name));
+			if(property->b_input && !property_type->list && !(same && (same->flags & MemberFlag_IsInput)))
+			{
+				member_definition member = { property_name, property_type->meta_type, 0, 0, 0 };
+				BlueprintInputsAdd(inputs, name, parameter, &member, true);
+			}
+		}
+	}
+}
+
+global_f void
+BlueprintNodeInputs(blueprint_asset_t *blueprint, asset_manager_t *asset_manager, blueprint_node_t *node, blueprint_function_desc_t *function, blueprint_inputs_t *inputs)
+{
+	inputs->count = 0;
+	inputs->b_all = true;
+	if(!BlueprintFunctionMakesObjects(function))
+	{
+		return;
+	}
+
+	// The assets it says. One by a wire is not known until it plays.
+	soft_asset_t assets[BLUEPRINT_PARAMETERS_MAX] = {};
+	b32 b_objects[BLUEPRINT_PARAMETERS_MAX] = {};
+	type_definition *type = ReflectionFindType(function->parameters);
+	for(u32 idx = 0;
+		idx < function->loaded_count;
+		++idx)
+	{
+		blueprint_value_t *value = BlueprintFindValue(node, type->members[idx].name);
+		if(value && (value->from == 0))
+		{
+			assets[idx].path = value->text;
+		}
+		else if(value)
+		{
+			blueprint_node_t *source = BlueprintFindNode(blueprint, value->from);
+			b_objects[idx] = source && (BlueprintNodeOutputType(blueprint, source, value->output) == MetaType_object_handle_t);
+		}
+	}
+	BlueprintFunctionInputs(asset_manager, function, assets, inputs);
+
+	// The ones of an object that comes made already are said by whoever made it.
+	u32 kept = 0;
+	for(u32 idx = 0;
+		idx < inputs->count;
+		++idx)
+	{
+		if(!b_objects[inputs->inputs[idx].parameter])
+		{
+			inputs->inputs[kept++] = inputs->inputs[idx];
+		}
+	}
+	inputs->count = kept;
+
+	// With every object made already there is nothing else to know.
+	b32 b_all_made = true;
+	for(u32 idx = 0;
+		idx < function->loaded_count;
+		++idx)
+	{
+		b_all_made = b_all_made && (b_objects[idx] || !AssetTypeHasInputs(function->asset_types[idx]));
+	}
+	inputs->b_all = inputs->b_all || b_all_made;
+}
+
+global_f b32
+BlueprintNodeSayValue(blueprint_node_t *node, name_t name, name_t text)
+{
+	// Its own place, or an empty one.
+	blueprint_value_t *value = BlueprintFindValue(node, NameText(name));
+	for(u32 idx = 0;
+		!value && !NameIsNone(text) && (idx < ArrayCount(node->values));
+		++idx)
+	{
+		if(NameIsNone(node->values[idx].name))
+		{
+			value = &node->values[idx];
+			value->name = name;
+		}
+	}
+	if(!value)
+	{
+		return NameIsNone(text);
+	}
+	value->text = text;
+	return (value->from != 0) || BlueprintNodeWireValue(node, name, 0, NAME_NONE); // with nothing, it is not there
+}
+
+global_f void
+BlueprintNodeDropInputs(blueprint_asset_t *blueprint, asset_manager_t *asset_manager, string_table_t *string_table, blueprint_node_t *node, blueprint_function_desc_t *function)
+{
+	blueprint_inputs_t inputs;
+	BlueprintNodeInputs(blueprint, asset_manager, node, function, &inputs);
+	u32 kept = 0;
+	for(u32 idx = 0;
+		idx < ArrayCount(node->values);
+		++idx)
+	{
+		// The parameters stay, and the ones that it cannot be known if they are there.
+		blueprint_value_t value = node->values[idx];
+		b32 b_keep = !NameIsNone(value.name);
+		if(b_keep && BlueprintNameIsInput(value.name))
+		{
+			blueprint_input_t *input = BlueprintFindInput(&inputs, NameText(value.name));
+			blueprint_node_t *source = BlueprintFindNode(blueprint, value.from);
+			b_keep = input ? true : !inputs.b_all;
+			if(input && source)
+			{
+				b_keep = BlueprintWireFits(blueprint, source, value.output, function, &input->member);
+			}
+			else if(input)
+			{
+				u64 read[4] = {};
+				char error[SERIALIZER_ERROR_MAX];
+				member_definition member = input->member;
+				member.offset = 0;
+				b_keep = (ReflectionFindType(member.meta_type)->size <= sizeof(read)) && BlueprintReadValue(string_table, &member, value.text, read, error);
+			}
+		}
+		if(b_keep)
+		{
+			node->values[kept++] = value;
+		}
+	}
+	bytes_set(node->values + kept, 0, sizeof(node->values[0]) * (ArrayCount(node->values) - kept));
+}
+
+global_f blueprint_input_t*
+BlueprintFindInput(blueprint_inputs_t *inputs, char *name)
+{
+	for(u32 idx = 0;
+		idx < inputs->count;
+		++idx)
+	{
+		if(cstr_compare(inputs->inputs[idx].name, name))
+		{
+			return &inputs->inputs[idx];
+		}
+	}
+	return 0;
+}
+
+global_f void
+BlueprintInputWriteDefault(asset_manager_t *asset_manager, blueprint_node_t *node, blueprint_function_desc_t *function, blueprint_input_t *input, char *text, u32 text_size)
+{
+	text[0] = 0;
+	blueprint_value_t *asset = BlueprintFindValue(node, ReflectionFindType(function->parameters)->members[input->parameter].name);
+	if(!asset || (asset->from != 0) || NameIsNone(asset->text))
+	{
+		return;
+	}
+	soft_asset_t soft = { asset->text };
+	void *data = 0;
+	blueprint_asset_t *blueprint = BlueprintOfAsset(asset_manager, soft, function->asset_types[input->parameter], &data);
+	if(!data)
+	{
+		return;
+	}
+	if(!input->b_of_blueprint)
+	{
+		BlueprintWriteValueText(&input->member, data, text, text_size);
+		return;
+	}
+
+	// Of a property: what the asset says of it or, if it says nothing, how it begins.
+	name_t name = NAME_NONE;
+	for(u32 idx = 0;
+		blueprint && (idx < ArrayCount(blueprint->properties)) && NameIsNone(name);
+		++idx)
+	{
+		name_t property = blueprint->properties[idx].name;
+		name = (!NameIsNone(property) && cstr_compare(NameText(property), input->member.name)) ? property : name;
+	}
+	blueprint_property_t *property = NameIsNone(name) ? 0 : BlueprintFindProperty(blueprint, name);
+	name_t said = property ? AssetInputText(function->asset_types[input->parameter], data, name) : NAME_NONE;
+	said = (property && NameIsNone(said)) ? property->text : said;
+	text_format(text, text_size, "%s", NameIsNone(said) ? (char*)((input->member.meta_type == MetaType_bool) ? "false" : (input->member.meta_type == MetaType_actor_handle_t) ? "nobody" : "0") : NameText(said));
 }
 
 /** Of a box that uses a property: whether it says one that is there, of the type of its function. */
@@ -632,7 +983,17 @@ BlueprintNodeReadValues(string_table_t *string_table, blueprint_node_t *node, bl
 		{
 			continue;
 		}
+		if(BlueprintNameIsInput(value->name) && BlueprintFunctionMakesObjects(function))
+		{
+			continue; // an Input: not of its struct (BlueprintNodeInputs)
+		}
 		member_definition *member = BlueprintFindParameter(function, NameText(value->name));
+		if(member == &k_blueprint_wait_member)
+		{
+			bool b_wait = false;
+			b_ok = ((value->from != 0) || BlueprintReadValue(string_table, member, value->text, &b_wait, error)) && b_ok;
+			continue;
+		}
 		if(!member)
 		{
 			char shown[BLUEPRINT_NAME_MAX];
@@ -753,17 +1114,27 @@ BlueprintNodeWriteValues(string_table_t *string_table, blueprint_node_t *node, b
 		++used;
 	}
 
-	// Whom it is about is not one of them.
-	blueprint_value_t *target = BlueprintFindValue(&before, (char*)BLUEPRINT_TARGET);
-	if(target && (used < ArrayCount(node->values)))
+	// Whom it is about, if it waits and its Inputs are not of them.
+	for(u32 idx = 0;
+		(idx < ArrayCount(before.values)) && (used < ArrayCount(node->values));
+		++idx)
 	{
-		node->values[used] = *target;
+		blueprint_value_t *value = &before.values[idx];
+		if(NameIsNone(value->name))
+		{
+			continue;
+		}
+		char *name = NameText(value->name);
+		if(cstr_compare(name, (char*)BLUEPRINT_TARGET) || cstr_compare(name, (char*)BLUEPRINT_WAIT) || BlueprintNameIsInput(value->name))
+		{
+			node->values[used++] = *value;
+		}
 	}
 }
 
 /** What is wrong with the wires that bring values to this box. False if nothing is. */
 internal_f b32
-BlueprintNodeWiresProblem(blueprint_asset_t *blueprint, blueprint_node_t *node, blueprint_function_desc_t *function, char *problem)
+BlueprintNodeWiresProblem(blueprint_asset_t *blueprint, blueprint_node_t *node, blueprint_function_desc_t *function, blueprint_inputs_t *inputs, char *problem)
 {
 	for(u32 idx = 0;
 		idx < ArrayCount(node->values);
@@ -781,6 +1152,15 @@ BlueprintNodeWiresProblem(blueprint_asset_t *blueprint, blueprint_node_t *node, 
 		}
 		char *name = NameIsNone(value->name) ? (char*)"" : NameText(value->name);
 		member_definition *member = BlueprintFindParameter(function, name);
+		blueprint_input_t *input = member ? 0 : BlueprintFindInput(inputs, name);
+		if(input)
+		{
+			member = &input->member;
+		}
+		else if(!member && BlueprintNameIsInput(value->name) && BlueprintFunctionMakesObjects(function))
+		{
+			continue; // one that is not there (any more): BlueprintNodeInputsProblem
+		}
 		if(!member)
 		{
 			char shown[BLUEPRINT_NAME_MAX];
@@ -795,7 +1175,7 @@ BlueprintNodeWiresProblem(blueprint_asset_t *blueprint, blueprint_node_t *node, 
 			            name, value->from, NameIsNone(value->output) ? (char*)"it is not a value" : NameText(value->output));
 			return true;
 		}
-		if(type != member->meta_type)
+		if(!BlueprintWireFits(blueprint, source, value->output, function, member))
 		{
 			text_format(problem, SERIALIZER_ERROR_MAX, "%s is %s, and box %u gives %s", name, ReflectionFindType(member->meta_type)->name, value->from,
 			            ReflectionFindType(type)->name);
@@ -806,6 +1186,37 @@ BlueprintNodeWiresProblem(blueprint_asset_t *blueprint, blueprint_node_t *node, 
 	{
 		text_format(problem, SERIALIZER_ERROR_MAX, "Its values go round: it needs itself");
 		return true;
+	}
+	return false;
+}
+
+/** The Inputs that this box says: one that its asset has not (another one was picked, or its blueprint changed), or that cannot be read. */
+internal_f b32
+BlueprintNodeInputsProblem(string_table_t *string_table, blueprint_node_t *node, blueprint_function_desc_t *function, blueprint_inputs_t *inputs, char *problem)
+{
+	for(u32 idx = 0;
+		BlueprintFunctionMakesObjects(function) && (idx < ArrayCount(node->values));
+		++idx)
+	{
+		blueprint_value_t *value = &node->values[idx];
+		if(!BlueprintNameIsInput(value->name) || ((value->from == 0) && NameIsNone(value->text)))
+		{
+			continue;
+		}
+		blueprint_input_t *input = BlueprintFindInput(inputs, NameText(value->name));
+		if(!input && inputs->b_all)
+		{
+			text_format(problem, SERIALIZER_ERROR_MAX, "It says %s, and what it asks for has no such Input now", NameText(value->name));
+			return true;
+		}
+		u64 read[4] = {};
+		type_definition *type = input ? ReflectionFindType(input->member.meta_type) : 0;
+		member_definition member = input ? input->member : member_definition{};
+		member.offset = 0;
+		if(type && (value->from == 0) && (type->size <= sizeof(read)) && !BlueprintReadValue(string_table, &member, value->text, read, problem))
+		{
+			return true;
+		}
 	}
 	return false;
 }
@@ -945,7 +1356,7 @@ BlueprintNodeLoopProblem(blueprint_asset_t *blueprint, blueprint_node_t *node, b
 }
 
 global_f b32
-BlueprintNodeProblem(blueprint_asset_t *blueprint, blueprint_node_t *node, string_table_t *string_table, char *problem)
+BlueprintNodeProblem(blueprint_asset_t *blueprint, blueprint_node_t *node, string_table_t *string_table, char *problem, asset_manager_t *asset_manager)
 {
 	problem[0] = 0;
 
@@ -969,7 +1380,10 @@ BlueprintNodeProblem(blueprint_asset_t *blueprint, blueprint_node_t *node, strin
 	{
 		return true;
 	}
-	if(BlueprintNodePropertyProblem(blueprint, node, function, problem) || BlueprintNodeWiresProblem(blueprint, node, function, problem))
+	blueprint_inputs_t inputs;
+	BlueprintNodeInputs(blueprint, asset_manager, node, function, &inputs);
+	if(BlueprintNodePropertyProblem(blueprint, node, function, problem) || BlueprintNodeWiresProblem(blueprint, node, function, &inputs, problem) ||
+	   BlueprintNodeInputsProblem(string_table, node, function, &inputs, problem))
 	{
 		return true;
 	}
@@ -981,7 +1395,7 @@ BlueprintNodeProblem(blueprint_asset_t *blueprint, blueprint_node_t *node, strin
 	{
 		member_definition *member = (member_definition*)&type->members[idx];
 		blueprint_value_t *value = BlueprintFindValue(node, member->name);
-		if((member->meta_type == MetaType_actor_handle_t) && (!value || (value->from == 0)) && !cstr_compare(member->name, (char*)BLUEPRINT_WHOM))
+		if((member->meta_type == MetaType_actor_handle_t) && (!value || (value->from == 0)))
 		{
 			text_format(problem, SERIALIZER_ERROR_MAX, "\"%s\" needs its %s: pull a wire from a box that gives an actor (This actor)", shown, member->name);
 			return true;
@@ -1095,14 +1509,14 @@ BlueprintNodeProblem(blueprint_asset_t *blueprint, blueprint_node_t *node, strin
 }
 
 global_f b32
-BlueprintFindProblem(blueprint_asset_t *blueprint, string_table_t *string_table, u32 *node, char *problem)
+BlueprintFindProblem(blueprint_asset_t *blueprint, string_table_t *string_table, u32 *node, char *problem, asset_manager_t *asset_manager)
 {
 	for(u32 idx = 0;
 		idx < ArrayCount(blueprint->nodes);
 		++idx)
 	{
 		char node_problem[SERIALIZER_ERROR_MAX];
-		if((blueprint->nodes[idx].id != 0) && BlueprintNodeProblem(blueprint, &blueprint->nodes[idx], string_table, node_problem))
+		if((blueprint->nodes[idx].id != 0) && BlueprintNodeProblem(blueprint, &blueprint->nodes[idx], string_table, node_problem, asset_manager))
 		{
 			*node = blueprint->nodes[idx].id;
 			text_format(problem, SERIALIZER_ERROR_MAX, "Box %u: %s", *node, node_problem);
@@ -1264,6 +1678,7 @@ BlueprintManagerClear(blueprint_manager_t *blueprint_manager)
 		return;
 	}
 	engine_shared_data_t *shared_data = blueprint_manager->shared_data;
+	ObjectManagerClear(shared_data ? SUBSYSTEM(shared_data, ObjectManager) : 0); // whoever ran with one is over
 	u32 random = blueprint_manager->random; // the next game is another one
 	bytes_set(blueprint_manager, 0, sizeof(*blueprint_manager));
 	blueprint_manager->shared_data = shared_data;
@@ -1318,16 +1733,17 @@ BlueprintNodeHearsEvent(blueprint_manager_t *blueprint_manager, name_t path, blu
 	return true;
 }
 
-/** A run of this blueprint for this actor that began in this box is still going on. */
+/** A run of this blueprint for this actor and this object that began in this box is still going on. */
 internal_f b32
-BlueprintManagerIsRunning(blueprint_manager_t *blueprint_manager, name_t path, actor_handle_t actor, u32 event_node)
+BlueprintManagerIsRunning(blueprint_manager_t *blueprint_manager, name_t path, actor_handle_t actor, object_handle_t object, u32 event_node)
 {
 	for(u32 idx = 0;
 		idx < blueprint_manager->run_count;
 		++idx)
 	{
 		blueprint_run_t *run = &blueprint_manager->runs[idx];
-		if(NameEquals(run->blueprint, path) && ActorHandleEqual(run->actor, actor) && (run->event_node == event_node))
+		if(NameEquals(run->blueprint, path) && ActorHandleEqual(run->actor, actor) && (run->object.value == object.value) &&
+		   (run->event_node == event_node))
 		{
 			return true;
 		}
@@ -1341,6 +1757,7 @@ BlueprintManagerStartRuns(blueprint_manager_t *blueprint_manager, name_t path, a
                           blueprint_function_desc_t *event, void *parameters)
 {
 	blueprint_asset_t *blueprint = BlueprintManagerAsset(blueprint_manager, path);
+	object_handle_t object = (event->loaded_count > 0) ? *(object_handle_t*)parameters : object_handle_t{}; // its first parameter
 	u32 started = 0;
 	for(u32 idx = 0;
 		blueprint && (idx < ArrayCount(blueprint->nodes));
@@ -1352,7 +1769,7 @@ BlueprintManagerStartRuns(blueprint_manager_t *blueprint_manager, name_t path, a
 		{
 			continue;
 		}
-		if(BlueprintManagerIsRunning(blueprint_manager, path, actor, node->id))
+		if(BlueprintManagerIsRunning(blueprint_manager, path, actor, object, node->id))
 		{
 			LOG(LogBlueprint, Log, "%s, box %u: %s is not heard, what it began the last time is still going on", NameText(path), node->id, event->name);
 			continue;
@@ -1368,6 +1785,7 @@ BlueprintManagerStartRuns(blueprint_manager_t *blueprint_manager, name_t path, a
 		run->blueprint = path;
 		run->actor = actor;
 		run->b_of_actor = b_of_actor;
+		run->object = object;
 		run->event_node = node->id;
 		run->event = node->function;
 		run->node = node->id;
@@ -1385,14 +1803,14 @@ BlueprintManagerStartRuns(blueprint_manager_t *blueprint_manager, name_t path, a
 }
 
 global_f blueprint_memory_t*
-BlueprintManagerFindMemory(blueprint_manager_t *blueprint_manager, name_t blueprint, actor_handle_t actor)
+BlueprintManagerFindMemory(blueprint_manager_t *blueprint_manager, name_t blueprint, actor_handle_t actor, object_handle_t object)
 {
 	for(u32 idx = 0;
 		blueprint_manager && (idx < blueprint_manager->memory_count);
 		++idx)
 	{
 		blueprint_memory_t *memory = &blueprint_manager->memories[idx];
-		if(NameEquals(memory->blueprint, blueprint) && ActorHandleEqual(memory->actor, actor))
+		if(NameEquals(memory->blueprint, blueprint) && ActorHandleEqual(memory->actor, actor) && (memory->object.value == object.value))
 		{
 			return memory;
 		}
@@ -1549,13 +1967,40 @@ BlueprintManagerBridge(blueprint_manager_t *blueprint_manager, blueprint_functio
 	return 0;
 }
 
+/** How an Input begins for this object: as its asset says and, over it, as whoever made it does. If nobody says it, it stays. */
+internal_f void
+BlueprintReadObjectInput(object_t *object, blueprint_property_t *property, u64 *value)
+{
+	blueprint_property_t said = *property;
+	said.text = AssetInputText(object->asset_type, object->data, property->name);
+	u64 read = 0;
+	if(!NameIsNone(said.text) && BlueprintPropertyReadStart(&said, &read))
+	{
+		*value = read;
+	}
+	else if(!NameIsNone(said.text))
+	{
+		LOG(LogBlueprint, Warning, "%s: %s cannot begin as \"%s\"", NameText(object->asset.path), NameText(property->name), NameText(said.text));
+	}
+	for(u32 idx = 0;
+		idx < object->value_count;
+		++idx)
+	{
+		object_value_t *given = &object->values[idx];
+		if(NameEquals(given->name, property->name) && (given->meta_type == BlueprintPropertyType(property->type)->meta_type))
+		{
+			*value = given->value;
+		}
+	}
+}
+
 /** What the blueprint keeps for whoever runs it, with the properties its asset has now: one that is new begins, the rest stay as they were.
  * 0 if there is no room. */
 internal_f blueprint_memory_t*
 BlueprintManagerRunMemory(blueprint_manager_t *blueprint_manager, blueprint_run_t *run, blueprint_asset_t *blueprint)
 {
 	actor_handle_t actor = run->b_of_actor ? run->actor : ACTOR_HANDLE_NONE;
-	blueprint_memory_t *memory = BlueprintManagerFindMemory(blueprint_manager, run->blueprint, actor);
+	blueprint_memory_t *memory = BlueprintManagerFindMemory(blueprint_manager, run->blueprint, actor, run->object);
 	if(!memory)
 	{
 		if(blueprint_manager->memory_count == ArrayCount(blueprint_manager->memories))
@@ -1566,6 +2011,7 @@ BlueprintManagerRunMemory(blueprint_manager_t *blueprint_manager, blueprint_run_
 		*memory = {};
 		memory->blueprint = run->blueprint;
 		memory->actor = actor;
+		memory->object = run->object;
 	}
 
 	// The same ones, in the same order: almost always.
@@ -1601,6 +2047,11 @@ BlueprintManagerRunMemory(blueprint_manager_t *blueprint_manager, blueprint_run_
 			LOG(LogBlueprint, Warning, "%s: %s cannot begin as \"%s\", it begins as nothing", NameText(run->blueprint), NameText(property->name),
 			    NameText(property->text));
 		}
+		object_t *object = property->b_input ? ObjectManagerFind(SUBSYSTEM(blueprint_manager->shared_data, ObjectManager), run->object) : 0;
+		if(object)
+		{
+			BlueprintReadObjectInput(object, property, &value->value);
+		}
 		for(u32 old = 0;
 			old < before.value_count;
 			++old)
@@ -1614,11 +2065,47 @@ BlueprintManagerRunMemory(blueprint_manager_t *blueprint_manager, blueprint_run_
 	return memory;
 }
 
-/** Calls the box's function with these parameters: its code, and the pointers it asks for. target: whom it is about, if it came by a wire. result: where a value goes. False, with
+/** The object that a box makes for one of its parameters: of the asset it says, with the Inputs it was given. 0, with error, if it cannot be. */
+internal_f object_t*
+BlueprintManagerMakeObject(blueprint_manager_t *blueprint_manager, blueprint_function_desc_t *function, soft_asset_t soft, u32 parameter,
+                           blueprint_extra_t *extra, char *error)
+{
+	object_manager_t *object_manager = SUBSYSTEM(blueprint_manager->shared_data, ObjectManager);
+	u8 *data = (u8*)ObjectManagerCreate(object_manager, soft, function->asset_types[parameter]); // it says why in the log
+	object_t *object = ObjectManagerFind(object_manager, ObjectManagerHandleOf(object_manager, data));
+	if(!object)
+	{
+		text_format(error, SERIALIZER_ERROR_MAX, "%s asks for a %s, and it could not be made", function->name, AssetTypeDesc(function->asset_types[parameter])->file_name);
+		return 0;
+	}
+	for(u32 idx = 0;
+		idx < extra->input_count;
+		++idx)
+	{
+		// Of its class, into its struct; of its blueprint, kept for when it runs.
+		blueprint_extra_input_t *input = &extra->inputs[idx];
+		if(input->parameter != parameter)
+		{
+			continue;
+		}
+		if(!input->b_of_blueprint)
+		{
+			bytes_copy(data + input->offset, input->value, ReflectionFindType(input->meta_type)->size);
+		}
+		else if(object->value_count < ArrayCount(object->values))
+		{
+			object->values[object->value_count++] = { input->name, input->meta_type, input->value[0] };
+		}
+	}
+	extra->objects[parameter] = object->handle;
+	return object;
+}
+
+/** Calls the box's function with these parameters: its code, and the pointers it asks for. extra: what else it was given (0 = nothing). result: where a value goes. False, with
  * error, if it cannot be. */
 internal_f b32
 BlueprintManagerCallFunction(blueprint_manager_t *blueprint_manager, blueprint_run_t *run, blueprint_node_t *node, blueprint_function_desc_t *function,
-                             void *parameters, void *result, b32 *answer, char *error, actor_handle_t target = ACTOR_HANDLE_NONE)
+                             void *parameters, void *result, b32 *answer, char *error, blueprint_extra_t *extra)
 {
 	engine_shared_data_t *shared_data = blueprint_manager->shared_data;
 	actor_manager_t *actor_manager = SUBSYSTEM(shared_data, ActorManager);
@@ -1639,11 +2126,11 @@ BlueprintManagerCallFunction(blueprint_manager_t *blueprint_manager, blueprint_r
 	// Who it is about: itself, or another one by a wire or by its name.
 	if(BlueprintNodeTargetIsWired(node))
 	{
-		call.actor = target;
-		if(!ActorManagerActorIsAlive(actor_manager, target))
+		call.actor = extra->target;
+		if(!ActorManagerActorIsAlive(actor_manager, extra->target))
 		{
 			text_format(error, SERIALIZER_ERROR_MAX, "%s is about the actor that a wire gives, and %s", function->name,
-			            (char*)(ActorHandleIsNone(target) ? "it gives nobody" : "it is not there any more"));
+			            (char*)(ActorHandleIsNone(extra->target) ? "it gives nobody" : "it is not there any more"));
 			return false;
 		}
 	}
@@ -1715,6 +2202,24 @@ BlueprintManagerCallFunction(blueprint_manager_t *blueprint_manager, blueprint_r
 	{
 		member_definition *member = (member_definition*)&type->members[idx];
 		soft_asset_t soft = *(soft_asset_t*)((u8*)parameters + member->offset);
+		if(AssetTypeHasInputs(function->asset_types[idx]))
+		{
+			// An object: the one that came by a wire, or that it made already if it waits; else, a new one.
+			object_t *object = ObjectManagerFind(SUBSYSTEM(shared_data, ObjectManager), extra->objects[idx]);
+			if(!object && (extra->objects[idx].value != 0))
+			{
+				text_format(error, SERIALIZER_ERROR_MAX, "%s gets an object that is not there any more", function->name);
+				return false;
+			}
+			object = object ? object : BlueprintManagerMakeObject(blueprint_manager, function, soft, idx, extra, error);
+			if(!object)
+			{
+				extra->b_no_object = true;
+				return false;
+			}
+			given.assets[idx] = object->data;
+			continue;
+		}
 		given.assets[idx] = NameIsNone(soft.path) ? 0 : AssetManagerGet(SUBSYSTEM(shared_data, AssetManager), soft, function->asset_types[idx]);
 		if(!given.assets[idx])
 		{
@@ -1743,46 +2248,136 @@ BlueprintRunFindLoop(blueprint_run_t *run, u32 node)
 	return 0;
 }
 
-/** Fills the parameters of a box (parameters: its struct, 0 if it has none): its texts and, over them, what comes by its wires, from the event
+/** A place for what an Input of the box is given; 0, with error, if there is none. Its type fits in it. */
+internal_f blueprint_extra_input_t*
+BlueprintExtraAddInput(string_table_t *string_table, blueprint_extra_t *extra, blueprint_input_t *input, char *error)
+{
+	if((extra->input_count == ArrayCount(extra->inputs)) || (ReflectionFindType(input->member.meta_type)->size > sizeof(extra->inputs[0].value)))
+	{
+		text_format(error, SERIALIZER_ERROR_MAX, "%s does not fit: %u Inputs at most, of %u bytes", input->name, (u32)(ArrayCount(extra->inputs)),
+		            (u32)sizeof(extra->inputs[0].value));
+		return 0;
+	}
+	blueprint_extra_input_t *added = &extra->inputs[extra->input_count++];
+	*added = {};
+	added->name = NameFromText(string_table, input->member.name);
+	added->parameter = input->parameter;
+	added->b_of_blueprint = input->b_of_blueprint;
+	added->offset = (u32)input->member.offset;
+	added->meta_type = input->member.meta_type;
+	return added;
+}
+
+/** Fills the parameters of a box (parameters: its struct, 0 if it has none) and what it is given apart from them (extra): its texts and, over them, what comes by its wires, from the event
  * or from the boxes that give a value, which are filled first the same way. values_left: how many more may be called for the box whose turn
  * it is, so wires that go round end. arena: where what the
  * boxes give is left, as a list points into it: it has to be there until the box is called. False, with error, if something is not right. */
 internal_f b32
 BlueprintManagerFillParameters(blueprint_manager_t *blueprint_manager, blueprint_run_t *run, blueprint_asset_t *blueprint, blueprint_node_t *node,
-                               blueprint_function_desc_t *function, void *parameters, actor_handle_t *target, u32 *values_left, char *error, arena_t *arena)
+                               blueprint_function_desc_t *function, void *parameters, blueprint_extra_t *extra, u32 *values_left, char *error, arena_t *arena)
 {
-	if(!BlueprintNodeReadValues(SUBSYSTEM(blueprint_manager->shared_data, StringTable), node, function, parameters, error) ||
-	   BlueprintNodeLacksValue(node, function, error))
+	string_table_t *string_table = SUBSYSTEM(blueprint_manager->shared_data, StringTable);
+	if(!BlueprintNodeReadValues(string_table, node, function, parameters, error) || BlueprintNodeLacksValue(node, function, error))
+	{
+		return false;
+	}
+	name_t waits = BlueprintFunctionMayWait(function) ? BlueprintNodeValue(node, (char*)BLUEPRINT_WAIT) : NAME_NONE;
+	if(!NameIsNone(waits) && !BlueprintReadValue(string_table, (member_definition*)&k_blueprint_wait_member, waits, &extra->b_wait, error))
 	{
 		return false;
 	}
 
 	// What each box called here gave: two wires from the same one are of the same call.
 	void *results[ArrayCount(node->values)] = {};
-	for(u32 idx = 0;
-		idx < ArrayCount(node->values);
-		++idx)
+
+	// The Inputs after its parameters: which ones there are is known with the asset, that may come by a wire.
+	b32 b_makes = BlueprintFunctionMakesObjects(function);
+	blueprint_inputs_t inputs = {};
+	u32 value_count = ArrayCount(node->values);
+	for(u32 turn = 0;
+		turn < value_count * (b_makes ? 2 : 1);
+		++turn)
 	{
+		u32 idx = turn % value_count;
+		b32 b_inputs = (turn >= value_count);
+		if(b_inputs && (idx == 0))
+		{
+			soft_asset_t assets[BLUEPRINT_PARAMETERS_MAX] = {};
+			for(u32 parameter = 0;
+				parameter < function->loaded_count;
+				++parameter)
+			{
+				assets[parameter] = *(soft_asset_t*)((u8*)parameters + ReflectionFindType(function->parameters)->members[parameter].offset);
+			}
+			BlueprintFunctionInputs(SUBSYSTEM(blueprint_manager->shared_data, AssetManager), function, assets, &inputs);
+		}
+
 		// What it gives has to be of the same type: it is copied as it is.
 		blueprint_value_t *value = &node->values[idx];
+		char *name = NameIsNone(value->name) ? (char*)"" : NameText(value->name);
+		member_definition *member = BlueprintFindParameter(function, name);
+		blueprint_extra_input_t *extra_input = 0;
+		if(b_makes && (BlueprintNameIsInput(value->name) != b_inputs))
+		{
+			continue;
+		}
+		if(b_inputs)
+		{
+			// One that its asset has not is not said to anybody: it changed after this box was made. Neither the ones of an object made already.
+			blueprint_input_t *input = BlueprintFindInput(&inputs, name);
+			b32 b_said = (value->from != 0) || !NameIsNone(value->text);
+			if(!input || !b_said || (extra->objects[input->parameter].value != 0))
+			{
+				continue;
+			}
+			member = &input->member;
+			extra_input = BlueprintExtraAddInput(string_table, extra, input, error);
+			if(!extra_input)
+			{
+				return false;
+			}
+			if(value->from == 0)
+			{
+				member_definition whole = *member;
+				whole.offset = 0;
+				if(!BlueprintReadValue(string_table, &whole, value->text, extra_input->value, error))
+				{
+					return false;
+				}
+			}
+		}
 		if(value->from == 0)
 		{
 			continue;
 		}
-		char *name = NameIsNone(value->name) ? (char*)"" : NameText(value->name);
-		member_definition *member = BlueprintFindParameter(function, name);
 		blueprint_node_t *source = BlueprintFindNode(blueprint, value->from);
 		blueprint_output_t output = {};
 		if(source)
 		{
 			output = BlueprintNodeFindOutput(blueprint, source, value->output);
 		}
-		if(!member || !source || ((output.list ? (u32)MetaType_blueprint_list_t : output.meta_type) != member->meta_type))
+		if(!member || !source || !BlueprintOutputFits(&output, function, member))
 		{
 			text_format(error, SERIALIZER_ERROR_MAX, "%s does not come from box %u: it is not there, or gives something else", name, value->from);
 			return false;
 		}
-		u8 *at = (member == &k_blueprint_target_member) ? (u8*)target : ((u8*)parameters + member->offset);
+		u8 *at = (u8*)parameters + member->offset;
+		if(member == &k_blueprint_target_member)
+		{
+			at = (u8*)&extra->target;
+		}
+		else if(member == &k_blueprint_wait_member)
+		{
+			at = (u8*)&extra->b_wait;
+		}
+		else if(extra_input)
+		{
+			at = (u8*)extra_input->value;
+		}
+		else if(output.meta_type == MetaType_object_handle_t)
+		{
+			at = (u8*)&extra->objects[(u32)(member - (member_definition*)ReflectionFindType(function->parameters)->members)];
+		}
 		blueprint_function_desc_t *source_function = BlueprintFunctionFind(NameText(source->function));
 
 		// Of the event it began with: what it said.
@@ -1793,7 +2388,19 @@ BlueprintManagerFillParameters(blueprint_manager_t *blueprint_manager, blueprint
 				text_format(error, SERIALIZER_ERROR_MAX, "%s comes from %s (box %u), and it did not begin there", name, source_function->name, source->id);
 				return false;
 			}
-			BlueprintTakeOutput(&output, run->event_parameters, at);
+			void *said = run->event_parameters;
+			if(output.object_type != 0)
+			{
+				// The code may have said the asset itself, that is of everybody: then there is nothing to give.
+				object_t *object = ObjectManagerFind(SUBSYSTEM(blueprint_manager->shared_data, ObjectManager), run->object);
+				if(!object)
+				{
+					text_format(error, SERIALIZER_ERROR_MAX, "%s comes from the object of %s, and the code gave it none (OBJECT_CREATE)", name, source_function->name);
+					return false;
+				}
+				said = output.b_in_object ? (void*)object->data : said;
+			}
+			BlueprintTakeOutput(&output, said, at);
 			continue;
 		}
 
@@ -1839,9 +2446,9 @@ BlueprintManagerFillParameters(blueprint_manager_t *blueprint_manager, blueprint
 		type_definition *type = ReflectionFindType(source_function->parameters);
 		void *source_parameters = type ? push_size_zeroed(arena, type->size) : 0;
 		b32 answer = false;
-		actor_handle_t source_target = ACTOR_HANDLE_NONE;
-		if(!BlueprintManagerFillParameters(blueprint_manager, run, blueprint, source, source_function, source_parameters, &source_target, values_left, error, arena) ||
-		   !BlueprintManagerCallFunction(blueprint_manager, run, source, source_function, source_parameters, results[idx], &answer, error, source_target))
+		blueprint_extra_t *source_extra = push_struct_zeroed(arena, blueprint_extra_t);
+		if(!BlueprintManagerFillParameters(blueprint_manager, run, blueprint, source, source_function, source_parameters, source_extra, values_left, error, arena) ||
+		   !BlueprintManagerCallFunction(blueprint_manager, run, source, source_function, source_parameters, results[idx], &answer, error, source_extra))
 		{
 			return false;
 		}
@@ -1887,8 +2494,8 @@ BlueprintManagerCallNode(blueprint_manager_t *blueprint_manager, blueprint_run_t
 	else
 	{
 		u32 values_left = BLUEPRINT_VALUES_PER_BOX;
-		run->target = ACTOR_HANDLE_NONE;
-		if(!BlueprintManagerFillParameters(blueprint_manager, run, blueprint, node, function, parameters, &run->target, &values_left, error, temp_arena))
+		run->extra = {};
+		if(!BlueprintManagerFillParameters(blueprint_manager, run, blueprint, node, function, parameters, &run->extra, &values_left, error, temp_arena))
 		{
 			return false;
 		}
@@ -1898,7 +2505,7 @@ BlueprintManagerCallNode(blueprint_manager_t *blueprint_manager, blueprint_run_t
 	{
 		bytes_copy(run->parameters, parameters, type->size);
 	}
-	return BlueprintManagerCallFunction(blueprint_manager, run, node, function, parameters, 0, answer, error, run->target);
+	return BlueprintManagerCallFunction(blueprint_manager, run, node, function, parameters, 0, answer, error, &run->extra);
 }
 
 /** The box of a loop: it begins or, if the run is in it already, its next turn. b_each: there is one more; false, it is over. False, with error, if
@@ -1939,8 +2546,9 @@ BlueprintManagerTurnLoop(blueprint_manager_t *blueprint_manager, blueprint_run_t
 		}
 		SCRATCH_ARENA(&g_memory.transient);
 		void *parameters = push_size_zeroed(temp_arena, ReflectionFindType(function->parameters)->size);
+		run->extra = {};
 		u32 values_left = BLUEPRINT_VALUES_PER_BOX;
-		if(!BlueprintManagerFillParameters(blueprint_manager, run, blueprint, node, function, parameters, &run->target, &values_left, error, temp_arena))
+		if(!BlueprintManagerFillParameters(blueprint_manager, run, blueprint, node, function, parameters, &run->extra, &values_left, error, temp_arena))
 		{
 			return false;
 		}
@@ -2059,6 +2667,28 @@ BlueprintManagerVisit(blueprint_manager_t *blueprint_manager, blueprint_run_t *r
 	LOG(LogBlueprint, Log, "%s: %u %s%s%s%s", NameText(run->blueprint), run->node, function->name, values[0] ? " " : "", values, answer);
 }
 
+/** Whether something that began with one of the objects of this box still runs. */
+internal_f b32
+BlueprintManagerObjectsRun(blueprint_manager_t *blueprint_manager, blueprint_run_t *run)
+{
+	for(u32 idx = 0;
+		idx < blueprint_manager->run_count;
+		++idx)
+	{
+		blueprint_run_t *other = &blueprint_manager->runs[idx];
+		for(u32 parameter = 0;
+			(other != run) && !NameIsNone(other->blueprint) && (other->object.value != 0) && (parameter < ArrayCount(run->extra.objects));
+			++parameter)
+		{
+			if(run->extra.objects[parameter].value == other->object.value)
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
 /** From box to box until one waits (true) or it is over (false). */
 internal_f b32
 BlueprintManagerAdvanceRun(blueprint_manager_t *blueprint_manager, blueprint_run_t *run, f32 dt)
@@ -2119,12 +2749,20 @@ BlueprintManagerAdvanceRun(blueprint_manager_t *blueprint_manager, blueprint_run
 		}
 		else if(node->id != run->event_node)
 		{
-			if(!BlueprintManagerCallNode(blueprint_manager, run, blueprint, node, function, &result, error))
+			// One that only waits for what it began (BLUEPRINT_WAIT) was called already.
+			b32 b_began = run->b_entered && (function->kind == BlueprintFunction_Action);
+			if(!b_began && !BlueprintManagerCallNode(blueprint_manager, run, blueprint, node, function, &result, error))
 			{
 				LOG(LogBlueprint, Error, "%s, box %u: %s", NameText(run->blueprint), node->id, error);
-				return false;
+				if(!run->extra.b_no_object)
+				{
+					return false;
+				}
+				run->extra.b_wait = false; // it began nothing: on to the next one
+				result = true;
 			}
-			if((function->kind == BlueprintFunction_Latent) && !result)
+			b32 b_waits = (function->kind == BlueprintFunction_Latent) ? !result : (run->extra.b_wait && BlueprintManagerObjectsRun(blueprint_manager, run));
+			if(b_waits)
 			{
 				run->b_entered = true;
 
@@ -2148,6 +2786,7 @@ BlueprintManagerAdvanceRun(blueprint_manager_t *blueprint_manager, blueprint_run
 		run->b_stop = node->b_next_stops[output];
 		run->seconds = 0.0f;
 		run->b_entered = false;
+		run->extra = {};
 		if(++run->boxes == BLUEPRINT_BOXES_PER_FRAME)
 		{
 			LOG(LogBlueprint, Error, "%s: %u boxes in a frame, it goes round without anything that waits: it ends there", NameText(run->blueprint),
@@ -2252,17 +2891,35 @@ BlueprintManagerUpdate(blueprint_manager_t *blueprint_manager, f32 dt)
 		}
 	}
 
-	// What was kept for an actor goes with it.
+	BlueprintManagerRemoveOver(blueprint_manager);
+
+	// An object is there while somebody runs with it, or waits for who does.
+	object_manager_t *object_manager = SUBSYSTEM(blueprint_manager->shared_data, ObjectManager);
+	for(u32 idx = 0;
+		idx < blueprint_manager->run_count;
+		++idx)
+	{
+		blueprint_run_t *run = &blueprint_manager->runs[idx];
+		ObjectManagerMarkUsed(object_manager, run->object);
+		for(u32 parameter = 0;
+			parameter < ArrayCount(run->extra.objects);
+			++parameter)
+		{
+			ObjectManagerMarkUsed(object_manager, run->extra.objects[parameter]);
+		}
+	}
+	ObjectManagerRemoveUnused(object_manager);
+
+	// What was kept for an actor or an object goes with it.
 	for(u32 idx = blueprint_manager->memory_count;
 		idx > 0;
 		--idx)
 	{
 		blueprint_memory_t *memory = &blueprint_manager->memories[idx - 1];
-		if(!ActorHandleIsNone(memory->actor) && !ActorManagerActorIsAlive(SUBSYSTEM(blueprint_manager->shared_data, ActorManager), memory->actor))
+		b32 b_object_gone = (memory->object.value != 0) && !ObjectManagerFind(object_manager, memory->object);
+		if(b_object_gone || (!ActorHandleIsNone(memory->actor) && !ActorManagerActorIsAlive(SUBSYSTEM(blueprint_manager->shared_data, ActorManager), memory->actor)))
 		{
 			*memory = blueprint_manager->memories[--blueprint_manager->memory_count];
 		}
 	}
-
-	BlueprintManagerRemoveOver(blueprint_manager);
 }

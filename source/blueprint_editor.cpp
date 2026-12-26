@@ -108,8 +108,10 @@ static const blueprint_editor_type_color_t k_blueprint_editor_type_colors[] =
 	{ MetaType_name_t,       "a text",         UI_COLOR(225, 110, 205, 255) },
 	{ MetaType_soft_asset_t, "an asset",       UI_COLOR(90, 150, 240, 255)  },
 	{ MetaType_actor_handle_t, "an actor",     UI_COLOR(245, 205, 80, 255)  },
+	{ MetaType_object_handle_t, "an object",   UI_COLOR(120, 200, 224, 255) }, // made of an asset
 	{ MetaType_blueprint_list_t, "a list",     UI_COLOR(205, 205, 215, 255) }, // of anything; one that is given has the colour of its elements
 };
+#define BLUEPRINT_EDITOR_WAIT        "wait until it is over" // BLUEPRINT_WAIT, for people
 #define BLUEPRINT_EDITOR_ENUM_COLOR  UI_COLOR(200, 160, 90, 255)
 #define BLUEPRINT_EDITOR_OTHER_COLOR UI_COLOR(150, 150, 150, 255)
 
@@ -667,11 +669,18 @@ BlueprintEditorOpen(blueprint_editor_t *blueprint_editor, name_t file)
 	return true;
 }
 
+/** Who reads the assets that the boxes say, 0 without the engine's subsystems. */
+internal_f asset_manager_t*
+BlueprintEditorAssets(blueprint_editor_t *blueprint_editor)
+{
+	return blueprint_editor->shared_data ? SUBSYSTEM(blueprint_editor->shared_data, AssetManager) : 0;
+}
+
 /** What is wrong with a box; also a tag that is not one of the project's (gameplay_tags.h), which only the editor knows. */
 internal_f b32
 BlueprintEditorNodeProblem(blueprint_editor_t *blueprint_editor, blueprint_node_t *node, char *problem)
 {
-	if(BlueprintNodeProblem(blueprint_editor->working, node, blueprint_editor->string_table, problem))
+	if(BlueprintNodeProblem(blueprint_editor->working, node, blueprint_editor->string_table, problem, BlueprintEditorAssets(blueprint_editor)))
 	{
 		return true;
 	}
@@ -689,7 +698,8 @@ BlueprintEditorNodeProblem(blueprint_editor_t *blueprint_editor, blueprint_node_
 internal_f void
 BlueprintEditorCheck(blueprint_editor_t *blueprint_editor)
 {
-	if(BlueprintFindProblem(blueprint_editor->working, blueprint_editor->string_table, &blueprint_editor->problem_node, blueprint_editor->problem))
+	if(BlueprintFindProblem(blueprint_editor->working, blueprint_editor->string_table, &blueprint_editor->problem_node, blueprint_editor->problem,
+	                        BlueprintEditorAssets(blueprint_editor)))
 	{
 		return;
 	}
@@ -917,6 +927,14 @@ BlueprintEditorConnectValue(blueprint_editor_t *blueprint_editor, u32 from, name
 	blueprint_node_t *node = BlueprintFindNode(blueprint_editor->working, to);
 	blueprint_function_desc_t *function = node ? BlueprintEditorFunction(node) : 0;
 	member_definition *member = (function && !NameIsNone(parameter)) ? BlueprintFindParameter(function, NameText(parameter)) : 0;
+	blueprint_inputs_t inputs;
+	if(function && !member && !NameIsNone(parameter))
+	{
+		// Or an Input of what it makes.
+		BlueprintNodeInputs(blueprint_editor->working, BlueprintEditorAssets(blueprint_editor), node, function, &inputs);
+		blueprint_input_t *input = BlueprintFindInput(&inputs, NameText(parameter));
+		member = input ? &input->member : 0;
+	}
 	if(!member)
 	{
 		return false;
@@ -938,7 +956,7 @@ BlueprintEditorConnectValue(blueprint_editor_t *blueprint_editor, u32 from, name
 		EditorNoticeSay(&blueprint_editor->notice, LogVerbosity_Warning, "What an event has is a filter: it is written, not wired");
 		return false;
 	}
-	if(type != member->meta_type)
+	if(!BlueprintWireFits(blueprint_editor->working, source, output, function, member))
 	{
 		char shown[BLUEPRINT_EDITOR_TEXT_MAX];
 		char takes[BLUEPRINT_EDITOR_TEXT_MAX];
@@ -953,7 +971,13 @@ BlueprintEditorConnectValue(blueprint_editor_t *blueprint_editor, u32 from, name
 		EditorNoticeSay(&blueprint_editor->notice, LogVerbosity_Warning, "They would go round: that box needs this one already");
 		return false;
 	}
-	return BlueprintNodeWireValue(node, parameter, from, output);
+	if(!BlueprintNodeWireValue(node, parameter, from, output))
+	{
+		EditorNoticeSay(&blueprint_editor->notice, LogVerbosity_Warning, "That box says %u values already, no more fit", BLUEPRINT_NODE_VALUES_MAX);
+		return false;
+	}
+	BlueprintNodeDropInputs(blueprint_editor->working, BlueprintEditorAssets(blueprint_editor), blueprint_editor->string_table, node, function);
+	return true;
 }
 
 /////////////////////
@@ -1156,13 +1180,16 @@ struct blueprint_editor_line_t
 	member_definition *of; // the parameter of an event (or the element of a loop) it is a part of, 0 = of none
 	b32 b_gives;           // a wire starts in it, not ends
 	member_definition of_loop; // what a loop gives has no struct with its members: this one, and member or of point to it
+	blueprint_input_t input;   // an Input of what it makes: member points to it
+	b32 b_input;
 };
 
 /** The idx-th line: its parameters (of an event, each one with its parts after it) and then the parts of its result, if they are structs.
- * False after the last one. */
+ * After the parameters, the Inputs of what it makes and whether it waits. False after the last one. */
 internal_f b32
-BlueprintEditorLine(blueprint_asset_t *blueprint, blueprint_node_t *node, u32 idx, blueprint_editor_line_t *line)
+BlueprintEditorLine(blueprint_editor_t *blueprint_editor, blueprint_node_t *node, u32 idx, blueprint_editor_line_t *line)
 {
+	blueprint_asset_t *blueprint = blueprint_editor->working;
 	blueprint_function_desc_t *function = BlueprintEditorFunction(node);
 	type_definition *type = BlueprintEditorParameters(node);
 	b32 b_event = function && (function->kind == BlueprintFunction_Event);
@@ -1182,6 +1209,22 @@ BlueprintEditorLine(blueprint_asset_t *blueprint, blueprint_node_t *node, u32 id
 			return true;
 		}
 		type_definition *broken = (b_event && !(member->flags & MemberFlag_IsArray)) ? BlueprintBrokenType(member->meta_type) : 0;
+		if(b_event && (member->meta_type == MetaType_object_handle_t))
+		{
+			// Of an object, its Inputs: the rest is not for the boxes.
+			asset_type_desc_t *asset_type = AssetTypeDesc(function->asset_types[parameter]);
+			type_definition *object = asset_type ? ReflectionFindType(asset_type->meta_type) : 0;
+			for(u32 part = 0;
+				object && (part < object->member_count);
+				++part)
+			{
+				*line = { (member_definition*)&object->members[part], member, true };
+				if((object->members[part].flags & MemberFlag_IsInput) && (at++ == idx))
+				{
+					return true;
+				}
+			}
+		}
 		for(u32 part = 0;
 			broken && (part < broken->member_count);
 			++part)
@@ -1192,6 +1235,22 @@ BlueprintEditorLine(blueprint_asset_t *blueprint, blueprint_node_t *node, u32 id
 				return true;
 			}
 		}
+	}
+	if(function && BlueprintFunctionMayWait(function))
+	{
+		blueprint_inputs_t inputs;
+		BlueprintNodeInputs(blueprint, BlueprintEditorAssets(blueprint_editor), node, function, &inputs);
+		*line = {};
+		if(idx - at < inputs.count)
+		{
+			line->input = inputs.inputs[idx - at];
+			line->b_input = true;
+			line->member = &line->input.member;
+			return true;
+		}
+		at += inputs.count;
+		line->member = BlueprintFindParameter(function, (char*)BLUEPRINT_WAIT);
+		return at == idx;
 	}
 	if(function && (function->kind == BlueprintFunction_Loop))
 	{
@@ -1240,17 +1299,22 @@ BlueprintEditorLine(blueprint_asset_t *blueprint, blueprint_node_t *node, u32 id
 internal_f char*
 BlueprintEditorLineName(blueprint_editor_line_t *line, char *text, u32 text_size)
 {
+	if(line->b_input)
+	{
+		text_format(text, text_size, "%s", line->input.name);
+		return text;
+	}
 	text_format(text, text_size, "%s%s%s", line->of ? (char*)line->of->name : (char*)"", (char*)(line->of ? "." : ""), line->member->name);
 	return text;
 }
 
 /** The lines under its title: those, what it is given and the parts of what it gives. */
 internal_f u32
-BlueprintEditorNodeRows(blueprint_asset_t *blueprint, blueprint_node_t *node)
+BlueprintEditorNodeRows(blueprint_editor_t *blueprint_editor, blueprint_node_t *node)
 {
 	blueprint_editor_line_t line;
 	u32 count = 0;
-	while(BlueprintEditorLine(blueprint, node, count, &line))
+	while(BlueprintEditorLine(blueprint_editor, node, count, &line))
 	{
 		++count;
 	}
@@ -1259,9 +1323,9 @@ BlueprintEditorNodeRows(blueprint_asset_t *blueprint, blueprint_node_t *node)
 
 /** The size of a box at zoom 100: as many lines as it has. */
 internal_f f32
-BlueprintEditorNodeHeight(blueprint_asset_t *blueprint, blueprint_node_t *node)
+BlueprintEditorNodeHeight(blueprint_editor_t *blueprint_editor, blueprint_node_t *node)
 {
-	u32 rows = BlueprintEditorNodeRows(blueprint, node);
+	u32 rows = BlueprintEditorNodeRows(blueprint_editor, node);
 	return BLUEPRINT_EDITOR_NODE_ROW * (f32)(1 + rows) + ((rows > 0) ? 6.0f : 0.0f);
 }
 
@@ -1281,7 +1345,7 @@ BlueprintEditorToWindow(blueprint_editor_t *blueprint_editor, f32 x, f32 y, f32 
 global_f ui_rect_t
 BlueprintEditorNodeRect(blueprint_editor_t *blueprint_editor, blueprint_node_t *node)
 {
-	return BlueprintEditorToWindow(blueprint_editor, node->x, node->y, BLUEPRINT_EDITOR_NODE_WIDTH, BlueprintEditorNodeHeight(blueprint_editor->working, node));
+	return BlueprintEditorToWindow(blueprint_editor, node->x, node->y, BLUEPRINT_EDITOR_NODE_WIDTH, BlueprintEditorNodeHeight(blueprint_editor, node));
 }
 
 global_f void
@@ -1307,7 +1371,7 @@ BlueprintEditorValuePoint(blueprint_editor_t *blueprint_editor, blueprint_node_t
 	}
 	blueprint_editor_line_t line;
 	for(u32 idx = 0;
-		!NameIsNone(parameter) && (row == 0) && BlueprintEditorLine(blueprint_editor->working, node, idx, &line);
+		!NameIsNone(parameter) && (row == 0) && BlueprintEditorLine(blueprint_editor, node, idx, &line);
 		++idx)
 	{
 		char name[BLUEPRINT_EDITOR_TEXT_MAX];
@@ -1455,7 +1519,7 @@ BlueprintEditorNodeRects(arena_t *arena, blueprint_editor_t *blueprint_editor, u
 		++idx)
 	{
 		blueprint_node_t *node = &blueprint_editor->working->nodes[idx];
-		rects[idx] = { node->x, node->y, node->x + BLUEPRINT_EDITOR_NODE_WIDTH, node->y + BlueprintEditorNodeHeight(blueprint_editor->working, node) };
+		rects[idx] = { node->x, node->y, node->x + BLUEPRINT_EDITOR_NODE_WIDTH, node->y + BlueprintEditorNodeHeight(blueprint_editor, node) };
 	}
 	return rects;
 }
@@ -2561,7 +2625,7 @@ BlueprintEditorAddComment(blueprint_editor_t *blueprint_editor, f32 x, f32 y)
 		ui_rect_t box = reroute ? ui_rect_t{ reroute->x - BLUEPRINT_EDITOR_COMMENT_AROUND, reroute->y - BLUEPRINT_EDITOR_COMMENT_AROUND - BLUEPRINT_EDITOR_NODE_ROW,
 		                                     reroute->x + BLUEPRINT_EDITOR_COMMENT_AROUND, reroute->y + BLUEPRINT_EDITOR_COMMENT_AROUND } : ui_rect_t{ node->x - BLUEPRINT_EDITOR_COMMENT_AROUND, node->y - BLUEPRINT_EDITOR_COMMENT_AROUND - BLUEPRINT_EDITOR_NODE_ROW,
 		                  node->x + BLUEPRINT_EDITOR_NODE_WIDTH + BLUEPRINT_EDITOR_COMMENT_AROUND,
-		                  node->y + BlueprintEditorNodeHeight(blueprint_editor->working, node) + BLUEPRINT_EDITOR_COMMENT_AROUND };
+		                  node->y + BlueprintEditorNodeHeight(blueprint_editor, node) + BLUEPRINT_EDITOR_COMMENT_AROUND };
 		if(b_first)
 		{
 			round = box;
@@ -2699,9 +2763,10 @@ BlueprintEditorDropWire(blueprint_editor_t *blueprint_editor, ui_state_t *ui)
 		{
 			parameter = NameFromText(blueprint_editor->string_table, (char*)BLUEPRINT_TARGET);
 		}
-		else if((idx >= 0) && BlueprintEditorLine(blueprint_editor->working, under, (u32)idx, &line) && !line.of && (!line.b_gives || (BlueprintEditorKind(under)->kind == BlueprintFunction_Event)))
+		else if((idx >= 0) && BlueprintEditorLine(blueprint_editor, under, (u32)idx, &line) && !line.of && (!line.b_gives || (BlueprintEditorKind(under)->kind == BlueprintFunction_Event)))
 		{
-			parameter = NameFromText(blueprint_editor->string_table, (char*)line.member->name);
+			char name[BLUEPRINT_EDITOR_TEXT_MAX];
+			parameter = NameFromText(blueprint_editor->string_table, BlueprintEditorLineName(&line, name, sizeof(name)));
 		}
 
 		if(!NameIsNone(parameter))
@@ -2731,7 +2796,8 @@ BlueprintEditorDrawListSquare(ui_draw_list_t *draw, ui_box_t *box)
 /** The square of a value: of a parameter or, with b_gives, of something the box gives (its result, parameter = NAME_NONE). A wire is pulled from the ones that give it; from
  * one that has a wire, that wire is taken off; the right button cuts it. While one is pulled, only the ones where it fits have their colour. */
 internal_f void
-BlueprintEditorBuildValueSquare(blueprint_editor_t *blueprint_editor, ui_state_t *ui, blueprint_node_t *node, name_t parameter, u32 meta_type, b32 b_gives, b32 b_list = false)
+BlueprintEditorBuildValueSquare(blueprint_editor_t *blueprint_editor, ui_state_t *ui, blueprint_node_t *node, name_t parameter, u32 meta_type, b32 b_gives, b32 b_list = false,
+                                member_definition *member = 0)
 {
 	b_list = b_list || (meta_type == MetaType_blueprint_list_t);
 	blueprint_value_t *value = b_gives ? 0 : BlueprintFindValue(node, NameText(parameter));
@@ -2755,6 +2821,10 @@ BlueprintEditorBuildValueSquare(blueprint_editor_t *blueprint_editor, ui_state_t
 	b32 b_pulling = (blueprint_editor->wire_from != 0) && blueprint_editor->b_wire_value;
 	blueprint_node_t *source = b_pulling ? BlueprintFindNode(blueprint_editor->working, blueprint_editor->wire_from) : 0;
 	b32 b_fits = !b_gives && source && (source != node) && (BlueprintNodeOutputType(blueprint_editor->working, source, blueprint_editor->wire_value) == meta_type);
+	if(!b_gives && source && (source != node) && member)
+	{
+		b_fits = BlueprintWireFits(blueprint_editor->working, source, blueprint_editor->wire_value, BlueprintEditorFunction(node), member); // an object, to who makes one
+	}
 	square->background_color = (b_gives || b_wired || b_fits) ? color : ui->theme.field_background;
 	square->border_color = (b_pulling && !b_fits) ? ui->theme.border : color;
 	square->custom_draw = b_list ? BlueprintEditorDrawListSquare : 0;
@@ -3029,7 +3099,7 @@ BlueprintEditorBuildRows(blueprint_editor_t *blueprint_editor, ui_state_t *ui, b
 	b32 b_event = (BlueprintEditorKind(node)->kind == BlueprintFunction_Event);
 	blueprint_editor_line_t line;
 	for(u32 idx = 0;
-		BlueprintEditorLine(blueprint_editor->working, node, idx, &line);
+		BlueprintEditorLine(blueprint_editor, node, idx, &line);
 		++idx)
 	{
 		// Part of a struct it gives: only its name, and its square.
@@ -3043,16 +3113,18 @@ BlueprintEditorBuildRows(blueprint_editor_t *blueprint_editor, ui_state_t *ui, b
 			BlueprintEditorBuildValueSquare(blueprint_editor, ui, node, gives, member->meta_type, true, (member->flags & MemberFlag_IsArray) != 0);
 			continue;
 		}
-		blueprint_value_t *value = BlueprintFindValue(node, (char*)member->name);
+		blueprint_value_t *value = BlueprintFindValue(node, wire_name);
 		blueprint_node_t *source = value ? BlueprintFindNode(blueprint_editor->working, value->from) : 0;
+		b32 b_wait = !line.b_input && cstr_compare(member->name, (char*)BLUEPRINT_WAIT);
+		b32 b_in_struct = !line.b_input && !b_wait; // where the visits keep what it was
 		char name[BLUEPRINT_EDITOR_TEXT_MAX];
-		EditorToolShownName((char*)member->name, name, sizeof(name));
+		EditorToolShownName(b_wait ? (char*)BLUEPRINT_EDITOR_WAIT : (char*)member->name, name, sizeof(name));
 		if(source)
 		{
 			// By a wire: from whom and, a moment after it is done, what it was.
 			blueprint_visit_t *visit = BlueprintEditorLastVisit(blueprint_editor, node->id);
 			char calculated[BLUEPRINT_VALUE_TEXT_MAX] = {};
-			if(visit && (ReflectionFindType(visit->parameters_type) == type) && (BlueprintEditorNodeLight(blueprint_editor, node->id, 0) > 0.0f))
+			if(visit && b_in_struct && (ReflectionFindType(visit->parameters_type) == type) && (BlueprintEditorNodeLight(blueprint_editor, node->id, 0) > 0.0f))
 			{
 				BlueprintWriteValueText(member, visit->parameters, calculated, sizeof(calculated));
 				// An actor, by its name if it has one.
@@ -3084,17 +3156,28 @@ BlueprintEditorBuildRows(blueprint_editor_t *blueprint_editor, ui_state_t *ui, b
 			{
 				EditorAssetShownName(NameText(written), shown, sizeof(shown));
 			}
+			else if(line.b_input)
+			{
+				// What its asset says, if it is known.
+				BlueprintInputWriteDefault(BlueprintEditorAssets(blueprint_editor), node, BlueprintEditorFunction(node), &line.input, shown, sizeof(shown));
+			}
+			else if(b_wait)
+			{
+				text_format(shown, sizeof(shown), "false");
+			}
 			else if(!b_event && !BlueprintValueMustBeWritten(member) && (member->meta_type != MetaType_blueprint_list_t))
 			{
 				// Not written: what it is worth.
 				SCRATCH_ARENA(&g_memory.transient);
 				BlueprintWriteValueText(member, push_size_zeroed(temp_arena, type->size), shown, sizeof(shown));
 			}
-			text_format(text, sizeof(text), "%s: %s", name, shown);
+			// The object of an event has nothing to be written: its name, with its Inputs under it.
+			b32 b_object = (member->meta_type == MetaType_object_handle_t);
+			text_format(text, sizeof(text), b_object ? (char*)"%s" : (char*)"%s: %s", name, shown);
 			BlueprintEditorBuildRow(blueprint_editor, ui, row++, text, NameIsNone(written) ? ui->theme.text_weak : ui->theme.text, false,
 			                        b_event ? 0.0f : BLUEPRINT_EDITOR_VALUE_HANDLE);
 		}
-		BlueprintEditorBuildValueSquare(blueprint_editor, ui, node, gives, member->meta_type, b_event);
+		BlueprintEditorBuildValueSquare(blueprint_editor, ui, node, gives, member->meta_type, b_event, false, member);
 	}
 	blueprint_function_desc_t *function = BlueprintEditorFunction(node);
 	if(function && (function->kind == BlueprintFunction_Value))
@@ -3217,7 +3300,7 @@ BlueprintEditorBuildComments(blueprint_editor_t *blueprint_editor, ui_state_t *u
 			{
 				blueprint_node_t *node = &blueprint_editor->working->nodes[node_idx];
 				if((node->x >= comment->x) && (node->x + BLUEPRINT_EDITOR_NODE_WIDTH <= comment->x + comment->width) &&
-				   (node->y >= comment->y) && (node->y + BlueprintEditorNodeHeight(blueprint_editor->working, node) <= comment->y + comment->height))
+				   (node->y >= comment->y) && (node->y + BlueprintEditorNodeHeight(blueprint_editor, node) <= comment->y + comment->height))
 				{
 					blueprint_editor->carried[blueprint_editor->carried_count++] = { node->id, false, node->x, node->y };
 				}
@@ -3631,7 +3714,7 @@ BlueprintEditorWireParameter(blueprint_editor_t *blueprint_editor, blueprint_fun
 		type && (idx < type->member_count);
 		++idx)
 	{
-		if(type->members[idx].meta_type == meta_type)
+		if(BlueprintWireFits(blueprint_editor->working, source, blueprint_editor->wire_value, function, (member_definition*)&type->members[idx]))
 		{
 			return (member_definition*)&type->members[idx];
 		}
@@ -4449,8 +4532,22 @@ BlueprintEditorBuildProperty(blueprint_editor_t *blueprint_editor, ui_state_t *u
 			property->text = NameFromText(blueprint_editor->string_table, text);
 		}
 	}
-	BlueprintEditorBuildText(ui, UI_STACK_TOP(ui, font), (char*)"Each actor has its own, and it begins the same for all",
-	                         BLUEPRINT_EDITOR_RIGHT_WIDTH - 40.0f, ui->theme.text_weak);
+	// An Input, in the blueprint of something that is made with them (a camera effect); a list cannot be one.
+	blueprint_needs_t needs;
+	BlueprintNeeds(blueprint_editor->working, &needs);
+	blueprint_function_desc_t *event = needs.asset_event ? BlueprintFunctionFind(needs.asset_event) : 0;
+	b32 b_can_input = !type->list && event && AssetTypeHasInputs(event->asset_type);
+	char *said = (char*)"Each actor has its own, and it begins the same for all";
+	if(b_can_input || property->b_input)
+	{
+		b32 b_input = property->b_input;
+		if(UICheckbox(ui, "Input###property_input", &b_input).b_clicked)
+		{
+			property->b_input = (b_input != 0);
+		}
+		said = (char*)(b_input ? "The box that uses it shows this one, and can change how it begins" : "Only of this blueprint: mark Input so that the box that uses it can change it");
+	}
+	BlueprintEditorBuildText(ui, UI_STACK_TOP(ui, font), said, BLUEPRINT_EDITOR_RIGHT_WIDTH - 40.0f, ui->theme.text_weak);
 	if(UIButton(ui, "Delete###property_delete").b_clicked)
 	{
 		BlueprintEditorDeleteProperty(blueprint_editor, idx);
@@ -4625,6 +4722,83 @@ BlueprintEditorBuildRunning(blueprint_editor_t *blueprint_editor, ui_state_t *ui
 	UIPanelEnd(ui);
 }
 
+/** The Inputs of what this box makes, by the asset that is picked in it: written, by a wire, or as the asset says; and whether it waits. */
+internal_f void
+BlueprintEditorBuildInputs(blueprint_editor_t *blueprint_editor, ui_state_t *ui, blueprint_node_t *node, blueprint_function_desc_t *function,
+                           editor_property_context_t *context)
+{
+	blueprint_inputs_t inputs;
+	BlueprintNodeInputs(blueprint_editor->working, BlueprintEditorAssets(blueprint_editor), node, function, &inputs);
+	for(u32 idx = 0;
+		idx <= inputs.count;
+		++idx)
+	{
+		// The last one is whether it waits.
+		b32 b_wait = (idx == inputs.count);
+		blueprint_input_t *input = b_wait ? 0 : &inputs.inputs[idx];
+		member_definition member = b_wait ? *BlueprintFindParameter(function, (char*)BLUEPRINT_WAIT) : input->member;
+		member.offset = 0;
+		name_t value_name = NameFromText(blueprint_editor->string_table, b_wait ? (char*)BLUEPRINT_WAIT : input->name);
+		blueprint_value_t *value = BlueprintFindValue(node, NameText(value_name));
+		char name[BLUEPRINT_EDITOR_TEXT_MAX];
+		EditorToolShownName(b_wait ? (char*)BLUEPRINT_EDITOR_WAIT : (char*)member.name, name, sizeof(name));
+		if(value && (value->from != 0))
+		{
+			BlueprintEditorBuildWired(blueprint_editor, ui, node, value, name, member.meta_type);
+			continue;
+		}
+		char text[BLUEPRINT_EDITOR_TEXT_MAX * 2];
+		if(member.meta_type == MetaType_actor_handle_t)
+		{
+			text_format(text, sizeof(text), "%s: an actor, by a wire", name);
+			UILabel(ui, text).box->text_color = BlueprintEditorTypeColor(member.meta_type);
+			continue;
+		}
+
+		// What it says or, without it, what the asset does.
+		char written[BLUEPRINT_VALUE_TEXT_MAX] = {};
+		b32 b_said = value && !NameIsNone(value->text);
+		if(b_said)
+		{
+			text_format(written, sizeof(written), "%s", NameText(value->text));
+		}
+		else if(input)
+		{
+			BlueprintInputWriteDefault(BlueprintEditorAssets(blueprint_editor), node, function, input, written, sizeof(written));
+		}
+		u64 read[4] = {};
+		char error[SERIALIZER_ERROR_MAX];
+		type_definition *type = ReflectionFindType(member.meta_type);
+		if(!type || (type->size > sizeof(read)))
+		{
+			continue;
+		}
+		if(written[0])
+		{
+			BlueprintReadValue(blueprint_editor->string_table, &member, NameFromText(blueprint_editor->string_table, written), read, error);
+		}
+		text_format(text, sizeof(text), "%s###input_%s", name, NameText(value_name));
+		if(EditorDrawEditableValue(ui, text, member.name, member.meta_type, read, context))
+		{
+			BlueprintWriteValueText(&member, read, written, sizeof(written));
+			b32 b_nothing = b_wait && !*(bool*)read;
+			if(!BlueprintNodeSayValue(node, value_name, b_nothing ? NAME_NONE : NameFromText(blueprint_editor->string_table, written)))
+			{
+				EditorNoticeSay(&blueprint_editor->notice, LogVerbosity_Warning, "That box says %u values already, no more fit", BLUEPRINT_NODE_VALUES_MAX);
+			}
+		}
+		else if(b_said && input)
+		{
+			// Back to what the asset says.
+			text_format(text, sizeof(text), "As its asset says###input_reset_%s", NameText(value_name));
+			if(UIButton(ui, text).b_clicked)
+			{
+				BlueprintNodeSayValue(node, value_name, NAME_NONE);
+			}
+		}
+	}
+}
+
 /** The box picked: what it does and what it is given. With the menu open, the function under the mouse. */
 internal_f void
 BlueprintEditorBuildPicked(blueprint_editor_t *blueprint_editor, ui_state_t *ui, font_t *font, ui_rect_t rect)
@@ -4756,6 +4930,13 @@ BlueprintEditorBuildPicked(blueprint_editor_t *blueprint_editor, ui_state_t *ui,
 				BlueprintEditorBuildWired(blueprint_editor, ui, node, value, name, member->meta_type);
 				continue;
 			}
+			if(member->meta_type == MetaType_object_handle_t)
+			{
+				char text[BLUEPRINT_EDITOR_TEXT_MAX * 2];
+				text_format(text, sizeof(text), "%s: the one that was applied, for the boxes after it", name);
+				BlueprintEditorBuildText(ui, font, text, text_width, BlueprintEditorTypeColor(member->meta_type));
+				continue;
+			}
 			if(member->meta_type == MetaType_blueprint_list_t)
 			{
 				char text[BLUEPRINT_EDITOR_TEXT_MAX * 2];
@@ -4767,7 +4948,7 @@ BlueprintEditorBuildPicked(blueprint_editor_t *blueprint_editor, ui_state_t *ui,
 			{
 				char text[BLUEPRINT_EDITOR_TEXT_MAX * 2];
 				b32 b_event = (function->kind == BlueprintFunction_Event);
-				char *how = b_event ? (char*)"%s: an actor, for the boxes after it" : cstr_compare(member->name, (char*)BLUEPRINT_WHOM) ? (char*)"%s: an actor, by a wire, or nobody" : (char*)"%s: an actor, by a wire";
+				char *how = b_event ? (char*)"%s: an actor, for the boxes after it" : (char*)"%s: an actor, by a wire";
 				text_format(text, sizeof(text), how, name);
 				UILabel(ui, text).box->text_color = BlueprintEditorTypeColor(member->meta_type);
 				continue;
@@ -4781,7 +4962,6 @@ BlueprintEditorBuildPicked(blueprint_editor_t *blueprint_editor, ui_state_t *ui,
 			}
 
 			// An asset, only of the class its function says.
-			context.blueprint_event = cstr_compare(function->name, (char*)"CameraEffectApply") ? (char*)"OnCameraEffect" : 0;
 			context.soft_asset_type = function->asset_types[idx] ? function->asset_types[idx] : EditorSoftAssetClass(function->parameters, (char*)member->name);
 			char label[BLUEPRINT_EDITOR_TEXT_MAX * 2];
 			text_format(label, sizeof(label), "%s###%s", name, member->name);
@@ -4792,7 +4972,13 @@ BlueprintEditorBuildPicked(blueprint_editor_t *blueprint_editor, ui_state_t *ui,
 		}
 		if(b_changed)
 		{
+			// Another asset may have other Inputs: the ones that are called the same stay.
 			BlueprintNodeWriteValues(blueprint_editor->string_table, node, function, parameters);
+			BlueprintNodeDropInputs(blueprint_editor->working, BlueprintEditorAssets(blueprint_editor), blueprint_editor->string_table, node, function);
+		}
+		if(BlueprintFunctionMayWait(function))
+		{
+			BlueprintEditorBuildInputs(blueprint_editor, ui, node, function, &context);
 		}
 	}
 	UIColumnEnd(ui);

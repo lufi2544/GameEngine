@@ -228,9 +228,9 @@ DataAssetInspectorFindLists(data_asset_inspector_t *tool, type_definition *struc
 	{
 		member_definition *member = (member_definition*)&struct_type->members[idx];
 		type_definition *element_type = (member->flags & MemberFlag_IsArray) ? ReflectionFindType(member->meta_type) : 0;
-		if(!element_type)
+		if(!element_type || (member->meta_type == MetaType_object_input_t))
 		{
-			continue;
+			continue; // the second one is seen as fields (DataAssetInspectorBuildInputs)
 		}
 		if(tool->list_count == DATA_ASSET_INSPECTOR_LISTS_MAX)
 		{
@@ -635,6 +635,88 @@ DataAssetInspectorBuildLists(data_asset_inspector_t *tool, ui_state_t *ui, ui_re
 	}
 }
 
+/** What the asset says of the Inputs of its blueprint (object_input_t), one field for each: the ones it does not say are as the blueprint does. What it
+ * says of one that is not there any more is seen in red, to be taken off. */
+internal_f void
+DataAssetInspectorBuildInputs(data_asset_inspector_t *tool, ui_state_t *ui, editor_property_context_t *context)
+{
+	type_definition *struct_type = ReflectionFindType(tool->asset_type_desc->meta_type);
+	member_definition *list = 0;
+	for(u32 idx = 0;
+		idx < struct_type->member_count;
+		++idx)
+	{
+		member_definition *member = (member_definition*)&struct_type->members[idx];
+		list = ((member->meta_type == MetaType_object_input_t) && (member->flags & MemberFlag_IsArray)) ? member : list;
+	}
+	blueprint_asset_t *blueprint = list ? BlueprintOfAssetData(SUBSYSTEM(tool->shared_data, AssetManager), tool->working, tool->asset_type_desc->asset_type) : 0;
+	if(!blueprint)
+	{
+		return;
+	}
+	object_input_t *said = (object_input_t*)(tool->working + list->offset);
+	char text[DATA_ASSET_INSPECTOR_LABEL_MAX];
+	for(u32 idx = 0;
+		(idx < ArrayCount(blueprint->properties)) && !NameIsNone(blueprint->properties[idx].name);
+		++idx)
+	{
+		// An actor cannot be written: only a box gives it. One called as a field of the class is that field.
+		blueprint_property_t *property = &blueprint->properties[idx];
+		blueprint_property_type_desc_t *type = BlueprintPropertyType(property->type);
+		char *name = NameText(property->name);
+		if(!property->b_input || type->list || (type->type == BlueprintProperty_Actor) || BlueprintFindMember(struct_type, name, cstr_size(name)))
+		{
+			continue;
+		}
+		u32 used = SerializerArrayUsed(list, tool->working);
+		u32 at = 0;
+		while((at < used) && !NameEquals(said[at].name, property->name))
+		{
+			++at;
+		}
+		blueprint_property_t begins = *property;
+		begins.text = (at < used) ? said[at].text : property->text;
+		u64 value = 0;
+		BlueprintPropertyReadStart(&begins, &value);
+		char shown[DATA_ASSET_INSPECTOR_NAME_MAX];
+		text_format(text, sizeof(text), "%s###asset_input_%s", EditorToolShownName(name, shown, sizeof(shown)), name);
+		if(EditorDrawEditableValue(ui, text, name, type->meta_type, &value, context))
+		{
+			if(at == list->array_count)
+			{
+				EditorNoticeSay(&tool->notice, LogVerbosity_Error, "No room for more Inputs (%u)", list->array_count);
+				continue;
+			}
+			char written[BLUEPRINT_VALUE_TEXT_MAX];
+			member_definition member = { "text", type->meta_type, 0, 0, 0 };
+			BlueprintWriteValueText(&member, &value, written, sizeof(written));
+			said[at].name = property->name;
+			said[at].text = NameFromText(tool->string_table, written);
+		}
+	}
+
+	// The ones nobody hears.
+	for(u32 at = 0;
+		at < SerializerArrayUsed(list, tool->working);
+		++at)
+	{
+		blueprint_property_t *property = NameIsNone(said[at].name) ? 0 : BlueprintFindProperty(blueprint, said[at].name);
+		if(property && property->b_input)
+		{
+			continue;
+		}
+		text_format(text, sizeof(text), "%s = %s: its blueprint has no such Input", NameIsNone(said[at].name) ? (char*)"(nothing)" : NameText(said[at].name),
+		            NameIsNone(said[at].text) ? (char*)"" : NameText(said[at].text));
+		UILabel(ui, text).box->text_color = EDITOR_TOOL_RED;
+		text_format(text, sizeof(text), "Take it off###asset_input_off_%u", at);
+		if(UIButton(ui, text).b_clicked)
+		{
+			SerializerArrayRemove(list, tool->working, at);
+			break;
+		}
+	}
+}
+
 /** The asset's own fields, and the picked element's: drawn with the reflection, as the inspector draws a component. */
 internal_f void
 DataAssetInspectorBuildFields(data_asset_inspector_t *tool, ui_state_t *ui, ui_rect_t rect)
@@ -672,6 +754,7 @@ DataAssetInspectorBuildFields(data_asset_inspector_t *tool, ui_state_t *ui, ui_r
 	else
 	{
 		EditorDrawEditableProperties(ui, tool->asset_type_desc->meta_type, tool->working, &asset_context);
+		DataAssetInspectorBuildInputs(tool, ui, &context);
 	}
 	UIColumnEnd(ui);
 

@@ -877,7 +877,7 @@ EditorWarnBlueprints(editor_t *editor, editor_frame_t *frame)
 		// What is wrong in it, or what this actor has not.
 		u32 box = 0;
 		char problem[SERIALIZER_ERROR_MAX];
-		b32 b_wrong = BlueprintFindProblem(blueprint, frame->string_table, &box, problem);
+		b32 b_wrong = BlueprintFindProblem(blueprint, frame->string_table, &box, problem, asset_manager);
 		if(!b_wrong)
 		{
 			blueprint_needs_t needs;
@@ -1233,7 +1233,7 @@ EditorMakeAsset(editor_property_context_t *context, u32 asset_type, char *name)
 		}
 	}
 	char *reason = 0;
-	name_t path = EditorBrowserNewAsset(context->shared_data, folder, name, asset_type, &reason, context->blueprint_event);
+	name_t path = EditorBrowserNewAsset(context->shared_data, folder, name, asset_type, &reason);
 	if(NameIsNone(path))
 	{
 		LOG(LogEditor, Error, "%s NOT made: %s", name, reason);
@@ -1242,31 +1242,6 @@ EditorMakeAsset(editor_property_context_t *context, u32 asset_type, char *name)
 	LOG(LogEditor, Log, "New: %s", NameText(path));
 	AssetRegistryScan(asset_registry, AssetsDir(), context->shared_data);
 	return path;
-}
-
-/** If a blueprint has a box of this event, by the text of its file. Only while the list is open: nothing is kept. */
-internal_f b32
-EditorBlueprintSaysEvent(name_t path, char *event)
-{
-	SCRATCH_ARENA(&g_memory.transient);
-	buffer_t text = {};
-	char quoted[BLUEPRINT_NAME_MAX];
-	text_format(quoted, sizeof(quoted), "\"%s\"", event);
-	u32 length = cstr_size(quoted);
-	if(!PlatformReadFile(temp_arena, NameText(path), &text))
-	{
-		return false;
-	}
-	for(u64 at = 0;
-		at + length <= text.size;
-		++at)
-	{
-		if(bytes_compare((char*)text.data + at, quoted, length))
-		{
-			return true;
-		}
-	}
-	return false;
 }
 
 /** An asset as a dropdown: shows the current one's name (the whole path if it is not a known asset) and lists the ones of the class, or every one with
@@ -1316,10 +1291,6 @@ EditorDrawAssetPicker(ui_state_t *ui, char *member_name, u32 asset_type, char *n
 		char name[PLATFORM_MAX_PATH];
 		EditorAssetShownName(asset->name, name, sizeof(name));
 		if(!type || (asset->type == AssetType_None) || ((asset_type != AssetType_None) && (asset->type != asset_type)) || !EditorBrowserMatches(name, search))
-		{
-			continue;
-		}
-		if(context->blueprint_event && (asset->type == AssetType_Blueprint) && !EditorBlueprintSaysEvent(asset->path, context->blueprint_event))
 		{
 			continue;
 		}
@@ -1391,7 +1362,7 @@ static const editor_soft_asset_class_t k_editor_soft_asset_classes[] =
 	{ MetaType_game_mode_asset_t, "blueprint", AssetType_Blueprint },
 	{ MetaType_cook_executable_t, "icon", AssetType_Texture },
 	{ MetaType_function_GameModeChange_t, "mode", AssetType_GameMode },
-	{ MetaType_function_CameraEffectApply_t, "effect", AssetType_Blueprint },
+	{ MetaType_camera_effect_t, "blueprint", AssetType_Blueprint },
 };
 
 global_f u32
@@ -3042,7 +3013,7 @@ EditorBuildBlueprintNeeds(editor_t *editor, editor_frame_t *frame, ui_state_t *u
 	// A box that is wrong: what it does stops there.
 	u32 wrong_box = 0;
 	char problem[SERIALIZER_ERROR_MAX];
-	if(BlueprintFindProblem(blueprint, SUBSYSTEM(editor->shared_data, StringTable), &wrong_box, problem))
+	if(BlueprintFindProblem(blueprint, SUBSYSTEM(editor->shared_data, StringTable), &wrong_box, problem, SUBSYSTEM(editor->shared_data, AssetManager)))
 	{
 		char wrong[64];
 		UIRowBegin(ui, "");
@@ -5122,8 +5093,7 @@ EditorRunLevel(engine_t *engine, editor_tabs_t *editor_tabs, editor_tab_frame_t 
 	if(frame.new_asset_type != AssetType_None)
 	{
 		editor_browser_t *browser = &editor->browser;
-		name_t path = EditorBrowserNewAsset(&engine->shared_data, NameText(browser->folder), browser->new_name, frame.new_asset_type, &reason,
-		                                    frame.new_blueprint_event);
+		name_t path = EditorBrowserNewAsset(&engine->shared_data, NameText(browser->folder), browser->new_name, frame.new_asset_type, &reason);
 		if(!NameIsNone(path))
 		{
 			// Seen at once: selected, and nothing in the way.

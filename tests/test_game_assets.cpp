@@ -378,6 +378,18 @@ TEST_CASE_FIXTURE(tests_game_assets_fixture_t, "AssetManagerGet: of the class as
 		CHECK(NameIsNone(Note(asset, 0)->text));
 		CHECK(AssetManagerGet(asset_manager, Soft((char*)TESTS_GAME_ASSET_NOTES), TESTS_GAME_ASSET_TYPE) == asset);
 	}
+	SUBCASE("one that cannot be read: nothing, however many times it is asked for, until its file is good")
+	{
+		AssetManagerClearReflected(asset_manager);
+		TestsWriteTextFile(TESTS_GAME_ASSET_NOTES, "version 1 asset Notes { level");
+		CHECK(AssetManagerGet(asset_manager, Soft((char*)TESTS_GAME_ASSET_NOTES), TESTS_GAME_ASSET_TYPE) == nullptr);
+		CHECK(AssetManagerGet(asset_manager, Soft((char*)TESTS_GAME_ASSET_NOTES), TESTS_GAME_ASSET_TYPE) == nullptr);
+		TestsWriteTextFile(TESTS_GAME_ASSET_NOTES, "version 1 asset Notes { level 9 }");
+		asset_manager->reflected[0].write_time = 0;
+		AssetManagerUpdate(asset_manager, REFLECTED_ASSET_RELOAD_SECONDS);
+		CHECK(AssetManagerGet(asset_manager, Soft((char*)TESTS_GAME_ASSET_NOTES), TESTS_GAME_ASSET_TYPE) == asset);
+		CHECK(asset->level == 9);
+	}
 	SUBCASE("not before its time")
 	{
 		TestsWriteTextFile(TESTS_GAME_ASSET_NOTES, "version 1 asset Notes { level 9 }");

@@ -7,6 +7,7 @@ asset Blueprint
 			name "times"
 			type BlueprintProperty_Number
 			text "0"
+			b_input false
 		}
 	}
 	nodes

@@ -10,3 +10,7 @@
  * changes). */
 #define ASSET_GET(shared_data, soft, name) \
 	((asset_##name##_t*)AssetManagerGet(SUBSYSTEM((shared_data), AssetManager), (soft), GameType_##name))
+
+/** As OBJECT_CREATE (asset_types.h), of a class of the game: a copy of the asset, to be changed and given to whoever asks for one. */
+#define GAME_OBJECT_CREATE(shared_data, soft, name) \
+	((asset_##name##_t*)ObjectManagerCreate(SUBSYSTEM((shared_data), ObjectManager), (soft), GameType_##name))

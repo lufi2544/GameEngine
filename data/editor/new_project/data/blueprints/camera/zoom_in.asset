@@ -1,6 +1,15 @@
 version 1
 asset Blueprint
 {
+	properties
+	{
+		{
+			name "view_height"
+			type BlueprintProperty_Decimal
+			text "7"
+			b_input true
+		}
+	}
 	nodes
 	{
 		{
@@ -24,8 +33,8 @@ asset Blueprint
 			{
 				{
 					name "view_height"
-					text "7"
-					from 0
+					text ""
+					from 3
 					through 0
 					output ""
 				}
@@ -34,7 +43,24 @@ asset Blueprint
 					text ""
 					from 1
 					through 0
-					output "seconds"
+					output "effect.seconds"
+				}
+			}
+		}
+		{
+			id 3
+			function "PropertyGetDecimal"
+			target ""
+			x 40
+			y 300
+			values
+			{
+				{
+					name "property"
+					text "view_height"
+					from 0
+					through 0
+					output ""
 				}
 			}
 		}

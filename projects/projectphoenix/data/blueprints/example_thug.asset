@@ -7,6 +7,7 @@ asset Blueprint
 			name "talked"
 			type BlueprintProperty_YesNo
 			text ""
+			b_input false
 		}
 	}
 	nodes

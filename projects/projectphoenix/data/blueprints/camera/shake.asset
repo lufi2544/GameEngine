@@ -27,14 +27,14 @@ asset Blueprint
 					text ""
 					from 1
 					through 0
-					output "strength"
+					output "effect.strength"
 				}
 				{
 					name "seconds"
 					text ""
 					from 1
 					through 0
-					output "seconds"
+					output "effect.seconds"
 				}
 			}
 		}

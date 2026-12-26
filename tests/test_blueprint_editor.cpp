@@ -2290,6 +2290,165 @@ TEST_CASE_FIXTURE(tests_blueprint_reroutes_t, "as many bridges as there can be, 
 	MESSAGE("a frame with every box there can be: " << (u32)(best * 1000.0) << " us, and with every bridge " << (u32)(best_with * 1000.0) << " us");
 }
 
+/////////////////////
+//// The Inputs of what a box makes
+
+#define TESTS_EDITOR_EFFECT      "engine_tests_editor_effect.tmp"
+#define TESTS_EDITOR_EFFECT_2    "engine_tests_editor_effect_2.tmp"
+#define TESTS_EDITOR_EFFECT_BP   "engine_tests_editor_effect_bp.tmp"
+#define TESTS_EDITOR_EFFECT_BP_2 "engine_tests_editor_effect_bp_2.tmp"
+
+/* Two effects: one whose blueprint asks for `times` and `whom`, and another for `times` and `color`, that is a text there. */
+struct tests_effect_editor_t : tests_blueprint_editor_t
+{
+	tests_effect_editor_t()
+	{
+		arena_t memory = TestsReflectedAssetMemory(); // a copy: AssetManagerInit cuts what it takes
+		REQUIRE(AssetManagerInit(assets.asset_manager, &memory, &g_engine->shared_data));
+		assets.Add(AssetType_CameraEffect, TESTS_EDITOR_EFFECT, "");
+		assets.Add(AssetType_CameraEffect, TESTS_EDITOR_EFFECT_2, "");
+		assets.Add(AssetType_Blueprint, TESTS_EDITOR_EFFECT_BP, "");
+		assets.Add(AssetType_Blueprint, TESTS_EDITOR_EFFECT_BP_2, "");
+		const char *event = "nodes { { id 1 function \"OnCameraEffect\" } }";
+		TestsWriteTextFile((char*)TESTS_EDITOR_EFFECT_BP, TestsFormat("version 1 asset Blueprint { properties { { name \"times\" type BlueprintProperty_Number text \"3\" b_input true }"
+		                   "{ name \"whom\" type BlueprintProperty_Actor b_input true } } %s }", event).to_cstr());
+		TestsWriteTextFile((char*)TESTS_EDITOR_EFFECT_BP_2, TestsFormat("version 1 asset Blueprint { properties { { name \"times\" type BlueprintProperty_Number text \"4\" b_input true }"
+		                   "{ name \"height\" type BlueprintProperty_Decimal text \"6\" b_input true } } %s }", event).to_cstr());
+		TestsWriteTextFile((char*)TESTS_EDITOR_EFFECT, "version 1 asset CameraEffect { blueprint \"" TESTS_EDITOR_EFFECT_BP "\" strength 2 seconds 0.5 }");
+		TestsWriteTextFile((char*)TESTS_EDITOR_EFFECT_2, "version 1 asset CameraEffect { blueprint \"" TESTS_EDITOR_EFFECT_BP_2 "\" strength 1 seconds 1 }");
+		Open("{ id 1 function \"OnBegin\" x 0 y 0 next { 2 } }"
+		     "{ id 2 function \"CameraEffectApply\" x 300 y 0 values { { name \"effect\" text \"" TESTS_EDITOR_EFFECT "\" } { name \"effect.times\" text \"9\" } { name \"effect.whom\" from 3 } { name \"(wait)\" text \"true\" } } }"
+		     "{ id 3 function \"Self\" x 0 y 300 }");
+	}
+
+	~tests_effect_editor_t()
+	{
+		PlatformDeleteFile((char*)TESTS_EDITOR_EFFECT);
+		PlatformDeleteFile((char*)TESTS_EDITOR_EFFECT_2);
+		PlatformDeleteFile((char*)TESTS_EDITOR_EFFECT_BP);
+		PlatformDeleteFile((char*)TESTS_EDITOR_EFFECT_BP_2);
+	}
+
+	string_t Said(const char *name)
+	{
+		blueprint_value_t *value = BlueprintFindValue(Node(2), (char*)name);
+		return TestsText(!value ? (char*)"<nothing>" : (value->from != 0) ? (char*)"<wire>" : NameText(value->text));
+	}
+};
+
+TEST_CASE_FIXTURE(tests_effect_editor_t, "a box that makes an effect shows the Inputs of the one picked in it; another one, and they change: the same ones stay, in one undo")
+{
+	ClickNode(2);
+	CHECK_EQ(TestsText(blueprint_editor->problem), "");
+	CHECK(ShowsPart("strength: 2"));
+	CHECK(ShowsPart("times: 9"));
+	CHECK(ShowsPart("whom: "));
+	CHECK(ShowsPart("wait until it is over"));
+	CHECK_FALSE(ShowsPart("height"));
+
+	// Another asset, by its dropdown.
+	ClickText(TESTS_EDITOR_EFFECT);
+	ClickText(TESTS_EDITOR_EFFECT_2);
+	Frame();
+	CHECK_EQ(Said("effect"), TESTS_EDITOR_EFFECT_2);
+	CHECK_EQ(Said("effect.times"), "9");
+	CHECK_EQ(Said("effect.whom"), "<nothing>");
+	CHECK_EQ(Said("(wait)"), "true");
+	CHECK(ShowsPart("height: 6"));
+	CHECK_FALSE(ShowsPart("whom"));
+	CHECK(TestsContains(blueprint_editor->problem, (char*)"Box 3: Nobody needs it")); // who gave the one that is gone
+	BlueprintEditorUndo(blueprint_editor);
+	CHECK_EQ(Said("effect"), TESTS_EDITOR_EFFECT);
+	CHECK_EQ(Said("effect.whom"), "<wire>");
+
+	// As its asset says: it is not said any more.
+	Frame();
+	ClickText("As its asset says");
+	CHECK_EQ(Said("effect.times"), "<nothing>");
+	Frame();
+	CHECK(ShowsPart("times: 3"));
+}
+
+TEST_CASE_FIXTURE(tests_effect_editor_t, "wires to the Inputs of a box: of their type, from its line or by the functions; and what is not there is not wired")
+{
+	name_t whom = NameFromText(TestsLevelStrings(), (char*)"effect.whom");
+	name_t strength = NameFromText(TestsLevelStrings(), (char*)"effect.strength");
+	REQUIRE(BlueprintEditorConnectValue(blueprint_editor, 0, NAME_NONE, 2, whom));
+	CHECK_EQ(Said("effect.whom"), "<nothing>");
+	CHECK_FALSE(BlueprintEditorConnectValue(blueprint_editor, 3, NAME_NONE, 2, strength)); // an actor is no number
+	CHECK_FALSE(BlueprintEditorConnectValue(blueprint_editor, 3, NAME_NONE, 2, NameFromText(TestsLevelStrings(), (char*)"effect.height")));
+
+	// With the mouse, from the square of who gives it to the line of the Input.
+	f32 from_x = 0.0f;
+	f32 from_y = 0.0f;
+	f32 to_x = 0.0f;
+	f32 to_y = 0.0f;
+	Frame();
+	BlueprintEditorValuePoint(blueprint_editor, Node(3), NAME_NONE, &from_x, &from_y, true);
+	BlueprintEditorValuePoint(blueprint_editor, Node(2), whom, &to_x, &to_y, false);
+	Drag(from_x - 6.0f, from_y, to_x + 20.0f, to_y);
+	CHECK_EQ(Said("effect.whom"), "<wire>");
+	Frame();
+	CHECK_EQ(TestsText(blueprint_editor->problem), "");
+}
+
+TEST_CASE_FIXTURE(tests_effect_editor_t, "the Input of a property: only in the blueprint of something that has them, and its event gives the object with its Inputs")
+{
+	REQUIRE(BlueprintEditorAddProperty(blueprint_editor, (char*)"extra"));
+	Frame();
+	Frame();
+	CHECK_FALSE(ShowsPart("Input")); // of an actor
+
+	Open("{ id 1 function \"OnCameraEffect\" x 0 y 0 }");
+	CHECK(ShowsPart("strength"));
+	CHECK(ShowsPart("seconds"));
+	CHECK_FALSE(ShowsPart("blueprint:"));
+	REQUIRE(BlueprintEditorAddProperty(blueprint_editor, (char*)"extra"));
+	Frame();
+	ClickText("Input");
+	CHECK(blueprint_editor->working->properties[0].b_input);
+	REQUIRE(BlueprintEditorSave(blueprint_editor));
+	CHECK(TestsContains(TestsReadWholeFile(TESTS_BLUEPRINT_EDITOR_FILE).to_cstr(), (char*)"b_input true"));
+}
+
+TEST_CASE_FIXTURE(tests_effect_editor_t, "the asset says the Inputs of its blueprint as fields; one that is not there any more, in red, is taken off")
+{
+	static data_asset_inspector_t tool;
+	static u8 *memory_data = (u8*)push_size(&g_memory.permanent, DATA_ASSET_INSPECTOR_MEMORY + 64);
+	arena_t memory = {};
+	memory.data = memory_data;
+	memory.size = DATA_ASSET_INSPECTOR_MEMORY + 64;
+	TestsWriteTextFile((char*)TESTS_EDITOR_EFFECT, "version 1 asset CameraEffect { blueprint \"" TESTS_EDITOR_EFFECT_BP "\" strength 2 inputs { { name \"gone\" text \"1\" } } }");
+	DataAssetInspectorInit(&tool, &memory, TestsSharedData(), AssetTypeDesc(AssetType_CameraEffect));
+	REQUIRE(DataAssetInspectorOpen(&tool, NameFromText(TestsLevelStrings(), (char*)TESTS_EDITOR_EFFECT)));
+	CHECK_EQ(tool.list_count, 0u); // they are fields, not a list
+	for(u32 idx = 0;
+		idx < 2;
+		++idx)
+	{
+		UIDrawClear(&g_tests_ui_draw);
+		DataAssetInspectorUpdate(&tool, &window.ui, &window.input, &g_tests_ui_draw, &window.font, 0.0f);
+	}
+	CHECK(ShowsPart("times"));
+	CHECK_FALSE(ShowsPart("whom")); // an actor is not written
+	CHECK(ShowsPart("gone = 1: its blueprint has no such Input"));
+	ui_box_t *box = TestsEditorFindUIBox(&window.ui, (char*)"Take it off", true);
+	REQUIRE(box);
+	window.MoveMouse(box->visible_rect.x0 + 3.0f, box->visible_rect.y0 + 3.0f);
+	window.Press();
+	for(u32 idx = 0;
+		idx < 2;
+		++idx)
+	{
+		UIDrawClear(&g_tests_ui_draw);
+		DataAssetInspectorUpdate(&tool, &window.ui, &window.input, &g_tests_ui_draw, &window.font, 0.0f);
+		window.input.b_left_pressed = false;
+		window.Release();
+	}
+	window.input.b_left_released = false;
+	CHECK(NameIsNone(((camera_effect_t*)tool.working)->inputs[0].name));
+}
+
 TEST_SUITE_END();
 
 #endif // WITH_EDITOR

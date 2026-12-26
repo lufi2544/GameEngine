@@ -16,6 +16,7 @@
 #include "name.h"           // name_t: the texts it keeps (in the engine's string table)
 #include "class_desc.h"  // class_desc_t: a component or an asset by its name, the engine's and the game's
 #include "asset_types.h"    // soft_asset_t, and its own classes of asset
+#include "camera_effect.h"  // a camera effect: it makes one with OBJECT_CREATE
 #include "input_keys.h"     // InputKey, input_t and its readers (not input.h: g_input is the engine's)
 #include "log_categories.h" // LogGame, LogVerbosity_*
 #include "trace_scope.h"    // TRACE (engine_api_game.h)

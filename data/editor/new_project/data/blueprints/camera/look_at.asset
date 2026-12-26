@@ -1,6 +1,15 @@
 version 1
 asset Blueprint
 {
+	properties
+	{
+		{
+			name "whom"
+			type BlueprintProperty_Actor
+			text ""
+			b_input true
+		}
+	}
 	nodes
 	{
 		{
@@ -25,16 +34,33 @@ asset Blueprint
 				{
 					name "look_at"
 					text ""
-					from 1
+					from 3
 					through 0
-					output "whom"
+					output ""
 				}
 				{
 					name "seconds"
 					text ""
 					from 1
 					through 0
-					output "seconds"
+					output "effect.seconds"
+				}
+			}
+		}
+		{
+			id 3
+			function "PropertyGetActor"
+			target ""
+			x 40
+			y 300
+			values
+			{
+				{
+					name "property"
+					text "whom"
+					from 0
+					through 0
+					output ""
 				}
 			}
 		}

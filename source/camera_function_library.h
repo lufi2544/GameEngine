@@ -4,7 +4,7 @@
 /* The camera, for the blueprints: from any of them, and there is nobody to pick, because the player has one camera (player_controller.h). The ones
  * that ask for a Camera are about that actor: in the blueprint of an effect it is the camera itself.
  *
- * An effect is a blueprint with OnCameraEffect: it runs on the camera in use. What it leaves (a zoom, who it looks at) stays until another one changes
+ * An effect is an asset CameraEffect (camera_effect.h) whose blueprint hears OnCameraEffect: it runs on the camera in use. What it leaves (a zoom, who it looks at) stays until another one changes
  * it, CameraReset, or another camera. */
 
 /* The player sees with this camera from now on: change it, switch to another view. It goes there in these seconds, 0 at once. If there is none, the one
@@ -18,15 +18,20 @@ MY_FUNCTION(Category=Camera, Title="The player's camera")
 global_f actor_handle_t
 CameraOfPlayer(engine_shared_data_t *shared_data);
 
-/* The effect begins, in the camera that the player sees with. Whom, strength and seconds are what the box that applies it says. */
-MY_FUNCTION(Event, Component=Camera, Category=Camera, Title="When the effect starts")
+/* The effect begins, in the camera that the player sees with. The effect has what whoever applied it said: its strength, its seconds. */
+MY_FUNCTION(Event, DataAsset=CameraEffect, Category=Camera, Title="When the effect starts")
 global_f u32
-OnCameraEffect(engine_shared_data_t *shared_data, actor_t *actor, actor_handle_t whom, f32 strength, f32 seconds);
+OnCameraEffect(engine_shared_data_t *shared_data, actor_t *actor, camera_effect_t *effect);
 
-/* Runs a camera effect: shake, zoom, look at somebody, fade. Whom may be nobody; a strength or seconds of 0 are 1. It can wait until it is over. */
-MY_FUNCTION(Latent, Category=Camera, Title="Apply a camera effect")
-global_f b32
-CameraEffectApply(blueprint_call_t *call, soft_asset_t effect, actor_handle_t whom, f32 strength, f32 seconds, bool b_wait);
+/* Runs a camera effect: shake, zoom, look at somebody, fade. What is left empty is as the effect says. */
+MY_FUNCTION(Category=Camera, Title="Apply a camera effect")
+global_f void
+CameraEffectApply(engine_shared_data_t *shared_data, camera_effect_t *effect);
+
+// The game calls it too.
+MY_GAME_API()
+global_f void
+CameraEffectApply(engine_shared_data_t *shared_data, camera_effect_t *effect);
 
 /* The camera goes back to how it was: without what the effects left. */
 MY_FUNCTION(Latent, Category=Camera, Title="Reset the camera")

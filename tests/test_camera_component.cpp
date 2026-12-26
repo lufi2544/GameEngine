@@ -269,42 +269,249 @@ TEST_CASE_FIXTURE(tests_camera_fixture_t, "Set the camera from a blueprint: by i
 	}
 }
 
-#define TESTS_CAMERA_EFFECT_FILE "engine_tests_camera_effect.tmp"
+#define TESTS_CAMERA_EFFECT_FILE     "engine_tests_camera_effect.tmp"
+#define TESTS_CAMERA_BLUEPRINT_FILE  "engine_tests_camera_effect_blueprint.tmp"
 
-TEST_CASE_FIXTURE(tests_camera_fixture_t, "an effect is a blueprint that runs on the camera in use, with what the box says; the box waits for it if asked")
+/* With an effect: it trembles as its class says, and looks at `whom` and zooms to `height` (7 if nobody says it), Inputs of its blueprint. */
+struct tests_effect_fixture_t : tests_camera_fixture_t
 {
-	const char *effect = "version 1\nasset Blueprint { nodes { { id 1 function \"OnCameraEffect\" next { 2 } }"
-	                     "{ id 2 function \"CameraShake\" next { 3 } values { { name \"strength\" from 1 output \"strength\" } { name \"seconds\" from 1 output \"seconds\" } } }"
-	                     "{ id 3 function \"CameraLookAt\" next { 4 } values { { name \"look_at\" from 1 output \"whom\" } { name \"seconds\" from 1 output \"seconds\" } } }"
-	                     "{ id 4 function \"CameraZoomTo\" values { { name \"view_height\" text \"8\" } { name \"seconds\" text \"0.5\" } } } } }";
-	assets.Add(AssetType_Blueprint, TESTS_CAMERA_EFFECT_FILE, "");
-	REQUIRE(PlatformWriteFile((char*)TESTS_CAMERA_EFFECT_FILE, (char*)effect, cstr_size((char*)effect)));
-	actor_handle_t boss = At(7.0f, 0.0f);
-	REQUIRE(ActorManagerActorAddTag(actor_manager, boss, NameFromText(TestsLevelStrings(), (char*)"Enemy.Boss")));
-	Begin("{ id 1 function \"OnBegin\" next { 2 } }"
-	      "{ id 2 function \"CameraEffectApply\" next { 3 } values { { name \"effect\" text \"" TESTS_CAMERA_EFFECT_FILE "\" } { name \"whom\" from 9 }"
-	      "{ name \"strength\" text \"2\" } { name \"b_wait\" text \"true\" } } }"
-	      "{ id 3 function \"CameraReset\" next { 4 } values { { name \"seconds\" text \"0\" } } }"
-	      "{ id 4 function \"ActorDestroy\" }"
-	      "{ id 9 function \"ActorWithTag\" values { { name \"tag\" text \"Enemy.Boss\" } } }");
-	Frames(3, 0.1f);
-	CHECK_EQ(InUse()->live.shake_strength, 2.0f);
-	CHECK_EQ(InUse()->live.shake_seconds, 1.0f); // it said none
+	object_manager_t object_manager;
+	tests_subsystem_scope_t object_scope;
+	soft_asset_t effect;
+	actor_handle_t boss;
+
+	tests_effect_fixture_t() :
+		object_scope(Subsystem_ObjectManager, &object_manager)
+	{
+		ObjectManagerInit(&object_manager, 0, &g_engine->shared_data);
+		assets.Add(AssetType_Blueprint, TESTS_CAMERA_BLUEPRINT_FILE, "");
+		effect = { assets.Add(AssetType_CameraEffect, TESTS_CAMERA_EFFECT_FILE, "") };
+		WriteFile(TESTS_CAMERA_BLUEPRINT_FILE, "version 1\nasset Blueprint { properties { { name \"whom\" type BlueprintProperty_Actor b_input true }"
+		          "{ name \"height\" type BlueprintProperty_Decimal text \"7\" b_input true } { name \"mine\" type BlueprintProperty_Number text \"3\" } }"
+		          "nodes { { id 1 function \"OnCameraEffect\" next { 2 } }"
+		          "{ id 2 function \"CameraShake\" next { 3 } values { { name \"strength\" from 1 output \"effect.strength\" } { name \"seconds\" from 1 output \"effect.seconds\" } } }"
+		          "{ id 3 function \"CameraLookAt\" next { 4 } values { { name \"look_at\" from 5 } { name \"seconds\" from 1 output \"effect.seconds\" } } }"
+		          "{ id 4 function \"CameraZoomTo\" values { { name \"view_height\" from 6 } } }"
+		          "{ id 5 function \"PropertyGetActor\" values { { name \"property\" text \"whom\" } } }"
+		          "{ id 6 function \"PropertyGetDecimal\" values { { name \"property\" text \"height\" } } } } }");
+		WriteFile(TESTS_CAMERA_EFFECT_FILE, "version 1\nasset CameraEffect { blueprint \"" TESTS_CAMERA_BLUEPRINT_FILE "\" strength 1 seconds 0.5 }");
+		boss = At(7.0f, 0.0f);
+		REQUIRE(ActorManagerActorAddTag(actor_manager, boss, NameFromText(TestsLevelStrings(), (char*)"Enemy.Boss")));
+	}
+
+	~tests_effect_fixture_t()
+	{
+		PlatformDeleteFile((char*)TESTS_CAMERA_EFFECT_FILE);
+		PlatformDeleteFile((char*)TESTS_CAMERA_BLUEPRINT_FILE);
+	}
+
+	void WriteFile(const char *file, const char *text)
+	{
+		REQUIRE(PlatformWriteFile((char*)file, (char*)text, cstr_size((char*)text)));
+	}
+
+	// OnBegin, and the box that applies the effect with these values.
+	void Apply(const char *values, const char *rest = "", const char *next = "")
+	{
+		string_t nodes = TestsFormat("{ id 1 function \"OnBegin\" next { 2 } } { id 2 function \"CameraEffectApply\" %s values { { name \"effect\" text \"%s\" } %s } }"
+		                             "{ id 9 function \"ActorWithTag\" values { { name \"tag\" text \"Enemy.Boss\" } } } %s",
+		                             next, TESTS_CAMERA_EFFECT_FILE, values, rest);
+		Begin(nodes.to_cstr());
+	}
+
+	u32 Objects()
+	{
+		u32 count = 0;
+		for(u32 idx = 0;
+			idx < OBJECTS_MAX;
+			++idx)
+		{
+			count += (object_manager.objects[idx].handle.value != 0) ? 1 : 0;
+		}
+		return count;
+	}
+
+	string_t Problem(u32 id)
+	{
+		soft_asset_t soft = { path };
+		blueprint_asset_t *blueprint = (blueprint_asset_t*)AssetManagerGet(assets.asset_manager, soft, AssetType_Blueprint);
+		REQUIRE(blueprint);
+		char problem[SERIALIZER_ERROR_MAX] = {};
+		BlueprintNodeProblem(blueprint, BlueprintFindNode(blueprint, id), TestsLevelStrings(), problem, assets.asset_manager);
+		return TestsText(problem);
+	}
+};
+
+TEST_CASE_FIXTURE(tests_effect_fixture_t, "an effect with what the box says over what its asset says, and that over its blueprint; the box waits until it is over")
+{
+	Apply("{ name \"effect.whom\" from 9 } { name \"effect.strength\" text \"2\" } { name \"(wait)\" text \"true\" }",
+	      "{ id 3 function \"CameraReset\" next { 4 } values { { name \"seconds\" text \"0\" } } } { id 4 function \"ActorDestroy\" }", "next { 3 }");
+	Frames(2, 0.1f);
+	CHECK_EQ(Problem(2), "");
+	CHECK_EQ(InUse()->live.shake_strength, 2.0f); // the box
+	CHECK_EQ(InUse()->live.shake_seconds, 0.5f);  // the asset
 	CHECK(ActorHandleEqual(InUse()->live.look_at, boss));
-	Frames(12, 0.1f);
-	CHECK_GT(seen.target.x, 6.0f);
+	CHECK_EQ(Objects(), 1u);
+	Frames(5, 0.1f);
 	CHECK(ActorManagerActorIsAlive(actor_manager, actor)); // it waits
-	Frames(10, 0.1f);
+	CHECK_EQ(Objects(), 1u);
+	Frames(5, 0.1f);
 	CHECK_FALSE(ActorManagerActorIsAlive(actor_manager, actor));
-	CHECK_EQ(seen.view_height, 20.0f);
-	CHECK(ActorHandleIsNone(InUse()->live.look_at));
 	CHECK_EQ(blueprint_manager.run_count, 0u);
-	PlatformDeleteFile((char*)TESTS_CAMERA_EFFECT_FILE);
+	CHECK_EQ(Objects(), 0u); // it went by itself
+	CHECK_EQ(blueprint_manager.memory_count, 0u);
+	camera_effect_t *asset = (camera_effect_t*)AssetManagerGet(assets.asset_manager, effect, AssetType_CameraEffect);
+	CHECK_EQ(asset->strength, 1.0f); // the asset is as it was
 }
 
-TEST_CASE_FIXTURE(tests_camera_fixture_t, "the effects that come made: the game's and a new project's are valid and do what they say")
+TEST_CASE_FIXTURE(tests_effect_fixture_t, "an Input of the blueprint: as it begins, as the asset says, or as the box says; a wire of another type is refused")
 {
-	const char *folders[] = { "../data/blueprints/camera/", "../data/editor/new_project/data/blueprints/camera/" };
+	struct tests_height_t
+	{
+		const char *asset;
+		const char *box;
+		f32 height;
+	};
+	tests_height_t cases[] =
+	{
+		{ "", "", 7.0f },
+		{ "inputs { { name \"height\" text \"9\" } }", "", 9.0f },
+		{ "inputs { { name \"height\" text \"9\" } }", "{ name \"effect.height\" text \"11\" }", 11.0f },
+		{ "", "{ name \"effect.height\" from 9 }", 0.0f }, // an actor is no height: refused
+		{ "inputs { { name \"height\" text \"what\" } { name \"mine\" text \"4\" } }", "", 7.0f }, // it cannot be read, and that one is no Input
+	};
+	for(u32 idx = 0;
+		idx < ArrayCount(cases);
+		++idx)
+	{
+		CAPTURE(idx);
+		BlueprintManagerClear(&blueprint_manager);
+		AssetManagerClearReflected(assets.asset_manager);
+		string_t text = TestsFormat("version 1\nasset CameraEffect { blueprint \"%s\" strength 1 seconds 0 %s }", TESTS_CAMERA_BLUEPRINT_FILE, cases[idx].asset);
+		WriteFile(TESTS_CAMERA_EFFECT_FILE, text.to_cstr());
+		string_t nodes = TestsFormat("{ id 1 function \"OnBegin\" next { 2 } } { id 2 function \"CameraEffectApply\" values { { name \"effect\" text \"%s\" } { name \"effect.whom\" from 9 } %s } }"
+		                             "{ id 9 function \"ActorWithTag\" values { { name \"tag\" text \"Enemy.Boss\" } } }", TESTS_CAMERA_EFFECT_FILE, cases[idx].box);
+		Write(nodes.to_cstr());
+		if(idx == 0)
+		{
+			Attach(actor);
+		}
+		Frames(4, 0.1f);
+		if(idx == 3)
+		{
+			CHECK(TestsContains(Problem(2).to_cstr(), (char*)"effect.height is f32"));
+			continue;
+		}
+		CHECK_EQ(seen.view_height, cases[idx].height);
+	}
+}
+
+TEST_CASE_FIXTURE(tests_effect_fixture_t, "from C++: an object with its values, two at once, and none too many; the ones nobody applies go")
+{
+	Frame(0.1f);
+	engine_shared_data_t *shared_data = &g_engine->shared_data;
+	camera_effect_t *one = OBJECT_CREATE(shared_data, effect, CameraEffect);
+	camera_effect_t *two = OBJECT_CREATE(shared_data, effect, CameraEffect);
+	REQUIRE((one && two && (one != two)));
+	CHECK_EQ(one->strength, 1.0f);
+	one->strength = 5.0f;
+	CHECK_EQ(two->strength, 1.0f);
+	CameraEffectApply(shared_data, one);
+	CameraEffectApply(shared_data, two);
+	CHECK_EQ(blueprint_manager.run_count, 2u);
+	CameraEffectApply(shared_data, one); // still going on: once
+	CHECK_EQ(blueprint_manager.run_count, 2u);
+	u32 made = 0;
+	while(OBJECT_CREATE(shared_data, effect, CameraEffect))
+	{
+		++made;
+	}
+	CHECK_EQ(made, OBJECTS_MAX - 2u);
+	Frame(0.1f);
+	CHECK_LE(Objects(), 2u);
+	soft_asset_t blueprint = { NameFromText(TestsLevelStrings(), (char*)TESTS_CAMERA_BLUEPRINT_FILE) };
+	CHECK(OBJECT_CREATE(shared_data, blueprint, CameraEffect) == nullptr); // of another class
+	CHECK(OBJECT_CREATE(shared_data, SOFT_ASSET_NONE, CameraEffect) == nullptr);
+
+	// The game stops: all of them go.
+	REQUIRE(OBJECT_CREATE(shared_data, effect, CameraEffect));
+	BlueprintManagerClear(&blueprint_manager);
+	CHECK_EQ(Objects(), 0u);
+}
+
+TEST_CASE_FIXTURE(tests_effect_fixture_t, "an object by a wire is passed as it is: an effect that applies its own again; and the asset itself has nothing to give")
+{
+	// The one of the event goes to another box that asks for one: its strength is the one that was said.
+	WriteFile(TESTS_CAMERA_BLUEPRINT_FILE, "version 1\nasset Blueprint { nodes { { id 1 function \"OnCameraEffect\" next { 2 } }"
+	          "{ id 2 function \"WaitSeconds\" next { 3 } values { { name \"seconds\" from 1 output \"effect.seconds\" } } }"
+	          "{ id 3 function \"TestsTakeEffect\" values { { name \"effect\" from 1 output \"effect\" } { name \"effect.strength\" text \"50\" } } } } }");
+	static f32 g_taken;
+	g_taken = 0.0f;
+	blueprint_functions_added_t before = g_blueprint_functions_added;
+	blueprint_function_desc_t row = {};
+	row.kind = BlueprintFunction_Action;
+	row.name = (char*)"TestsTakeEffect";
+	row.help = (char*)"";
+	row.parameters = MetaType_function_CameraEffectApply_t;
+	row.asset_types[0] = AssetType_CameraEffect;
+	row.loaded_count = 1;
+	blueprint_function_code_t code = { (char*)"TestsTakeEffect", [](blueprint_call_t *call, blueprint_given_t *given, void *parameters, void *result) -> b32
+	{
+		g_taken = ((camera_effect_t*)given->assets[0])->strength;
+		return true;
+	} };
+	BlueprintFunctionsAdd(&row, 1);
+	BlueprintManagerRegister(&blueprint_manager, &code, 1, 0);
+	Apply("{ name \"effect.strength\" text \"3\" }");
+	Frames(9, 0.1f);
+	CHECK_EQ(g_taken, 3.0f);
+	CHECK_EQ(Objects(), 0u);
+
+	g_taken = 0.0f;
+	CameraEffectApply(&g_engine->shared_data, (camera_effect_t*)AssetManagerGet(assets.asset_manager, effect, AssetType_CameraEffect));
+	Frames(9, 0.1f);
+	CHECK_EQ(g_taken, 0.0f);
+	CHECK_EQ(blueprint_manager.run_count, 0u);
+	g_blueprint_functions_added = before;
+}
+
+TEST_CASE_FIXTURE(tests_effect_fixture_t, "the Inputs of a box: the ones of the asset it says; one that is not there any more, or cannot be read, is a problem")
+{
+	Apply("{ name \"effect.nothing\" text \"1\" }");
+	CHECK(TestsContains(Problem(2).to_cstr(), (char*)"effect.nothing"));
+	soft_asset_t soft = { path };
+	blueprint_asset_t *blueprint = (blueprint_asset_t*)AssetManagerGet(assets.asset_manager, soft, AssetType_Blueprint);
+	blueprint_node_t *node = BlueprintFindNode(blueprint, 2);
+	blueprint_function_desc_t *function = BlueprintFunctionFind((char*)"CameraEffectApply");
+	CHECK(BlueprintFunctionMayWait(function));
+	blueprint_inputs_t inputs;
+	BlueprintNodeInputs(blueprint, assets.asset_manager, node, function, &inputs);
+	REQUIRE_EQ(inputs.count, 4u);
+	const char *names[] = { "effect.strength", "effect.seconds", "effect.whom", "effect.height" };
+	const char *defaults[] = { "1", "0.5", "nobody", "7" };
+	for(u32 idx = 0;
+		idx < ArrayCount(names);
+		++idx)
+	{
+		CHECK_EQ(TestsText(inputs.inputs[idx].name), names[idx]);
+		char text[BLUEPRINT_VALUE_TEXT_MAX];
+		BlueprintInputWriteDefault(assets.asset_manager, node, function, &inputs.inputs[idx], text, sizeof(text));
+		CHECK_EQ(TestsText(text), defaults[idx]);
+	}
+
+	// Without an asset, only the ones of its class are known, and nothing is said of the rest.
+	node->values[0].text = NAME_NONE;
+	BlueprintNodeInputs(blueprint, assets.asset_manager, node, function, &inputs);
+	CHECK_EQ(inputs.count, 2u);
+	CHECK_FALSE(inputs.b_all);
+	AssetManagerClearReflected(assets.asset_manager);
+	Apply("{ name \"effect.strength\" text \"much\" }");
+	CHECK(TestsContains(Problem(2).to_cstr(), (char*)"strength"));
+}
+
+TEST_CASE_FIXTURE(tests_effect_fixture_t, "the effects that come made: the game's and a new project's are valid and do what they say")
+{
+	const char *folders[] = { "../data/", "../data/editor/new_project/data/" };
 	const char *names[] = { "shake", "zoom_in", "look_at", "fade_out", "fade_in" };
 	for(u32 folder = 0;
 		folder < ArrayCount(folders);
@@ -315,19 +522,30 @@ TEST_CASE_FIXTURE(tests_camera_fixture_t, "the effects that come made: the game'
 		text_format(base, sizeof(base), "%s", folders[folder]);
 		if(folder == 1)
 		{
-			PathsJoin(base, sizeof(base), EditorContentDir(), (char*)"new_project/data/blueprints/camera/");
+			PathsJoin(base, sizeof(base), EditorContentDir(), (char*)"new_project/data/");
 		}
 		Frame(0.1f);
-		actor_handle_t boss = At(7.0f, 0.0f);
 		for(u32 idx = 0;
 			idx < ArrayCount(names);
 			++idx)
 		{
-			string_t file = TestsFormat("%s%s.asset", base, names[idx]);
-			soft_asset_t effect = { assets.Add(AssetType_Blueprint, file.to_cstr(), "") };
-			CAPTURE(file);
-			function_OnCameraEffect_t parameters = { boss, 1.0f, 0.4f };
-			CHECK_EQ(BlueprintManagerSendEvent(&blueprint_manager, player_controller.camera, effect, (char*)"OnCameraEffect", &parameters), 1u);
+			CAPTURE(names[idx]);
+			string_t blueprint_file = TestsFormat("%sblueprints/camera/%s.asset", base, names[idx]);
+			string_t effect_file = TestsFormat("%scamera_effects/%s.asset", base, names[idx]);
+			soft_asset_t blueprint = { assets.Add(AssetType_Blueprint, blueprint_file.to_cstr(), "") };
+			soft_asset_t file = { assets.Add(AssetType_CameraEffect, effect_file.to_cstr(), "") };
+			camera_effect_t *made = OBJECT_CREATE(&g_engine->shared_data, file, CameraEffect);
+			REQUIRE(made);
+			CHECK_EQ(TestsText(EditorFileName(NameText(made->blueprint.path))), TestsFormat("%s.asset", names[idx]));
+			made->blueprint = blueprint;
+			made->seconds = 0.4f;
+			if(idx == 2)
+			{
+				object_t *object = ObjectManagerFind(&object_manager, ObjectManagerHandleOf(&object_manager, made));
+				object->values[object->value_count++] = { NameFromText(TestsLevelStrings(), (char*)"whom"), MetaType_actor_handle_t, boss.value };
+			}
+			CameraEffectApply(&g_engine->shared_data, made);
+			CHECK_EQ(blueprint_manager.run_count, 1u);
 			Frame(0.1f);
 			CHECK_EQ(InUse()->live.shake_strength, (idx == 0) ? 1.0f : 0.0f);
 			Frames(6, 0.1f);
@@ -337,22 +555,8 @@ TEST_CASE_FIXTURE(tests_camera_fixture_t, "the effects that come made: the game'
 			CHECK_EQ(player_controller.fade.amount, (idx == 3) ? 1.0f : 0.0f);
 		}
 		CameraComponentReset(InUse(), 0.0f);
-		ActorManagerDestroyActor(actor_manager, boss);
 		Frame(0.1f);
 	}
-}
-
-TEST_CASE_FIXTURE(tests_camera_fixture_t, "an effect without anybody: whom is the only actor that a box may not have")
-{
-	Write("{ id 1 function \"OnBegin\" next { 2 } } { id 2 function \"CameraEffectApply\" values { { name \"effect\" text \"x.asset\" } } }");
-	soft_asset_t soft = { path };
-	u32 node = 0;
-	char problem[SERIALIZER_ERROR_MAX] = {};
-	CHECK_FALSE(BlueprintFindProblem((blueprint_asset_t*)AssetManagerGet(assets.asset_manager, soft, AssetType_Blueprint), TestsLevelStrings(), &node, problem));
-	Write("{ id 1 function \"OnBegin\" next { 2 } } { id 2 function \"CameraSet\" }");
-	AssetManagerClearReflected(assets.asset_manager);
-	CHECK(BlueprintFindProblem((blueprint_asset_t*)AssetManagerGet(assets.asset_manager, soft, AssetType_Blueprint), TestsLevelStrings(), &node, problem));
-	CHECK(TestsContains(problem, (char*)"needs its camera"));
 }
 
 TEST_SUITE_END();

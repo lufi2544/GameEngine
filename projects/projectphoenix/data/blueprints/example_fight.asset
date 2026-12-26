@@ -28,27 +28,27 @@ asset Blueprint
 			{
 				{
 					name "effect"
-					text "../data/blueprints/camera/look_at.asset"
+					text "../data/camera_effects/look_at.asset"
 					from 0
 					through 0
 					output ""
 				}
 				{
-					name "whom"
+					name "effect.whom"
 					text ""
 					from 15
 					through 0
 					output ""
 				}
 				{
-					name "seconds"
+					name "effect.seconds"
 					text "1"
 					from 0
 					through 0
 					output ""
 				}
 				{
-					name "b_wait"
+					name "(wait)"
 					text "true"
 					from 0
 					through 0
@@ -230,20 +230,20 @@ asset Blueprint
 			{
 				{
 					name "effect"
-					text "../data/blueprints/camera/shake.asset"
+					text "../data/camera_effects/shake.asset"
 					from 0
 					through 0
 					output ""
 				}
 				{
-					name "strength"
-					text "1"
+					name "effect.strength"
+					text "2"
 					from 0
 					through 0
 					output ""
 				}
 				{
-					name "seconds"
+					name "effect.seconds"
 					text "0.5"
 					from 0
 					through 0
@@ -294,7 +294,7 @@ asset Blueprint
 			function "OnBattleLost"
 			target ""
 			x 40
-			y 800
+			y 860
 			next
 			{
 				12
@@ -305,7 +305,7 @@ asset Blueprint
 			function "DialogSay"
 			target ""
 			x 380
-			y 800
+			y 860
 			next
 			{
 				13
@@ -326,7 +326,7 @@ asset Blueprint
 			function "LevelChange"
 			target ""
 			x 720
-			y 800
+			y 860
 			values
 			{
 				{
@@ -353,7 +353,7 @@ asset Blueprint
 			x 20
 			y 550
 			width 1000
-			height 370
+			height 430
 		}
 	}
 }
