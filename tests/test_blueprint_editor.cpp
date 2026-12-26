@@ -435,6 +435,36 @@ TEST_CASE_FIXTURE(tests_blueprint_editor_t, "the menu: Enter picks the first one
 	CHECK_FALSE(TestsEditorFindUIBox(&window.ui, (char*)"  Wait some seconds", true)); // closed
 }
 
+TEST_CASE_FIXTURE(tests_blueprint_editor_t, "the menu, searched: first who is called so, by its title or by its name in C++; then who only says it in its help")
+{
+	const char *searches[][2] =
+	{
+		{ "for each", "ForEach" },
+		{ "shake", "CameraShake" },
+		{ "CameraEffectApply", "CameraEffectApply" },
+		{ "waitseconds", "WaitSeconds" },
+		{ "ActorDestroy", "ActorDestroy" },
+		{ "OnBegin", "OnBegin" },
+		{ "pause", "WaitSeconds" }, // only in its help
+	};
+	for(u32 idx = 0;
+		idx < ArrayCount(searches);
+		++idx)
+	{
+		Open();
+		RightClick(400.0f, 600.0f);
+		window.Type((char*)searches[idx][0]);
+		Frame();
+		CHECK(ShowsPart("In C++: ") == false); // nothing under the mouse
+		window.input.b_enter_pressed = true;
+		Frame();
+		window.input.b_enter_pressed = false;
+		Frame();
+		REQUIRE(Has(4));
+		CHECK_EQ(TestsText(NameText(Node(4)->function)), searches[idx][1]);
+	}
+}
+
 TEST_CASE_FIXTURE(tests_blueprint_editor_t, "the menu by groups: a button for each, only its functions with it, the search inside it, and again all of them")
 {
 	Open();
@@ -2367,6 +2397,59 @@ TEST_CASE_FIXTURE(tests_effect_editor_t, "a box that makes an effect shows the I
 	CHECK_EQ(Said("effect.times"), "<nothing>");
 	Frame();
 	CHECK(ShowsPart("times: 3"));
+}
+
+TEST_CASE_FIXTURE(tests_effect_editor_t, "an Input with another name: who said it by the old one, box or asset, still says it; one that is not there, in red, is taken off")
+{
+	// Another blueprint has it by another name now, and remembers the old one.
+	TestsWriteTextFile((char*)TESTS_EDITOR_EFFECT_BP_2, "version 1 asset Blueprint { properties { { name \"again\" type BlueprintProperty_Number text \"4\" b_input true former { \"times\" } } }"
+	                   " nodes { { id 1 function \"OnCameraEffect\" } } }");
+	TestsWriteTextFile((char*)TESTS_EDITOR_EFFECT_2, "version 1 asset CameraEffect { blueprint \"" TESTS_EDITOR_EFFECT_BP_2 "\" strength 1 seconds 1 inputs { { name \"times\" text \"5\" } } }");
+	Open("{ id 1 function \"OnBegin\" x 0 y 0 next { 2 } }"
+	     "{ id 2 function \"CameraEffectApply\" x 300 y 0 values { { name \"effect\" text \"" TESTS_EDITOR_EFFECT_2 "\" } { name \"effect.times\" text \"9\" } } }");
+	ClickNode(2);
+	CHECK_EQ(TestsText(blueprint_editor->problem), "");
+	CHECK(ShowsPart("again: 9"));
+	ClickText("As its asset says");
+	Frame();
+	CHECK_EQ(Said("effect.times"), "<nothing>");
+	CHECK(ShowsPart("again: 5"));
+
+	// Not there under any name.
+	Open("{ id 1 function \"OnBegin\" x 0 y 0 next { 2 } }"
+	     "{ id 2 function \"CameraEffectApply\" x 300 y 0 values { { name \"effect\" text \"" TESTS_EDITOR_EFFECT_2 "\" } { name \"effect.gone\" text \"9\" } } }");
+	ClickNode(2);
+	CHECK(TestsContains(blueprint_editor->problem, (char*)"effect.gone"));
+	CHECK(ShowsPart("effect.gone = 9: there is no such Input"));
+	ClickText("Take it off");
+	Frame();
+	CHECK_EQ(Said("effect.gone"), "<nothing>");
+	CHECK_EQ(TestsText(blueprint_editor->problem), "");
+}
+
+TEST_CASE("a property renamed: an Input remembers its last names, one that is not does not, and a name is only of one")
+{
+	static blueprint_asset_t blueprint;
+	blueprint = {};
+	string_table_t *string_table = TestsLevelStrings();
+	blueprint_property_t *input = &blueprint.properties[0];
+	blueprint_property_t *other = &blueprint.properties[1];
+	input->b_input = true;
+	const char *names[] = { "a", "b", "c", "d", "e", "f" };
+	for(u32 idx = 0;
+		idx < ArrayCount(names);
+		++idx)
+	{
+		BlueprintPropertyRename(&blueprint, input, NameFromText(string_table, (char*)names[idx]));
+	}
+	CHECK(BlueprintPropertyIsCalled(input, (char*)"f"));
+	CHECK(BlueprintPropertyIsCalled(input, (char*)"b"));
+	CHECK_FALSE(BlueprintPropertyIsCalled(input, (char*)"a")); // the oldest: no room
+	BlueprintPropertyRename(&blueprint, other, NameFromText(string_table, (char*)"x"));
+	BlueprintPropertyRename(&blueprint, other, NameFromText(string_table, (char*)"d"));
+	CHECK_FALSE(BlueprintPropertyIsCalled(other, (char*)"x"));
+	CHECK_FALSE(BlueprintPropertyIsCalled(input, (char*)"d")); // of the other one now
+	CHECK(BlueprintPropertyIsCalled(input, (char*)"c"));
 }
 
 TEST_CASE_FIXTURE(tests_effect_editor_t, "wires to the Inputs of a box: of their type, from its line or by the functions; and what is not there is not wired")

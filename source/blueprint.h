@@ -61,7 +61,7 @@
  * It does not know whose the functions are: the engine's (k_blueprint_functions_reflected) and the ones a module adds. */
 
 #define BLUEPRINT_NODES_MAX      128
-#define BLUEPRINT_RUNS_MAX       32   // going on at the same time
+#define BLUEPRINT_RUNS_MAX       128  // going on at the same time: as many as actors in a level (limits.max_actors)
 #define BLUEPRINT_BOXES_PER_FRAME 64  // of one run, in one turn of a loop if it is in one: more is a wire that goes back without anything that waits
 #define BLUEPRINT_LOOPS_MAX      4    // of one run, one inside another
 #define BLUEPRINT_LOOP_SIZE_MAX  1024 // bytes of the elements that one goes through: its own copy
@@ -80,6 +80,7 @@
 #define BLUEPRINT_COMMENTS_MAX   16
 #define BLUEPRINT_REROUTES_MAX   64
 #define BLUEPRINT_PROPERTIES_MAX 16   // of one blueprint
+#define BLUEPRINT_FORMER_MAX     4    // names that a property had
 #define BLUEPRINT_KEPT_MAX       32   // in a property that is a list
 #define BLUEPRINT_MEMORIES_MAX   128  // actors (and blueprints of assets) with properties in use at once
 #define BLUEPRINT_PROPERTY       "property" // the parameter that says which one, in the functions of the properties
@@ -112,6 +113,9 @@ struct blueprint_property_t
 
 	MY_PROPERTY()
 	bool b_input; // whoever makes an object of an asset with this blueprint can say how it begins. Not a list
+
+	MY_PROPERTY()
+	name_t former[BLUEPRINT_FORMER_MAX]; // what it was called while it was an Input: who says it by one of these, in another file, still says it
 };
 
 /* What each type is, and its functions: the boxes that use it. */
@@ -347,6 +351,7 @@ struct blueprint_input_t
 	member_definition member;      // its own name and its type. Of its class, where it is in the struct; of its blueprint, offset 0
 	u32 parameter;                 // which one of the function
 	b32 b_of_blueprint;            // a property of its blueprint
+	blueprint_property_t *property; // that one, 0 = of its class. In its asset: only for this frame
 };
 
 struct blueprint_inputs_t
@@ -361,9 +366,21 @@ struct blueprint_inputs_t
 global_f void
 BlueprintNodeInputs(blueprint_asset_t *blueprint, asset_manager_t *asset_manager, blueprint_node_t *node, blueprint_function_desc_t *function, blueprint_inputs_t *inputs);
 
-/** The one that this value of a box says, 0 if it is not there. */
+/** The one that this value of a box says, by its name or by one it had; 0 if it is not there. */
 global_f blueprint_input_t*
 BlueprintFindInput(blueprint_inputs_t *inputs, char *name);
+
+/** What a box says of this Input, under its name or one it had; 0 if nothing. */
+global_f blueprint_value_t*
+BlueprintFindInputValue(blueprint_node_t *node, blueprint_input_t *input);
+
+/** If this is what the property is called, or was. */
+global_f b32
+BlueprintPropertyIsCalled(blueprint_property_t *property, char *name);
+
+/** Another name for a property. An Input remembers the one it had; and nobody else in the blueprint was called as the new one any more. */
+global_f void
+BlueprintPropertyRename(blueprint_asset_t *blueprint, blueprint_property_t *property, name_t name);
 
 /** What an Input is worth if the box does not say it: what the asset says or, of a property, how it begins. As in a file; "" if it cannot be known. */
 global_f void

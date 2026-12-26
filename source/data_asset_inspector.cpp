@@ -670,7 +670,7 @@ DataAssetInspectorBuildInputs(data_asset_inspector_t *tool, ui_state_t *ui, edit
 		}
 		u32 used = SerializerArrayUsed(list, tool->working);
 		u32 at = 0;
-		while((at < used) && !NameEquals(said[at].name, property->name))
+		while((at < used) && (NameIsNone(said[at].name) || !BlueprintPropertyIsCalled(property, NameText(said[at].name))))
 		{
 			++at;
 		}
@@ -700,8 +700,15 @@ DataAssetInspectorBuildInputs(data_asset_inspector_t *tool, ui_state_t *ui, edit
 		at < SerializerArrayUsed(list, tool->working);
 		++at)
 	{
-		blueprint_property_t *property = NameIsNone(said[at].name) ? 0 : BlueprintFindProperty(blueprint, said[at].name);
-		if(property && property->b_input)
+		b32 b_heard = false;
+		for(u32 idx = 0;
+			!NameIsNone(said[at].name) && (idx < ArrayCount(blueprint->properties));
+			++idx)
+		{
+			blueprint_property_t *property = &blueprint->properties[idx];
+			b_heard = b_heard || (property->b_input && BlueprintPropertyIsCalled(property, NameText(said[at].name)));
+		}
+		if(b_heard)
 		{
 			continue;
 		}

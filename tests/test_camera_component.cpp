@@ -287,7 +287,7 @@ struct tests_effect_fixture_t : tests_camera_fixture_t
 		assets.Add(AssetType_Blueprint, TESTS_CAMERA_BLUEPRINT_FILE, "");
 		effect = { assets.Add(AssetType_CameraEffect, TESTS_CAMERA_EFFECT_FILE, "") };
 		WriteFile(TESTS_CAMERA_BLUEPRINT_FILE, "version 1\nasset Blueprint { properties { { name \"whom\" type BlueprintProperty_Actor b_input true }"
-		          "{ name \"height\" type BlueprintProperty_Decimal text \"7\" b_input true } { name \"mine\" type BlueprintProperty_Number text \"3\" } }"
+		          "{ name \"height\" type BlueprintProperty_Decimal text \"7\" b_input true former { \"tall\" } } { name \"mine\" type BlueprintProperty_Number text \"3\" } }"
 		          "nodes { { id 1 function \"OnCameraEffect\" next { 2 } }"
 		          "{ id 2 function \"CameraShake\" next { 3 } values { { name \"strength\" from 1 output \"effect.strength\" } { name \"seconds\" from 1 output \"effect.seconds\" } } }"
 		          "{ id 3 function \"CameraLookAt\" next { 4 } values { { name \"look_at\" from 5 } { name \"seconds\" from 1 output \"effect.seconds\" } } }"
@@ -377,6 +377,8 @@ TEST_CASE_FIXTURE(tests_effect_fixture_t, "an Input of the blueprint: as it begi
 		{ "", "", 7.0f },
 		{ "inputs { { name \"height\" text \"9\" } }", "", 9.0f },
 		{ "inputs { { name \"height\" text \"9\" } }", "{ name \"effect.height\" text \"11\" }", 11.0f },
+		{ "inputs { { name \"tall\" text \"9\" } }", "", 9.0f }, // by a name it had
+		{ "", "{ name \"effect.tall\" text \"11\" }", 11.0f },
 		{ "", "{ name \"effect.height\" from 9 }", 0.0f }, // an actor is no height: refused
 		{ "inputs { { name \"height\" text \"what\" } { name \"mine\" text \"4\" } }", "", 7.0f }, // it cannot be read, and that one is no Input
 	};
@@ -397,7 +399,7 @@ TEST_CASE_FIXTURE(tests_effect_fixture_t, "an Input of the blueprint: as it begi
 			Attach(actor);
 		}
 		Frames(4, 0.1f);
-		if(idx == 3)
+		if(idx == 5)
 		{
 			CHECK(TestsContains(Problem(2).to_cstr(), (char*)"effect.height is f32"));
 			continue;

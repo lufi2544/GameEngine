@@ -94,6 +94,16 @@ struct blueprint_editor_picked_t
 	f32 y;
 };
 
+/* The menu, searched: first what is called as what was written, in the menu or in C++; then what has it in its name; then in its help. */
+enum enum_blueprint_menu_turn
+{
+	BlueprintMenuTurn_Called,
+	BlueprintMenuTurn_InName,
+	BlueprintMenuTurn_InHelp,
+
+	BlueprintMenuTurn_Num
+};
+
 struct blueprint_editor_t
 {
 	asset_registry_t *asset_registry;
@@ -149,6 +159,7 @@ struct blueprint_editor_t
 	b32 b_menu_opened;          // this frame: what is typed goes to its search
 	b32 b_menu_enter;           // this frame: Enter picks the first one of what was searched
 	u32 menu_count;             // the ones it has this frame
+	u32 menu_turn;              // enum_blueprint_menu_turn: which ones it is putting
 	char search[BLUEPRINT_EDITOR_TEXT_MAX];
 	blueprint_function_desc_t *menu_function; // the one under the mouse: its help is shown
 	name_t menu_property;       // ... of this property, none = of none

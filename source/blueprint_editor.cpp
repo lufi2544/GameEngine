@@ -934,6 +934,8 @@ BlueprintEditorConnectValue(blueprint_editor_t *blueprint_editor, u32 from, name
 		BlueprintNodeInputs(blueprint_editor->working, BlueprintEditorAssets(blueprint_editor), node, function, &inputs);
 		blueprint_input_t *input = BlueprintFindInput(&inputs, NameText(parameter));
 		member = input ? &input->member : 0;
+		blueprint_value_t *said = input ? BlueprintFindInputValue(node, input) : 0;
+		parameter = said ? said->name : parameter; // it may say it by a name it had
 	}
 	if(!member)
 	{
@@ -1025,7 +1027,7 @@ BlueprintEditorAddProperty(blueprint_editor_t *blueprint_editor, char *called)
 	}
 	blueprint_property_t *property = &blueprint_editor->working->properties[count];
 	*property = {};
-	property->name = name;
+	BlueprintPropertyRename(blueprint_editor->working, property, name);
 	BlueprintEditorPickNothing(blueprint_editor);
 	blueprint_editor->property_selected = count + 1;
 	return property;
@@ -1062,7 +1064,7 @@ BlueprintEditorRenameProperty(blueprint_editor_t *blueprint_editor, u32 idx, cha
 			BlueprintFindValue(user, (char*)BLUEPRINT_PROPERTY)->text = renamed;
 		}
 	}
-	property->name = renamed;
+	BlueprintPropertyRename(blueprint_editor->working, property, renamed);
 	return true;
 }
 
@@ -3113,7 +3115,7 @@ BlueprintEditorBuildRows(blueprint_editor_t *blueprint_editor, ui_state_t *ui, b
 			BlueprintEditorBuildValueSquare(blueprint_editor, ui, node, gives, member->meta_type, true, (member->flags & MemberFlag_IsArray) != 0);
 			continue;
 		}
-		blueprint_value_t *value = BlueprintFindValue(node, wire_name);
+		blueprint_value_t *value = line.b_input ? BlueprintFindInputValue(node, &line.input) : BlueprintFindValue(node, wire_name);
 		blueprint_node_t *source = value ? BlueprintFindNode(blueprint_editor->working, value->from) : 0;
 		b32 b_wait = !line.b_input && cstr_compare(member->name, (char*)BLUEPRINT_WAIT);
 		b32 b_in_struct = !line.b_input && !b_wait; // where the visits keep what it was
@@ -3852,6 +3854,18 @@ BlueprintEditorAddFromMenu(blueprint_editor_t *blueprint_editor, blueprint_funct
 	return node;
 }
 
+/** The same text, whatever its capitals. */
+internal_f b32
+BlueprintEditorSameText(char *a, char *b)
+{
+	u32 idx = 0;
+	while(a[idx] && (EditorBrowserLowerCase(a[idx]) == EditorBrowserLowerCase(b[idx])))
+	{
+		++idx;
+	}
+	return a[idx] == b[idx];
+}
+
 /** One line of the menu. The first one of what is searched has the colour of the one picked: Enter picks it. True if it was picked. */
 internal_f b32
 BlueprintEditorMenuItem(blueprint_editor_t *blueprint_editor, ui_state_t *ui, char *text)
@@ -3864,6 +3878,30 @@ BlueprintEditorMenuItem(blueprint_editor_t *blueprint_editor, ui_state_t *ui, ch
 		return true;
 	}
 	return b_clicked;
+}
+
+/** If something of the menu goes in this turn: each one in the first turn it is good for. Without a search everything is in the first one.
+ * code: its name in C++, 0 = it has none; help: the rest of what it is found by. */
+internal_f b32
+BlueprintEditorMenuTurnHas(blueprint_editor_t *blueprint_editor, char *shown, char *code, char *help)
+{
+	char *search = blueprint_editor->search;
+	char names[BLUEPRINT_EDITOR_TEXT_MAX * 2];
+	text_format(names, sizeof(names), "%s %s", shown, code ? code : (char*)"");
+	u32 turn = BlueprintMenuTurn_Num;
+	if((search[0] == 0) || BlueprintEditorSameText(shown, search) || (code && BlueprintEditorSameText(code, search)))
+	{
+		turn = BlueprintMenuTurn_Called;
+	}
+	else if(EditorBrowserMatches(names, search))
+	{
+		turn = BlueprintMenuTurn_InName;
+	}
+	else if(EditorBrowserMatches(help, search))
+	{
+		turn = BlueprintMenuTurn_InHelp;
+	}
+	return turn == blueprint_editor->menu_turn;
 }
 
 /** A function in the menu, if it is one of the searched: by how it is shown, its name in the code, its help and whose it is. The first one that
@@ -3879,7 +3917,7 @@ BlueprintEditorBuildMenuFunction(blueprint_editor_t *blueprint_editor, ui_state_
 	char text[SERIALIZER_ERROR_MAX * 3];
 	text_format(text, sizeof(text), "%s %s %s %s %s %s %s", shown, name, function->name, title, owner, function->help,
 	            BlueprintFunctionCategory(blueprint_editor->shared_data, function));
-	if(!EditorBrowserMatches(text, blueprint_editor->search))
+	if(!BlueprintEditorMenuTurnHas(blueprint_editor, shown, function->name, text))
 	{
 		return false;
 	}
@@ -3974,7 +4012,8 @@ BlueprintEditorBuildMenuCount(blueprint_editor_t *blueprint_editor, ui_state_t *
 		}
 	}
 	char *searched = (char*)"Count how many times, a new property: remember, a counter, visits, first second third time, again";
-	if((blueprint_editor->b_wire_menu && blueprint_editor->b_wire_value) || !EditorBrowserMatches(searched, blueprint_editor->search))
+	if((blueprint_editor->b_wire_menu && blueprint_editor->b_wire_value) ||
+	   !BlueprintEditorMenuTurnHas(blueprint_editor, (char*)"Count how many times", 0, searched))
 	{
 		return false;
 	}
@@ -4023,8 +4062,8 @@ BlueprintEditorBuildMenuProperties(blueprint_editor_t *blueprint_editor, ui_stat
 				continue;
 			}
 			BlueprintEditorFunctionName(function, property->name, shown, sizeof(shown));
-			text_format(text, sizeof(text), "%s Properties %s", shown, function->help);
-			if(!EditorBrowserMatches(text, blueprint_editor->search))
+			text_format(text, sizeof(text), "%s Properties %s %s", shown, function->name, function->help);
+			if(!BlueprintEditorMenuTurnHas(blueprint_editor, shown, function->name, text))
 			{
 				continue;
 			}
@@ -4081,13 +4120,15 @@ BlueprintEditorBuildMenuActions(blueprint_editor_t *blueprint_editor, ui_state_t
 		return false;
 	}
 	b32 b_picked = false;
-	if(!blueprint_editor->b_wire_menu && (g_blueprint_clipboard.node_count > 0) && EditorBrowserMatches((char*)"Paste here", blueprint_editor->search) &&
+	if(!blueprint_editor->b_wire_menu && (g_blueprint_clipboard.node_count > 0) && 
+	   BlueprintEditorMenuTurnHas(blueprint_editor, (char*)"Paste here", 0, (char*)"Paste here") &&
 	   BlueprintEditorMenuItem(blueprint_editor, ui, (char*)"Paste here (Ctrl+V)###menu_paste"))
 	{
 		BlueprintEditorPaste(blueprint_editor, blueprint_editor->menu_x, blueprint_editor->menu_y);
 		b_picked = true;
 	}
-	if(!blueprint_editor->b_wire_menu && EditorBrowserMatches((char*)"Add a comment, a note", blueprint_editor->search) &&
+	if(!blueprint_editor->b_wire_menu && 
+	   BlueprintEditorMenuTurnHas(blueprint_editor, (char*)"Add a comment", 0, (char*)"Add a comment, a note") &&
 	   BlueprintEditorMenuItem(blueprint_editor, ui, (char*)"Add a comment###menu_add_comment"))
 	{
 		BlueprintEditorAddComment(blueprint_editor, blueprint_editor->menu_x, blueprint_editor->menu_y);
@@ -4151,24 +4192,30 @@ BlueprintEditorBuildMenu(blueprint_editor_t *blueprint_editor, ui_state_t *ui)
 
 	// What it begins with, always; and what the actor it was opened from can do, looked at each frame: a component added meanwhile is here at once.
 	// Then what is of nobody.
-	b32 b_picked = BlueprintEditorBuildMenuActions(blueprint_editor, ui);
-	b_picked = BlueprintEditorBuildMenuEvents(blueprint_editor, ui) || b_picked;
-	b_picked = BlueprintEditorBuildMenuComponents(blueprint_editor, ui, true) || b_picked;
-	b_picked = BlueprintEditorBuildMenuProperties(blueprint_editor, ui) || b_picked;
-	b_picked = BlueprintEditorBuildMenuFunctions(blueprint_editor, ui, (char*)"General", 0, false) || b_picked;
-	b_picked = BlueprintEditorBuildMenuFunctions(blueprint_editor, ui, (char*)"Values", 0, true) || b_picked;
+	b32 b_searched = (blueprint_editor->search[0] != 0);
+	b32 b_others = !blueprint_editor->actor || blueprint_editor->b_menu_others || b_searched || !NameIsNone(blueprint_editor->menu_category);
+	b32 b_picked = false;
+	for(blueprint_editor->menu_turn = 0;
+		blueprint_editor->menu_turn < (u32)(b_searched ? BlueprintMenuTurn_Num : 1);
+		++blueprint_editor->menu_turn)
+	{
+		b_picked = BlueprintEditorBuildMenuActions(blueprint_editor, ui) || b_picked;
+		b_picked = BlueprintEditorBuildMenuEvents(blueprint_editor, ui) || b_picked;
+		b_picked = BlueprintEditorBuildMenuComponents(blueprint_editor, ui, true) || b_picked;
+		b_picked = BlueprintEditorBuildMenuProperties(blueprint_editor, ui) || b_picked;
+		b_picked = BlueprintEditorBuildMenuFunctions(blueprint_editor, ui, (char*)"General", 0, false) || b_picked;
+		b_picked = BlueprintEditorBuildMenuFunctions(blueprint_editor, ui, (char*)"Values", 0, true) || b_picked;
 
-	// The rest: with an actor, only if it is asked for or searched (they are good for a box about another one).
-	b32 b_others = !blueprint_editor->actor || blueprint_editor->b_menu_others || (blueprint_editor->search[0] != 0) ||
-	                !NameIsNone(blueprint_editor->menu_category);
+		// The rest: with an actor, only if it is asked for or searched (they are good for a box about another one).
+		if(b_others)
+		{
+			b_picked = BlueprintEditorBuildMenuComponents(blueprint_editor, ui, false) || b_picked;
+		}
+	}
 	if(!b_others)
 	{
 		UISeparator(ui);
 		blueprint_editor->b_menu_others = UIButton(ui, "Other components...###menu_others").b_clicked;
-	}
-	else
-	{
-		b_picked = BlueprintEditorBuildMenuComponents(blueprint_editor, ui, false) || b_picked;
 	}
 
 	// Nothing: it says so, and what is typed still goes to its search after an Enter.
@@ -4219,6 +4266,10 @@ BlueprintEditorBuildFunction(blueprint_editor_t *blueprint_editor, ui_state_t *u
 		UILabel(ui, kind).box->text_color = BlueprintEditorTypeColor(function->result);
 	}
 	BlueprintEditorBuildText(ui, font, function->help ? function->help : (char*)"", width, ui->theme.text);
+
+	// What it is called in the code: the menu finds it by it too.
+	text_format(kind, sizeof(kind), "In C++: %s", function->name);
+	UILabel(ui, kind).box->text_color = ui->theme.text_weak;
 }
 
 /** If this actor has the blueprint that is open. */
@@ -4739,7 +4790,8 @@ BlueprintEditorBuildInputs(blueprint_editor_t *blueprint_editor, ui_state_t *ui,
 		member_definition member = b_wait ? *BlueprintFindParameter(function, (char*)BLUEPRINT_WAIT) : input->member;
 		member.offset = 0;
 		name_t value_name = NameFromText(blueprint_editor->string_table, b_wait ? (char*)BLUEPRINT_WAIT : input->name);
-		blueprint_value_t *value = BlueprintFindValue(node, NameText(value_name));
+		blueprint_value_t *value = b_wait ? BlueprintFindValue(node, (char*)BLUEPRINT_WAIT) : BlueprintFindInputValue(node, input);
+		value_name = value ? value->name : value_name; // it may say it by a name it had
 		char name[BLUEPRINT_EDITOR_TEXT_MAX];
 		EditorToolShownName(b_wait ? (char*)BLUEPRINT_EDITOR_WAIT : (char*)member.name, name, sizeof(name));
 		if(value && (value->from != 0))
@@ -4795,6 +4847,32 @@ BlueprintEditorBuildInputs(blueprint_editor_t *blueprint_editor, ui_state_t *ui,
 			{
 				BlueprintNodeSayValue(node, value_name, NAME_NONE);
 			}
+		}
+	}
+
+	// The ones that what it asks for has not: in red, to take them off.
+	for(u32 idx = 0;
+		inputs.b_all && (idx < ArrayCount(node->values));
+		++idx)
+	{
+		blueprint_value_t *value = &node->values[idx];
+		if(NameIsNone(value->name) || !BlueprintNameIsInput(value->name) || ((value->from == 0) && NameIsNone(value->text)) ||
+		   BlueprintFindInput(&inputs, NameText(value->name)))
+		{
+			continue;
+		}
+		char text[BLUEPRINT_EDITOR_TEXT_MAX * 2];
+		text_format(text, sizeof(text), "%s = %s: there is no such Input", NameText(value->name),
+		            (value->from != 0) ? (char*)"a wire" : NameText(value->text));
+		UILabel(ui, text).box->text_color = EDITOR_TOOL_RED;
+		text_format(text, sizeof(text), "Take it off###input_off_%s", NameText(value->name));
+		if(UIButton(ui, text).b_clicked)
+		{
+			// Its wire, or what it says.
+			name_t gone = value->name;
+			BlueprintNodeWireValue(node, gone, 0, NAME_NONE);
+			BlueprintNodeSayValue(node, gone, NAME_NONE);
+			break;
 		}
 	}
 }

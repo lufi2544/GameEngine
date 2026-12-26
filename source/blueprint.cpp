@@ -61,16 +61,47 @@ BlueprintFunctionAt(u32 idx)
 	return (added < g_blueprint_functions_added.count) ? &g_blueprint_functions_added.rows[added] : 0;
 }
 
+/** The same text, over at the first letter that is not: the editor looks for the function of each box many times a frame, and cstr_compare counts
+ * both texts whole first. */
+internal_f b32
+BlueprintSameName(char *a, char *b)
+{
+	u32 idx = 0;
+	while(a[idx] && (a[idx] == b[idx]))
+	{
+		++idx;
+	}
+	return a[idx] == b[idx];
+}
+
 global_f blueprint_function_desc_t*
 BlueprintFunctionFind(char *name)
 {
+	// Where one with this name was the last time, if it still is there: a guess that is always checked, so the tables may change.
+	static u32 places[256];
+	u32 hash = 0;
+	for(char *at = name;
+		*at;
+		++at)
+	{
+		hash = hash * 31 + (u8)*at;
+	}
+	u32 *place = &places[(hash ^ (hash >> 8)) % (ArrayCount(places))];
+	blueprint_function_desc_t *guess = BlueprintFunctionAt(*place);
+	if(guess && BlueprintSameName(guess->name, name))
+	{
+		return guess;
+	}
+
+	// One by one.
 	for(u32 idx = 0;
 		idx < BlueprintFunctionCount();
 		++idx)
 	{
 		blueprint_function_desc_t *function = BlueprintFunctionAt(idx);
-		if(cstr_compare(function->name, name))
+		if(BlueprintSameName(function->name, name))
 		{
+			*place = idx;
 			return function;
 		}
 	}
@@ -699,9 +730,90 @@ BlueprintOfAsset(asset_manager_t *asset_manager, soft_asset_t soft, u32 asset_ty
 	return *data ? BlueprintOfAssetData(asset_manager, *data, asset_type) : 0;
 }
 
+global_f b32
+BlueprintPropertyIsCalled(blueprint_property_t *property, char *name)
+{
+	b32 b_called = !NameIsNone(property->name) && cstr_compare(NameText(property->name), name);
+	for(u32 idx = 0;
+		!b_called && (idx < ArrayCount(property->former));
+		++idx)
+	{
+		b_called = !NameIsNone(property->former[idx]) && cstr_compare(NameText(property->former[idx]), name);
+	}
+	return b_called;
+}
+
+/** A name is taken from the ones that a property had. The rest stay one after the other. */
+internal_f void
+BlueprintPropertyForgetName(blueprint_property_t *property, name_t name)
+{
+	u32 kept = 0;
+	for(u32 idx = 0;
+		idx < ArrayCount(property->former);
+		++idx)
+	{
+		name_t former = property->former[idx];
+		property->former[idx] = NAME_NONE;
+		if(!NameIsNone(former) && !NameEquals(former, name))
+		{
+			property->former[kept++] = former;
+		}
+	}
+}
+
+global_f void
+BlueprintPropertyRename(blueprint_asset_t *blueprint, blueprint_property_t *property, name_t name)
+{
+	// The new name is only of this one.
+	for(u32 idx = 0;
+		idx < ArrayCount(blueprint->properties);
+		++idx)
+	{
+		BlueprintPropertyForgetName(&blueprint->properties[idx], name);
+	}
+	if(property->b_input && !NameIsNone(property->name) && !NameEquals(property->name, name))
+	{
+		// The last one goes first; without room, the oldest is forgotten.
+		for(u32 idx = ArrayCount(property->former) - 1;
+			idx > 0;
+			--idx)
+		{
+			property->former[idx] = property->former[idx - 1];
+		}
+		property->former[0] = property->name;
+	}
+	property->name = name;
+}
+
+/** If a value called like this ("effect.old") is what this Input was called: the same parameter, and a name its property had. */
+internal_f b32
+BlueprintInputWasCalled(blueprint_input_t *input, char *name)
+{
+	u32 at = 0;
+	while(name[at] && (name[at] != '.') && (name[at] == input->name[at]))
+	{
+		++at;
+	}
+	return input->property && (name[at] == '.') && (input->name[at] == '.') && BlueprintPropertyIsCalled(input->property, name + at + 1);
+}
+
+/** What an asset says of this property of its blueprint, under its name or one it had. */
+internal_f name_t
+BlueprintPropertyTextOfAsset(blueprint_property_t *property, u32 asset_type, void *data)
+{
+	name_t said = AssetInputText(asset_type, data, property->name);
+	for(u32 idx = 0;
+		NameIsNone(said) && (idx < ArrayCount(property->former));
+		++idx)
+	{
+		said = NameIsNone(property->former[idx]) ? NAME_NONE : AssetInputText(asset_type, data, property->former[idx]);
+	}
+	return said;
+}
+
 /** One more in the list, if there is room: "effect.strength". */
 internal_f void
-BlueprintInputsAdd(blueprint_inputs_t *inputs, char *parameter_name, u32 parameter, member_definition *member, b32 b_of_blueprint)
+BlueprintInputsAdd(blueprint_inputs_t *inputs, char *parameter_name, u32 parameter, member_definition *member, blueprint_property_t *property)
 {
 	if(inputs->count == ArrayCount(inputs->inputs))
 	{
@@ -711,7 +823,8 @@ BlueprintInputsAdd(blueprint_inputs_t *inputs, char *parameter_name, u32 paramet
 	text_format(input->name, sizeof(input->name), "%s.%s", parameter_name, member->name);
 	input->member = *member;
 	input->parameter = parameter;
-	input->b_of_blueprint = b_of_blueprint;
+	input->b_of_blueprint = (property != 0);
+	input->property = property;
 }
 
 /** The Inputs of a function whose first parameters are these assets (none: only the ones of their class). */
@@ -740,7 +853,7 @@ BlueprintFunctionInputs(asset_manager_t *asset_manager, blueprint_function_desc_
 		{
 			if(asset_struct->members[idx].flags & MemberFlag_IsInput)
 			{
-				BlueprintInputsAdd(inputs, name, parameter, (member_definition*)&asset_struct->members[idx], false);
+				BlueprintInputsAdd(inputs, name, parameter, (member_definition*)&asset_struct->members[idx], 0);
 			}
 		}
 
@@ -759,7 +872,7 @@ BlueprintFunctionInputs(asset_manager_t *asset_manager, blueprint_function_desc_
 			if(property->b_input && !property_type->list && !(same && (same->flags & MemberFlag_IsInput)))
 			{
 				member_definition member = { property_name, property_type->meta_type, 0, 0, 0 };
-				BlueprintInputsAdd(inputs, name, parameter, &member, true);
+				BlueprintInputsAdd(inputs, name, parameter, &member, property);
 			}
 		}
 	}
@@ -894,7 +1007,32 @@ BlueprintFindInput(blueprint_inputs_t *inputs, char *name)
 			return &inputs->inputs[idx];
 		}
 	}
+
+	// Nobody is called that: somebody that was.
+	for(u32 idx = 0;
+		idx < inputs->count;
+		++idx)
+	{
+		if(BlueprintInputWasCalled(&inputs->inputs[idx], name))
+		{
+			return &inputs->inputs[idx];
+		}
+	}
 	return 0;
+}
+
+global_f blueprint_value_t*
+BlueprintFindInputValue(blueprint_node_t *node, blueprint_input_t *input)
+{
+	blueprint_value_t *value = BlueprintFindValue(node, input->name);
+	for(u32 idx = 0;
+		!value && (idx < ArrayCount(node->values));
+		++idx)
+	{
+		blueprint_value_t *said = &node->values[idx];
+		value = (!NameIsNone(said->name) && BlueprintInputWasCalled(input, NameText(said->name))) ? said : 0;
+	}
+	return value;
 }
 
 global_f void
@@ -929,7 +1067,7 @@ BlueprintInputWriteDefault(asset_manager_t *asset_manager, blueprint_node_t *nod
 		name = (!NameIsNone(property) && cstr_compare(NameText(property), input->member.name)) ? property : name;
 	}
 	blueprint_property_t *property = NameIsNone(name) ? 0 : BlueprintFindProperty(blueprint, name);
-	name_t said = property ? AssetInputText(function->asset_types[input->parameter], data, name) : NAME_NONE;
+	name_t said = property ? BlueprintPropertyTextOfAsset(property, function->asset_types[input->parameter], data) : NAME_NONE;
 	said = (property && NameIsNone(said)) ? property->text : said;
 	text_format(text, text_size, "%s", NameIsNone(said) ? (char*)((input->member.meta_type == MetaType_bool) ? "false" : (input->member.meta_type == MetaType_actor_handle_t) ? "nobody" : "0") : NameText(said));
 }
@@ -1972,7 +2110,7 @@ internal_f void
 BlueprintReadObjectInput(object_t *object, blueprint_property_t *property, u64 *value)
 {
 	blueprint_property_t said = *property;
-	said.text = AssetInputText(object->asset_type, object->data, property->name);
+	said.text = BlueprintPropertyTextOfAsset(property, object->asset_type, object->data);
 	u64 read = 0;
 	if(!NameIsNone(said.text) && BlueprintPropertyReadStart(&said, &read))
 	{

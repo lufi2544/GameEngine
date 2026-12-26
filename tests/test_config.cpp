@@ -131,6 +131,7 @@ TEST_CASE_FIXTURE(tests_config_t, "without a file: the defaults (60 frames a sec
 {
 	static engine_config_t defaults;
 	ConfigEngineDefaults(TestsConfigBoot("--config none"), &defaults);
+	CHECK(BLUEPRINT_RUNS_MAX >= defaults.limits.max_actors); // one for each actor: no event is lost
 	CHECK_EQ(defaults.limits.max_actors, (u32)TESTS_MAX_ACTORS); // the tests' constant is the default
 	config_t *config = TestsConfigBoot("--config none");
 	engine_config_t *engine = (engine_config_t*)ConfigGet(config, ConfigCategory_Engine);
