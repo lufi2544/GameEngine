@@ -7,13 +7,43 @@
  * moves whoever is possessed (PlayerControllerPossessed, in GameUpdate) with what its actions said: the other Controllable
  * actors are never moved, and the game checks nothing.
  *
- * Keeps a handle: an actor destroyed, or its Controllable taken away, is not possessed any more. While
- * somebody is possessed, the camera follows it (EngineGameUpdate; provisional until the camera refactor, ROADMAP). Engine thread
- * only. */
+ * Keeps a handle: an actor destroyed, or its Controllable taken away, is not possessed any more. Engine thread only.
+ *
+ * Its camera: an actor with a Camera (camera_component.h), only one, the one the player sees with. There is always one while the game runs: the
+ * default one is born from what the level says (its `camera`), follows whoever is possessed and is never saved. PlayerControllerSetCamera changes it;
+ * if the one in use goes, it is the default one again. The fade is the player's too, over whatever camera: it goes on from one to another. */
+
+/* From what was seen to the camera in use. */
+struct player_camera_blend_t
+{
+	b32 b_active;
+	vec3_t from_target;
+	f32 from_view_height;
+	f32 time;
+	f32 seconds;
+};
+
+/* A colour over the world, under what the game writes. */
+struct player_fade_t
+{
+	vec3_t color; // r, g, b, 0 to 1
+	f32 amount;  // now: 0 = nothing, 1 = only the colour
+	f32 from;
+	f32 to;
+	f32 time;
+	f32 seconds;
+};
 
 struct player_controller_t
 {
 	actor_handle_t possessed;   // ACTOR_HANDLE_NONE = nobody
+	actor_handle_t camera;         // the one in use
+	actor_handle_t camera_default; // the one of the level
+	f32 camera_view_height;        // the level's: of a camera that does not say its own
+	player_camera_blend_t camera_blend;
+	vec3_t camera_target;          // what was seen last, without the shake
+	f32 camera_height;
+	player_fade_t fade;
 	action_set_t *action_set;   // its set, the active one of the action manager; 0 = none
 	vec3_t view_right;          // the screen's right and up flattened on the ground (y = 0), unit: written every frame from
 	vec3_t view_up;             // the camera (PlayerControllerSetView), read by the game to move "as the screen"
@@ -43,6 +73,36 @@ PlayerControllerUnpossess(player_controller_t *player_controller);
 MY_GAME_API()
 global_f actor_handle_t
 PlayerControllerPossessed(player_controller_t *player_controller);
+
+/** The player sees with this camera from now on, from its start; it goes there in these seconds, 0 = at once. False (logged) if it is not an actor with
+ * a Camera: the one in use stays. */
+MY_GAME_API()
+global_f b32
+PlayerControllerSetCamera(player_controller_t *player_controller, actor_manager_t *actor_manager, actor_handle_t camera, f32 seconds);
+
+/** The actor of the camera in use. Never none while the game runs. */
+MY_GAME_API()
+global_f actor_handle_t
+PlayerControllerCamera(player_controller_t *player_controller);
+
+/** The world under this colour: amount 1 = only the colour, 0 = the world. */
+MY_GAME_API()
+global_f void
+PlayerControllerFade(player_controller_t *player_controller, vec3_t color, f32 amount, f32 seconds);
+
+/** At the start of a frame of the game: if there is no camera (it starts, another level, somebody destroyed it), the default one, made from what is
+ * seen. */
+global_f void
+PlayerControllerEnsureCamera(player_controller_t *player_controller, actor_manager_t *actor_manager, camera_t *seen);
+
+/** At its end: the camera in use goes on, and seen is what it sees. input 0 = the keys are somebody else's. */
+global_f void
+PlayerControllerUpdateCamera(player_controller_t *player_controller, actor_manager_t *actor_manager, engine_config_camera_t *config, input_t *input,
+                             b32 b_allow_mouse, f32 dt, camera_t *seen);
+
+/** The game stops: no camera, no fade. The default one goes with what was born for the game. */
+global_f void
+PlayerControllerForgetCamera(player_controller_t *player_controller);
 
 /** Its action set from now on, the active one of the action manager (0 = none). */
 MY_GAME_API()

@@ -1,0 +1,35 @@
+version 1
+asset Blueprint
+{
+	nodes
+	{
+		{
+			id 1
+			function "OnCameraEffect"
+			target ""
+			x 40
+			y 60
+			next
+			{
+				2
+			}
+		}
+		{
+			id 2
+			function "CameraFadeIn"
+			target ""
+			x 420
+			y 60
+			values
+			{
+				{
+					name "seconds"
+					text ""
+					from 1
+					through 0
+					output "seconds"
+				}
+			}
+		}
+	}
+}

@@ -702,7 +702,9 @@ TEST_CASE("each component_<Type>_t is the struct of its enum: the size its gener
 	CHECK_EQ(ComponentFindType(ComponentType_Controllable)->size, (u32)sizeof(component_Controllable_t));
 	CHECK_EQ(ComponentFindType(ComponentType_PlayerStart)->size, (u32)sizeof(component_PlayerStart_t));
 	CHECK_EQ(ComponentFindType(ComponentType_Blueprint)->size, (u32)sizeof(component_Blueprint_t));
-	CHECK_EQ((u32)ComponentType_Num, 10u); // a new component (MY_STRUCT(Component=...)): its line here
+	CHECK_EQ(ComponentFindType(ComponentType_Tags)->size, (u32)sizeof(component_Tags_t));
+	CHECK_EQ(ComponentFindType(ComponentType_Camera)->size, (u32)sizeof(component_Camera_t));
+	CHECK_EQ((u32)ComponentType_Num, 11u); // a new component (MY_STRUCT(Component=...)): its line here
 }
 
 TEST_CASE("every engine component type, put together: its generated row and its own row of callbacks")

@@ -1,7 +1,7 @@
 # A fight with a blueprint: the first thug (Brick) says something the first time it is hit below half its health, and stuns whoever hit it; it
 # pays when it falls (data/blueprints/example_thug.asset). The second one, when it falls, gives health back to its side (example_boss.asset).
-# The fight has its own too (game_modes/battle_example.asset, blueprints/example_fight.asset): it talks when it starts, heals the heroes on
-# the second turn, and says what comes after it is won or lost. The same board as battle.level.
+# The fight has its own too (game_modes/battle_example.asset, blueprints/example_fight.asset): the camera goes to Brick (the tag Enemy.Boss),
+# who talks, and comes back; the heroes are healed on the second turn, and it says what comes after it is won or lost. The same board as battle.level.
 camera
 {
 	target { x -0.5 y 0 z -0.5 }
@@ -145,6 +145,13 @@ actor
 	component Blueprint
 	{
 		blueprint "../data/blueprints/example_thug.asset"
+	}
+	component Tags
+	{
+		tags
+		{
+			"Enemy.Boss"
+		}
 	}
 }
 actor

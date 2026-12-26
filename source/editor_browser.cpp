@@ -329,7 +329,7 @@ EditorBrowserCanMakeAsset(u32 asset_type)
 }
 
 global_f name_t
-EditorBrowserNewAsset(engine_shared_data_t *shared_data, char *folder, char *name, u32 asset_type, char **reason)
+EditorBrowserNewAsset(engine_shared_data_t *shared_data, char *folder, char *name, u32 asset_type, char **reason, char *blueprint_event)
 {
 	SCRATCH_ARENA(&g_memory.transient);
 	string_table_t *string_table = SUBSYSTEM(shared_data, StringTable);
@@ -363,7 +363,7 @@ EditorBrowserNewAsset(engine_shared_data_t *shared_data, char *folder, char *nam
 		} break;
 		case AssetType_Blueprint:
 		{
-			b_written = BlueprintEditorWriteNew(string_table, path);
+			b_written = BlueprintEditorWriteNew(string_table, path, blueprint_event);
 		} break;
 		case AssetType_Level:
 		{
@@ -974,6 +974,13 @@ EditorBrowserBuildNew(editor_browser_t *browser, editor_frame_t *frame, ui_state
 		if(EditorBrowserCanMakeAsset(asset_type) && UIDropdownItem(ui, item, false))
 		{
 			frame->new_asset_type = asset_type;
+		}
+
+		// A blueprint that is an effect of the camera begins with its own event.
+		if((asset_type == AssetType_Blueprint) && UIDropdownItem(ui, "Camera effect###new_camera_effect", false))
+		{
+			frame->new_asset_type = asset_type;
+			frame->new_blueprint_event = (char*)"OnCameraEffect";
 		}
 	}
 	UIDropdownEnd(ui);

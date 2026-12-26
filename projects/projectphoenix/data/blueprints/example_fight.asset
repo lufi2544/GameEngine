@@ -11,20 +11,100 @@ asset Blueprint
 			y 40
 			next
 			{
+				14
+			}
+		}
+		{
+			id 14
+			function "CameraEffectApply"
+			target ""
+			x 380
+			y -160
+			next
+			{
 				2
+			}
+			values
+			{
+				{
+					name "effect"
+					text "../data/blueprints/camera/look_at.asset"
+					from 0
+					through 0
+					output ""
+				}
+				{
+					name "whom"
+					text ""
+					from 15
+					through 0
+					output ""
+				}
+				{
+					name "seconds"
+					text "1"
+					from 0
+					through 0
+					output ""
+				}
+				{
+					name "b_wait"
+					text "true"
+					from 0
+					through 0
+					output ""
+				}
+			}
+		}
+		{
+			id 15
+			function "ActorWithTag"
+			target ""
+			x 40
+			y -120
+			values
+			{
+				{
+					name "tag"
+					text "Enemy.Boss"
+					from 0
+					through 0
+					output ""
+				}
 			}
 		}
 		{
 			id 2
 			function "DialogSay"
 			target ""
-			x 380
-			y 40
+			x 720
+			y -160
+			next
+			{
+				16
+			}
 			values
 			{
 				{
 					name "dialog"
 					text "../data/dialogs/example_fight_start.asset"
+					from 0
+					through 0
+					output ""
+				}
+			}
+		}
+		{
+			id 16
+			function "CameraReset"
+			target ""
+			x 1060
+			y -160
+			values
+			{
+				{
+					name "seconds"
+					text "1"
 					from 0
 					through 0
 					output ""
@@ -133,7 +213,42 @@ asset Blueprint
 			y 600
 			next
 			{
+				17
+			}
+		}
+		{
+			id 17
+			function "CameraEffectApply"
+			target ""
+			x 40
+			y 700
+			next
+			{
 				9
+			}
+			values
+			{
+				{
+					name "effect"
+					text "../data/blueprints/camera/shake.asset"
+					from 0
+					through 0
+					output ""
+				}
+				{
+					name "strength"
+					text "1"
+					from 0
+					through 0
+					output ""
+				}
+				{
+					name "seconds"
+					text "0.5"
+					from 0
+					through 0
+					output ""
+				}
 			}
 		}
 		{

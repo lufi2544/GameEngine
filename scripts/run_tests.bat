@@ -25,7 +25,7 @@ set PROJECT=projectphoenix
 :: Runs from bin/ (engine_tests goes to the saved\ of its project by itself, like the game: ../data is its content). Returns 0 only if everything passed.
 ::
 :: Categories: one line per category, the suites it runs (TEST_SUITE_BEGIN names). A new suite goes in one of them.
-set CATEGORY_core=smoke,log,memory,subsystem,perf,math,light,string_table,platform,window,input,paths,project,project_selector,events,input_manager,actions,player_controller,player_start,gameplay_tags,camera,debug_draw,picking,image_writer,image_reader,command_line,ui,assets,asset_file,addon,animation,widgets,perf_budget,config,game_assets,blueprint
+set CATEGORY_core=smoke,log,memory,subsystem,perf,math,light,string_table,platform,window,input,paths,project,project_selector,events,input_manager,actions,player_controller,player_start,gameplay_tags,camera_component,camera,debug_draw,picking,image_writer,image_reader,command_line,ui,assets,asset_file,addon,animation,widgets,perf_budget,config,game_assets,blueprint
 set CATEGORY_threading=trace,mailbox,actors,game_module,game_module_data,game_mode,component_manager
 set CATEGORY_data=text,reflection,serializer,level_file,level_change
 :: editor: the editor logic, with simulated mouse, keys and pick answers (engine_tests is built with the editor); and editor_live, the real

@@ -54,6 +54,7 @@
 #include "gameplay_tags.h" // component Tags: the same, and the list of the ones there are
 #include "game_module_data.h" // what game.dll declares, copied by the GameModule (game_module_t has it)
 #include "engine.h"
+#include "camera_component.h" // component Camera: it has a handle, so after actor_types.h
 #include "ui_widgets.h"
 
 #include "application_components.h"
@@ -81,6 +82,7 @@
 #include "editor_tab.h"
 #include "editor_script.h"
 #include "blueprint_functions.h" // the engine's ones (MY_FUNCTION)
+#include "camera_function_library.h" // ... of the camera
 
 /// REFLECTION
 // Generated on every build by generate_reflection.bat from every MY_STRUCT / MY_ENUM.

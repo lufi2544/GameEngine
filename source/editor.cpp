@@ -1233,7 +1233,7 @@ EditorMakeAsset(editor_property_context_t *context, u32 asset_type, char *name)
 		}
 	}
 	char *reason = 0;
-	name_t path = EditorBrowserNewAsset(context->shared_data, folder, name, asset_type, &reason);
+	name_t path = EditorBrowserNewAsset(context->shared_data, folder, name, asset_type, &reason, context->blueprint_event);
 	if(NameIsNone(path))
 	{
 		LOG(LogEditor, Error, "%s NOT made: %s", name, reason);
@@ -1242,6 +1242,31 @@ EditorMakeAsset(editor_property_context_t *context, u32 asset_type, char *name)
 	LOG(LogEditor, Log, "New: %s", NameText(path));
 	AssetRegistryScan(asset_registry, AssetsDir(), context->shared_data);
 	return path;
+}
+
+/** If a blueprint has a box of this event, by the text of its file. Only while the list is open: nothing is kept. */
+internal_f b32
+EditorBlueprintSaysEvent(name_t path, char *event)
+{
+	SCRATCH_ARENA(&g_memory.transient);
+	buffer_t text = {};
+	char quoted[BLUEPRINT_NAME_MAX];
+	text_format(quoted, sizeof(quoted), "\"%s\"", event);
+	u32 length = cstr_size(quoted);
+	if(!PlatformReadFile(temp_arena, NameText(path), &text))
+	{
+		return false;
+	}
+	for(u64 at = 0;
+		at + length <= text.size;
+		++at)
+	{
+		if(bytes_compare((char*)text.data + at, quoted, length))
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 /** An asset as a dropdown: shows the current one's name (the whole path if it is not a known asset) and lists the ones of the class, or every one with
@@ -1291,6 +1316,10 @@ EditorDrawAssetPicker(ui_state_t *ui, char *member_name, u32 asset_type, char *n
 		char name[PLATFORM_MAX_PATH];
 		EditorAssetShownName(asset->name, name, sizeof(name));
 		if(!type || (asset->type == AssetType_None) || ((asset_type != AssetType_None) && (asset->type != asset_type)) || !EditorBrowserMatches(name, search))
+		{
+			continue;
+		}
+		if(context->blueprint_event && (asset->type == AssetType_Blueprint) && !EditorBlueprintSaysEvent(asset->path, context->blueprint_event))
 		{
 			continue;
 		}
@@ -1362,6 +1391,7 @@ static const editor_soft_asset_class_t k_editor_soft_asset_classes[] =
 	{ MetaType_game_mode_asset_t, "blueprint", AssetType_Blueprint },
 	{ MetaType_cook_executable_t, "icon", AssetType_Texture },
 	{ MetaType_function_GameModeChange_t, "mode", AssetType_GameMode },
+	{ MetaType_function_CameraEffectApply_t, "effect", AssetType_Blueprint },
 };
 
 global_f u32
@@ -2276,6 +2306,8 @@ EditorBuildActorList(editor_t *editor, editor_frame_t *frame, ui_state_t *ui, f3
 	UIRowEnd(ui);
 	UIRowBegin(ui, "");
 	frame->b_new_player_start_clicked = UIButton(ui, "Player start").b_clicked;
+	UISpacer(ui, 4.0f);
+	frame->b_new_camera_clicked = UIButton(ui, "Camera").b_clicked;
 	UIRowEnd(ui);
 	UISearchField(ui, "Find an actor###actor_search", editor->actor_search, sizeof(editor->actor_search), EDITOR_UI_LIST_WIDTH - 40.0f);
 	UISeparator(ui);
@@ -3615,12 +3647,81 @@ EditorDrawPlayerStarts(editor_t *editor, editor_frame_t *frame)
 	}
 }
 
-/** The marks of what cannot be seen by itself: lights and player starts. */
+/** The cameras, only in the editor: a cross where each one looks and, of the selected one, the rectangle of what it sees. */
+internal_f void
+EditorDrawCameras(editor_t *editor, editor_frame_t *frame)
+{
+	if((frame->window_width == 0) || (frame->window_height == 0))
+	{
+		return;
+	}
+	f32 thickness = CameraWorldUnitsPerPixel(frame->camera, frame->window_height) * EDITOR_PLAYER_START_PIXELS;
+	SCRATCH_ARENA(&g_memory.transient);
+	u32 alive_count = 0;
+	actor_handle_t *alive = ActorManagerAliveActors(temp_arena, frame->actor_manager, &alive_count);
+	for(u32 idx = 0;
+		idx < alive_count;
+		++idx)
+	{
+		actor_t *actor = ActorManagerFindActor(frame->actor_manager, alive[idx]);
+		camera_component_t *camera = ACTOR_FIND_COMPONENT(actor, Camera);
+		if(!camera || (EditorIsolatedActor(editor) && (actor != EditorIsolatedActor(editor))))
+		{
+			continue;
+		}
+		b32 b_selected = (actor == EditorSelectedActor(editor)) || (actor == EditorPlaceActor(editor));
+		debug_color_t color = b_selected ? DebugColor(255, 255, 255, 255) : DebugColor(90, 170, 255, 255);
+		u32 pick_id = ActorEntityId(actor);
+
+		// The screen's directions, all of them the same for every camera: what it sees is a rectangle in front of us.
+		vec3_t right;
+		vec3_t forward;
+		CameraGroundAxes(frame->camera, &right, &forward);
+		vec3_t up = Vec3Cross(CameraViewDirection(frame->camera), right);
+		vec3_t centre = actor->transform.position;
+		Vec3Add(centre, camera->offset, &centre);
+		f32 sizes[] = { 0.5f, 0.0f }; // half the height: of its mark, and of what it sees
+		sizes[1] = b_selected ? ((camera->view_height > 0.0f) ? camera->view_height : frame->camera->view_height) * 0.5f : 0.0f;
+		for(u32 size = 0;
+			size < ArrayCount(sizes);
+			++size)
+		{
+			if(sizes[size] <= 0.0f)
+			{
+				continue;
+			}
+			vec3_t corners[4];
+			for(u32 corner = 0;
+				corner < ArrayCount(corners);
+				++corner)
+			{
+				f32 across = ((corner == 0) || (corner == 3)) ? -sizes[size] * EDITOR_CAMERA_ASPECT : sizes[size] * EDITOR_CAMERA_ASPECT;
+				f32 above = (corner < 2) ? sizes[size] : -sizes[size];
+				corners[corner] = { centre.x + right.x * across + up.x * above, centre.y + right.y * across + up.y * above,
+				                    centre.z + right.z * across + up.z * above };
+			}
+			for(u32 corner = 0;
+				corner < ArrayCount(corners);
+				++corner)
+			{
+				DebugDrawLine(frame->debug_draw, frame->camera, corners[corner], corners[(corner + 1) % (ArrayCount(corners))], thickness, color, pick_id);
+			}
+			if(size == 0)
+			{
+				DebugDrawLine(frame->debug_draw, frame->camera, corners[0], corners[2], thickness, color, pick_id);
+				DebugDrawLine(frame->debug_draw, frame->camera, corners[1], corners[3], thickness, color, pick_id);
+			}
+		}
+	}
+}
+
+/** The marks of what cannot be seen by itself: lights, player starts and cameras. */
 internal_f void
 EditorDrawMarks(editor_t *editor, editor_frame_t *frame)
 {
 	EditorDrawLights(editor, frame);
 	EditorDrawPlayerStarts(editor, frame);
+	EditorDrawCameras(editor, frame);
 }
 
 /** Delete: the selected actor is destroyed (its meshes and sprites go with it) and nothing is selected. */
@@ -4153,6 +4254,10 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 		if(frame->b_new_player_start_clicked && !b_editing_type)
 		{
 			EditorNewActor(editor, frame, ComponentType_PlayerStart);
+		}
+		if(frame->b_new_camera_clicked && !b_editing_type)
+		{
+			EditorNewActor(editor, frame, ComponentType_Camera);
 		}
 		if(EditorSelectedActor(editor) && frame->remove_component_plus_one)
 		{
@@ -5017,7 +5122,8 @@ EditorRunLevel(engine_t *engine, editor_tabs_t *editor_tabs, editor_tab_frame_t 
 	if(frame.new_asset_type != AssetType_None)
 	{
 		editor_browser_t *browser = &editor->browser;
-		name_t path = EditorBrowserNewAsset(&engine->shared_data, NameText(browser->folder), browser->new_name, frame.new_asset_type, &reason);
+		name_t path = EditorBrowserNewAsset(&engine->shared_data, NameText(browser->folder), browser->new_name, frame.new_asset_type, &reason,
+		                                    frame.new_blueprint_event);
 		if(!NameIsNone(path))
 		{
 			// Seen at once: selected, and nothing in the way.

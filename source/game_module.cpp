@@ -575,6 +575,7 @@ GameModuleStop(game_module_t *game_module)
 	game_mode_manager_t *game_mode_manager = SUBSYSTEM(shared_data, GameModeManager);
 	GameModeManagerStop(game_mode_manager);
 	PlayerControllerUnpossess(SUBSYSTEM(shared_data, PlayerController));
+	PlayerControllerForgetCamera(SUBSYSTEM(shared_data, PlayerController));
 	// shared_data 0: the actors are no longer the game's (the level may already be the editor's again).
 	game_shutdown_t *shutdown = (game_shutdown_t*)game_module->code.functions[GameFunction_Shutdown];
 	if(shutdown)

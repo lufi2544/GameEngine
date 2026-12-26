@@ -121,4 +121,4 @@ EditorBrowserCanMakeAsset(u32 asset_type);
 
 /** A new asset of this class in this folder, with what it needs to be valid; never over another. Its path, NAME_NONE with reason. */
 global_f name_t
-EditorBrowserNewAsset(engine_shared_data_t *shared_data, char *folder, char *name, u32 asset_type, char **reason);
+EditorBrowserNewAsset(engine_shared_data_t *shared_data, char *folder, char *name, u32 asset_type, char **reason, char *blueprint_event = 0);

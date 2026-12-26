@@ -3,7 +3,7 @@ click "Tools"
 click "###menu_tags"
 expect front Tags
 wait 60
-expect box "###tag_Enemy.Boss"
+expect box "###tag_ScriptTag.Boss"
 expect box "1 file   The last one"
 click "###tag_new"
 type "Camera.Battle"
@@ -15,23 +15,23 @@ type "The one of the fight"
 key Enter
 expect box "The one of the fight"
 # With what is under it, in the level too.
-click "###tag_Enemy"
+click "###tag_ScriptTag"
 wait 30
 expect box "1 file says it, or one under it"
 click "###tag_delete"
-expect notice "NOT deleted, Enemy: 1 file says it (test_script_tags.level)"
+expect notice "NOT deleted, ScriptTag: 1 file says it (test_script_tags.level)"
 click "###tag_name"
 key Ctrl+A
 type Foe
 key Enter
-expect notice "Enemy is Foe now, 1 file changed with it"
+expect notice "ScriptTag is Foe now, 1 file changed with it"
 expect box "###tag_Foe.Boss"
-expect no_box "###tag_Enemy"
-click "###tag_Player"
+expect no_box "###tag_ScriptTag"
+click "###tag_ScriptTagAlone"
 wait 30
 click "###tag_delete"
-expect notice "Player deleted"
-expect no_box "###tag_Player"
+expect notice "ScriptTagAlone deleted"
+expect no_box "###tag_ScriptTagAlone"
 # Written by hand: read by itself.
 copy_file ../data/test_script_tags.tmp ../data/game.tags
 wait 90

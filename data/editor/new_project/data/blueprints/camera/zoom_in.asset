@@ -1,0 +1,42 @@
+version 1
+asset Blueprint
+{
+	nodes
+	{
+		{
+			id 1
+			function "OnCameraEffect"
+			target ""
+			x 40
+			y 60
+			next
+			{
+				2
+			}
+		}
+		{
+			id 2
+			function "CameraZoomTo"
+			target ""
+			x 420
+			y 60
+			values
+			{
+				{
+					name "view_height"
+					text "7"
+					from 0
+					through 0
+					output ""
+				}
+				{
+					name "seconds"
+					text ""
+					from 1
+					through 0
+					output "seconds"
+				}
+			}
+		}
+	}
+}

@@ -390,6 +390,7 @@ TestsLevelStrings()
 #include "test_addon.cpp"
 #include "test_animation.cpp"
 #include "test_blueprint.cpp"
+#include "test_camera_component.cpp"
 #include "test_editor.cpp"
 #include "test_editor_browser.cpp"
 #include "test_asset_references.cpp"

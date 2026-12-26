@@ -1034,6 +1034,15 @@ EngineProcessGameUI(engine_t *engine, u32 view_width, u32 view_height, f32 dt)
 	engine_ui_t *ui = &engine->ui;
 	if(ui->b_game_ready)
 	{
+		// The fade, over the world and under the widgets.
+		player_controller_t *player_controller = SUBSYSTEM(&engine->shared_data, PlayerController);
+		if(player_controller && (player_controller->fade.amount > 0.0f))
+		{
+			player_fade_t *fade = &player_controller->fade;
+			ui_color_t color = UI_COLOR(F32Clamp(fade->color.x, 0.0f, 1.0f) * 255.0f, F32Clamp(fade->color.y, 0.0f, 1.0f) * 255.0f,
+			                            F32Clamp(fade->color.z, 0.0f, 1.0f) * 255.0f, F32Clamp(fade->amount, 0.0f, 1.0f) * 255.0f);
+			UIDrawRect(EngineGameUIDraw(engine), { 0.0f, 0.0f, (f32)view_width, (f32)view_height }, color);
+		}
 		WidgetManagerProcess(SUBSYSTEM(&engine->shared_data, WidgetManager), &ui->game, g_engine_camera,
 		                     SUBSYSTEM(&engine->shared_data, ActorManager), view_width, view_height, ui->game_top, dt);
 		UIEndFrame(&ui->game);
@@ -1054,6 +1063,7 @@ EngineGameUpdate(engine_t *engine, f32 dt)
 	                   engine->quit.b_keyboard_captured, b_ui_has_mouse);
 	ActionManagerUpdate(SUBSYSTEM(&engine->shared_data, ActionManager), SUBSYSTEM(&engine->shared_data, EventManager));
 	player_controller_t *player_controller = SUBSYSTEM(&engine->shared_data, PlayerController);
+	PlayerControllerEnsureCamera(player_controller, SUBSYSTEM(&engine->shared_data, ActorManager), g_engine_camera);
 	// "Up the screen" and the ground under the mouse, for the game.
 	PlayerControllerSetView(player_controller, g_engine_camera, view_width, view_height, g_input.mouse.x, g_input.mouse.y);
 	game_mode_manager_t *game_mode_manager = SUBSYSTEM(&engine->shared_data, GameModeManager);
@@ -1067,22 +1077,9 @@ EngineGameUpdate(engine_t *engine, f32 dt)
 	EngineProcessGameUI(engine, view_width, view_height, dt);
 	actor_manager_t *actor_manager = SUBSYSTEM(&engine->shared_data, ActorManager);
 	AnimationsManagerUpdate(SUBSYSTEM(&engine->shared_data, AnimationsManager), actor_manager, dt); // after: what the game asks for is seen now
-	// PROVISIONAL (camera refactor, ROADMAP): whoever is possessed is followed, and WASD is theirs; nobody, WASD moves the camera.
-	if(engine->quit.b_keyboard_captured)
-	{
-		return; // typing in the editor, or another of its windows has the keyboard
-	}
-	engine_config_camera_t *camera_config = &CONFIG(&engine->shared_data, Engine)->camera;
-	actor_t *possessed = ActorManagerFindActor(actor_manager, PlayerControllerPossessed(player_controller));
-	if(possessed)
-	{
-		CameraFollow(g_engine_camera, camera_config, possessed->transform.position, dt);
-		CameraControlZoomUpdate(g_engine_camera, camera_config, &g_input, dt, !engine->ui.b_game_mouse_blocked);
-	}
-	else
-	{
-		CameraControlUpdateWithMouse(g_engine_camera, camera_config, &g_input, dt, !engine->ui.b_game_mouse_blocked);
-	}
+	// What is seen: the camera in use, after whoever moved. Its keys, only if they are the game's (the editor may be typing).
+	PlayerControllerUpdateCamera(player_controller, actor_manager, &CONFIG(&engine->shared_data, Engine)->camera, engine->quit.b_keyboard_captured ? 0 : &g_input,
+	                             !engine->ui.b_game_mouse_blocked, dt, g_engine_camera);
 }
 
 global_f void

@@ -709,12 +709,12 @@ BlueprintEditorCheck(blueprint_editor_t *blueprint_editor)
 }
 
 global_f b32
-BlueprintEditorWriteNew(string_table_t *string_table, char *path)
+BlueprintEditorWriteNew(string_table_t *string_table, char *path, char *event)
 {
 	SCRATCH_ARENA(&g_memory.transient);
 	blueprint_asset_t *blueprint = push_struct_zeroed(temp_arena, blueprint_asset_t);
 	blueprint->nodes[0].id = 1;
-	blueprint->nodes[0].function = NameFromText(string_table, (char*)"OnBegin");
+	blueprint->nodes[0].function = NameFromText(string_table, event ? event : (char*)"OnBegin");
 	blueprint->nodes[0].x = 40.0f;
 	blueprint->nodes[0].y = 60.0f;
 	return AssetFileSaveReflected(path, AssetType_Blueprint, blueprint);
@@ -4767,7 +4767,8 @@ BlueprintEditorBuildPicked(blueprint_editor_t *blueprint_editor, ui_state_t *ui,
 			{
 				char text[BLUEPRINT_EDITOR_TEXT_MAX * 2];
 				b32 b_event = (function->kind == BlueprintFunction_Event);
-				text_format(text, sizeof(text), (char*)(b_event ? "%s: an actor, for the boxes after it" : "%s: an actor, by a wire"), name);
+				char *how = b_event ? (char*)"%s: an actor, for the boxes after it" : cstr_compare(member->name, (char*)BLUEPRINT_WHOM) ? (char*)"%s: an actor, by a wire, or nobody" : (char*)"%s: an actor, by a wire";
+				text_format(text, sizeof(text), how, name);
 				UILabel(ui, text).box->text_color = BlueprintEditorTypeColor(member->meta_type);
 				continue;
 			}
@@ -4780,6 +4781,7 @@ BlueprintEditorBuildPicked(blueprint_editor_t *blueprint_editor, ui_state_t *ui,
 			}
 
 			// An asset, only of the class its function says.
+			context.blueprint_event = cstr_compare(function->name, (char*)"CameraEffectApply") ? (char*)"OnCameraEffect" : 0;
 			context.soft_asset_type = function->asset_types[idx] ? function->asset_types[idx] : EditorSoftAssetClass(function->parameters, (char*)member->name);
 			char label[BLUEPRINT_EDITOR_TEXT_MAX * 2];
 			text_format(label, sizeof(label), "%s###%s", name, member->name);

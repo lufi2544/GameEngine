@@ -214,10 +214,10 @@ TEST_CASE("--script: the scripts of tests/data/editor")
 	                   "component PlayerStart { actor_type \"../data/actors/kira.asset\" } }");
 	TestsWriteTextFile(TESTS_SCRIPT_TEXT, (char*)"Zed = #FF73BF\n== test_script_hello\nZed: Hello.\n== test_script_bye\nZed: Bye.\n");
 	REQUIRE(PlatformCopyFile((char*)TESTS_SCRIPT_TAGS, (char*)TESTS_SCRIPT_TAGS_ASIDE));
-	TestsWriteTextFile(TESTS_SCRIPT_TAGS, (char*)"version 1 gameplay_tags { tags { { name \"Enemy\" } { name \"Enemy.Boss\" description \"The last one\" } { name \"Player\" } } }");
-	TestsWriteTextFile(TESTS_SCRIPT_TAGS_HAND, (char*)"version 1 gameplay_tags { tags { { name \"Enemy\" } { name \"ByHand\" } { name \"Player\" } { name \"Foe.Boss\" } } }");
+	TestsWriteTextFile(TESTS_SCRIPT_TAGS, (char*)"version 1 gameplay_tags { tags { { name \"ScriptTag\" } { name \"ScriptTag.Boss\" description \"The last one\" } { name \"ScriptTagAlone\" } } }");
+	TestsWriteTextFile(TESTS_SCRIPT_TAGS_HAND, (char*)"version 1 gameplay_tags { tags { { name \"ScriptTag\" } { name \"ByHand\" } { name \"ScriptTagAlone\" } { name \"Foe.Boss\" } } }");
 	TestsWriteTextFile(TESTS_SCRIPT_TAGS_LEVEL, (char*)"camera { target { x 0 y 0 z 0 } view_height 12 } actor { name \"boss\" "
-	                   "transform { position { x 0.5 y 0 z 0.5 } rotation { x 0 y 0 z 0 } scale { x 1 y 1 z 1 } } component Tags { tags { \"Enemy.Boss\" } } }");
+	                   "transform { position { x 0.5 y 0 z 0.5 } rotation { x 0 y 0 z 0 } scale { x 1 y 1 z 1 } } component Tags { tags { \"ScriptTag.Boss\" } } }");
 	TestsWriteTextFile(TESTS_SCRIPT_STATS, (char*)"version 1 asset Actor { component Stats { lives 4321 speed 1 team TestTeam_Red label \"a\" } }");
 	REQUIRE(PlatformCopyFile((char*)"../data/actors/test_crate.asset", (char*)TESTS_SCRIPT_BOX));
 	TestsWriteTextFile(TESTS_SCRIPT_BOX_LEVEL, (char*)"camera { target { x 0 y 0 z 0 } view_height 12 } actor { type \"" TESTS_SCRIPT_BOX "\" name \"box\" "

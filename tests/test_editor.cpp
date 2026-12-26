@@ -3542,6 +3542,49 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "Player start: a new actor with a Play
 	PressKey(InputKey_P);
 }
 
+TEST_CASE_FIXTURE(tests_editor_fixture_t, "Camera: a new actor with a Camera where the view is, its mark selects it, and the selected one shows what it sees; nothing in Play")
+{
+	tests_editor_ui_t ui(&editor);
+	editor_ui = &ui;
+	string_table = TestsLevelStrings();
+	camera.target = { 2.0f, 0.0f, -1.0f };
+	Step();
+	ui_box_t *button = TestsEditorFindUIBox(&editor.ui, "Camera", true);
+	REQUIRE(button);
+	Click((s32)button->rect.x0 + 5, (s32)button->rect.y0 + 5);
+	REQUIRE_EQ(ActorManagerLiveCount(&actor_manager), 4u);
+	actor_t *actor = TestsAliveActor(&actor_manager, 3);
+	CHECK(EditorSelectedActor(&editor) == actor);
+	camera_component_t *component = ACTOR_FIND_COMPONENT(actor, Camera);
+	REQUIRE(component);
+	CHECK_EQ((u32)component->mode, (u32)CameraMode_Fixed);
+	CHECK_VEC3(actor->transform.position, 2.0f, 0.0f, -1.0f);
+
+	// The mark: a rectangle and its diagonals, from corner to corner. Its second side is the right one, all of it on that side.
+	EditorSelect(&editor, 0);
+	Step();
+	u32 mark_vertices = frame.debug_draw->vertex_count;
+	REQUIRE_EQ(mark_vertices, 6u * 6u);
+	vec3_t right;
+	vec3_t forward;
+	CameraGroundAxes(&camera, &right, &forward);
+	for(u32 idx = 0;
+		idx < mark_vertices;
+		++idx)
+	{
+		debug_vertex_t *vertex = &frame.debug_draw->vertices[idx];
+		CHECK_EQ(vertex->pick_id, ActorEntityId(actor));
+		if((idx >= 6) && (idx < 12))
+		{
+			CHECK_GT((vertex->x - 2.0f) * right.x + (vertex->z + 1.0f) * right.z, 0.5f);
+		}
+	}
+	PressKey(InputKey_P);
+	Step();
+	CHECK_EQ(frame.debug_draw->vertex_count, 0u);
+	PressKey(InputKey_P);
+}
+
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "a light has a mark that selects its actor, and the selected one shows its reach; not in Play")
 {
 	light_component_t light = LightComponent();

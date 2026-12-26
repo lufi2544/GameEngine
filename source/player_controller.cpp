@@ -43,6 +43,171 @@ PlayerControllerPossessed(player_controller_t *player_controller)
 	return player_controller ? player_controller->possessed : ACTOR_HANDLE_NONE;
 }
 
+/** The component of this camera, 0 if it is not one. */
+internal_f camera_component_t*
+PlayerControllerFindCamera(actor_manager_t *actor_manager, actor_handle_t camera, actor_t **out_actor)
+{
+	*out_actor = ActorManagerFindActor(actor_manager, camera);
+	return *out_actor ? ACTOR_FIND_COMPONENT(*out_actor, Camera) : 0;
+}
+
+global_f b32
+PlayerControllerSetCamera(player_controller_t *player_controller, actor_manager_t *actor_manager, actor_handle_t camera, f32 seconds)
+{
+	if(!player_controller)
+	{
+		return false;
+	}
+	actor_t *actor = 0;
+	camera_component_t *component = PlayerControllerFindCamera(actor_manager, camera, &actor);
+	if(!component)
+	{
+		LOG(LogInput, Warning, "PlayerControllerSetCamera: %s: the one in use stays", actor ? "the actor has no Camera" : "there is no such actor");
+		return false;
+	}
+	player_controller->camera = camera;
+	component->live = {}; // from its start, in its next update
+
+	// From what is seen now. Nothing was seen yet: at once.
+	player_camera_blend_t *blend = &player_controller->camera_blend;
+	*blend = {};
+	blend->b_active = (seconds > 0.0f) && (player_controller->camera_height > 0.0f);
+	blend->from_target = player_controller->camera_target;
+	blend->from_view_height = player_controller->camera_height;
+	blend->seconds = seconds;
+	return true;
+}
+
+global_f actor_handle_t
+PlayerControllerCamera(player_controller_t *player_controller)
+{
+	return player_controller ? player_controller->camera : ACTOR_HANDLE_NONE;
+}
+
+global_f void
+PlayerControllerFade(player_controller_t *player_controller, vec3_t color, f32 amount, f32 seconds)
+{
+	if(!player_controller)
+	{
+		return;
+	}
+	player_fade_t *fade = &player_controller->fade;
+	fade->color = color;
+	fade->from = fade->amount;
+	fade->to = amount;
+	fade->time = 0.0f;
+	fade->seconds = seconds;
+	if(seconds <= 0.0f)
+	{
+		fade->amount = amount;
+	}
+}
+
+global_f void
+PlayerControllerForgetCamera(player_controller_t *player_controller)
+{
+	if(player_controller)
+	{
+		player_controller->camera = ACTOR_HANDLE_NONE;
+		player_controller->camera_default = ACTOR_HANDLE_NONE;
+		player_controller->camera_blend = {};
+		player_controller->camera_height = 0.0f;
+		player_controller->fade = {};
+	}
+}
+
+global_f void
+PlayerControllerEnsureCamera(player_controller_t *player_controller, actor_manager_t *actor_manager, camera_t *seen)
+{
+	if(!player_controller)
+	{
+		return;
+	}
+	actor_t *actor = 0;
+	if(!PlayerControllerFindCamera(actor_manager, player_controller->camera_default, &actor))
+	{
+		// The game starts, or another level is there. If the game asked for a camera already, that one is still in use.
+		actor_handle_t in_use = player_controller->camera;
+		PlayerControllerForgetCamera(player_controller);
+		transform_t transform = TransformIdentity();
+		transform.position = seen->target;
+		camera_component_t camera = {};
+		camera.view_height = seen->view_height;
+		camera.mode = CameraMode_FollowPlayer;
+
+		// It begins where the level says: it goes after the player from there.
+		camera.live.b_begun = true;
+		camera.live.target = seen->target;
+		camera.live.view_height = seen->view_height;
+		actor_handle_t made = ActorManagerCreateActor(actor_manager, &transform);
+		if(ActorHandleIsNone(made) || !ActorManagerActorAddComponent(actor_manager, made, ComponentType_Camera, &camera))
+		{
+			LOG(LogInput, Error, "There is no room for the camera of the level: the view does not move");
+			return;
+		}
+		ActorManagerActorAddFlags(actor_manager, made, ActorFlag_Spawned); // the game's: never saved, and it goes with it
+		player_controller->camera_default = made;
+		player_controller->camera_view_height = seen->view_height;
+		player_controller->camera_target = seen->target;
+		player_controller->camera_height = seen->view_height;
+		player_controller->camera = PlayerControllerFindCamera(actor_manager, in_use, &actor) ? in_use : made;
+	}
+	if(!PlayerControllerFindCamera(actor_manager, player_controller->camera, &actor))
+	{
+		PlayerControllerSetCamera(player_controller, actor_manager, player_controller->camera_default, 0.0f);
+	}
+}
+
+global_f void
+PlayerControllerUpdateCamera(player_controller_t *player_controller, actor_manager_t *actor_manager, engine_config_camera_t *config, input_t *input,
+                             b32 b_allow_mouse, f32 dt, camera_t *seen)
+{
+	if(!player_controller)
+	{
+		return;
+	}
+	player_fade_t *fade = &player_controller->fade;
+	fade->time += dt;
+	fade->amount = fade->from + (fade->to - fade->from) * CameraEase(fade->time, fade->seconds);
+	actor_t *actor = 0;
+	camera_component_t *camera = PlayerControllerFindCamera(actor_manager, player_controller->camera, &actor);
+	if(!camera)
+	{
+		return; // it went in this frame: the next one has another
+	}
+	camera_frame_t frame = {};
+	frame.actor_manager = actor_manager;
+	frame.player = ActorManagerFindActor(actor_manager, player_controller->possessed);
+	frame.view_height = player_controller->camera_view_height;
+	frame.config = config;
+	frame.input = input;
+	frame.b_allow_mouse = b_allow_mouse;
+	frame.seen = seen;
+	frame.dt = dt;
+	CameraComponentUpdate(camera, actor, &frame);
+
+	// What is seen: it, or on the way to it.
+	vec3_t target = camera->live.target;
+	f32 view_height = camera->live.view_height;
+	player_camera_blend_t *blend = &player_controller->camera_blend;
+	if(blend->b_active)
+	{
+		blend->time += dt;
+		f32 done = CameraEase(blend->time, blend->seconds);
+		target.x = blend->from_target.x + (target.x - blend->from_target.x) * done;
+		target.y = blend->from_target.y + (target.y - blend->from_target.y) * done;
+		target.z = blend->from_target.z + (target.z - blend->from_target.z) * done;
+		view_height = blend->from_view_height + (view_height - blend->from_view_height) * done;
+		blend->b_active = blend->time < blend->seconds;
+	}
+	player_controller->camera_target = target;
+	player_controller->camera_height = view_height;
+	seen->target = target;
+	Vec3Add(seen->target, CameraComponentShakeOffset(camera, seen), &seen->target);
+	seen->view_height = view_height;
+	CameraUpdate(seen);
+}
+
 global_f void
 PlayerControllerSetActionSet(player_controller_t *player_controller, action_manager_t *action_manager, event_manager_t *event_manager,
                              input_manager_t *input_manager, action_set_t *set)

@@ -170,9 +170,9 @@ BlueprintEditorInit(blueprint_editor_t *blueprint_editor, arena_t *memory, engin
 global_f b32
 BlueprintEditorOpen(blueprint_editor_t *blueprint_editor, name_t file);
 
-/** Writes a new one to this file, with an OnBegin to begin with (the browser makes them too). */
+/** Writes a new one to this file, with this event to begin with, 0 = OnBegin (the browser makes them too). */
 global_f b32
-BlueprintEditorWriteNew(string_table_t *string_table, char *path);
+BlueprintEditorWriteNew(string_table_t *string_table, char *path, char *event = 0);
 
 /** Writes it, also with something wrong in it (it may be half done: the notice says so). False, with a notice, if the file had unknown keys or
  * could not be written. */

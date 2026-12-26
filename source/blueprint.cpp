@@ -981,7 +981,7 @@ BlueprintNodeProblem(blueprint_asset_t *blueprint, blueprint_node_t *node, strin
 	{
 		member_definition *member = (member_definition*)&type->members[idx];
 		blueprint_value_t *value = BlueprintFindValue(node, member->name);
-		if((member->meta_type == MetaType_actor_handle_t) && (!value || (value->from == 0)))
+		if((member->meta_type == MetaType_actor_handle_t) && (!value || (value->from == 0)) && !cstr_compare(member->name, (char*)BLUEPRINT_WHOM))
 		{
 			text_format(problem, SERIALIZER_ERROR_MAX, "\"%s\" needs its %s: pull a wire from a box that gives an actor (This actor)", shown, member->name);
 			return true;
