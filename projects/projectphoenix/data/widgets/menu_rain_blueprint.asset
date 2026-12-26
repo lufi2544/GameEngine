@@ -1,0 +1,63 @@
+version 1
+asset Blueprint
+{
+	nodes
+	{
+		{
+			id 1
+			function "OnWidgetAppear"
+			target ""
+			x 40
+			y 60
+			next
+			{
+				2
+			}
+		}
+		{
+			id 2
+			function "WidgetAnimationPlay"
+			target ""
+			x 360
+			y 60
+			next
+			{
+				3
+			}
+			values
+			{
+				{
+					name "animation"
+					text "../data/widget_animations/fade_in.asset"
+					from 0
+					through 0
+					output ""
+				}
+				{
+					name "animation.seconds"
+					text "0.6"
+					from 0
+					through 0
+					output ""
+				}
+			}
+		}
+		{
+			id 3
+			function "WidgetTimelinePlay"
+			target ""
+			x 720
+			y 60
+			values
+			{
+				{
+					name "timeline"
+					text "rain"
+					from 0
+					through 0
+					output ""
+				}
+			}
+		}
+	}
+}

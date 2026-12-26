@@ -1,0 +1,241 @@
+version 1
+asset Widget
+{
+	width 640
+	height 360
+	blueprint "../data/widgets/menu_background_blueprint.asset"
+	element
+	{
+		name "city"
+		parent ""
+		type WidgetElement_Image
+		anchors { min_x 0 min_y 0 max_x 1 max_y 1 }
+		offsets { x0 0 y0 0 x1 0 y1 0 }
+		color { r 1 g 1 b 1 a 1 }
+		back_color { r 0.1 g 0.1 b 0.12 a 1 }
+		texture "../data/textures/menu/city.asset"
+		text ""
+		text_scale 1
+		b_center_text false
+		value 0
+		b_visible true
+	}
+	element
+	{
+		name "car_1"
+		parent ""
+		type WidgetElement_Image
+		anchors { min_x 0 min_y 0.2 max_x 0 max_y 0.2 }
+		offsets { x0 -40 y0 0 x1 -6 y1 5 }
+		color { r 1 g 1 b 1 a 1 }
+		back_color { r 0.1 g 0.1 b 0.12 a 1 }
+		texture "../data/textures/menu/car.asset"
+		text ""
+		text_scale 1
+		b_center_text false
+		value 0
+		b_visible true
+	}
+	element
+	{
+		name "car_2"
+		parent ""
+		type WidgetElement_Image
+		anchors { min_x 0 min_y 0.32 max_x 0 max_y 0.32 }
+		offsets { x0 0 y0 0 x1 34 y1 5 }
+		color { r 1 g 1 b 1 a 1 }
+		back_color { r 0.1 g 0.1 b 0.12 a 1 }
+		texture "../data/textures/menu/car_back.asset"
+		text ""
+		text_scale 1
+		b_center_text false
+		value 0
+		b_visible true
+	}
+	element
+	{
+		name "signs_1"
+		parent ""
+		type WidgetElement_Image
+		anchors { min_x 0 min_y 0 max_x 1 max_y 1 }
+		offsets { x0 0 y0 0 x1 0 y1 0 }
+		color { r 1 g 1 b 1 a 1 }
+		back_color { r 0.1 g 0.1 b 0.12 a 1 }
+		texture "../data/textures/menu/signs_1.asset"
+		text ""
+		text_scale 1
+		b_center_text false
+		value 0
+		b_visible true
+	}
+	element
+	{
+		name "signs_2"
+		parent ""
+		type WidgetElement_Image
+		anchors { min_x 0 min_y 0 max_x 1 max_y 1 }
+		offsets { x0 0 y0 0 x1 0 y1 0 }
+		color { r 1 g 1 b 1 a 1 }
+		back_color { r 0.1 g 0.1 b 0.12 a 1 }
+		texture "../data/textures/menu/signs_2.asset"
+		text ""
+		text_scale 1
+		b_center_text false
+		value 0
+		b_visible true
+	}
+	element
+	{
+		name "glow"
+		parent ""
+		type WidgetElement_Image
+		anchors { min_x 0 min_y 0 max_x 1 max_y 1 }
+		offsets { x0 0 y0 0 x1 0 y1 0 }
+		color { r 1 g 1 b 1 a 1 }
+		back_color { r 0.1 g 0.1 b 0.12 a 1 }
+		texture "../data/textures/menu/glow.asset"
+		text ""
+		text_scale 1
+		b_center_text false
+		value 0
+		b_visible true
+	}
+	element
+	{
+		name "reflection"
+		parent ""
+		type WidgetElement_Image
+		anchors { min_x 0 min_y 0 max_x 1 max_y 1 }
+		offsets { x0 0 y0 0 x1 0 y1 0 }
+		color { r 1 g 1 b 1 a 1 }
+		back_color { r 0.1 g 0.1 b 0.12 a 1 }
+		texture "../data/textures/menu/reflection.asset"
+		text ""
+		text_scale 1
+		b_center_text false
+		value 0
+		b_visible true
+	}
+	element
+	{
+		name "phoenix"
+		parent ""
+		type WidgetElement_Image
+		anchors { min_x 0 min_y 0 max_x 1 max_y 1 }
+		offsets { x0 0 y0 0 x1 0 y1 0 }
+		color { r 1 g 1 b 1 a 1 }
+		back_color { r 0.1 g 0.1 b 0.12 a 1 }
+		texture "../data/textures/menu/phoenix.asset"
+		text ""
+		text_scale 1
+		b_center_text false
+		value 0
+		b_visible true
+	}
+	timeline
+	{
+		name "live"
+		seconds 12
+		b_loop true
+	}
+	track
+	{
+		timeline "live"
+		element "car_1"
+		what WidgetAnimated_X
+		key_count 2
+		keys
+		{
+			{ time 0 value 0 ease WidgetEase_Linear }
+			{ time 12 value 1360 ease WidgetEase_Linear }
+		}
+	}
+	track
+	{
+		timeline "live"
+		element "car_2"
+		what WidgetAnimated_X
+		key_count 2
+		keys
+		{
+			{ time 0 value 1300 ease WidgetEase_Linear }
+			{ time 12 value -60 ease WidgetEase_Linear }
+		}
+	}
+	track
+	{
+		timeline "live"
+		element "signs_1"
+		what WidgetAnimated_Opacity
+		key_count 7
+		keys
+		{
+			{ time 0 value 1 ease WidgetEase_Linear }
+			{ time 2 value 0.7 ease WidgetEase_Smooth }
+			{ time 4 value 1 ease WidgetEase_Smooth }
+			{ time 6 value 0.7 ease WidgetEase_Smooth }
+			{ time 8 value 1 ease WidgetEase_Smooth }
+			{ time 10 value 0.7 ease WidgetEase_Smooth }
+			{ time 12 value 1 ease WidgetEase_Smooth }
+		}
+	}
+	track
+	{
+		timeline "live"
+		element "signs_2"
+		what WidgetAnimated_Opacity
+		key_count 8
+		keys
+		{
+			{ time 0 value 1 ease WidgetEase_Linear }
+			{ time 5 value 0.25 ease WidgetEase_Step }
+			{ time 5.08 value 1 ease WidgetEase_Step }
+			{ time 5.2 value 0.25 ease WidgetEase_Step }
+			{ time 5.4 value 1 ease WidgetEase_Step }
+			{ time 9.5 value 0.4 ease WidgetEase_Step }
+			{ time 9.56 value 1 ease WidgetEase_Step }
+			{ time 12 value 1 ease WidgetEase_Linear }
+		}
+	}
+	track
+	{
+		timeline "live"
+		element "glow"
+		what WidgetAnimated_Opacity
+		key_count 5
+		keys
+		{
+			{ time 0 value 0.35 ease WidgetEase_Linear }
+			{ time 3 value 1 ease WidgetEase_Smooth }
+			{ time 6 value 0.35 ease WidgetEase_Smooth }
+			{ time 9 value 1 ease WidgetEase_Smooth }
+			{ time 12 value 0.35 ease WidgetEase_Smooth }
+		}
+	}
+	track
+	{
+		timeline "live"
+		element "phoenix"
+		what WidgetAnimated_Y
+		key_count 3
+		keys
+		{
+			{ time 0 value -2 ease WidgetEase_Linear }
+			{ time 6 value 2 ease WidgetEase_Smooth }
+			{ time 12 value -2 ease WidgetEase_Smooth }
+		}
+	}
+	track
+	{
+		timeline "live"
+		element "reflection"
+		what WidgetAnimated_Y
+		key_count 3
+		keys
+		{
+			{ time 0 value 1 ease WidgetEase_Linear }
+			{ time 6 value -1 ease WidgetEase_Smooth }
+			{ time 12 value 1 ease WidgetEase_Smooth }
+		}
+	}
+}

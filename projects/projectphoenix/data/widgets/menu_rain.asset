@@ -1,0 +1,93 @@
+version 1
+asset Widget
+{
+	width 640
+	height 360
+	blueprint "../data/widgets/menu_rain_blueprint.asset"
+	element
+	{
+		name "far"
+		parent ""
+		type WidgetElement_Image
+		anchors { min_x 0.5 min_y 0.5 max_x 0.5 max_y 0.5 }
+		offsets { x0 -640 y0 -720 x1 736 y1 360 }
+		color { r 1 g 1 b 1 a 1 }
+		back_color { r 0.1 g 0.1 b 0.12 a 1 }
+		texture "../data/textures/menu/rain_far.asset"
+		text ""
+		text_scale 1
+		b_center_text false
+		value 0
+		b_visible true
+	}
+	element
+	{
+		name "near"
+		parent ""
+		type WidgetElement_Image
+		anchors { min_x 0.5 min_y 0.5 max_x 0.5 max_y 0.5 }
+		offsets { x0 -640 y0 -720 x1 736 y1 360 }
+		color { r 1 g 1 b 1 a 1 }
+		back_color { r 0.1 g 0.1 b 0.12 a 1 }
+		texture "../data/textures/menu/rain_near.asset"
+		text ""
+		text_scale 1
+		b_center_text false
+		value 0
+		b_visible true
+	}
+	timeline
+	{
+		name "rain"
+		seconds 1
+		b_loop true
+	}
+	track
+	{
+		timeline "rain"
+		element "far"
+		what WidgetAnimated_X
+		key_count 2
+		keys
+		{
+			{ time 0 value 0 ease WidgetEase_Linear }
+			{ time 1 value -45 ease WidgetEase_Linear }
+		}
+	}
+	track
+	{
+		timeline "rain"
+		element "far"
+		what WidgetAnimated_Y
+		key_count 2
+		keys
+		{
+			{ time 0 value 0 ease WidgetEase_Linear }
+			{ time 1 value 180 ease WidgetEase_Linear }
+		}
+	}
+	track
+	{
+		timeline "rain"
+		element "near"
+		what WidgetAnimated_X
+		key_count 2
+		keys
+		{
+			{ time 0 value 0 ease WidgetEase_Linear }
+			{ time 1 value -90 ease WidgetEase_Linear }
+		}
+	}
+	track
+	{
+		timeline "rain"
+		element "near"
+		what WidgetAnimated_Y
+		key_count 2
+		keys
+		{
+			{ time 0 value 0 ease WidgetEase_Linear }
+			{ time 1 value 360 ease WidgetEase_Linear }
+		}
+	}
+}

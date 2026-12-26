@@ -1,0 +1,5 @@
+version 1
+asset Texture
+{
+	source "../data/textures/menu/car_back.png"
+}

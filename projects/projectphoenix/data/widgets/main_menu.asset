@@ -6,44 +6,12 @@ asset Widget
 	blueprint "../data/widgets/main_menu_blueprint.asset"
 	element
 	{
-		name "shade"
-		parent ""
-		type WidgetElement_Panel
-		anchors { min_x 0 min_y 0 max_x 1 max_y 1 }
-		offsets { x0 0 y0 0 x1 0 y1 0 }
-		color { r 0.02 g 0.01 b 0.05 a 1 }
-		back_color { r 0.1 g 0.1 b 0.12 a 1 }
-		texture ""
-		text ""
-		text_scale 1
-		b_center_text false
-		value 0
-		b_visible true
-	}
-	element
-	{
-		name "city"
-		parent ""
-		type WidgetElement_Image
-		anchors { min_x 0 min_y 0 max_x 1 max_y 1 }
-		offsets { x0 0 y0 0 x1 0 y1 0 }
-		color { r 1 g 1 b 1 a 1 }
-		back_color { r 0.1 g 0.1 b 0.12 a 1 }
-		texture "../data/textures/main_menu.asset"
-		text ""
-		text_scale 1
-		b_center_text false
-		value 0
-		b_visible true
-	}
-	element
-	{
 		name "project"
 		parent ""
 		type WidgetElement_Label
 		anchors { min_x 0 min_y 0.5 max_x 0 max_y 0.5 }
 		offsets { x0 40 y0 -112 x1 340 y1 -80 }
-		color { r 0.31 g 0.94 b 1 a 1 }
+		color { r 0.24 g 0.7 b 0.76 a 1 }
 		back_color { r 0.1 g 0.1 b 0.12 a 1 }
 		texture ""
 		text "PROJECT"
@@ -59,7 +27,7 @@ asset Widget
 		type WidgetElement_Label
 		anchors { min_x 0 min_y 0.5 max_x 0 max_y 0.5 }
 		offsets { x0 40 y0 -84 x1 340 y1 -24 }
-		color { r 1 g 0.48 b 0.1 a 1 }
+		color { r 0.8 g 0.36 b 0.1 a 1 }
 		back_color { r 0.1 g 0.1 b 0.12 a 1 }
 		texture ""
 		text "PHOENIX"
@@ -105,18 +73,6 @@ asset Widget
 		name "open"
 		seconds 0.9
 		b_loop false
-	}
-	track
-	{
-		timeline "open"
-		element "city"
-		what WidgetAnimated_Opacity
-		key_count 2
-		keys
-		{
-			{ time 0 value 0 ease WidgetEase_Linear }
-			{ time 0.5 value 1 ease WidgetEase_Linear }
-		}
 	}
 	track
 	{

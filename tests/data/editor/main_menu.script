@@ -1,9 +1,9 @@
-# The main menu, as the player does: Play goes to the plaza, and Quit in the editor is Stop. Its buttons are images: the elements 4 and 5 of the first widget.
+# The main menu, as the player does: Play goes to the plaza, and Quit in the editor is Stop. Its buttons are images: the elements 2 and 3 of the first widget.
 expect box "main_menu.level"
 click "Play"
 wait 80
 expect game_text "PHOENIX"
-click_game "###widget_1_4"
+click_game "###widget_1_2"
 wait 90
 expect box "block24_plaza.level"
 expect game_text "60 credits   [Tab] deck 10/10"
@@ -13,7 +13,7 @@ expect box "main_menu.level"
 expect saved level
 click "Play"
 wait 80
-click_game "###widget_1_5"
+click_game "###widget_1_3"
 wait 10
 expect box "Play"
 expect box "main_menu.level"

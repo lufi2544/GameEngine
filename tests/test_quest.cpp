@@ -864,6 +864,56 @@ TEST_CASE_FIXTURE(tests_quest_t, "the first level is the main menu: empty, with 
 		}
 	}
 	CHECK_EQ(trips, 1u);
+
+	// What its mode makes is taken away by it too: the menu and the two of its background.
+	soft = { NameFromText(TestsLevelStrings(), (char*)"../data/blueprints/menu_mode.asset") };
+	blueprint = (blueprint_asset_t*)AssetManagerGet(SUBSYSTEM(&g_engine->shared_data, AssetManager), soft, AssetType_Blueprint);
+	REQUIRE(blueprint);
+	u32 made = 0;
+	u32 destroyed = 0;
+	for(u32 idx = 0;
+		idx < ArrayCount(blueprint->nodes);
+		++idx)
+	{
+		blueprint_node_t *node = &blueprint->nodes[idx];
+		made += ((node->id != 0) && cstr_compare(NameText(node->function), (char*)"WidgetCreate")) ? 1 : 0;
+		destroyed += ((node->id != 0) && cstr_compare(NameText(node->function), (char*)"WidgetDestroy")) ? 1 : 0;
+	}
+	CHECK_EQ(made, 3u);
+	CHECK_EQ(destroyed, 3u);
+}
+
+TEST_CASE_FIXTURE(tests_quest_t, "the background of the main menu begins again without a jump: every track ends as it began, but what leaves the screen and the rain")
+{
+	static widget_asset_t widget;
+	char error[SERIALIZER_ERROR_MAX];
+	REQUIRE(WidgetAssetLoad(&g_engine->shared_data, (char*)"../data/widgets/menu_background.asset", &widget, error));
+	REQUIRE_EQ(widget.timeline_count, 1u);
+	CHECK(widget.timelines[0].b_loop);
+	for(u32 idx = 0;
+		idx < widget.track_count;
+		++idx)
+	{
+		widget_track_t *track = &widget.tracks[idx];
+		widget_key_t *last = &track->keys[track->key_count - 1];
+		CHECK_EQ(track->keys[0].time, 0.0f);
+		CHECK_EQ(last->time, widget.timelines[0].seconds);
+		if(track->what == WidgetAnimated_X)
+		{
+			CHECK_GT(F32Abs(last->value - track->keys[0].value), 1279.0f); // a car: from out of the widest screen to out of it
+			continue;
+		}
+		CHECK_EQ(last->value, track->keys[0].value);
+	}
+
+	// The rain goes down 4 for each 1 aside, as its drops are drawn, and what repeats of each picture (180 and 360) goes in one turn.
+	REQUIRE(WidgetAssetLoad(&g_engine->shared_data, (char*)"../data/widgets/menu_rain.asset", &widget, error));
+	CHECK(widget.timelines[0].b_loop);
+	REQUIRE_EQ(widget.track_count, 4u);
+	CHECK_EQ(widget.tracks[0].keys[1].value, -45.0f);
+	CHECK_EQ(widget.tracks[1].keys[1].value, 180.0f);
+	CHECK_EQ(widget.tracks[2].keys[1].value, -90.0f);
+	CHECK_EQ(widget.tracks[3].keys[1].value, 360.0f);
 }
 
 TEST_CASE_FIXTURE(tests_quest_t, "the story, marks, cards and credits from a blueprint; what is taken never goes under zero")

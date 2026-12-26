@@ -1,5 +1,0 @@
-version 1
-asset Texture
-{
-	source "../data/textures/main_menu.png"
-}
