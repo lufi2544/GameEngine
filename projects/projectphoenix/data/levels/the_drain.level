@@ -407,34 +407,12 @@ actor
 actor
 {
 	name "Jax"
-	type "../data/actors/companion_jax.asset"
+	based_on "../data/actors/companion_jax.asset"
 	transform
 	{
 		position { x 3 y 0 z -1 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 1 y 1 z 1 }
-	}
-	component Sprite
-	{
-		texture_name "../data/textures/jax.asset"
-		height 1.85
-	}
-	component Animation
-	{
-		animation "../data/animations/jax.asset"
-	}
-	component Health
-	{
-		max_health 20
-	}
-	component Unit
-	{
-		team UnitTeam_Player
-		move_range 4
-		attack_range 1
-		attack_damage 5
-		attack_push 0
-		bar_height 0
 	}
 	component DialogTrigger
 	{
@@ -449,21 +427,12 @@ actor
 actor
 {
 	name "Barkeep"
-	type "../data/actors/npc_barkeep.asset"
+	based_on "../data/actors/npc_barkeep.asset"
 	transform
 	{
 		position { x -4 y 0 z 3 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 1 y 1 z 1 }
-	}
-	component Sprite
-	{
-		texture_name "../data/textures/block24/barkeep.asset"
-		height 1.94
-	}
-	component Animation
-	{
-		animation "../data/animations/barkeep.asset"
 	}
 	component DialogTrigger
 	{
@@ -478,34 +447,12 @@ actor
 actor
 {
 	name "Big Moth"
-	type "../data/actors/boss_big_moth.asset"
+	based_on "../data/actors/boss_big_moth.asset"
 	transform
 	{
 		position { x -1 y 0 z -4 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 1 y 1 z 1 }
-	}
-	component Sprite
-	{
-		texture_name "../data/textures/block24/big_moth.asset"
-		height 3.43
-	}
-	component Animation
-	{
-		animation "../data/animations/big_moth.asset"
-	}
-	component Health
-	{
-		max_health 55
-	}
-	component Unit
-	{
-		team UnitTeam_Enemy
-		move_range 2
-		attack_range 1
-		attack_damage 6
-		attack_push 2
-		bar_height 3.4
 	}
 	component DialogTrigger
 	{
@@ -525,21 +472,12 @@ actor
 actor
 {
 	name "Thug"
-	type "../data/actors/enemy_thug.asset"
+	based_on "../data/actors/enemy_thug.asset"
 	transform
 	{
 		position { x -3 y 0 z -2 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 1 y 1 z 1 }
-	}
-	component Sprite
-	{
-		texture_name "../data/textures/enemy_thug.asset"
-		height 1.97
-	}
-	component Animation
-	{
-		animation "../data/animations/enemy_thug.asset"
 	}
 	component Health
 	{
@@ -547,12 +485,7 @@ actor
 	}
 	component Unit
 	{
-		team UnitTeam_Enemy
-		move_range 3
-		attack_range 1
 		attack_damage 4
-		attack_push 0
-		bar_height 0
 	}
 	component DialogTrigger
 	{
@@ -572,21 +505,12 @@ actor
 actor
 {
 	name "Thug"
-	type "../data/actors/enemy_thug.asset"
+	based_on "../data/actors/enemy_thug.asset"
 	transform
 	{
 		position { x 1 y 0 z -3 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 1 y 1 z 1 }
-	}
-	component Sprite
-	{
-		texture_name "../data/textures/enemy_thug.asset"
-		height 1.97
-	}
-	component Animation
-	{
-		animation "../data/animations/enemy_thug.asset"
 	}
 	component Health
 	{
@@ -594,12 +518,7 @@ actor
 	}
 	component Unit
 	{
-		team UnitTeam_Enemy
-		move_range 3
-		attack_range 1
 		attack_damage 4
-		attack_push 0
-		bar_height 0
 	}
 	component DialogTrigger
 	{
@@ -619,34 +538,12 @@ actor
 actor
 {
 	name "Gunner"
-	type "../data/actors/enemy_gunner.asset"
+	based_on "../data/actors/enemy_gunner.asset"
 	transform
 	{
 		position { x -3 y 0 z 0 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 1 y 1 z 1 }
-	}
-	component Sprite
-	{
-		texture_name "../data/textures/block24/gunner.asset"
-		height 2.05
-	}
-	component Animation
-	{
-		animation "../data/animations/gunner.asset"
-	}
-	component Health
-	{
-		max_health 10
-	}
-	component Unit
-	{
-		team UnitTeam_Enemy
-		move_range 3
-		attack_range 4
-		attack_damage 3
-		attack_push 0
-		bar_height 2.3
 	}
 	component DialogTrigger
 	{
@@ -666,34 +563,12 @@ actor
 actor
 {
 	name "Bruiser"
-	type "../data/actors/enemy_bruiser.asset"
+	based_on "../data/actors/enemy_bruiser.asset"
 	transform
 	{
 		position { x 2 y 0 z -4 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 1 y 1 z 1 }
-	}
-	component Sprite
-	{
-		texture_name "../data/textures/block24/bruiser.asset"
-		height 2.14
-	}
-	component Animation
-	{
-		animation "../data/animations/bruiser.asset"
-	}
-	component Health
-	{
-		max_health 18
-	}
-	component Unit
-	{
-		team UnitTeam_Enemy
-		move_range 2
-		attack_range 1
-		attack_damage 5
-		attack_push 0
-		bar_height 2.45
 	}
 	component StoryGate
 	{

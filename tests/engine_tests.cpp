@@ -401,6 +401,7 @@ TestsLevelStrings()
 #include "test_command_line.cpp"
 #include "test_serializer.cpp"
 #include "test_level_file.cpp"
+#include "test_actor_difference.cpp"
 #include "test_project.cpp" // after the readers of files (test_level_file)
 #include "test_project_selector.cpp" // after the projects of the tests (test_project) and the UI of the editor's
 #include "test_player_controller.cpp"

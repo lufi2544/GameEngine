@@ -2531,6 +2531,151 @@ TEST_CASE_FIXTURE(tests_editor_fixture_t, "undo / redo: adding a component and e
 	g_engine_reserver = previous_reserver;
 }
 
+// Two actors made from a type with a sprite: `first` as it, `second` with its own height.
+struct tests_editor_follow_fixture_t : tests_editor_fixture_t
+{
+	tests_mailbox_fixture_t mailbox_fixture; // the sprites send their commands
+	reserver_t *previous_reserver;
+	reserver_t reserver;
+	tests_editor_ui_t ui;
+	char *path = (char*)"../saved/engine_tests_follow.asset";
+	level_actor_desc_t before;
+	level_actor_desc_t after;
+
+	tests_editor_follow_fixture_t() : ui(&editor)
+	{
+		previous_reserver = g_engine_reserver;
+		reserver = {};
+		reserver.id = -1;
+		g_engine_reserver = &reserver;
+		REQUIRE(RenderMailBoxAsignReserver(&reserver));
+
+		string_table = TestsLevelStrings();
+		before = Type(2.0f);
+		after = Type(9.0f);
+		REQUIRE(ActorAssetSave(path, &before));
+		actor_t *actors[] = { first, second };
+		for(u32 idx = 0; idx < ArrayCount(actors); ++idx)
+		{
+			level_actor_desc_t desc = before;
+			desc.transform = actors[idx]->transform;
+			desc.type = NameFromText(TestsLevelStrings(), path);
+			((sprite_component_t*)desc.components[0].data)->height = (idx == 0) ? 2.0f : 5.0f;
+			LevelActorApply(&actor_manager, ActorHandleOf(actors[idx]), &desc);
+		}
+	}
+
+	~tests_editor_follow_fixture_t()
+	{
+		PlatformDeleteFile(path);
+		RenderMailBoxReturnReserver(&reserver);
+		g_engine_reserver = previous_reserver;
+	}
+
+	level_actor_desc_t Type(f32 height)
+	{
+		level_actor_desc_t desc = {};
+		desc.transform = TransformIdentity();
+		desc.component_count = 1;
+		desc.components[0].type = ComponentType_Sprite;
+		*(sprite_component_t*)desc.components[0].data = SpriteComponent();
+		((sprite_component_t*)desc.components[0].data)->height = height;
+		return desc;
+	}
+
+	f32 Height(actor_t *actor)
+	{
+		REQUIRE_EQ(actor->components_num, 1u);
+		return ((sprite_component_t*)actor->components[0].component)->height;
+	}
+
+	u32 Follow()
+	{
+		return EditorLevelFollowType(&editor, 0, NameFromText(TestsLevelStrings(), path), &before, &after);
+	}
+
+	void ClickButton(const char *text)
+	{
+		ui_box_t *button = TestsEditorFindUIBox(&editor.ui, (char*)text, true);
+		REQUIRE(button);
+		Click((s32)button->rect.x0 + 5, (s32)button->rect.y0 + 5);
+	}
+};
+
+TEST_CASE_FIXTURE(tests_editor_follow_fixture_t, "a type that is saved: the ones placed follow it, with what they have of their own; undo does not take it back")
+{
+	SelectFirst();
+	Step();
+	transform_t moved = first->transform;
+	moved.position.x = 7.0f;
+	ActorManagerActorSetTransform(&actor_manager, ActorHandleOf(first), &moved);
+	editor.b_changed = true;
+	Step();
+	REQUIRE_EQ(editor.history.count, 1u);
+
+	CHECK_EQ(Follow(), 1u);
+	CHECK_EQ(Height(first), 9.0f);
+	CHECK_EQ(first->transform.position.x, 7.0f);
+	CHECK_EQ(Height(second), 5.0f);
+	CHECK_EQ(third->components_num, 0u);
+	CHECK_EQ(editor.history.count, 1u);
+
+	PressCtrlKey(InputKey_Z);
+	CHECK_EQ(first->transform.position.x, 0.0f);
+	CHECK_EQ(Height(first), 9.0f);
+	PressCtrlKey(InputKey_Y);
+	CHECK_EQ(Height(first), 9.0f);
+}
+
+TEST_CASE_FIXTURE(tests_editor_follow_fixture_t, "a type that is saved while it plays: the game goes on as it was, and it is there at Stop")
+{
+	PressKey(InputKey_P);
+	REQUIRE(editor.b_playing);
+	CHECK_EQ(Follow(), 1u);
+	CHECK_EQ(Height(first), 2.0f);
+	PressKey(InputKey_P);
+	REQUIRE_FALSE(editor.b_playing);
+	CHECK_EQ(Height(first), 9.0f);
+	CHECK_EQ(Height(second), 5.0f);
+}
+
+TEST_CASE_FIXTURE(tests_editor_follow_fixture_t, "the Inspector: what is not as in the type has a button to go back; what is as it, none")
+{
+	editor_ui = &ui;
+	SelectFirst();
+	Step();
+	CHECK(TestsEditorFindUIBox(&editor.ui, (char*)"Back to 2", true) == nullptr);
+
+	EditorSelect(&editor, second);
+	Step();
+	Step();
+	ClickButton("Back to 2");
+	Step();
+	CHECK_EQ(Height(second), 2.0f);
+	CHECK(TestsEditorFindUIBox(&editor.ui, (char*)"Back to 2", true) == nullptr);
+	PressCtrlKey(InputKey_Z);
+	CHECK_EQ(Height(second), 5.0f);
+}
+
+TEST_CASE_FIXTURE(tests_editor_follow_fixture_t, "the Inspector: a component of the type that is not here is put back as the type has it")
+{
+	editor_ui = &ui;
+	ActorManagerActorRemoveComponent(&actor_manager, ActorHandleOf(second), 0);
+	EditorSelect(&editor, second);
+	Step();
+	Step();
+	ClickButton("Put back Sprite");
+	Step();
+	CHECK_EQ(Height(second), 2.0f);
+	CHECK(TestsEditorFindUIBox(&editor.ui, (char*)"Put back Sprite", true) == nullptr);
+
+	// One that the type does not have says so.
+	blueprint_component_t blueprint = {};
+	REQUIRE(ActorManagerActorAddComponent(&actor_manager, ActorHandleOf(second), ComponentType_Blueprint, &blueprint));
+	Step();
+	CHECK(TestsEditorFindUIBox(&editor.ui, (char*)"only here", false) != nullptr);
+}
+
 TEST_CASE_FIXTURE(tests_editor_fixture_t, "undo / redo: a group is undone and redone as one")
 {
 	PressKey(InputKey_Tab);

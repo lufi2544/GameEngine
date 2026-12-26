@@ -8,8 +8,9 @@ LevelFileWarnUnknownKey(serializer_reader_t *reader, serializer_token_t key, cha
 	SerializerSkipValue(reader);
 }
 
+/** b_read: which of its components are of the file already; the others are its type's, and wait for what it has different. */
 internal_f b32
-LevelFileReadComponent(serializer_reader_t *reader, level_actor_desc_t *actor)
+LevelFileReadComponent(serializer_reader_t *reader, level_actor_desc_t *actor, b32 *b_read)
 {
 	serializer_token_t name;
 	if(!SerializerReadWord(reader, &name))
@@ -22,6 +23,18 @@ LevelFileReadComponent(serializer_reader_t *reader, level_actor_desc_t *actor)
 	{
 		SerializerReaderFail(reader, "unknown component", name);
 		return false;
+	}
+
+	// The next one of its type: only what the file says changes.
+	for(u32 idx = 0;
+		idx < actor->component_count;
+		++idx)
+	{
+		if(!b_read[idx] && (actor->components[idx].type == type->type))
+		{
+			b_read[idx] = true;
+			return SerializerReadValue(reader, type->meta_type, actor->components[idx].data);
+		}
 	}
 
 	if(actor->component_count >= LEVEL_MAX_COMPONENTS_PER_ACTOR)
@@ -40,13 +53,79 @@ LevelFileReadComponent(serializer_reader_t *reader, level_actor_desc_t *actor)
 		return false;
 	}
 
+	b_read[actor->component_count] = true;
 	actor->component_count += 1;
 	return true;
 }
 
-global_f b32
-LevelActorRead(serializer_reader_t *reader, level_actor_desc_t *actor)
+/** "without Obstacle": the last one of those that comes from its type goes. */
+internal_f b32
+LevelFileReadWithout(serializer_reader_t *reader, level_actor_desc_t *actor, b32 *b_read)
 {
+	serializer_token_t name;
+	if(!SerializerReadWord(reader, &name))
+	{
+		return false;
+	}
+	component_type_desc_t *type = ComponentFindTypeByName(name.text, name.length);
+	if(!type)
+	{
+		SerializerReaderFail(reader, "unknown component", name);
+		return false;
+	}
+	for(u32 idx = actor->component_count;
+		idx > 0;
+		--idx)
+	{
+		if(b_read[idx - 1] || (actor->components[idx - 1].type != type->type))
+		{
+			continue;
+		}
+		for(u32 next = idx;
+			next < actor->component_count;
+			++next)
+		{
+			actor->components[next - 1] = actor->components[next];
+			b_read[next - 1] = b_read[next];
+		}
+		actor->component_count -= 1;
+		b_read[actor->component_count] = false;
+		return true;
+	}
+	return true; // its type does not have it any more: nothing to take away
+}
+
+/** "based_on" and its asset: from here on the actor is what the type says, and the rest of the block is what it has different. */
+internal_f b32
+LevelFileReadBasedOn(serializer_reader_t *reader, level_actor_desc_t *actor, actor_types_t *actor_types, b32 *b_missing_type)
+{
+	if(!SerializerReadNameValue(reader, &actor->type))
+	{
+		return false;
+	}
+	if(actor->component_count > 0)
+	{
+		SerializerReaderFail(reader, "based_on goes before the components", SerializerPeekToken(reader));
+		return false;
+	}
+	level_actor_desc_t *actor_type = ActorTypesFind(actor_types, actor->type);
+	if(!actor_type)
+	{
+		if(b_missing_type)
+		{
+			*b_missing_type = true;
+		}
+		return true; // logged: only what the file says is left of it
+	}
+	actor->component_count = actor_type->component_count;
+	bytes_copy(actor->components, actor_type->components, (u32)(sizeof(level_component_desc_t) * actor_type->component_count));
+	return true;
+}
+
+global_f b32
+LevelActorRead(serializer_reader_t *reader, level_actor_desc_t *actor, actor_types_t *actor_types, b32 *b_missing_type)
+{
+	b32 b_read[LEVEL_MAX_COMPONENTS_PER_ACTOR] = {};
 	actor->name = NAME_NONE;
 	actor->type = NAME_NONE;
 	actor->transform = TransformIdentity();
@@ -74,6 +153,20 @@ LevelActorRead(serializer_reader_t *reader, level_actor_desc_t *actor)
 				return false;
 			}
 		}
+		else if(actor_types && SerializerTokenEquals(key, "based_on"))
+		{
+			if(!LevelFileReadBasedOn(reader, actor, actor_types, b_missing_type))
+			{
+				return false;
+			}
+		}
+		else if(actor_types && SerializerTokenEquals(key, "without"))
+		{
+			if(!LevelFileReadWithout(reader, actor, b_read))
+			{
+				return false;
+			}
+		}
 		else if(SerializerTokenEquals(key, "transform"))
 		{
 			if(!SerializerReadValue(reader, MetaType_transform_t, &actor->transform))
@@ -83,7 +176,7 @@ LevelActorRead(serializer_reader_t *reader, level_actor_desc_t *actor)
 		}
 		else if(SerializerTokenEquals(key, "component"))
 		{
-			if(!LevelFileReadComponent(reader, actor))
+			if(!LevelFileReadComponent(reader, actor, b_read))
 			{
 				return false;
 			}
@@ -98,17 +191,19 @@ LevelActorRead(serializer_reader_t *reader, level_actor_desc_t *actor)
 }
 
 internal_f b32
-LevelFileReadActor(serializer_reader_t *reader, level_desc_t *level, serializer_token_t actor_key)
+LevelFileReadActor(serializer_reader_t *reader, level_desc_t *level, serializer_token_t actor_key, actor_types_t *actor_types)
 {
 	if(level->actor_count >= level->actor_capacity)
 	{
 		SerializerReaderFail(reader, "too many actors (limits.max_actors of the configuration)", actor_key);
 		return false;
 	}
-	if(!LevelActorRead(reader, &level->actors[level->actor_count]))
+	b32 b_missing_type = false;
+	if(!LevelActorRead(reader, &level->actors[level->actor_count], actor_types, &b_missing_type))
 	{
 		return false;
 	}
+	level->missing_type_count += b_missing_type ? 1 : 0;
 	level->actor_count += 1;
 	return true;
 }
@@ -149,17 +244,19 @@ LevelDescCopy(level_desc_t *dest, level_desc_t *src)
 	dest->game_mode = src->game_mode;
 	dest->actor_count = src->actor_count;
 	dest->warning_count = src->warning_count;
+	dest->missing_type_count = src->missing_type_count;
 	bytes_copy(dest->actors, src->actors, (u32)(sizeof(level_actor_desc_t) * src->actor_count));
 	return true;
 }
 
 global_f b32
-LevelFileRead(serializer_reader_t *reader, level_desc_t *level)
+LevelFileRead(serializer_reader_t *reader, level_desc_t *level, actor_types_t *actor_types)
 {
 	CameraIsometricInit(&level->camera, { 0.0f, 0.0f, 0.0f });
 	level->lighting = LightingDefault();
 	level->game_mode = NAME_NONE;
 	level->actor_count = 0;
+	level->missing_type_count = 0;
 
 	serializer_token_t key;
 	while(SerializerReadKey(reader, &key))
@@ -188,7 +285,7 @@ LevelFileRead(serializer_reader_t *reader, level_desc_t *level)
 		}
 		else if(SerializerTokenEquals(key, "actor"))
 		{
-			if(!LevelFileReadActor(reader, level, key))
+			if(!LevelFileReadActor(reader, level, key, actor_types))
 			{
 				return false;
 			}
@@ -244,7 +341,7 @@ LevelActorWriteMembers(serializer_writer_t *writer, level_actor_desc_t *actor)
 }
 
 global_f void
-LevelFileWrite(serializer_writer_t *writer, level_desc_t *level)
+LevelFileWrite(serializer_writer_t *writer, level_desc_t *level, actor_types_t *actor_types)
 {
 	SerializerWriteValue(writer, "camera", MetaType_camera_t, &level->camera);
 	// Only if it has one: levels without it stay as they were.
@@ -261,14 +358,29 @@ LevelFileWrite(serializer_writer_t *writer, level_desc_t *level)
 		actor_idx < level->actor_count;
 		++actor_idx)
 	{
+		level_actor_desc_t *actor = &level->actors[actor_idx];
+		level_actor_desc_t *actor_type = (actor_types && !NameIsNone(actor->type)) ? ActorTypesFind(actor_types, actor->type) : 0;
 		SerializerWriteBlockBegin(writer, "actor", 0);
-		LevelActorWriteMembers(writer, &level->actors[actor_idx]);
+		if(actor_type)
+		{
+			if(!NameIsNone(actor->name))
+			{
+				SerializerWriteNameValue(writer, "name", actor->name);
+			}
+			SerializerWriteNameValue(writer, "based_on", actor->type);
+			SerializerWriteValue(writer, "transform", MetaType_transform_t, &actor->transform);
+			ActorDescWriteDifferences(writer, actor, actor_type);
+		}
+		else
+		{
+			LevelActorWriteMembers(writer, actor);
+		}
 		SerializerWriteBlockEnd(writer);
 	}
 }
 
 global_f b32
-LevelFileLoad(arena_t *scratch_arena, char *path, string_table_t *string_table, level_desc_t *level, char *error)
+LevelFileLoad(arena_t *scratch_arena, char *path, engine_shared_data_t *shared_data, level_desc_t *level, char *error)
 {
 	error[0] = 0;
 
@@ -282,8 +394,9 @@ LevelFileLoad(arena_t *scratch_arena, char *path, string_table_t *string_table, 
 		return false;
 	}
 
-	serializer_reader_t reader = SerializerReaderBegin(file, string_table);
-	if(!LevelFileRead(&reader, level))
+	serializer_reader_t reader = SerializerReaderBegin(file, SUBSYSTEM(shared_data, StringTable));
+	actor_types_t actor_types = { shared_data, temp_arena };
+	if(!LevelFileRead(&reader, level, &actor_types))
 	{
 		SerializerCopyError(error, reader.error);
 		return false;
@@ -293,12 +406,13 @@ LevelFileLoad(arena_t *scratch_arena, char *path, string_table_t *string_table, 
 }
 
 global_f b32
-LevelFileSave(arena_t *scratch_arena, char *path, level_desc_t *level)
+LevelFileSave(arena_t *scratch_arena, char *path, level_desc_t *level, engine_shared_data_t *shared_data)
 {
 	SCRATCH_ARENA(scratch_arena);
 
 	serializer_writer_t writer = SerializerWriterBegin(temp_arena, LEVEL_FILE_MAX_SIZE);
-	LevelFileWrite(&writer, level);
+	actor_types_t actor_types = { shared_data, temp_arena };
+	LevelFileWrite(&writer, level, shared_data ? &actor_types : 0);
 	if(writer.b_error)
 	{
 		return false;
@@ -483,7 +597,7 @@ LevelActorApply(actor_manager_t *actor_manager, actor_handle_t handle, level_act
 }
 
 global_f b32
-LiveLevelLoad(live_level_t *live, char *path, arena_t *scratch_arena, string_table_t *string_table,
+LiveLevelLoad(live_level_t *live, char *path, arena_t *scratch_arena, engine_shared_data_t *shared_data,
 			  actor_manager_t *actor_manager, camera_t *camera, lighting_t *lighting, name_t *game_mode)
 {
 	live->path = path;
@@ -504,7 +618,7 @@ LiveLevelLoad(live_level_t *live, char *path, arena_t *scratch_arena, string_tab
 	}
 
 	char error[SERIALIZER_ERROR_MAX];
-	if(!LevelFileLoad(temp_arena, path, string_table, level, error))
+	if(!LevelFileLoad(temp_arena, path, shared_data, level, error))
 	{
 		// Nothing was created: an empty map and the default camera, and the log says why.
 		LOG(LogLevel, Error, "Could not load %s: %s", path, error);
@@ -536,6 +650,12 @@ LiveLevelMake(live_level_t *live, char *path, level_desc_t *level, actor_manager
 		LOG(LogLevel, Warning, "%s has %u unknown keys (skipped, see above): it will not be saved over, they would be lost",
 					 path, level->warning_count);
 	}
+	else if(level->missing_type_count > 0)
+	{
+		live->state = LiveLevel_LoadedWithoutTypes;
+		LOG(LogLevel, Warning, "%s has %u actors whose type could not be read (see above): it will not be saved over, what comes from it would be lost",
+		    path, level->missing_type_count);
+	}
 	else
 	{
 		live->state = LiveLevel_Loaded;
@@ -557,6 +677,10 @@ LiveLevelSave(live_level_t *live, arena_t *scratch_arena, actor_manager_t *actor
 		{
 			*reason = "it has unknown keys that would be lost: fix the file by hand";
 		}
+		else if(live->state == LiveLevel_LoadedWithoutTypes)
+		{
+			*reason = "the type of an actor could not be read, and what comes from it would be lost: see the log (F1)";
+		}
 		else if(live->state == LiveLevel_New)
 		{
 			*reason = "the level has no file yet: with nothing selected, write its Name and press Save as";
@@ -567,7 +691,8 @@ LiveLevelSave(live_level_t *live, arena_t *scratch_arena, actor_manager_t *actor
 
 	SCRATCH_ARENA(scratch_arena);
 	level_desc_t *level = LevelDescCreate(temp_arena, actor_manager->max_actors);
-	if(!level || !LevelCapture(actor_manager, camera, lighting, game_mode, level) || !LevelFileSave(temp_arena, live->path, level))
+	if(!level || !LevelCapture(actor_manager, camera, lighting, game_mode, level) || 
+	   !LevelFileSave(temp_arena, live->path, level, actor_manager->shared_data))
 	{
 		*reason = "the file could not be written";
 		LOG(LogLevel, Error, "Could NOT save %s", live->path);

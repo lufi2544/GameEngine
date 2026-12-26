@@ -103,8 +103,8 @@ struct actor_t
 	u32 id;                 // its slot in the actor manager (the block of its components)
 	actor_handle_t handle;  // how it is named from outside (ActorHandleOf); an old one stays here once it is destroyed
 	name_t name;         // optional label for people (editor, level file); none = none. Not an identity: can repeat
-	name_t type;         // the actor asset it was made from ("../data/actors/crate.asset", interned), none = none. Where it
-	                        // comes from, nothing else: changing that asset does not change this actor
+	name_t type;         // the actor asset it was made from ("../data/actors/crate.asset", interned), none = none. In the level file it is
+	                     // that asset plus what it has different (actor_difference.h); here, whole
 	transform_t transform;	
 	
 	component_memory_t *components; // in order (what the level file saves), components_num of them

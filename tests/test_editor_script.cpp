@@ -142,11 +142,13 @@ TestsRunScript(const char *script)
 #define TESTS_SCRIPT_BOX_2  "../data/actors/test_script_box_2.asset"
 #define TESTS_SCRIPT_CASE   "../data/actors/test_script_case.asset"
 #define TESTS_SCRIPT_BOX_LEVEL "../data/levels/test_script_box.level"
+#define TESTS_SCRIPT_MOULD  "../data/actors/test_script_mould.asset"
+#define TESTS_SCRIPT_MOULDED "../data/levels/test_script_moulded.level"
 #define TESTS_SCRIPT_ROOM   "../data/levels/test_script_room.level"
 #define TESTS_SCRIPT_STATS  "../data/actors/test_script_stats.asset"
 
 /* The files the scripts write: deleted before (one that crashed left them) and after. */
-static const char *k_tests_script_files[] = { TESTS_SCRIPT_COPY, TESTS_SCRIPT_BLUEPRINT, TESTS_SCRIPT_NEW, TESTS_SCRIPT_DOOR, TESTS_SCRIPT_DOOR_2, TESTS_SCRIPT_TALK, TESTS_SCRIPT_DIALOG, TESTS_SCRIPT_NPC, TESTS_SCRIPT_TEXT, TESTS_SCRIPT_HELLO, TESTS_SCRIPT_BYE, TESTS_SCRIPT_STATS, TESTS_SCRIPT_BOX, TESTS_SCRIPT_BOX_2, TESTS_SCRIPT_CASE, TESTS_SCRIPT_BOX_LEVEL, TESTS_SCRIPT_ROOM, TESTS_SCRIPT_GAME, TESTS_SCRIPT_GAME_B };
+static const char *k_tests_script_files[] = { TESTS_SCRIPT_COPY, TESTS_SCRIPT_BLUEPRINT, TESTS_SCRIPT_NEW, TESTS_SCRIPT_DOOR, TESTS_SCRIPT_DOOR_2, TESTS_SCRIPT_TALK, TESTS_SCRIPT_DIALOG, TESTS_SCRIPT_NPC, TESTS_SCRIPT_TEXT, TESTS_SCRIPT_HELLO, TESTS_SCRIPT_BYE, TESTS_SCRIPT_STATS, TESTS_SCRIPT_BOX, TESTS_SCRIPT_BOX_2, TESTS_SCRIPT_CASE, TESTS_SCRIPT_BOX_LEVEL, TESTS_SCRIPT_ROOM, TESTS_SCRIPT_MOULD, TESTS_SCRIPT_MOULDED, TESTS_SCRIPT_GAME, TESTS_SCRIPT_GAME_B };
 
 static void
 TestsDeleteScriptFiles()
@@ -177,6 +179,7 @@ TEST_CASE("--script: the scripts of tests/data/editor")
 		{ "import_text",   TESTS_SCRIPT_SIZE },
 		{ "references",    TESTS_SCRIPT_SIZE },
 		{ "rename",        TESTS_SCRIPT_SIZE " --level " TESTS_SCRIPT_BOX_LEVEL },
+		{ "type_follow",   TESTS_SCRIPT_SIZE " --level " TESTS_SCRIPT_MOULDED },
 		{ "game_mode", "--level ../data/levels/test_alley.level" },
 		{ "input",         TESTS_SCRIPT_SIZE },
 		{ "eight_tabs",    TESTS_SCRIPT_SIZE },
@@ -202,6 +205,11 @@ TEST_CASE("--script: the scripts of tests/data/editor")
 	REQUIRE(PlatformCopyFile((char*)"../data/actors/test_crate.asset", (char*)TESTS_SCRIPT_BOX));
 	TestsWriteTextFile(TESTS_SCRIPT_BOX_LEVEL, (char*)"camera { target { x 0 y 0 z 0 } view_height 12 } actor { type \"" TESTS_SCRIPT_BOX "\" name \"box\" "
 	                   "transform { position { x 0.5 y 0 z 0.5 } rotation { x 0 y 0 z 0 } scale { x 1 y 1 z 1 } } }");
+	TestsWriteTextFile(TESTS_SCRIPT_MOULD, (char*)"version 1 asset Actor { component Mesh { file_name \"../data/meshes/cube_simple_uv.asset\" texture_name \"../data/textures/test_kira_sheet.asset\" } component Sprite { texture_name \"../data/textures/test_kira_sheet.asset\" height 2 } }");
+	TestsWriteTextFile(TESTS_SCRIPT_MOULDED, (char*)"camera { target { x 0 y 0 z 0 } view_height 12 } "
+	                   "actor { name \"same\" based_on \"" TESTS_SCRIPT_MOULD "\" transform { position { x 0.5 y 0 z 0.5 } rotation { x 0 y 0 z 0 } scale { x 1 y 1 z 1 } } } "
+	                   "actor { name \"own\" based_on \"" TESTS_SCRIPT_MOULD "\" transform { position { x 2.5 y 0 z 0.5 } rotation { x 0 y 0 z 0 } scale { x 1 y 1 z 1 } } "
+	                   "without Mesh component Sprite { height 5 } }");
 	for(u32 idx = 0;
 		idx < ArrayCount(scripts);
 		++idx)

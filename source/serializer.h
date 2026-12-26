@@ -63,6 +63,18 @@ SerializerWriteMembers(serializer_writer_t *writer, u32 meta_type, void *data);
 global_f void
 SerializerWriteNameValue(serializer_writer_t *writer, char *key, name_t value);
 
+/** A "key word" line: the word without quotes. */
+global_f void
+SerializerWriteWordValue(serializer_writer_t *writer, char *key, char *word);
+
+/** One member of a struct: its array, or its "name value". */
+global_f void
+SerializerWriteMember(serializer_writer_t *writer, member_definition *member, void *struct_data);
+
+/** One member of a struct (whole: an array, a struct inside it) from src to dest. */
+global_f void
+SerializerCopyMember(member_definition *member, void *dest, void *src);
+
 /** Copies only the reflected members of a struct (what levels save) from src to dest, leaving every other byte of
  * dest as it was: runtime fields (pointers to the renderer's proxies...) are not copied. A name stays the same name. Its arrays are
  * inside it: copied whole. */
@@ -85,6 +97,10 @@ SerializerArrayRemove(member_definition *member, void *struct_data, u32 idx);
 /** Two elements of that array, one in the place of the other. */
 global_f void
 SerializerArraySwap(member_definition *member, void *struct_data, u32 a, u32 b);
+
+/** True if that member is the same in the structs a and b (what does not count: SerializerMembersEqual). */
+global_f b32
+SerializerMemberEqual(member_definition *member, void *a, void *b);
 
 /** True if the reflected members of a and b (what levels save) are the same bytes; the other bytes do not count. Arrays element by element. */
 global_f b32

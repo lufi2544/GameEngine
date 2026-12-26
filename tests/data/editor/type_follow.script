@@ -1,0 +1,28 @@
+# An actor type is changed and saved: the ones of the level made from it change too, except in what they have of their own; and the Inspector
+# says what that is, with the way back. The type and the level are files the test makes: "same" is as its type, "own" has no Mesh and is taller.
+click "###list_actor_1"
+expect box "Put back Mesh"
+click "Put back Mesh"
+expect no_box "Put back Mesh"
+key Ctrl+Z
+expect box "Put back Mesh"
+expect box "Back to 2"
+click "###list_actor_0"
+expect no_box "Back to 2"
+open ../data/actors/test_script_mould.asset
+click "Choose..."
+click "Light"
+key Ctrl+S
+expect notice "Saved test_script_mould.asset: 2 in the level changed with it"
+key Ctrl+W
+click "###list_actor_0"
+expect box "Light"
+expect no_box "only here"
+expect saved level
+click "###list_actor_1"
+expect box "Back to 2"
+click "Back to 2"
+expect no_box "Back to 2"
+expect dirty level
+key Ctrl+S
+expect saved level

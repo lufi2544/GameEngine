@@ -323,9 +323,6 @@ SerializerWriteInlineValue(serializer_writer_t *writer, u32 meta_type, void *dat
 	SerializerAppend(writer, (char*)"}", 1);
 }
 
-internal_f void
-SerializerWriteMember(serializer_writer_t *writer, member_definition *member, void *struct_data);
-
 /** One "name value" line, or a "name { ... }" block for structs with nested structs or strings. name 0: an element of a list, the
  * same without its name ("{ ... }" or the value alone on its line). */
 internal_f void
@@ -474,8 +471,7 @@ SerializerWriteArray(serializer_writer_t *writer, member_definition *member, voi
 	SerializerWriteBlockEnd(writer);
 }
 
-/** One member of a struct: an array, or its "name value". */
-internal_f void
+global_f void
 SerializerWriteMember(serializer_writer_t *writer, member_definition *member, void *struct_data)
 {
 	if(member->flags & MemberFlag_IsArray)
@@ -503,6 +499,34 @@ SerializerWriteNameValue(serializer_writer_t *writer, char *key, name_t value)
 	SerializerWriteNamed(writer, key, MetaType_name_t, &value);
 }
 
+/** The bytes of a member in its struct: a pointer's, its type's, or every element of an array (they are inside the struct). 0 = unknown type. */
+internal_f u32
+SerializerMemberSize(member_definition *member)
+{
+	if(member->flags & MemberFlag_IsPointer)
+	{
+		return sizeof(void*);
+	}
+	type_definition *type = ReflectionFindType(member->meta_type);
+	return type ? (type->size * ((member->flags & MemberFlag_IsArray) ? member->array_count : 1)) : 0;
+}
+
+global_f void
+SerializerWriteWordValue(serializer_writer_t *writer, char *key, char *word)
+{
+	SerializerAppendIndent(writer);
+	SerializerAppendText(writer, key);
+	SerializerAppend(writer, (char*)" ", 1);
+	SerializerAppendText(writer, word);
+	SerializerAppend(writer, (char*)"\n", 1);
+}
+
+global_f void
+SerializerCopyMember(member_definition *member, void *dest, void *src)
+{
+	bytes_copy((u8*)dest + member->offset, (u8*)src + member->offset, SerializerMemberSize(member));
+}
+
 global_f void
 SerializerCopyMembers(u32 meta_type, void *dest, void *src)
 {
@@ -516,21 +540,31 @@ SerializerCopyMembers(u32 meta_type, void *dest, void *src)
 		idx < type->member_count;
 		++idx)
 	{
-		member_definition *member = SerializerMember(type, idx);
-
-		// Its bytes: a pointer's, its type's, or every element of an array (they are inside the struct: copied with it).
-		u32 size = sizeof(void*);
-		if(!(member->flags & MemberFlag_IsPointer))
-		{
-			type_definition *member_type = ReflectionFindType(member->meta_type);
-			if(!member_type)
-			{
-				continue;
-			}
-			size = member_type->size * ((member->flags & MemberFlag_IsArray) ? member->array_count : 1);
-		}
-		bytes_copy((u8*)dest + member->offset, (u8*)src + member->offset, size);
+		SerializerCopyMember(SerializerMember(type, idx), dest, src);
 	}
+}
+
+global_f b32
+SerializerMemberEqual(member_definition *member, void *a, void *b)
+{
+	// A struct inside (or each one of an array of them): member by member too, its padding does not count either.
+	type_definition *type = (member->flags & MemberFlag_IsPointer) ? 0 : ReflectionFindType(member->meta_type);
+	if(type && (type->flags & TypeFlag_IsStruct))
+	{
+		u32 element_count = (member->flags & MemberFlag_IsArray) ? member->array_count : 1;
+		for(u32 element = 0;
+			element < element_count;
+			++element)
+		{
+			u64 at = member->offset + (u64)element * type->size;
+			if(!SerializerMembersEqual(member->meta_type, (u8*)a + at, (u8*)b + at))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+	return bytes_compare((u8*)a + member->offset, (u8*)b + member->offset, SerializerMemberSize(member));
 }
 
 global_f b32
@@ -546,36 +580,7 @@ SerializerMembersEqual(u32 meta_type, void *a, void *b)
 		idx < type->member_count;
 		++idx)
 	{
-		member_definition *member = SerializerMember(type, idx);
-
-		u32 size = sizeof(void*);
-		if(!(member->flags & MemberFlag_IsPointer))
-		{
-			type_definition *member_type = ReflectionFindType(member->meta_type);
-			if(!member_type)
-			{
-				continue;
-			}
-			u32 element_count = (member->flags & MemberFlag_IsArray) ? member->array_count : 1;
-			size = member_type->size * element_count;
-
-			// A struct inside (or each one of an array of them): member by member too, its padding does not count either.
-			if(member_type->flags & TypeFlag_IsStruct)
-			{
-				for(u32 element = 0;
-					element < element_count;
-					++element)
-				{
-					u64 at = member->offset + (u64)element * member_type->size;
-					if(!SerializerMembersEqual(member->meta_type, (u8*)a + at, (u8*)b + at))
-					{
-						return false;
-					}
-				}
-				continue;
-			}
-		}
-		if(!bytes_compare((u8*)a + member->offset, (u8*)b + member->offset, size))
+		if(!SerializerMemberEqual(SerializerMember(type, idx), a, b))
 		{
 			return false;
 		}

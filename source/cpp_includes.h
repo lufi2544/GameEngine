@@ -52,6 +52,7 @@
 #include "sprite.cpp"
 #include "light.cpp"
 #include "addon.cpp"
+#include "actor_difference.cpp"
 #include "level_file.cpp"
 #include "level.cpp"
 #include "config.cpp"

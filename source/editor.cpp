@@ -351,6 +351,78 @@ EditorHistoryFlush(editor_t *editor)
 	EditorHistoryPush(editor, EditorCommand_ActorModify, &payload, sizeof(payload));
 }
 
+/** An actor of that type follows its change. */
+internal_f void
+EditorDescFollowType(level_actor_desc_t *desc, name_t type, level_actor_desc_t *before, level_actor_desc_t *after)
+{
+	if(NameEquals(desc->type, type))
+	{
+		ActorDescFollowType(desc, before, after);
+	}
+}
+
+/** The asset of an actor type was `before` and it is `after`: the actors of the level made from it follow it (actor_difference.h), also where they
+ * are kept: what undo puts back, the level that comes back at Stop, the one that is being changed to (next_level, 0 = none). While it plays the live ones are the
+ * game's: they are seen at Stop. How many it changed. */
+internal_f u32
+EditorLevelFollowType(editor_t *editor, level_desc_t *next_level, name_t type, level_actor_desc_t *before, level_actor_desc_t *after)
+{
+	EditorHistoryFlush(editor); // an edit in progress is a command first
+	editor->inspected_type = NAME_NONE;
+	u32 changed_count = 0;
+	SCRATCH_ARENA(&g_memory.transient);
+	actor_manager_t *actor_manager = editor->actor_manager;
+	u32 alive_count = 0;
+	actor_handle_t *alive = (editor->b_playing || !actor_manager) ? 0 : ActorManagerAliveActors(temp_arena, actor_manager, &alive_count);
+	for(u32 idx = 0;
+		idx < alive_count;
+		++idx)
+	{
+		actor_t *actor = ActorManagerFindActor(actor_manager, alive[idx]);
+		level_actor_desc_t desc;
+		if(NameEquals(actor->type, type) && LevelActorCapture(actor, &desc) && ActorDescFollowType(&desc, before, after))
+		{
+			LevelActorApply(actor_manager, alive[idx], &desc);
+			++changed_count;
+		}
+	}
+	EditorDescFollowType(&editor->selected_before, type, before, after);
+
+	// What undo and redo put back.
+	for(u32 idx = 0;
+		idx < editor->history.count;
+		++idx)
+	{
+		editor_command_t *command = EditorHistoryEntry(editor, idx);
+		if(command->type == EditorCommand_ActorModify)
+		{
+			editor_command_actor_modify_t *modify = (editor_command_actor_modify_t*)command->payload;
+			EditorDescFollowType(&modify->before, type, before, after);
+			EditorDescFollowType(&modify->after, type, before, after);
+		}
+		else if((command->type == EditorCommand_ActorCreate) || (command->type == EditorCommand_ActorDestroy))
+		{
+			EditorDescFollowType(&((editor_command_actor_t*)command->payload)->actor, type, before, after);
+		}
+	}
+
+	// The levels that are waiting.
+	level_desc_t *levels[] = { editor->b_playing ? editor->snapshot : 0, next_level };
+	for(u32 level_idx = 0;
+		level_idx < ArrayCount(levels);
+		++level_idx)
+	{
+		for(u32 idx = 0;
+			levels[level_idx] && (idx < levels[level_idx]->actor_count);
+			++idx)
+		{
+			level_actor_desc_t *desc = &levels[level_idx]->actors[idx];
+			changed_count += (NameEquals(desc->type, type) && ActorDescFollowType(desc, before, after)) ? 1 : 0;
+		}
+	}
+	return changed_count;
+}
+
 internal_f actor_t*
 EditorLiveActorAt(editor_t *editor, u32 live_index)
 {
@@ -653,6 +725,7 @@ EditorSelect(editor_t *editor, actor_t *actor)
 	EditorHistoryFlush(editor); // the edit of the one selected so far is recorded first
 	editor->selected = ActorHandleOf(actor);
 	editor->unreadable_blueprint = NAME_NONE;
+	editor->inspected_type = NAME_NONE; // its type is read again
 	editor->select.drag_axis = GizmoAxis_None;
 	if(actor)
 	{
@@ -1859,6 +1932,61 @@ EditorDrawEditableArray(ui_state_t *ui, member_definition *member, void *struct_
 	return b_changed;
 }
 
+/** Under a member that is not as in the actor's type: a button with what the type says, that puts it back. True if it did. */
+internal_f b32
+EditorDrawBackToType(ui_state_t *ui, member_definition *member, void *data, void *type_data)
+{
+	if(SerializerMemberEqual(member, data, type_data))
+	{
+		return false;
+	}
+
+	// What the type says, as it is in a file: "height 2". What does not go in one short line is not said.
+	u8 memory[1024];
+	arena_t arena = {};
+	arena.data = memory;
+	arena.size = sizeof(memory);
+	serializer_writer_t writer = SerializerWriterBegin(&arena, sizeof(memory) - 64);
+	b32 b_array = (member->flags & MemberFlag_IsArray) != 0;
+	char shown[96] = "its type";
+	if(!b_array)
+	{
+		SerializerWriteMember(&writer, member, type_data);
+		buffer_t line = SerializerWriterResult(&writer);
+		u32 skipped = cstr_size(member->name) + 1;
+		if(!writer.b_error && (line.size > skipped + 1) && (line.size - skipped < sizeof(shown)))
+		{
+			u32 length = (u32)line.size - skipped - 1; // without its end of line
+			bytes_copy(shown, line.data + skipped, length);
+			shown[length] = 0;
+			if((shown[0] == '"') && (length >= 2))
+			{
+				// A text without its quotes; an asset, as the editor calls it.
+				shown[length - 1] = 0;
+				char path[96];
+				text_format(path, sizeof(path), "%s", shown + 1);
+				EditorAssetShownName(path, shown, sizeof(shown));
+				if(!shown[0])
+				{
+					text_format(shown, sizeof(shown), "none");
+				}
+			}
+		}
+	}
+
+	char label[192];
+	text_format(label, sizeof(label), "Back to %s###back_%s", shown, member->name);
+	UIRowBegin(ui, "");
+	ui_signal_t back = UIButton(ui, label);
+	back.box->text_color = ui->theme.accent;
+	UIRowEnd(ui);
+	if(back.b_clicked)
+	{
+		SerializerCopyMember(member, data, type_data);
+	}
+	return back.b_clicked;
+}
+
 global_f b32
 EditorDrawEditableProperties(ui_state_t *ui, u32 meta_type, void *data,
                              editor_property_context_t *context)
@@ -1870,6 +1998,7 @@ EditorDrawEditableProperties(ui_state_t *ui, u32 meta_type, void *data,
 	}
 
 	b32 b_changed = false;
+	void *type_data = context->type_data;
 	for(u32 idx = 0;
 		idx < type->member_count;
 		++idx)
@@ -1881,10 +2010,18 @@ EditorDrawEditableProperties(ui_state_t *ui, u32 meta_type, void *data,
 			continue;
 		}
 
+		// A struct inside says itself what it has different from the type; the rest, here, under its value.
+		b32 b_block = ActorDescMemberIsBlock(member);
+		context->type_data = (type_data && b_block) ? ((u8*)type_data + member->offset) : 0;
+
 		// An array, as a list (unless whoever draws edits them elsewhere: the Data Asset Inspector, on its left). Pointers are not edited.
 		if(member->flags & MemberFlag_IsArray)
 		{
 			if(!context->b_skip_arrays && EditorDrawEditableArray(ui, member, data, context))
+			{
+				b_changed = true;
+			}
+			if(type_data && !context->b_skip_arrays && EditorDrawBackToType(ui, member, data, type_data))
 			{
 				b_changed = true;
 			}
@@ -1902,7 +2039,12 @@ EditorDrawEditableProperties(ui_state_t *ui, u32 meta_type, void *data,
 		{
 			b_changed = true;
 		}
+		if(type_data && !b_block && EditorDrawBackToType(ui, member, data, type_data))
+		{
+			b_changed = true;
+		}
 	}
+	context->type_data = type_data;
 	return b_changed;
 }
 
@@ -2811,6 +2953,58 @@ EditorBuildBlueprintNeeds(editor_t *editor, editor_frame_t *frame, ui_state_t *u
 	}
 }
 
+/** What the type of the selected actor says, read when it is another one. 0 = it has none, it could not be read, or the type itself is edited. */
+internal_f level_actor_desc_t*
+EditorInspectedType(editor_t *editor, editor_frame_t *frame)
+{
+	name_t type = EditorSelectedActor(editor)->type;
+	if(!NameIsNone(editor->type_path) || NameIsNone(type) || !frame->shared_data)
+	{
+		return 0;
+	}
+	if(!NameEquals(editor->inspected_type, type))
+	{
+		char error[SERIALIZER_ERROR_MAX];
+		editor->inspected_type = type;
+		editor->b_inspected_type = ActorAssetLoad(frame->shared_data, NameText(type), &editor->inspected_type_desc, error);
+		if(!editor->b_inspected_type)
+		{
+			LOG(LogEditor, Warning, "The type %s could not be read: %s", NameText(type), error);
+		}
+	}
+	return editor->b_inspected_type ? &editor->inspected_type_desc : 0;
+}
+
+/** How many components of this type the selected actor has. */
+internal_f u32
+EditorComponentCount(editor_t *editor, u8 type)
+{
+	actor_t *actor = EditorSelectedActor(editor);
+	u32 count = 0;
+	for(u32 idx = 0;
+		idx < actor->components_num;
+		++idx)
+	{
+		count += (actor->components[idx].type == type) ? 1 : 0;
+	}
+	return count;
+}
+
+/** Which one of its type the component idx of the selected actor is: 0 = the first one. */
+internal_f u32
+EditorComponentNumber(editor_t *editor, u32 component_idx)
+{
+	actor_t *actor = EditorSelectedActor(editor);
+	u32 number = 0;
+	for(u32 idx = 0;
+		idx < component_idx;
+		++idx)
+	{
+		number += (actor->components[idx].type == actor->components[component_idx].type) ? 1 : 0;
+	}
+	return number;
+}
+
 global_f void
 EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, font_t *font)
 {
@@ -2970,6 +3164,7 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 
 			UISeparator(ui);
 			UILabel(ui, "Components");
+			level_actor_desc_t *type_desc = EditorInspectedType(editor, frame);
 			b32 b_has_component = false;
 			for(u32 idx = 0;
 				idx < EditorSelectedActor(editor)->components_num;
@@ -2988,6 +3183,13 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 				UIColumnBegin(ui, component_key);
 				UIRowBegin(ui, "");
 				EditorDrawText(ui, component_type->name, cstr_size(component_type->name));
+				level_component_desc_t *of_type = type_desc ? ActorDescFindComponent(type_desc, component->type, EditorComponentNumber(editor, idx)) : 0;
+				if(type_desc && !of_type)
+				{
+					UISpacer(ui, 6.0f);
+					UILabel(ui, "only here###only_here").box->text_color = ui->theme.accent;
+					UISpacer(ui, 6.0f);
+				}
 				if(UIButton(ui, "x###remove").b_clicked)
 				{
 					frame->remove_component_plus_one = idx + 1;
@@ -3004,6 +3206,7 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 					editor_open_asset_t open_asset = {};
 					context.open_asset = &open_asset;
 					context.shared_data = frame->shared_data;
+					context.type_data = of_type ? of_type->data : 0;
 					if(EditorDrawEditableProperties(ui, component_type->meta_type, component->component,
 					                                &context))
 					{
@@ -3027,6 +3230,28 @@ EditorBuildUI(editor_t *editor, editor_frame_t *frame, ui_draw_list_t *draw, fon
 			if(!b_has_component)
 			{
 				UILabel(ui, "No components");
+			}
+
+			// What its type has and it does not.
+			for(u32 idx = 0;
+				type_desc && (idx < type_desc->component_count);
+				++idx)
+			{
+				u8 type = type_desc->components[idx].type;
+				if(EditorComponentCount(editor, type) > ActorDescComponentNumber(type_desc, idx))
+				{
+					continue;
+				}
+				char text[96];
+				text_format(text, sizeof(text), "Put back %s###put_back_%u", ComponentFindType(type)->name, idx);
+				UIRowBegin(ui, "");
+				ui_signal_t put_back = UIButton(ui, text);
+				put_back.box->text_color = ui->theme.accent;
+				UIRowEnd(ui);
+				if(put_back.b_clicked)
+				{
+					frame->put_back_component_plus_one = idx + 1;
+				}
 			}
 
 			// Add component: a list of the component types. Up to what a level file holds.
@@ -3343,7 +3568,7 @@ EditorNewActor(editor_t *editor, editor_frame_t *frame, u32 component_type)
 /** Add component: a new one of this type, as ComponentTypeInit makes it (assets empty: chosen in its dropdowns), attached with its
  * on_attached (nothing is drawn until it has its assets). */
 internal_f void
-EditorAddComponent(editor_t *editor, u32 type)
+EditorAddComponent(editor_t *editor, u32 type, void *saved = 0)
 {
 	component_type_desc_t *desc = ComponentFindType(type);
 	actor_t *actor = EditorSelectedActor(editor);
@@ -3354,6 +3579,10 @@ EditorAddComponent(editor_t *editor, u32 type)
 	u8 data[MAX_COMPONENT_SIZE];
 	bytes_set(data, 0, sizeof(data));
 	ComponentTypeInit(desc, data);
+	if(saved)
+	{
+		SerializerCopyMembers(desc->meta_type, data, saved);
+	}
 	if(ActorManagerActorAddComponent(editor->actor_manager, ActorHandleOf(actor), desc->type, data))
 	{
 		LOG(LogEditor, Log, "%s added to actor %u", desc->name, actor->id);
@@ -3826,6 +4055,11 @@ EditorUpdate(editor_t *editor, editor_frame_t *frame)
 			             EditorSelectedActor(editor)->id);
 			ActorManagerActorRemoveComponent(editor->actor_manager, editor->selected, frame->remove_component_plus_one - 1);
 			editor->b_changed = true;
+		}
+		if(EditorSelectedActor(editor) && frame->put_back_component_plus_one && editor->b_inspected_type)
+		{
+			level_component_desc_t *component = &editor->inspected_type_desc.components[frame->put_back_component_plus_one - 1];
+			EditorAddComponent(editor, component->type, component->data);
 		}
 		if(EditorSelectedActor(editor) && (frame->add_component_type != ComponentType_None))
 		{
@@ -4394,6 +4628,10 @@ EditorRunLevel(engine_t *engine, editor_tabs_t *editor_tabs, editor_tab_frame_t 
 	frame.level = &screen_level->live;
 	frame.b_level_changing = screen_level->change.b_emptied;
 	frame.b_game_reloaded = engine->b_game_reloaded;
+	if(frame.b_game_reloaded)
+	{
+		editor->inspected_type = NAME_NONE; // its components were as the code before had them
+	}
 	frame.b_game_building = (engine->game_build.process != 0);
 
 	if(!b_hidden)

@@ -38,20 +38,13 @@ actor
 }
 actor
 {
-	type "../data/actors/crate.asset"
+	based_on "../data/actors/crate.asset"
 	transform
 	{
 		position { x -1 y 0.45 z -2 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 0.45 y 0.45 z 0.45 }
 	}
-	component Mesh
-	{
-		file_name "../data/meshes/cube_simple_uv.asset"
-		texture_name "../data/textures/crate.asset"
-		emissive 0
-		wetness 0
-	}
 	component Obstacle
 	{
 		size_x 1
@@ -60,20 +53,13 @@ actor
 }
 actor
 {
-	type "../data/actors/crate.asset"
+	based_on "../data/actors/crate.asset"
 	transform
 	{
 		position { x -1 y 0.45 z -1 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 0.45 y 0.45 z 0.45 }
 	}
-	component Mesh
-	{
-		file_name "../data/meshes/cube_simple_uv.asset"
-		texture_name "../data/textures/crate.asset"
-		emissive 0
-		wetness 0
-	}
 	component Obstacle
 	{
 		size_x 1
@@ -82,20 +68,13 @@ actor
 }
 actor
 {
-	type "../data/actors/crate.asset"
+	based_on "../data/actors/crate.asset"
 	transform
 	{
 		position { x 1 y 0.45 z 1 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 0.45 y 0.45 z 0.45 }
 	}
-	component Mesh
-	{
-		file_name "../data/meshes/cube_simple_uv.asset"
-		texture_name "../data/textures/crate.asset"
-		emissive 0
-		wetness 0
-	}
 	component Obstacle
 	{
 		size_x 1
@@ -104,20 +83,13 @@ actor
 }
 actor
 {
-	type "../data/actors/crate.asset"
+	based_on "../data/actors/crate.asset"
 	transform
 	{
 		position { x 1 y 0.45 z 2 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 0.45 y 0.45 z 0.45 }
 	}
-	component Mesh
-	{
-		file_name "../data/meshes/cube_simple_uv.asset"
-		texture_name "../data/textures/crate.asset"
-		emissive 0
-		wetness 0
-	}
 	component Obstacle
 	{
 		size_x 1
@@ -126,20 +98,13 @@ actor
 }
 actor
 {
-	type "../data/actors/crate.asset"
+	based_on "../data/actors/crate.asset"
 	transform
 	{
 		position { x 0 y 0.45 z -3 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 0.45 y 0.45 z 0.45 }
 	}
-	component Mesh
-	{
-		file_name "../data/meshes/cube_simple_uv.asset"
-		texture_name "../data/textures/crate.asset"
-		emissive 0
-		wetness 0
-	}
 	component Obstacle
 	{
 		size_x 1
@@ -148,165 +113,51 @@ actor
 }
 actor
 {
-	type "../data/actors/hero_kira.asset"
+	based_on "../data/actors/hero_kira.asset"
 	transform
 	{
 		position { x -4 y 0 z -2 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 1 y 1 z 1 }
 	}
-	component Sprite
-	{
-		texture_name "../data/textures/kira.asset"
-		height 1.8
-	}
-	component Animation
-	{
-		animation "../data/animations/kira.asset"
-	}
-	component Health
-	{
-		max_health 10
-	}
-	component Unit
-	{
-		team UnitTeam_Player
-		move_range 4
-		attack_range 3
-		attack_damage 3
-		cards
-		{
-			Card_Snipe
-			Card_Grenade
-			Card_Patch
-			Card_Dash
-		}
-	}
 }
 actor
 {
-	type "../data/actors/hero_jax.asset"
+	based_on "../data/actors/hero_jax.asset"
 	transform
 	{
 		position { x -4 y 0 z 1 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 1 y 1 z 1 }
 	}
-	component Sprite
-	{
-		texture_name "../data/textures/jax.asset"
-		height 1.85
-	}
-	component Animation
-	{
-		animation "../data/animations/jax.asset"
-	}
-	component Health
-	{
-		max_health 14
-	}
-	component Unit
-	{
-		team UnitTeam_Player
-		move_range 4
-		attack_range 1
-		attack_damage 5
-		cards
-		{
-			Card_Strike
-			Card_Shove
-			Card_Strike
-			Card_Dash
-		}
-	}
 }
 actor
 {
-	type "../data/actors/enemy_thug.asset"
+	based_on "../data/actors/enemy_thug.asset"
 	transform
 	{
 		position { x 3 y 0 z -2 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 1 y 1 z 1 }
 	}
-	component Sprite
-	{
-		texture_name "../data/textures/enemy_thug.asset"
-		height 1.97
-	}
-	component Animation
-	{
-		animation "../data/animations/enemy_thug.asset"
-	}
-	component Health
-	{
-		max_health 8
-	}
-	component Unit
-	{
-		team UnitTeam_Enemy
-		move_range 3
-		attack_range 1
-		attack_damage 3
-	}
 }
 actor
 {
-	type "../data/actors/enemy_thug.asset"
+	based_on "../data/actors/enemy_thug.asset"
 	transform
 	{
 		position { x 3 y 0 z 2 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 1 y 1 z 1 }
 	}
-	component Sprite
-	{
-		texture_name "../data/textures/enemy_thug.asset"
-		height 1.97
-	}
-	component Animation
-	{
-		animation "../data/animations/enemy_thug.asset"
-	}
-	component Health
-	{
-		max_health 8
-	}
-	component Unit
-	{
-		team UnitTeam_Enemy
-		move_range 3
-		attack_range 1
-		attack_damage 3
-	}
 }
 actor
 {
-	type "../data/actors/enemy_drone.asset"
+	based_on "../data/actors/enemy_drone.asset"
 	transform
 	{
 		position { x 4 y 0 z 0 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 1 y 1 z 1 }
-	}
-	component Sprite
-	{
-		texture_name "../data/textures/enemy_drone.asset"
-		height 1.43
-	}
-	component Animation
-	{
-		animation "../data/animations/enemy_drone.asset"
-	}
-	component Health
-	{
-		max_health 5
-	}
-	component Unit
-	{
-		team UnitTeam_Enemy
-		move_range 5
-		attack_range 2
-		attack_damage 2
 	}
 }

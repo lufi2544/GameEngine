@@ -214,7 +214,7 @@ struct tests_block24_t : tests_battle_mode_t
 		level_desc_t *desc = TestsLevel(0);
 		char error[SERIALIZER_ERROR_MAX];
 		INFO(path);
-		REQUIRE(LevelFileLoad(TestsLevelArena(), path, TestsLevelStrings(), desc, error));
+		REQUIRE(LevelFileLoad(TestsLevelArena(), path, TestsSharedData(), desc, error));
 		lighting_t lighting = {};
 		name_t game_mode = {};
 		REQUIRE(LevelInstantiate(desc, &actors.actor_manager, &camera, &lighting, &game_mode));

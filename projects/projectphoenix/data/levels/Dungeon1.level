@@ -5,61 +5,41 @@ camera
 }
 actor
 {
-	type "../data/actors/crate.asset"
+	based_on "../data/actors/crate.asset"
 	transform
 	{
 		position { x 11.800161 y 0.45 z -11.3531685 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 0.45 y 0.45 z 0.45 }
 	}
-	component Mesh
-	{
-		file_name "../data/meshes/cube_simple_uv.asset"
-		texture_name "../data/textures/crate.asset"
-	}
 }
 actor
 {
-	type "../data/actors/crate.asset"
+	based_on "../data/actors/crate.asset"
 	transform
 	{
 		position { x 1.8492656 y 0.45 z -11.3531685 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 0.45 y 0.45 z 0.45 }
 	}
-	component Mesh
-	{
-		file_name "../data/meshes/cube_simple_uv.asset"
-		texture_name "../data/textures/crate.asset"
-	}
 }
 actor
 {
-	type "../data/actors/crate.asset"
+	based_on "../data/actors/crate.asset"
 	transform
 	{
 		position { x 5.7159386 y 0.45 z -11.3531685 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 0.45 y 0.45 z 0.45 }
 	}
-	component Mesh
-	{
-		file_name "../data/meshes/cube_simple_uv.asset"
-		texture_name "../data/textures/crate.asset"
-	}
 }
 actor
 {
-	type "../data/actors/crate.asset"
+	based_on "../data/actors/crate.asset"
 	transform
 	{
 		position { x 8.698395 y 0.45 z -6.925094 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 0.45 y 0.45 z 0.45 }
-	}
-	component Mesh
-	{
-		file_name "../data/meshes/cube_simple_uv.asset"
-		texture_name "../data/textures/crate.asset"
 	}
 }

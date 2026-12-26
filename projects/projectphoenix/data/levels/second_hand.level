@@ -229,21 +229,12 @@ actor
 actor
 {
 	name "Sable"
-	type "../data/actors/npc_sable.asset"
+	based_on "../data/actors/npc_sable.asset"
 	transform
 	{
 		position { x -3 y 0 z -1 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 1 y 1 z 1 }
-	}
-	component Sprite
-	{
-		texture_name "../data/textures/block24/sable.asset"
-		height 1.91
-	}
-	component Animation
-	{
-		animation "../data/animations/sable.asset"
 	}
 	component DialogTrigger
 	{

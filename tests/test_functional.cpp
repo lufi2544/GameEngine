@@ -94,7 +94,7 @@ TestsRunLevel(char *level_text, level_desc_t *dump, const char *executable = TES
 		" --dump " TESTS_FUNCTIONAL_DUMP, executable);
 
 	char error[SERIALIZER_ERROR_MAX];
-	b32 b_dump_loaded = LevelFileLoad(TestsLevelArena(), (char*)TESTS_FUNCTIONAL_DUMP, TestsLevelStrings(), dump, error);
+	b32 b_dump_loaded = LevelFileLoad(TestsLevelArena(), (char*)TESTS_FUNCTIONAL_DUMP, TestsSharedData(), dump, error);
 	PlatformDeleteFile((char*)TESTS_FUNCTIONAL_LEVEL);
 	PlatformDeleteFile((char*)TESTS_FUNCTIONAL_DUMP);
 	CHECK_MESSAGE(b_dump_loaded, "the dump could not be read: " << error);
@@ -239,8 +239,8 @@ TEST_CASE("the default level starts and is still all there when the game quits")
 	// The default the game uses: an empty command line gives it.
 	char *no_arguments[] = { (char*)"engine.exe" };
 	REQUIRE(CommandLineInit(1, no_arguments));
-	REQUIRE(LevelFileLoad(TestsLevelArena(), CommandLineGet((char*)"level"), TestsLevelStrings(), expected, error));
-	b32 b_dump_loaded = LevelFileLoad(TestsLevelArena(), (char*)TESTS_FUNCTIONAL_DUMP, TestsLevelStrings(), dump, error);
+	REQUIRE(LevelFileLoad(TestsLevelArena(), CommandLineGet((char*)"level"), TestsSharedData(), expected, error));
+	b32 b_dump_loaded = LevelFileLoad(TestsLevelArena(), (char*)TESTS_FUNCTIONAL_DUMP, TestsSharedData(), dump, error);
 	PlatformDeleteFile((char*)TESTS_FUNCTIONAL_DUMP);
 	REQUIRE(b_dump_loaded);
 
@@ -258,7 +258,7 @@ TestsRunMoveGame(const char *executable)
 	CHECK_EQ(TestsRunEngine("--game " TESTS_LIBRARY("test_game_move") " --level " TESTS_FUNCTIONAL_LEVEL " --frames " TESTS_FUNCTIONAL_FRAMES
 		" --dump " TESTS_FUNCTIONAL_DUMP, executable), EngineExitCode_Ok);
 	char error[SERIALIZER_ERROR_MAX];
-	b32 b_loaded = LevelFileLoad(TestsLevelArena(), (char*)TESTS_FUNCTIONAL_DUMP, TestsLevelStrings(), dump, error);
+	b32 b_loaded = LevelFileLoad(TestsLevelArena(), (char*)TESTS_FUNCTIONAL_DUMP, TestsSharedData(), dump, error);
 	PlatformDeleteFile((char*)TESTS_FUNCTIONAL_LEVEL);
 	PlatformDeleteFile((char*)TESTS_FUNCTIONAL_DUMP);
 	REQUIRE(b_loaded);
@@ -287,8 +287,8 @@ TEST_CASE("opened from another folder, the engine finds everything: it starts by
 	char error[SERIALIZER_ERROR_MAX];
 	char *no_arguments[] = { (char*)"engine.exe" };
 	REQUIRE(CommandLineInit(1, no_arguments));
-	REQUIRE(LevelFileLoad(TestsLevelArena(), CommandLineGet((char*)"level"), TestsLevelStrings(), expected, error));
-	b32 b_dump_loaded = LevelFileLoad(TestsLevelArena(), (char*)TESTS_FUNCTIONAL_DUMP, TestsLevelStrings(), dump, error);
+	REQUIRE(LevelFileLoad(TestsLevelArena(), CommandLineGet((char*)"level"), TestsSharedData(), expected, error));
+	b32 b_dump_loaded = LevelFileLoad(TestsLevelArena(), (char*)TESTS_FUNCTIONAL_DUMP, TestsSharedData(), dump, error);
 	PlatformDeleteFile((char*)TESTS_FUNCTIONAL_DUMP);
 	REQUIRE(b_dump_loaded);
 	CHECK(TestsWriteLevel(dump) == TestsWriteLevel(expected));
@@ -315,7 +315,7 @@ TEST_CASE("the default level: the player is born at its player start and possess
 	CHECK(TestsContains(log.to_cstr(), "possessed")); // the game heard its player's on_possessed
 	level_desc_t *dump = TestsLevel(1);
 	char error[SERIALIZER_ERROR_MAX];
-	b32 b_loaded = LevelFileLoad(TestsLevelArena(), (char*)TESTS_FUNCTIONAL_DUMP, TestsLevelStrings(), dump, error);
+	b32 b_loaded = LevelFileLoad(TestsLevelArena(), (char*)TESTS_FUNCTIONAL_DUMP, TestsSharedData(), dump, error);
 	PlatformDeleteFile((char*)TESTS_FUNCTIONAL_DUMP);
 	REQUIRE(b_loaded);
 	string_t text = TestsWriteLevel(dump);
@@ -367,7 +367,7 @@ TEST_CASE("the dialog level: it starts in Explore, Jax and his DialogTrigger rea
 	CHECK_FALSE(TestsContains(log.to_cstr(), "is not an asset of"));  // its dialog and widget are in the registry
 	level_desc_t *dump = TestsLevel(1);
 	char error[SERIALIZER_ERROR_MAX];
-	b32 b_loaded = LevelFileLoad(TestsLevelArena(), (char*)TESTS_FUNCTIONAL_DUMP, TestsLevelStrings(), dump, error);
+	b32 b_loaded = LevelFileLoad(TestsLevelArena(), (char*)TESTS_FUNCTIONAL_DUMP, TestsSharedData(), dump, error);
 	PlatformDeleteFile((char*)TESTS_FUNCTIONAL_DUMP);
 	REQUIRE(b_loaded);
 	string_t text = TestsWriteLevel(dump);
@@ -424,7 +424,7 @@ TEST_CASE("hot reload in engine.exe: the level goes back to its file and the new
 	CHECK_EQ(TestsWaitEngine(engine), EngineExitCode_Ok);
 
 	char error[SERIALIZER_ERROR_MAX];
-	b32 b_loaded = LevelFileLoad(TestsLevelArena(), (char*)TESTS_FUNCTIONAL_DUMP, TestsLevelStrings(), dump, error);
+	b32 b_loaded = LevelFileLoad(TestsLevelArena(), (char*)TESTS_FUNCTIONAL_DUMP, TestsSharedData(), dump, error);
 	PlatformDeleteFile((char*)TESTS_FUNCTIONAL_LEVEL);
 	PlatformDeleteFile((char*)TESTS_FUNCTIONAL_DUMP);
 	PlatformDeleteFile((char*)TESTS_LIBRARY("engine_tests_game"));
@@ -574,7 +574,7 @@ TEST_CASE("the configuration's limits and memory: more actors than the default w
 	static level_desc_t *dump = LevelDescCreate(&g_memory.permanent, 300); // not in TestsLevelArena: the file is read there
 	REQUIRE(dump != nullptr);
 	char error[SERIALIZER_ERROR_MAX];
-	b32 b_dump_loaded = LevelFileLoad(TestsLevelArena(), (char*)TESTS_FUNCTIONAL_DUMP, TestsLevelStrings(), dump, error);
+	b32 b_dump_loaded = LevelFileLoad(TestsLevelArena(), (char*)TESTS_FUNCTIONAL_DUMP, TestsSharedData(), dump, error);
 	PlatformDeleteFile((char*)TESTS_FUNCTIONAL_LEVEL);
 	PlatformDeleteFile((char*)TESTS_FUNCTIONAL_DUMP);
 	PlatformDeleteFile((char*)"engine_tests_functional.config");
@@ -739,7 +739,7 @@ struct tests_save_cycle_fixture_t : tests_editor_fixture_t
 		*EngineRequestMemory(enum_memory_sandbox_actor_manager) = actors_sandbox_before;
 		ActorManagerInit(&actor_manager, EngineRequestMemory(enum_memory_sandbox_actor_manager), &g_engine->shared_data);
 		live = {};
-		REQUIRE(LiveLevelLoad(&live, (char*)TESTS_SAVE_CYCLE_LEVEL, TestsLevelArena(), TestsLevelStrings(), &actor_manager,
+		REQUIRE(LiveLevelLoad(&live, (char*)TESTS_SAVE_CYCLE_LEVEL, TestsLevelArena(), TestsSharedData(), &actor_manager,
 							  &camera, &lighting, 0));
 		REQUIRE_EQ(ActorManagerLiveCount(&actor_manager), 2);
 		first = TestsAliveActor(&actor_manager, 0);
@@ -921,7 +921,8 @@ TEST_CASE_FIXTURE(tests_save_cycle_fixture_t, "actor types: make one, place it, 
 	Update();
 	string_t saved_text = SavedText();
 
-	// The type is edited after, with an editor of its own as its tab does: taller. What is placed, and the level, do not notice.
+	// The type is edited after, with an editor of its own as its tab does: taller. What is placed follows it; the level's file is the same, it
+	// only says what is different.
 	OpenAsset(NameText(type));
 	REQUIRE(NameEquals(editor.selected_asset, type));
 	static editor_t type_editor;
@@ -929,22 +930,24 @@ TEST_CASE_FIXTURE(tests_save_cycle_fixture_t, "actor types: make one, place it, 
 	EditorStateInit(&type_editor, 0, type_history);
 	REQUIRE(EditorTypeBegin(&type_editor, &frame, type, 0));
 	((sprite_component_t*)EditorTypeActor(&type_editor)->components[0].component)->height = 4.0f;
+	static level_actor_desc_t before;
+	char error[SERIALIZER_ERROR_MAX];
+	REQUIRE(ActorAssetLoad(TestsSharedData(), NameText(type), &before, error));
 	REQUIRE(LevelActorCapture(EditorTypeActor(&type_editor), &desc));
 	REQUIRE(ActorAssetSave(NameText(type), &desc)); // what EngineUpdateActorAsset does
 	EditorTypeEnd(&type_editor);
+	CHECK_EQ(EditorLevelFollowType(&editor, 0, type, &before, &desc), 2u); // the guard it was made from, and the one placed
+	CHECK_EQ(((sprite_component_t*)first->components[0].component)->height, 4.0f);
 	REQUIRE(LiveLevelSave(&live, TestsLevelArena(), &actor_manager, &camera, &lighting, NAME_NONE));
 	CHECK(SavedText() == saved_text);
 
-	char error[SERIALIZER_ERROR_MAX];
 	b32 b_type_read = ActorAssetLoad(TestsSharedData(), NameText(type), &desc, error);
 	string_t type_path = TestsText(NameText(type));
-	PlatformDeleteFile((char*)type_path.to_cstr());
-	TestsRemoveDirectory((char*)TESTS_PREFAB_FOLDER);
 	g_engine_reserver = previous_reserver;
 	REQUIRE(b_type_read);
 	CHECK_EQ(((sprite_component_t*)desc.components[0].data)->height, 4.0f);
 
-	// The real executables, without the type's file any more: the level has everything the actors need.
+	// The real executables: the level and the type, together.
 	buffer_t file = {};
 	REQUIRE(PlatformReadFile(TestsLevelArena(), (char*)TESTS_SAVE_CYCLE_LEVEL, &file));
 	string_t saved = TestsText(file);
@@ -962,8 +965,10 @@ TEST_CASE_FIXTURE(tests_save_cycle_fixture_t, "actor types: make one, place it, 
 		CHECK(NameIsNone(placed->name));
 		REQUIRE_EQ(placed->component_count, 1u);
 		CHECK_EQ(placed->components[0].type, (u8)ComponentType_Sprite);
-		CHECK_EQ(((sprite_component_t*)placed->components[0].data)->height, 2.5f);
+		CHECK_EQ(((sprite_component_t*)placed->components[0].data)->height, 4.0f);
 	}
+	PlatformDeleteFile((char*)type_path.to_cstr());
+	TestsRemoveDirectory((char*)TESTS_PREFAB_FOLDER);
 }
 
 #endif // WITH_EDITOR

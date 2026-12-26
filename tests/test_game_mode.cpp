@@ -446,7 +446,7 @@ TEST_CASE("the project's game modes: every one has rules the game has, and the l
 		{
 			level_desc_t *level = TestsLevel(0);
 			char error[SERIALIZER_ERROR_MAX];
-			REQUIRE(LevelFileLoad(TestsLevelArena(), NameText(asset->path), TestsLevelStrings(), level, error));
+			REQUIRE(LevelFileLoad(TestsLevelArena(), NameText(asset->path), TestsSharedData(), level, error));
 			asset_t *named = NameIsNone(level->game_mode) ? 0 : AssetRegistryFind(assets.asset_registry, level->game_mode);
 			CHECK((NameIsNone(level->game_mode) || (named && (named->type == AssetType_GameMode))));
 		}

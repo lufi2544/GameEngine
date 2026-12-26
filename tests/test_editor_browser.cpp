@@ -176,7 +176,7 @@ TEST_CASE("new assets: each class is made valid, in that folder, and never over 
 			case AssetType_Level:
 			{
 				level_desc_t *level = LevelDescCreate(temp_arena, 1);
-				b_read = LevelFileLoad(temp_arena, path, SUBSYSTEM(shared_data, StringTable), level, error);
+				b_read = LevelFileLoad(temp_arena, path, shared_data, level, error);
 			} break;
 		}
 		CHECK(b_read);

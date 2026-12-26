@@ -118,6 +118,7 @@ struct editor_frame_t
 	b32 b_new_player_start_clicked; // the Actors panel's Player start: an actor with a PlayerStart
 	u32 remove_component_plus_one; // the Inspector's x of the selected actor's component (index + 1), 0 = none
 	u32 add_component_type;      // the Inspector's Add component (enum_component_type), ComponentType_None = none
+	u32 put_back_component_plus_one; // ... Put back: the component of its type (inspected_type_desc, index + 1) that the actor does without
 	asset_registry_t *asset_registry; // the project's assets (the browser, editor_browser.h); 0 = no browser
 	name_t asset_clicked;  // the browser: this one was clicked (select it)
 	name_t asset_dragged;  // the browser: this actor type is being dragged (place one in the level)
@@ -272,9 +273,8 @@ struct editor_history_t
 
 /* Editing an actor type (opened in the browser, in its tab: editor_tab.h): an editor_t of its own over a world of its own
  * (ActorManagerInitWorld), where its asset becomes the only actor, alone in the isolated view. The Inspector, the gizmo and
- * undo work on it as always; Ctrl+S writes its asset. It is the only one that can be selected, and there is no Play, New,
- * Delete, Duplicate nor placing. The actors already placed in the level do not change: they only know which type they
- * came from. */
+ * undo work on it as always; Ctrl+S writes its asset, and the actors of the level made from it follow it (EditorLevelFollowType). It is the only one that can be selected, and there is no Play, New,
+ * Delete, Duplicate nor placing. */
 
 /* Placing: an actor type dragged from the browser into the level. The actor is a real one from the moment the
  * mouse leaves the panels (it looks as it will), but it is not in the history until it is dropped: letting go on a
@@ -345,6 +345,9 @@ struct editor_t
 	name_t game_mode_before;
 
 	editor_history_t history;  // of what is being edited: the level, or the actor type
+	name_t inspected_type;      // what the type of the selected actor says (inspected_type_desc), read once; none = read again
+	b32 b_inspected_type;       // ... it could be read
+	level_actor_desc_t inspected_type_desc;
 	level_actor_desc_t selected_before; // the selected actor as it was after its last command (the next one's before)
 	ui_state_t ui;
 	b32 b_ui_ready;
@@ -477,6 +480,7 @@ struct editor_property_context_t
 	f32 text_width;                   // the texts are a UITextArea this wide; 0 = a UITextField
 	u32 names_type;                   // the struct whose arrays give names to pick (EditorFindNames), and it; 0 = every name is typed
 	void *names_data;
+	void *type_data;                  // the same struct as the actor's type has it: what is different gets a button to go back; 0 = no type
 	b32 b_skip_source;                // not the text it was made from (AssetFileMemberIsSource): it is not written by hand
 	b32 b_skip_arrays;                // whoever draws edits the arrays elsewhere (the Data Asset Inspector, on its left)
 };

@@ -193,10 +193,28 @@ EditorActorTabUpdate(editor_tab_t *tab, editor_tab_frame_t *tab_frame)
 	if(frame.b_save_edited_type_request)
 	{
 		char *name = EditorFileName(NameText(editor->type_path));
+		static level_actor_desc_t before; // big for the stack; engine thread only
+		static level_actor_desc_t after;
+		char error[SERIALIZER_ERROR_MAX];
+		b32 b_before = ActorAssetLoad(&engine->shared_data, NameText(editor->type_path), &before, error);
 		if(EngineUpdateActorAsset(engine, editor->type_path, EditorTypeActor(editor)))
 		{
 			EditorMarkSaved(editor);
-			EditorNotify(editor, LogVerbosity_Log, "Saved %s", name);
+			// The ones placed in the level follow it.
+			u32 changed_count = 0;
+			if(b_before && ActorAssetLoad(&engine->shared_data, NameText(editor->type_path), &after, error))
+			{
+				level_change_t *change = &SUBSYSTEM(&engine->shared_data, Level)->change;
+				changed_count = EditorLevelFollowType(&g_editor, change->b_active ? change->level : 0, editor->type_path, &before, &after);
+			}
+			if(changed_count > 0)
+			{
+				EditorNotify(editor, LogVerbosity_Log, "Saved %s: %u in the level changed with it", name, changed_count);
+			}
+			else
+			{
+				EditorNotify(editor, LogVerbosity_Log, "Saved %s", name);
+			}
 		}
 		else
 		{

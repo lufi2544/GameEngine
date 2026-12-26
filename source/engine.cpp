@@ -268,7 +268,7 @@ EngineLoadLevel(engine_t *engine, char *path)
 {
 	level_t *screen_level = SUBSYSTEM(&engine->shared_data, Level);
 	TRACE(EngineLoadLevel);
-	return LiveLevelLoad(&screen_level->live, path, &g_memory.transient, SUBSYSTEM(&engine->shared_data, StringTable),
+	return LiveLevelLoad(&screen_level->live, path, &g_memory.transient, &engine->shared_data,
 						 SUBSYSTEM(&engine->shared_data, ActorManager), g_engine_camera, &screen_level->lighting, &screen_level->game_mode);
 }
 
@@ -307,7 +307,7 @@ EngineRequestLevel(engine_t *engine, char *path, char **reason)
 		}
 		return false; // it says why
 	}
-	if(!LevelFileLoad(temp_arena, path, SUBSYSTEM(&engine->shared_data, StringTable), level, error))
+	if(!LevelFileLoad(temp_arena, path, &engine->shared_data, level, error))
 	{
 		LOG(LogLevel, Error, "Could not load %s: %s. The level does not change", path, error);
 		if(reason)
@@ -669,7 +669,7 @@ EngineDumpLevel(engine_t *engine)
 	level_t *screen_level = SUBSYSTEM(&engine->shared_data, Level);
 	b32 b_ok = level && LevelCapture(SUBSYSTEM(&engine->shared_data, ActorManager), g_engine_camera, &screen_level->lighting,
 	                                 screen_level->game_mode, level) &&
-		LevelFileSave(temp_arena, path, level);
+		LevelFileSave(temp_arena, path, level, 0); // whole: what is alive, as it is
 	if(!b_ok)
 	{
 		LOG(LogEngine, Error, "--dump: could not write %s", path);

@@ -147,21 +147,12 @@ actor
 actor
 {
 	name "Jax"
-	type "../data/actors/jax.asset"
+	based_on "../data/actors/jax.asset"
 	transform
 	{
 		position { x 0.5 y 0 z 1.5 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 1 y 1 z 1 }
-	}
-	component Sprite
-	{
-		texture_name "../data/textures/jax.asset"
-		height 1.85
-	}
-	component Animation
-	{
-		animation "../data/animations/jax.asset"
 	}
 	component Blueprint
 	{

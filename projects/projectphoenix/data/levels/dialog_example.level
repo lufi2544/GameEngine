@@ -95,786 +95,413 @@ actor
 actor
 {
 	name "sign_hotel"
-	type "../data/actors/sign_hotel.asset"
+	based_on "../data/actors/sign_hotel.asset"
 	transform
 	{
 		position { x 3.1 y 3.75 z -6.95 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 1 y 1 z 1 }
 	}
-	component Mesh
-	{
-		file_name "../data/meshes/city/sign_hotel.asset"
-		texture_name "../data/textures/city/sign_hotel.asset"
-		emissive 2.6
-		wetness 0
-	}
 	component Light
 	{
 		light
 		{
-			color { r 1 g 0.235 b 0.588 }
 			intensity 2
-			radius 7.5
-			offset { x 0 y -0.4 z 1.1 }
-			b_shadows true
 		}
 	}
 }
 actor
 {
 	name "sign_shop"
-	type "../data/actors/sign_shop.asset"
+	based_on "../data/actors/sign_shop.asset"
 	transform
 	{
 		position { x -1.9 y 2.7 z -7.25 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 1 y 1 z 1 }
 	}
-	component Mesh
-	{
-		file_name "../data/meshes/city/sign_shop.asset"
-		texture_name "../data/textures/city/sign_shop.asset"
-		emissive 2.2
-		wetness 0
-	}
-	component Light
-	{
-		light
-		{
-			color { r 1 g 0.69 b 0.251 }
-			intensity 1.6
-			radius 4.5
-			offset { x 0 y -0.3 z 0.9 }
-			b_shadows false
-		}
-	}
 }
 actor
 {
 	name "sign_mirai"
-	type "../data/actors/sign_mirai.asset"
+	based_on "../data/actors/sign_mirai.asset"
 	transform
 	{
 		position { x -6.95 y 3 z 0.55 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 1 y 1 z 1 }
 	}
-	component Mesh
-	{
-		file_name "../data/meshes/city/sign_mirai.asset"
-		texture_name "../data/textures/city/sign_mirai.asset"
-		emissive 2.2
-		wetness 0
-	}
-	component Light
-	{
-		light
-		{
-			color { r 0.235 g 0.882 b 1 }
-			intensity 2.4
-			radius 7
-			offset { x 1.1 y -0.5 z 0 }
-			b_shadows true
-		}
-	}
 }
 actor
 {
 	name "sign_08"
-	type "../data/actors/sign_08.asset"
+	based_on "../data/actors/sign_08.asset"
 	transform
 	{
 		position { x -7.25 y 3.1 z -1.6 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 1 y 1 z 1 }
 	}
-	component Mesh
-	{
-		file_name "../data/meshes/city/sign_08.asset"
-		texture_name "../data/textures/city/sign_08.asset"
-		emissive 1.8
-		wetness 0
-	}
-	component Light
-	{
-		light
-		{
-			color { r 0.235 g 0.882 b 1 }
-			intensity 1.2
-			radius 3.5
-			offset { x 0.8 y -0.2 z 0 }
-			b_shadows false
-		}
-	}
 }
 actor
 {
 	name "sign_bar"
-	type "../data/actors/sign_bar.asset"
+	based_on "../data/actors/sign_bar.asset"
 	transform
 	{
 		position { x -6.95 y 2.75 z 3.1 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 1 y 1 z 1 }
 	}
-	component Mesh
-	{
-		file_name "../data/meshes/city/sign_bar.asset"
-		texture_name "../data/textures/city/sign_bar.asset"
-		emissive 2.6
-		wetness 0
-	}
-	component Light
-	{
-		light
-		{
-			color { r 0.667 g 0.353 b 1 }
-			intensity 3.2
-			radius 6
-			offset { x 1 y -0.4 z 0 }
-			b_shadows true
-		}
-	}
 }
 actor
 {
 	name "ac_hotel_1"
-	type "../data/actors/ac_unit.asset"
+	based_on "../data/actors/ac_unit.asset"
 	transform
 	{
 		position { x 5.6 y 6 z -7.9 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 1 y 1 z 1 }
 	}
-	component Mesh
-	{
-		file_name "../data/meshes/city/ac_unit.asset"
-		texture_name "../data/textures/city/ac_unit.asset"
-		emissive 0
-		wetness 0
-	}
 }
 actor
 {
 	name "ac_hotel_2"
-	type "../data/actors/ac_unit.asset"
+	based_on "../data/actors/ac_unit.asset"
 	transform
 	{
 		position { x 1.6 y 6 z -7.8 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 1 y 1 z 1 }
 	}
-	component Mesh
-	{
-		file_name "../data/meshes/city/ac_unit.asset"
-		texture_name "../data/textures/city/ac_unit.asset"
-		emissive 0
-		wetness 0
-	}
 }
 actor
 {
 	name "ac_shop"
-	type "../data/actors/ac_unit.asset"
+	based_on "../data/actors/ac_unit.asset"
 	transform
 	{
 		position { x -3 y 5 z -8.2 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 1 y 1 z 1 }
 	}
-	component Mesh
-	{
-		file_name "../data/meshes/city/ac_unit.asset"
-		texture_name "../data/textures/city/ac_unit.asset"
-		emissive 0
-		wetness 0
-	}
 }
 actor
 {
 	name "ac_bar"
-	type "../data/actors/ac_unit.asset"
+	based_on "../data/actors/ac_unit.asset"
 	transform
 	{
 		position { x -7.9 y 4.6 z 5 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 1 y 1 z 1 }
 	}
-	component Mesh
-	{
-		file_name "../data/meshes/city/ac_unit.asset"
-		texture_name "../data/textures/city/ac_unit.asset"
-		emissive 0
-		wetness 0
-	}
 }
 actor
 {
 	name "ac_garage"
-	type "../data/actors/ac_unit.asset"
+	based_on "../data/actors/ac_unit.asset"
 	transform
 	{
 		position { x -8.2 y 5.5 z -4.5 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 1 y 1 z 1 }
 	}
-	component Mesh
-	{
-		file_name "../data/meshes/city/ac_unit.asset"
-		texture_name "../data/textures/city/ac_unit.asset"
-		emissive 0
-		wetness 0
-	}
 }
 actor
 {
 	name "container_red"
-	type "../data/actors/container.asset"
+	based_on "../data/actors/container.asset"
 	transform
 	{
 		position { x -4.6 y 0 z -3.6 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 1 y 1 z 1 }
 	}
-	component Mesh
-	{
-		file_name "../data/meshes/city/container.asset"
-		texture_name "../data/textures/city/container.asset"
-		emissive 0
-		wetness 0
-	}
 }
 actor
 {
 	name "container_blue"
-	type "../data/actors/container_b.asset"
+	based_on "../data/actors/container_b.asset"
 	transform
 	{
 		position { x 2.6 y 0 z -3.4 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 1 y 1 z 1 }
 	}
-	component Mesh
-	{
-		file_name "../data/meshes/city/container_b.asset"
-		texture_name "../data/textures/city/container_b.asset"
-		emissive 0
-		wetness 0
-	}
 }
 actor
 {
 	name "container_front"
-	type "../data/actors/container_b.asset"
+	based_on "../data/actors/container_b.asset"
 	transform
 	{
 		position { x 3.6 y 0 z 4.6 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 1 y 1 z 1 }
 	}
-	component Mesh
-	{
-		file_name "../data/meshes/city/container_b.asset"
-		texture_name "../data/textures/city/container_b.asset"
-		emissive 0
-		wetness 0
-	}
 }
 actor
 {
 	name "server"
-	type "../data/actors/terminal.asset"
+	based_on "../data/actors/terminal.asset"
 	transform
 	{
 		position { x -5.9 y 0 z -0.3 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 1 y 1 z 1 }
 	}
-	component Mesh
-	{
-		file_name "../data/meshes/city/terminal.asset"
-		texture_name "../data/textures/city/terminal.asset"
-		emissive 1.6
-		wetness 0
-	}
-	component Light
-	{
-		light
-		{
-			color { r 0.235 g 0.882 b 1 }
-			intensity 1.3
-			radius 3
-			offset { x 0.9 y 0.9 z 0 }
-			b_shadows false
-		}
-	}
 	component DialogTrigger
 	{
 		dialog "../data/dialogs/example_terminal.asset"
 		radius 2
+		after Story_None
+		dialog_after ""
+		sets Story_None
+		outcome DialogOutcome_None
 	}
 }
 actor
 {
 	name "vending_1"
-	type "../data/actors/vending.asset"
+	based_on "../data/actors/vending.asset"
 	transform
 	{
 		position { x -6.4 y 0 z 6.35 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 1 y 1 z 1 }
 	}
-	component Mesh
-	{
-		file_name "../data/meshes/city/vending.asset"
-		texture_name "../data/textures/city/vending.asset"
-		emissive 1.3
-		wetness 0
-	}
-	component Light
-	{
-		light
-		{
-			color { r 1 g 0.431 b 0.51 }
-			intensity 1.4
-			radius 3.2
-			offset { x 1 y 1.1 z 0 }
-			b_shadows false
-		}
-	}
 }
 actor
 {
 	name "vending_2"
-	type "../data/actors/vending.asset"
+	based_on "../data/actors/vending.asset"
 	transform
 	{
 		position { x -6.4 y 0 z 5.25 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 1 y 1 z 1 }
 	}
-	component Mesh
-	{
-		file_name "../data/meshes/city/vending.asset"
-		texture_name "../data/textures/city/vending.asset"
-		emissive 1.3
-		wetness 0
-	}
-	component Light
-	{
-		light
-		{
-			color { r 1 g 0.431 b 0.51 }
-			intensity 1.4
-			radius 3.2
-			offset { x 1 y 1.1 z 0 }
-			b_shadows false
-		}
-	}
 }
 actor
 {
 	name "generator"
-	type "../data/actors/generator.asset"
+	based_on "../data/actors/generator.asset"
 	transform
 	{
 		position { x -1.6 y 0 z -6.1 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 1 y 1 z 1 }
 	}
-	component Mesh
-	{
-		file_name "../data/meshes/city/generator.asset"
-		texture_name "../data/textures/city/generator.asset"
-		emissive 1.6
-		wetness 0
-	}
-	component Light
-	{
-		light
-		{
-			color { r 0.235 g 0.882 b 1 }
-			intensity 1.2
-			radius 2.6
-			offset { x 0 y 0.5 z 1.1 }
-			b_shadows false
-		}
-	}
 }
 actor
 {
 	name "barrier_1"
-	type "../data/actors/barrier.asset"
+	based_on "../data/actors/barrier.asset"
 	transform
 	{
 		position { x -1.2 y 0 z 1.5 }
 		rotation { x 0 y 1.570796 z 0 }
 		scale { x 1 y 1 z 1 }
 	}
-	component Mesh
-	{
-		file_name "../data/meshes/city/barrier.asset"
-		texture_name "../data/textures/city/barrier.asset"
-		emissive 0
-		wetness 0
-	}
 }
 actor
 {
 	name "barrier_2"
-	type "../data/actors/barrier.asset"
+	based_on "../data/actors/barrier.asset"
 	transform
 	{
 		position { x -1.2 y 0 z 3.6 }
 		rotation { x 0 y 1.570796 z 0 }
 		scale { x 1 y 1 z 1 }
 	}
-	component Mesh
-	{
-		file_name "../data/meshes/city/barrier.asset"
-		texture_name "../data/textures/city/barrier.asset"
-		emissive 0
-		wetness 0
-	}
 }
 actor
 {
 	name "barrier_3"
-	type "../data/actors/barrier.asset"
+	based_on "../data/actors/barrier.asset"
 	transform
 	{
 		position { x 4.3 y 0 z 0.4 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 1 y 1 z 1 }
 	}
-	component Mesh
-	{
-		file_name "../data/meshes/city/barrier.asset"
-		texture_name "../data/textures/city/barrier.asset"
-		emissive 0
-		wetness 0
-	}
 }
 actor
 {
 	name "crate_1"
-	type "../data/actors/crate.asset"
+	based_on "../data/actors/crate.asset"
 	transform
 	{
 		position { x -3.1 y 0.45 z -4.4 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 0.45 y 0.45 z 0.45 }
 	}
-	component Mesh
-	{
-		file_name "../data/meshes/cube_simple_uv.asset"
-		texture_name "../data/textures/crate.asset"
-		emissive 0
-		wetness 0
-	}
 }
 actor
 {
 	name "crate_2"
-	type "../data/actors/crate.asset"
+	based_on "../data/actors/crate.asset"
 	transform
 	{
 		position { x -3.1 y 0.45 z -3.4 }
 		rotation { x 0 y 0.2 z 0 }
 		scale { x 0.45 y 0.45 z 0.45 }
 	}
-	component Mesh
-	{
-		file_name "../data/meshes/cube_simple_uv.asset"
-		texture_name "../data/textures/crate.asset"
-		emissive 0
-		wetness 0
-	}
 }
 actor
 {
 	name "crate_3"
-	type "../data/actors/crate.asset"
+	based_on "../data/actors/crate.asset"
 	transform
 	{
 		position { x 1 y 0.45 z 5.2 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 0.45 y 0.45 z 0.45 }
 	}
-	component Mesh
-	{
-		file_name "../data/meshes/cube_simple_uv.asset"
-		texture_name "../data/textures/crate.asset"
-		emissive 0
-		wetness 0
-	}
 }
 actor
 {
 	name "crate_4"
-	type "../data/actors/crate.asset"
+	based_on "../data/actors/crate.asset"
 	transform
 	{
 		position { x 1.1 y 1.35 z 5.2 }
 		rotation { x 0 y 0.35 z 0 }
 		scale { x 0.45 y 0.45 z 0.45 }
 	}
-	component Mesh
-	{
-		file_name "../data/meshes/cube_simple_uv.asset"
-		texture_name "../data/textures/crate.asset"
-		emissive 0
-		wetness 0
-	}
 }
 actor
 {
 	name "crate_5"
-	type "../data/actors/crate.asset"
+	based_on "../data/actors/crate.asset"
 	transform
 	{
 		position { x 0.1 y 0.45 z 5.4 }
 		rotation { x 0 y 0.1 z 0 }
 		scale { x 0.45 y 0.45 z 0.45 }
 	}
-	component Mesh
-	{
-		file_name "../data/meshes/cube_simple_uv.asset"
-		texture_name "../data/textures/crate.asset"
-		emissive 0
-		wetness 0
-	}
 }
 actor
 {
 	name "crate_6"
-	type "../data/actors/crate.asset"
+	based_on "../data/actors/crate.asset"
 	transform
 	{
 		position { x 5.8 y 0.45 z -5.7 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 0.45 y 0.45 z 0.45 }
 	}
-	component Mesh
-	{
-		file_name "../data/meshes/cube_simple_uv.asset"
-		texture_name "../data/textures/crate.asset"
-		emissive 0
-		wetness 0
-	}
 }
 actor
 {
 	name "crate_7"
-	type "../data/actors/crate.asset"
+	based_on "../data/actors/crate.asset"
 	transform
 	{
 		position { x -3.9 y 0.45 z 5.9 }
 		rotation { x 0 y 0.3 z 0 }
 		scale { x 0.45 y 0.45 z 0.45 }
 	}
-	component Mesh
-	{
-		file_name "../data/meshes/cube_simple_uv.asset"
-		texture_name "../data/textures/crate.asset"
-		emissive 0
-		wetness 0
-	}
 }
 actor
 {
 	name "crate_8"
-	type "../data/actors/crate.asset"
+	based_on "../data/actors/crate.asset"
 	transform
 	{
 		position { x 1.4 y 0.45 z -1.3 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 0.45 y 0.45 z 0.45 }
 	}
-	component Mesh
-	{
-		file_name "../data/meshes/cube_simple_uv.asset"
-		texture_name "../data/textures/crate.asset"
-		emissive 0
-		wetness 0
-	}
 }
 actor
 {
 	name "lamp_1"
-	type "../data/actors/lamp.asset"
+	based_on "../data/actors/lamp.asset"
 	transform
 	{
 		position { x -0.4 y 0 z -6.3 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 1 y 1 z 1 }
 	}
-	component Mesh
-	{
-		file_name "../data/meshes/city/lamp.asset"
-		texture_name "../data/textures/city/lamp.asset"
-		emissive 3
-		wetness 0
-	}
-	component Light
-	{
-		light
-		{
-			color { r 1 g 0.69 b 0.251 }
-			intensity 3.4
-			radius 6
-			offset { x 0 y 2.6 z 0.55 }
-			b_shadows true
-		}
-	}
 }
 actor
 {
 	name "lamp_2"
-	type "../data/actors/lamp.asset"
+	based_on "../data/actors/lamp.asset"
 	transform
 	{
 		position { x -6.4 y 0 z 1.9 }
 		rotation { x 0 y 1.570796 z 0 }
 		scale { x 1 y 1 z 1 }
 	}
-	component Mesh
-	{
-		file_name "../data/meshes/city/lamp.asset"
-		texture_name "../data/textures/city/lamp.asset"
-		emissive 3
-		wetness 0
-	}
-	component Light
-	{
-		light
-		{
-			color { r 1 g 0.69 b 0.251 }
-			intensity 3.4
-			radius 6
-			offset { x 0 y 2.6 z 0.55 }
-			b_shadows true
-		}
-	}
 }
 actor
 {
 	name "lamp_3"
-	type "../data/actors/lamp.asset"
+	based_on "../data/actors/lamp.asset"
 	transform
 	{
 		position { x 6.4 y 0 z 5.2 }
 		rotation { x 0 y 3.141593 z 0 }
 		scale { x 1 y 1 z 1 }
 	}
-	component Mesh
-	{
-		file_name "../data/meshes/city/lamp.asset"
-		texture_name "../data/textures/city/lamp.asset"
-		emissive 3
-		wetness 0
-	}
-	component Light
-	{
-		light
-		{
-			color { r 1 g 0.69 b 0.251 }
-			intensity 3.4
-			radius 6
-			offset { x 0 y 2.6 z 0.55 }
-			b_shadows true
-		}
-	}
 }
 actor
 {
 	name "rail_1"
-	type "../data/actors/rail.asset"
+	based_on "../data/actors/rail.asset"
 	transform
 	{
 		position { x 6.8 y 0 z -4.4 }
 		rotation { x 0 y 1.570796 z 0 }
 		scale { x 1 y 1 z 1 }
 	}
-	component Mesh
-	{
-		file_name "../data/meshes/city/rail.asset"
-		texture_name "../data/textures/city/rail.asset"
-		emissive 0
-		wetness 0
-	}
 }
 actor
 {
 	name "rail_2"
-	type "../data/actors/rail.asset"
+	based_on "../data/actors/rail.asset"
 	transform
 	{
 		position { x 6.8 y 0 z -1.2 }
 		rotation { x 0 y 1.570796 z 0 }
 		scale { x 1 y 1 z 1 }
 	}
-	component Mesh
-	{
-		file_name "../data/meshes/city/rail.asset"
-		texture_name "../data/textures/city/rail.asset"
-		emissive 0
-		wetness 0
-	}
 }
 actor
 {
 	name "rail_3"
-	type "../data/actors/rail.asset"
+	based_on "../data/actors/rail.asset"
 	transform
 	{
 		position { x 5.2 y 0 z 6.8 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 1 y 1 z 1 }
 	}
-	component Mesh
-	{
-		file_name "../data/meshes/city/rail.asset"
-		texture_name "../data/textures/city/rail.asset"
-		emissive 0
-		wetness 0
-	}
 }
 actor
 {
 	name "rail_4"
-	type "../data/actors/rail.asset"
+	based_on "../data/actors/rail.asset"
 	transform
 	{
 		position { x -1.6 y 0 z 6.8 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 1 y 1 z 1 }
 	}
-	component Mesh
-	{
-		file_name "../data/meshes/city/rail.asset"
-		texture_name "../data/textures/city/rail.asset"
-		emissive 0
-		wetness 0
-	}
 }
 actor
 {
 	name "rail_5"
-	type "../data/actors/rail.asset"
+	based_on "../data/actors/rail.asset"
 	transform
 	{
 		position { x -4.8 y 0 z 6.8 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 1 y 1 z 1 }
-	}
-	component Mesh
-	{
-		file_name "../data/meshes/city/rail.asset"
-		texture_name "../data/textures/city/rail.asset"
-		emissive 0
-		wetness 0
 	}
 }
 actor
@@ -1041,75 +668,64 @@ actor
 actor
 {
 	name "Jax"
-	type "../data/actors/jax.asset"
+	based_on "../data/actors/jax.asset"
 	transform
 	{
 		position { x -2.4 y 0 z 1 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 1 y 1 z 1 }
 	}
-	component Sprite
-	{
-		texture_name "../data/textures/jax.asset"
-		height 1.85
-	}
-	component Animation
-	{
-		animation "../data/animations/jax.asset"
-	}
 	component DialogTrigger
 	{
 		dialog "../data/dialogs/example_jax.asset"
 		radius 2
+		after Story_None
+		dialog_after ""
+		sets Story_None
+		outcome DialogOutcome_None
 	}
 }
 actor
 {
 	name "Unit 7"
-	type "../data/actors/enemy_drone.asset"
+	based_on "../data/actors/enemy_drone.asset"
 	transform
 	{
 		position { x 4.8 y 0 z -4.8 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 1 y 1 z 1 }
 	}
-	component Sprite
-	{
-		texture_name "../data/textures/enemy_drone.asset"
-		height 1.43
-	}
-	component Animation
-	{
-		animation "../data/animations/enemy_drone.asset"
-	}
+	without Health
+	without Unit
 	component DialogTrigger
 	{
 		dialog "../data/dialogs/example_drone.asset"
 		radius 2
+		after Story_None
+		dialog_after ""
+		sets Story_None
+		outcome DialogOutcome_None
 	}
 }
 actor
 {
 	name "Rook"
-	type "../data/actors/enemy_thug.asset"
+	based_on "../data/actors/enemy_thug.asset"
 	transform
 	{
 		position { x -4.8 y 0 z 3.6 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 1 y 1 z 1 }
 	}
-	component Sprite
-	{
-		texture_name "../data/textures/enemy_thug.asset"
-		height 1.97
-	}
-	component Animation
-	{
-		animation "../data/animations/enemy_thug.asset"
-	}
+	without Health
+	without Unit
 	component DialogTrigger
 	{
 		dialog "../data/dialogs/example_rook.asset"
 		radius 2
+		after Story_None
+		dialog_after ""
+		sets Story_None
+		outcome DialogOutcome_None
 	}
 }

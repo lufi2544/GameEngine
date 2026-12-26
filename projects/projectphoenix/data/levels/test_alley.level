@@ -172,18 +172,11 @@ actor
 }
 actor
 {
-	type "../data/actors/crate.asset"
+	based_on "../data/actors/crate.asset"
 	transform
 	{
 		position { x 2.7910671 y 0.45 z -2.1063786 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 0.45 y 0.45 z 0.45 }
-	}
-	component Mesh
-	{
-		file_name "../data/meshes/cube_simple_uv.asset"
-		texture_name "../data/textures/crate.asset"
-		emissive 0
-		wetness 0
 	}
 }

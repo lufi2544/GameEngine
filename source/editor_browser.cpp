@@ -371,7 +371,7 @@ EditorBrowserNewAsset(engine_shared_data_t *shared_data, char *folder, char *nam
 			if(level)
 			{
 				level->lighting = LightingDefault();
-				b_written = LevelFileSave(temp_arena, path, level);
+				b_written = LevelFileSave(temp_arena, path, level, 0);
 			}
 		} break;
 		default:

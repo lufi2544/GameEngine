@@ -159,42 +159,30 @@ actor
 actor
 {
 	name "jax"
-	type "../data/actors/jax.asset"
+	based_on "../data/actors/jax.asset"
 	transform
 	{
 		position { x 0.5 y 0 z 1.5 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 1 y 1 z 1 }
 	}
-	component Sprite
-	{
-		texture_name "../data/textures/jax.asset"
-		height 1.85
-	}
-	component Animation
-	{
-		animation "../data/animations/jax.asset"
-	}
 	component DialogTrigger
 	{
 		dialog "../data/dialogs/intro.asset"
 		radius 2
+		after Story_None
+		dialog_after ""
+		sets Story_None
+		outcome DialogOutcome_None
 	}
 }
 actor
 {
-	type "../data/actors/crate.asset"
+	based_on "../data/actors/crate.asset"
 	transform
 	{
 		position { x 2.7910671 y 0.45 z -2.1063786 }
 		rotation { x 0 y 0 z 0 }
 		scale { x 0.45 y 0.45 z 0.45 }
-	}
-	component Mesh
-	{
-		file_name "../data/meshes/cube_simple_uv.asset"
-		texture_name "../data/textures/crate.asset"
-		emissive 0
-		wetness 0
 	}
 }

@@ -60,6 +60,7 @@ struct level_desc_t
 	u32 actor_capacity;
 	u32 actor_count;
 	u32 warning_count; // unknown keys skipped while reading (LevelFileRead): saving this level would lose them
+	u32 missing_type_count; // actors whose type could not be read (based_on): they are only what they had different, and saving would lose the rest
 };
 
 /** The memory of a level_desc_t with room for that many actors. */
@@ -76,31 +77,36 @@ LevelDescCreate(arena_t *arena, u32 actor_capacity);
 global_f b32
 LevelDescCopy(level_desc_t *dest, level_desc_t *src);
 
+struct actor_types_t; // actor_difference.h
+
 /** One actor's block: { name, type, transform, components }, after the word "actor" in a level or "asset Actor" in an
- * actor asset (asset_file.h). Unknown keys are skipped with a warning. */
+ * actor asset (asset_file.h). Unknown keys are skipped with a warning.
+ * With based_on instead of type, it is what that type (read with actor_types) says, plus what the block has different (actor_difference.h);
+ * b_missing_type: that type could not be read. actor_types 0: based_on is an unknown key. */
 global_f b32
-LevelActorRead(serializer_reader_t *reader, level_actor_desc_t *actor);
+LevelActorRead(serializer_reader_t *reader, level_actor_desc_t *actor, actor_types_t *actor_types = 0, b32 *b_missing_type = 0);
 
 /** What goes inside that block (not the block itself). */
 global_f void
 LevelActorWriteMembers(serializer_writer_t *writer, level_actor_desc_t *actor);
 
 /** Text -> level data. Unknown keys are skipped with a warning; any error stops it (reader->error says where).
- * name_t members go to the reader's string table. */
+ * name_t members go to the reader's string table. actor_types: LevelActorRead. */
 global_f b32
-LevelFileRead(serializer_reader_t *reader, level_desc_t *level);
+LevelFileRead(serializer_reader_t *reader, level_desc_t *level, actor_types_t *actor_types = 0);
 
-/** Level data -> text, in the same format LevelFileRead reads. */
+/** Level data -> text, in the same format LevelFileRead reads. With actor_types, an actor with a type is based_on it, and only what it has
+ * different is written (whole if its type cannot be read: nothing is lost). Without them every actor is whole: --dump, the cooked game. */
 global_f void
-LevelFileWrite(serializer_writer_t *writer, level_desc_t *level);
+LevelFileWrite(serializer_writer_t *writer, level_desc_t *level, actor_types_t *actor_types = 0);
 
 /** Reads the file into scratch memory and parses it. On failure error (SERIALIZER_ERROR_MAX chars) says why. */
 global_f b32
-LevelFileLoad(arena_t *scratch_arena, char *path, string_table_t *string_table, level_desc_t *level, char *error);
+LevelFileLoad(arena_t *scratch_arena, char *path, engine_shared_data_t *shared_data, level_desc_t *level, char *error);
 
-/** Writes the level as text to the file. */
+/** Writes the level as text to the file: its actors with a type, only what they have different from it. shared_data 0: every actor whole. */
 global_f b32
-LevelFileSave(arena_t *scratch_arena, char *path, level_desc_t *level);
+LevelFileSave(arena_t *scratch_arena, char *path, level_desc_t *level, engine_shared_data_t *shared_data);
 
 /** Live actors (transform + components with a level file name), camera, ambient light and game mode -> level data: the inverse of
  * LevelInstantiate, for saving the current state (--dump, save games, the editor). The spawned ones (ActorFlag_Spawned) are
@@ -142,6 +148,7 @@ enum enum_live_level_state
 	LiveLevel_None,                // nothing loaded
 	LiveLevel_Loaded,
 	LiveLevel_LoadedWithWarnings,  // loaded, but the file has keys we do not know: saving would lose them
+	LiveLevel_LoadedWithoutTypes,  // loaded, but a type of its actors could not be read: saving would lose what comes from it
 	LiveLevel_New,                 // made in the editor, no file yet (path 0): it needs one to be saved (EngineSaveLevelAs)
 	LiveLevel_Failed,              // error in the file or too many actors: what is on screen is not the file
 };
@@ -155,7 +162,7 @@ struct live_level_t
 /** The level file -> actors (into an empty actor manager), camera, ambient light and game mode (the defaults if the file has
  * none, or if it fails; game_mode 0: not wanted). Returns false if it failed: then nothing, or only part of it, was created. */
 global_f b32
-LiveLevelLoad(live_level_t *live, char *path, arena_t *scratch_arena, string_table_t *string_table,
+LiveLevelLoad(live_level_t *live, char *path, arena_t *scratch_arena, engine_shared_data_t *shared_data,
 			  actor_manager_t *actor_manager, camera_t *camera, lighting_t *lighting, name_t *game_mode);
 
 /** The second half of LiveLevelLoad: level (already read from path) -> actors, into an empty actor manager, and the

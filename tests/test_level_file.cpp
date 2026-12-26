@@ -114,7 +114,7 @@ TEST_CASE("the test alley loads with its camera, actors, transforms and meshes")
 {
 	level_desc_t *level = TestsLevel(0);
 	char error[SERIALIZER_ERROR_MAX];
-	REQUIRE(LevelFileLoad(TestsLevelArena(), (char*)TESTS_ALLEY_LEVEL, TestsLevelStrings(), level, error));
+	REQUIRE(LevelFileLoad(TestsLevelArena(), (char*)TESTS_ALLEY_LEVEL, TestsSharedData(), level, error));
 
 	// Camera: the values from the file, the rest from the isometric defaults, position already derived.
 	camera_t expected_camera;
@@ -154,7 +154,7 @@ TEST_CASE("the test alley file is exactly what the writer produces")
 	// Keeps the file in the canonical format: a later save (editor) changes only what was edited.
 	level_desc_t *level = TestsLevel(0);
 	char error[SERIALIZER_ERROR_MAX];
-	REQUIRE(LevelFileLoad(TestsLevelArena(), (char*)TESTS_ALLEY_LEVEL, TestsLevelStrings(), level, error));
+	REQUIRE(LevelFileLoad(TestsLevelArena(), (char*)TESTS_ALLEY_LEVEL, TestsSharedData(), level, error));
 
 	string_t file = TestsReadTextFile(TESTS_ALLEY_LEVEL);
 	string_t without_comment_lines = TestsText("");
@@ -175,7 +175,7 @@ TEST_CASE("write, read: the same level")
 {
 	level_desc_t *original = TestsLevel(0);
 	char error[SERIALIZER_ERROR_MAX];
-	REQUIRE(LevelFileLoad(TestsLevelArena(), (char*)TESTS_ALLEY_LEVEL, TestsLevelStrings(), original, error));
+	REQUIRE(LevelFileLoad(TestsLevelArena(), (char*)TESTS_ALLEY_LEVEL, TestsSharedData(), original, error));
 	original->actors[2].transform.rotation = { 0.1f, -1.0f / 3.0f, 3.14159265f };
 	original->camera.target = { 1.25f, 0.0f, -7.5f };
 	CameraUpdate(&original->camera);
@@ -201,11 +201,11 @@ TEST_CASE("save to disk and load back")
 {
 	level_desc_t *original = TestsLevel(0);
 	char error[SERIALIZER_ERROR_MAX];
-	REQUIRE(LevelFileLoad(TestsLevelArena(), (char*)TESTS_ALLEY_LEVEL, TestsLevelStrings(), original, error));
-	REQUIRE(LevelFileSave(TestsLevelArena(), (char*)"engine_tests_level.tmp", original));
+	REQUIRE(LevelFileLoad(TestsLevelArena(), (char*)TESTS_ALLEY_LEVEL, TestsSharedData(), original, error));
+	REQUIRE(LevelFileSave(TestsLevelArena(), (char*)"engine_tests_level.tmp", original, 0));
 
 	level_desc_t *read = TestsLevel(1);
-	b32 b_loaded = LevelFileLoad(TestsLevelArena(), (char*)"engine_tests_level.tmp", TestsLevelStrings(), read, error);
+	b32 b_loaded = LevelFileLoad(TestsLevelArena(), (char*)"engine_tests_level.tmp", TestsSharedData(), read, error);
 	PlatformDeleteFile((char*)"engine_tests_level.tmp");
 	REQUIRE(b_loaded);
 	CHECK(read->actor_count == original->actor_count);
@@ -409,19 +409,20 @@ TEST_CASE("every level the game ships loads without errors or warnings")
 		++idx)
 	{
 		CAPTURE(k_game_levels[idx]);
-		string_t text = TestsReadTextFile(k_game_levels[idx]);
-		serializer_reader_t reader;
-		CHECK(TestsReadLevel(text.to_cstr(), TestsLevel(0), &reader));
-		CHECK(TestsText(reader.error) == "");
-		CHECK(reader.warning_count == 0);
-		CHECK(TestsLevel(0)->actor_count > 0);
+		char error[SERIALIZER_ERROR_MAX] = {};
+		level_desc_t *level = TestsLevel(0);
+		CHECK(LevelFileLoad(TestsLevelArena(), (char*)k_game_levels[idx], TestsSharedData(), level, error));
+		CHECK(TestsText(error) == "");
+		CHECK_EQ(level->warning_count, 0u);
+		CHECK_EQ(level->missing_type_count, 0u);
+		CHECK(level->actor_count > 0);
 	}
 }
 
 TEST_CASE("a missing file is reported, not a crash")
 {
 	char error[SERIALIZER_ERROR_MAX];
-	CHECK_FALSE(LevelFileLoad(TestsLevelArena(), (char*)"../../../tests/data/no_such.level", TestsLevelStrings(), TestsLevel(0), error));
+	CHECK_FALSE(LevelFileLoad(TestsLevelArena(), (char*)"../../../tests/data/no_such.level", TestsSharedData(), TestsLevel(0), error));
 	CHECK(TestsText(error) == "could not read the file");
 }
 
@@ -468,7 +469,7 @@ struct tests_live_level_fixture_t
 
 	b32 Load()
 	{
-		return LiveLevelLoad(&live, (char*)TESTS_LIVE_LEVEL, TestsLevelArena(), TestsLevelStrings(), &actor_manager, &camera, &lighting, 0);
+		return LiveLevelLoad(&live, (char*)TESTS_LIVE_LEVEL, TestsLevelArena(), TestsSharedData(), &actor_manager, &camera, &lighting, 0);
 	}
 
 	b32 Save()

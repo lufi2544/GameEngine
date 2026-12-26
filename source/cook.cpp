@@ -175,11 +175,20 @@ LevelCook(cook_t *cook, asset_t *asset)
 	{
 		return false; // it says why
 	}
-	if(!LevelFileLoad(temp_arena, NameText(asset->path), SUBSYSTEM(cook->shared_data, StringTable), level, error))
+	if(!LevelFileLoad(temp_arena, NameText(asset->path), cook->shared_data, level, error))
 	{
 		return CookSayBroken(asset, error);
 	}
-	return CookCopyFiles(cook, asset);
+	if(level->missing_type_count > 0)
+	{
+		return CookSayBroken(asset, (char*)"the type of an actor could not be read");
+	}
+
+	// Its actors whole: the game reads one file and not all their types.
+	serializer_writer_t writer = SerializerWriterBegin(temp_arena, LEVEL_FILE_MAX_SIZE);
+	LevelFileWrite(&writer, level);
+	return writer.b_error ? CookSayBroken(asset, (char*)"it is too big with its actors whole (LEVEL_FILE_MAX_SIZE)") :
+	                        CookAddBytes(cook, NameText(asset->path), SerializerWriterResult(&writer));
 }
 
 /** Every Data Asset, of the engine or of the game: its struct is known by the reflection. */

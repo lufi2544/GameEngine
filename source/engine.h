@@ -18,6 +18,7 @@
 #include "actor.h"
 #include "actor_manager.h"
 #include "level_file.h" // live_level_t
+#include "actor_difference.h" // an actor of a level as its type plus what it has different
 #include "assets.h"     // asset_registry_t
 #include "asset_manager.h"
 #include "blueprint_types.h" // what a function has to be for the blueprints to call it: game.dll declares its own
