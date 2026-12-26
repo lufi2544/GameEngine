@@ -1,6 +1,15 @@
 version 1
 asset Blueprint
 {
+	properties
+	{
+		{
+			name "transition"
+			type BlueprintProperty_Widget
+			text ""
+			b_input false
+		}
+	}
 	nodes
 	{
 		{
@@ -9,6 +18,219 @@ asset Blueprint
 			target ""
 			x 40
 			y 60
+			next
+			{
+				2
+			}
+		}
+		{
+			id 2
+			function "WidgetCreate"
+			target ""
+			x 360
+			y 60
+			next
+			{
+				3
+			}
+			values
+			{
+				{
+					name "asset"
+					text "../data/widgets/transition_black.asset"
+					from 0
+					through 0
+					output ""
+				}
+				{
+					name "b_hidden"
+					text "true"
+					from 0
+					through 0
+					output ""
+				}
+				{
+					name "z_order"
+					text "100"
+					from 0
+					through 0
+					output ""
+				}
+			}
+		}
+		{
+			id 3
+			function "PropertySetWidget"
+			target ""
+			x 680
+			y 60
+			values
+			{
+				{
+					name "property"
+					text "transition"
+					from 0
+					through 0
+					output ""
+				}
+				{
+					name "value"
+					text ""
+					from 2
+					through 0
+					output "result"
+				}
+			}
+		}
+		{
+			id 4
+			function "OnLevelAsked"
+			target ""
+			x 40
+			y 280
+			next
+			{
+				5
+			}
+		}
+		{
+			id 5
+			function "WidgetShow"
+			target ""
+			x 360
+			y 280
+			next
+			{
+				6
+			}
+			values
+			{
+				{
+					name "(widget)"
+					text ""
+					from 9
+					through 0
+					output ""
+				}
+			}
+		}
+		{
+			id 6
+			function "WidgetTimelinePlay"
+			target ""
+			x 680
+			y 280
+			next
+			{
+				7
+			}
+			values
+			{
+				{
+					name "(widget)"
+					text ""
+					from 9
+					through 0
+					output ""
+				}
+				{
+					name "timeline"
+					text "cover"
+					from 0
+					through 0
+					output ""
+				}
+				{
+					name "b_wait"
+					text "true"
+					from 0
+					through 0
+					output ""
+				}
+			}
+		}
+		{
+			id 7
+			function "LevelLoad"
+			target ""
+			x 1000
+			y 280
+		}
+		{
+			id 8
+			function "OnLevelReady"
+			target ""
+			x 360
+			y 520
+			next
+			{
+				10
+			}
+		}
+		{
+			id 9
+			function "PropertyGetWidget"
+			target ""
+			x 40
+			y 400
+			values
+			{
+				{
+					name "property"
+					text "transition"
+					from 0
+					through 0
+					output ""
+				}
+			}
+		}
+		{
+			id 10
+			function "WidgetTimelinePlay"
+			target ""
+			x 680
+			y 520
+			values
+			{
+				{
+					name "(widget)"
+					text ""
+					from 9
+					through 0
+					output ""
+				}
+				{
+					name "timeline"
+					text "cover"
+					from 0
+					through 0
+					output ""
+				}
+				{
+					name "b_backwards"
+					text "true"
+					from 0
+					through 0
+					output ""
+				}
+			}
+		}
+	}
+	comments
+	{
+		{
+			text "Made once, and kept hidden"
+			x 20
+			y 10
+			width 960
+			height 200
+		}
+		{
+			text "Cover the screen and load the level; when it is ready, uncover it"
+			x 20
+			y 230
+			width 1260
+			height 440
 		}
 	}
 }

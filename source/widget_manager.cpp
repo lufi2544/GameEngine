@@ -784,6 +784,18 @@ WidgetManagerSetWidgetVisible(widget_manager_t *widget_manager, widget_handle_t 
 }
 
 global_f b32
+WidgetManagerSetZOrder(widget_manager_t *widget_manager, widget_handle_t widget, s32 z_order)
+{
+	u32 slot = WidgetManagerSlot(widget_manager, widget);
+	if(!slot)
+	{
+		return false;
+	}
+	widget_manager->widgets[slot].z_order = z_order;
+	return true;
+}
+
+global_f b32
 WidgetManagerSetPosition(widget_manager_t *widget_manager, widget_handle_t widget, f32 x, f32 y)
 {
 	u32 slot = WidgetManagerSlot(widget_manager, widget);
@@ -1366,6 +1378,22 @@ WidgetManagerProcess(widget_manager_t *widget_manager, ui_state_t *ui, camera_t 
 	u32 root_count = widget_manager->root_count;
 	u32 *roots = push_array(temp_arena, root_count + 1, u32);
 	bytes_copy(roots, widget_manager->roots, sizeof(u32) * root_count);
+
+	// By their z order, the smallest first: what is built later is over. Few, and nearly always in order already: each one goes back to its place, and with the
+	// same number they stay as they were made.
+	for(u32 idx = 1;
+		idx < root_count;
+		++idx)
+	{
+		u32 slot = roots[idx];
+		u32 place = idx;
+		while((place > 0) && (widget_manager->widgets[roots[place - 1]].z_order > widget_manager->widgets[slot].z_order))
+		{
+			roots[place] = roots[place - 1];
+			--place;
+		}
+		roots[place] = slot;
+	}
 	for(u32 idx = 0;
 		idx < root_count;
 		++idx)

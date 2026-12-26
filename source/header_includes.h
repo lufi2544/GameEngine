@@ -86,6 +86,7 @@
 #include "editor_tab.h"
 #include "editor_script.h"
 #include "blueprint_functions.h" // the engine's ones (MY_FUNCTION)
+#include "player_function_library.h" // ... of going to another level
 #include "camera_function_library.h" // ... of the camera
 #include "widget_function_library.h" // ... of a widget, for its own blueprint
 

@@ -172,7 +172,7 @@ ExploreAfterDialog(game_state_t *state, explore_state_t *explore, engine_shared_
 internal_f b32
 ExploreGoThroughDoor(game_state_t *state, engine_shared_data_t *shared_data, door_component_t *door)
 {
-	if(!LevelRequestChange(shared_data, NameText(door->level))) // it says why not
+	if(!PlayerControllerGoToLevel(shared_data, NameText(door->level))) // it says why not
 	{
 		return false;
 	}

@@ -9,7 +9,7 @@ WaitSeconds(blueprint_call_t *call, f32 seconds)
 global_f void
 LevelChange(engine_shared_data_t *shared_data, name_t level)
 {
-	LevelRequestChange(shared_data, NameText(level)); // it says why not
+	PlayerControllerGoToLevel(shared_data, NameText(level)); // it says why not
 }
 
 global_f void

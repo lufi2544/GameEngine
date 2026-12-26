@@ -576,6 +576,7 @@ GameModuleLevelLoaded(game_module_t *game_module)
 	GameModulePossess(game_module, player);
 	ComponentManagerBeginNew(SUBSYSTEM(game_module->shared_data, ComponentManager));
 	GameModuleStartGameMode(game_module);
+	PlayerControllerLevelChanged(SUBSYSTEM(game_module->shared_data, PlayerController));
 }
 
 global_f void
@@ -610,5 +611,6 @@ GameModuleStop(game_module_t *game_module)
 	if(player_controller)
 	{
 		player_controller->actor = ACTOR_HANDLE_NONE;
+		player_controller->travel = {}; // wherever it was going
 	}
 }

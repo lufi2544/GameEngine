@@ -95,6 +95,7 @@ struct widget_t
 	u32 name_count;
 	widget_value_t values[WIDGET_VALUES_MAX]; // by the game's id; the ones it did not name are for its blueprint
 	b32 b_visible;
+	s32 z_order;                  // of the ones without a parent: the greatest is over the others; the same, the last one made
 	b32 b_appeared;               // it was on screen the last time its blueprint was told
 	f32 x;                        // design pixels its area is moved
 	f32 y;
@@ -223,6 +224,11 @@ WidgetManagerSetVisible(widget_manager_t *widget_manager, widget_handle_t widget
 MY_GAME_API()
 global_f b32
 WidgetManagerSetWidgetVisible(widget_manager_t *widget_manager, widget_handle_t widget, b32 b_visible);
+
+/** Which one is over the others: the greatest; with the same (0 when they are made), the last one made. A child goes with its parent. */
+MY_GAME_API()
+global_f b32
+WidgetManagerSetZOrder(widget_manager_t *widget_manager, widget_handle_t widget, s32 z_order);
 
 /** Its area moved this many design pixels (fanning the cards of a hand). */
 MY_GAME_API()

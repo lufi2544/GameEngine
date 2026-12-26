@@ -70,6 +70,7 @@
 #include "object_manager.cpp"
 #include "blueprint.cpp"
 #include "blueprint_functions.cpp"
+#include "player_function_library.cpp"
 #include "camera_function_library.cpp"
 #include "widget_function_library.cpp"
 #include "cook_settings.cpp"

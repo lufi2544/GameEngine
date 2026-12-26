@@ -24,7 +24,7 @@ MY_FUNCTION(Latent, Category=Flow, Title="Wait some seconds")
 global_f b32
 WaitSeconds(blueprint_call_t *call, f32 seconds);
 
-/* Goes to another level, by its name ("city"): the map changes. */
+/* Goes to another level, by its name ("city"): the map changes. The player controller's blueprint says how it is seen: a fade to black, a curtain. */
 MY_FUNCTION(Category=Level, Title="Go to another level")
 global_f void
 LevelChange(engine_shared_data_t *shared_data, name_t level);

@@ -401,7 +401,10 @@ EngineUpdateLevelChange(engine_t *engine)
 		// What the game asked for last frame: from here on, a change like any other (a broken file: logged, and the level stays).
 		char *path = NameText(change->requested);
 		change->requested = NAME_NONE;
-		EngineRequestLevel(engine, path);
+		if(!EngineRequestLevel(engine, path))
+		{
+			PlayerControllerLevelChanged(SUBSYSTEM(&engine->shared_data, PlayerController)); // whoever covered the screen uncovers the one there is
+		}
 	}
 	if(!change->b_active)
 	{
@@ -998,19 +1001,19 @@ EngineBeginFrame(engine_t *engine)
 }
 
 /** The game's UI opens its frame, at the start of a frame of the game: with what it drew last frame it knows whether the mouse is its
- * own. Returns whether the mouse is a UI's this frame (the game's, or the editor's: then the game's does not get it at all). */
+ * own. Returns whether the mouse is a UI's this frame (the game's, or the editor's: then the game's does not get it at all). b_no_mouse = it is nobody's. */
 internal_f b32
-EngineBeginGameUI(engine_t *engine, u32 view_width, u32 view_height)
+EngineBeginGameUI(engine_t *engine, u32 view_width, u32 view_height, b32 b_no_mouse)
 {
 	engine_ui_t *ui = &engine->ui;
 	if(!ui->b_game_ready)
 	{
-		return ui->b_game_mouse_blocked;
+		return ui->b_game_mouse_blocked || b_no_mouse;
 	}
 	ui_input_t input = {};
 	input.mouse_x = -100000.0f; // nowhere: nothing of it is under the mouse
 	input.mouse_y = -100000.0f;
-	if(!ui->b_game_mouse_blocked)
+	if(!ui->b_game_mouse_blocked && !b_no_mouse)
 	{
 		s32 mouse_x = 0;
 		s32 mouse_y = 0;
@@ -1026,7 +1029,7 @@ EngineBeginGameUI(engine_t *engine, u32 view_width, u32 view_height)
 	input.window_height = (f32)view_height;
 	UIBeginFrame(&ui->game, &input, EngineGameUIDraw(engine));
 	UIPushFont(&ui->game, &ui->fonts[EngineFont_Mono]);
-	return ui->b_game_mouse_blocked || UIWantsMouse(&ui->game);
+	return ui->b_game_mouse_blocked || b_no_mouse || UIWantsMouse(&ui->game);
 }
 
 /** After the game's logic: what the game shows is built (its widgets: every one ticks, the shown ones are built, each one its
@@ -1054,6 +1057,20 @@ EngineProcessGameUI(engine_t *engine, u32 view_width, u32 view_height, f32 dt)
 }
 
 global_f void
+EngineGameBetweenLevels(engine_t *engine)
+{
+	if(!SUBSYSTEM(&engine->shared_data, GameModule)->b_running)
+	{
+		return;
+	}
+	u32 view_width = 0;
+	u32 view_height = 0;
+	WindowGetClientSize(&engine->main_window, &view_width, &view_height);
+	EngineBeginGameUI(engine, view_width, view_height, true);
+	EngineProcessGameUI(engine, view_width, view_height, 0.0f);
+}
+
+global_f void
 EngineGameUpdate(engine_t *engine, f32 dt)
 {
 	TRACE(EngineGameUpdate);
@@ -1061,12 +1078,14 @@ EngineGameUpdate(engine_t *engine, f32 dt)
 	u32 view_height = 0;
 	WindowGetClientSize(&engine->main_window, &view_width, &view_height);
 	// The game's UI first: a click over it is not the world's (nor an action of the game).
-	b32 b_ui_has_mouse = EngineBeginGameUI(engine, view_width, view_height);
+	player_controller_t *player_controller = SUBSYSTEM(&engine->shared_data, PlayerController);
+	b32 b_leaving = PlayerControllerIsLeaving(player_controller); // on the way to another level nobody moves the player
+	b32 b_no_keys = engine->quit.b_keyboard_captured || b_leaving;
+	b32 b_ui_has_mouse = EngineBeginGameUI(engine, view_width, view_height, b_leaving);
 	// The game's input broadcasts (devices -> actions -> the game's listeners), then its frame.
 	InputManagerUpdate(SUBSYSTEM(&engine->shared_data, InputManager), SUBSYSTEM(&engine->shared_data, EventManager), &g_input,
-	                   engine->quit.b_keyboard_captured, b_ui_has_mouse);
+	                   b_no_keys, b_ui_has_mouse);
 	ActionManagerUpdate(SUBSYSTEM(&engine->shared_data, ActionManager), SUBSYSTEM(&engine->shared_data, EventManager));
-	player_controller_t *player_controller = SUBSYSTEM(&engine->shared_data, PlayerController);
 	PlayerControllerEnsureCamera(player_controller, SUBSYSTEM(&engine->shared_data, ActorManager), g_engine_camera);
 	// "Up the screen" and the ground under the mouse, for the game.
 	PlayerControllerSetView(player_controller, g_engine_camera, view_width, view_height, g_input.mouse.x, g_input.mouse.y);
@@ -1078,12 +1097,13 @@ EngineGameUpdate(engine_t *engine, f32 dt)
 		GameModuleUpdate(SUBSYSTEM(&engine->shared_data, GameModule), &g_input, dt);
 	}
 	BlueprintManagerUpdate(SUBSYSTEM(&engine->shared_data, BlueprintManager), dt); // after the game: what it said happens in this frame
+	PlayerControllerUpdateTravel(&engine->shared_data, dt);
 	EngineProcessGameUI(engine, view_width, view_height, dt);
 	actor_manager_t *actor_manager = SUBSYSTEM(&engine->shared_data, ActorManager);
 	AnimationsManagerUpdate(SUBSYSTEM(&engine->shared_data, AnimationsManager), actor_manager, dt); // after: what the game asks for is seen now
 	// What is seen: the camera in use, after whoever moved. Its keys, only if they are the game's (the editor may be typing).
-	PlayerControllerUpdateCamera(player_controller, actor_manager, &CONFIG(&engine->shared_data, Engine)->camera, engine->quit.b_keyboard_captured ? 0 : &g_input,
-	                             !engine->ui.b_game_mouse_blocked, dt, g_engine_camera);
+	PlayerControllerUpdateCamera(player_controller, actor_manager, &CONFIG(&engine->shared_data, Engine)->camera, b_no_keys ? 0 : &g_input,
+	                             !engine->ui.b_game_mouse_blocked && !b_leaving, dt, g_engine_camera);
 }
 
 global_f void
@@ -1110,6 +1130,7 @@ EngineUpdateFrame(engine_t *engine, f32 dt_seconds)
 	}
 	if(screen_level->change.b_emptied)
 	{
+		EngineGameBetweenLevels(engine);
 		return; // between two levels: there is no world to update
 	}
 	if(engine->b_game_reloaded)

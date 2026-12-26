@@ -1,0 +1,40 @@
+version 1
+asset Widget
+{
+	width 640
+	height 360
+	element
+	{
+		name "back"
+		parent ""
+		type WidgetElement_Panel
+		anchors { min_x 0 min_y 0 max_x 1 max_y 1 }
+		offsets { x0 0 y0 0 x1 0 y1 0 }
+		color { r 0 g 0 b 0 a 1 }
+		back_color { r 0 g 0 b 0 a 1 }
+		texture ""
+		text ""
+		text_scale 1
+		b_center_text false
+		value 0
+		b_visible true
+	}
+	timeline
+	{
+		name "cover"
+		seconds 0.4
+		b_loop false
+	}
+	track
+	{
+		timeline "cover"
+		element ""
+		what WidgetAnimated_Opacity
+		key_count 2
+		keys
+		{
+			{ time 0 value 0 ease WidgetEase_Linear }
+			{ time 0.4 value 1 ease WidgetEase_Linear }
+		}
+	}
+}

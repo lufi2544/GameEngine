@@ -150,7 +150,7 @@ WidgetElementShow(engine_shared_data_t *shared_data, widget_t *widget, name_t el
 }
 
 global_f widget_handle_t
-WidgetCreate(engine_shared_data_t *shared_data, soft_asset_t asset, bool b_hidden)
+WidgetCreate(engine_shared_data_t *shared_data, soft_asset_t asset, bool b_hidden, s32 z_order)
 {
 	widget_manager_t *widget_manager = SUBSYSTEM(shared_data, WidgetManager);
 	char *file = NameIsNone(asset.path) ? (char*)"" : NameText(asset.path);
@@ -161,6 +161,7 @@ WidgetCreate(engine_shared_data_t *shared_data, soft_asset_t asset, bool b_hidde
 		return widget;
 	}
 	WidgetManagerSetWidgetVisible(widget_manager, widget, !b_hidden);
+	WidgetManagerSetZOrder(widget_manager, widget, z_order);
 	return widget;
 }
 

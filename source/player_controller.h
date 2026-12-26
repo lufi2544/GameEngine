@@ -45,6 +45,28 @@ struct player_fade_t
 	f32 seconds;
 };
 
+/* Going to another level (PlayerControllerGoToLevel), one at a time. It only says what happens (OnLevelAsked, OnLevelReady): who hears it and what it does with
+ * the screen is not known here. */
+enum enum_player_travel_phase
+{
+	PlayerTravel_None,
+	PlayerTravel_Asked,   // it was said: whoever covers the screen is at it, and the level is still the one of before
+	PlayerTravel_Loading, // the level was told to change
+	PlayerTravel_There,   // it is the new one (or the one there was, if it could not be read), not drawn yet
+};
+
+#define PLAYER_TRAVEL_SECONDS 5.0f // asked for this long and not loaded: it is said, once
+#define PLAYER_TRAVEL_FRAMES  3    // of the new level, before it is said that it is ready: the first ones are the slow ones
+
+struct player_travel_t
+{
+	u32 phase;
+	name_t level;  // which one, by its name
+	f32 seconds;   // in this phase
+	u32 frames;
+	b32 b_said;    // that it takes too long
+};
+
 struct player_controller_t
 {
 	actor_handle_t actor;       // its own (PlayerController); not of any level. ACTOR_HANDLE_NONE while no game runs
@@ -56,6 +78,7 @@ struct player_controller_t
 	vec3_t camera_target;          // what was seen last, without the shake
 	f32 camera_height;
 	player_fade_t fade;
+	player_travel_t travel;
 	action_set_t *action_set;   // its set, the active one of the action manager; 0 = none
 	vec3_t view_right;          // the screen's right and up flattened on the ground (y = 0), unit: written every frame from
 	vec3_t view_up;             // the camera (PlayerControllerSetView), read by the game to move "as the screen"
@@ -80,6 +103,29 @@ PlayerControllerEnsureActor(player_controller_t *player_controller, actor_manage
 MY_GAME_API()
 global_f actor_handle_t
 PlayerControllerActor(player_controller_t *player_controller);
+
+/** The player goes to another level, by its name ("city"): it is said (OnLevelAsked), and whoever hears it says when to load it (LevelLoad), so the screen may be
+ * covered before. If nobody hears it, the level changes at once. False (logged) if there is no such level. Another one asked for in the middle goes in its
+ * place. */
+MY_GAME_API()
+global_f b32
+PlayerControllerGoToLevel(engine_shared_data_t *shared_data, char *level);
+
+/** The level that was asked for is loaded now. False if none was. */
+global_f b32
+PlayerControllerLoadAskedLevel(engine_shared_data_t *shared_data);
+
+/** A change of level is over: it is another one, or it could not be read and it is the one there was. */
+global_f void
+PlayerControllerLevelChanged(player_controller_t *player_controller);
+
+/** Each frame of the game: it says that the level is ready once it has been drawn (OnLevelReady). */
+global_f void
+PlayerControllerUpdateTravel(engine_shared_data_t *shared_data, f32 dt);
+
+/** The player is leaving the level: the keys and the mouse are nobody's until the other one is there. */
+global_f b32
+PlayerControllerIsLeaving(player_controller_t *player_controller);
 
 /** Possesses the actor: only one with Controllable (false, logged, if not). The one it had is not any more. */
 MY_GAME_API()

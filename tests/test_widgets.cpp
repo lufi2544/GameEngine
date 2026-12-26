@@ -1313,4 +1313,35 @@ TEST_CASE_FIXTURE(tests_widget_made_t, "a widget's own blueprint can use another
 	CHECK_FALSE(widget_manager->root_count == 0);
 }
 
+TEST_CASE_FIXTURE(tests_widget_made_t, "z order: the greatest is over the others, whenever it came; with the same, the last one made")
+{
+	widget_handle_t top = Spawn();
+	widget_handle_t first = Spawn();
+	widget_handle_t second = Spawn();
+	widget_handle_t under = Spawn();
+	CHECK(WidgetManagerSetZOrder(widget_manager, top, 100));
+	CHECK(WidgetManagerSetZOrder(widget_manager, under, -1));
+	CHECK_FALSE(WidgetManagerSetZOrder(widget_manager, WIDGET_HANDLE_NONE, 1));
+	Build();
+	Build();
+
+	// What is built last is over the others.
+	widget_handle_t order[] = { under, first, second, top };
+	for(u32 idx = 1;
+		idx < ArrayCount(order);
+		++idx)
+	{
+		ui_box_t *over = Box(order[idx], 1);
+		REQUIRE(over);
+		b32 b_after = false;
+		for(ui_box_t *box = Box(order[idx - 1], 1);
+			box;
+			box = UIBoxAfter(box, ui.ui.root))
+		{
+			b_after = b_after || (box == over);
+		}
+		CHECK(b_after);
+	}
+}
+
 TEST_SUITE_END();

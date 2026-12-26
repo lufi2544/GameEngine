@@ -103,11 +103,11 @@ MY_FUNCTION(Latent, Title="Fill the bar")
 global_f b32
 WidgetElementFill(blueprint_call_t *call, widget_t *widget, name_t element, f32 from, f32 to, f32 seconds);
 
-/* Makes a widget and gives it, to the boxes after this one or to a property that keeps it. It is on screen, over the ones there were; hidden, not until it
- * is shown. It stays when the level changes, until somebody destroys it. */
+/* Makes a widget and gives it, to the boxes after this one or to a property that keeps it. It is on screen; hidden, not until it
+ * is shown. The one with the greatest z order is over the others; with the same, the last one made. It stays when the level changes, until somebody destroys it. */
 MY_FUNCTION(Action, Category=Widget, Required=(asset), Title="Create a widget")
 global_f widget_handle_t
-WidgetCreate(engine_shared_data_t *shared_data, soft_asset_t asset, bool b_hidden);
+WidgetCreate(engine_shared_data_t *shared_data, soft_asset_t asset, bool b_hidden, s32 z_order);
 
 /* The whole widget is seen again: its "When the widget appears" begins. If it is on screen already, nothing changes. */
 MY_FUNCTION(Title="Show the widget")

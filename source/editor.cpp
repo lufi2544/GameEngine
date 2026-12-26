@@ -4963,6 +4963,10 @@ EditorRunLevel(engine_t *engine, editor_tabs_t *editor_tabs, editor_tab_frame_t 
 		engine->ui.game_top = EditorTabsBottom(WINDOW_MAIN); // the menu and the tabs are over it: what it shows begins under them
 		EngineGameUpdate(engine, dt);
 	}
+	else if(editor->b_playing && frame.b_level_changing)
+	{
+		EngineGameBetweenLevels(engine);
+	}
 	if(!editor->b_playing)
 	{
 		EngineGameStop(engine);

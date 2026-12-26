@@ -437,4 +437,241 @@ TEST_CASE_FIXTURE(tests_level_change_fixture_t, "a captured level comes back wit
 	CHECK_VEC3(camera.target, 1.0f, 0.0f, 2.0f);
 }
 
+#define TESTS_TRIP_BLUEPRINT "engine_tests_trip.tmp"
+#define TESTS_TRIP_COVERS "{ id 1 function \"OnLevelAsked\" next { 2 } }" \
+	"{ id 2 function \"WaitSeconds\" next { 3 } values { { name \"seconds\" text \"0.3\" } } }" \
+	"{ id 3 function \"LevelLoad\" }" \
+	"{ id 4 function \"OnLevelReady\" next { 5 } }" \
+	"{ id 5 function \"WaitSeconds\" values { { name \"seconds\" text \"0.3\" } } }"
+
+/* The game plays, with a player controller whose actor has a blueprint. */
+struct tests_trip_fixture_t : tests_level_change_fixture_t
+{
+	player_controller_t player_controller;
+	blueprint_manager_t blueprint_manager;
+	level_t *level;
+
+	tests_trip_fixture_t()
+	{
+		player_controller = {};
+		engine_shared_data_t *shared_data = &engine->shared_data;
+		shared_data->subsystems.subsystems[Subsystem_PlayerController] = &player_controller;
+		shared_data->subsystems.subsystems[Subsystem_BlueprintManager] = &blueprint_manager;
+		PlayerControllerInit(&player_controller, 0, shared_data);
+		BlueprintManagerInit(&blueprint_manager, 0, shared_data);
+		arena_t memory = TestsReflectedAssetMemory();
+		REQUIRE(AssetManagerInit(SUBSYSTEM(shared_data, AssetManager), &memory, shared_data));
+		SUBSYSTEM(shared_data, GameModule)->shared_data = shared_data;
+		SUBSYSTEM(shared_data, GameModule)->b_running = true;
+		level = SUBSYSTEM(shared_data, Level);
+		AddLevels();
+		asset_t *asset = &SUBSYSTEM(shared_data, AssetRegistry)->assets[SUBSYSTEM(shared_data, AssetRegistry)->count++];
+		*asset = {};
+		asset->type = AssetType_Blueprint;
+		asset->path = NameFromText(TestsLevelStrings(), (char*)TESTS_TRIP_BLUEPRINT);
+		asset->name = NameText(asset->path);
+		REQUIRE(EngineRequestLevel(engine, (char*)"./tests_travel_a.level"));
+		Finish();
+		PlayerControllerEnsureActor(&player_controller, SUBSYSTEM(shared_data, ActorManager), NAME_NONE);
+	}
+
+	~tests_trip_fixture_t()
+	{
+		SUBSYSTEM(&engine->shared_data, GameModule)->b_running = false;
+		AssetManagerClearReflected(SUBSYSTEM(&engine->shared_data, AssetManager));
+		PlatformDeleteFile((char*)TESTS_TRIP_BLUEPRINT);
+	}
+
+	void Blueprint(const char *nodes)
+	{
+		TestsWriteTextFile((char*)TESTS_TRIP_BLUEPRINT, TestsFormat("version 1 asset Blueprint { nodes { %s } }", nodes).to_cstr());
+		blueprint_component_t component = { NameFromText(TestsLevelStrings(), (char*)TESTS_TRIP_BLUEPRINT) };
+		REQUIRE(ActorManagerActorAddComponent(SUBSYSTEM(&engine->shared_data, ActorManager), player_controller.actor, ComponentType_Blueprint, &component));
+		Play(1);
+	}
+
+	// Frames of the game, as EngineGameUpdate: between two levels nothing of it runs.
+	void Play(u32 frames, f32 dt = 0.1f)
+	{
+		for(u32 idx = 0;
+			idx < frames;
+			++idx)
+		{
+			Frame();
+			if(!level->change.b_emptied)
+			{
+				BlueprintManagerUpdate(&blueprint_manager, dt);
+				PlayerControllerUpdateTravel(&engine->shared_data, dt);
+			}
+		}
+	}
+
+	b32 Go(const char *name)
+	{
+		return PlayerControllerGoToLevel(&engine->shared_data, (char*)name);
+	}
+
+	b32 IsReady()
+	{
+		return BlueprintManagerIsDoing(&blueprint_manager, player_controller.actor, (char*)"OnLevelReady");
+	}
+
+	string_t Where()
+	{
+		return TestsText(level->live.path ? level->live.path : (char*)"");
+	}
+};
+
+TEST_CASE_FIXTURE(tests_trip_fixture_t, "a trip: it is said, the level is loaded when it is told to, and it is said that it is ready; there and back")
+{
+	Blueprint(TESTS_TRIP_COVERS);
+	for(u32 trip = 0;
+		trip < 2;
+		++trip)
+	{
+		const char *from = trip ? "./tests_travel_b.level" : "./tests_travel_a.level";
+		const char *to = trip ? "./tests_travel_a.level" : "./tests_travel_b.level";
+		REQUIRE(Go(trip ? "tests_travel_a" : "tests_travel_b"));
+		CHECK(PlayerControllerIsLeaving(&player_controller));
+		Play(2);
+		CHECK_EQ(Where(), from); // still the one of before, alive
+		CHECK_GT(ActorCount(), 1u);
+		CHECK_FALSE(level->change.b_active);
+		u32 frames = 0;
+		while(PlayerControllerIsLeaving(&player_controller) && (frames < 30))
+		{
+			CHECK_FALSE(IsReady());
+			Play(1);
+			++frames;
+		}
+		CHECK_LT(frames, 30u);
+		CHECK_EQ(Where(), to);
+		CHECK(IsReady());
+		Play(10);
+		CHECK_FALSE(IsReady());
+	}
+	CHECK_EQ(blueprint_manager.error_count, 0u);
+}
+
+TEST_CASE_FIXTURE(tests_trip_fixture_t, "a trip that nobody hears: the level changes at once")
+{
+	SUBCASE("no blueprint")
+	{
+	}
+	SUBCASE("one that hears something else")
+	{
+		Blueprint("{ id 1 function \"OnBegin\" }");
+	}
+	SUBCASE("only of another level")
+	{
+		Blueprint("{ id 1 function \"OnLevelAsked\" next { 2 } values { { name \"level\" text \"tests_travel_a\" } } } { id 2 function \"WaitSeconds\" values { { name \"seconds\" text \"9\" } } }");
+	}
+	REQUIRE(Go("tests_travel_b"));
+	CHECK_FALSE(NameIsNone(level->change.requested));
+	Play(10);
+	CHECK_EQ(Where(), "./tests_travel_b.level");
+	CHECK_FALSE(PlayerControllerIsLeaving(&player_controller));
+}
+
+TEST_CASE_FIXTURE(tests_trip_fixture_t, "whoever takes long to load the level is waited for, and it is said")
+{
+	Blueprint("{ id 1 function \"OnLevelAsked\" next { 2 } } { id 2 function \"WaitSeconds\" next { 3 } values { { name \"seconds\" text \"7\" } } } { id 3 function \"LevelLoad\" }");
+	REQUIRE(Go("tests_travel_b"));
+	Play(40);
+	CHECK_FALSE(player_controller.travel.b_said);
+	Play(20);
+	CHECK_EQ(Where(), "./tests_travel_a.level");
+	CHECK(player_controller.travel.b_said);
+	Play(25);
+	CHECK_EQ(Where(), "./tests_travel_b.level");
+	CHECK_FALSE(PlayerControllerIsLeaving(&player_controller));
+}
+
+TEST_CASE_FIXTURE(tests_trip_fixture_t, "a level that is not there does not begin a trip; one that cannot be read: it is ready with the one there was")
+{
+	Blueprint(TESTS_TRIP_COVERS);
+	CHECK_FALSE(Go("tests_no_such"));
+	CHECK_FALSE(PlayerControllerGoToLevel(&engine->shared_data, 0));
+	CHECK_FALSE(PlayerControllerIsLeaving(&player_controller));
+
+	Write("./tests_travel_b.level", "actor { transform { position { x oops } } }\n");
+	REQUIRE(Go("tests_travel_b"));
+	b32 b_ready = false;
+	for(u32 idx = 0;
+		idx < 20;
+		++idx)
+	{
+		Play(1);
+		b_ready = b_ready || IsReady();
+	}
+	CHECK(b_ready);
+	CHECK_EQ(Where(), "./tests_travel_a.level");
+	CHECK_FALSE(PlayerControllerIsLeaving(&player_controller));
+	CHECK_EQ(ActorCount(), 3u); // and the player controller's
+}
+
+TEST_CASE_FIXTURE(tests_trip_fixture_t, "another level asked for in a trip goes in its place; when the last one is being uncovered, it is another trip")
+{
+	Blueprint(TESTS_TRIP_COVERS);
+
+	// Not loaded yet.
+	REQUIRE(Go("tests_travel_a"));
+	Play(1);
+	REQUIRE(Go("tests_travel_b"));
+	Play(20);
+	CHECK_EQ(Where(), "./tests_travel_b.level");
+
+	// Loading.
+	REQUIRE(Go("tests_travel_b"));
+	while(player_controller.travel.phase == PlayerTravel_Asked)
+	{
+		Play(1);
+	}
+	REQUIRE(Go("tests_travel_a"));
+	Play(20);
+	CHECK_EQ(Where(), "./tests_travel_a.level");
+	CHECK_FALSE(PlayerControllerIsLeaving(&player_controller));
+
+	// Uncovering.
+	REQUIRE(Go("tests_travel_a"));
+	while(!IsReady())
+	{
+		Play(1);
+	}
+	REQUIRE(Go("tests_travel_b"));
+	CHECK_EQ(player_controller.travel.phase, (u32)PlayerTravel_Asked);
+	Play(20);
+	CHECK_EQ(Where(), "./tests_travel_b.level");
+	CHECK_FALSE(PlayerControllerIsLeaving(&player_controller));
+}
+
+TEST_CASE_FIXTURE(tests_trip_fixture_t, "a change of level without a trip says nothing, and a trip right after it is covered")
+{
+	Blueprint(TESTS_TRIP_COVERS);
+	REQUIRE(LevelRequestChange(&engine->shared_data, (char*)"tests_travel_b"));
+	b32 b_ready = false;
+	for(u32 idx = 0;
+		idx < 12;
+		++idx)
+	{
+		Play(1);
+		b_ready = b_ready || IsReady();
+	}
+	CHECK_FALSE(b_ready);
+	CHECK_EQ(Where(), "./tests_travel_b.level");
+	REQUIRE(Go("tests_travel_a"));
+	CHECK_EQ(player_controller.travel.phase, (u32)PlayerTravel_Asked);
+}
+
+TEST_CASE_FIXTURE(tests_trip_fixture_t, "Load the level when nobody asked for one: it says so and goes on")
+{
+	Blueprint("{ id 1 function \"OnBegin\" next { 2 } } { id 2 function \"LevelLoad\" next { 3 } } { id 3 function \"WaitSeconds\" values { { name \"seconds\" text \"1000\" } } }");
+	Play(2);
+	blueprint_error_t *error = BlueprintManagerLastError(&blueprint_manager, NameFromText(TestsLevelStrings(), (char*)TESTS_TRIP_BLUEPRINT), 2);
+	REQUIRE(error);
+	CHECK(TestsContains(error->text, (char*)"no level was asked for"));
+	CHECK_EQ(blueprint_manager.run_count, 1u);
+	CHECK_EQ(Where(), "./tests_travel_a.level");
+}
+
 TEST_SUITE_END();

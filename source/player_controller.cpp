@@ -54,6 +54,120 @@ PlayerControllerActor(player_controller_t *player_controller)
 	return player_controller ? player_controller->actor : ACTOR_HANDLE_NONE;
 }
 
+/// Going to another level.
+
+/** From now on, this phase. */
+internal_f void
+PlayerTravelEnter(player_travel_t *travel, u32 phase)
+{
+	travel->phase = phase;
+	travel->seconds = 0.0f;
+	travel->frames = 0;
+	travel->b_said = false;
+}
+
+/** The level changes: whoever covered the screen is done, or nobody does it. */
+internal_f void
+PlayerTravelLoad(engine_shared_data_t *shared_data, player_travel_t *travel)
+{
+	PlayerTravelEnter(travel, LevelRequestChange(shared_data, NameText(travel->level)) ? PlayerTravel_Loading : PlayerTravel_There); // it says why not
+}
+
+global_f b32
+PlayerControllerGoToLevel(engine_shared_data_t *shared_data, char *level)
+{
+	player_controller_t *player_controller = SUBSYSTEM(shared_data, PlayerController);
+	if(!player_controller)
+	{
+		return LevelRequestChange(shared_data, level);
+	}
+	if(!level || !AssetRegistryFindByName(SUBSYSTEM(shared_data, AssetRegistry), AssetType_Level, level))
+	{
+		LOG(LogLevel, Error, "There is no level called \"%s\" to go to: the level does not change", level ? level : "");
+		return false;
+	}
+
+	player_travel_t *travel = &player_controller->travel;
+	travel->level = NameFromText(SUBSYSTEM(shared_data, StringTable), level);
+	if(travel->phase == PlayerTravel_None)
+	{
+		// It is said. If nobody hears it, nobody is going to load it: now.
+		PlayerTravelEnter(travel, PlayerTravel_Asked);
+		actor_manager_t *actor_manager = SUBSYSTEM(shared_data, ActorManager);
+		actor_t *actor = actor_manager ? ActorManagerFindActor(actor_manager, player_controller->actor) : 0;
+		if(!actor || (OnLevelAsked(shared_data, actor, travel->level) == 0))
+		{
+			PlayerTravelLoad(shared_data, travel);
+		}
+	}
+	else if(travel->phase != PlayerTravel_Asked)
+	{
+		PlayerTravelLoad(shared_data, travel); // the screen is covered already: this one instead
+	}
+	return true;
+}
+
+global_f b32
+PlayerControllerLoadAskedLevel(engine_shared_data_t *shared_data)
+{
+	player_controller_t *player_controller = SUBSYSTEM(shared_data, PlayerController);
+	if(!player_controller || (player_controller->travel.phase != PlayerTravel_Asked))
+	{
+		return false;
+	}
+	PlayerTravelLoad(shared_data, &player_controller->travel);
+	return true;
+}
+
+global_f void
+PlayerControllerLevelChanged(player_controller_t *player_controller)
+{
+	// Only the one of a trip: a level that changes on its own (LevelRequestChange) covered nothing.
+	if(player_controller && (player_controller->travel.phase == PlayerTravel_Loading))
+	{
+		PlayerTravelEnter(&player_controller->travel, PlayerTravel_There);
+	}
+}
+
+global_f void
+PlayerControllerUpdateTravel(engine_shared_data_t *shared_data, f32 dt)
+{
+	player_controller_t *player_controller = SUBSYSTEM(shared_data, PlayerController);
+	if(!player_controller || (player_controller->travel.phase == PlayerTravel_None))
+	{
+		return;
+	}
+	player_travel_t *travel = &player_controller->travel;
+	travel->seconds += dt;
+	++travel->frames;
+
+	// Whoever heard it has not loaded the level: it is waited for, but said.
+	if((travel->phase == PlayerTravel_Asked) && (travel->seconds >= PLAYER_TRAVEL_SECONDS) && !travel->b_said)
+	{
+		travel->b_said = true;
+		LOG(LogLevel, Warning, "%s was asked for %.0f seconds ago and nobody has said \"Load the level\": the player is waiting", NameText(travel->level),
+		    PLAYER_TRAVEL_SECONDS);
+	}
+
+	// The level has been drawn: the trip is over, and whoever covered the screen uncovers it.
+	if((travel->phase == PlayerTravel_There) && (travel->frames >= PLAYER_TRAVEL_FRAMES))
+	{
+		*travel = {};
+		actor_manager_t *actor_manager = SUBSYSTEM(shared_data, ActorManager);
+		actor_t *actor = actor_manager ? ActorManagerFindActor(actor_manager, player_controller->actor) : 0;
+		if(actor)
+		{
+			OnLevelReady(shared_data, actor);
+		}
+	}
+}
+
+global_f b32
+PlayerControllerIsLeaving(player_controller_t *player_controller)
+{
+	return player_controller && (player_controller->travel.phase != PlayerTravel_None);
+}
+
 global_f void
 PlayerControllerUnpossess(player_controller_t *player_controller)
 {

@@ -195,6 +195,11 @@ EngineUpdateActorAsset(engine_t *engine, name_t path, actor_t *actor);
 global_f b32
 EngineSaveLevel(engine_t *engine, char **reason = 0);
 
+/** Engine thread: a frame of play while there is no world (the last level has gone, the next one is not there yet): only what the game has on screen. Nothing
+ * if no game runs. */
+global_f void
+EngineGameBetweenLevels(engine_t *engine);
+
 /** Engine thread: a frame of play: the game's update (GameUpdate, with this frame's input; the first one after
  * EngineGameStop starts the game before, from zero) and the engine's own logic that runs while playing (the camera moves with the input: engine logic, the game has nothing to do with it).
  * The engine build every frame, the editor in Play. */

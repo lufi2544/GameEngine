@@ -103,7 +103,7 @@ BattleResultUpdate(battle_result_t *result, engine_shared_data_t *shared_data, p
 	{
 		progress->arrive_door = 0;
 		progress->arrive_level = result->reward.level;
-		LevelRequestChange(shared_data, NameText(result->reward.level));
+		PlayerControllerGoToLevel(shared_data, NameText(result->reward.level));
 	}
 }
 
