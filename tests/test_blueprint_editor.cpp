@@ -2806,6 +2806,40 @@ TEST_CASE_FIXTURE(tests_widget_editor_t, "a name that another widget with the sa
 	PlatformDeleteFile((char*)TESTS_EDITOR_WIDGET_2);
 }
 
+TEST_CASE_FIXTURE(tests_widget_editor_t, "a timeline is picked from the ones of the widget, also if an element is called the same; another name goes to it")
+{
+	TestsWriteTextFile((char*)TESTS_EDITOR_WIDGET, "version 1 asset Widget { blueprint \"" TESTS_BLUEPRINT_EDITOR_FILE "\" element { name \"title\" type WidgetElement_Label } "
+	                   "timeline { name \"open\" seconds 1 } timeline { name \"title\" seconds 1 } }");
+	Open("{ id 1 function \"OnWidgetTimelineEnd\" x 0 y 0 next { 2 } }"
+	     "{ id 2 function \"WidgetTimelinePlay\" x 400 y 0 values { { name \"timeline\" text \"nobody\" } } }");
+	blueprint_editor->widgets_seconds = 0.0f;
+	blueprint_editor->widgets_seen = 0;
+	Frame();
+	Frame();
+	CHECK_EQ(blueprint_editor->element_count, 3u);
+	CHECK(TestsContains(blueprint_editor->problem, (char*)"the widget has no timeline \"nobody\""));
+	ClickNode(1);
+	CHECK(ShowsPart("(any)"));
+	ClickNode(2);
+	ClickText("nobody (not there)");
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"open", true));
+	ClickText("title");
+	CHECK_EQ(TestsText(NameText(BlueprintNodeValue(Node(2), (char*)"timeline"))), "title");
+	Frame();
+	CHECK_EQ(TestsText(blueprint_editor->problem), "");
+	REQUIRE(BlueprintEditorSave(blueprint_editor));
+
+	// Its timeline is called another way, and the element is not.
+	static widget_asset_t widget;
+	char error[SERIALIZER_ERROR_MAX];
+	REQUIRE(WidgetAssetLoad(blueprint_editor->shared_data, (char*)TESTS_EDITOR_WIDGET, &widget, error));
+	editor_rename_t rename = { NameFromText(blueprint_editor->string_table, (char*)"title"), NameFromText(blueprint_editor->string_table, (char*)"close"), true };
+	widget.timelines[1].name = rename.to;
+	CHECK_EQ(BlueprintEditorRenameElements(blueprint_editor->shared_data, blueprint_editor->asset_registry, NameFromText(blueprint_editor->string_table, (char*)TESTS_EDITOR_WIDGET),
+	                                       &widget, &rename, 1), 1u);
+	CHECK(TestsContains(TestsReadTextFile(TESTS_BLUEPRINT_EDITOR_FILE).to_cstr(), (char*)"text \"close\""));
+}
+
 TEST_SUITE_END();
 
 #endif // WITH_EDITOR

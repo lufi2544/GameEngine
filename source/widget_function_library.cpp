@@ -34,6 +34,39 @@ WidgetAnimationPlay(engine_shared_data_t *shared_data, widget_animation_t *anima
 	}
 }
 
+global_f b32
+WidgetTimelinePlay(blueprint_call_t *call, widget_t *widget, name_t timeline, bool b_backwards, bool b_wait)
+{
+	widget_manager_t *widget_manager = SUBSYSTEM(call->shared_data, WidgetManager);
+	widget_handle_t handle = WidgetManagerHandleOf(widget_manager, widget);
+	char *name = NameIsNone(timeline) ? (char*)"" : NameText(timeline);
+	if(call->b_first)
+	{
+		blueprint_manager_t *blueprint_manager = SUBSYSTEM(call->shared_data, BlueprintManager);
+		if(!WidgetManagerPlayTimeline(widget_manager, handle, name, b_backwards))
+		{
+			BlueprintManagerReport(blueprint_manager, LogVerbosity_Warning, "the widget has no timeline \"%s\"", name);
+			return true;
+		}
+
+		// One that never ends is not waited for.
+		widget_asset_t *asset = &widget_manager->assets[widget->asset].asset;
+		if(b_wait && asset->timelines[WidgetAssetFindTimeline(asset, timeline)].b_loop)
+		{
+			BlueprintManagerReport(blueprint_manager, LogVerbosity_Warning, "\"%s\" goes round and round: it never ends, so it is not waited for", name);
+			return true;
+		}
+	}
+	return !b_wait || !WidgetManagerIsPlayingTimeline(widget_manager, handle, name);
+}
+
+global_f void
+WidgetTimelineStop(engine_shared_data_t *shared_data, widget_t *widget)
+{
+	widget_manager_t *widget_manager = SUBSYSTEM(shared_data, WidgetManager);
+	WidgetManagerStopTimeline(widget_manager, WidgetManagerHandleOf(widget_manager, widget));
+}
+
 global_f widget_handle_t
 WidgetSelf(engine_shared_data_t *shared_data, widget_t *widget)
 {
@@ -62,8 +95,8 @@ WidgetElementFade(blueprint_call_t *call, widget_t *widget, name_t element, f32 
 global_f b32
 WidgetElementMove(blueprint_call_t *call, widget_t *widget, name_t element, f32 from_x, f32 from_y, f32 to_x, f32 to_y, f32 seconds)
 {
-	return WidgetAnimateElement(call, widget, element, WidgetAnimated_X, from_x, to_x, seconds) ||
-	       WidgetAnimateElement(call, widget, element, WidgetAnimated_Y, from_y, to_y, seconds);
+	b32 b_over = WidgetAnimateElement(call, widget, element, WidgetAnimated_X, from_x, to_x, seconds); // both, also when they are there at once
+	return WidgetAnimateElement(call, widget, element, WidgetAnimated_Y, from_y, to_y, seconds) || b_over;
 }
 
 global_f b32

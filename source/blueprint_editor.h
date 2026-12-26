@@ -104,11 +104,19 @@ enum enum_blueprint_menu_turn
 	BlueprintMenuTurn_Num
 };
 
-/* An element of the widgets that have the blueprint: what the boxes about "this widget" pick from. */
+/* Something of the widgets that have the blueprint, that the boxes about "this widget" pick by its name: an element, or a timeline (they may be called
+ * the same). */
+enum enum_blueprint_editor_part
+{
+	BlueprintEditorPart_Element,
+	BlueprintEditorPart_Button,   // an element too
+	BlueprintEditorPart_Timeline,
+};
+
 struct blueprint_editor_element_t
 {
 	name_t name;
-	b32 b_button;
+	u32 part; // enum_blueprint_editor_part
 };
 #define BLUEPRINT_EDITOR_ELEMENTS_MAX    64
 #define BLUEPRINT_EDITOR_WIDGETS_SECONDS 1.0f // how often it is looked at whether a widget, or the blueprint itself, was saved

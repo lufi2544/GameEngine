@@ -72,6 +72,141 @@ WidgetAssetCheck(widget_asset_t *asset, char *error, u32 *out_bad_element)
 	return true;
 }
 
+global_f u32
+WidgetAssetFindTimeline(widget_asset_t *asset, name_t name)
+{
+	for(u32 idx = 0;
+		idx < asset->timeline_count;
+		++idx)
+	{
+		if(NameEquals(asset->timelines[idx].name, name))
+		{
+			return idx;
+		}
+	}
+	return WIDGET_TIMELINES_MAX;
+}
+
+/** What is wrong with a track, 0 if nothing. */
+internal_f char*
+WidgetTrackProblem(widget_asset_t *asset, u32 track_idx)
+{
+	widget_track_t *track = &asset->tracks[track_idx];
+	u32 timeline = WidgetAssetFindTimeline(asset, track->timeline);
+	if(NameIsNone(track->timeline) || (timeline == WIDGET_TIMELINES_MAX))
+	{
+		return (char*)"a track of a timeline that is not there";
+	}
+	if(!NameIsNone(track->element) && (WidgetAssetFindElement(asset, NameText(track->element), NameSize(track->element)) == WIDGET_ELEMENTS_MAX))
+	{
+		return (char*)"a track of an element that is not there";
+	}
+	if((track->what >= WidgetAnimated_Num) || ((track->what == WidgetAnimated_Value) && NameIsNone(track->element)))
+	{
+		return (char*)"a track of something that does not move";
+	}
+	for(u32 idx = 0;
+		idx < track_idx;
+		++idx)
+	{
+		widget_track_t *other = &asset->tracks[idx];
+		if((other->what == track->what) && NameEquals(other->timeline, track->timeline) && NameEquals(other->element, track->element))
+		{
+			return (char*)"two tracks that move the same";
+		}
+	}
+	if((track->key_count == 0) || (track->key_count > WIDGET_KEYS_MAX))
+	{
+		return (char*)"a track without keys, or with more than WIDGET_KEYS_MAX";
+	}
+	for(u32 idx = 0;
+		idx < track->key_count;
+		++idx)
+	{
+		widget_key_t *key = &track->keys[idx];
+		if((key->time < 0.0f) || (key->time > asset->timelines[timeline].seconds))
+		{
+			return (char*)"a key out of its timeline";
+		}
+		if((idx > 0) && (key->time <= track->keys[idx - 1].time))
+		{
+			return (char*)"a key that is not after the one before it";
+		}
+		if(key->ease >= WidgetEase_Num)
+		{
+			return (char*)"a key with an ease that does not exist";
+		}
+	}
+	return 0;
+}
+
+global_f b32
+WidgetAssetCheckTimelines(widget_asset_t *asset, char *error, u32 *out_bad)
+{
+	for(u32 idx = 0;
+		idx < asset->timeline_count;
+		++idx)
+	{
+		widget_timeline_t *timeline = &asset->timelines[idx];
+		*out_bad = idx;
+		if(NameIsNone(timeline->name))
+		{
+			SerializerCopyError(error, "a timeline without a name");
+			return false;
+		}
+		if(WidgetAssetFindTimeline(asset, timeline->name) != idx)
+		{
+			SerializerCopyError(error, "two timelines with the same name");
+			return false;
+		}
+		if(timeline->seconds <= 0.0f)
+		{
+			SerializerCopyError(error, "a timeline that lasts nothing");
+			return false;
+		}
+	}
+	for(u32 idx = 0;
+		idx < asset->track_count;
+		++idx)
+	{
+		char *problem = WidgetTrackProblem(asset, idx);
+		if(problem)
+		{
+			*out_bad = WIDGET_TIMELINES_MAX + idx;
+			SerializerCopyError(error, problem);
+			return false;
+		}
+	}
+	return true;
+}
+
+global_f f32
+WidgetTrackNumberAt(widget_track_t *track, f32 second)
+{
+	// The first key that has not come yet: the number goes to it from the one before.
+	u32 next = 0;
+	while((next < track->key_count) && (track->keys[next].time <= second))
+	{
+		++next;
+	}
+	if(next == 0)
+	{
+		return track->keys[0].value;
+	}
+	widget_key_t *from = &track->keys[next - 1];
+	if((next == track->key_count) || (track->keys[next].ease == WidgetEase_Step))
+	{
+		return from->value;
+	}
+	widget_key_t *to = &track->keys[next];
+	f32 part = (second - from->time) / (to->time - from->time);
+	if(to->ease == WidgetEase_Smooth)
+	{
+		part = part * part * (3.0f - 2.0f * part);
+	}
+	return from->value + (to->value - from->value) * part;
+}
+
 /* Adds the children of parent (WIDGET_NO_PARENT: the roots), each one followed by what is in it. */
 internal_f void
 WidgetAssetSortAdd(widget_asset_t *from, u32 parent, widget_asset_t *to)
@@ -98,9 +233,9 @@ WidgetAssetSortTree(widget_asset_t *asset)
 		return; // a tree that is not one: as it is
 	}
 	SCRATCH_ARENA(&g_memory.transient);
-	widget_asset_t *sorted = push_struct_zeroed(temp_arena, widget_asset_t);
-	sorted->width = asset->width;
-	sorted->height = asset->height;
+	widget_asset_t *sorted = push_struct(temp_arena, widget_asset_t);
+	*sorted = *asset; // all the rest stays: its blueprint, its timelines
+	sorted->element_count = 0;
 	WidgetAssetSortAdd(asset, WIDGET_NO_PARENT, sorted);
 	*asset = *sorted;
 	WidgetAssetCheck(asset, error, &bad);
@@ -146,7 +281,8 @@ WidgetAssetLayout(widget_asset_t *asset, ui_rect_t area, f32 scale, ui_rect_t *o
 global_f b32
 WidgetAssetEqual(widget_asset_t *a, widget_asset_t *b)
 {
-	if((a->width != b->width) || (a->height != b->height) || !NameEquals(a->blueprint.path, b->blueprint.path) || (a->element_count != b->element_count))
+	if((a->width != b->width) || (a->height != b->height) || !NameEquals(a->blueprint.path, b->blueprint.path) || (a->element_count != b->element_count) ||
+	   (a->timeline_count != b->timeline_count) || (a->track_count != b->track_count))
 	{
 		return false;
 	}
@@ -155,6 +291,24 @@ WidgetAssetEqual(widget_asset_t *a, widget_asset_t *b)
 		++idx)
 	{
 		if(!SerializerMembersEqual(MetaType_widget_element_t, &a->elements[idx], &b->elements[idx]))
+		{
+			return false;
+		}
+	}
+	for(u32 idx = 0;
+		idx < a->timeline_count;
+		++idx)
+	{
+		if(!SerializerMembersEqual(MetaType_widget_timeline_t, &a->timelines[idx], &b->timelines[idx]))
+		{
+			return false;
+		}
+	}
+	for(u32 idx = 0;
+		idx < a->track_count;
+		++idx)
+	{
+		if(!SerializerMembersEqual(MetaType_widget_track_t, &a->tracks[idx], &b->tracks[idx]))
 		{
 			return false;
 		}
@@ -169,6 +323,7 @@ WidgetRead(serializer_reader_t *reader, widget_asset_t *asset)
 	asset->width = 320.0f;
 	asset->height = 180.0f;
 	serializer_token_t element_keys[WIDGET_ELEMENTS_MAX + 1] = {}; // to say the line of an element that is wrong
+	serializer_token_t timeline_keys[WIDGET_TIMELINES_MAX + WIDGET_TRACKS_MAX] = {}; // ... of a timeline, and of a track after them
 	if(!SerializerReadBlockBegin(reader))
 	{
 		return false;
@@ -212,6 +367,32 @@ WidgetRead(serializer_reader_t *reader, widget_asset_t *asset)
 			}
 			element_keys[asset->element_count++] = key;
 		}
+		else if(SerializerTokenEquals(key, "timeline"))
+		{
+			if(asset->timeline_count >= WIDGET_TIMELINES_MAX)
+			{
+				SerializerReaderFail(reader, "too many timelines in this widget (WIDGET_TIMELINES_MAX)", key);
+				return false;
+			}
+			if(!SerializerReadValue(reader, MetaType_widget_timeline_t, &asset->timelines[asset->timeline_count]))
+			{
+				return false;
+			}
+			timeline_keys[asset->timeline_count++] = key;
+		}
+		else if(SerializerTokenEquals(key, "track"))
+		{
+			if(asset->track_count >= WIDGET_TRACKS_MAX)
+			{
+				SerializerReaderFail(reader, "too many tracks in this widget (WIDGET_TRACKS_MAX)", key);
+				return false;
+			}
+			if(!SerializerReadValue(reader, MetaType_widget_track_t, &asset->tracks[asset->track_count]))
+			{
+				return false;
+			}
+			timeline_keys[WIDGET_TIMELINES_MAX + asset->track_count++] = key;
+		}
 		else
 		{
 			LOG(LogWidget, Warning, "Line %u: unknown '%.*s' in a widget, skipped", key.line, (int)key.length, key.text);
@@ -231,6 +412,12 @@ WidgetRead(serializer_reader_t *reader, widget_asset_t *asset)
 		SerializerReaderFail(reader, error, element_keys[bad_element]);
 		return false;
 	}
+	u32 bad_timeline = 0;
+	if(!WidgetAssetCheckTimelines(asset, error, &bad_timeline))
+	{
+		SerializerReaderFail(reader, error, timeline_keys[bad_timeline]);
+		return false;
+	}
 	return true;
 }
 
@@ -248,5 +435,17 @@ WidgetWriteMembers(serializer_writer_t *writer, widget_asset_t *asset)
 		++idx)
 	{
 		SerializerWriteValue(writer, "element", MetaType_widget_element_t, &asset->elements[idx]);
+	}
+	for(u32 idx = 0;
+		idx < asset->timeline_count;
+		++idx)
+	{
+		SerializerWriteValue(writer, "timeline", MetaType_widget_timeline_t, &asset->timelines[idx]);
+	}
+	for(u32 idx = 0;
+		idx < asset->track_count;
+		++idx)
+	{
+		SerializerWriteValue(writer, "track", MetaType_widget_track_t, &asset->tracks[idx]);
 	}
 }

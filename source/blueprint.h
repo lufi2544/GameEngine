@@ -354,6 +354,7 @@ BlueprintNodeOutputElementType(blueprint_asset_t *blueprint, blueprint_node_t *n
 #define BLUEPRINT_ANIMATION_ELEMENT "animation.element" // ... and the one a widget animation is played on, an Input
 #define BLUEPRINT_ELEMENT      "element"   // ... of a function about a widget, one of its elements: picked from the ones it has
 #define BLUEPRINT_BUTTON       "button"    // ... one that is a button
+#define BLUEPRINT_TIMELINE     "timeline"  // ... one of its timelines
 #define BLUEPRINT_BUTTON_EVENT "OnWidgetButton" // the event of a button (widget_function_library.h)
 #define BLUEPRINT_COMPONENT    "component" // a text parameter with this name is a type of component: picked from a list, and one there is
 #define BLUEPRINT_LOOP_ELEMENT "element"

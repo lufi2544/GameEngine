@@ -9,7 +9,11 @@
  *         height 260
  *         element { name "frame" type WidgetElement_Image anchors { ... } offsets { ... } texture "../data/textures/card.asset" }
  *         element { name "title" parent "frame" type WidgetElement_Label text "Strike" ... }
+ *         timeline { name "open" seconds 0.6 }
+ *         track { timeline "open" element "title" what WidgetAnimated_Y key_count 2 keys { { time 0.2 value -20 } { time 0.6 ease WidgetEase_Smooth } } }
  *     }
+ *
+ * A timeline moves several of its elements at once: each track, one number of one of them, through its keys (WidgetTrackNumberAt).
  *
  * Its blueprint (blueprint "../data/blueprints/menu_blueprint.asset"; none = it has no logic of its own) runs for each widget of it, while it is there
  * (widget_function_library.h).
@@ -19,6 +23,9 @@
 #define WIDGET_ELEMENTS_MAX     32
 #define WIDGET_NO_PARENT        0xFF
 #define WIDGET_FILE_MAX_SIZE    Kilobyte(64)
+#define WIDGET_TIMELINES_MAX    8
+#define WIDGET_TRACKS_MAX       32  // of all its timelines
+#define WIDGET_KEYS_MAX         8   // of a track
 
 MY_ENUM()
 enum enum_widget_element_type : u32
@@ -77,6 +84,66 @@ struct widget_element_t
 	bool b_visible;         // hidden: neither it nor what is in it is drawn
 };
 
+/* What moves of an element, or of the whole widget: an animation (WidgetManagerAnimate) or a track of a timeline. */
+MY_ENUM()
+enum enum_widget_animated : u32
+{
+	WidgetAnimated_Opacity, // 0 is not seen, 1 is as it is; with what is in it
+	WidgetAnimated_X,       // design pixels from its place, with what is in it
+	WidgetAnimated_Y,
+	WidgetAnimated_Value,   // of a bar
+
+	WidgetAnimated_Num
+};
+
+/* How a key is reached from the one before it. */
+MY_ENUM()
+enum enum_widget_ease : u32
+{
+	WidgetEase_Linear, // always as fast
+	WidgetEase_Smooth, // slower at both ends
+	WidgetEase_Step,   // at once, when its time comes
+
+	WidgetEase_Num
+};
+
+MY_STRUCT()
+struct widget_timeline_t
+{
+	MY_PROPERTY()
+	name_t name;    // unique in the widget: who plays it says it
+	MY_PROPERTY()
+	f32 seconds;
+	MY_PROPERTY()
+	bool b_loop;    // it begins again and again until it is stopped
+};
+
+MY_STRUCT()
+struct widget_key_t
+{
+	MY_PROPERTY()
+	f32 time;       // seconds from the beginning of the timeline
+	MY_PROPERTY()
+	f32 value;
+	MY_PROPERTY()
+	enum_widget_ease ease;
+};
+
+MY_STRUCT()
+struct widget_track_t
+{
+	MY_PROPERTY()
+	name_t timeline;
+	MY_PROPERTY()
+	name_t element;       // none = the whole widget, that has no Value
+	MY_PROPERTY()
+	enum_widget_animated what;
+	MY_PROPERTY()
+	u32 key_count;        // one at least
+	MY_PROPERTY()
+	widget_key_t keys[WIDGET_KEYS_MAX]; // each one after the one before it, inside the timeline
+};
+
 struct widget_asset_t
 {
 	f32 width;  // design pixels: the tool's preview
@@ -84,6 +151,10 @@ struct widget_asset_t
 	soft_asset_t blueprint; // an asset Blueprint
 	widget_element_t elements[WIDGET_ELEMENTS_MAX];
 	u32 element_count;
+	widget_timeline_t timelines[WIDGET_TIMELINES_MAX];
+	u32 timeline_count;
+	widget_track_t tracks[WIDGET_TRACKS_MAX];
+	u32 track_count;
 	u8 parent_of[WIDGET_ELEMENTS_MAX]; // each element's parent's index, WIDGET_NO_PARENT for the area (WidgetAssetCheck)
 };
 
@@ -95,6 +166,19 @@ WidgetElementDefault();
  * with the reason in error (SERIALIZER_ERROR_MAX) and the element that is wrong. */
 global_f b32
 WidgetAssetCheck(widget_asset_t *asset, char *error, u32 *out_bad_element);
+
+/** Its timelines checked: names unique and not empty, some time to last, tracks of a timeline and an element that exist (after WidgetAssetCheck), no two of the
+ * same number, keys in order and inside. False with the reason in error, and which one is wrong: a timeline, or WIDGET_TIMELINES_MAX + a track. */
+global_f b32
+WidgetAssetCheckTimelines(widget_asset_t *asset, char *error, u32 *out_bad);
+
+/** The timeline of that name, WIDGET_TIMELINES_MAX if there is none. */
+global_f u32
+WidgetAssetFindTimeline(widget_asset_t *asset, name_t name);
+
+/** What a track says at this second: between two keys as the second one's ease says; before the first or after the last, that one's. The game and the tool. */
+global_f f32
+WidgetTrackNumberAt(widget_track_t *track, f32 second);
 
 /** The element of that name, WIDGET_ELEMENTS_MAX if there is none. */
 global_f u32
@@ -113,7 +197,7 @@ WidgetAssetSubtreeEnd(widget_asset_t *asset, u32 i);
 global_f b32
 WidgetAssetEqual(widget_asset_t *a, widget_asset_t *b);
 
-/** The block after "asset Widget": { width, height, element {...}... }. Unknown keys: a warning. Checked. */
+/** The block after "asset Widget": { width, height, element {...}..., timeline {...}..., track {...}... }. Unknown keys: a warning. Checked. */
 global_f b32
 WidgetRead(serializer_reader_t *reader, widget_asset_t *asset);
 

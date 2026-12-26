@@ -480,6 +480,21 @@ WidgetManagerAnimate(widget_manager_t *widget_manager, widget_t *widget, name_t 
 		}
 	}
 	char *file = NameText(widget_manager->assets[widget->asset].file);
+
+	// The timeline it plays was moving it: not any more, and it goes on from there too.
+	widget_asset_t *asset = &widget_manager->assets[widget->asset].asset;
+	for(u32 idx = 0;
+		!NameIsNone(widget->playing.timeline) && (idx < asset->track_count);
+		++idx)
+	{
+		widget_track_t *track = &asset->tracks[idx];
+		u32 bit = 1u << idx;
+		if((track->what == what) && NameEquals(track->element, element) && NameEquals(track->timeline, widget->playing.timeline) && !(widget->playing.left_tracks & bit))
+		{
+			widget->playing.left_tracks |= bit;
+			WidgetAnimatedNumber(widget_manager, widget, element, what, false, &from);
+		}
+	}
 	if(!motion && (widget->motion_count == WIDGET_MOTIONS_MAX))
 	{
 		LOG(LogWidget, Error, "%s moves %u things already, no more fit (WIDGET_MOTIONS_MAX)", file, WIDGET_MOTIONS_MAX);
@@ -526,6 +541,125 @@ WidgetAdvanceMotions(widget_manager_t *widget_manager, widget_t *widget, f32 dt)
 			*motion = widget->motions[--widget->motion_count];
 		}
 	}
+}
+
+/** What the timeline it plays says now, on everything it moves. */
+internal_f void
+WidgetApplyTimeline(widget_manager_t *widget_manager, widget_t *widget, widget_timeline_t *timeline)
+{
+	widget_asset_t *asset = &widget_manager->assets[widget->asset].asset;
+	f32 second = widget->playing.b_backwards ? (timeline->seconds - widget->playing.at) : widget->playing.at;
+	for(u32 idx = 0;
+		idx < asset->track_count;
+		++idx)
+	{
+		widget_track_t *track = &asset->tracks[idx];
+		if(NameEquals(track->timeline, timeline->name) && !(widget->playing.left_tracks & (1u << idx)))
+		{
+			f32 number = WidgetTrackNumberAt(track, second);
+			WidgetAnimatedNumber(widget_manager, widget, track->element, track->what, true, &number);
+		}
+	}
+}
+
+/** The timeline it plays, one frame more. Its end is said to its blueprint. */
+internal_f void
+WidgetAdvanceTimeline(widget_manager_t *widget_manager, widget_t *widget, f32 dt)
+{
+	if(NameIsNone(widget->playing.timeline))
+	{
+		return;
+	}
+	widget_asset_t *asset = &widget_manager->assets[widget->asset].asset;
+	u32 found = WidgetAssetFindTimeline(asset, widget->playing.timeline);
+	if(found == WIDGET_TIMELINES_MAX)
+	{
+		widget->playing = {}; // its file was saved without it
+		return;
+	}
+	widget_timeline_t *timeline = &asset->timelines[found];
+	widget->playing.at += dt;
+	b32 b_over = (widget->playing.at >= timeline->seconds);
+	if(b_over && timeline->b_loop)
+	{
+		widget->playing.at -= timeline->seconds * F32Floor(widget->playing.at / timeline->seconds);
+		b_over = false;
+	}
+	widget->playing.at = b_over ? timeline->seconds : widget->playing.at;
+	WidgetApplyTimeline(widget_manager, widget, timeline);
+	if(b_over)
+	{
+		widget->playing = {};
+		OnWidgetTimelineEnd(widget_manager->shared_data, widget, timeline->name);
+	}
+}
+
+global_f b32
+WidgetManagerPlayTimeline(widget_manager_t *widget_manager, widget_handle_t handle, char *name, b32 b_backwards)
+{
+	u32 slot = WidgetManagerSlot(widget_manager, handle);
+	if(!slot)
+	{
+		return false;
+	}
+	widget_t *widget = &widget_manager->widgets[slot];
+	widget_asset_t *asset = &widget_manager->assets[widget->asset].asset;
+	name_t timeline_name = name ? NameFromText(SUBSYSTEM(widget_manager->shared_data, StringTable), name) : NAME_NONE;
+	u32 found = NameIsNone(timeline_name) ? WIDGET_TIMELINES_MAX : WidgetAssetFindTimeline(asset, timeline_name);
+	if(found == WIDGET_TIMELINES_MAX)
+	{
+		LOG(LogWidget, Warning, "%s has no timeline \"%s\"", NameText(widget_manager->assets[widget->asset].file), name ? name : (char*)"");
+		return false;
+	}
+
+	// The same one the other way: back from where it is, not from the end.
+	widget_timeline_t *timeline = &asset->timelines[found];
+	b32 b_back = NameEquals(widget->playing.timeline, timeline->name) && ((widget->playing.b_backwards != 0) != (b_backwards != 0));
+	f32 at = b_back ? F32Clamp(timeline->seconds - widget->playing.at, 0.0f, timeline->seconds) : 0.0f;
+	widget->playing = {};
+	widget->playing.timeline = timeline->name;
+	widget->playing.at = at;
+	widget->playing.b_backwards = b_backwards;
+
+	// What was moving its numbers stops: this one began later.
+	for(u32 idx = 0;
+		idx < asset->track_count;
+		++idx)
+	{
+		widget_track_t *track = &asset->tracks[idx];
+		for(u32 motion = widget->motion_count;
+			(motion > 0) && NameEquals(track->timeline, timeline->name);
+			--motion)
+		{
+			widget_motion_t *it = &widget->motions[motion - 1];
+			if((it->what == track->what) && NameEquals(it->element, track->element))
+			{
+				*it = widget->motions[--widget->motion_count];
+			}
+		}
+	}
+	WidgetApplyTimeline(widget_manager, widget, timeline); // now: it is not seen where it was for a frame
+	return true;
+}
+
+global_f b32
+WidgetManagerStopTimeline(widget_manager_t *widget_manager, widget_handle_t handle)
+{
+	u32 slot = WidgetManagerSlot(widget_manager, handle);
+	b32 b_playing = slot && !NameIsNone(widget_manager->widgets[slot].playing.timeline);
+	if(b_playing)
+	{
+		widget_manager->widgets[slot].playing = {};
+	}
+	return b_playing;
+}
+
+global_f b32
+WidgetManagerIsPlayingTimeline(widget_manager_t *widget_manager, widget_handle_t handle, char *timeline)
+{
+	u32 slot = WidgetManagerSlot(widget_manager, handle);
+	name_t playing = slot ? widget_manager->widgets[slot].playing.timeline : NAME_NONE;
+	return !NameIsNone(playing) && (!timeline || cstr_compare(NameText(playing), timeline));
 }
 
 /* What the game set on its element id, 0 if the widget is gone or it named no element id. */
@@ -729,6 +863,7 @@ struct widget_build_target_t
 	widget_manager_t *widget_manager;
 	widget_t *widget;
 	u32 slot;
+	widget_moment_t *moment; // without a widget: how its elements are
 	u32 value_of_element[WIDGET_ELEMENTS_MAX]; // where what was set on each element is (widget_t::values), WIDGET_ID_NONE if nothing was
 };
 
@@ -745,7 +880,12 @@ WidgetElementLook(widget_asset_t *asset, u32 *textures, u32 idx, widget_build_ta
 	look.value = element->value;
 	look.b_visible = element->b_visible;
 	look.opacity = 1.0f;
-	u32 place = target ? target->value_of_element[idx] : WIDGET_ID_NONE;
+	if(target && target->moment)
+	{
+		look.shift = target->moment->shifts[idx];
+		look.value = target->moment->b_values[idx] ? target->moment->values[idx] : look.value;
+	}
+	u32 place = (target && target->widget) ? target->value_of_element[idx] : WIDGET_ID_NONE;
 	if(place != WIDGET_ID_NONE)
 	{
 		widget_value_t *value = &target->widget->values[place];
@@ -975,13 +1115,56 @@ WidgetBuildElements(ui_state_t *ui, widget_asset_t *asset, u32 *textures, widget
 }
 
 global_f void
-WidgetAssetBuild(ui_state_t *ui, widget_asset_t *asset, u32 *textures, ui_rect_t area, f32 scale, u32 key_seed, u32 extra_flags,
-                 ui_rect_t *out_rects)
+WidgetAssetMomentAt(widget_asset_t *asset, u32 timeline, f32 second, widget_moment_t *out_moment)
 {
+	*out_moment = {};
+	for(u32 idx = 0;
+		(timeline < asset->timeline_count) && (idx < asset->track_count);
+		++idx)
+	{
+		widget_track_t *track = &asset->tracks[idx];
+		u32 element = NameIsNone(track->element) ? WIDGET_ELEMENTS_MAX : WidgetAssetFindElement(asset, NameText(track->element), NameSize(track->element));
+		if(!NameEquals(track->timeline, asset->timelines[timeline].name) || (track->key_count == 0) || (!NameIsNone(track->element) && (element == WIDGET_ELEMENTS_MAX)))
+		{
+			continue;
+		}
+		f32 number = WidgetTrackNumberAt(track, second);
+		widget_shift_t *shift = NameIsNone(track->element) ? &out_moment->whole : &out_moment->shifts[element];
+		if(track->what == WidgetAnimated_Opacity)
+		{
+			shift->transparency = 1.0f - F32Clamp(number, 0.0f, 1.0f);
+		}
+		else if(track->what == WidgetAnimated_X)
+		{
+			shift->x = number;
+		}
+		else if(track->what == WidgetAnimated_Y)
+		{
+			shift->y = number;
+		}
+		else if(element != WIDGET_ELEMENTS_MAX)
+		{
+			out_moment->b_values[element] = true;
+			out_moment->values[element] = number;
+		}
+	}
+}
+
+global_f void
+WidgetAssetBuild(ui_state_t *ui, widget_asset_t *asset, u32 *textures, ui_rect_t area, f32 scale, u32 key_seed, u32 extra_flags,
+                 widget_moment_t *moment, ui_rect_t *out_rects)
+{
+	// At a moment: the whole of it is moved here, each element where it is built.
+	widget_build_target_t target = {};
+	target.moment = moment;
+	widget_shift_t whole = moment ? moment->whole : widget_shift_t{};
+	f32 move_x = F32Floor(whole.x * scale + 0.5f);
+	f32 move_y = F32Floor(whole.y * scale + 0.5f);
+	area = { area.x0 + move_x, area.y0 + move_y, area.x1 + move_x, area.y1 + move_y };
 	ui_rect_t rects[WIDGET_ELEMENTS_MAX];
 	b32 shown[WIDGET_ELEMENTS_MAX];
 	f32 opacity[WIDGET_ELEMENTS_MAX];
-	WidgetBuildElements(ui, asset, textures, 0, key_seed, area, scale, 1.0f, true, extra_flags, rects, shown, opacity);
+	WidgetBuildElements(ui, asset, textures, &target, key_seed, area, scale, 1.0f - whole.transparency, true, extra_flags, rects, shown, opacity);
 	if(out_rects)
 	{
 		bytes_copy(out_rects, rects, sizeof(ui_rect_t) * asset->element_count);
@@ -1006,6 +1189,7 @@ WidgetTick(widget_manager_t *widget_manager, u32 slot, widget_frame_t *frame, ui
 {
 	widget_t *widget = &widget_manager->widgets[slot];
 	widget_asset_slot_t *asset_slot = &widget_manager->assets[widget->asset];
+	WidgetAdvanceTimeline(widget_manager, widget, frame->dt);
 	WidgetAdvanceMotions(widget_manager, widget, frame->dt);
 	if(!ActorHandleIsNone(widget->follow))
 	{

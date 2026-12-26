@@ -81,6 +81,7 @@
 #include "telemetry.cpp"
 #include "animation_tool.cpp"
 #include "widget_tool.cpp"
+#include "widget_timeline_panel.cpp"
 #include "data_asset_inspector.cpp"
 #include "blueprint_editor.cpp"
 #include "editor_tool.cpp"

@@ -32,15 +32,6 @@ struct widget_asset_slot_t
 
 #define WIDGET_VALUES_MAX WIDGET_ELEMENTS_MAX // of a widget: the game's ids, and the elements its blueprint set. Never more than elements it has
 
-/* What an animation moves (WidgetManagerAnimate). */
-enum enum_widget_animated
-{
-	WidgetAnimated_Opacity, // 0 is not seen, 1 is as it is; with what is in it
-	WidgetAnimated_X,       // design pixels from its place, with what is in it
-	WidgetAnimated_Y,
-	WidgetAnimated_Value,   // of a bar
-};
-
 #define WIDGET_MOTIONS_MAX 8 // of a widget, going on at a time
 
 /* A number of an element, or of the whole widget, that is going from one to another. */
@@ -60,6 +51,15 @@ struct widget_shift_t
 	f32 transparency; // 1 - opacity
 	f32 x;            // design pixels
 	f32 y;
+};
+
+/* The timeline of its asset that a widget is playing. */
+struct widget_playing_t
+{
+	name_t timeline;   // none = none
+	f32 at;            // seconds since it began, whichever way it goes
+	b32 b_backwards;   // from its end to its beginning
+	u32 left_tracks;   // a bit for each track of the asset whose number something else moves since (WidgetManagerAnimate): it is not this one's any more
 };
 
 /* What was set on one of its elements: one the game named or, if not, one that its blueprint did. */
@@ -104,6 +104,7 @@ struct widget_t
 	widget_shift_t shift;         // of the whole of it
 	widget_motion_t motions[WIDGET_MOTIONS_MAX];
 	u32 motion_count;
+	widget_playing_t playing;
 };
 
 struct widget_manager_t
@@ -166,6 +167,23 @@ WidgetManagerElementValue(widget_manager_t *widget_manager, widget_t *widget, na
  * element or no room. */
 global_f b32
 WidgetManagerAnimate(widget_manager_t *widget_manager, widget_t *widget, name_t element, u32 what, f32 from, f32 to, f32 seconds);
+
+/** This timeline of its asset plays, from its beginning or, backwards, from its end: at once where it begins, then a frame at a time, and it stays where it
+ * ends. The one there was stops where it is; the same one the other way goes back from where it is. A number that both a timeline and WidgetManagerAnimate
+ * move is of the last one that began. False (logged) if the widget is gone or has no such timeline. */
+MY_GAME_API()
+global_f b32
+WidgetManagerPlayTimeline(widget_manager_t *widget_manager, widget_handle_t widget, char *timeline, b32 b_backwards);
+
+/** The one it plays stops where it is. False if it was playing none. */
+MY_GAME_API()
+global_f b32
+WidgetManagerStopTimeline(widget_manager_t *widget_manager, widget_handle_t widget);
+
+/** If it is playing this one, or any if timeline is 0. */
+MY_GAME_API()
+global_f b32
+WidgetManagerIsPlayingTimeline(widget_manager_t *widget_manager, widget_handle_t widget, char *timeline);
 
 /** The text of a place: up to WIDGET_TEXT_MAX - 1 characters. */
 global_f void
@@ -237,11 +255,23 @@ WidgetManagerSayAppeared(widget_manager_t *widget_manager);
 global_f void
 WidgetManagerClear(widget_manager_t *widget_manager);
 
-/** An asset built as it is, without a widget (the widget tool's preview): in area, at scale; its textures by element (0 = none). Keys
+/* How the elements of an asset are at a second of one of its timelines, without a widget. */
+struct widget_moment_t
+{
+	widget_shift_t whole;
+	widget_shift_t shifts[WIDGET_ELEMENTS_MAX];
+	b32 b_values[WIDGET_ELEMENTS_MAX]; // its Value is said by the timeline
+	f32 values[WIDGET_ELEMENTS_MAX];
+};
+
+global_f void
+WidgetAssetMomentAt(widget_asset_t *asset, u32 timeline, f32 second, widget_moment_t *out_moment);
+
+/** An asset built as it is, or as it is at a moment of a timeline (0 = none), without a widget (the widget tool's preview): in area, at scale; its textures by element (0 = none). Keys
  * from key_seed; extra_flags on every box (UIBoxFlag_NoMouse: the mouse is the tool's). The elements' rects, if out_rects. */
 global_f void
 WidgetAssetBuild(ui_state_t *ui, widget_asset_t *asset, u32 *textures, ui_rect_t area, f32 scale, u32 key_seed, u32 extra_flags,
-                 ui_rect_t *out_rects);
+                 widget_moment_t *moment, ui_rect_t *out_rects);
 
 /** Where every element of an asset is in area at scale (no UI: what a box would be). In widget_asset.cpp. */
 global_f void

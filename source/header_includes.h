@@ -76,6 +76,7 @@
 #include "telemetry.h"
 #include "project_selector.h"
 #include "animation_tool.h"
+#include "widget_timeline_panel.h" // the timelines of a widget: a piece of its tool
 #include "widget_tool.h"
 #include "data_asset_inspector.h"
 #include "blueprint_editor.h"

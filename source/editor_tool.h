@@ -101,6 +101,7 @@ struct editor_rename_t
 {
 	name_t from;
 	name_t to;
+	b32 b_timeline; // of a widget: a timeline, not an element
 };
 
 /** A notice in place of the one there is (EditorNoticeSet). */

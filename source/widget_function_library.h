@@ -43,6 +43,23 @@ MY_GAME_API()
 global_f void
 WidgetAnimationPlay(engine_shared_data_t *shared_data, widget_animation_t *animation, widget_handle_t widget);
 
+/* A timeline of the widget has got to its end, or to its beginning if it went backwards. With one picked, only that one; with none, any of them. One that goes
+ * round and round never ends. */
+MY_FUNCTION(Event, Title="When a timeline ends")
+global_f u32
+OnWidgetTimelineEnd(engine_shared_data_t *shared_data, widget_t *widget, name_t timeline);
+
+/* Plays one of the timelines of the widget, the ones made under its drawing. Backwards, from its end to its beginning: the same one opens and closes. With
+ * wait, it goes on when it is over. */
+MY_FUNCTION(Latent, Title="Play a timeline")
+global_f b32
+WidgetTimelinePlay(blueprint_call_t *call, widget_t *widget, name_t timeline, bool b_backwards, bool b_wait);
+
+/* The timeline that is playing stops: everything stays where it is now. */
+MY_FUNCTION(Title="Stop the timeline")
+global_f void
+WidgetTimelineStop(engine_shared_data_t *shared_data, widget_t *widget);
+
 /* The widget itself, for the boxes that ask for one: self. */
 MY_FUNCTION(Title="This widget")
 global_f widget_handle_t

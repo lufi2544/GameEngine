@@ -68,10 +68,18 @@ WidgetToolCheck(widget_tool_t *tool)
 		widget_element_t *element = &tool->widget.elements[bad];
 		text_format(tool->error, sizeof(tool->error), (char*)"%s: %s", !NameIsNone(element->name) ? NameText(element->name) : (char*)"(no name)", reason);
 	}
+	else if(!WidgetAssetCheckTimelines(&tool->widget, tool->error, &bad))
+	{
+		char reason[SERIALIZER_ERROR_MAX];
+		bytes_copy(reason, tool->error, sizeof(reason));
+		name_t name = (bad < WIDGET_TIMELINES_MAX) ? tool->widget.timelines[bad].name : tool->widget.tracks[bad - WIDGET_TIMELINES_MAX].timeline;
+		text_format(tool->error, sizeof(tool->error), "%s: %s", !NameIsNone(name) ? NameText(name) : (char*)"(no name)", reason);
+	}
 	if(tool->selected >= tool->widget.element_count)
 	{
 		tool->selected = WIDGET_ELEMENTS_MAX;
 	}
+	WidgetTimelinePanelCheck(tool);
 }
 
 /////////////////////
@@ -135,6 +143,7 @@ WidgetToolInit(widget_tool_t *tool, arena_t *memory, engine_shared_data_t *share
 	tool->string_table = SUBSYSTEM(shared_data, StringTable);
 	tool->selected = WIDGET_ELEMENTS_MAX;
 	tool->scale = 1.0f;
+	WidgetTimelinePanelReset(tool);
 }
 
 global_f b32
@@ -159,6 +168,7 @@ WidgetToolOpen(widget_tool_t *tool, name_t file)
 	tool->selected = (tool->widget.element_count > 0) ? 0 : WIDGET_ELEMENTS_MAX;
 	EditorCopiesStart(&tool->history, &tool->widget);
 	tool->drag = WidgetToolDrag_None;
+	WidgetTimelinePanelReset(tool);
 	WidgetToolCheck(tool);
 	if(tool->b_unknown_keys)
 	{
@@ -453,6 +463,12 @@ WidgetToolDeleteElement(widget_tool_t *tool, u32 element)
 	}
 	u32 end = WidgetAssetSubtreeEnd(&tool->widget, element);
 	u32 count = end - element;
+	for(u32 idx = element;
+		idx < end;
+		++idx)
+	{
+		WidgetTimelineFollowElement(tool, tool->widget.elements[idx].name, NAME_NONE); // what moved them goes too
+	}
 	for(u32 idx = end;
 		idx < tool->widget.element_count;
 		++idx)
@@ -580,6 +596,7 @@ WidgetToolRename(widget_tool_t *tool, u32 element, char *name, u32 length)
 			tool->widget.elements[idx].parent = new_name; // interned: the same string is the same pointer
 		}
 	}
+	WidgetTimelineFollowElement(tool, old_name, new_name);
 	WidgetToolCheck(tool);
 
 	// For its blueprint, when it is saved. With no room, that box is said in red there.
@@ -697,7 +714,7 @@ WidgetToolDrawCanvas(ui_draw_list_t *draw, ui_box_t *box)
 	widget_tool_t *tool = g_widget_tool_drawn;
 	ui_rect_t area = tool->area_rect;
 	UIDrawSetClip(draw, box->visible_rect); // the frame of one that is out of the canvas is cut too
-	UIDrawFrame(draw, area, 1.0f, WIDGET_TOOL_AREA);
+	UIDrawFrame(draw, area, 1.0f, tool->timelines.b_seen ? WIDGET_TOOL_PICKED : WIDGET_TOOL_AREA); // it is not the widget as it is
 	if(tool->selected >= tool->widget.element_count)
 	{
 		return;
@@ -781,7 +798,9 @@ WidgetToolBuildCanvas(widget_tool_t *tool, ui_state_t *ui, ui_input_t *input, fo
 		{
 			ui_rect_t in_canvas = { area.x0 - canvas.x0, area.y0 - canvas.y0, area.x1 - canvas.x0, area.y1 - canvas.y0 };
 			UIPushFont(ui, mono_font);
-			WidgetAssetBuild(ui, &tool->widget, textures, in_canvas, tool->scale, 0, UIBoxFlag_NoMouse, 0);
+			widget_moment_t moment;
+			WidgetAssetMomentAt(&tool->widget, tool->timelines.timeline, tool->timelines.second, &moment);
+			WidgetAssetBuild(ui, &tool->widget, textures, in_canvas, tool->scale, 0, UIBoxFlag_NoMouse, tool->timelines.b_seen ? &moment : 0, 0);
 			UIPopFont(ui);
 		}
 	}
@@ -793,7 +812,13 @@ WidgetToolBuildCanvas(widget_tool_t *tool, ui_state_t *ui, ui_input_t *input, fo
 	ui_signal_t signal = UISignalFromBox(ui, over);
 	f32 mouse_x = input->mouse_x;
 	f32 mouse_y = input->mouse_y;
-	if(signal.b_pressed && !NameIsNone(tool->file))
+	if(signal.b_pressed && tool->timelines.b_seen)
+	{
+		// It is seen as it is at a second: back to the widget as it is, with what was pressed picked, and nothing is moved.
+		WidgetTimelinePanelLetGo(tool);
+		tool->selected = WidgetToolElementAt(tool, mouse_x, mouse_y);
+	}
+	else if(signal.b_pressed && !NameIsNone(tool->file))
 	{
 		tool->drag = WidgetToolHandleAt(tool, mouse_x, mouse_y);
 		if(tool->drag == WidgetToolDrag_None)
@@ -1058,6 +1083,13 @@ WidgetToolBuildProperties(widget_tool_t *tool, ui_state_t *ui, ui_rect_t rect)
 
 	u32 picked = tool->selected;
 	widget_element_t *element = WidgetToolSelected(tool);
+	if(!element && tool->timelines.b_picked)
+	{
+		WidgetTimelinePanelBuildProperties(tool, ui);
+		UIPopLabelWidth(ui);
+		UIPanelEnd(ui);
+		return;
+	}
 	if(!element)
 	{
 		UILabel(ui, "Pick an element (canvas or list)");
@@ -1226,7 +1258,11 @@ WidgetToolUpdateKeys(widget_tool_t *tool, ui_state_t *ui)
 		}
 		return;
 	}
-	if(IsKeyJustPressed(InputKey_Backspace))
+	if(IsKeyJustPressed(InputKey_Backspace) && tool->timelines.b_picked)
+	{
+		WidgetTimelinePanelDeletePicked(tool);
+	}
+	else if(IsKeyJustPressed(InputKey_Backspace))
 	{
 		WidgetToolDeleteElement(tool, tool->selected);
 	}
@@ -1264,7 +1300,9 @@ WidgetToolUpdate(widget_tool_t *tool, ui_state_t *ui, ui_input_t *input, ui_draw
 	f32 bottom = input->window_height - margin;
 	f32 left = margin + WIDGET_TOOL_TREE_WIDTH;
 	f32 right = input->window_width - margin - WIDGET_TOOL_PROPERTIES_WIDTH;
-	tool->canvas_rect = { left + margin, WIDGET_TOOL_TOP, right - margin, bottom };
+	f32 timelines_top = NameIsNone(tool->file) ? bottom : (bottom - WidgetTimelinePanelHeight(tool, input->window_height));
+	ui_rect_t timelines = { left + margin, timelines_top, right - margin, bottom };
+	tool->canvas_rect = { left + margin, WIDGET_TOOL_TOP, right - margin, NameIsNone(tool->file) ? bottom : (timelines_top - margin) };
 	ui_rect_t tree = { margin, WIDGET_TOOL_TOP, left, bottom };
 	ui_rect_t properties = { right, WIDGET_TOOL_TOP, right + WIDGET_TOOL_PROPERTIES_WIDTH, bottom };
 
@@ -1273,6 +1311,10 @@ WidgetToolUpdate(widget_tool_t *tool, ui_state_t *ui, ui_input_t *input, ui_draw
 	EditorToolBackground(ui, input);
 
 	WidgetToolBuildCanvas(tool, ui, input, mono_font);
+	if(!NameIsNone(tool->file))
+	{
+		WidgetTimelinePanelBuild(tool, ui, input, timelines, dt);
+	}
 	WidgetToolBuildFilePanel(tool, ui, input->window_width);
 	WidgetToolBuildTree(tool, ui, tree);
 	WidgetToolBuildProperties(tool, ui, properties);
@@ -1281,7 +1323,7 @@ WidgetToolUpdate(widget_tool_t *tool, ui_state_t *ui, ui_input_t *input, ui_draw
 	UIPopTextPadding(ui);
 	UIPopFont(ui);
 	UIEndFrame(ui);
-	EditorNoticeDraw(&tool->notice, ui, dt, draw, font, tool->canvas_rect.x0, tool->canvas_rect.x1, bottom - margin);
+	EditorNoticeDraw(&tool->notice, ui, dt, draw, font, tool->canvas_rect.x0, tool->canvas_rect.x1, tool->canvas_rect.y1 - margin);
 
 	if(ui->active_key == 0)
 	{

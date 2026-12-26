@@ -308,6 +308,225 @@ TEST_CASE_FIXTURE(tests_widget_tool_t, "the event of a button: its blueprint is 
 	PlatformDeleteFile(path);
 }
 
+/* The same widget with a bar and a timeline of 1 second: the title comes down, the bar fills. */
+struct tests_timeline_panel_t : tests_widget_tool_t
+{
+	tests_timeline_panel_t()
+	{
+		TestsWriteTextFile((char*)TESTS_WIDGET_TOOL_FILE, "version 1 asset Widget { width 200 height 100 "
+		                   "element { name \"panel\" type WidgetElement_Panel offsets { x0 10 y0 10 x1 110 y1 60 } } "
+		                   "element { name \"title\" parent \"panel\" type WidgetElement_Label offsets { x0 5 y0 5 x1 95 y1 20 } text \"Title\" } "
+		                   "element { name \"life\" type WidgetElement_ProgressBar offsets { x0 10 y0 70 x1 110 y1 80 } value 0.5 } "
+		                   "timeline { name \"open\" seconds 1 } timeline { name \"other\" seconds 1 } "
+		                   "track { timeline \"open\" element \"title\" what WidgetAnimated_Y key_count 2 keys { { value -20 } { time 1 } } } "
+		                   "track { timeline \"other\" element \"title\" what WidgetAnimated_X key_count 1 } "
+		                   "track { timeline \"open\" element \"life\" what WidgetAnimated_Value key_count 2 keys { { } { time 0.5 value 1 } } } }");
+		REQUIRE(WidgetToolOpen(tool, NameFromText(TestsLevelStrings(), (char*)TESTS_WIDGET_TOOL_FILE)));
+		Frame();
+		Frame();
+	}
+
+	f32 X(f32 second)
+	{
+		return WidgetTimelineSecondToX(tool, second);
+	}
+
+	f32 Y(u32 row)
+	{
+		return tool->timelines.lanes.y0 + WIDGET_TIMELINE_RULER + WIDGET_TIMELINE_ROW * ((f32)row + 0.5f);
+	}
+
+	void ClickText(const char *text)
+	{
+		ui_box_t *box = TestsEditorFindUIBox(&window.ui, (char*)text, true);
+		CAPTURE(text);
+		REQUIRE(box);
+		Click((box->rect.x0 + box->rect.x1) * 0.5f, (box->rect.y0 + box->rect.y1) * 0.5f);
+		Frame();
+	}
+
+	widget_track_t *Track(u32 track)
+	{
+		return &tool->widget.tracks[track];
+	}
+};
+
+TEST_CASE_FIXTURE(tests_timeline_panel_t, "the timelines: under the drawing; the second dragged and Play show the widget as it is then, and none of it is written")
+{
+	CHECK(tool->canvas_rect.y1 < tool->timelines.lanes.y0);
+	CHECK_EQ(tool->timelines.timeline, 0u);
+	f32 y = tool->timelines.lanes.y0 + 5.0f;
+	Drag(X(0.0f), y, X(0.5f), y);
+	CHECK(tool->timelines.b_seen);
+	CHECK(tool->timelines.b_picked);
+	CHECK_EQ(tool->selected, (u32)WIDGET_ELEMENTS_MAX);
+	CHECK(tool->timelines.second == doctest::Approx(0.5f).epsilon(0.02));
+	widget_moment_t moment;
+	WidgetAssetMomentAt(&tool->widget, 0, 0.5f, &moment);
+	CHECK_EQ(moment.shifts[Find("title")].y, -10.0f);
+	CHECK_EQ(moment.values[Find("life")], 1.0f);
+	CHECK_EQ(moment.shifts[Find("title")].x, 0.0f); // of the other timeline
+	CHECK_FALSE(WidgetToolIsDirty(tool));
+
+	// Played to its end, and there it stays.
+	ClickText("Play");
+	CHECK(tool->timelines.b_playing);
+	for(u32 idx = 0;
+		idx < 80;
+		++idx)
+	{
+		Frame();
+	}
+	CHECK_FALSE(tool->timelines.b_playing);
+	CHECK_EQ(tool->timelines.second, 1.0f);
+	CHECK(tool->timelines.b_seen);
+
+	// A click on the drawing: the widget as it is, what is there picked, and it does not move.
+	ui_rect_t panel = tool->element_rects[Find("panel")];
+	Drag(panel.x1 - 10.0f, panel.y1 - 10.0f, panel.x1 + 40.0f, panel.y1);
+	CHECK_FALSE(tool->timelines.b_seen);
+	CHECK_FALSE(tool->timelines.b_picked);
+	CHECK_EQ(tool->selected, Find("panel"));
+	CHECK_FALSE(WidgetToolIsDirty(tool));
+
+	// Folded, the drawing has its room.
+	f32 bottom = tool->canvas_rect.y1;
+	ClickText("Fold");
+	Frame();
+	CHECK(tool->canvas_rect.y1 > bottom);
+	ClickText("Unfold");
+	Frame();
+	CHECK_EQ(tool->canvas_rect.y1, bottom);
+}
+
+TEST_CASE_FIXTURE(tests_timeline_panel_t, "keys: picked and dragged between the ones around, a whole drag undone at once; made with a double click where the line is; deleted")
+{
+	// Its second line is the third track: the one in between is of the other timeline.
+	Drag(X(0.5f), Y(1), X(0.7f), Y(1));
+	CHECK_EQ(tool->timelines.track, 2u);
+	CHECK_EQ(tool->timelines.key, 1u);
+	CHECK(Track(2)->keys[1].time == doctest::Approx(0.7f).epsilon(0.02));
+	CHECK(tool->timelines.second == Track(2)->keys[1].time); // seen where it is
+	CHECK_EQ(tool->history.count, 2u);
+	WidgetToolUndo(tool);
+	CHECK_EQ(Track(2)->keys[1].time, 0.5f);
+	Drag(X(0.5f), Y(1), X(0.0f) - 100.0f, Y(1));
+	CHECK_EQ(Track(2)->keys[1].time, 0.01f); // not over the one before
+	WidgetToolUndo(tool);
+
+	// A key halfway: it says what the line said, nothing changes.
+	window.input.time = 10.0;
+	Click(X(0.5f), Y(0));
+	window.input.time = 10.1;
+	Click(X(0.5f), Y(0));
+	REQUIRE_EQ(Track(0)->key_count, 3u);
+	CHECK(Track(0)->keys[1].value == doctest::Approx(-10.0f).epsilon(0.02));
+	CHECK_EQ(tool->timelines.key, 1u);
+	CHECK(tool->error[0] == 0);
+
+	// Backspace: the key, and with none picked the track. Never an element.
+	SetKeyState(InputKey_Backspace, true);
+	Frame();
+	SetKeyState(InputKey_Backspace, false);
+	Frame();
+	CHECK_EQ(Track(0)->key_count, 2u);
+	CHECK_EQ(tool->widget.element_count, 3u);
+	SetKeyState(InputKey_Backspace, true);
+	Frame();
+	SetKeyState(InputKey_Backspace, false);
+	Frame();
+	CHECK_EQ(tool->widget.track_count, 2u);
+	CHECK_EQ(tool->widget.element_count, 3u);
+	REQUIRE(WidgetToolSave(tool));
+}
+
+TEST_CASE_FIXTURE(tests_timeline_panel_t, "tracks: a new one says what its element is now, only what can move and is not moved yet; its keys are as many as fit")
+{
+	u32 made = WidgetTimelineAddTrack(tool, Find("title"));
+	REQUIRE(made < WIDGET_TRACKS_MAX);
+	CHECK_EQ(Track(made)->what, WidgetAnimated_Opacity);
+	CHECK_EQ(Track(made)->keys[0].value, 1.0f);
+	CHECK_EQ(Track(made)->keys[1].time, 1.0f);
+	CHECK_FALSE(WidgetTimelineSetWhat(tool, made, WidgetAnimated_Y));     // the first track moves it
+	CHECK_FALSE(WidgetTimelineSetWhat(tool, made, WidgetAnimated_Value)); // it is not a bar
+	CHECK(WidgetTimelineSetWhat(tool, made, WidgetAnimated_X));
+	CHECK_EQ(Track(made)->keys[0].value, 0.0f);
+	CHECK(WidgetTimelineAddTrack(tool, Find("title")) < WIDGET_TRACKS_MAX);
+	CHECK_EQ(WidgetTimelineAddTrack(tool, Find("title")), (u32)WIDGET_TRACKS_MAX); // all of it moves
+	REQUIRE(WidgetTimelineAddTrack(tool, WIDGET_ELEMENTS_MAX) < WIDGET_TRACKS_MAX);  // the whole widget
+	for(u32 idx = 0;
+		idx < WIDGET_KEYS_MAX - 2;
+		++idx)
+	{
+		CHECK(WidgetTimelineAddKey(tool, made, 0.1f * (f32)(idx + 1)));
+	}
+	CHECK_FALSE(WidgetTimelineAddKey(tool, made, 0.95f));
+	CHECK(WidgetTimelineAddKey(tool, made, 0.1f)); // it is there: picked
+	CHECK_EQ(tool->timelines.key, 1u);
+	WidgetToolCheck(tool);
+	CHECK_EQ(TestsText(tool->error), "");
+}
+
+TEST_CASE_FIXTURE(tests_timeline_panel_t, "a timeline is made, called another way and deleted with its tracks; it does not last less than its keys")
+{
+	ClickText("+ New");
+	CHECK_EQ(tool->widget.timeline_count, 3u);
+	CHECK_EQ(tool->timelines.timeline, 2u);
+	CHECK_EQ(TestsText(NameText(tool->widget.timelines[2].name)), "timeline");
+	CHECK_FALSE(WidgetTimelineRename(tool, 2, (char*)"open", 4));
+	CHECK_FALSE(WidgetTimelineRename(tool, 2, (char*)"", 0));
+	CHECK(WidgetTimelineRename(tool, 0, (char*)"enter", 5));
+	CHECK_EQ(TestsText(NameText(Track(0)->timeline)), "enter");
+	CHECK_EQ(tool->rename_count, 1u);
+	CHECK(tool->renames[0].b_timeline);
+	WidgetTimelineSetSeconds(tool, 0, 0.2f);
+	CHECK_EQ(tool->widget.timelines[0].seconds, 1.0f); // its last key
+	WidgetTimelineSetSeconds(tool, 0, 2.0f);
+	CHECK_EQ(tool->widget.timelines[0].seconds, 2.0f);
+	WidgetTimelineDelete(tool, 0);
+	CHECK_EQ(tool->widget.timeline_count, 2u);
+	CHECK_EQ(tool->widget.track_count, 1u); // the one of the other
+	WidgetToolCheck(tool);
+	CHECK_EQ(TestsText(tool->error), "");
+	Frame();
+	WidgetToolUndo(tool);
+	CHECK_EQ(tool->widget.track_count, 3u);
+}
+
+TEST_CASE_FIXTURE(tests_timeline_panel_t, "an element with another name keeps its tracks; deleted, with what is in it, they go")
+{
+	REQUIRE(WidgetToolRename(tool, Find("title"), (char*)"head", 4));
+	CHECK_EQ(TestsText(NameText(Track(0)->element)), "head");
+	CHECK(tool->error[0] == 0);
+	WidgetToolDeleteElement(tool, Find("panel")); // the title is in it
+	CHECK_EQ(tool->widget.track_count, 1u);
+	CHECK_EQ(TestsText(NameText(Track(0)->element)), "life");
+	CHECK(tool->error[0] == 0);
+}
+
+TEST_CASE_FIXTURE(tests_widget_tool_t, "a widget with a blueprint is opened, and saved, with it")
+{
+	TestsWriteTextFile((char*)TESTS_WIDGET_TOOL_FILE, "version 1 asset Widget { blueprint \"../data/blueprints/some.asset\" element { name \"panel\" } }");
+	REQUIRE(WidgetToolOpen(tool, NameFromText(TestsLevelStrings(), (char*)TESTS_WIDGET_TOOL_FILE)));
+	CHECK_EQ(TestsText(NameText(tool->widget.blueprint.path)), "../data/blueprints/some.asset");
+	Element("panel")->offsets.x1 = 50.0f;
+	REQUIRE(WidgetToolSave(tool));
+	CHECK(TestsContains(TestsReadTextFile(TESTS_WIDGET_TOOL_FILE).to_cstr(), (char*)"some.asset"));
+}
+
+TEST_CASE_FIXTURE(tests_widget_tool_t, "without timelines: only the button that makes the first one")
+{
+	Click(tool->canvas_rect.x0 + 40.0f, tool->canvas_rect.y1 + WIDGET_TOOL_MARGIN + 14.0f); // + New timeline
+	Frame();
+	CHECK_EQ(tool->widget.timeline_count, 1u);
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"Play", true));
+	Frame();
+	WidgetToolUndo(tool);
+	Frame();
+	CHECK_EQ(tool->widget.timeline_count, 0u);
+	CHECK_EQ(tool->timelines.timeline, (u32)WIDGET_TIMELINES_MAX);
+}
+
 TEST_SUITE_END();
 
 #endif // WITH_EDITOR

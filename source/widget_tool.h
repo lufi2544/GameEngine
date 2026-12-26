@@ -8,6 +8,7 @@
  *   - middle: the widget drawn by the same code as the game (WidgetAssetBuild), at a whole scale. A click picks the element under the
  *     mouse; dragging moves it; the squares at its corners resize it (Ctrl: in steps of WIDGET_TOOL_SNAP design pixels). The
  *     arrows move it a design pixel (Shift: WIDGET_TOOL_SNAP);
+ *   - under it: its timelines (widget_timeline_panel.h), and the drawing as it is at the second that is seen there;
  *   - right: the widget's size and its blueprint (Add blueprint makes one, that begins when the widget appears), and the element's values. A preset of anchors, or another parent, keeps it where it is on screen.
  *
  * Its elements are kept in the order of the tree (WidgetAssetSortTree): what is in an element is one block of the list. Undo keeps
@@ -100,6 +101,8 @@ struct widget_tool_t
 	// The elements that have another name since the last save, in order: with it, its blueprint is told (BlueprintEditorRenameElements).
 	editor_rename_t renames[WIDGET_TOOL_RENAMES_MAX];
 	u32 rename_count;
+
+	widget_timeline_panel_t timelines;
 };
 
 /** memory: WIDGET_TOOL_MEMORY bytes. Nothing open. */

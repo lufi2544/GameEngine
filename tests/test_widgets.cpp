@@ -952,4 +952,216 @@ TEST_CASE_FIXTURE(tests_widget_animation_t, "the four animations of the game and
 	}
 }
 
+/////////////
+/// Timelines
+
+#define TESTS_WIDGET_TIMELINES \
+	" timeline { name \"open\" seconds 1 } timeline { name \"blink\" seconds 0.5 b_loop true }" \
+	" track { timeline \"open\" element \"title\" what WidgetAnimated_Y key_count 2 keys { { time 0.25 value -20 } { time 0.75 } } }" \
+	" track { timeline \"open\" what WidgetAnimated_Opacity key_count 2 keys { { } { time 1 value 1 ease WidgetEase_Smooth } } }" \
+	" track { timeline \"open\" element \"life\" what WidgetAnimated_Value key_count 3 keys { { value 0.25 } { time 0.5 value 1 ease WidgetEase_Step } { time 1 value 0.5 } } }" \
+	" track { timeline \"blink\" element \"yes\" what WidgetAnimated_Opacity key_count 2 keys { { value 1 } { time 0.5 } } }"
+
+struct tests_widget_timeline_t : tests_widget_animation_t
+{
+	tests_widget_timeline_t()
+	{
+		Write("{ id 1 function \"OnWidgetAppear\" }");
+		Asset(TESTS_WIDGET_TIMELINES);
+	}
+
+	/** Its widget's file, with these timelines. */
+	void Asset(const char *timelines)
+	{
+		TestsWriteTextFile((char*)TESTS_WIDGET_WITH_BLUEPRINT, TestsFormat("version 1 asset Widget { width 200 height 100 blueprint \"" TESTS_BLUEPRINT_FILE "\" "
+		                   "element { name \"title\" type WidgetElement_Label offsets { x0 0 y0 0 x1 100 y1 20 } text \"Hello\" } "
+		                   "element { name \"yes\" type WidgetElement_Button offsets { x0 0 y0 20 x1 100 y1 40 } } "
+		                   "element { name \"life\" type WidgetElement_ProgressBar offsets { x0 0 y0 60 x1 100 y1 80 } } %s }", timelines).to_cstr());
+	}
+};
+
+TEST_CASE_FIXTURE(tests_widget_timeline_t, "a widget's timelines: read, written back the same; each ease halfway, before the first key and after the last; what is wrong is refused")
+{
+	static widget_asset_t asset;
+	static widget_asset_t again;
+	char error[SERIALIZER_ERROR_MAX];
+	REQUIRE(WidgetAssetLoad(&g_engine->shared_data, (char*)TESTS_WIDGET_WITH_BLUEPRINT, &asset, error));
+	REQUIRE_EQ(asset.timeline_count, 2u);
+	REQUIRE_EQ(asset.track_count, 4u);
+	CHECK(asset.timelines[1].b_loop);
+	REQUIRE(WidgetAssetSave((char*)TESTS_WIDGET_WITH_BLUEPRINT, &asset));
+	REQUIRE(WidgetAssetLoad(&g_engine->shared_data, (char*)TESTS_WIDGET_WITH_BLUEPRINT, &again, error));
+	CHECK(WidgetAssetEqual(&asset, &again));
+	again.tracks[2].keys[1].value = 0.9f;
+	CHECK_FALSE(WidgetAssetEqual(&asset, &again));
+
+	widget_track_t *slide = &asset.tracks[0];
+	CHECK_EQ(WidgetTrackNumberAt(slide, 0.0f), -20.0f);
+	CHECK_EQ(WidgetTrackNumberAt(slide, 0.5f), -10.0f);
+	CHECK_EQ(WidgetTrackNumberAt(slide, 1.0f), 0.0f);
+	widget_track_t *smooth = &asset.tracks[1];
+	CHECK(WidgetTrackNumberAt(smooth, 0.25f) < 0.2f);
+	CHECK_EQ(WidgetTrackNumberAt(smooth, 0.5f), 0.5f);
+	widget_track_t *step = &asset.tracks[2];
+	CHECK_EQ(WidgetTrackNumberAt(step, 0.49f), 0.25f);
+	CHECK_EQ(WidgetTrackNumberAt(step, 0.5f), 1.0f);
+	CHECK_EQ(WidgetTrackNumberAt(step, 0.75f), 0.75f); // linear after it
+
+	// In the order of the tree, everything that is not an element stays.
+	WidgetAssetSortTree(&asset);
+	CHECK_EQ(asset.track_count, 4u);
+	CHECK_FALSE(NameIsNone(asset.blueprint.path));
+
+	const char *broken[] =
+	{
+		"timeline { seconds 1 }",
+		"timeline { name \"a\" }",                                                                                      // it lasts nothing
+		"timeline { name \"a\" seconds 1 } timeline { name \"a\" seconds 1 }",
+		"track { timeline \"a\" key_count 1 }",                                                                         // no such timeline
+		"timeline { name \"a\" seconds 1 } track { timeline \"a\" element \"nobody\" key_count 1 }",
+		"timeline { name \"a\" seconds 1 } track { timeline \"a\" element \"yes\" }",                                  // no keys
+		"timeline { name \"a\" seconds 1 } track { timeline \"a\" element \"yes\" key_count 9 }",
+		"timeline { name \"a\" seconds 1 } track { timeline \"a\" what WidgetAnimated_Value key_count 1 }",             // the whole widget has no value
+		"timeline { name \"a\" seconds 1 } track { timeline \"a\" key_count 2 keys { { time 0.5 } { time 0.5 } } }",
+		"timeline { name \"a\" seconds 1 } track { timeline \"a\" key_count 1 keys { { time 1.5 } } }",
+		"timeline { name \"a\" seconds 1 } track { timeline \"a\" key_count 1 } track { timeline \"a\" key_count 1 }", // the same twice
+	};
+	for(u32 idx = 0;
+		idx < ArrayCount(broken);
+		++idx)
+	{
+		CAPTURE(broken[idx]);
+		Asset(broken[idx]);
+		CHECK_FALSE(WidgetAssetLoad(&g_engine->shared_data, (char*)TESTS_WIDGET_WITH_BLUEPRINT, &again, error));
+	}
+}
+
+TEST_CASE_FIXTURE(tests_widget_timeline_t, "a timeline plays: at once where it begins, all its tracks, and it stays where it ends; backwards, and back from halfway")
+{
+	widget_handle_t widget = Spawn();
+	Frame(0.0f);
+	CHECK_FALSE(WidgetManagerPlayTimeline(widget_manager, widget, (char*)"nobody", false));
+	CHECK_FALSE(WidgetManagerPlayTimeline(widget_manager, WIDGET_HANDLE_NONE, (char*)"open", false));
+	REQUIRE(WidgetManagerPlayTimeline(widget_manager, widget, (char*)"open", false));
+	CHECK_EQ(It(widget)->shift.transparency, 1.0f);
+	CHECK_EQ(Value(widget, "title")->shift.y, -20.0f);
+	CHECK(WidgetManagerIsPlayingTimeline(widget_manager, widget, (char*)"open"));
+	CHECK_FALSE(WidgetManagerIsPlayingTimeline(widget_manager, widget, (char*)"blink"));
+	Frame(0.5f);
+	CHECK_EQ(Value(widget, "title")->shift.y, -10.0f);
+	CHECK_EQ(It(widget)->shift.transparency, 0.5f);
+	CHECK_EQ(Value(widget, "life")->value, 1.0f);
+
+	// The other way: from here.
+	REQUIRE(WidgetManagerPlayTimeline(widget_manager, widget, (char*)"open", true));
+	CHECK_EQ(Value(widget, "title")->shift.y, -10.0f);
+	Frame(0.125f);
+	CHECK_EQ(Value(widget, "title")->shift.y, -15.0f);
+	Frame(1.0f);
+	CHECK_EQ(Value(widget, "title")->shift.y, -20.0f);
+	CHECK_EQ(It(widget)->shift.transparency, 1.0f);
+	CHECK_FALSE(WidgetManagerIsPlayingTimeline(widget_manager, widget, 0));
+
+	// Backwards from its end; stopped, it stays there.
+	REQUIRE(WidgetManagerPlayTimeline(widget_manager, widget, (char*)"open", true));
+	CHECK_EQ(It(widget)->shift.transparency, 0.0f);
+	Frame(0.5f);
+	CHECK(WidgetManagerStopTimeline(widget_manager, widget));
+	CHECK_FALSE(WidgetManagerStopTimeline(widget_manager, widget));
+	Frame(1.0f);
+	CHECK_EQ(It(widget)->shift.transparency, 0.5f);
+
+	// Round and round.
+	REQUIRE(WidgetManagerPlayTimeline(widget_manager, widget, (char*)"blink", false));
+	Frame(1.25f);
+	CHECK(Value(widget, "yes")->shift.transparency == doctest::Approx(0.5f));
+	CHECK(WidgetManagerIsPlayingTimeline(widget_manager, widget, (char*)"blink"));
+}
+
+TEST_CASE_FIXTURE(tests_widget_timeline_t, "a timeline and an animation of the same number: the last one that began has it; the rest of the timeline goes on")
+{
+	widget_handle_t widget = Spawn();
+	Frame(0.0f);
+	REQUIRE(Animate(widget, "title", WidgetAnimated_Y, 100.0f, 50.0f, 10.0f));
+	REQUIRE(WidgetManagerPlayTimeline(widget_manager, widget, (char*)"open", false));
+	CHECK_EQ(It(widget)->motion_count, 0u);
+	Frame(0.5f);
+	CHECK_EQ(Value(widget, "title")->shift.y, -10.0f);
+
+	// From where the timeline had it.
+	REQUIRE(Animate(widget, "title", WidgetAnimated_Y, 100.0f, 40.0f, 0.25f));
+	CHECK_EQ(Value(widget, "title")->shift.y, -10.0f);
+	Frame(0.25f);
+	CHECK_EQ(Value(widget, "title")->shift.y, 40.0f);
+	Frame(0.125f);
+	CHECK_EQ(Value(widget, "title")->shift.y, 40.0f); // not taken back
+	CHECK(Value(widget, "life")->value == doctest::Approx(0.625f));
+}
+
+TEST_CASE_FIXTURE(tests_widget_timeline_t, "its boxes: played and waited for, its end is heard; one that never ends is not waited for, and one that is not there says so")
+{
+	Write("{ id 1 function \"OnWidgetAppear\" next { 2 } }"
+	      "{ id 2 function \"WidgetTimelinePlay\" next { 3 } values { { name \"timeline\" text \"open\" } { name \"b_wait\" text \"true\" } } }"
+	      "{ id 3 function \"WidgetElementSetText\" next { 4 } values { { name \"element\" text \"yes\" } { name \"text\" text \"waited\" } } }"
+	      "{ id 4 function \"WidgetTimelinePlay\" next { 5 } values { { name \"timeline\" text \"nobody\" } { name \"b_wait\" text \"true\" } } }"
+	      "{ id 5 function \"WidgetTimelinePlay\" next { 6 } values { { name \"timeline\" text \"blink\" } { name \"b_wait\" text \"true\" } } }"
+	      "{ id 6 function \"WidgetTimelineStop\" }"
+	      "{ id 7 function \"OnWidgetTimelineEnd\" next { 8 } values { { name \"timeline\" text \"open\" } } }"
+	      "{ id 8 function \"WidgetElementSetText\" values { { name \"element\" text \"title\" } { name \"text\" text \"ended\" } } }"
+	      "{ id 9 function \"OnWidgetTimelineEnd\" next { 10 } values { { name \"timeline\" text \"blink\" } } }"
+	      "{ id 10 function \"WidgetHide\" }");
+	widget_handle_t widget = Spawn();
+	Frame(0.0f);
+	Frame(0.5f);
+	CHECK_FALSE(Value(widget, "yes")->b_text);
+	Frame(0.6f);
+	Frame(0.01f);
+	Frame(0.01f);
+	CHECK_EQ(TestsText(Value(widget, "yes")->text), "waited");
+	CHECK_EQ(TestsText(Value(widget, "title")->text), "ended");
+	Frame(0.01f);
+	Frame(0.01f);
+	name_t file = NameFromText(TestsLevelStrings(), (char*)TESTS_BLUEPRINT_FILE);
+	blueprint_error_t *error = BlueprintManagerLastError(&blueprint_manager, file, 4);
+	REQUIRE(error);
+	CHECK(TestsContains(error->text, (char*)"no timeline \"nobody\""));
+	error = BlueprintManagerLastError(&blueprint_manager, file, 5);
+	REQUIRE(error);
+	CHECK(TestsContains(error->text, (char*)"never ends"));
+	CHECK_FALSE(WidgetManagerIsPlayingTimeline(widget_manager, widget, 0)); // box 6 stopped it
+	CHECK(It(widget)->b_visible);
+	CHECK_EQ(blueprint_manager.run_count, 0u);
+}
+
+TEST_CASE_FIXTURE(tests_widget_timeline_t, "its file saved again while it plays: it goes on with the new one; without it, it stops")
+{
+	widget_handle_t widget = Spawn();
+	Frame(0.0f);
+	REQUIRE(WidgetManagerPlayTimeline(widget_manager, widget, (char*)"open", false));
+	Frame(0.5f);
+	Asset("timeline { name \"open\" seconds 2 } track { timeline \"open\" element \"yes\" what WidgetAnimated_X key_count 2 keys { { } { time 2 value 20 } } }");
+	It(widget);
+	widget_manager->assets[It(widget)->asset].write_time = 0;
+	widget_manager->reload_seconds = WIDGET_RELOAD_SECONDS;
+	Frame(0.5f);
+	CHECK_EQ(Value(widget, "yes")->shift.x, 10.0f);
+	Asset("");
+	widget_manager->assets[It(widget)->asset].write_time = 0;
+	widget_manager->reload_seconds = WIDGET_RELOAD_SECONDS;
+	Frame(0.1f);
+	CHECK_FALSE(WidgetManagerIsPlayingTimeline(widget_manager, widget, 0));
+	CHECK_EQ(Value(widget, "yes")->shift.x, 10.0f);
+}
+
+TEST_CASE_FIXTURE(tests_widget_timeline_t, "moved in no time at all: both ways, not only the first one")
+{
+	Write("{ id 1 function \"OnWidgetAppear\" next { 2 } }"
+	      "{ id 2 function \"WidgetElementMove\" values { { name \"element\" text \"yes\" } { name \"to_x\" text \"7\" } { name \"to_y\" text \"9\" } } }");
+	widget_handle_t widget = Spawn();
+	Frame(0.01f);
+	Frame(0.01f);
+	CHECK_EQ(Value(widget, "yes")->shift.x, 7.0f);
+	CHECK_EQ(Value(widget, "yes")->shift.y, 9.0f);
+}
+
 TEST_SUITE_END();

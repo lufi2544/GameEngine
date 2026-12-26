@@ -697,15 +697,29 @@ BlueprintEditorAssets(blueprint_editor_t *blueprint_editor)
 	return blueprint_editor->shared_data ? SUBSYSTEM(blueprint_editor->shared_data, AssetManager) : 0;
 }
 
-/** The element with this name of the widgets that have the blueprint, 0 if none has it. */
+/** If what is a `part` can be picked where a `wanted` one is: a button is an element. */
+internal_f b32
+BlueprintEditorPartFits(u32 part, u32 wanted)
+{
+	return (part == wanted) || ((wanted == BlueprintEditorPart_Element) && (part == BlueprintEditorPart_Button));
+}
+
+/** What a parameter with this name picks (BLUEPRINT_BUTTON, BLUEPRINT_TIMELINE; the rest, an element). */
+internal_f u32
+BlueprintEditorPartOfParameter(char *name)
+{
+	return cstr_compare(name, (char*)BLUEPRINT_BUTTON) ? BlueprintEditorPart_Button : cstr_compare(name, (char*)BLUEPRINT_TIMELINE) ? BlueprintEditorPart_Timeline : BlueprintEditorPart_Element;
+}
+
+/** The part with this name of the widgets that have the blueprint, 0 if none has it. */
 internal_f blueprint_editor_element_t*
-BlueprintEditorFindElement(blueprint_editor_t *blueprint_editor, name_t name)
+BlueprintEditorFindPart(blueprint_editor_t *blueprint_editor, name_t name, u32 wanted)
 {
 	for(u32 idx = 0;
 		idx < blueprint_editor->element_count;
 		++idx)
 	{
-		if(NameEquals(blueprint_editor->elements[idx].name, name))
+		if(NameEquals(blueprint_editor->elements[idx].name, name) && BlueprintEditorPartFits(blueprint_editor->elements[idx].part, wanted))
 		{
 			return &blueprint_editor->elements[idx];
 		}
@@ -769,9 +783,20 @@ BlueprintEditorReadWidgets(blueprint_editor_t *blueprint_editor, f32 dt)
 			++element)
 		{
 			name_t name = widget->elements[element].name;
-			if((blueprint_editor->element_count < ArrayCount(blueprint_editor->elements)) && !BlueprintEditorFindElement(blueprint_editor, name))
+			if((blueprint_editor->element_count < ArrayCount(blueprint_editor->elements)) && !BlueprintEditorFindPart(blueprint_editor, name, BlueprintEditorPart_Element))
 			{
-				blueprint_editor->elements[blueprint_editor->element_count++] = { name, (widget->elements[element].type == WidgetElement_Button) };
+				b32 b_button = (widget->elements[element].type == WidgetElement_Button);
+				blueprint_editor->elements[blueprint_editor->element_count++] = { name, (u32)(b_button ? BlueprintEditorPart_Button : BlueprintEditorPart_Element) };
+			}
+		}
+		for(u32 timeline = 0;
+			timeline < widget->timeline_count;
+			++timeline)
+		{
+			name_t name = widget->timelines[timeline].name;
+			if((blueprint_editor->element_count < ArrayCount(blueprint_editor->elements)) && !BlueprintEditorFindPart(blueprint_editor, name, BlueprintEditorPart_Timeline))
+			{
+				blueprint_editor->elements[blueprint_editor->element_count++] = { name, BlueprintEditorPart_Timeline };
 			}
 		}
 	}
@@ -808,12 +833,13 @@ BlueprintEditorReadAgain(blueprint_editor_t *blueprint_editor, f32 dt)
 	EditorCopiesStart(&blueprint_editor->history, blueprint_editor->working);
 }
 
-/** If this parameter of a function is an element of the widget it is about. */
+/** If this parameter of a function is an element of the widget it is about, or one of its timelines. */
 internal_f b32
 BlueprintEditorIsElement(blueprint_function_desc_t *function, member_definition *member)
 {
 	return BlueprintFunctionIsAboutWidget(function) && (member->meta_type == MetaType_name_t) &&
-	       (cstr_compare(member->name, (char*)BLUEPRINT_ELEMENT) || cstr_compare(member->name, (char*)BLUEPRINT_BUTTON));
+	       (cstr_compare(member->name, (char*)BLUEPRINT_ELEMENT) || cstr_compare(member->name, (char*)BLUEPRINT_BUTTON) ||
+	        cstr_compare(member->name, (char*)BLUEPRINT_TIMELINE));
 }
 
 /** If this value of a box says an element of the widget: a parameter, or the Input of an animation that is played on it, not on another one. */
@@ -844,36 +870,43 @@ BlueprintEditorElementProblem(blueprint_editor_t *blueprint_editor, blueprint_no
 		{
 			continue;
 		}
-		blueprint_editor_element_t *element = BlueprintEditorFindElement(blueprint_editor, value->text);
-		b32 b_button = cstr_compare(NameText(value->name), (char*)BLUEPRINT_BUTTON);
-		if(!element || (b_button && !element->b_button))
+		u32 wanted = BlueprintEditorPartOfParameter(NameText(value->name));
+		if(!BlueprintEditorFindPart(blueprint_editor, value->text, wanted))
 		{
-			text_format(problem, SERIALIZER_ERROR_MAX, "the widget has no %s \"%s\": pick another one, or save the widget if it is new", b_button ? "button" : "element", NameText(value->text));
+			text_format(problem, SERIALIZER_ERROR_MAX, "the widget has no %s \"%s\": pick another one, or save the widget if it is new", (char*)((wanted == BlueprintEditorPart_Button) ? "button" : (wanted == BlueprintEditorPart_Timeline) ? "timeline" : "element"), NameText(value->text));
 			return true;
 		}
 	}
 	return false;
 }
 
+/** If the widget has an element called so, or a timeline. */
+internal_f b32
+BlueprintEditorWidgetHas(widget_asset_t *widget, name_t name, b32 b_timeline)
+{
+	return b_timeline ? (WidgetAssetFindTimeline(widget, name) != WIDGET_TIMELINES_MAX) :
+	                    (WidgetAssetFindElement(widget, NameText(name), cstr_size(NameText(name))) != WIDGET_ELEMENTS_MAX);
+}
+
 /** How the widget calls now what was called so: itself if it is still there, none if nobody knows. */
 internal_f name_t
-BlueprintEditorFollowRenames(widget_asset_t *widget, editor_rename_t *renames, u32 rename_count, name_t name)
+BlueprintEditorFollowRenames(widget_asset_t *widget, editor_rename_t *renames, u32 rename_count, name_t name, b32 b_timeline)
 {
 	for(u32 idx = 0;
-		(idx < rename_count) && (WidgetAssetFindElement(widget, NameText(name), cstr_size(NameText(name))) == WIDGET_ELEMENTS_MAX);
+		(idx < rename_count) && !BlueprintEditorWidgetHas(widget, name, b_timeline);
 		++idx)
 	{
-		if(NameEquals(renames[idx].from, name))
+		if(NameEquals(renames[idx].from, name) && ((renames[idx].b_timeline != 0) == (b_timeline != 0)))
 		{
 			name = renames[idx].to;
 		}
 	}
-	return (WidgetAssetFindElement(widget, NameText(name), cstr_size(NameText(name))) == WIDGET_ELEMENTS_MAX) ? NAME_NONE : name;
+	return BlueprintEditorWidgetHas(widget, name, b_timeline) ? name : NAME_NONE;
 }
 
-/** If another widget with this blueprint has an element called so. */
+/** If another widget with this blueprint has an element called so, or a timeline. */
 internal_f b32
-BlueprintEditorOtherWidgetHas(engine_shared_data_t *shared_data, asset_registry_t *asset_registry, name_t blueprint, name_t widget_file, name_t element)
+BlueprintEditorOtherWidgetHas(engine_shared_data_t *shared_data, asset_registry_t *asset_registry, name_t blueprint, name_t widget_file, name_t element, b32 b_timeline)
 {
 	SCRATCH_ARENA(&g_memory.transient);
 	widget_asset_t *other = push_struct(temp_arena, widget_asset_t);
@@ -884,7 +917,7 @@ BlueprintEditorOtherWidgetHas(engine_shared_data_t *shared_data, asset_registry_
 		asset_t *asset = &asset_registry->assets[idx];
 		char error[SERIALIZER_ERROR_MAX];
 		if((asset->type == AssetType_Widget) && !NameEquals(asset->path, widget_file) && WidgetAssetLoad(shared_data, NameText(asset->path), other, error) &&
-		   NameEquals(other->blueprint.path, blueprint) && (WidgetAssetFindElement(other, NameText(element), cstr_size(NameText(element))) != WIDGET_ELEMENTS_MAX))
+		   NameEquals(other->blueprint.path, blueprint) && BlueprintEditorWidgetHas(other, element, b_timeline))
 		{
 			return true;
 		}
@@ -928,8 +961,9 @@ BlueprintEditorRenameElements(engine_shared_data_t *shared_data, asset_registry_
 			{
 				continue;
 			}
-			name_t now = BlueprintEditorFollowRenames(widget, renames, rename_count, value->text);
-			if(!NameIsNone(now) && !NameEquals(now, value->text) && !BlueprintEditorOtherWidgetHas(shared_data, asset_registry, file, widget_file, value->text))
+			b32 b_timeline = (BlueprintEditorPartOfParameter(NameText(value->name)) == BlueprintEditorPart_Timeline);
+			name_t now = BlueprintEditorFollowRenames(widget, renames, rename_count, value->text, b_timeline);
+			if(!NameIsNone(now) && !NameEquals(now, value->text) && !BlueprintEditorOtherWidgetHas(shared_data, asset_registry, file, widget_file, value->text, b_timeline))
 			{
 				value->text = now;
 				++changed;
@@ -4546,7 +4580,7 @@ BlueprintEditorBuildMenuButtons(blueprint_editor_t *blueprint_editor, ui_state_t
 		++idx)
 	{
 		name_t button = blueprint_editor->elements[idx].name;
-		if(!blueprint_editor->elements[idx].b_button)
+		if(blueprint_editor->elements[idx].part != BlueprintEditorPart_Button)
 		{
 			continue;
 		}
@@ -5114,13 +5148,12 @@ BlueprintEditorBuildTarget(blueprint_editor_t *blueprint_editor, ui_state_t *ui,
 	UIDropdownEnd(ui);
 }
 
-/** An element of the widget, in a list: of a "button", only the buttons, and in an event it can be any of them. One that is not there is said in red.
+/** An element of the widget, in a list: of a "button", only the buttons; of a "timeline", its timelines; and in an event it can be any of them. One that is not there is said in red.
  * True if another one was picked. */
 internal_f b32
-BlueprintEditorBuildElementPicker(blueprint_editor_t *blueprint_editor, ui_state_t *ui, char *name, b32 b_buttons, char *none, name_t *element)
+BlueprintEditorBuildElementPicker(blueprint_editor_t *blueprint_editor, ui_state_t *ui, char *name, u32 wanted, char *none, name_t *element)
 {
-	blueprint_editor_element_t *current = NameIsNone(*element) ? 0 : BlueprintEditorFindElement(blueprint_editor, *element);
-	b32 b_missing = !NameIsNone(*element) && (!current || (b_buttons && !current->b_button));
+	b32 b_missing = !NameIsNone(*element) && !BlueprintEditorFindPart(blueprint_editor, *element, wanted);
 	char label[BLUEPRINT_EDITOR_TEXT_MAX];
 	text_format(label, sizeof(label), "%s###element_list", name);
 	char shown[BLUEPRINT_EDITOR_TEXT_MAX * 2];
@@ -5147,7 +5180,7 @@ BlueprintEditorBuildElementPicker(blueprint_editor_t *blueprint_editor, ui_state
 		++idx)
 	{
 		blueprint_editor_element_t *it = &blueprint_editor->elements[idx];
-		if(b_buttons && !it->b_button)
+		if(!BlueprintEditorPartFits(it->part, wanted))
 		{
 			continue;
 		}
@@ -5162,7 +5195,9 @@ BlueprintEditorBuildElementPicker(blueprint_editor_t *blueprint_editor, ui_state
 	}
 	if(count == 0)
 	{
-		UILabel(ui, b_buttons ? (char*)"The widget has no buttons" : (char*)"The widget is empty").box->text_color = ui->theme.text_weak;
+		char *empty = (wanted == BlueprintEditorPart_Button) ? (char*)"The widget has no buttons" :
+		              (wanted == BlueprintEditorPart_Timeline) ? (char*)"The widget has no timelines: they are made in it, under its drawing" : (char*)"The widget is empty";
+		UILabel(ui, empty).box->text_color = ui->theme.text_weak;
 	}
 	UIDropdownEnd(ui);
 	return b_picked;
@@ -5779,8 +5814,7 @@ BlueprintEditorBuildPicked(blueprint_editor_t *blueprint_editor, ui_state_t *ui,
 			if(BlueprintEditorIsElement(function, member) && (blueprint_editor->widget_count > 0))
 			{
 				char *none = (function->kind == BlueprintFunction_Event) ? (char*)"(any)" : !BlueprintValueMustBeWritten(function, member) ? (char*)BLUEPRINT_EDITOR_WHOLE_WIDGET : 0;
-				b32 b_buttons = cstr_compare(member->name, (char*)BLUEPRINT_BUTTON);
-				b_changed = BlueprintEditorBuildElementPicker(blueprint_editor, ui, name, b_buttons, none, (name_t*)((u8*)parameters + member->offset)) || b_changed;
+				b_changed = BlueprintEditorBuildElementPicker(blueprint_editor, ui, name, BlueprintEditorPartOfParameter((char*)member->name), none, (name_t*)((u8*)parameters + member->offset)) || b_changed;
 				continue;
 			}
 
