@@ -1,0 +1,42 @@
+version 1
+asset Blueprint
+{
+	nodes
+	{
+		{
+			id 1
+			function "OnWidgetAppear"
+			target ""
+			x 40
+			y 60
+			next
+			{
+				2
+			}
+		}
+		{
+			id 2
+			function "WidgetAnimationPlay"
+			target ""
+			x 420
+			y 60
+			values
+			{
+				{
+					name "animation"
+					text "../data/widget_animations/slide_in.asset"
+					from 0
+					through 0
+					output ""
+				}
+				{
+					name "animation.seconds"
+					text "0.2"
+					from 0
+					through 0
+					output ""
+				}
+			}
+		}
+	}
+}

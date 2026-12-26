@@ -15,6 +15,7 @@ static const asset_type_desc_t k_asset_types[] =
 	{ AssetType_ActionSet,  ClassKind_DataAsset, "Action sets", 0,     0,      "ActionSet",  MetaType_action_set_asset_t, 0,                   0                         },
 	{ AssetType_GameMode,   ClassKind_DataAsset, "Game modes", 0,      0,      "GameMode",   MetaType_game_mode_asset_t, 0,                    0                         },
 	{ AssetType_CameraEffect, ClassKind_DataAsset, "Camera effects", 0, 0,     "CameraEffect", MetaType_camera_effect_t, 0,                    0                         },
+	{ AssetType_WidgetAnimation, ClassKind_DataAsset, "Widget animations", 0, 0, "WidgetAnimation", MetaType_widget_animation_t, 0,             0                         },
 };
 static_assert((ArrayCount(k_asset_types)) == AssetType_Num, "k_asset_types needs one entry per enum_asset_type");
 

@@ -1,0 +1,7 @@
+version 1
+asset WidgetAnimation
+{
+	blueprint "../data/blueprints/widget/fade_out.asset"
+	element ""
+	seconds 0.3
+}

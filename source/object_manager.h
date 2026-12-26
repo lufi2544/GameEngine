@@ -32,6 +32,7 @@ struct object_t
 	u32 asset_type;
 	object_value_t values[OBJECT_INPUTS_MAX];
 	u32 value_count;
+	widget_handle_t widget; // the one it is played on: its blueprint is about that one, and ends with it. None = of no widget
 	b32 b_used;             // somebody has said so since the last ObjectManagerRemoveUnused
 	u64 data[OBJECT_SIZE_MAX / sizeof(u64)]; // its struct
 };

@@ -16,6 +16,38 @@ struct tests_quest_t : tests_block24_explore_t
 	object_manager_t object_manager;
 	tests_subsystem_scope_t object_scope;
 
+	/** Way(), without what the widgets do meanwhile (the animation of the dialog's): its boxes are all called ...Widget... */
+	string_t WayWithoutWidgets()
+	{
+		string_t whole = Way();
+		string_t rest = TestsText("");
+		char step[256];
+		u32 size = 0;
+		for(char *at = whole.to_cstr();
+			;
+			++at)
+		{
+			b32 b_end = (*at == 0) || ((at[0] == ' ') && (at[1] == '>'));
+			if(!b_end)
+			{
+				REQUIRE(size + 1 < sizeof(step));
+				step[size++] = *at;
+				continue;
+			}
+			step[size] = 0;
+			if(!TestsContains(step, (char*)"Widget"))
+			{
+				rest = TestsFormat("%s%s%s", rest.to_cstr(), cstr_size(rest.to_cstr()) ? " > " : "", step);
+			}
+			size = 0;
+			if(*at == 0)
+			{
+				return rest;
+			}
+			at += 2; // " > "
+		}
+	}
+
 	tests_quest_t() :
 		blueprint_scope(Subsystem_BlueprintManager, &blueprint_manager),
 		object_scope(Subsystem_ObjectManager, &object_manager)
@@ -164,7 +196,7 @@ TEST_CASE_FIXTURE(tests_quest_t, "Pixel's chip, from start to end: what each one
 	Leave();
 
 	// The approved way through: if somebody changes a box and breaks it, it is seen here.
-	CHECK_EQ(Way(), "1 OnQuestStep > 2 DialogSay > "
+	CHECK_EQ(WayWithoutWidgets(), "1 OnQuestStep > 2 DialogSay > "
 	                "1 OnBegin > 2 QuestIsAt = Yes > 4 OnInteract > 5 ActorDestroy > 3 OnQuestStep > 4 DialogSay > "
 	                "5 OnQuestFinished > 6 DialogSay > 7 CreditsGive");
 }

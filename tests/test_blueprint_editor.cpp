@@ -2684,7 +2684,7 @@ TEST_CASE_FIXTURE(tests_widget_editor_t, "in the blueprint of a widget an elemen
 TEST_CASE_FIXTURE(tests_widget_editor_t, "the menu of a widget's blueprint has what is of the widget first; from an actor, it is not there")
 {
 	RightClick(700.0f, 700.0f);
-	ui_box_t *widget = TestsEditorFindUIBox(&window.ui, (char*)"  Hide the widget", true);
+	ui_box_t *widget = TestsEditorFindUIBox(&window.ui, (char*)"  Play a widget animation", true);
 	REQUIRE(widget);
 	ui_box_t *wait = TestsEditorFindUIBox(&window.ui, (char*)"  Do nothing for some seconds", true);
 	if(wait)
@@ -2695,8 +2695,31 @@ TEST_CASE_FIXTURE(tests_widget_editor_t, "the menu of a widget's blueprint has w
 	blueprint_editor->actor = &actor;
 	Frame();
 	Frame();
-	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"  Hide the widget", true) == nullptr);
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"  Play a widget animation", true) == nullptr);
 	blueprint_editor->actor = 0;
+}
+
+TEST_CASE_FIXTURE(tests_widget_editor_t, "an animation in a widget's blueprint: on this one, and its element is picked from the ones it has")
+{
+	Open("{ id 1 function \"OnWidgetAppear\" x 0 y 0 next { 2 } }"
+	     "{ id 2 function \"WidgetAnimationPlay\" x 400 y 0 next { 3 } values { { name \"animation\" text \"../data/widget_animations/slide_in.asset\" } } }"
+	     "{ id 3 function \"WidgetElementFade\" x 800 y 0 next { 4 } }"
+	     "{ id 4 function \"WidgetElementSetText\" x 0 y 400 values { { name \"element\" text \"title\" } } }");
+	Frame();
+	CHECK_FALSE(TestsContains(blueprint_editor->problem, (char*)"needs its"));
+	ClickNode(2);
+	CHECK(ShowsPart("widget: this one"));
+	CHECK(ShowsPart("element: the whole widget"));
+	ClickText("(as the animation says)");
+	ClickText("cancel");
+	CHECK_EQ(TestsText(NameText(BlueprintNodeValue(Node(2), (char*)"animation.element"))), "cancel");
+	ClickNode(3);
+	CHECK(ShowsPart("(the whole widget)"));
+
+	// One that the widget has not.
+	BlueprintNodeSayValue(Node(2), NameFromText(TestsLevelStrings(), (char*)"animation.element"), NameFromText(TestsLevelStrings(), (char*)"nobody"));
+	Frame();
+	CHECK(TestsContains(blueprint_editor->problem, (char*)"the widget has no element \"nobody\""));
 }
 
 TEST_CASE_FIXTURE(tests_widget_editor_t, "each button of the widget has an event of its own, called by its name; one that has it already goes to it")

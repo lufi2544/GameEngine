@@ -32,6 +32,36 @@ struct widget_asset_slot_t
 
 #define WIDGET_VALUES_MAX WIDGET_ELEMENTS_MAX // of a widget: the game's ids, and the elements its blueprint set. Never more than elements it has
 
+/* What an animation moves (WidgetManagerAnimate). */
+enum enum_widget_animated
+{
+	WidgetAnimated_Opacity, // 0 is not seen, 1 is as it is; with what is in it
+	WidgetAnimated_X,       // design pixels from its place, with what is in it
+	WidgetAnimated_Y,
+	WidgetAnimated_Value,   // of a bar
+};
+
+#define WIDGET_MOTIONS_MAX 8 // of a widget, going on at a time
+
+/* A number of an element, or of the whole widget, that is going from one to another. */
+struct widget_motion_t
+{
+	name_t element; // none = the whole widget
+	u32 what;       // enum_widget_animated
+	f32 from;
+	f32 to;
+	f32 seconds;
+	f32 at;         // seconds since it began
+};
+
+/* Where an animation left it, over its place in the asset. All zero: as the asset says. */
+struct widget_shift_t
+{
+	f32 transparency; // 1 - opacity
+	f32 x;            // design pixels
+	f32 y;
+};
+
 /* What was set on one of its elements: one the game named or, if not, one that its blueprint did. */
 struct widget_value_t
 {
@@ -48,6 +78,7 @@ struct widget_value_t
 	b32 b_visible;
 	b32 b_color;
 	color_t color;
+	widget_shift_t shift;
 };
 
 struct widget_t
@@ -70,6 +101,9 @@ struct widget_t
 	actor_handle_t follow;        // its area is this actor's point on screen (+ follow_offset); NONE = the screen / its parent's
 	vec3_t follow_offset;
 	u32 hovered;                  // one bit per element: the mouse was over that button last frame
+	widget_shift_t shift;         // of the whole of it
+	widget_motion_t motions[WIDGET_MOTIONS_MAX];
+	u32 motion_count;
 };
 
 struct widget_manager_t
@@ -126,6 +160,12 @@ WidgetManagerBlueprint(widget_manager_t *widget_manager, widget_t *widget);
  * element. */
 global_f widget_value_t*
 WidgetManagerElementValue(widget_manager_t *widget_manager, widget_t *widget, name_t element);
+
+/** This number of the element (none = the whole widget, that has no Value) goes from one to another in these seconds, 0 at once, slower at both ends, and
+ * stays there. If it was going somewhere already, it goes on from where it is. Over what the game sets while it lasts. False (logged) if there is no such
+ * element or no room. */
+global_f b32
+WidgetManagerAnimate(widget_manager_t *widget_manager, widget_t *widget, name_t element, u32 what, f32 from, f32 to, f32 seconds);
 
 /** The text of a place: up to WIDGET_TEXT_MAX - 1 characters. */
 global_f void

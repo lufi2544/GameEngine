@@ -437,6 +437,97 @@ WidgetManagerElementValue(widget_manager_t *widget_manager, widget_t *widget, na
 	return free_value;
 }
 
+/** This number of the element now (none = of the whole widget), changed if b_set. False if there is no such element. */
+internal_f b32
+WidgetAnimatedNumber(widget_manager_t *widget_manager, widget_t *widget, name_t element, u32 what, b32 b_set, f32 *number)
+{
+	widget_value_t *value = NameIsNone(element) ? 0 : WidgetManagerElementValue(widget_manager, widget, element);
+	if((!NameIsNone(element) && !value) || (NameIsNone(element) && (what == WidgetAnimated_Value)))
+	{
+		return false;
+	}
+	widget_shift_t *shift = value ? &value->shift : &widget->shift;
+	if(what == WidgetAnimated_Opacity)
+	{
+		shift->transparency = b_set ? (1.0f - F32Clamp(*number, 0.0f, 1.0f)) : shift->transparency;
+		*number = 1.0f - shift->transparency;
+		return true;
+	}
+	f32 *at = (what == WidgetAnimated_X) ? &shift->x : (what == WidgetAnimated_Y) ? &shift->y : &value->value;
+	*at = b_set ? *number : *at;
+	*number = *at;
+	if(b_set && (what == WidgetAnimated_Value))
+	{
+		value->b_value = true;
+	}
+	return true;
+}
+
+global_f b32
+WidgetManagerAnimate(widget_manager_t *widget_manager, widget_t *widget, name_t element, u32 what, f32 from, f32 to, f32 seconds)
+{
+	// One of the same going on: this one takes its place, from where it is.
+	widget_motion_t *motion = 0;
+	for(u32 idx = 0;
+		idx < widget->motion_count;
+		++idx)
+	{
+		widget_motion_t *it = &widget->motions[idx];
+		if((it->what == what) && NameEquals(it->element, element))
+		{
+			motion = it;
+			WidgetAnimatedNumber(widget_manager, widget, element, what, false, &from);
+		}
+	}
+	char *file = NameText(widget_manager->assets[widget->asset].file);
+	if(!motion && (widget->motion_count == WIDGET_MOTIONS_MAX))
+	{
+		LOG(LogWidget, Error, "%s moves %u things already, no more fit (WIDGET_MOTIONS_MAX)", file, WIDGET_MOTIONS_MAX);
+		return false;
+	}
+
+	// Where it begins, now: it is not seen where it was for a frame.
+	if(!WidgetAnimatedNumber(widget_manager, widget, element, what, true, &from))
+	{
+		LOG(LogWidget, Warning, "%s has no element \"%s\" to be animated", file, NameIsNone(element) ? (char*)"" : NameText(element));
+		return false;
+	}
+	if(!motion)
+	{
+		motion = &widget->motions[widget->motion_count++];
+	}
+	*motion = {};
+	motion->element = element;
+	motion->what = what;
+	motion->from = from;
+	motion->to = to;
+	motion->seconds = seconds;
+	return true;
+}
+
+/** Everything that is moving in a widget, one frame more. */
+internal_f void
+WidgetAdvanceMotions(widget_manager_t *widget_manager, widget_t *widget, f32 dt)
+{
+	for(u32 idx = widget->motion_count;
+		idx > 0;
+		--idx)
+	{
+		widget_motion_t *motion = &widget->motions[idx - 1];
+		motion->at += dt;
+		b32 b_over = (motion->at >= motion->seconds);
+		f32 part = b_over ? 1.0f : (motion->at / motion->seconds);
+		part = part * part * (3.0f - 2.0f * part); // slower at both ends
+		f32 number = b_over ? motion->to : (motion->from + (motion->to - motion->from) * part);
+
+		// It is there already, or its element is not in the asset any more: another one takes its place.
+		if(!WidgetAnimatedNumber(widget_manager, widget, motion->element, motion->what, true, &number) || b_over)
+		{
+			*motion = widget->motions[--widget->motion_count];
+		}
+	}
+}
+
 /* What the game set on its element id, 0 if the widget is gone or it named no element id. */
 internal_f widget_value_t*
 WidgetManagerValue(widget_manager_t *widget_manager, widget_handle_t handle, u32 id)
@@ -593,9 +684,11 @@ WidgetManagerEvent(widget_manager_t *widget_manager)
 /////////////
 /// Building
 
+/* opacity: 1 = as it is. */
 internal_f ui_color_t
-WidgetColorToUI(color_t color)
+WidgetColorToUI(color_t color, f32 opacity)
 {
+	color.a *= opacity;
 	f32 channels[4] = { color.r, color.g, color.b, color.a };
 	u32 bytes[4] = {};
 	for(u32 idx = 0;
@@ -608,6 +701,14 @@ WidgetColorToUI(color_t color)
 	return UI_COLOR(bytes[0], bytes[1], bytes[2], bytes[3]);
 }
 
+/** A colour of the UI, less seen. */
+internal_f ui_color_t
+WidgetFadeUIColor(ui_color_t color, f32 opacity)
+{
+	u32 alpha = (u32)((f32)(color >> 24) * opacity + 0.5f);
+	return (color & 0x00FFFFFF) | (alpha << 24);
+}
+
 /* How an element is this frame: the asset's, with what the game set over it. */
 struct widget_element_look_t
 {
@@ -618,6 +719,8 @@ struct widget_element_look_t
 	u32 texture;
 	f32 value;
 	b32 b_visible;
+	f32 opacity;          // of it and of the ones it is in
+	widget_shift_t shift; // its own
 };
 
 /* Where the widget's events go, and what it set (0: the asset as it is, the tool's preview). */
@@ -641,6 +744,7 @@ WidgetElementLook(widget_asset_t *asset, u32 *textures, u32 idx, widget_build_ta
 	look.texture = textures ? textures[idx] : 0;
 	look.value = element->value;
 	look.b_visible = element->b_visible;
+	look.opacity = 1.0f;
 	u32 place = target ? target->value_of_element[idx] : WIDGET_ID_NONE;
 	if(place != WIDGET_ID_NONE)
 	{
@@ -671,6 +775,7 @@ WidgetElementLook(widget_asset_t *asset, u32 *textures, u32 idx, widget_build_ta
 		{
 			look.b_visible = value->b_visible;
 		}
+		look.shift = value->shift;
 	}
 	return look;
 }
@@ -746,7 +851,7 @@ WidgetBuildLabel(ui_state_t *ui, widget_element_t *element, widget_element_look_
 		}
 		u32 shown = (look->letters > from) ? (look->letters - from) : 0;
 		ui_box_t *box = UIBuildBoxAt(ui, flags, (idx == 0) ? key : (char*)"", line);
-		box->text_color = WidgetColorToUI(look->color);
+		box->text_color = WidgetColorToUI(look->color, look->opacity);
 		box->text_scale = text_scale;
 		box->text_padding = 0.0f;
 		UIBoxSetText(ui, box, look->text + from, (shown < length) ? shown : length);
@@ -754,13 +859,15 @@ WidgetBuildLabel(ui_state_t *ui, widget_element_t *element, widget_element_look_
 	}
 }
 
-/* The elements of an asset laid out in area and, if b_build, built: rects and whether each one is shown. A button's mouse becomes the
+/* The elements of an asset laid out in area and, if b_build, built: rects, whether each one is shown and how much (opacity: of the widget). A button's mouse becomes the
  * target's events. */
 internal_f void
 WidgetBuildElements(ui_state_t *ui, widget_asset_t *asset, u32 *textures, widget_build_target_t *target, u32 key_seed, ui_rect_t area,
-                    f32 scale, b32 b_build, u32 extra_flags, ui_rect_t *out_rects, b32 *out_shown)
+                    f32 scale, f32 opacity, b32 b_build, u32 extra_flags, ui_rect_t *out_rects, b32 *out_shown, f32 *out_opacity)
 {
 	WidgetAssetLayout(asset, area, scale, out_rects);
+	f32 shift_x[WIDGET_ELEMENTS_MAX]; // pixels each one is moved, with the ones it is in
+	f32 shift_y[WIDGET_ELEMENTS_MAX];
 	u32 hovered = 0;
 	for(u32 idx = 0;
 		idx < asset->element_count;
@@ -769,8 +876,23 @@ WidgetBuildElements(ui_state_t *ui, widget_asset_t *asset, u32 *textures, widget
 		widget_element_t *element = &asset->elements[idx];
 		widget_element_look_t look = WidgetElementLook(asset, textures, idx, target);
 		u32 parent = asset->parent_of[idx];
+
+		// Where the animations left it: with what is in it. Whole pixels, its texts stay sharp.
+		b32 b_inside = (parent != WIDGET_NO_PARENT);
+		shift_x[idx] = (b_inside ? shift_x[parent] : 0.0f) + look.shift.x * scale;
+		shift_y[idx] = (b_inside ? shift_y[parent] : 0.0f) + look.shift.y * scale;
+		f32 move_x = F32Floor(shift_x[idx] + 0.5f);
+		f32 move_y = F32Floor(shift_y[idx] + 0.5f);
+		out_rects[idx].x0 += move_x;
+		out_rects[idx].x1 += move_x;
+		out_rects[idx].y0 += move_y;
+		out_rects[idx].y1 += move_y;
+		look.opacity = (b_inside ? out_opacity[parent] : opacity) * (1.0f - look.shift.transparency);
+		out_opacity[idx] = look.opacity;
+
+		// One that is not seen at all is not there: its buttons are not pressed.
 		ui_rect_t rect = out_rects[idx];
-		b32 b_shown = look.b_visible && ((parent == WIDGET_NO_PARENT) || out_shown[parent]);
+		b32 b_shown = look.b_visible && (look.opacity > 0.0f) && (!b_inside || out_shown[parent]);
 		out_shown[idx] = b_shown;
 		if(!b_build || !b_shown)
 		{
@@ -779,7 +901,7 @@ WidgetBuildElements(ui_state_t *ui, widget_asset_t *asset, u32 *textures, widget
 
 		char key[48];
 		text_format(key, sizeof(key), (char*)"###widget_%u_%u", key_seed, idx);
-		ui_color_t color = WidgetColorToUI(look.color);
+		ui_color_t color = WidgetColorToUI(look.color, look.opacity);
 		if(element->type == WidgetElement_Panel)
 		{
 			ui_box_t *box = UIBuildBoxAt(ui, UIBoxFlag_DrawBackground | extra_flags, key, rect);
@@ -802,6 +924,7 @@ WidgetBuildElements(ui_state_t *ui, widget_asset_t *asset, u32 *textures, widget
 			ui_box_t *box = UIBuildBoxAt(ui, flags, key, rect);
 			box->background_color = color;
 			UIBoxSetImage(box, look.texture, ui_rect_t{ 0.0f, 0.0f, 1.0f, 1.0f }, look.texture ? color : UI_COLOR(255, 255, 255, 255));
+			box->text_color = WidgetFadeUIColor(box->text_color, look.opacity);
 			box->text_scale = (f32)element->text_scale * scale;
 			UIBoxSetText(ui, box, look.text, look.text_length);
 			ui_signal_t signal = UISignalFromBox(ui, box);
@@ -820,7 +943,7 @@ WidgetBuildElements(ui_state_t *ui, widget_asset_t *asset, u32 *textures, widget
 		else if(element->type == WidgetElement_ProgressBar)
 		{
 			ui_box_t *back = UIBuildBoxAt(ui, UIBoxFlag_DrawBackground | UIBoxFlag_NoMouse | extra_flags, key, rect);
-			back->background_color = WidgetColorToUI(element->back_color);
+			back->background_color = WidgetColorToUI(element->back_color, look.opacity);
 			f32 filled = (look.value < 0.0f) ? 0.0f : ((look.value > 1.0f) ? 1.0f : look.value);
 			ui_rect_t fill = rect;
 			fill.x1 = rect.x0 + F32Floor((rect.x1 - rect.x0) * filled + 0.5f); // whole pixels: no blurred edge
@@ -857,7 +980,8 @@ WidgetAssetBuild(ui_state_t *ui, widget_asset_t *asset, u32 *textures, ui_rect_t
 {
 	ui_rect_t rects[WIDGET_ELEMENTS_MAX];
 	b32 shown[WIDGET_ELEMENTS_MAX];
-	WidgetBuildElements(ui, asset, textures, 0, key_seed, area, scale, true, extra_flags, rects, shown);
+	f32 opacity[WIDGET_ELEMENTS_MAX];
+	WidgetBuildElements(ui, asset, textures, 0, key_seed, area, scale, 1.0f, true, extra_flags, rects, shown, opacity);
 	if(out_rects)
 	{
 		bytes_copy(out_rects, rects, sizeof(ui_rect_t) * asset->element_count);
@@ -873,14 +997,16 @@ struct widget_frame_t
 	u32 view_width;
 	u32 view_height;
 	f32 scale;
+	f32 dt;
 };
 
-/* One widget: where it is (its logic, always), then its elements built if it is shown, then its children in their elements. */
+/* One widget: where it is (its logic, always), then its elements built if it is shown, then its children in their elements. opacity: of the ones it is in. */
 internal_f void
-WidgetTick(widget_manager_t *widget_manager, u32 slot, widget_frame_t *frame, ui_rect_t area, b32 b_build)
+WidgetTick(widget_manager_t *widget_manager, u32 slot, widget_frame_t *frame, ui_rect_t area, f32 opacity, b32 b_build)
 {
 	widget_t *widget = &widget_manager->widgets[slot];
 	widget_asset_slot_t *asset_slot = &widget_manager->assets[widget->asset];
+	WidgetAdvanceMotions(widget_manager, widget, frame->dt);
 	if(!ActorHandleIsNone(widget->follow))
 	{
 		actor_t *actor = ActorManagerFindActor(frame->actor_manager, widget->follow);
@@ -900,11 +1026,14 @@ WidgetTick(widget_manager_t *widget_manager, u32 slot, widget_frame_t *frame, ui
 			b_build = false; // the actor is gone: nothing to show over
 		}
 	}
-	area.x0 += widget->x * frame->scale;
-	area.x1 += widget->x * frame->scale;
-	area.y0 += widget->y * frame->scale;
-	area.y1 += widget->y * frame->scale;
-	b_build = b_build && widget->b_visible;
+	f32 move_x = widget->x * frame->scale + F32Floor(widget->shift.x * frame->scale + 0.5f);
+	f32 move_y = widget->y * frame->scale + F32Floor(widget->shift.y * frame->scale + 0.5f);
+	area.x0 += move_x;
+	area.x1 += move_x;
+	area.y0 += move_y;
+	area.y1 += move_y;
+	opacity *= 1.0f - widget->shift.transparency;
+	b_build = b_build && widget->b_visible && (opacity > 0.0f);
 
 	widget_build_target_t target = {};
 	target.widget_manager = widget_manager;
@@ -927,7 +1056,8 @@ WidgetTick(widget_manager_t *widget_manager, u32 slot, widget_frame_t *frame, ui
 	}
 	ui_rect_t rects[WIDGET_ELEMENTS_MAX];
 	b32 shown[WIDGET_ELEMENTS_MAX];
-	WidgetBuildElements(frame->ui, &asset_slot->asset, asset_slot->textures, &target, slot, area, frame->scale, b_build, 0, rects, shown);
+	f32 opacities[WIDGET_ELEMENTS_MAX];
+	WidgetBuildElements(frame->ui, &asset_slot->asset, asset_slot->textures, &target, slot, area, frame->scale, opacity, b_build, 0, rects, shown, opacities);
 
 	for(u32 child = widget->first_child;
 		child;
@@ -936,7 +1066,8 @@ WidgetTick(widget_manager_t *widget_manager, u32 slot, widget_frame_t *frame, ui
 		u32 element = widget->values[widget_manager->widgets[child].parent_id].element; // WIDGET_ELEMENTS_MAX: the asset has it no more
 		b32 b_child_build = b_build && (element < asset_slot->asset.element_count) && shown[element];
 		ui_rect_t child_area = (element < asset_slot->asset.element_count) ? rects[element] : area;
-		WidgetTick(widget_manager, child, frame, child_area, b_child_build);
+		f32 child_opacity = (element < asset_slot->asset.element_count) ? opacities[element] : opacity;
+		WidgetTick(widget_manager, child, frame, child_area, child_opacity, b_child_build);
 	}
 }
 
@@ -1043,6 +1174,7 @@ WidgetManagerProcess(widget_manager_t *widget_manager, ui_state_t *ui, camera_t 
 	frame.actor_manager = actor_manager;
 	frame.view_width = view_width;
 	frame.view_height = view_height;
+	frame.dt = dt;
 	frame.scale = (f32)UIScaleForHeight((f32)view_height, WIDGET_UI_DESIGN_HEIGHT);
 	ui_rect_t screen = { 0.0f, top, (f32)view_width, (f32)view_height };
 	// A copy: a tick may not destroy, but the roots are walked by slot, not by pointer.
@@ -1056,7 +1188,7 @@ WidgetManagerProcess(widget_manager_t *widget_manager, ui_state_t *ui, camera_t 
 	{
 		if(widget_manager->widgets[roots[idx]].b_alive)
 		{
-			WidgetTick(widget_manager, roots[idx], &frame, screen, true);
+			WidgetTick(widget_manager, roots[idx], &frame, screen, 1.0f, true);
 		}
 	}
 }

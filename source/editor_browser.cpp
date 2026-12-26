@@ -27,6 +27,7 @@ static const editor_asset_look_t k_editor_asset_looks[] =
 	{ AssetType_ActionSet,  "Action set", UI_COLOR(142, 152, 172, 255) },
 	{ AssetType_GameMode,   "Game mode", UI_COLOR(208, 176, 120, 255) },
 	{ AssetType_CameraEffect, "Camera effect", UI_COLOR(120, 200, 224, 255) },
+	{ AssetType_WidgetAnimation, "Widget animation", UI_COLOR(236, 160, 160, 255) },
 };
 static_assert((ArrayCount(k_editor_asset_looks)) == AssetType_Num, "One row per class of asset of the engine, in enum order");
 
@@ -359,6 +360,10 @@ EditorBrowserWriteItsBlueprint(string_table_t *string_table, char *folder, char 
 		camera_effect_t *effect = (camera_effect_t*)data;
 		effect->strength = 1.0f;
 		effect->seconds = 1.0f;
+	}
+	else if(asset_type == AssetType_WidgetAnimation)
+	{
+		((widget_animation_t*)data)->seconds = 0.3f;
 	}
 	return true;
 }

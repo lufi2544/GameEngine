@@ -39,6 +39,7 @@ enum enum_asset_type
 	AssetType_ActionSet,   // the actions there are at a time (input_asset.h)
 	AssetType_GameMode,    // what a level is played with (game_mode.h)
 	AssetType_CameraEffect, // something the camera does (camera_function_library.h)
+	AssetType_WidgetAnimation, // something a widget does (widget_function_library.h)
 
 	AssetType_Num
 };

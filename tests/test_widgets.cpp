@@ -679,4 +679,277 @@ TEST_CASE_FIXTURE(tests_widget_blueprint_t, "a box about a widget in the bluepri
 	CHECK(TestsContains(error->text, (char*)"nobody that is a widget runs it"));
 }
 
+//////////////////////////
+/// Animations
+
+#define TESTS_WIDGET_ANIMATION_FILE      "engine_tests_widget_animation.tmp"
+#define TESTS_WIDGET_ANIMATION_BLUEPRINT "engine_tests_widget_animation_blueprint.tmp"
+
+/* With an animation: it fades in its element, and moves it from `distance` (40), an Input of its blueprint. */
+struct tests_widget_animation_t : tests_widget_blueprint_t
+{
+	object_manager_t object_manager;
+	tests_subsystem_scope_t object_scope;
+	soft_asset_t animation;
+
+	tests_widget_animation_t() :
+		object_scope(Subsystem_ObjectManager, &object_manager)
+	{
+		ObjectManagerInit(&object_manager, 0, &g_engine->shared_data);
+		assets.Add(AssetType_Blueprint, TESTS_WIDGET_ANIMATION_BLUEPRINT, "");
+		animation = { assets.Add(AssetType_WidgetAnimation, TESTS_WIDGET_ANIMATION_FILE, "") };
+		TestsWriteTextFile((char*)TESTS_WIDGET_ANIMATION_BLUEPRINT, "version 1 asset Blueprint { properties { { name \"distance\" type BlueprintProperty_Decimal text \"40\" b_input true } } nodes {"
+		                   "{ id 1 function \"OnWidgetAnimation\" next { 2 } }"
+		                   "{ id 2 function \"WidgetElementFade\" values { { name \"element\" from 1 output \"animation.element\" } { name \"to\" text \"1\" } { name \"seconds\" from 1 output \"animation.seconds\" } } }"
+		                   "{ id 3 function \"OnWidgetAnimation\" next { 4 } }"
+		                   "{ id 4 function \"WidgetElementMove\" values { { name \"element\" from 3 output \"animation.element\" } { name \"from_y\" from 5 } { name \"seconds\" from 3 output \"animation.seconds\" } } }"
+		                   "{ id 5 function \"PropertyGetDecimal\" values { { name \"property\" text \"distance\" } } } } }");
+		TestsWriteTextFile((char*)TESTS_WIDGET_ANIMATION_FILE, "version 1 asset WidgetAnimation { blueprint \"" TESTS_WIDGET_ANIMATION_BLUEPRINT "\" seconds 1 }");
+	}
+
+	~tests_widget_animation_t()
+	{
+		PlatformDeleteFile((char*)TESTS_WIDGET_ANIMATION_FILE);
+		PlatformDeleteFile((char*)TESTS_WIDGET_ANIMATION_BLUEPRINT);
+	}
+
+	// The game's frame: the blueprints, then the widgets.
+	void Frame(f32 dt)
+	{
+		Update(dt);
+		ui.Begin();
+		WidgetManagerProcess(widget_manager, &ui.ui, &camera, actor_manager, 1280, 720, 0.0f, dt);
+		ui.End();
+	}
+
+	widget_t *It(widget_handle_t widget)
+	{
+		return WidgetManagerFindWidget(widget_manager, widget);
+	}
+
+	b32 Animate(widget_handle_t widget, const char *element, u32 what, f32 from, f32 to, f32 seconds)
+	{
+		return WidgetManagerAnimate(widget_manager, It(widget), element[0] ? NameFromText(TestsLevelStrings(), (char*)element) : NAME_NONE, what, from, to, seconds);
+	}
+
+	/** The box of an element this frame, 0 if it was not built. */
+	ui_box_t *Box(widget_handle_t widget, u32 element)
+	{
+		u64 key = UIKeyFromString(UIKeyFromString(0, "###ui_root"), TestsFormat("###widget_%u_%u", widget.value & 0xFFFF, element).to_cstr());
+		for(u32 idx = 0;
+			idx < UI_MAX_BOXES;
+			++idx)
+		{
+			ui_box_t *box = &ui.ui.boxes[idx];
+			if(box->b_in_use && (box->key == key) && (box->last_frame_touched == ui.ui.frame_index))
+			{
+				return box;
+			}
+		}
+		return 0;
+	}
+};
+
+TEST_CASE_FIXTURE(tests_widget_animation_t, "an element goes from one number to another, slower at both ends, and stays there; another of the same goes on from where it is")
+{
+	widget_handle_t widget = Spawn();
+	REQUIRE(Animate(widget, "life", WidgetAnimated_Value, 0.0f, 1.0f, 1.0f));
+	REQUIRE(Animate(widget, "life", WidgetAnimated_X, 10.0f, 0.0f, 2.0f)); // two at once, each its time
+	CHECK_EQ(Value(widget, "life")->value, 0.0f);
+	CHECK_EQ(Value(widget, "life")->shift.x, 10.0f);
+	Frame(0.25f);
+	CHECK(Value(widget, "life")->value < 0.25f);
+	Frame(0.25f);
+	CHECK(Value(widget, "life")->value == doctest::Approx(0.5f));
+
+	// It changes its mind halfway: no jump.
+	REQUIRE(Animate(widget, "life", WidgetAnimated_Value, 1.0f, 0.0f, 1.0f));
+	CHECK(Value(widget, "life")->value == doctest::Approx(0.5f));
+	CHECK_EQ(It(widget)->motion_count, 2u);
+	Frame(0.5f);
+	CHECK(Value(widget, "life")->value == doctest::Approx(0.25f));
+	Frame(0.6f);
+	CHECK_EQ(Value(widget, "life")->value, 0.0f);
+	CHECK_EQ(It(widget)->motion_count, 1u);
+	Frame(0.6f);
+	CHECK_EQ(Value(widget, "life")->shift.x, 0.0f);
+	CHECK_EQ(It(widget)->motion_count, 0u);
+
+	// At once; and what there is not.
+	REQUIRE(Animate(widget, "", WidgetAnimated_Opacity, 1.0f, 0.5f, 0.0f));
+	Frame(0.01f);
+	CHECK(It(widget)->shift.transparency == doctest::Approx(0.5f));
+	CHECK_FALSE(Animate(widget, "nobody", WidgetAnimated_X, 0.0f, 1.0f, 1.0f));
+	CHECK_FALSE(Animate(widget, "", WidgetAnimated_Value, 0.0f, 1.0f, 1.0f));
+	CHECK_EQ(It(widget)->motion_count, 0u);
+}
+
+TEST_CASE_FIXTURE(tests_widget_animation_t, "as many at a time as fit; one of an element that its file has not any more ends")
+{
+	widget_handle_t widget = Spawn();
+	const char *elements[] = { "title", "yes", "no", "life" };
+	for(u32 idx = 0;
+		idx < WIDGET_MOTIONS_MAX;
+		++idx)
+	{
+		REQUIRE(Animate(widget, elements[idx / 2], (idx % 2) ? WidgetAnimated_X : WidgetAnimated_Y, 0.0f, 10.0f, 1.0f));
+	}
+	CHECK_FALSE(Animate(widget, "", WidgetAnimated_X, 0.0f, 10.0f, 1.0f));
+	CHECK_EQ(It(widget)->shift.x, 0.0f);
+
+	// The file is read again: the ones it has go on, over the same.
+	Frame(0.5f);
+	widget_manager->assets[It(widget)->asset].write_time = 0;
+	TestsWriteTextFile((char*)TESTS_WIDGET_WITH_BLUEPRINT, "version 1 asset Widget { element { name \"new\" } element { name \"title\" } }");
+	WidgetManagerReload(widget_manager);
+	CHECK(Value(widget, "title")->shift.x == doctest::Approx(5.0f));
+	Frame(0.1f);
+	CHECK_EQ(It(widget)->motion_count, 2u);
+	Frame(0.5f);
+	CHECK_EQ(Value(widget, "title")->shift.x, 10.0f);
+}
+
+TEST_CASE_FIXTURE(tests_widget_animation_t, "what is moved or faded: with what is in it, and the widgets inside; not seen at all, its buttons are not there")
+{
+	TestsWriteTextFile((char*)TESTS_WIDGET_WITH_BLUEPRINT, "version 1 asset Widget { width 200 height 100 "
+	                   "element { name \"title\" type WidgetElement_Panel offsets { x0 0 y0 0 x1 100 y1 50 } color { r 1 g 1 b 1 a 1 } } "
+	                   "element { name \"yes\" parent \"title\" type WidgetElement_Button offsets { x0 10 y0 10 x1 60 y1 30 } color { r 1 g 1 b 1 a 0.5 } text \"Yes\" } }");
+	widget_handle_t widget = Spawn();
+	widget_handle_t inside = Spawn(widget); // in "title"
+	Frame(0.01f);
+	REQUIRE(Box(widget, 1));
+	CHECK_EQ(Box(widget, 1)->rect.x0, 20.0f); // twice its size
+	u32 text_alpha = Box(widget, 1)->text_color >> 24;
+
+	Animate(widget, "title", WidgetAnimated_X, 5.0f, 5.0f, 0.0f);
+	Animate(widget, "title", WidgetAnimated_Opacity, 0.5f, 0.5f, 0.0f);
+	Animate(widget, "", WidgetAnimated_Y, 3.0f, 3.0f, 0.0f);
+	Frame(0.01f);
+	CHECK_EQ(Box(widget, 0)->rect.x0, 10.0f);
+	CHECK_EQ(Box(widget, 1)->rect.x0, 30.0f);
+	CHECK_EQ(Box(widget, 1)->rect.y0, 26.0f);
+	CHECK_EQ(Box(widget, 0)->background_color >> 24, 128u);
+	CHECK_EQ(Box(widget, 1)->background_color >> 24, 64u);
+	CHECK_EQ(Box(widget, 1)->text_color >> 24, (text_alpha + 1) / 2);
+	REQUIRE(Box(inside, 1));
+	CHECK_EQ(Box(inside, 1)->rect.x0, 30.0f);
+	CHECK_EQ(Box(inside, 0)->background_color >> 24, 128u);
+
+	Animate(widget, "title", WidgetAnimated_Opacity, 0.0f, 0.0f, 0.0f);
+	Frame(0.01f);
+	CHECK(Box(widget, 1) == nullptr);
+	CHECK(Box(inside, 1) == nullptr);
+}
+
+TEST_CASE_FIXTURE(tests_widget_animation_t, "an animation played by its widget: with what the box says, from the first frame, and it is waited for")
+{
+	Write(TestsFormat("{ id 1 function \"OnWidgetAppear\" next { 2 } }"
+	                  "{ id 2 function \"WidgetAnimationPlay\" next { 3 } values { { name \"animation\" text \"%s\" } { name \"animation.element\" text \"yes\" }"
+	                  " { name \"animation.distance\" text \"20\" } { name \"(wait)\" text \"true\" } } }"
+	                  "{ id 3 function \"WidgetHide\" }", TESTS_WIDGET_ANIMATION_FILE).to_cstr());
+	widget_handle_t widget = Spawn();
+	widget_handle_t other = Spawn();
+	WidgetManagerSetWidgetVisible(widget_manager, other, false);
+	Frame(0.0f);
+	CHECK(Box(widget, 1) == nullptr); // not seen yet, not even a frame as it is
+	CHECK_EQ(Value(widget, "yes")->shift.y, 20.0f);
+	Frame(0.5f);
+	REQUIRE(Box(widget, 1));
+	CHECK(Value(widget, "yes")->shift.y == doctest::Approx(10.0f));
+	CHECK(Value(widget, "yes")->shift.transparency == doctest::Approx(0.5f));
+	CHECK_EQ(It(widget)->shift.transparency, 0.0f);
+	CHECK(It(widget)->b_visible);
+	CHECK_EQ(It(other)->motion_count, 0u);
+	Frame(0.6f);
+	Frame(0.1f);
+	Frame(0.1f);
+	CHECK_EQ(Value(widget, "yes")->shift.y, 0.0f);
+	CHECK_FALSE(It(widget)->b_visible);
+	CHECK_EQ(blueprint_manager.run_count, 0u);
+}
+
+TEST_CASE_FIXTURE(tests_widget_animation_t, "from C++ an animation is made and played on a widget; it ends with it, and on none it says why")
+{
+	widget_handle_t widget = Spawn();
+	Frame(0.01f);
+	widget_animation_t *made = OBJECT_CREATE(&g_engine->shared_data, animation, WidgetAnimation);
+	REQUIRE(made);
+	WidgetAnimationPlay(&g_engine->shared_data, made, widget);
+	CHECK_EQ(blueprint_manager.run_count, 2u);
+	Frame(0.01f);
+	CHECK(It(widget)->motion_count == 3); // opacity, x, y: of the whole widget
+	CHECK(It(widget)->shift.y > 30.0f);
+	WidgetManagerDestroy(widget_manager, widget);
+	Frame(0.01f);
+	Frame(0.01f);
+	CHECK_EQ(blueprint_manager.run_count, 0u);
+
+	made = OBJECT_CREATE(&g_engine->shared_data, animation, WidgetAnimation);
+	WidgetAnimationPlay(&g_engine->shared_data, made, widget); // it is gone
+	CHECK_EQ(blueprint_manager.run_count, 0u);
+	widget = Spawn();
+	WidgetAnimationPlay(&g_engine->shared_data, (widget_animation_t*)AssetManagerGet(SUBSYSTEM(&g_engine->shared_data, AssetManager), animation, AssetType_WidgetAnimation), widget);
+	CHECK_EQ(blueprint_manager.run_count, 0u); // the asset itself, of everybody
+}
+
+TEST_CASE_FIXTURE(tests_widget_animation_t, "this widget, for the box that asks for one; an element that is not there does not stop the rest")
+{
+	Write(TestsFormat("{ id 1 function \"OnWidgetAppear\" next { 2 } }"
+	                  "{ id 2 function \"WidgetAnimationPlay\" next { 3 } values { { name \"animation\" text \"%s\" } { name \"widget\" from 9 } { name \"animation.element\" text \"nobody\" } { name \"(wait)\" text \"true\" } } }"
+	                  "{ id 3 function \"WidgetElementSetNumber\" next { 4 } values { { name \"element\" text \"title\" } { name \"number\" text \"-12\" } } }"
+	                  "{ id 4 function \"WidgetElementSetText\" values { { name \"element\" text \"yes\" } } }"
+	                  "{ id 9 function \"WidgetSelf\" }", TESTS_WIDGET_ANIMATION_FILE).to_cstr());
+	widget_handle_t widget = Spawn();
+	Frame(0.01f);
+	name_t animation_path = NameFromText(TestsLevelStrings(), (char*)TESTS_WIDGET_ANIMATION_BLUEPRINT);
+	blueprint_error_t *error = BlueprintManagerLastError(&blueprint_manager, animation_path, 2);
+	REQUIRE(error);
+	CHECK(TestsContains(error->text, (char*)"\"nobody\""));
+	Frame(0.01f);
+	Frame(0.01f);
+	CHECK_EQ(TestsText(Value(widget, "title")->text), "-12");
+	CHECK(Value(widget, "yes")->b_text);
+	CHECK_EQ(TestsText(Value(widget, "yes")->text), "");
+}
+
+TEST_CASE_FIXTURE(tests_widget_animation_t, "the four animations of the game and of a new project: they begin and end as they say")
+{
+	const char *names[] = { "fade_in", "fade_out", "slide_in", "slide_out" };
+	const char *folders[] = { "../data/", "new" };
+	for(u32 idx = 0;
+		idx < ArrayCount(names) * ArrayCount(folders);
+		++idx)
+	{
+		u32 which = idx % ArrayCount(names);
+		CAPTURE(names[which]);
+		CAPTURE(idx);
+		char base[PLATFORM_MAX_PATH];
+		text_format(base, sizeof(base), "%s", folders[0]);
+		if(idx >= ArrayCount(names))
+		{
+			PathsJoin(base, sizeof(base), EditorContentDir(), (char*)"new_project/data/");
+		}
+		soft_asset_t blueprint = { assets.Add(AssetType_Blueprint, TestsFormat("%sblueprints/widget/%s.asset", base, names[which]).to_cstr(), "") };
+		soft_asset_t file = { assets.Add(AssetType_WidgetAnimation, TestsFormat("%swidget_animations/%s.asset", base, names[which]).to_cstr(), "") };
+		widget_handle_t widget = Spawn();
+		widget_animation_t *made = OBJECT_CREATE(&g_engine->shared_data, file, WidgetAnimation);
+		REQUIRE(made);
+		CHECK_EQ(TestsText(EditorFileName(NameText(made->blueprint.path))), TestsFormat("%s.asset", names[which]));
+		made->blueprint = blueprint;
+		WidgetAnimationPlay(&g_engine->shared_data, made, widget);
+		b32 b_out = (which % 2) == 1;
+		b32 b_slide = (which >= 2);
+		Frame(0.0f);
+		CHECK_EQ(It(widget)->shift.transparency, b_out ? 0.0f : 1.0f);
+		CHECK_EQ(It(widget)->shift.y, (b_slide && !b_out) ? 40.0f : 0.0f);
+		Frame(0.2f);
+		Frame(0.2f);
+		Frame(0.2f);
+		CHECK_EQ(It(widget)->shift.transparency, b_out ? 1.0f : 0.0f);
+		CHECK_EQ(It(widget)->shift.y, (b_slide && b_out) ? 40.0f : 0.0f);
+		CHECK_EQ(blueprint_manager.run_count, 0u);
+		WidgetManagerDestroy(widget_manager, widget);
+	}
+}
+
 TEST_SUITE_END();

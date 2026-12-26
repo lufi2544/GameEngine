@@ -4,6 +4,9 @@
 /* A widget, for its own blueprint (widget_asset_t::blueprint): what happens to it and what can be done with what is in it. "This widget" is the one that
  * the blueprint runs for, so there is nobody to pick; an element is picked by its name, from the ones the widget has.
  *
+ * An animation is an asset WidgetAnimation (widget_animation.h) whose blueprint hears OnWidgetAnimation, and runs on the widget it is played on: there,
+ * "this widget" is that one. What it leaves (moved, not seen) stays until another one changes it.
+ *
  * What is set here goes over what the asset says, in the same place as what the game sets by its ids (WidgetManagerSetText): the last one wins. A
  * blueprint that is not of a widget cannot use them. */
 
@@ -24,10 +27,36 @@ MY_FUNCTION(Event, Title="When a button inside is pressed")
 global_f u32
 OnWidgetChildButton(engine_shared_data_t *shared_data, widget_t *widget, name_t element, name_t child_button);
 
-/* What a label or a button says, from now on. */
+/* The animation begins, on the widget it was played on. It has what whoever played it said: which element, its seconds. There is no actor. */
+MY_FUNCTION(Event, DataAsset=WidgetAnimation, Title="When the animation starts")
+global_f u32
+OnWidgetAnimation(engine_shared_data_t *shared_data, actor_t *actor, widget_animation_t *animation);
+
+/* Plays an animation on a widget, or on one of its elements: it slides in, fades, appears, disappears. Without a wire in widget it is this one. What
+ * is left empty is as the animation says; without an element, all of the widget. */
+MY_FUNCTION(Category=Widget, Title="Play a widget animation")
+global_f void
+WidgetAnimationPlay(engine_shared_data_t *shared_data, widget_animation_t *animation, widget_handle_t widget);
+
+// The game calls it too.
+MY_GAME_API()
+global_f void
+WidgetAnimationPlay(engine_shared_data_t *shared_data, widget_animation_t *animation, widget_handle_t widget);
+
+/* The widget itself, for the boxes that ask for one: self. */
+MY_FUNCTION(Title="This widget")
+global_f widget_handle_t
+WidgetSelf(engine_shared_data_t *shared_data, widget_t *widget);
+
+/* What a label or a button says, from now on. Left empty, nothing. */
 MY_FUNCTION(Title="Set the text")
 global_f void
 WidgetElementSetText(engine_shared_data_t *shared_data, widget_t *widget, name_t element, name_t text);
+
+/* A label or a button says a number: coins, points, a counter. */
+MY_FUNCTION(Title="Set the number")
+global_f void
+WidgetElementSetNumber(engine_shared_data_t *shared_data, widget_t *widget, name_t element, s32 number);
 
 /* How full a bar is: 0 is empty, 1 is full, 0.5 is half. */
 MY_FUNCTION(Title="Set the value")
@@ -38,6 +67,23 @@ WidgetElementSetValue(engine_shared_data_t *shared_data, widget_t *widget, name_
 MY_FUNCTION(Title="Show or hide")
 global_f void
 WidgetElementShow(engine_shared_data_t *shared_data, widget_t *widget, name_t element, bool b_shown);
+
+/* An element, or all of the widget if none is picked, goes from being seen this much to this much: 0 is not at all, 1 is as it is. Fade in, fade out. It
+ * goes on when it is there. */
+MY_FUNCTION(Latent, Title="Fade the element")
+global_f b32
+WidgetElementFade(blueprint_call_t *call, widget_t *widget, name_t element, f32 from, f32 to, f32 seconds);
+
+/* An element, or all of the widget if none is picked, moves: slide, enter, leave. In pixels from its place, that is 0, 0: from y 40 to 0, it comes up to
+ * where it goes. It goes on when it is there. */
+MY_FUNCTION(Latent, Title="Move the element")
+global_f b32
+WidgetElementMove(blueprint_call_t *call, widget_t *widget, name_t element, f32 from_x, f32 from_y, f32 to_x, f32 to_y, f32 seconds);
+
+/* A bar fills or empties little by little: 0 is empty, 1 is full. It goes on when it is there. */
+MY_FUNCTION(Latent, Title="Fill the bar")
+global_f b32
+WidgetElementFill(blueprint_call_t *call, widget_t *widget, name_t element, f32 from, f32 to, f32 seconds);
 
 /* The whole widget is not seen any more. It is still there, with its blueprint and its properties, until somebody shows it again. */
 MY_FUNCTION(Title="Hide the widget")

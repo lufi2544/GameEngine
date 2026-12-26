@@ -121,9 +121,11 @@ static const blueprint_editor_type_color_t k_blueprint_editor_type_colors[] =
 	{ MetaType_name_t,       "a text",         UI_COLOR(225, 110, 205, 255) },
 	{ MetaType_soft_asset_t, "an asset",       UI_COLOR(90, 150, 240, 255)  },
 	{ MetaType_actor_handle_t, "an actor",     UI_COLOR(245, 205, 80, 255)  },
+	{ MetaType_widget_handle_t, "a widget",    UI_COLOR(224, 128, 188, 255) },
 	{ MetaType_object_handle_t, "an object",   UI_COLOR(120, 200, 224, 255) }, // made of an asset
 	{ MetaType_blueprint_list_t, "a list",     UI_COLOR(205, 205, 215, 255) }, // of anything; one that is given has the colour of its elements
 };
+#define BLUEPRINT_EDITOR_WHOLE_WIDGET "(the whole widget)"
 #define BLUEPRINT_EDITOR_WAIT        "wait until it is over" // BLUEPRINT_WAIT, for people
 #define BLUEPRINT_EDITOR_ENUM_COLOR  UI_COLOR(200, 160, 90, 255)
 #define BLUEPRINT_EDITOR_OTHER_COLOR UI_COLOR(150, 150, 150, 255)
@@ -814,24 +816,36 @@ BlueprintEditorIsElement(blueprint_function_desc_t *function, member_definition 
 	       (cstr_compare(member->name, (char*)BLUEPRINT_ELEMENT) || cstr_compare(member->name, (char*)BLUEPRINT_BUTTON));
 }
 
+/** If this value of a box says an element of the widget: a parameter, or the Input of an animation that is played on it, not on another one. */
+internal_f b32
+BlueprintEditorValueIsElement(blueprint_node_t *node, blueprint_function_desc_t *function, blueprint_value_t *value)
+{
+	if(NameIsNone(value->name) || (value->from != 0) || NameIsNone(value->text))
+	{
+		return false;
+	}
+	member_definition *member = BlueprintFindParameter(function, NameText(value->name));
+	blueprint_value_t *widget = BlueprintFindValue(node, (char*)"widget");
+	return (member && BlueprintEditorIsElement(function, member)) ||
+	       (cstr_compare(NameText(value->name), (char*)BLUEPRINT_ANIMATION_ELEMENT) && (!widget || (widget->from == 0)));
+}
+
 /** An element that the widgets with this blueprint do not have (any more): which one, in problem. */
 internal_f b32
 BlueprintEditorElementProblem(blueprint_editor_t *blueprint_editor, blueprint_node_t *node, char *problem)
 {
 	blueprint_function_desc_t *function = NameIsNone(node->function) ? 0 : BlueprintFunctionFind(NameText(node->function));
-	type_definition *type = function ? ReflectionFindType(function->parameters) : 0;
 	for(u32 idx = 0;
-		type && (blueprint_editor->widget_count > 0) && (idx < type->member_count);
+		function && (blueprint_editor->widget_count > 0) && (idx < ArrayCount(node->values));
 		++idx)
 	{
-		member_definition *member = (member_definition*)&type->members[idx];
-		blueprint_value_t *value = BlueprintEditorIsElement(function, member) ? BlueprintFindValue(node, member->name) : 0;
-		if(!value || (value->from != 0) || NameIsNone(value->text))
+		blueprint_value_t *value = &node->values[idx];
+		if(!BlueprintEditorValueIsElement(node, function, value))
 		{
 			continue;
 		}
 		blueprint_editor_element_t *element = BlueprintEditorFindElement(blueprint_editor, value->text);
-		b32 b_button = cstr_compare(member->name, (char*)BLUEPRINT_BUTTON);
+		b32 b_button = cstr_compare(NameText(value->name), (char*)BLUEPRINT_BUTTON);
 		if(!element || (b_button && !element->b_button))
 		{
 			text_format(problem, SERIALIZER_ERROR_MAX, "the widget has no %s \"%s\": pick another one, or save the widget if it is new", b_button ? "button" : "element", NameText(value->text));
@@ -905,14 +919,12 @@ BlueprintEditorRenameElements(engine_shared_data_t *shared_data, asset_registry_
 	{
 		blueprint_node_t *node = &blueprint->nodes[idx];
 		blueprint_function_desc_t *function = ((node->id == 0) || NameIsNone(node->function)) ? 0 : BlueprintFunctionFind(NameText(node->function));
-		type_definition *type = function ? ReflectionFindType(function->parameters) : 0;
-		for(u32 parameter = 0;
-			type && (parameter < type->member_count);
-			++parameter)
+		for(u32 idx_value = 0;
+			function && (idx_value < ArrayCount(node->values));
+			++idx_value)
 		{
-			member_definition *member = (member_definition*)&type->members[parameter];
-			blueprint_value_t *value = BlueprintEditorIsElement(function, member) ? BlueprintFindValue(node, member->name) : 0;
-			if(!value || (value->from != 0) || NameIsNone(value->text))
+			blueprint_value_t *value = &node->values[idx_value];
+			if(!BlueprintEditorValueIsElement(node, function, value))
 			{
 				continue;
 			}
@@ -3613,12 +3625,24 @@ BlueprintEditorBuildRows(blueprint_editor_t *blueprint_editor, ui_state_t *ui, b
 			{
 				// What its asset says, if it is known.
 				BlueprintInputWriteDefault(BlueprintEditorAssets(blueprint_editor), node, BlueprintEditorFunction(node), &line.input, shown, sizeof(shown));
+				if((shown[0] == 0) && cstr_compare(line.input.name, (char*)BLUEPRINT_ANIMATION_ELEMENT))
+				{
+					text_format(shown, sizeof(shown), "the whole widget"); // the animation says none either
+				}
 			}
 			else if(b_wait)
 			{
 				text_format(shown, sizeof(shown), "false");
 			}
-			else if(!b_event && !BlueprintValueMustBeWritten(member) && (member->meta_type != MetaType_blueprint_list_t))
+			else if(!b_event && (member->meta_type == MetaType_widget_handle_t))
+			{
+				text_format(shown, sizeof(shown), "this one");
+			}
+			else if(!b_event && (member->meta_type == MetaType_name_t) && !BlueprintValueMustBeWritten(BlueprintEditorFunction(node), member))
+			{
+				text_format(shown, sizeof(shown), BlueprintEditorIsElement(BlueprintEditorFunction(node), member) ? (char*)"the whole widget" : (char*)"(nothing)");
+			}
+			else if(!b_event && !BlueprintValueMustBeWritten(BlueprintEditorFunction(node), member) && (member->meta_type != MetaType_blueprint_list_t))
 			{
 				// Not written: what it is worth.
 				SCRATCH_ARENA(&g_memory.transient);
@@ -4190,11 +4214,26 @@ BlueprintEditorWireParameter(blueprint_editor_t *blueprint_editor, blueprint_fun
 	return (meta_type == MetaType_actor_handle_t) ? BlueprintFindParameter(function, (char*)BLUEPRINT_TARGET) : 0;
 }
 
+/** If it is about the widget whose blueprint it is, or asks for one: without a wire, that one. */
+internal_f b32
+BlueprintEditorFunctionIsOfWidget(blueprint_function_desc_t *function)
+{
+	b32 b_widget = BlueprintFunctionIsAboutWidget(function);
+	type_definition *type = ReflectionFindType(function->parameters);
+	for(u32 idx = 0;
+		type && (idx < type->member_count);
+		++idx)
+	{
+		b_widget = b_widget || (type->members[idx].meta_type == MetaType_widget_handle_t);
+	}
+	return b_widget;
+}
+
 /** If the menu can have this function, whatever its group: all of them or, with a wire waiting, the ones it can go to. */
 internal_f b32
 BlueprintEditorMenuFits(blueprint_editor_t *blueprint_editor, blueprint_function_desc_t *function)
 {
-	if((function->asset_type != 0) && blueprint_editor->actor)
+	if(((function->asset_type != 0) || BlueprintEditorFunctionIsOfWidget(function)) && blueprint_editor->actor)
 	{
 		return false; // of a Data Asset, a game mode or a widget: never an actor's
 	}
@@ -4436,7 +4475,7 @@ BlueprintEditorBuildMenuWidget(blueprint_editor_t *blueprint_editor, ui_state_t 
 		++idx)
 	{
 		blueprint_function_desc_t *function = BlueprintFunctionAt(idx);
-		if((function->kind != BlueprintFunction_Event) && BlueprintFunctionIsAboutWidget(function) && BlueprintEditorMenuHas(blueprint_editor, function))
+		if((function->kind != BlueprintFunction_Event) && BlueprintEditorFunctionIsOfWidget(function) && BlueprintEditorMenuHas(blueprint_editor, function))
 		{
 			b_picked = BlueprintEditorBuildMenuFunction(blueprint_editor, ui, function, (char*)"This widget", (char*)"", (char*)"", &b_title) || b_picked;
 		}
@@ -4597,7 +4636,7 @@ BlueprintEditorBuildMenuFunctions(blueprint_editor_t *blueprint_editor, ui_state
 	{
 		blueprint_function_desc_t *function = BlueprintFunctionAt(idx);
 		b32 b_apart = (function->component == 0) && (function->kind == BlueprintFunction_Value);
-		if((function->kind == BlueprintFunction_Event) || BlueprintFunctionIsAboutWidget(function) || (b_apart != b_values) || (function->component != component) ||
+		if((function->kind == BlueprintFunction_Event) || BlueprintEditorFunctionIsOfWidget(function) || (b_apart != b_values) || (function->component != component) ||
 		   !BlueprintEditorMenuHas(blueprint_editor, function) || BlueprintPropertyTypeOfFunction(function))
 		{
 			continue;
@@ -4810,16 +4849,22 @@ BlueprintEditorBuildMenu(blueprint_editor_t *blueprint_editor, ui_state_t *ui)
 	b32 b_searched = (blueprint_editor->search[0] != 0);
 	b32 b_others = !blueprint_editor->actor || blueprint_editor->b_menu_others || b_searched || !NameIsNone(blueprint_editor->menu_category);
 	b32 b_picked = false;
+	blueprint_needs_t needs;
+	BlueprintNeeds(blueprint_editor->working, &needs);
+	b32 b_widget_first = BlueprintNeedsAreOfWidget(&needs);
 	for(blueprint_editor->menu_turn = 0;
 		blueprint_editor->menu_turn < (u32)(b_searched ? BlueprintMenuTurn_Num : 1);
 		++blueprint_editor->menu_turn)
 	{
 		b_picked = BlueprintEditorBuildMenuActions(blueprint_editor, ui) || b_picked;
 
-		// Of a widget, what is of it goes first.
+		// Of a widget, or of an animation, what is of the widget goes first. Its events, only its own blueprint hears.
 		if(blueprint_editor->b_of_widget)
 		{
 			b_picked = BlueprintEditorBuildMenuEvents(blueprint_editor, ui, true) || b_picked;
+		}
+		if(b_widget_first)
+		{
 			b_picked = BlueprintEditorBuildMenuWidget(blueprint_editor, ui) || b_picked;
 		}
 		b_picked = BlueprintEditorBuildMenuEvents(blueprint_editor, ui, false) || b_picked;
@@ -4833,7 +4878,7 @@ BlueprintEditorBuildMenu(blueprint_editor_t *blueprint_editor, ui_state_t *ui)
 		{
 			b_picked = BlueprintEditorBuildMenuComponents(blueprint_editor, ui, false) || b_picked;
 		}
-		if(!blueprint_editor->b_of_widget)
+		if(!b_widget_first)
 		{
 			b_picked = BlueprintEditorBuildMenuEvents(blueprint_editor, ui, true) || b_picked;
 			b_picked = BlueprintEditorBuildMenuWidget(blueprint_editor, ui) || b_picked;
@@ -5072,17 +5117,14 @@ BlueprintEditorBuildTarget(blueprint_editor_t *blueprint_editor, ui_state_t *ui,
 /** An element of the widget, in a list: of a "button", only the buttons, and in an event it can be any of them. One that is not there is said in red.
  * True if another one was picked. */
 internal_f b32
-BlueprintEditorBuildElementPicker(blueprint_editor_t *blueprint_editor, ui_state_t *ui, char *name, blueprint_function_desc_t *function, member_definition *member,
-                                  name_t *element)
+BlueprintEditorBuildElementPicker(blueprint_editor_t *blueprint_editor, ui_state_t *ui, char *name, b32 b_buttons, char *none, name_t *element)
 {
-	b32 b_buttons = cstr_compare(member->name, (char*)BLUEPRINT_BUTTON);
-	b32 b_any = (function->kind == BlueprintFunction_Event);
 	blueprint_editor_element_t *current = NameIsNone(*element) ? 0 : BlueprintEditorFindElement(blueprint_editor, *element);
 	b32 b_missing = !NameIsNone(*element) && (!current || (b_buttons && !current->b_button));
 	char label[BLUEPRINT_EDITOR_TEXT_MAX];
 	text_format(label, sizeof(label), "%s###element_list", name);
 	char shown[BLUEPRINT_EDITOR_TEXT_MAX * 2];
-	text_format(shown, sizeof(shown), "%s%s", NameIsNone(*element) ? (char*)(b_any ? "(any)" : "(pick one)") : NameText(*element), (char*)(b_missing ? " (not there)" : ""));
+	text_format(shown, sizeof(shown), "%s%s", NameIsNone(*element) ? (none ? none : (char*)"(pick one)") : NameText(*element), (char*)(b_missing ? " (not there)" : ""));
 	ui_color_t text_color = ui->theme.text;
 	ui->theme.text = b_missing ? EDITOR_TOOL_RED : text_color;
 	b32 b_open = UIDropdownBegin(ui, label, shown, cstr_size(shown));
@@ -5092,7 +5134,9 @@ BlueprintEditorBuildElementPicker(blueprint_editor_t *blueprint_editor, ui_state
 		return false;
 	}
 	b32 b_picked = false;
-	if(b_any && UIDropdownItem(ui, "(any)###element_any", NameIsNone(*element)))
+	char none_item[BLUEPRINT_EDITOR_TEXT_MAX];
+	text_format(none_item, sizeof(none_item), "%s###element_any", none ? none : (char*)"");
+	if(none && UIDropdownItem(ui, none_item, NameIsNone(*element)))
 	{
 		*element = NAME_NONE;
 		b_picked = true;
@@ -5474,6 +5518,18 @@ BlueprintEditorBuildInputs(blueprint_editor_t *blueprint_editor, ui_state_t *ui,
 			continue;
 		}
 
+		// The element of an animation, picked from the ones of this widget, if it is played on this one.
+		blueprint_value_t *widget = BlueprintFindValue(node, (char*)"widget");
+		if(input && (blueprint_editor->widget_count > 0) && cstr_compare(input->name, (char*)BLUEPRINT_ANIMATION_ELEMENT) && (!widget || (widget->from == 0)))
+		{
+			name_t element = value ? value->text : NAME_NONE;
+			if(BlueprintEditorBuildElementPicker(blueprint_editor, ui, name, false, (char*)"(as the animation says)", &element))
+			{
+				BlueprintNodeSayValue(node, value_name, element);
+			}
+			continue;
+		}
+
 		// What it says or, without it, what the asset does.
 		char written[BLUEPRINT_VALUE_TEXT_MAX] = {};
 		b32 b_said = value && !NameIsNone(value->text);
@@ -5695,6 +5751,13 @@ BlueprintEditorBuildPicked(blueprint_editor_t *blueprint_editor, ui_state_t *ui,
 				EditorToolBuildText(ui, font, text, text_width, BlueprintEditorTypeColor(member->meta_type));
 				continue;
 			}
+			if(member->meta_type == MetaType_widget_handle_t)
+			{
+				char text[BLUEPRINT_EDITOR_TEXT_MAX * 2];
+				text_format(text, sizeof(text), "%s: this one, or another by a wire", name);
+				UILabel(ui, text).box->text_color = BlueprintEditorTypeColor(member->meta_type);
+				continue;
+			}
 			if(member->meta_type == MetaType_blueprint_list_t)
 			{
 				char text[BLUEPRINT_EDITOR_TEXT_MAX * 2];
@@ -5715,7 +5778,9 @@ BlueprintEditorBuildPicked(blueprint_editor_t *blueprint_editor, ui_state_t *ui,
 			// An element, one of the ones that the widget has; with no widget to look at, it is typed.
 			if(BlueprintEditorIsElement(function, member) && (blueprint_editor->widget_count > 0))
 			{
-				b_changed = BlueprintEditorBuildElementPicker(blueprint_editor, ui, name, function, member, (name_t*)((u8*)parameters + member->offset)) || b_changed;
+				char *none = (function->kind == BlueprintFunction_Event) ? (char*)"(any)" : !BlueprintValueMustBeWritten(function, member) ? (char*)BLUEPRINT_EDITOR_WHOLE_WIDGET : 0;
+				b32 b_buttons = cstr_compare(member->name, (char*)BLUEPRINT_BUTTON);
+				b_changed = BlueprintEditorBuildElementPicker(blueprint_editor, ui, name, b_buttons, none, (name_t*)((u8*)parameters + member->offset)) || b_changed;
 				continue;
 			}
 

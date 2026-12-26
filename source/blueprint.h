@@ -351,6 +351,7 @@ BlueprintNodeOutputElementType(blueprint_asset_t *blueprint, blueprint_node_t *n
 /* What a loop gives, only to what is done in its turns: the element of this one ("element.health", if it is a struct), if it goes through a list, and
  * which one it is, from 0. */
 #define BLUEPRINT_TAG          "tag"       // ... and with this one a gameplay tag (gameplay_tags.h): picked from the ones of the project
+#define BLUEPRINT_ANIMATION_ELEMENT "animation.element" // ... and the one a widget animation is played on, an Input
 #define BLUEPRINT_ELEMENT      "element"   // ... of a function about a widget, one of its elements: picked from the ones it has
 #define BLUEPRINT_BUTTON       "button"    // ... one that is a button
 #define BLUEPRINT_BUTTON_EVENT "OnWidgetButton" // the event of a button (widget_function_library.h)
@@ -438,9 +439,9 @@ BlueprintNodeWireValue(blueprint_node_t *node, name_t name, u32 from, name_t out
 global_f b32
 BlueprintNodeNeeds(blueprint_asset_t *blueprint, blueprint_node_t *node, u32 id);
 
-/** A text or an asset: left empty it is nothing, not a zero, and the box cannot be done without it. */
+/** A text or an asset: left empty it is nothing, not a zero, and the box cannot be done without it. The few texts that empty say something, no. */
 global_f b32
-BlueprintValueMustBeWritten(member_definition *member);
+BlueprintValueMustBeWritten(blueprint_function_desc_t *function, member_definition *member);
 
 /** A member as the text of a value, "1.5", in one line. */
 global_f void
@@ -477,6 +478,10 @@ struct blueprint_needs_t
 /** A box about another actor needs nothing of this one. */
 global_f void
 BlueprintNeeds(blueprint_asset_t *blueprint, blueprint_needs_t *needs);
+
+/** Whether who runs a blueprint that needs this is a widget: its own blueprint, or the one of an animation. */
+global_f b32
+BlueprintNeedsAreOfWidget(blueprint_needs_t *needs);
 
 /** An event of this blueprint that a game mode with these rules never says (an actor's, a quest's, another mode's): its name, 0 = none. */
 global_f char*

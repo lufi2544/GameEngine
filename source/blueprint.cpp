@@ -352,7 +352,7 @@ BlueprintBrokenType(u32 meta_type)
 {
 	type_definition *type = ReflectionFindType(meta_type);
 	b32 b_value = (meta_type == MetaType_name_t) || (meta_type == MetaType_soft_asset_t) || (meta_type == MetaType_actor_handle_t) ||
-	              (meta_type == MetaType_blueprint_list_t) || (meta_type == MetaType_object_handle_t);
+	              (meta_type == MetaType_blueprint_list_t) || (meta_type == MetaType_object_handle_t) || (meta_type == MetaType_widget_handle_t);
 	return (type && (type->flags & TypeFlag_IsStruct) && !b_value) ? type : 0;
 }
 
@@ -683,6 +683,11 @@ BlueprintReadValue(string_table_t *string_table, member_definition *member, name
 	if(member->meta_type == MetaType_actor_handle_t)
 	{
 		text_format(error, SERIALIZER_ERROR_MAX, "%s is an actor: it comes by a wire, it cannot be written", member->name);
+		return false;
+	}
+	if(member->meta_type == MetaType_widget_handle_t)
+	{
+		text_format(error, SERIALIZER_ERROR_MAX, "%s is a widget: it comes by a wire, it cannot be written", member->name);
 		return false;
 	}
 	if(member->meta_type == MetaType_object_handle_t)
@@ -1194,6 +1199,12 @@ BlueprintWriteValueText(member_definition *member, void *parameters, char *text,
 		return;
 	}
 
+	if(member->meta_type == MetaType_widget_handle_t)
+	{
+		text_format(text, text_size, (((widget_handle_t*)at)->value == 0) ? (char*)"none" : (char*)"widget %u", ((widget_handle_t*)at)->value & 0xFFFF);
+		return;
+	}
+
 	if(member->meta_type == MetaType_blueprint_list_t)
 	{
 		text_format(text, text_size, "%u in it", ((blueprint_list_t*)at)->count); // its elements may be gone already
@@ -1382,10 +1393,40 @@ BlueprintNodeInputsProblem(string_table_t *string_table, blueprint_node_t *node,
 	return false;
 }
 
-global_f b32
-BlueprintValueMustBeWritten(member_definition *member)
+/* The texts that a box can do without: empty, they say something. */
+struct blueprint_optional_text_t
 {
+	const char *function;
+	const char *parameter;
+};
+
+static const blueprint_optional_text_t k_blueprint_optional_texts[] =
+{
+	{ "WidgetElementSetText", "text"    }, // it says nothing
+	{ "WidgetElementFade",    "element" }, // the whole widget
+	{ "WidgetElementMove",    "element" },
+};
+
+global_f b32
+BlueprintValueMustBeWritten(blueprint_function_desc_t *function, member_definition *member)
+{
+	for(u32 idx = 0;
+		idx < ArrayCount(k_blueprint_optional_texts);
+		++idx)
+	{
+		blueprint_optional_text_t *optional = (blueprint_optional_text_t*)&k_blueprint_optional_texts[idx];
+		if(cstr_compare(function->name, (char*)optional->function) && cstr_compare(member->name, (char*)optional->parameter))
+		{
+			return false;
+		}
+	}
 	return (member->meta_type == MetaType_soft_asset_t) || (member->meta_type == MetaType_name_t);
+}
+
+global_f b32
+BlueprintNeedsAreOfWidget(blueprint_needs_t *needs)
+{
+	return (needs->asset_type == AssetType_Widget) || (needs->asset_type == AssetType_WidgetAnimation);
 }
 
 /** Of a parameter that cannot be zero (MemberFlag_IsRequired): what is written is a zero, however it is written ("0", "0.00"). */
@@ -1418,7 +1459,7 @@ BlueprintNodeLacksValue(blueprint_node_t *node, blueprint_function_desc_t *funct
 		{
 			continue;
 		}
-		if(!BlueprintValueMustBeWritten(member))
+		if(!BlueprintValueMustBeWritten(function, member))
 		{
 			if((member->flags & MemberFlag_IsRequired) && BlueprintTextIsZero(value ? value->text : NAME_NONE))
 			{
@@ -1591,7 +1632,7 @@ BlueprintNodeProblem(blueprint_asset_t *blueprint, blueprint_node_t *node, strin
 	{
 		blueprint_needs_t needs;
 		BlueprintNeeds(blueprint, &needs);
-		if(needs.asset_type != AssetType_Widget)
+		if(!BlueprintNeedsAreOfWidget(&needs))
 		{
 			text_format(problem, SERIALIZER_ERROR_MAX, "\"%s\" is only for the blueprint of a widget: this one does not begin with anything of one", shown);
 			return true;
@@ -1609,6 +1650,17 @@ BlueprintNodeProblem(blueprint_asset_t *blueprint, blueprint_node_t *node, strin
 		{
 			text_format(problem, SERIALIZER_ERROR_MAX, "\"%s\" needs its %s: pull a wire from a box that gives an actor (This actor)", shown, member->name);
 			return true;
+		}
+		if((member->meta_type == MetaType_widget_handle_t) && (!value || (value->from == 0)))
+		{
+			// Without a wire it is the one that runs it.
+			blueprint_needs_t needs;
+			BlueprintNeeds(blueprint, &needs);
+			if(!BlueprintNeedsAreOfWidget(&needs))
+			{
+				text_format(problem, SERIALIZER_ERROR_MAX, "\"%s\" needs its %s: this blueprint is of no widget, pull a wire from a box that gives one", shown, member->name);
+				return true;
+			}
 		}
 		if((member->meta_type == MetaType_blueprint_list_t) && (!value || (value->from == 0)))
 		{
@@ -2110,6 +2162,8 @@ BlueprintManagerStartRuns(blueprint_manager_t *blueprint_manager, name_t path, a
 {
 	blueprint_asset_t *blueprint = BlueprintManagerAsset(blueprint_manager, path);
 	object_handle_t object = (event->loaded_count > 0) ? *(object_handle_t*)parameters : object_handle_t{}; // its first parameter
+	object_t *about = ObjectManagerFind(SUBSYSTEM(blueprint_manager->shared_data, ObjectManager), object);
+	widget = (about && (about->widget.value != 0)) ? about->widget : widget; // an animation: it is about the widget it is played on
 	u32 started = 0;
 	for(u32 idx = 0;
 		blueprint && (idx < ArrayCount(blueprint->nodes));
@@ -2666,6 +2720,18 @@ BlueprintManagerFillParameters(blueprint_manager_t *blueprint_manager, blueprint
 	if(!NameIsNone(waits) && !BlueprintReadValue(string_table, (member_definition*)&k_blueprint_wait_member, waits, &extra->b_wait, error))
 	{
 		return false;
+	}
+
+	// A widget is the one that runs it, if no wire says another.
+	type_definition *parameters_type = ReflectionFindType(function->parameters);
+	for(u32 idx = 0;
+		parameters_type && (idx < parameters_type->member_count);
+		++idx)
+	{
+		if(parameters_type->members[idx].meta_type == MetaType_widget_handle_t)
+		{
+			*(widget_handle_t*)((u8*)parameters + parameters_type->members[idx].offset) = run->widget;
+		}
 	}
 
 	// What each box called here gave: two wires from the same one are of the same call.
@@ -3280,6 +3346,19 @@ BlueprintManagerUpdate(blueprint_manager_t *blueprint_manager, f32 dt)
 	{
 		blueprint_run_t *run = &blueprint_manager->runs[idx];
 		if(!BlueprintManagerAdvanceRun(blueprint_manager, run, dt))
+		{
+			run->blueprint = NAME_NONE;
+		}
+	}
+
+	// But the animations of a widget that those ones began: now, or it would be seen a frame as it is before they move it. What these begin, waits.
+	u32 with_animations = blueprint_manager->run_count;
+	for(u32 idx = count;
+		idx < with_animations;
+		++idx)
+	{
+		blueprint_run_t *run = &blueprint_manager->runs[idx];
+		if((run->widget.value != 0) && (run->object.value != 0) && !BlueprintManagerAdvanceRun(blueprint_manager, run, dt))
 		{
 			run->blueprint = NAME_NONE;
 		}

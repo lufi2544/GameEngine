@@ -3,6 +3,7 @@ asset Widget
 {
 	width 640
 	height 360
+	blueprint "../data/widgets/dialog_widget_blueprint.asset"
 	element
 	{
 		name "box"

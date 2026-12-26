@@ -8,8 +8,10 @@
 #define WIDGET_ID_NONE  0xFFFFFFFF // an element the game did not name
 
 /* A widget in the game's hands: slot and version, as an actor handle. 0 = none; one of a widget that is gone names nobody. */
+MY_STRUCT()
 struct widget_handle_t
 {
+	MY_PROPERTY()
 	u32 value;
 };
 

@@ -1,0 +1,124 @@
+version 1
+asset Blueprint
+{
+	properties
+	{
+		{
+			name "distance"
+			type BlueprintProperty_Decimal
+			text "40"
+			b_input true
+		}
+	}
+	nodes
+	{
+		{
+			id 1
+			function "OnWidgetAnimation"
+			target ""
+			x 40
+			y 60
+			next
+			{
+				2
+			}
+		}
+		{
+			id 2
+			function "WidgetElementFade"
+			target ""
+			x 420
+			y 60
+			values
+			{
+				{
+					name "element"
+					text ""
+					from 1
+					through 0
+					output "animation.element"
+				}
+				{
+					name "from"
+					text "0"
+					from 0
+					through 0
+					output ""
+				}
+				{
+					name "to"
+					text "1"
+					from 0
+					through 0
+					output ""
+				}
+				{
+					name "seconds"
+					text ""
+					from 1
+					through 0
+					output "animation.seconds"
+				}
+			}
+		}
+		{
+			id 3
+			function "OnWidgetAnimation"
+			target ""
+			x 40
+			y 360
+			next
+			{
+				4
+			}
+		}
+		{
+			id 4
+			function "WidgetElementMove"
+			target ""
+			x 420
+			y 360
+			values
+			{
+				{
+					name "element"
+					text ""
+					from 3
+					through 0
+					output "animation.element"
+				}
+				{
+					name "from_y"
+					text ""
+					from 5
+					through 0
+					output ""
+				}
+				{
+					name "seconds"
+					text ""
+					from 3
+					through 0
+					output "animation.seconds"
+				}
+			}
+		}
+		{
+			id 5
+			function "PropertyGetDecimal"
+			target ""
+			x 40
+			y 600
+			values
+			{
+				{
+					name "property"
+					text "distance"
+					from 0
+					through 0
+					output ""
+				}
+			}
+		}
+	}
+}

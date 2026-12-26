@@ -954,6 +954,7 @@ static const editor_tab_of_asset_t k_editor_tab_of_assets[] =
 	{ AssetType_ActionSet,  EditorTab_DataAsset },
 	{ AssetType_GameMode,   EditorTab_DataAsset },
 	{ AssetType_CameraEffect, EditorTab_DataAsset },
+	{ AssetType_WidgetAnimation, EditorTab_DataAsset },
 };
 static_assert((ArrayCount(k_editor_tab_of_assets)) == AssetType_Num, "One row per class of asset of the engine, in enum order");
 

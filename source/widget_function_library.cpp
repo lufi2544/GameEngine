@@ -14,6 +14,77 @@ WidgetFindElementToSet(engine_shared_data_t *shared_data, widget_t *widget, name
 }
 
 global_f void
+WidgetAnimationPlay(engine_shared_data_t *shared_data, widget_animation_t *animation, widget_handle_t widget)
+{
+	// On whom: its object says it, so its blueprint is about that widget and ends with it.
+	object_manager_t *object_manager = SUBSYSTEM(shared_data, ObjectManager);
+	object_t *object = ObjectManagerFind(object_manager, ObjectManagerHandleOf(object_manager, animation));
+	b32 b_alive = WidgetManagerIsAlive(SUBSYSTEM(shared_data, WidgetManager), widget);
+	if(!object || !b_alive)
+	{
+		BlueprintManagerReport(SUBSYSTEM(shared_data, BlueprintManager), LogVerbosity_Warning, "there is no %s: nothing is played",
+		                       (char*)(b_alive ? "animation (from C++, it is made with OBJECT_CREATE)" : "widget"));
+		return;
+	}
+	object->widget = widget;
+	if(OnWidgetAnimation(shared_data, 0, animation) == 0)
+	{
+		BlueprintManagerReport(SUBSYSTEM(shared_data, BlueprintManager), LogVerbosity_Warning, "%s did not begin (it has no \"When the animation starts\", or that object is still going on)",
+		                       NameIsNone(animation->blueprint.path) ? (char*)"an animation without a blueprint" : NameText(animation->blueprint.path));
+	}
+}
+
+global_f widget_handle_t
+WidgetSelf(engine_shared_data_t *shared_data, widget_t *widget)
+{
+	return WidgetManagerHandleOf(SUBSYSTEM(shared_data, WidgetManager), widget);
+}
+
+/** A number of an element begins to go somewhere, or it is said in its box why not. Whether whoever asked for it can go on: it is there, or never will. */
+internal_f b32
+WidgetAnimateElement(blueprint_call_t *call, widget_t *widget, name_t element, u32 what, f32 from, f32 to, f32 seconds)
+{
+	if(call->b_first && !WidgetManagerAnimate(SUBSYSTEM(call->shared_data, WidgetManager), widget, element, what, from, to, seconds))
+	{
+		BlueprintManagerReport(SUBSYSTEM(call->shared_data, BlueprintManager), LogVerbosity_Warning,
+		                       "\"%s\" is not animated: the widget has no such element, or too many are moving", NameIsNone(element) ? (char*)"(no element)" : NameText(element));
+		return true;
+	}
+	return call->seconds >= seconds;
+}
+
+global_f b32
+WidgetElementFade(blueprint_call_t *call, widget_t *widget, name_t element, f32 from, f32 to, f32 seconds)
+{
+	return WidgetAnimateElement(call, widget, element, WidgetAnimated_Opacity, from, to, seconds);
+}
+
+global_f b32
+WidgetElementMove(blueprint_call_t *call, widget_t *widget, name_t element, f32 from_x, f32 from_y, f32 to_x, f32 to_y, f32 seconds)
+{
+	return WidgetAnimateElement(call, widget, element, WidgetAnimated_X, from_x, to_x, seconds) ||
+	       WidgetAnimateElement(call, widget, element, WidgetAnimated_Y, from_y, to_y, seconds);
+}
+
+global_f b32
+WidgetElementFill(blueprint_call_t *call, widget_t *widget, name_t element, f32 from, f32 to, f32 seconds)
+{
+	return WidgetAnimateElement(call, widget, element, WidgetAnimated_Value, from, to, seconds);
+}
+
+global_f void
+WidgetElementSetNumber(engine_shared_data_t *shared_data, widget_t *widget, name_t element, s32 number)
+{
+	widget_value_t *value = WidgetFindElementToSet(shared_data, widget, element);
+	if(value)
+	{
+		char text[16];
+		text_format(text, sizeof(text), "%d", number);
+		WidgetValueSetText(value, text);
+	}
+}
+
+global_f void
 WidgetElementSetText(engine_shared_data_t *shared_data, widget_t *widget, name_t element, name_t text)
 {
 	widget_value_t *value = WidgetFindElementToSet(shared_data, widget, element);
