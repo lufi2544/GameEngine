@@ -115,7 +115,7 @@ asset Blueprint
 			{
 				{
 					name "dialog"
-					text "../data/dialogs/example_thug.asset"
+					text "../data/examples/dialogs/example_thug.asset"
 					from 0
 					through 0
 					output ""

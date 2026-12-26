@@ -211,6 +211,10 @@ struct tests_block24_t : tests_battle_mode_t
 		ActorManagerInit(&actors.actor_manager, sandbox, &g_engine->shared_data);
 		char path[128];
 		text_format(path, sizeof(path), (char*)"../data/levels/%s.level", name);
+		if(!PlatformFileExists(path))
+		{
+			text_format(path, sizeof(path), (char*)"../data/examples/levels/%s.level", name); // one of the examples
+		}
 		level_desc_t *desc = TestsLevel(0);
 		char error[SERIALIZER_ERROR_MAX];
 		INFO(path);

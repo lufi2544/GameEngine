@@ -87,7 +87,7 @@ asset Blueprint
 			{
 				{
 					name "dialog"
-					text "../data/dialogs/example_fight_start.asset"
+					text "../data/examples/dialogs/example_fight_start.asset"
 					from 0
 					through 0
 					output ""
@@ -146,7 +146,7 @@ asset Blueprint
 			{
 				{
 					name "dialog"
-					text "../data/dialogs/example_fight_turn.asset"
+					text "../data/examples/dialogs/example_fight_turn.asset"
 					from 0
 					through 0
 					output ""
@@ -265,7 +265,7 @@ asset Blueprint
 			{
 				{
 					name "dialog"
-					text "../data/dialogs/example_fight_won.asset"
+					text "../data/examples/dialogs/example_fight_won.asset"
 					from 0
 					through 0
 					output ""
@@ -314,7 +314,7 @@ asset Blueprint
 			{
 				{
 					name "dialog"
-					text "../data/dialogs/example_fight_lost.asset"
+					text "../data/examples/dialogs/example_fight_lost.asset"
 					from 0
 					through 0
 					output ""

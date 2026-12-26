@@ -493,7 +493,7 @@ struct tests_battle_mode_blueprint_t : tests_battle_blueprint_t
 	tests_battle_mode_blueprint_t()
 	{
 		game_mode_manager.shared_data = &g_engine->shared_data;
-		game_mode_manager.registered.active_asset.path = NameFromText(TestsLevelStrings(), (char*)"../data/game_modes/battle_example.asset");
+		game_mode_manager.registered.active_asset.path = NameFromText(TestsLevelStrings(), (char*)"../data/examples/game_modes/battle_example.asset");
 	}
 
 	b32 Says(const char *dialog)
@@ -598,7 +598,7 @@ TEST_CASE_FIXTURE(tests_battle_mode_blueprint_t, "the example of a mode's bluepr
 	Listen();
 
 	// The last hero falls while somebody talks: the end waits for it.
-	soft_asset_t last_words = { NameFromText(TestsLevelStrings(), (char*)"../data/dialogs/example_thug.asset") };
+	soft_asset_t last_words = { NameFromText(TestsLevelStrings(), (char*)"../data/examples/dialogs/example_thug.asset") };
 	REQUIRE(DialogStart(&g_engine->shared_data, &state.dialog_player, last_words));
 	Fell(UnitTeam_Player);
 	Tick(5);

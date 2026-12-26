@@ -156,7 +156,7 @@ actor
 	}
 	component Blueprint
 	{
-		blueprint "../data/blueprints/example_look_around.asset"
+		blueprint "../data/examples/blueprints/example_look_around.asset"
 	}
 }
 actor
@@ -182,7 +182,7 @@ actor
 	}
 	component Blueprint
 	{
-		blueprint "../data/blueprints/example_terminal.asset"
+		blueprint "../data/examples/blueprints/example_terminal.asset"
 	}
 }
 actor
@@ -208,6 +208,6 @@ actor
 	}
 	component Blueprint
 	{
-		blueprint "../data/blueprints/example_recycler.asset"
+		blueprint "../data/examples/blueprints/example_recycler.asset"
 	}
 }

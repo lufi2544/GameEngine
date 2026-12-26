@@ -190,7 +190,7 @@ boot_tabs()
 	boot_one editor --asset ../data/animations/kira.asset || return 1
 	boot_one editor --asset ../data/widgets/battle_hud.asset || return 1
 	boot_one editor --asset ../data/dialogs/intro.asset || return 1
-	boot_one editor --asset ../data/blueprints/example_terminal.asset || return 1
+	boot_one editor --asset ../data/examples/blueprints/example_terminal.asset || return 1
 	boot_one editor --asset ../data/meshes/drone.asset || return 1
 	boot_one editor --asset ../data/textures/crab.asset || return 1
 	return 0

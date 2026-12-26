@@ -1,7 +1,7 @@
 version 1
 asset Dialog
 {
-	source "../data/dialogs/example_blueprints.txt"
+	source "../data/examples/dialogs/example_blueprints.txt"
 	widget ""
 	speakers
 	{

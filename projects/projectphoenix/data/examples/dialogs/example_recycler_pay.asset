@@ -1,7 +1,7 @@
 version 1
 asset Dialog
 {
-	source "../data/dialogs/example_blueprints.txt"
+	source "../data/examples/dialogs/example_blueprints.txt"
 	widget ""
 	speakers
 	{
@@ -14,7 +14,7 @@ asset Dialog
 	{
 		{
 			speaker "Recycler"
-			text "Once per person. I counted you already."
+			text "Counting your cards. 2 credits for each one. You may keep them."
 		}
 	}
 }

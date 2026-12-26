@@ -1,7 +1,7 @@
 version 1
 asset Dialog
 {
-	source "../data/dialogs/example_blueprints.txt"
+	source "../data/examples/dialogs/example_blueprints.txt"
 	widget ""
 	speakers
 	{
@@ -14,7 +14,7 @@ asset Dialog
 	{
 		{
 			speaker "Brick"
-			text "My street. My rules. You go first."
+			text "Sleep it off. We will be here."
 		}
 	}
 }

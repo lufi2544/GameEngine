@@ -32,5 +32,5 @@ struct class_desc_t
 	// A Data Asset that can be made from a text a person writes, MY_STRUCT(DataAsset=Dialog, Import=(txt, dialogs)): 0 = from none. Its
 	// struct has then a `name_t source`: the text each one comes from.
 	char *text_extension; // ".txt"
-	char *text_folder;    // in data/, "dialogs": where the texts are, and where what they make goes
+	char *text_folder;    // "dialogs": the folders of data/, at any depth, where the texts are; what they make goes next to them
 };

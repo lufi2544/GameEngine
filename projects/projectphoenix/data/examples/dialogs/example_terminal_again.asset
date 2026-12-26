@@ -1,7 +1,7 @@
 version 1
 asset Dialog
 {
-	source "../data/dialogs/example_blueprints.txt"
+	source "../data/examples/dialogs/example_blueprints.txt"
 	widget ""
 	speakers
 	{
@@ -14,7 +14,7 @@ asset Dialog
 	{
 		{
 			speaker "Terminal"
-			text "You have been here before. You asked the same."
+			text "Again? I have nothing left to sell. You just like talking to me."
 		}
 	}
 }

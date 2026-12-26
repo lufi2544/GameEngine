@@ -254,7 +254,7 @@ actor
 	}
 	component DialogTrigger
 	{
-		dialog "../data/dialogs/example_terminal.asset"
+		dialog "../data/examples/dialogs/example_terminal.asset"
 		radius 2
 		after Story_None
 		dialog_after ""
@@ -677,7 +677,7 @@ actor
 	}
 	component DialogTrigger
 	{
-		dialog "../data/dialogs/example_jax.asset"
+		dialog "../data/examples/dialogs/example_jax.asset"
 		radius 2
 		after Story_None
 		dialog_after ""
@@ -699,7 +699,7 @@ actor
 	without Unit
 	component DialogTrigger
 	{
-		dialog "../data/dialogs/example_drone.asset"
+		dialog "../data/examples/dialogs/example_drone.asset"
 		radius 2
 		after Story_None
 		dialog_after ""
@@ -721,7 +721,7 @@ actor
 	without Unit
 	component DialogTrigger
 	{
-		dialog "../data/dialogs/example_rook.asset"
+		dialog "../data/examples/dialogs/example_rook.asset"
 		radius 2
 		after Story_None
 		dialog_after ""

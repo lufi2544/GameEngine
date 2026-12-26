@@ -46,7 +46,7 @@ asset Blueprint
 			{
 				{
 					name "dialog"
-					text "../data/dialogs/example_recycler_after.asset"
+					text "../data/examples/dialogs/example_recycler_after.asset"
 					from 0
 					through 0
 					output ""
@@ -67,7 +67,7 @@ asset Blueprint
 			{
 				{
 					name "dialog"
-					text "../data/dialogs/example_recycler_pay.asset"
+					text "../data/examples/dialogs/example_recycler_pay.asset"
 					from 0
 					through 0
 					output ""

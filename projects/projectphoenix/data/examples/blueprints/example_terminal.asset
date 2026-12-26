@@ -55,7 +55,7 @@ asset Blueprint
 			{
 				{
 					name "dialog"
-					text "../data/dialogs/example_terminal_after.asset"
+					text "../data/examples/dialogs/example_terminal_after.asset"
 					from 0
 					through 0
 					output ""
@@ -98,7 +98,7 @@ asset Blueprint
 			{
 				{
 					name "dialog"
-					text "../data/dialogs/example_terminal_offer.asset"
+					text "../data/examples/dialogs/example_terminal_offer.asset"
 					from 0
 					through 0
 					output ""
@@ -157,7 +157,7 @@ asset Blueprint
 			{
 				{
 					name "dialog"
-					text "../data/dialogs/example_terminal_poor.asset"
+					text "../data/examples/dialogs/example_terminal_poor.asset"
 					from 0
 					through 0
 					output ""
@@ -265,7 +265,7 @@ asset Blueprint
 			{
 				{
 					name "dialog"
-					text "../data/dialogs/example_terminal_again.asset"
+					text "../data/examples/dialogs/example_terminal_again.asset"
 					from 0
 					through 0
 					output ""

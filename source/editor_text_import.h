@@ -40,7 +40,7 @@ struct editor_text_import_result_t
 /** Who reads a text: the game (GameModuleImportText). */
 typedef b32 editor_text_read_t(engine_shared_data_t *shared_data, text_import_t *import);
 
-/** The texts of every class that has them, in its folder of root (AssetsDir()) and the ones inside it. b_changed_only: just the ones that were imported before and have
+/** The texts of every class that has them, in its folders ("dialogs", wherever in root: AssetsDir()) and the ones inside them. b_changed_only: just the ones that were imported before and have
  * changed since they were last looked at. If something was written, the registry has to be scanned again (who calls does it). */
 global_f void
 EditorTextImport(editor_text_import_t *text_import, engine_shared_data_t *shared_data, char *root, editor_text_read_t *read, b32 b_changed_only,

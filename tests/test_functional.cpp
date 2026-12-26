@@ -334,7 +334,7 @@ static const tests_battle_level_desc_t k_tests_battle_levels[] =
 {
 	{ "../data/levels/battle.level",      "Battle on 10 x 8 tiles: 2 heroes, 3 enemies"  },
 	{ "../data/levels/city_battle.level", "Battle on 13 x 13 tiles: 2 heroes, 4 enemies" },
-	{ "../data/levels/battle_blueprint_example.level", "Battle on 10 x 8 tiles: 2 heroes, 3 enemies" },
+	{ "../data/examples/levels/battle_blueprint_example.level", "Battle on 10 x 8 tiles: 2 heroes, 3 enemies" },
 };
 
 TEST_CASE("the battle levels: their mode begins with its board and units read from the level, and its unit assets are in the registry")
@@ -377,7 +377,7 @@ TEST_CASE("the dialog level: it starts in Explore, Jax and his DialogTrigger rea
 
 TEST_CASE("the blueprint example level: Jax's blueprint runs by itself, with the functions of the engine and without a problem")
 {
-	REQUIRE(TestsRunEngine("--level ../data/levels/blueprint_example.level --time-step 16 --frames 150") == EngineExitCode_Ok);
+	REQUIRE(TestsRunEngine("--level ../data/examples/levels/blueprint_example.level --time-step 16 --frames 150") == EngineExitCode_Ok);
 	string_t log = TestsReadTextFile(TESTS_FUNCTIONAL_LOG);
 	CHECK(TestsContains(log.to_cstr(), "example_look_around.asset: 1 OnBegin"));
 	CHECK(TestsContains(log.to_cstr(), "example_look_around.asset: 3 SpriteSetMirrored"));

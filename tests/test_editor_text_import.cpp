@@ -476,7 +476,42 @@ TEST_CASE_FIXTURE(tests_text_import_t, "the imported dialogs of the project say 
 
 	// The project's.
 	CHECK_EQ(TestsTextImportCountStale((char*)"../data/", &checked), 0u);
-	CHECK(checked >= 50); // they were looked at
+	u32 examples = 0;
+	CHECK_EQ(TestsTextImportCountStale((char*)"../data/examples/", &examples), 0u);
+	CHECK(examples >= 10);
+	CHECK(checked + examples >= 50); // they were looked at
+}
+
+TEST_CASE_FIXTURE(tests_text_import_t, "a text in a folder of dialogs that is inside another one, as the examples: imported there; in a folder called otherwise, not")
+{
+	const char *folders[] = { TESTS_TEXT_IMPORT_ROOT "examples/", TESTS_TEXT_IMPORT_ROOT "examples/dialogs/", TESTS_TEXT_IMPORT_ROOT "examples/notes/" };
+	const char *texts[] = { TESTS_TEXT_IMPORT_ROOT "examples/dialogs/one.txt", TESTS_TEXT_IMPORT_ROOT "examples/notes/two.txt" };
+	const char *assets[] = { TESTS_TEXT_IMPORT_ROOT "examples/dialogs/one.asset", TESTS_TEXT_IMPORT_ROOT "examples/notes/two.asset" };
+	for(u32 idx = 0;
+		idx < ArrayCount(folders);
+		++idx)
+	{
+		PlatformCreateDirectory((char*)folders[idx]);
+	}
+	TestsWriteTextFile((char*)texts[0], (char*)"Zed = #FFFFFF\n== one\nZed: Here.\n");
+	TestsWriteTextFile((char*)texts[1], (char*)"Zed = #FFFFFF\n== two\nZed: Not here.\n");
+	b32 b_imported = Import();
+	b32 b_there[] = { PlatformFileExists((char*)assets[0]), PlatformFileExists((char*)assets[1]) };
+
+	// Gone before anything is checked, or the folders would stay.
+	for(u32 idx = 0;
+		idx < ArrayCount(texts);
+		++idx)
+	{
+		PlatformDeleteFile((char*)texts[idx]);
+		PlatformDeleteFile((char*)assets[idx]);
+	}
+	TestsRemoveDirectory((char*)folders[1]);
+	TestsRemoveDirectory((char*)folders[2]);
+	TestsRemoveDirectory((char*)folders[0]);
+	CHECK(b_imported);
+	CHECK(b_there[0]);
+	CHECK_FALSE(b_there[1]);
 }
 
 TEST_CASE_FIXTURE(tests_text_import_t, "a text in a folder inside: its dialogs go next to it, and it is read again by itself too")

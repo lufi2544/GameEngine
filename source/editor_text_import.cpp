@@ -292,6 +292,39 @@ EditorTextImportFolder(editor_text_import_t *text_import, engine_shared_data_t *
 	}
 }
 
+/** The folders of a class with texts ("dialogs"), wherever they are in this one: "dialogs/", "examples/dialogs/". */
+internal_f void
+EditorTextImportFindFolders(editor_text_import_t *text_import, engine_shared_data_t *shared_data, asset_type_desc_t *asset_type_desc, char *folder,
+                            editor_text_read_t *read, b32 b_changed_only, editor_text_import_result_t *result)
+{
+	SCRATCH_ARENA(&g_memory.transient);
+	platform_directory_list_t list = {};
+	if(!PlatformListDirectory(temp_arena, folder, &list))
+	{
+		return;
+	}
+	for(u32 idx = 0;
+		idx < list.count;
+		++idx)
+	{
+		char *name = list.entries[idx].name;
+		char path[PLATFORM_MAX_PATH];
+		if(!list.entries[idx].b_directory || (cstr_size(folder) + cstr_size(name) + 2 > PLATFORM_MAX_PATH))
+		{
+			continue;
+		}
+		text_format(path, sizeof(path), "%s%s/", folder, name);
+		if(cstr_compare(name, asset_type_desc->text_folder))
+		{
+			EditorTextImportFolder(text_import, shared_data, asset_type_desc, path, read, b_changed_only, result);
+		}
+		else
+		{
+			EditorTextImportFindFolders(text_import, shared_data, asset_type_desc, path, read, b_changed_only, result);
+		}
+	}
+}
+
 global_f void
 EditorTextImport(editor_text_import_t *text_import, engine_shared_data_t *shared_data, char *root, editor_text_read_t *read, b32 b_changed_only,
                  editor_text_import_result_t *result)
@@ -301,13 +334,11 @@ EditorTextImport(editor_text_import_t *text_import, engine_shared_data_t *shared
 		type_idx < AssetTypeCount();
 		++type_idx)
 	{
-		// The folder of each class that has texts, if it is there.
+		// The folders of each class that has texts.
 		asset_type_desc_t *asset_type_desc = AssetTypeAt(type_idx);
 		if(asset_type_desc->text_extension)
 		{
-			char folder[PLATFORM_MAX_PATH];
-			text_format(folder, sizeof(folder), "%s%s/", root, asset_type_desc->text_folder);
-			EditorTextImportFolder(text_import, shared_data, asset_type_desc, folder, read, b_changed_only, result);
+			EditorTextImportFindFolders(text_import, shared_data, asset_type_desc, root, read, b_changed_only, result);
 		}
 	}
 }

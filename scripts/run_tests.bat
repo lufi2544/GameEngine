@@ -198,7 +198,7 @@ if errorlevel 1 exit /b 1
 call :boot_one editor --asset ../data/widgets/battle_hud.asset
 if errorlevel 1 exit /b 1
 call :boot_one editor --asset ../data/dialogs/intro.asset
-call :boot_one editor --asset ../data/blueprints/example_terminal.asset
+call :boot_one editor --asset ../data/examples/blueprints/example_terminal.asset
 if errorlevel 1 exit /b 1
 call :boot_one editor --asset ../data/meshes/drone.asset
 if errorlevel 1 exit /b 1

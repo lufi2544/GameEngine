@@ -524,6 +524,7 @@ TEST_CASE("the cooked game loads each of its levels without an error, and does n
 		}
 	}
 	CHECK_GT(cooked, 5u);
+	CHECK_NE(TestsRunCooked((char*)"--level ../data/examples/levels/blueprint_example.level --frames 10"), (s32)EngineExitCode_Ok); // the examples are not given
 	PlatformDeleteFile((char*)TESTS_COOKED_LOG);
 }
 
