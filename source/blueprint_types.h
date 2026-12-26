@@ -96,6 +96,7 @@ struct blueprint_given_t
 	actor_t *actor;
 	void *component;  // the actor's, of the type of its row
 	void *mode_state; // of the game mode of its row
+	void *widget;     // widget_t: the one whose blueprint runs. Only the engine's functions of AssetType_Widget
 	void *memory;     // blueprint_memory_t (blueprint.h): what the blueprint keeps for whoever runs it. Only the functions of its properties
 	void *assets[BLUEPRINT_PARAMETERS_MAX]; // read: the ones its first loaded_count parameters say. One with Inputs, an object made of it (object_manager.h)
 };
@@ -112,6 +113,7 @@ struct blueprint_function_desc_t
 	char *help;     // "" = it has no comment
 	u32 component;  // the type it is of (enum_component_type), 0 = none. An event: only an actor that has it hears it
 	u32 asset_type; // an event of a Data Asset: its class, whose blueprint hears it (never an actor's). Of a game mode, AssetType_GameMode. 0 = none
+	                // AssetType_Widget, also in the ones that are called: they are about the widget whose blueprint it is
 	b32 b_actor;    // it asks for its actor
 	u32 game_mode;  // it asks for the state of this one (the game's number), 0 = none. An event: of this mode, only its blueprint hears it
 	u32 parameters; // the meta_type of their struct, MetaType_none = it has none

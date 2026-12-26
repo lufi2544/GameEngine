@@ -692,6 +692,33 @@ TEST_CASE("MY_FUNCTION(): the struct of its parameters, its bridge and its row, 
 	PlatformDeleteFile((char*)TESTS_REFLECTION_OUTPUT);
 }
 
+TEST_CASE("a function about a widget: its row says it, its bridge gives it, and its event is only heard by that widget's blueprint; never a game's")
+{
+	CHECK_EQ(TestsRunReflectionTool((char*)"widgets.h", (char*)"engine", 0, (char*)"-c " TESTS_REFLECTION_EXTRA), 0u);
+	string_t generated = TestsReadGeneratedFile(TESTS_REFLECTION_GENERATED);
+	CAPTURE(generated);
+
+	// The event: its handle first, and to that widget. What it says goes in its struct, the widget does not.
+	CHECK(TestsContains(generated.to_cstr(), (char*)"OnTestsPressed(engine_shared_data_t *shared_data, widget_t *widget, s32 times)\n{\n"
+	                    "\twidget_handle_t blueprint_widget = WidgetManagerHandleOf(SUBSYSTEM(shared_data, WidgetManager), widget);\n"
+	                    "\tfunction_OnTestsPressed_t parameters = {};\n\tparameters.times = times;\n"
+	                    "\treturn BlueprintManagerSendWidgetEvent(SUBSYSTEM(shared_data, BlueprintManager), blueprint_widget, (char*)\"OnTestsPressed\", &parameters);\n}"));
+	CHECK(TestsContains(generated.to_cstr(), (char*)"blueprint_widget, (char*)\"OnTestsAppear\", 0);\n}"));
+	CHECK(TestsContains(generated.to_cstr(), (char*)"{ BlueprintFunction_Event, \"OnTestsAppear\", \"It is seen.\", 0, AssetType_Widget, false, 0, MetaType_none, MetaType_none, {}, 0, 0 }"));
+
+	// The one that is called.
+	CHECK(TestsContains(generated.to_cstr(), (char*)"\tTestsWidgetShow(call->shared_data, (widget_t*)given->widget, ((function_TestsWidgetShow_t*)parameters)->b_shown);\n\treturn true;"));
+	CHECK(TestsContains(generated.to_cstr(), (char*)"{ BlueprintFunction_Action, \"TestsWidgetShow\", \"\", 0, AssetType_Widget, false, 0, MetaType_function_TestsWidgetShow_t, "));
+
+	// A game has only handles.
+	CHECK(TestsRunReflectionTool((char*)"widgets.h", (char*)"game", 0, (char*)"-c " TESTS_REFLECTION_EXTRA) != 0u);
+	CHECK(TestsContains(TestsReadWholeFile(TESTS_REFLECTION_OUTPUT).to_cstr(), (char*)"TestsWidgetShow: only the engine's functions can ask for a widget_t"));
+	PlatformDeleteFile((char*)TESTS_REFLECTION_EXTRA);
+	PlatformDeleteFile((char*)TESTS_REFLECTION_GENERATED);
+	PlatformDeleteFile((char*)TESTS_REFLECTION_TYPES);
+	PlatformDeleteFile((char*)TESTS_REFLECTION_OUTPUT);
+}
+
 TEST_CASE("functions that cannot be: the tool says why and generates nothing")
 {
 	struct tests_function_refused_t
@@ -718,6 +745,7 @@ TEST_CASE("functions that cannot be: the tool says why and generates nothing")
 		{ (char*)"function_event_other_kind.h", (char*)"Card is not a Component: DataAsset=Card"             },
 		{ (char*)"function_event_no_name.h", (char*)"MY_FUNCTION(Component=...) needs a name"                 },
 		{ (char*)"function_unknown_value.h", (char*)"ERROR: 2 reflection errors"                              },
+		{ (char*)"function_event_widget_pointer.h", (char*)"actor cannot be a pointer"                           },
 		{ (char*)"function_event_pointer.h", (char*)"plain cannot be a pointer"                                  },
 		{ (char*)"function_event_no_blueprint.h", (char*)"has no member \"soft_asset_t blueprint\""             },
 		{ (char*)"function_return.h",        (char*)"it returns tests_unknown_t, that is not reflected"            },

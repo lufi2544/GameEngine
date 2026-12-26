@@ -30,9 +30,12 @@ struct widget_asset_slot_t
 	u32 textures[WIDGET_ELEMENTS_MAX]; // its elements' (asset manager handles), held while somebody uses it; 0 = none
 };
 
-/* What the game set on one of the elements it named. */
+#define WIDGET_VALUES_MAX WIDGET_ELEMENTS_MAX // of a widget: the game's ids, and the elements its blueprint set. Never more than elements it has
+
+/* What was set on one of its elements: one the game named or, if not, one that its blueprint did. */
 struct widget_value_t
 {
+	name_t set_by_name;           // the element's name, of one that the blueprint set and the game did not name; none = it is the game's, or free
 	u32 element;                  // its element in the asset, WIDGET_ELEMENTS_MAX = the asset has none of that name
 	b32 b_text;
 	char text[WIDGET_TEXT_MAX];
@@ -59,8 +62,9 @@ struct widget_t
 	u32 next_sibling;
 	widget_element_name_desc_t *names; // the game's table (code of the DLL: its widgets go when the game stops)
 	u32 name_count;
-	widget_value_t values[WIDGET_IDS_MAX];
+	widget_value_t values[WIDGET_VALUES_MAX]; // by the game's id; the ones it did not name are for its blueprint
 	b32 b_visible;
+	b32 b_appeared;               // it was on screen the last time its blueprint was told
 	f32 x;                        // design pixels its area is moved
 	f32 y;
 	actor_handle_t follow;        // its area is this actor's point on screen (+ follow_offset); NONE = the screen / its parent's
@@ -106,6 +110,26 @@ WidgetManagerDestroy(widget_manager_t *widget_manager, widget_handle_t widget);
 MY_GAME_API()
 global_f b32
 WidgetManagerIsAlive(widget_manager_t *widget_manager, widget_handle_t widget);
+
+/** The widget of a handle, 0 if it is gone; and the other way, NONE if it is none. */
+global_f widget_t*
+WidgetManagerFindWidget(widget_manager_t *widget_manager, widget_handle_t widget);
+
+global_f widget_handle_t
+WidgetManagerHandleOf(widget_manager_t *widget_manager, widget_t *widget);
+
+/** The blueprint of its asset, SOFT_ASSET_NONE if it has none. */
+global_f soft_asset_t
+WidgetManagerBlueprint(widget_manager_t *widget_manager, widget_t *widget);
+
+/** What is set on the element with this name, whoever does it: the same place that the game's id has, if the game named it. 0 if the asset has no such
+ * element. */
+global_f widget_value_t*
+WidgetManagerElementValue(widget_manager_t *widget_manager, widget_t *widget, name_t element);
+
+/** The text of a place: up to WIDGET_TEXT_MAX - 1 characters. */
+global_f void
+WidgetValueSetText(widget_value_t *value, char *text);
 
 /** What the game sets on the element it named id (copied: up to WIDGET_TEXT_MAX - 1 characters). False if the widget is gone or it
  * named no element id. */
@@ -163,6 +187,11 @@ WidgetManagerEvent(widget_manager_t *widget_manager);
 global_f void
 WidgetManagerProcess(widget_manager_t *widget_manager, ui_state_t *ui, camera_t *camera, actor_manager_t *actor_manager, u32 view_width,
                      u32 view_height, f32 top, f32 dt);
+
+/** The widgets that are on screen now and were not (made, or shown again) say it to their blueprints (OnWidgetAppear). One that is hidden, or in one
+ * that is, does when it is shown. The blueprint manager calls it each frame. */
+global_f void
+WidgetManagerSayAppeared(widget_manager_t *widget_manager);
 
 /** Every widget goes (the game stops). */
 global_f void

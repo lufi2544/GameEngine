@@ -155,6 +155,7 @@ struct editor_tabs_t
 	b32 b_ask_window;    // ... in a window of its own
 	actor_handle_t ask_actor; // ... from this actor
 	u32 ask_node;             // ... of a blueprint, to show this box, 0 = none
+	name_t ask_button;        // ... of a widget's, the event of this button, none = no
 	name_t ask_references; // the references of this asset, none = no
 	b32 b_ask_tags;        // the tab of the gameplay tags
 	b32 b_start_done;    // the one of --asset was looked at
@@ -172,7 +173,7 @@ EditorTabsInit(editor_tabs_t *editor_tabs, arena_t *memory);
 
 /** Opens this asset at the end of the frame (or brings it to the front, if it is open). actor: the one it is opened from, none = nobody. */
 global_f void
-EditorTabsAskOpen(editor_tabs_t *editor_tabs, name_t asset, b32 b_window, actor_handle_t actor, u32 node = 0);
+EditorTabsAskOpen(editor_tabs_t *editor_tabs, name_t asset, b32 b_window, actor_handle_t actor, u32 node = 0, name_t button = NAME_NONE);
 
 /** The references of this asset (editor_references.h) in their tab, at the end of the frame. */
 global_f void

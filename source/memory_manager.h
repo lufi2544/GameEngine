@@ -101,7 +101,7 @@ static const memory_sandbox_desc_t k_memory_sandboxes[] =
 	{ enum_memory_sandbox_game_mode_manager,  Kilobyte(4),  TRACE_NAME("Memory game mode manager KB")  },
 	// The game's UI (engine_ui.h): its ui_state_t (box pool, hits, 1 MB of frame memory), ~1.7 MB.
 	{ enum_memory_sandbox_game_ui,            Megabyte(4),  TRACE_NAME("Memory game ui KB")            },
-	// The game's widgets and the widget assets they use (widget_manager.h): all in its struct, ~800 KB.
+	// The game's widgets and the widget assets they use (widget_manager.h): all in its struct, ~1.5 MB.
 	{ enum_memory_sandbox_widget_manager,     Megabyte(2),  TRACE_NAME("Memory widget manager KB")     },
 	// The blueprints going on (blueprint.h): all in its struct, ~20 KB (who has begun, by actor slot).
 	{ enum_memory_sandbox_blueprint_manager,  Kilobyte(2048), TRACE_NAME("Memory blueprint manager KB")  },

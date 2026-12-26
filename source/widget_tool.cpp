@@ -155,6 +155,7 @@ WidgetToolOpen(widget_tool_t *tool, name_t file)
 	tool->widget = *loaded;
 	tool->file = file;
 	tool->b_unknown_keys = (warning_count > 0);
+	tool->rename_count = 0;
 	tool->selected = (tool->widget.element_count > 0) ? 0 : WIDGET_ELEMENTS_MAX;
 	EditorCopiesStart(&tool->history, &tool->widget);
 	tool->drag = WidgetToolDrag_None;
@@ -194,7 +195,68 @@ WidgetToolSave(widget_tool_t *tool)
 	}
 	tool->history.saved = (s32)tool->history.position;
 	LOG(LogWidget, Log, "Saved %s", NameText(tool->file));
-	EditorNoticeSay(&tool->notice, LogVerbosity_Log, "Saved %s", name);
+	u32 told = BlueprintEditorRenameElements(tool->shared_data, tool->asset_registry, tool->file, &tool->widget, tool->renames, tool->rename_count);
+	tool->rename_count = 0;
+	EditorNoticeSay(&tool->notice, LogVerbosity_Log, "Saved %s%s", name, (char*)(told ? ", and the new names in its blueprint" : ""));
+	return true;
+}
+
+global_f b32
+WidgetToolAddBlueprint(widget_tool_t *tool)
+{
+	if(NameIsNone(tool->file))
+	{
+		return false;
+	}
+	b32 b_was_dirty = WidgetToolIsDirty(tool);
+
+	// By its side, called like it.
+	char *file = NameText(tool->file);
+	char *file_name = EditorFileName(file);
+	char folder[PLATFORM_MAX_PATH];
+	char shown[PLATFORM_MAX_PATH];
+	char name[PLATFORM_MAX_PATH];
+	char path[PLATFORM_MAX_PATH];
+	text_format(folder, sizeof(folder), "%.*s", (s32)(file_name - file), file);
+	if(folder[0] == 0)
+	{
+		text_format(folder, sizeof(folder), "./"); // a file without a folder is in the working one
+	}
+	EditorAssetShownName(file_name, shown, sizeof(shown));
+	text_format(name, sizeof(name), "%s_blueprint", shown);
+	char *reason = (char*)"it could not be written";
+	if(!AssetFileNewPath(path, folder, name, &reason) || !BlueprintEditorWriteNew(tool->string_table, path, (char*)"OnWidgetAppear"))
+	{
+		EditorNoticeSay(&tool->notice, LogVerbosity_Error, "Blueprint NOT made: %s", reason);
+		return false;
+	}
+	tool->widget.blueprint.path = NameFromText(tool->string_table, path);
+	if(tool->asset_registry)
+	{
+		AssetRegistryScan(tool->asset_registry, AssetsDir(), tool->shared_data);
+	}
+	tool->open_asset.path = tool->widget.blueprint.path;
+	if(b_was_dirty)
+	{
+		EditorNoticeSay(&tool->notice, LogVerbosity_Log, "New: %s. Save the widget to keep it", EditorFileName(path));
+		return true;
+	}
+	return WidgetToolSave(tool);
+}
+
+global_f b32
+WidgetToolOpenButtonEvent(widget_tool_t *tool, u32 element)
+{
+	if((element >= tool->widget.element_count) || (tool->widget.elements[element].type != WidgetElement_Button))
+	{
+		return false;
+	}
+	if(NameIsNone(tool->widget.blueprint.path) && !WidgetToolAddBlueprint(tool))
+	{
+		return false;
+	}
+	tool->open_asset.path = tool->widget.blueprint.path;
+	tool->open_asset.button = tool->widget.elements[element].name;
 	return true;
 }
 
@@ -519,6 +581,12 @@ WidgetToolRename(widget_tool_t *tool, u32 element, char *name, u32 length)
 		}
 	}
 	WidgetToolCheck(tool);
+
+	// For its blueprint, when it is saved. With no room, that box is said in red there.
+	if((tool->rename_count < ArrayCount(tool->renames)) && !NameEquals(old_name, new_name))
+	{
+		tool->renames[tool->rename_count++] = { old_name, new_name };
+	}
 	return true;
 }
 
@@ -974,6 +1042,18 @@ WidgetToolBuildProperties(widget_tool_t *tool, ui_state_t *ui, ui_rect_t rect)
 	{
 		tool->widget.height = (height > 1.0f) ? height : 1.0f;
 	}
+	// Its logic.
+	editor_property_context_t context = {};
+	context.string_table = tool->string_table;
+	context.asset_registry = tool->asset_registry;
+	context.open_asset = &tool->open_asset;
+	context.shared_data = tool->shared_data;
+	context.soft_asset_type = AssetType_Blueprint;
+	EditorDrawEditableValue(ui, (char*)"blueprint###widget_blueprint", (char*)"blueprint", MetaType_soft_asset_t, &tool->widget.blueprint, &context);
+	if(NameIsNone(tool->widget.blueprint.path) && UIButton(ui, "Add blueprint###widget_add_blueprint").b_clicked)
+	{
+		WidgetToolAddBlueprint(tool);
+	}
 	UISeparator(ui);
 
 	u32 picked = tool->selected;
@@ -1094,6 +1174,10 @@ WidgetToolBuildProperties(widget_tool_t *tool, ui_state_t *ui, ui_rect_t rect)
 		{
 			element->b_center_text = (b_center != 0);
 		}
+	}
+	if((element->type == WidgetElement_Button) && UIButton(ui, "+ When it is pressed###button_event").b_clicked)
+	{
+		WidgetToolOpenButtonEvent(tool, picked);
 	}
 	b32 b_visible = element->b_visible;
 	if(UICheckbox(ui, "visible", &b_visible).b_clicked)

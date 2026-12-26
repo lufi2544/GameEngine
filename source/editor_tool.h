@@ -93,6 +93,14 @@ struct editor_open_asset_t
 	b32 b_window; // in a window of its own (Ctrl + click)
 	actor_handle_t actor; // the one that uses it, none = it is not an actor's
 	u32 node;     // of a blueprint, the box to be shown; 0 = none
+	name_t button; // of a widget's blueprint, the event of this button to be shown, made if there is none; none = no
+};
+
+/* Something that is called another way since the last save: who says the old name is told then. */
+struct editor_rename_t
+{
+	name_t from;
+	name_t to;
 };
 
 /** A notice in place of the one there is (EditorNoticeSet). */

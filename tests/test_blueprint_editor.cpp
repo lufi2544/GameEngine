@@ -2627,6 +2627,162 @@ TEST_CASE_FIXTURE(tests_effect_editor_t, "the asset says the Inputs of its bluep
 	CHECK(NameIsNone(((camera_effect_t*)tool.working)->inputs[0].name));
 }
 
+#define TESTS_EDITOR_WIDGET "engine_tests_blueprint_editor_widget.tmp"
+
+/* A blueprint that two buttons and a label can be picked in: the ones of the widget that has it. */
+struct tests_widget_editor_t : tests_blueprint_editor_t
+{
+	tests_widget_editor_t()
+	{
+		assets.Add(AssetType_Widget, TESTS_EDITOR_WIDGET, "");
+		TestsWriteTextFile((char*)TESTS_EDITOR_WIDGET, "version 1 asset Widget { blueprint \"" TESTS_BLUEPRINT_EDITOR_FILE "\" element { name \"title\" type WidgetElement_Label } "
+		                   "element { name \"accept\" type WidgetElement_Button } element { name \"cancel\" type WidgetElement_Button } }");
+		Open("{ id 1 function \"OnWidgetButton\" x 0 y 0 next { 2 } values { { name \"button\" text \"cancel\" } } }"
+		     "{ id 2 function \"WidgetElementShow\" x 400 y 0 values { { name \"element\" text \"title\" } } }");
+	}
+
+	~tests_widget_editor_t()
+	{
+		PlatformDeleteFile((char*)TESTS_EDITOR_WIDGET);
+	}
+};
+
+TEST_CASE_FIXTURE(tests_widget_editor_t, "in the blueprint of a widget an element is picked from the ones it has, a button only from its buttons; one that is not there is wrong")
+{
+	CHECK_EQ(blueprint_editor->widget_count, 1u);
+	CHECK_EQ(blueprint_editor->element_count, 3u);
+	CHECK_EQ(TestsText(blueprint_editor->problem), "");
+
+	// The buttons.
+	ClickNode(1);
+	ClickText("cancel");
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"(any)", true));
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"title", true) == nullptr);
+	ClickText("accept");
+	CHECK_EQ(TestsText(NameText(BlueprintNodeValue(Node(1), (char*)"button"))), "accept");
+	ClickText("accept");
+	ClickText("(any)");
+	CHECK(NameIsNone(BlueprintNodeValue(Node(1), (char*)"button")));
+
+	// The elements.
+	ClickNode(2);
+	ClickText("title");
+	ClickText("cancel");
+	CHECK_EQ(TestsText(NameText(BlueprintNodeValue(Node(2), (char*)"element"))), "cancel");
+
+	// The widget is saved without it.
+	TestsWriteTextFile((char*)TESTS_EDITOR_WIDGET, "version 1 asset Widget { blueprint \"" TESTS_BLUEPRINT_EDITOR_FILE "\" element { name \"title\" type WidgetElement_Label } }");
+	blueprint_editor->widgets_seconds = 0.0f;
+	blueprint_editor->widgets_seen = 0; // the file may have been written in the same instant
+	Frame();
+	CHECK_EQ(blueprint_editor->element_count, 1u);
+	CHECK(TestsContains(blueprint_editor->problem, (char*)"the widget has no element \"cancel\""));
+	Frame();
+	CHECK(ShowsPart("cancel (not there)"));
+}
+
+TEST_CASE_FIXTURE(tests_widget_editor_t, "the menu of a widget's blueprint has what is of the widget first; from an actor, it is not there")
+{
+	RightClick(700.0f, 700.0f);
+	ui_box_t *widget = TestsEditorFindUIBox(&window.ui, (char*)"  Hide the widget", true);
+	REQUIRE(widget);
+	ui_box_t *wait = TestsEditorFindUIBox(&window.ui, (char*)"  Do nothing for some seconds", true);
+	if(wait)
+	{
+		CHECK(widget->rect.y0 < wait->rect.y0);
+	}
+	actor_t actor = {};
+	blueprint_editor->actor = &actor;
+	Frame();
+	Frame();
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"  Hide the widget", true) == nullptr);
+	blueprint_editor->actor = 0;
+}
+
+TEST_CASE_FIXTURE(tests_widget_editor_t, "each button of the widget has an event of its own, called by its name; one that has it already goes to it")
+{
+	// Its name is in the title, and it is not a line under it.
+	char name[BLUEPRINT_EDITOR_TEXT_MAX];
+	CHECK_EQ(TestsText(BlueprintEditorNodeName(Node(1), name, sizeof(name))), "When cancel is pressed");
+	CHECK_EQ(BlueprintEditorNodeRows(blueprint_editor, Node(1)), 0u);
+	ClickNode(1);
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"When cancel is pressed", false)); // on the right too
+
+	// The other one, from the menu.
+	RightClick(700.0f, 700.0f);
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"  When any button is pressed", true));
+	CHECK(TestsEditorFindUIBox(&window.ui, (char*)"  When title is pressed", true) == nullptr);
+	ClickText("  When accept is pressed");
+	REQUIRE(Node(3));
+	CHECK_EQ(TestsText(NameText(BlueprintNodeButton(Node(3)))), "accept");
+	CHECK_EQ(blueprint_editor->selected, 3u);
+	RightClick(300.0f, 600.0f);
+	ClickText("  When cancel is pressed (go to it)");
+	CHECK_EQ(blueprint_editor->selected, 1u);
+	CHECK(BlueprintFindNode(blueprint_editor->working, 4) == nullptr);
+
+	// The way the widget tool asks for it.
+	name_t cancel = NameFromText(blueprint_editor->string_table, (char*)"cancel");
+	blueprint_editor->selected = 0;
+	blueprint_editor->ask_button = cancel;
+	Frame();
+	CHECK_EQ(blueprint_editor->selected, 1u);
+	BlueprintEditorDeleteNode(blueprint_editor, 1);
+	blueprint_editor->ask_button = cancel;
+	Frame();
+	blueprint_node_t *made = BlueprintFindNode(blueprint_editor->working, blueprint_editor->selected);
+	REQUIRE(made);
+	CHECK(NameEquals(BlueprintNodeButton(made), cancel));
+	CHECK(made->y > Node(2)->y); // under the rest
+}
+
+TEST_CASE_FIXTURE(tests_widget_editor_t, "an element with another name: the blueprint's file says the new one, and the editor reads it again if there is nothing to save in it")
+{
+	string_table_t *string_table = blueprint_editor->string_table;
+	static widget_asset_t widget;
+	char error[SERIALIZER_ERROR_MAX];
+	REQUIRE(WidgetAssetLoad(blueprint_editor->shared_data, (char*)TESTS_EDITOR_WIDGET, &widget, error));
+	name_t cancel = NameFromText(string_table, (char*)"cancel");
+	name_t back = NameFromText(string_table, (char*)"back");
+	name_t leave = NameFromText(string_table, (char*)"leave");
+	name_t title = NameFromText(string_table, (char*)"title");
+	widget.elements[2].name = leave;
+	editor_rename_t renames[] = { { cancel, back }, { back, leave }, { title, back } }; // the last one was undone: it is still called title
+	name_t file = NameFromText(string_table, (char*)TESTS_EDITOR_WIDGET);
+	asset_registry_t *asset_registry = blueprint_editor->asset_registry;
+	CHECK_EQ(BlueprintEditorRenameElements(blueprint_editor->shared_data, asset_registry, file, &widget, renames, ArrayCount(renames)), 1u);
+	CHECK_EQ(BlueprintEditorRenameElements(blueprint_editor->shared_data, asset_registry, file, &widget, renames, ArrayCount(renames)), 0u);
+
+	// With something to save it stays as it is; without, it is read.
+	f32 x = Node(1)->x;
+	Node(1)->x = x + 10.0f;
+	blueprint_editor->file_seconds = 0.0f;
+	blueprint_editor->file_write_time = 0;
+	Frame();
+	CHECK(NameEquals(BlueprintNodeButton(Node(1)), cancel));
+	BlueprintEditorUndo(blueprint_editor);
+	blueprint_editor->file_seconds = 0.0f;
+	Frame();
+	CHECK(NameEquals(BlueprintNodeButton(Node(1)), leave));
+	CHECK_EQ(TestsText(NameText(BlueprintNodeValue(Node(2), (char*)"element"))), "title");
+	CHECK_FALSE(BlueprintEditorIsDirty(blueprint_editor));
+}
+
+TEST_CASE_FIXTURE(tests_widget_editor_t, "a name that another widget with the same blueprint still has is not changed in it")
+{
+	#define TESTS_EDITOR_WIDGET_2 "engine_tests_blueprint_editor_widget_2.tmp"
+	assets.Add(AssetType_Widget, TESTS_EDITOR_WIDGET_2, "");
+	TestsWriteTextFile((char*)TESTS_EDITOR_WIDGET_2, "version 1 asset Widget { blueprint \"" TESTS_BLUEPRINT_EDITOR_FILE "\" element { name \"cancel\" type WidgetElement_Button } }");
+	static widget_asset_t widget;
+	char error[SERIALIZER_ERROR_MAX];
+	REQUIRE(WidgetAssetLoad(blueprint_editor->shared_data, (char*)TESTS_EDITOR_WIDGET, &widget, error));
+	editor_rename_t rename = { NameFromText(blueprint_editor->string_table, (char*)"cancel"), NameFromText(blueprint_editor->string_table, (char*)"leave") };
+	widget.elements[2].name = rename.to;
+	CHECK_EQ(BlueprintEditorRenameElements(blueprint_editor->shared_data, blueprint_editor->asset_registry, NameFromText(blueprint_editor->string_table, (char*)TESTS_EDITOR_WIDGET),
+	                                       &widget, &rename, 1), 0u);
+	PlatformDeleteFile((char*)TESTS_EDITOR_WIDGET_2);
+}
+
 TEST_SUITE_END();
 
 #endif // WITH_EDITOR

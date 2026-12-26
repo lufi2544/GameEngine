@@ -11,6 +11,9 @@
  *         element { name "title" parent "frame" type WidgetElement_Label text "Strike" ... }
  *     }
  *
+ * Its blueprint (blueprint "../data/blueprints/menu_blueprint.asset"; none = it has no logic of its own) runs for each widget of it, while it is there
+ * (widget_function_library.h).
+ *
  * The parent of an element comes before it (it is laid out first). Offsets are design pixels: times the UI's scale on screen. */
 
 #define WIDGET_ELEMENTS_MAX     32
@@ -78,6 +81,7 @@ struct widget_asset_t
 {
 	f32 width;  // design pixels: the tool's preview
 	f32 height;
+	soft_asset_t blueprint; // an asset Blueprint
 	widget_element_t elements[WIDGET_ELEMENTS_MAX];
 	u32 element_count;
 	u8 parent_of[WIDGET_ELEMENTS_MAX]; // each element's parent's index, WIDGET_NO_PARENT for the area (WidgetAssetCheck)

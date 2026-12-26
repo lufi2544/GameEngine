@@ -39,7 +39,7 @@ static arena_t*
 TestsWidgetMemory()
 {
 	static arena_t arena;
-	return TestsArenaReset(&arena, Megabyte(1));
+	return TestsArenaReset(&arena, Megabyte(2));
 }
 
 static widget_manager_t*
@@ -420,6 +420,263 @@ TEST_CASE_FIXTURE(tests_widgets_t, "the game stops: its widgets go")
 	WidgetManagerClear(widget_manager);
 	CHECK_EQ(widget_manager->root_count, 0u);
 	CHECK_EQ(WidgetAssetUnloadUnused(&g_engine->shared_data), 1u); // nobody holds the asset: it goes with the next level
+}
+
+/////////////
+/// With a blueprint
+
+#define TESTS_WIDGET_WITH_BLUEPRINT "engine_tests_widget_blueprint.tmp"
+
+/* A widget with a blueprint: tests_blueprint_fixture_t's file, that is given with Begin(...). */
+struct tests_widget_blueprint_t : tests_blueprint_fixture_t
+{
+	tests_ui_t ui;
+	tests_subsystem_scope_t event_scope;
+	tests_subsystem_scope_t widget_scope;
+	widget_manager_t *widget_manager;
+	camera_t camera;
+
+	tests_widget_blueprint_t() :
+		event_scope(Subsystem_EventManager, TestsWidgetEventManager()),
+		widget_scope(Subsystem_WidgetManager, TestsWidgetManager())
+	{
+		*TestsWidgetEventManager() = {};
+		REQUIRE(EventManagerInit(TestsWidgetEventManager(), 0, 0));
+		widget_manager = TestsWidgetManager();
+		REQUIRE(WidgetManagerInit(widget_manager, TestsWidgetMemory(), &g_engine->shared_data));
+		CameraIsometricInit(&camera, vec3_t{ 0.0f, 0.0f, 0.0f });
+		ui.input.window_width = 1280.0f;
+		ui.input.window_height = 720.0f;
+		TestsWriteTextFile((char*)TESTS_WIDGET_WITH_BLUEPRINT, "version 1 asset Widget { width 200 height 100 blueprint \"" TESTS_BLUEPRINT_FILE "\" "
+		                   "element { name \"title\" type WidgetElement_Label offsets { x0 0 y0 0 x1 100 y1 20 } text \"Hello\" } "
+		                   "element { name \"yes\" type WidgetElement_Button offsets { x0 0 y0 20 x1 100 y1 40 } } "
+		                   "element { name \"no\" type WidgetElement_Button offsets { x0 0 y0 40 x1 100 y1 60 } } "
+		                   "element { name \"life\" type WidgetElement_ProgressBar offsets { x0 0 y0 60 x1 100 y1 80 } } }");
+	}
+
+	~tests_widget_blueprint_t()
+	{
+		WidgetManagerClear(widget_manager);
+		WidgetAssetUnloadUnused(&g_engine->shared_data);
+		PlatformDeleteFile((char*)TESTS_WIDGET_WITH_BLUEPRINT);
+	}
+
+	widget_handle_t Spawn(widget_handle_t parent = WIDGET_HANDLE_NONE)
+	{
+		static widget_element_name_desc_t names[] = { { 0, "title" } }; // the rest are only its blueprint's
+		return WidgetManagerSpawn(widget_manager, 0, (char*)TESTS_WIDGET_WITH_BLUEPRINT, parent, 0, names, ArrayCount(names));
+	}
+
+	void Build()
+	{
+		ui.Begin();
+		WidgetManagerProcess(widget_manager, &ui.ui, &camera, actor_manager, 1280, 720, 0.0f, 0.016f);
+		ui.End();
+	}
+
+	void Click(f32 x, f32 y)
+	{
+		ui.MoveMouse(x, y);
+		Build();
+		ui.Press();
+		Build();
+		ui.Release();
+		Build();
+	}
+
+	widget_value_t *Value(widget_handle_t widget, const char *element)
+	{
+		return WidgetManagerElementValue(widget_manager, WidgetManagerFindWidget(widget_manager, widget), NameFromText(TestsLevelStrings(), (char*)element));
+	}
+};
+
+TEST_CASE_FIXTURE(tests_widget_blueprint_t, "a widget's blueprint begins when it is on screen, and again when it is shown again; hidden, or in one that is, not yet")
+{
+	Write("{ id 1 function \"OnWidgetAppear\" }");
+	widget_handle_t widget = Spawn();
+	WidgetManagerSetWidgetVisible(widget_manager, widget, false);
+	Update(0.1f);
+	CHECK_EQ(Way(), "");
+	WidgetManagerSetWidgetVisible(widget_manager, widget, true);
+	Update(0.1f);
+	Update(0.1f);
+	CHECK_EQ(Way(), "1 OnWidgetAppear");
+
+	// One that lives in it: with the one it is in.
+	WidgetManagerSetWidgetVisible(widget_manager, widget, false);
+	widget_handle_t child = Spawn(widget);
+	REQUIRE(child.value != 0);
+	Update(0.1f);
+	CHECK_EQ(Way(), "1 OnWidgetAppear");
+	WidgetManagerSetWidgetVisible(widget_manager, widget, true);
+	Update(0.1f);
+	CHECK_EQ(Way(), "1 OnWidgetAppear > 1 OnWidgetAppear > 1 OnWidgetAppear");
+}
+
+TEST_CASE_FIXTURE(tests_widget_blueprint_t, "its boxes set its elements by their names: over the asset, in the same place as the game, and they stay when the file is read again")
+{
+	Write("{ id 1 function \"OnWidgetAppear\" next { 2 } }"
+	      "{ id 2 function \"WidgetElementSetText\" next { 3 } values { { name \"element\" text \"title\" } { name \"text\" text \"Goodbye\" } } }"
+	      "{ id 3 function \"WidgetElementSetValue\" next { 4 } values { { name \"element\" text \"life\" } { name \"value\" text \"0.25\" } } }"
+	      "{ id 4 function \"WidgetElementShow\" next { 5 } values { { name \"element\" text \"no\" } } }"
+	      "{ id 5 function \"WidgetElementSetText\" next { 6 } values { { name \"element\" text \"nobody\" } { name \"text\" text \"x\" } } }"
+	      "{ id 6 function \"WidgetHide\" }");
+	widget_handle_t widget = Spawn();
+	Update(0.1f);
+	CHECK_EQ(Way(), "1 OnWidgetAppear > 2 WidgetElementSetText > 3 WidgetElementSetValue > 4 WidgetElementShow > 5 WidgetElementSetText > 6 WidgetHide");
+	widget_t *it = WidgetManagerFindWidget(widget_manager, widget);
+	REQUIRE(it);
+	CHECK_FALSE(it->b_visible);
+	CHECK_EQ(TestsText(it->values[0].text), "Goodbye"); // the game's id of the title
+	CHECK_EQ(Value(widget, "life")->value, 0.25f);
+	CHECK(Value(widget, "no")->b_visible_set);
+	CHECK_FALSE(Value(widget, "no")->b_visible);
+	CHECK(Value(widget, "nobody") == nullptr);
+	blueprint_error_t *error = BlueprintManagerLastError(&blueprint_manager, path, 5);
+	REQUIRE(error);
+	CHECK(TestsContains(error->text, (char*)"the widget has no element \"nobody\""));
+
+	// What the blueprint set is not the game's: an id that it did not name still names nothing.
+	for(u32 id = 1;
+		id < WIDGET_IDS_MAX;
+		++id)
+	{
+		CHECK_FALSE(WidgetManagerSetText(widget_manager, widget, id, (char*)"x"));
+	}
+
+	// The file with another element before them: what was set goes with each one.
+	widget_asset_slot_t *slot = &widget_manager->assets[it->asset];
+	slot->write_time = 0;
+	TestsWriteTextFile((char*)TESTS_WIDGET_WITH_BLUEPRINT, "version 1 asset Widget { blueprint \"" TESTS_BLUEPRINT_FILE "\" element { name \"new\" } element { name \"life\" } element { name \"title\" } }");
+	WidgetManagerReload(widget_manager);
+	CHECK_EQ(slot->asset.element_count, 3u);
+	CHECK_EQ(Value(widget, "life")->value, 0.25f);
+	CHECK_EQ(Value(widget, "life")->element, 1u);
+	CHECK_EQ(TestsText(Value(widget, "title")->text), "Goodbye");
+	CHECK_FALSE(Value(widget, "new")->b_value);
+}
+
+TEST_CASE_FIXTURE(tests_widget_blueprint_t, "every element of a full widget can be set by its name, also with the game's ids")
+{
+	string_t elements = TestsText("");
+	for(u32 idx = 0;
+		idx < WIDGET_ELEMENTS_MAX;
+		++idx)
+	{
+		elements = TestsFormat("%s element { name \"e%u\" }", elements.to_cstr(), idx);
+	}
+	TestsWriteTextFile((char*)TESTS_WIDGET_WITH_BLUEPRINT, TestsFormat("version 1 asset Widget { %s }", elements.to_cstr()).to_cstr());
+	static widget_element_name_desc_t names[] = { { 0, "e3" }, { 9, "e20" } };
+	widget_handle_t widget = WidgetManagerSpawn(widget_manager, 0, (char*)TESTS_WIDGET_WITH_BLUEPRINT, WIDGET_HANDLE_NONE, 0, names, ArrayCount(names));
+	for(u32 idx = 0;
+		idx < WIDGET_ELEMENTS_MAX;
+		++idx)
+	{
+		widget_value_t *value = Value(widget, TestsFormat("e%u", idx).to_cstr());
+		REQUIRE(value);
+		CHECK_EQ(value->element, idx);
+	}
+}
+
+TEST_CASE_FIXTURE(tests_widget_blueprint_t, "a button pressed: only the box that asks for it, or for any, and each widget has its own properties")
+{
+	TestsWriteTextFile((char*)TESTS_BLUEPRINT_FILE, "version 1 asset Blueprint { properties { { name \"times\" type BlueprintProperty_Number } } nodes {"
+	                   "{ id 1 function \"OnWidgetButton\" next { 2 } values { { name \"button\" text \"no\" } } }"
+	                   "{ id 2 function \"PropertyAddNumber\" values { { name \"property\" text \"times\" } { name \"amount\" text \"1\" } } }"
+	                   "{ id 3 function \"OnWidgetButton\" } } }");
+	widget_handle_t first = Spawn();
+	widget_handle_t second = Spawn();
+	WidgetManagerSetPosition(widget_manager, second, 200.0f, 0.0f);
+	Build();
+	Click(20.0f, 50.0f); // "yes" of the first, at twice its size
+	Update(0.1f);
+	CHECK_EQ(Way(), "3 OnWidgetButton");
+	Click(20.0f, 90.0f); // "no"
+	Update(0.1f);
+	Click(420.0f, 90.0f); // "no" of the second
+	Update(0.1f);
+	Click(420.0f, 90.0f);
+	Update(0.1f);
+	blueprint_memory_t *of_first = BlueprintManagerFindMemory(&blueprint_manager, path, ACTOR_HANDLE_NONE, {}, first);
+	blueprint_memory_t *of_second = BlueprintManagerFindMemory(&blueprint_manager, path, ACTOR_HANDLE_NONE, {}, second);
+	REQUIRE(of_first);
+	REQUIRE(of_second);
+	CHECK_EQ(*BlueprintMemoryValue(of_first, NameFromText(TestsLevelStrings(), (char*)"times")), 1u);
+	CHECK_EQ(*BlueprintMemoryValue(of_second, NameFromText(TestsLevelStrings(), (char*)"times")), 2u);
+
+	// They go with their widget.
+	WidgetManagerDestroy(widget_manager, first);
+	Update(0.1f);
+	CHECK(BlueprintManagerFindMemory(&blueprint_manager, path, ACTOR_HANDLE_NONE, {}, first) == nullptr);
+	CHECK(BlueprintManagerFindMemory(&blueprint_manager, path, ACTOR_HANDLE_NONE, {}, second) != nullptr);
+}
+
+TEST_CASE_FIXTURE(tests_widget_blueprint_t, "a button of a widget inside: all the ones it is in hear it, each from its own element, and not as their own button")
+{
+	Write("{ id 1 function \"OnWidgetChildButton\" values { { name \"element\" text \"title\" } { name \"child_button\" text \"yes\" } } }"
+	      "{ id 2 function \"OnWidgetChildButton\" values { { name \"element\" text \"life\" } } }"
+	      "{ id 3 function \"OnWidgetChildButton\" values { { name \"child_button\" text \"no\" } } }"
+	      "{ id 4 function \"OnWidgetButton\" }");
+	widget_handle_t top = Spawn();
+	widget_handle_t middle = Spawn(top);
+	widget_handle_t inside = Spawn(middle);
+	REQUIRE(inside.value != 0);
+	WidgetManagerSetPosition(widget_manager, inside, 300.0f, 0.0f);
+	Build();
+	Click(620.0f, 50.0f); // "yes" of the one inside, at twice its size
+	Update(0.1f);
+	CHECK_EQ(Way(), "4 OnWidgetButton > 1 OnWidgetChildButton > 1 OnWidgetChildButton"); // itself, the middle one and the top one
+	Click(620.0f, 90.0f); // "no"
+	Update(0.1f);
+	CHECK_EQ(Way(), "4 OnWidgetButton > 1 OnWidgetChildButton > 1 OnWidgetChildButton > 4 OnWidgetButton > 3 OnWidgetChildButton > 3 OnWidgetChildButton");
+}
+
+TEST_CASE_FIXTURE(tests_widget_blueprint_t, "one box for any button, that says which one it was to the boxes after it")
+{
+	Write("{ id 1 function \"OnWidgetButton\" next { 2 } }"
+	      "{ id 2 function \"WidgetElementSetText\" values { { name \"element\" text \"title\" } { name \"text\" from 1 output \"button\" } } }");
+	widget_handle_t widget = Spawn();
+	Build();
+	Click(20.0f, 90.0f);
+	Update(0.1f);
+	CHECK_EQ(TestsText(Value(widget, "title")->text), "no");
+	Click(20.0f, 50.0f);
+	Update(0.1f);
+	CHECK_EQ(TestsText(Value(widget, "title")->text), "yes");
+}
+
+TEST_CASE_FIXTURE(tests_widget_blueprint_t, "what a widget's blueprint was doing ends with it: destroyed by somebody while it waits, or by itself")
+{
+	Write("{ id 1 function \"OnWidgetAppear\" next { 2 } } { id 2 function \"WaitSeconds\" next { 3 } values { { name \"seconds\" text \"0.1\" } } }"
+	      "{ id 3 function \"WidgetDestroy\" next { 4 } } { id 4 function \"WidgetHide\" }");
+	widget_handle_t first = Spawn();
+	widget_handle_t second = Spawn();
+	Update(0.05f);
+	CHECK_EQ(blueprint_manager.run_count, 2u);
+	WidgetManagerDestroy(widget_manager, first);
+	Update(0.05f);
+	CHECK_EQ(blueprint_manager.run_count, 1u);
+	Update(0.1f);
+	CHECK_FALSE(WidgetManagerIsAlive(widget_manager, second));
+	CHECK_EQ(blueprint_manager.run_count, 0u);
+	CHECK_EQ(Way(), "1 OnWidgetAppear > 1 OnWidgetAppear > 2 WaitSeconds > 3 WidgetDestroy");
+	CHECK(BlueprintManagerLastError(&blueprint_manager, path, 0) == nullptr);
+}
+
+TEST_CASE_FIXTURE(tests_widget_blueprint_t, "a box about a widget in the blueprint of an actor: it is wrong, and running it says why")
+{
+	Begin("{ id 1 function \"OnBegin\" next { 2 } } { id 2 function \"WidgetHide\" }");
+	soft_asset_t soft = { path };
+	blueprint_asset_t *blueprint = (blueprint_asset_t*)AssetManagerGet(assets.asset_manager, soft, AssetType_Blueprint);
+	REQUIRE(blueprint);
+	char problem[SERIALIZER_ERROR_MAX];
+	u32 node = 0;
+	CHECK(BlueprintFindProblem(blueprint, TestsLevelStrings(), &node, problem));
+	CHECK(TestsContains(problem, (char*)"\"Hide the widget\" is only for the blueprint of a widget"));
+	Update(0.1f);
+	blueprint_error_t *error = BlueprintManagerLastError(&blueprint_manager, path, 2);
+	REQUIRE(error);
+	CHECK(TestsContains(error->text, (char*)"nobody that is a widget runs it"));
 }
 
 TEST_SUITE_END();

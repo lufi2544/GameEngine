@@ -85,6 +85,7 @@
 #include "editor_script.h"
 #include "blueprint_functions.h" // the engine's ones (MY_FUNCTION)
 #include "camera_function_library.h" // ... of the camera
+#include "widget_function_library.h" // ... of a widget, for its own blueprint
 
 /// REFLECTION
 // Generated on every build by generate_reflection.bat from every MY_STRUCT / MY_ENUM.

@@ -8,7 +8,7 @@
  *   - middle: the widget drawn by the same code as the game (WidgetAssetBuild), at a whole scale. A click picks the element under the
  *     mouse; dragging moves it; the squares at its corners resize it (Ctrl: in steps of WIDGET_TOOL_SNAP design pixels). The
  *     arrows move it a design pixel (Shift: WIDGET_TOOL_SNAP);
- *   - right: the widget's size and the element's values. A preset of anchors, or another parent, keeps it where it is on screen.
+ *   - right: the widget's size and its blueprint (Add blueprint makes one, that begins when the widget appears), and the element's values. A preset of anchors, or another parent, keeps it where it is on screen.
  *
  * Its elements are kept in the order of the tree (WidgetAssetSortTree): what is in an element is one block of the list. Undo keeps
  * whole copies of the widget, as the animation tool. */
@@ -58,6 +58,8 @@ enum enum_widget_tool_anchor_preset
 };
 
 /* A picture the elements use, taken once (let go of when its tab closes). */
+#define WIDGET_TOOL_RENAMES_MAX 32
+
 struct widget_tool_texture_t
 {
 	name_t texture; // the asset
@@ -94,6 +96,10 @@ struct widget_tool_t
 
 	editor_notice_t notice;
 	editor_open_asset_t open_asset; // asked for this frame: the tab opens it
+
+	// The elements that have another name since the last save, in order: with it, its blueprint is told (BlueprintEditorRenameElements).
+	editor_rename_t renames[WIDGET_TOOL_RENAMES_MAX];
+	u32 rename_count;
 };
 
 /** memory: WIDGET_TOOL_MEMORY bytes. Nothing open. */
@@ -121,6 +127,16 @@ WidgetToolUndo(widget_tool_t *tool);
 
 global_f void
 WidgetToolRedo(widget_tool_t *tool);
+
+/** A new blueprint for it, by its side ("<widget>_blueprint", with a number if there is one already), that begins with OnWidgetAppear; it asks to be
+ * opened. The widget is saved with it if it had nothing else to save, so the blueprint knows its elements at once. False, with a notice, if it could not
+ * be written. */
+global_f b32
+WidgetToolAddBlueprint(widget_tool_t *tool);
+
+/** The blueprint of the widget (a new one if it has none), at the event of this button: the one it has, or a new one. */
+global_f b32
+WidgetToolOpenButtonEvent(widget_tool_t *tool, u32 element);
 
 /** A new element of this type, in the one picked (or on the widget's area), at the end of what is in it; it is picked. Its name is
  * free ("label", "label_2"...). WIDGET_ELEMENTS_MAX, with a notice, if there is no room. */

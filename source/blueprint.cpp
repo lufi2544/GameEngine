@@ -241,10 +241,27 @@ BlueprintFunctionWriteName(blueprint_function_desc_t *function, name_t property,
 	return text;
 }
 
-/** How a box is called where people read it: its title, or what it does with which property. */
+global_f name_t
+BlueprintNodeButton(blueprint_node_t *node)
+{
+	if(NameIsNone(node->function) || !cstr_compare(NameText(node->function), (char*)BLUEPRINT_BUTTON_EVENT))
+	{
+		return NAME_NONE;
+	}
+	blueprint_value_t *button = BlueprintFindValue(node, (char*)BLUEPRINT_BUTTON);
+	return button ? button->text : NAME_NONE;
+}
+
+/** How a box is called where people read it: its title, what it does with which property, or which button it is of. */
 internal_f char*
 BlueprintNodeWriteName(blueprint_node_t *node, blueprint_function_desc_t *function, char *text, u32 text_size)
 {
+	name_t button = BlueprintNodeButton(node);
+	if(!NameIsNone(button))
+	{
+		text_format(text, text_size, "When %s is pressed", NameText(button));
+		return text;
+	}
 	blueprint_value_t *property = BlueprintFindValue(node, (char*)BLUEPRINT_PROPERTY);
 	return BlueprintFunctionWriteName(function, property ? property->text : NAME_NONE, text, text_size);
 }
@@ -256,6 +273,12 @@ global_f b32
 BlueprintFunctionIsAboutActor(blueprint_function_desc_t *function)
 {
 	return (function->kind != BlueprintFunction_Event) && (function->b_actor || (function->component != 0));
+}
+
+global_f b32
+BlueprintFunctionIsAboutWidget(blueprint_function_desc_t *function)
+{
+	return function->asset_type == AssetType_Widget;
 }
 
 global_f b32
@@ -1563,6 +1586,18 @@ BlueprintNodeProblem(blueprint_asset_t *blueprint, blueprint_node_t *node, strin
 		return true;
 	}
 
+	// About a widget: nothing here begins with one, so whoever runs it is none.
+	if(BlueprintFunctionIsAboutWidget(function) && (function->kind != BlueprintFunction_Event))
+	{
+		blueprint_needs_t needs;
+		BlueprintNeeds(blueprint, &needs);
+		if(needs.asset_type != AssetType_Widget)
+		{
+			text_format(problem, SERIALIZER_ERROR_MAX, "\"%s\" is only for the blueprint of a widget: this one does not begin with anything of one", shown);
+			return true;
+		}
+	}
+
 	// The actors and the lists it asks for: only a wire gives them.
 	for(u32 idx = 0;
 		type && (function->kind != BlueprintFunction_Event) && (idx < type->member_count);
@@ -1725,7 +1760,7 @@ BlueprintNeeds(blueprint_asset_t *blueprint, blueprint_needs_t *needs)
 		{
 			continue;
 		}
-		if((function->asset_type != 0) && !needs->asset_event)
+		if((function->kind == BlueprintFunction_Event) && (function->asset_type != 0) && !needs->asset_event)
 		{
 			needs->asset_event = function->name;
 			needs->asset_type = function->asset_type;
@@ -2050,9 +2085,9 @@ BlueprintNodeHearsEvent(blueprint_manager_t *blueprint_manager, name_t path, act
 	return true;
 }
 
-/** A run of this blueprint for this actor and this object that began in this box is still going on. */
+/** A run of this blueprint for this actor, this object and this widget that began in this box is still going on. */
 internal_f b32
-BlueprintManagerIsRunning(blueprint_manager_t *blueprint_manager, name_t path, actor_handle_t actor, object_handle_t object, u32 event_node)
+BlueprintManagerIsRunning(blueprint_manager_t *blueprint_manager, name_t path, actor_handle_t actor, object_handle_t object, widget_handle_t widget, u32 event_node)
 {
 	for(u32 idx = 0;
 		idx < blueprint_manager->run_count;
@@ -2060,7 +2095,7 @@ BlueprintManagerIsRunning(blueprint_manager_t *blueprint_manager, name_t path, a
 	{
 		blueprint_run_t *run = &blueprint_manager->runs[idx];
 		if(NameEquals(run->blueprint, path) && ActorHandleEqual(run->actor, actor) && (run->object.value == object.value) &&
-		   (run->event_node == event_node))
+		   (run->widget.value == widget.value) && (run->event_node == event_node))
 		{
 			return true;
 		}
@@ -2071,7 +2106,7 @@ BlueprintManagerIsRunning(blueprint_manager_t *blueprint_manager, name_t path, a
 /** The boxes of this event in one blueprint. */
 internal_f u32
 BlueprintManagerStartRuns(blueprint_manager_t *blueprint_manager, name_t path, actor_handle_t actor, b32 b_of_actor,
-                          blueprint_function_desc_t *event, void *parameters)
+                          widget_handle_t widget, blueprint_function_desc_t *event, void *parameters)
 {
 	blueprint_asset_t *blueprint = BlueprintManagerAsset(blueprint_manager, path);
 	object_handle_t object = (event->loaded_count > 0) ? *(object_handle_t*)parameters : object_handle_t{}; // its first parameter
@@ -2086,7 +2121,7 @@ BlueprintManagerStartRuns(blueprint_manager_t *blueprint_manager, name_t path, a
 		{
 			continue;
 		}
-		if(BlueprintManagerIsRunning(blueprint_manager, path, actor, object, node->id))
+		if(BlueprintManagerIsRunning(blueprint_manager, path, actor, object, widget, node->id))
 		{
 			LOG(LogBlueprint, Log, "%s, box %u: %s is not heard, what it began the last time is still going on", NameText(path), node->id, event->name);
 			continue;
@@ -2104,6 +2139,7 @@ BlueprintManagerStartRuns(blueprint_manager_t *blueprint_manager, name_t path, a
 		run->actor = actor;
 		run->b_of_actor = b_of_actor;
 		run->object = object;
+		run->widget = widget;
 		run->event_node = node->id;
 		run->event = node->function;
 		run->node = node->id;
@@ -2121,14 +2157,15 @@ BlueprintManagerStartRuns(blueprint_manager_t *blueprint_manager, name_t path, a
 }
 
 global_f blueprint_memory_t*
-BlueprintManagerFindMemory(blueprint_manager_t *blueprint_manager, name_t blueprint, actor_handle_t actor, object_handle_t object)
+BlueprintManagerFindMemory(blueprint_manager_t *blueprint_manager, name_t blueprint, actor_handle_t actor, object_handle_t object, widget_handle_t widget)
 {
 	for(u32 idx = 0;
 		blueprint_manager && (idx < blueprint_manager->memory_count);
 		++idx)
 	{
 		blueprint_memory_t *memory = &blueprint_manager->memories[idx];
-		if(NameEquals(memory->blueprint, blueprint) && ActorHandleEqual(memory->actor, actor) && (memory->object.value == object.value))
+		if(NameEquals(memory->blueprint, blueprint) && ActorHandleEqual(memory->actor, actor) && (memory->object.value == object.value) &&
+		   (memory->widget.value == widget.value))
 		{
 			return memory;
 		}
@@ -2186,7 +2223,7 @@ BlueprintManagerSendEvent(blueprint_manager_t *blueprint_manager, actor_handle_t
 	// To one blueprint...
 	if(!NameIsNone(blueprint.path))
 	{
-		return BlueprintManagerStartRuns(blueprint_manager, blueprint.path, actor, false, function, parameters);
+		return BlueprintManagerStartRuns(blueprint_manager, blueprint.path, actor, false, WIDGET_HANDLE_NONE, function, parameters);
 	}
 
 	// ... or to the actor's.
@@ -2199,10 +2236,24 @@ BlueprintManagerSendEvent(blueprint_manager_t *blueprint_manager, actor_handle_t
 		blueprint_component_t *component = (blueprint_component_t*)listener->components[idx].component;
 		if((listener->components[idx].type == ComponentType_Blueprint) && !NameIsNone(component->blueprint))
 		{
-			started += BlueprintManagerStartRuns(blueprint_manager, component->blueprint, actor, true, function, parameters);
+			started += BlueprintManagerStartRuns(blueprint_manager, component->blueprint, actor, true, WIDGET_HANDLE_NONE, function, parameters);
 		}
 	}
 	return started;
+}
+
+global_f u32
+BlueprintManagerSendWidgetEvent(blueprint_manager_t *blueprint_manager, widget_handle_t widget, char *event, void *parameters)
+{
+	blueprint_function_desc_t *function = blueprint_manager ? BlueprintFunctionFind(event) : 0;
+	widget_manager_t *widget_manager = blueprint_manager ? SUBSYSTEM(blueprint_manager->shared_data, WidgetManager) : 0;
+	widget_t *listener = WidgetManagerFindWidget(widget_manager, widget);
+	if(!function || !listener)
+	{
+		return 0;
+	}
+	soft_asset_t blueprint = WidgetManagerBlueprint(widget_manager, listener);
+	return NameIsNone(blueprint.path) ? 0 : BlueprintManagerStartRuns(blueprint_manager, blueprint.path, ACTOR_HANDLE_NONE, false, widget, function, parameters);
 }
 
 /** Said once, when it begins: what this actor's blueprints need and it has not. They run all the same, up to the box that needs it. */
@@ -2318,7 +2369,7 @@ internal_f blueprint_memory_t*
 BlueprintManagerRunMemory(blueprint_manager_t *blueprint_manager, blueprint_run_t *run, blueprint_asset_t *blueprint)
 {
 	actor_handle_t actor = run->b_of_actor ? run->actor : ACTOR_HANDLE_NONE;
-	blueprint_memory_t *memory = BlueprintManagerFindMemory(blueprint_manager, run->blueprint, actor, run->object);
+	blueprint_memory_t *memory = BlueprintManagerFindMemory(blueprint_manager, run->blueprint, actor, run->object, run->widget);
 	if(!memory)
 	{
 		if(blueprint_manager->memory_count == ArrayCount(blueprint_manager->memories))
@@ -2330,6 +2381,7 @@ BlueprintManagerRunMemory(blueprint_manager_t *blueprint_manager, blueprint_run_
 		memory->blueprint = run->blueprint;
 		memory->actor = actor;
 		memory->object = run->object;
+		memory->widget = run->widget;
 	}
 
 	// The same ones, in the same order: almost always.
@@ -2481,6 +2533,16 @@ BlueprintManagerCallFunction(blueprint_manager_t *blueprint_manager, blueprint_r
 		{
 			text_format(error, SERIALIZER_ERROR_MAX, "\"%s\" is of %s, and the actor has none", BlueprintNodeWriteName(node, function, shown, sizeof(shown)),
 			            ComponentFindType((u8)function->component)->name);
+			return false;
+		}
+	}
+	if(BlueprintFunctionIsAboutWidget(function))
+	{
+		given.widget = WidgetManagerFindWidget(SUBSYSTEM(shared_data, WidgetManager), run->widget);
+		if(!given.widget)
+		{
+			text_format(error, SERIALIZER_ERROR_MAX, "\"%s\" is about the widget that has this blueprint, and nobody that is a widget runs it",
+			            BlueprintNodeWriteName(node, function, shown, sizeof(shown)));
 			return false;
 		}
 	}
@@ -3036,6 +3098,10 @@ BlueprintManagerAdvanceRun(blueprint_manager_t *blueprint_manager, blueprint_run
 		{
 			return false; // it went with its actor
 		}
+		if((run->widget.value != 0) && !WidgetManagerIsAlive(SUBSYSTEM(blueprint_manager->shared_data, WidgetManager), run->widget))
+		{
+			return false; // ... or with its widget
+		}
 
 		// The box, read again each time: its file may have changed.
 		blueprint_asset_t *blueprint = BlueprintManagerAsset(blueprint_manager, run->blueprint);
@@ -3142,11 +3208,11 @@ BlueprintManagerRemoveOver(blueprint_manager_t *blueprint_manager)
 	blueprint_manager->run_count = kept;
 }
 
-/** The runs of this blueprint that are of no actor. */
+/** The runs of this blueprint that are of no actor and no widget. */
 internal_f b32
 BlueprintRunIsOfAsset(blueprint_run_t *run, name_t blueprint)
 {
-	return !run->b_of_actor && NameEquals(run->blueprint, blueprint);
+	return !run->b_of_actor && (run->widget.value == 0) && NameEquals(run->blueprint, blueprint);
 }
 
 global_f void
@@ -3203,6 +3269,8 @@ BlueprintManagerUpdate(blueprint_manager_t *blueprint_manager, f32 dt)
 	TRACE(BlueprintManagerUpdate);
 	blueprint_manager->seconds += dt;
 	BlueprintManagerBeginActors(blueprint_manager);
+	widget_manager_t *widget_manager = SUBSYSTEM(blueprint_manager->shared_data, WidgetManager);
+	WidgetManagerSayAppeared(widget_manager);
 
 	// The ones there are now: one that starts meanwhile waits for the next frame, so an event that calls itself does not hang it.
 	u32 count = blueprint_manager->run_count;
@@ -3236,14 +3304,15 @@ BlueprintManagerUpdate(blueprint_manager_t *blueprint_manager, f32 dt)
 	}
 	ObjectManagerRemoveUnused(object_manager);
 
-	// What was kept for an actor or an object goes with it.
+	// What was kept for an actor, an object or a widget goes with it.
 	for(u32 idx = blueprint_manager->memory_count;
 		idx > 0;
 		--idx)
 	{
 		blueprint_memory_t *memory = &blueprint_manager->memories[idx - 1];
 		b32 b_object_gone = (memory->object.value != 0) && !ObjectManagerFind(object_manager, memory->object);
-		if(b_object_gone || (!ActorHandleIsNone(memory->actor) && !ActorManagerActorIsAlive(SUBSYSTEM(blueprint_manager->shared_data, ActorManager), memory->actor)))
+		b32 b_widget_gone = (memory->widget.value != 0) && !WidgetManagerIsAlive(widget_manager, memory->widget);
+		if(b_object_gone || b_widget_gone || (!ActorHandleIsNone(memory->actor) && !ActorManagerActorIsAlive(SUBSYSTEM(blueprint_manager->shared_data, ActorManager), memory->actor)))
 		{
 			*memory = blueprint_manager->memories[--blueprint_manager->memory_count];
 		}

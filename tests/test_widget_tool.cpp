@@ -252,6 +252,62 @@ TEST_CASE_FIXTURE(tests_widget_tool_t, "save: written as it is, read back the sa
 	CHECK(EditorNoticeMayClose(&tool->notice, WidgetToolIsDirty(tool)));
 }
 
+TEST_CASE_FIXTURE(tests_widget_tool_t, "add blueprint: by its side, beginning when the widget appears, saved in the widget and asked to be opened; undo takes it off")
+{
+	REQUIRE(WidgetToolAddBlueprint(tool));
+	char *path = NameText(tool->widget.blueprint.path);
+	CHECK(TestsContains(path, (char*)"engine_tests_widget_tool"));
+	CHECK(TestsContains(path, (char*)"_blueprint"));
+	CHECK(NameEquals(tool->open_asset.path, tool->widget.blueprint.path));
+	CHECK(TestsContains(TestsReadTextFile(path).to_cstr(), (char*)"OnWidgetAppear"));
+	CHECK_FALSE(WidgetToolIsDirty(tool));
+	static widget_asset_t read;
+	char error[SERIALIZER_ERROR_MAX];
+	REQUIRE(WidgetAssetLoad(TestsSharedData(), (char*)TESTS_WIDGET_TOOL_FILE, &read, error));
+	CHECK(NameEquals(read.blueprint.path, tool->widget.blueprint.path));
+
+	WidgetToolUndo(tool);
+	CHECK(NameIsNone(tool->widget.blueprint.path));
+	CHECK(WidgetToolIsDirty(tool));
+	WidgetToolRedo(tool);
+	CHECK_FALSE(WidgetToolIsDirty(tool));
+	Frame(); // what it asked for was for that frame
+	CHECK(NameIsNone(tool->open_asset.path));
+
+	// With something else that is not saved, the widget is not either.
+	tool->widget.blueprint = SOFT_ASSET_NONE;
+	Element("panel")->offsets.x1 = 150.0f;
+	Frame();
+	char first[PLATFORM_MAX_PATH];
+	text_format(first, sizeof(first), "%s", path);
+	REQUIRE(WidgetToolAddBlueprint(tool));
+	CHECK(WidgetToolIsDirty(tool));
+	CHECK_FALSE(cstr_compare(NameText(tool->widget.blueprint.path), first)); // never over another one
+	PlatformDeleteFile(first);
+	PlatformDeleteFile(NameText(tool->widget.blueprint.path));
+}
+
+TEST_CASE_FIXTURE(tests_widget_tool_t, "the event of a button: its blueprint is asked for at that button, made if there is none; another name goes to it with the save")
+{
+	CHECK_FALSE(WidgetToolOpenButtonEvent(tool, Find("panel"))); // it is not a button
+	u32 button = WidgetToolAddElement(tool, WidgetElement_Button);
+	REQUIRE(button < tool->widget.element_count);
+	name_t name = tool->widget.elements[button].name;
+	REQUIRE(WidgetToolOpenButtonEvent(tool, button));
+	char *path = NameText(tool->widget.blueprint.path);
+	CHECK(NameEquals(tool->open_asset.path, tool->widget.blueprint.path));
+	CHECK(NameEquals(tool->open_asset.button, name));
+	REQUIRE(WidgetToolSave(tool));
+
+	TestsWriteTextFile(path, TestsFormat("version 1 asset Blueprint { nodes { { id 1 function \"OnWidgetButton\" values { { name \"button\" text \"%s\" } } } } }", NameText(name)).to_cstr());
+	REQUIRE(WidgetToolRename(tool, button, (char*)"accept", 6));
+	CHECK(TestsContains(TestsReadTextFile(path).to_cstr(), NameText(name))); // not until it is saved
+	REQUIRE(WidgetToolSave(tool));
+	CHECK(TestsContains(TestsReadTextFile(path).to_cstr(), (char*)"text \"accept\""));
+	CHECK_EQ(tool->rename_count, 0u);
+	PlatformDeleteFile(path);
+}
+
 TEST_SUITE_END();
 
 #endif // WITH_EDITOR

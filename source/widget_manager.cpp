@@ -173,6 +173,25 @@ WidgetManagerSlot(widget_manager_t *widget_manager, widget_handle_t handle)
 	return (widget->b_alive && (widget->version == (handle.value >> 16))) ? slot : 0;
 }
 
+global_f widget_t*
+WidgetManagerFindWidget(widget_manager_t *widget_manager, widget_handle_t widget)
+{
+	u32 slot = WidgetManagerSlot(widget_manager, widget);
+	return slot ? &widget_manager->widgets[slot] : 0;
+}
+
+global_f widget_handle_t
+WidgetManagerHandleOf(widget_manager_t *widget_manager, widget_t *widget)
+{
+	return (widget_manager && widget && widget->b_alive) ? WidgetHandleOf(widget_manager, (u32)(widget - widget_manager->widgets)) : WIDGET_HANDLE_NONE;
+}
+
+global_f soft_asset_t
+WidgetManagerBlueprint(widget_manager_t *widget_manager, widget_t *widget)
+{
+	return widget_manager->assets[widget->asset].asset.blueprint;
+}
+
 global_f b32
 WidgetManagerIsAlive(widget_manager_t *widget_manager, widget_handle_t widget)
 {
@@ -184,11 +203,13 @@ internal_f void
 WidgetResolveNames(widget_manager_t *widget_manager, widget_t *widget)
 {
 	widget_asset_t *asset = &widget_manager->assets[widget->asset].asset;
-	for(u32 id = 0;
-		id < WIDGET_IDS_MAX;
-		++id)
+	for(u32 idx = 0;
+		idx < WIDGET_VALUES_MAX;
+		++idx)
 	{
-		widget->values[id].element = WIDGET_ELEMENTS_MAX;
+		// What its blueprint set stays with its element, if it is still there.
+		name_t name = widget->values[idx].set_by_name;
+		widget->values[idx].element = NameIsNone(name) ? WIDGET_ELEMENTS_MAX : WidgetAssetFindElement(asset, NameText(name), NameSize(name));
 	}
 	for(u32 idx = 0;
 		idx < widget->name_count;
@@ -331,11 +352,11 @@ WidgetDestroySlot(widget_manager_t *widget_manager, u32 slot)
 		}
 	}
 
-	for(u32 id = 0;
-		id < WIDGET_IDS_MAX;
-		++id)
+	for(u32 idx = 0;
+		idx < WIDGET_VALUES_MAX;
+		++idx)
 	{
-		AssetManagerRelease(widget_manager->shared_data, AssetType_Texture, widget->values[id].texture);
+		AssetManagerRelease(widget_manager->shared_data, AssetType_Texture, widget->values[idx].texture);
 	}
 	AssetManagerRelease(widget_manager->shared_data, AssetType_Widget, widget->asset);
 	u32 version = widget->version + 1;
@@ -362,6 +383,60 @@ WidgetManagerClear(widget_manager_t *widget_manager)
 	}
 }
 
+/** If the game's table has this id, also if the asset has no such element. */
+internal_f b32
+WidgetIdIsTheGames(widget_t *widget, u32 id)
+{
+	for(u32 idx = 0;
+		idx < widget->name_count;
+		++idx)
+	{
+		if(widget->names[idx].id == id)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+global_f widget_value_t*
+WidgetManagerElementValue(widget_manager_t *widget_manager, widget_t *widget, name_t element)
+{
+	widget_asset_t *asset = &widget_manager->assets[widget->asset].asset;
+	u32 found = NameIsNone(element) ? WIDGET_ELEMENTS_MAX : WidgetAssetFindElement(asset, NameText(element), NameSize(element));
+	if(found == WIDGET_ELEMENTS_MAX)
+	{
+		return 0;
+	}
+
+	// It has a place already: the game's, or one of before.
+	widget_value_t *free_value = 0;
+	for(u32 idx = 0;
+		idx < WIDGET_VALUES_MAX;
+		++idx)
+	{
+		widget_value_t *value = &widget->values[idx];
+		if(value->element == found)
+		{
+			return value;
+		}
+		// Free: nobody's, or of an element that the asset does not have any more.
+		if((value->element == WIDGET_ELEMENTS_MAX) && !WidgetIdIsTheGames(widget, idx) && (!free_value || NameIsNone(value->set_by_name)))
+		{
+			free_value = value;
+		}
+	}
+	if(!free_value)
+	{
+		LOG(LogWidget, Error, "%s has no room for what is set on %s (WIDGET_VALUES_MAX)", NameText(widget_manager->assets[widget->asset].file), NameText(element));
+		return 0;
+	}
+	*free_value = {};
+	free_value->set_by_name = element;
+	free_value->element = found;
+	return free_value;
+}
+
 /* What the game set on its element id, 0 if the widget is gone or it named no element id. */
 internal_f widget_value_t*
 WidgetManagerValue(widget_manager_t *widget_manager, widget_handle_t handle, u32 id)
@@ -372,7 +447,17 @@ WidgetManagerValue(widget_manager_t *widget_manager, widget_handle_t handle, u32
 		return 0;
 	}
 	widget_value_t *value = &widget_manager->widgets[slot].values[id];
-	return (value->element != WIDGET_ELEMENTS_MAX) ? value : 0;
+	return ((value->element != WIDGET_ELEMENTS_MAX) && NameIsNone(value->set_by_name)) ? value : 0;
+}
+
+global_f void
+WidgetValueSetText(widget_value_t *value, char *text)
+{
+	u32 length = text ? cstr_size(text) : 0;
+	length = (length < WIDGET_TEXT_MAX) ? length : (WIDGET_TEXT_MAX - 1);
+	bytes_copy(value->text, text, length);
+	value->text[length] = 0;
+	value->b_text = true;
 }
 
 global_f b32
@@ -383,11 +468,7 @@ WidgetManagerSetText(widget_manager_t *widget_manager, widget_handle_t widget, u
 	{
 		return false;
 	}
-	u32 length = text ? cstr_size(text) : 0;
-	length = (length < WIDGET_TEXT_MAX) ? length : (WIDGET_TEXT_MAX - 1);
-	bytes_copy(value->text, text, length);
-	value->text[length] = 0;
-	value->b_text = true;
+	WidgetValueSetText(value, text);
 	return true;
 }
 
@@ -545,7 +626,7 @@ struct widget_build_target_t
 	widget_manager_t *widget_manager;
 	widget_t *widget;
 	u32 slot;
-	u32 id_of_element[WIDGET_ELEMENTS_MAX]; // the game's id of each element, WIDGET_ID_NONE if it named it not
+	u32 value_of_element[WIDGET_ELEMENTS_MAX]; // where what was set on each element is (widget_t::values), WIDGET_ID_NONE if nothing was
 };
 
 internal_f widget_element_look_t
@@ -560,10 +641,10 @@ WidgetElementLook(widget_asset_t *asset, u32 *textures, u32 idx, widget_build_ta
 	look.texture = textures ? textures[idx] : 0;
 	look.value = element->value;
 	look.b_visible = element->b_visible;
-	u32 id = target ? target->id_of_element[idx] : WIDGET_ID_NONE;
-	if(id != WIDGET_ID_NONE)
+	u32 place = target ? target->value_of_element[idx] : WIDGET_ID_NONE;
+	if(place != WIDGET_ID_NONE)
 	{
-		widget_value_t *value = &target->widget->values[id];
+		widget_value_t *value = &target->widget->values[place];
 		if(value->b_color)
 		{
 			look.color = value->color;
@@ -599,9 +680,31 @@ WidgetSendEvent(widget_build_target_t *target, u32 element, u32 type)
 {
 	widget_event_t payload = {};
 	payload.widget = WidgetHandleOf(target->widget_manager, target->slot);
-	payload.id = target->id_of_element[element];
+	u32 place = target->value_of_element[element];
+	b32 b_named = (place != WIDGET_ID_NONE) && NameIsNone(target->widget->values[place].set_by_name);
+	payload.id = b_named ? place : WIDGET_ID_NONE;
 	payload.type = type;
-	EventManagerBroadcast(SUBSYSTEM(target->widget_manager->shared_data, EventManager), target->widget_manager->event, &payload);
+	engine_shared_data_t *shared_data = target->widget_manager->shared_data;
+
+	// To its blueprint, that begins with the next frame, and to whoever listens to the widgets (who may destroy it).
+	if(type == WidgetEvent_Clicked)
+	{
+		widget_manager_t *widget_manager = target->widget_manager;
+		name_t button = widget_manager->assets[target->widget->asset].asset.elements[element].name;
+		OnWidgetButton(shared_data, target->widget, button);
+
+		// And to the ones it is in, each with the element of its own that it comes from.
+		widget_t *child = target->widget;
+		while(child->parent != 0)
+		{
+			widget_t *parent = &widget_manager->widgets[child->parent];
+			u32 place = parent->values[child->parent_id].element; // WIDGET_ELEMENTS_MAX: its asset has it no more
+			name_t from = (place < WIDGET_ELEMENTS_MAX) ? widget_manager->assets[parent->asset].asset.elements[place].name : NAME_NONE;
+			OnWidgetChildButton(shared_data, parent, from, button);
+			child = parent;
+		}
+	}
+	EventManagerBroadcast(SUBSYSTEM(shared_data, EventManager), target->widget_manager->event, &payload);
 }
 
 /* A label: its text in a line, or in as many as it needs if it does not fit in one and the label is tall enough for more (the ones past its
@@ -811,15 +914,15 @@ WidgetTick(widget_manager_t *widget_manager, u32 slot, widget_frame_t *frame, ui
 		idx < WIDGET_ELEMENTS_MAX;
 		++idx)
 	{
-		target.id_of_element[idx] = WIDGET_ID_NONE;
+		target.value_of_element[idx] = WIDGET_ID_NONE;
 	}
-	for(u32 id = 0;
-		id < WIDGET_IDS_MAX;
-		++id)
+	for(u32 idx = 0;
+		idx < WIDGET_VALUES_MAX;
+		++idx)
 	{
-		if(widget->values[id].element < WIDGET_ELEMENTS_MAX)
+		if(widget->values[idx].element < WIDGET_ELEMENTS_MAX)
 		{
-			target.id_of_element[widget->values[id].element] = id;
+			target.value_of_element[widget->values[idx].element] = idx;
 		}
 	}
 	ui_rect_t rects[WIDGET_ELEMENTS_MAX];
@@ -886,6 +989,35 @@ WidgetManagerReload(widget_manager_t *widget_manager)
 			}
 		}
 		LOG(LogWidget, Log, "%s read again", NameText(slot->file));
+	}
+}
+
+global_f void
+WidgetManagerSayAppeared(widget_manager_t *widget_manager)
+{
+	for(u32 idx = 1;
+		widget_manager && (idx <= widget_manager->max_widgets);
+		++idx)
+	{
+		widget_t *widget = &widget_manager->widgets[idx];
+		if(!widget->b_alive)
+		{
+			continue;
+		}
+		// It and the ones it is in are shown.
+		b32 b_shown = widget->b_visible;
+		for(u32 parent = widget->parent;
+			b_shown && (parent != 0);
+			parent = widget_manager->widgets[parent].parent)
+		{
+			b_shown = widget_manager->widgets[parent].b_visible;
+		}
+		b32 b_new = b_shown && !widget->b_appeared;
+		widget->b_appeared = b_shown;
+		if(b_new)
+		{
+			OnWidgetAppear(widget_manager->shared_data, widget);
+		}
 	}
 }
 

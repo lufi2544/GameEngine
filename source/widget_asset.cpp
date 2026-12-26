@@ -146,7 +146,7 @@ WidgetAssetLayout(widget_asset_t *asset, ui_rect_t area, f32 scale, ui_rect_t *o
 global_f b32
 WidgetAssetEqual(widget_asset_t *a, widget_asset_t *b)
 {
-	if((a->width != b->width) || (a->height != b->height) || (a->element_count != b->element_count))
+	if((a->width != b->width) || (a->height != b->height) || !NameEquals(a->blueprint.path, b->blueprint.path) || (a->element_count != b->element_count))
 	{
 		return false;
 	}
@@ -186,6 +186,13 @@ WidgetRead(serializer_reader_t *reader, widget_asset_t *asset)
 		else if(SerializerTokenEquals(key, "height"))
 		{
 			if(!SerializerReadValue(reader, MetaType_f32, &asset->height))
+			{
+				return false;
+			}
+		}
+		else if(SerializerTokenEquals(key, "blueprint"))
+		{
+			if(!SerializerReadValue(reader, MetaType_soft_asset_t, &asset->blueprint))
 			{
 				return false;
 			}
@@ -232,6 +239,10 @@ WidgetWriteMembers(serializer_writer_t *writer, widget_asset_t *asset)
 {
 	SerializerWriteValue(writer, "width", MetaType_f32, &asset->width);
 	SerializerWriteValue(writer, "height", MetaType_f32, &asset->height);
+	if(!NameIsNone(asset->blueprint.path))
+	{
+		SerializerWriteValue(writer, "blueprint", MetaType_soft_asset_t, &asset->blueprint);
+	}
 	for(u32 idx = 0;
 		idx < asset->element_count;
 		++idx)

@@ -104,6 +104,15 @@ enum enum_blueprint_menu_turn
 	BlueprintMenuTurn_Num
 };
 
+/* An element of the widgets that have the blueprint: what the boxes about "this widget" pick from. */
+struct blueprint_editor_element_t
+{
+	name_t name;
+	b32 b_button;
+};
+#define BLUEPRINT_EDITOR_ELEMENTS_MAX    64
+#define BLUEPRINT_EDITOR_WIDGETS_SECONDS 1.0f // how often it is looked at whether a widget, or the blueprint itself, was saved
+
 struct blueprint_editor_t
 {
 	asset_registry_t *asset_registry;
@@ -168,11 +177,25 @@ struct blueprint_editor_t
 
 	char problem[SERIALIZER_ERROR_MAX]; // the first one, with its box; "" = nothing is wrong
 	u32 problem_node;                   // ... that box
+
+	// Its file, read again if somebody else writes it and there is nothing here to save.
+	u64 file_write_time;
+	f32 file_seconds;           // until it is looked at again
+
+	// Of a blueprint that begins with something of a widget: the widgets that have it, as their files are, and their elements, each name once.
+	b32 b_of_widget;
+	blueprint_editor_element_t elements[BLUEPRINT_EDITOR_ELEMENTS_MAX];
+	u32 element_count;
+	u32 widget_count;
+	u64 widgets_seen;           // what their files were like when they were read (BlueprintEditorReadWidgets)
+	f32 widgets_seconds;        // until they are looked at again
+
 	editor_notice_t notice;
 	editor_open_asset_t open_asset; // asked for this frame: the tab opens it
 	actor_handle_t ask_select;      // ... an actor of the level to pick: the tab does it
 	actor_t *actor;                 // the one it was opened from, 0 = none: its components' functions go first in the menu. The tab sets it each frame
 	b32 b_playing;                  // the game plays. The tab sets it too
+	name_t ask_button;              // the event of this button, the same way, made if there is none; none = no
 	u32 ask_show;                   // this box, picked and in the middle, in the next update (whoever opened it asks for it), 0 = none
 };
 
@@ -217,6 +240,16 @@ BlueprintEditorSetPropertyType(blueprint_editor_t *blueprint_editor, u32 idx, u3
 /** The property goes. Its boxes stay, with what is wrong. */
 global_f void
 BlueprintEditorDeleteProperty(blueprint_editor_t *blueprint_editor, u32 idx);
+
+/** The event of this button of the widget, picked and in the middle: the one there is, or a new one under the rest. */
+global_f void
+BlueprintEditorShowButton(blueprint_editor_t *blueprint_editor, name_t button);
+
+/** The widget (its file, as it is saved now) has elements with another name: its blueprint's file says the new ones. Not the ones that another widget with
+ * the same blueprint still has. How many boxes changed, 0 also if it cannot be read or written (logged). */
+global_f u32
+BlueprintEditorRenameElements(engine_shared_data_t *shared_data, asset_registry_t *asset_registry, name_t widget_file, widget_asset_t *widget,
+                              editor_rename_t *renames, u32 rename_count);
 
 /** A box of this function at (x, y) of the graph, picked. 0, with a notice, if there is no room for more. */
 global_f blueprint_node_t*

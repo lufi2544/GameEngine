@@ -323,6 +323,14 @@ BlueprintPropertyReadStart(blueprint_property_t *property, u64 *value);
 global_f b32
 BlueprintFunctionIsAboutActor(blueprint_function_desc_t *function);
 
+/** Of a box that is the event of one button of the widget, its button; none if it is of any of them, or another box. */
+global_f name_t
+BlueprintNodeButton(blueprint_node_t *node);
+
+/** If a function is about the widget whose blueprint it is in (widget_function_library.h). */
+global_f b32
+BlueprintFunctionIsAboutWidget(blueprint_function_desc_t *function);
+
 /** If whom this box is about comes by a wire. */
 global_f b32
 BlueprintNodeTargetIsWired(blueprint_node_t *node);
@@ -343,6 +351,9 @@ BlueprintNodeOutputElementType(blueprint_asset_t *blueprint, blueprint_node_t *n
 /* What a loop gives, only to what is done in its turns: the element of this one ("element.health", if it is a struct), if it goes through a list, and
  * which one it is, from 0. */
 #define BLUEPRINT_TAG          "tag"       // ... and with this one a gameplay tag (gameplay_tags.h): picked from the ones of the project
+#define BLUEPRINT_ELEMENT      "element"   // ... of a function about a widget, one of its elements: picked from the ones it has
+#define BLUEPRINT_BUTTON       "button"    // ... one that is a button
+#define BLUEPRINT_BUTTON_EVENT "OnWidgetButton" // the event of a button (widget_function_library.h)
 #define BLUEPRINT_COMPONENT    "component" // a text parameter with this name is a type of component: picked from a list, and one there is
 #define BLUEPRINT_LOOP_ELEMENT "element"
 #define BLUEPRINT_LOOP_INDEX   "index"
@@ -536,6 +547,7 @@ struct blueprint_run_t
 	actor_handle_t actor; // who it is running for
 	b32 b_of_actor;       // the blueprint is that actor's: it ends with it
 	object_handle_t object; // the one its event is about: its properties are of that one. None = of the actor, or of the asset
+	widget_handle_t widget; // the blueprint is that widget's: it ends with it, and its properties are its own. None = of no widget
 	u32 event_node;       // the box it began in
 	name_t event;   // its name
 	u32 node;             // the one it is in
@@ -583,6 +595,7 @@ struct blueprint_memory_t
 	name_t blueprint;
 	actor_handle_t actor; // none = the blueprint is of an asset (a quest), that has only one
 	object_handle_t object; // ... or of an object, that has its own
+	widget_handle_t widget; // ... or of a widget
 	blueprint_memory_value_t values[BLUEPRINT_PROPERTIES_MAX];
 	u32 value_count;
 	u32 done_once[BLUEPRINT_ONCE_MAX]; // the boxes of OnlyOnce that were done already, by their id; 0 = no more
@@ -660,7 +673,7 @@ BlueprintVisitWriteValues(blueprint_node_t *node, blueprint_visit_t *visit, char
 
 /** What this blueprint keeps for that actor (none = it is of an asset), 0 if it has not used any of its properties yet. */
 global_f blueprint_memory_t*
-BlueprintManagerFindMemory(blueprint_manager_t *blueprint_manager, name_t blueprint, actor_handle_t actor, object_handle_t object = {});
+BlueprintManagerFindMemory(blueprint_manager_t *blueprint_manager, name_t blueprint, actor_handle_t actor, object_handle_t object = {}, widget_handle_t widget = {});
 
 /** Where the value of a property is. It has to be there: whoever calls the functions of the properties has seen it. */
 global_f u64*
@@ -681,6 +694,10 @@ BlueprintManagerIsDoing(blueprint_manager_t *blueprint_manager, actor_handle_t a
 MY_GAME_API()
 global_f u32
 BlueprintManagerSendEvent(blueprint_manager_t *blueprint_manager, actor_handle_t actor, soft_asset_t blueprint, char *event, void *parameters);
+
+/** The same, to the blueprint of a widget: what it starts is of that widget. */
+global_f u32
+BlueprintManagerSendWidgetEvent(blueprint_manager_t *blueprint_manager, widget_handle_t widget, char *event, void *parameters);
 
 /** This blueprint is of an asset that is not in use any more (a game mode): what it had just been told is done up to the first box that waits,
  * what it was doing is cut there, and its properties are forgotten. The actors that have it go on with theirs. Not from a box. */
